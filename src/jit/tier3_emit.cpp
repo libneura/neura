@@ -1621,6 +1621,11 @@ private:
             const auto p = gpr(ia.uses[0]);
             const auto i = gpr(ia.uses[1]);
             const bool load = step.kind == Kind::LoadElement;
+            if (!load && t3::concurrent_variant(f_.variant)) {
+                // All width paths below commit the store without a safepoint.
+                a_.mov(S64, scratch, Mem::at(context, o3::gc_sequence_write));
+                a_.mov(S8, Mem::at(scratch, 0), Imm32{1});
+            }
             const auto access = [&](std::uint64_t bytes) {
                 const auto at = Mem::at(p, i, static_cast<unsigned>(bytes), 0);
                 if (load) load_heap_payload(inst.defs[0].vreg.cls, ia.defs[0], at, bytes);
@@ -1659,6 +1664,7 @@ private:
         case Kind::StoreField: {
             const auto e = gpr(ia.uses[0]);
             store_heap_payload(inst.uses[1].vreg.cls, ia.uses[1], field(e, step.imm, step.index), 8);
+            dirty_row(e);
             set_bit(Mem::at(e, displacement(H::initialized_offset() + 8 * (step.imm / 64))), static_cast<unsigned>(step.imm % 64));
             return;
         }
@@ -1770,6 +1776,9 @@ private:
         a_.alu(Alu::and_, S32, t, imm32(H::handle_page_mask()));
         a_.mov(S64, Mem::at(page, t, 8, static_cast<std::int32_t>(H::page_entries_offset())), scratch);
         a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_live_offset())), Imm32{1});
+        if (t3::concurrent_variant(f_.variant))
+            a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_charge_offset())),
+                   imm32(H::page_charge(1 + fields)));
         a_.mov(S64, last_at, h);
         // The cells.
         a_.mov(S64, scratch, Mem::at(context, o3::live_cells));
@@ -1779,6 +1788,11 @@ private:
         check_heap();
         a_.mov(S64, d, h);
         a_.bind(done);
+    }
+
+    void dirty_row(Gpr entry) {
+        if (t3::concurrent_variant(f_.variant))
+            a_.alu(Alu::or_, S8, Mem::at(entry, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::gc_dirty_flag_mask()});
     }
 
     // Append (design 6.8): inline when the pool is in use, the cell fits
@@ -1856,6 +1870,7 @@ private:
         a_.alu(Alu::add, S64, count, Imm32{1});
         a_.mov(S64, Mem::at(e, static_cast<std::int32_t>(H::count_offset())), count);
         a_.alu(Alu::add, S64, Mem::at(e, static_cast<std::int32_t>(H::list_version_offset())), Imm32{1});
+        dirty_row(e);
         count_cells(1, live);
         a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), Imm32{1});
         check_heap();

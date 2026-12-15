@@ -411,6 +411,26 @@ NEURA_TEST(tier3, natural_checks_recover_sparse_frames_at_the_original_loop_trap
             };
             check(std::ranges::any_of(ir.insts, checked_sparse_state), label + ": the failed check omitted the dead scalar");
         }
+        // A concurrent execution reusing the same TierCache must enter its
+        // own write-tracked program and preserve the original deopt trap.
+        const auto tracked = run_at(image, 2, &cache, {}, [&](nvm::RunLimits& limits) {
+            serial(limits);
+            limits.gc = nvm::GCMode::Concurrent;
+        });
+        check_same(tracked, expected, label + " after switching to concurrent collection");
+        if (sparse) {
+            const auto resolved = cache.program(loop_function, std::uint64_t{1} << 40);
+            const auto* code = cache.native_code(*resolved.region, t3::Variant::ConcurrentSparse);
+            check(code && code->function_entry && code->function_entry->machine &&
+                  code->function_entry->ir.variant == t3::Variant::ConcurrentSparse,
+                  label + ": concurrent entry preserves the tracked sparse variant");
+            const auto& ir = code->function_entry->ir;
+            check(std::ranges::any_of(ir.insts, [&](const t3::Inst& in) {
+                return in.op == scenario.check_op && in.state != t3::none &&
+                       ir.states[in.state].block == scenario.trap_block &&
+                       ir.states[in.state].slots[previous_index_slot].kind == t3::StateSlot::Kind::Dead;
+            }), label + ": concurrent recovery omitted the dead scalar");
+        }
         const auto steps = expected.result.steps;
         for (const auto limit : {std::uint64_t{1}, steps / 2, steps - 2, steps - 1, steps, steps + 1}) {
             compare(image, cache, label + " with " + std::to_string(limit) + " steps", {},

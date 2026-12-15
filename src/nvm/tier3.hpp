@@ -340,23 +340,38 @@ struct Entry {
 // and Checkable (NEURA_TIER_CHECK=1) do not, so that every frame is the
 // reference's at every call and return. Journal keeps its own cache entry:
 // a standard program could overwrite a reference without logging it.
-enum class Variant : std::uint8_t { Standard, Profile, Checkable, SparseFrames, Journal };
-inline constexpr unsigned variant_count = 5;
+enum class Variant : std::uint8_t { Standard, Profile, Checkable, SparseFrames, Journal, Concurrent, ConcurrentSparse };
+inline constexpr unsigned variant_count = 7;
+
+constexpr bool concurrent_variant(Variant variant) {
+    return variant == Variant::Concurrent || variant == Variant::ConcurrentSparse;
+}
+
+constexpr bool sparse_frames(Variant variant) {
+    return variant == Variant::SparseFrames || variant == Variant::ConcurrentSparse;
+}
 
 constexpr bool standard_variant(Variant variant) {
     return variant == Variant::Standard || variant == Variant::SparseFrames;
 }
 
+// Concurrent field stores dirty their entry. Raw sequence stores have
+// only a data pointer, so they invalidate every copied sequence row.
+// Widen uses the typed helper and globals are rescanned at every cut.
+constexpr bool inline_overwrites(Variant variant) {
+    return standard_variant(variant) || concurrent_variant(variant);
+}
+
 // A fresh object and the new last element of a list have no old edge to log.
 // This does not authorize inline stores into existing fields or elements.
 constexpr bool inline_insertions(Variant variant) {
-    return standard_variant(variant) || variant == Variant::Journal;
+    return standard_variant(variant) || variant == Variant::Journal || concurrent_variant(variant);
 }
 
 // Journal does not observe frame traffic. Callees must use the caller's
 // variant, including nested clones, so stores keep the caller's policy.
 constexpr bool fast_calls(Variant variant) {
-    return standard_variant(variant) || variant == Variant::Journal;
+    return standard_variant(variant) || variant == Variant::Journal || concurrent_variant(variant);
 }
 
 #ifdef NEURA_TEST_FRAME_HOOKS
@@ -887,6 +902,8 @@ struct Context {
     // Inline allocations and appends made, for the statistics.
     std::uint64_t fast_allocations = 0;
     std::uint64_t fast_appends = 0;
+    // Required for Concurrent. The owner resets this byte at capture start.
+    std::uint8_t* gc_sequence_write = nullptr;
     // The heap's helpers for native code (System V AMD64, the context
     // first); each sets `status`.
     struct HeapFunctions {
@@ -985,6 +1002,7 @@ inline constexpr std::int32_t peak_cells = static_cast<std::int32_t>(offsetof(Co
 inline constexpr std::int32_t max_handles = static_cast<std::int32_t>(offsetof(Context, max_handles));
 inline constexpr std::int32_t fast_allocation = static_cast<std::int32_t>(offsetof(Context, fast_allocation));
 inline constexpr std::int32_t fast_allocations = static_cast<std::int32_t>(offsetof(Context, fast_allocations));
+inline constexpr std::int32_t gc_sequence_write = static_cast<std::int32_t>(offsetof(Context, gc_sequence_write));
 inline constexpr std::int32_t fast_appends = static_cast<std::int32_t>(offsetof(Context, fast_appends));
 inline constexpr std::int32_t set_element =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, set_element));

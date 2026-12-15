@@ -171,6 +171,8 @@ int run_each(const Options& options, const neura::nvr::Image& image, Host& host,
     };
     neura::runner::TaskDumps dumps(options.task_dump);
     auto limits = options.limits;
+    // The sequential --each fallback follows the fleet's GC policy too.
+    limits.gc = neura::nvm::GCMode::Serial;
     limits.task_dump = dumps.request();
     const auto tiers = tier_cache(image, limits);
     // Without a device the members run one after another on one timeline.

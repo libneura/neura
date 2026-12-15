@@ -160,6 +160,8 @@ bool allocate_inline(Context& context, std::uint32_t layout, std::uint64_t field
     if (zeroed != 0) std::memset(block + Heap::initialized_offset(), 0, static_cast<std::size_t>(8 * zeroed));
     store(page + Heap::page_entries_offset() + 8 * (h & Heap::handle_page_mask()), 8, address);
     store(page + Heap::page_live_offset(), 8, load(page + Heap::page_live_offset(), 8) + 1);
+    if (context.gc_sequence_write)
+        store(page + Heap::page_charge_offset(), 8, load(page + Heap::page_charge_offset(), 8) + Heap::page_charge(cells));
     words.last = h;
     *context.live_cells = live + cells;
     if (*context.peak_cells < live + cells) *context.peak_cells = live + cells;
@@ -213,6 +215,12 @@ bool append_inline(Context& context, std::uint64_t entry, std::uint64_t value, b
 // its caller's.
 Result interpret(Context& context, const Program& program, std::uint32_t entry_index, bool from_native) {
     const auto& fn = program.ir;
+    const auto dirty_row = [&](std::uint64_t entry) {
+        if (concurrent_variant(fn.variant)) {
+            const auto flags = entry + Heap::flags_offset();
+            store(flags, 1, load(flags, 1) | Heap::gc_dirty_flag_mask());
+        }
+    };
     const auto& helpers = *context.helpers;
     if (context.pool.empty()) context.pool.resize(max_native_depth + 2);
     const Activation activation(context, fn.region);
@@ -455,6 +463,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
             case Op::StoreField: {
                 const auto entry = operand(0);
                 store(field_address(entry, in.imm, in.aux), 8, operand(1));
+                dirty_row(entry);
                 const auto flags = entry + Heap::initialized_offset() + 8 * (in.imm / 64);
                 store(flags, 8, load(flags, 8) | (std::uint64_t{1} << (in.imm % 64)));
                 break;
@@ -462,6 +471,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
             case Op::StoreElement: {
                 const auto bytes = element_bytes(operand(2), in.imm);
                 store(operand(0) + operand(1) * bytes, bytes, operand(3));
+                if (concurrent_variant(fn.variant)) *context.gc_sequence_write = 1;
                 break;
             }
             case Op::StoreGlobal:
@@ -479,7 +489,10 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                     bool failed = false;
                     fast = append_inline(context, operand(1), operand(2), &failed);
                     if (failed) return {Outcome::Exception, 0};
-                    context.fast_appends += fast ? 1 : 0;
+                    if (fast) {
+                        dirty_row(operand(1));
+                        ++context.fast_appends;
+                    }
                 }
                 if (fast) {
                     if (fn.check_heap) helpers.check_heap(&context);

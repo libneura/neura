@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <cstdlib>
 #include <algorithm>
 #include <cstring>
@@ -225,6 +226,32 @@ std::string describe(const TierStatistics& s) {
     return out;
 }
 
+std::int64_t TierTimes::thread_cpu_ns() noexcept {
+#if defined(CLOCK_THREAD_CPUTIME_ID) && !defined(NEURA_WASM_RUNTIME)
+    timespec now{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now) == 0)
+        return static_cast<std::int64_t>(now.tv_sec) * 1'000'000'000 + now.tv_nsec;
+#endif
+    return -1;
+}
+
+void TierTimes::concurrent_gc(const ConcurrentStats& sample) noexcept {
+    if (!concurrent_) concurrent_.emplace(ConcurrentStats{});
+    auto& total = *concurrent_;
+    total.started += sample.started;
+    total.adopted += sample.adopted;
+    total.reused += sample.reused;
+    total.fallback += sample.fallback;
+    total.submitted += sample.submitted;
+    total.released += sample.released;
+    total.cpu_ns += sample.cpu_ns;
+    total.cached += sample.cached;
+    total.submitted_pages += sample.submitted_pages;
+    total.swept_pages += sample.swept_pages;
+    total.reclaimed += sample.reclaimed;
+    total.credited += sample.credited;
+}
+
 std::string TierTimes::describe(Clock::time_point end) const {
     auto spent = spent_;
     spent[static_cast<std::size_t>(current_)] += end - since_;
@@ -240,19 +267,39 @@ std::string TierTimes::describe(Clock::time_point end) const {
         return std::string(text);
     };
     std::string report;
+    if (auto_runs_[0] || auto_runs_[1])
+        report += "tier: GC auto: serial " + std::to_string(auto_runs_[0]) +
+                  ", concurrent " + std::to_string(auto_runs_[1]) + "\n";
+    if (concurrent_) {
+        const auto& c = *concurrent_;
+        report += "tier: concurrent GC: started " + std::to_string(c.started) + ", adopted " +
+                  std::to_string(c.adopted) + ", reused " + std::to_string(c.reused) + ", fallback " +
+                  std::to_string(c.fallback) + ", submitted " + std::to_string(c.submitted) +
+                  " bytes, released " + std::to_string(c.released) + " bytes, helper CPU " +
+                  std::to_string(c.cpu_ns) + " ns, cached " + std::to_string(c.cached) + "\n";
+        report += "tier: concurrent sweep: submitted " + std::to_string(c.submitted_pages) +
+                  " pages, swept " + std::to_string(c.swept_pages) + " pages, reclaimed " +
+                  std::to_string(c.reclaimed) + " handles, credited " + std::to_string(c.credited) + " cells\n";
+    }
     if (collection_intervals_ != 0) {
-        const auto rank = collection_intervals_ - collection_intervals_ / 100;
-        std::uint64_t seen = 0;
-        std::size_t bucket = 0;
-        for (; bucket < collection_us_.size(); ++bucket) {
-            seen += collection_us_[bucket];
-            if (seen >= rank) break;
-        }
-        const auto upper = bucket < 64 ? (std::uint64_t{1} << bucket) - 1 : max_collection_us_;
+        const auto percentile = [&](unsigned tail_divisor) {
+            const auto rank = collection_intervals_ - collection_intervals_ / tail_divisor;
+            std::uint64_t seen = 0;
+            std::size_t bucket = 0;
+            for (; bucket < collection_us_.size(); ++bucket) {
+                seen += collection_us_[bucket];
+                if (seen >= rank) break;
+            }
+            const auto upper = bucket < 64 ? (std::uint64_t{1} << bucket) - 1 : max_collection_us_;
+            return std::to_string(std::min(upper, max_collection_us_));
+        };
         report += "tier: collection pauses " + std::to_string(collection_intervals_) + ", p99 <= " +
-                  std::to_string(std::min(upper, max_collection_us_)) + " us, max " +
-                  std::to_string(max_collection_us_) + " us, background release " +
-                  std::to_string(retired_bytes_) + " bytes\n";
+                  percentile(100) + " us, max " + std::to_string(max_collection_us_) +
+                  " us, background release " + std::to_string(retired_bytes_) + " bytes\n";
+        report += "tier: collection percentiles: p50 <= " + percentile(2) + " us, p95 <= " +
+                  percentile(20) + " us\n";
+        if (collection_cpu_available_)
+            report += "tier: collection owner CPU " + std::to_string(collection_cpu_ns_) + " ns\n";
         const auto nanoseconds = [](Clock::duration duration) {
             return std::to_string(std::chrono::duration_cast<std::chrono::nanoseconds>(duration).count());
         };

@@ -442,7 +442,8 @@ private:
         for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
             const auto& in = f_.insts[id];
             if (block_of_[id] == none || !reachable(block_of_[id])) continue;
-            if (heap_write(in.op) && !(fast_path(in.op) ? inline_insertions(f_.variant) : standard_variant(f_.variant))) {
+            if (heap_write(in.op) &&
+                !(fast_path(in.op) ? inline_insertions(f_.variant) : inline_overwrites(f_.variant))) {
                 fail("V2", at(id) + " bypasses the variant's required state helper");
             }
             if (!well_formed(in.type)) fail("V2", at(id) + " has a malformed type " + type_name(in.type));
@@ -721,7 +722,7 @@ private:
                     const auto& slot = state.slots[r];
                     if (slot.kind == StateSlot::Kind::Dead) {
                         if (!frame_liveness_) frame_liveness_.emplace(image_, f_.function);
-                        if (f_.variant != Variant::SparseFrames || f_.entries.size() != 1 ||
+                        if (!sparse_frames(f_.variant) || f_.entries.size() != 1 ||
                             state.function != f_.function || depth != 1 || state.caller != none ||
                             !detail::precommit_deopt(in) || !frame_liveness_->dead_scalar(state.block, r)) {
                             fail("V3", at(id) + " omits a scalar needed at its frame continuation");

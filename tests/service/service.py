@@ -281,9 +281,10 @@ def region_image(work: Work) -> str:
 
 
 def tier_lines(stderr: bytes) -> list[bytes]:
-    """The --tier-stats report without its wall times."""
-    # The proof and search times of the first line are wall times too.
-    return [re.sub(rb"[0-9.]+ ms", b"<t> ms", line) for line in stderr.splitlines()
+    """Compare tier choices and counters, excluding measured durations."""
+    # Collection phases, CPU and histogram bounds vary even for the same
+    # execution. Keep collection counts and bytes in the comparison.
+    return [re.sub(rb"[0-9.]+ (ms|us|ns)\b", rb"<t> \1", line) for line in stderr.splitlines()
             if line.startswith(b"tier: ") and not line.startswith(b"tier: time:")]
 
 
@@ -942,6 +943,34 @@ def run_suite(work: Work) -> None:
           and path_taken().startswith("service") and gc_pause is not None and int(gc_pause[1]) > 0,
           "the worker receives the GC option, frees blocks off-thread, and preserves output and heap accounting")
 
+    # Verify the per-launch selection independently of helper scheduling.
+    concurrent_line = b"tier: concurrent GC:"
+    for runtime, path in (("off", "direct"), ("required", "service")):
+        invocation = [f"--runtime={runtime}", f"--runtime-report={report}"]
+        for flags in ([], ["--gc=concurrent", "--gc=auto"]):
+            automatic = neura_run([*invocation, *flags, *gc_args])
+            check(automatic[:2] == serial_gc[:2] and stats_of(automatic[2]) == stats_of(serial_gc[2])
+                  and path_taken().startswith(path) and b"tier: GC auto: serial 1, concurrent 0" in automatic[2]
+                  and concurrent_line not in automatic[2], f"{path} auto keeps leaf churn serial")
+        concurrent = neura_run([*invocation, "--gc=background-release", "--gc=concurrent", *gc_args])
+        check(concurrent[:2] == serial_gc[:2] and stats_of(concurrent[2]) == stats_of(serial_gc[2])
+              and path_taken().startswith(path) and concurrent[2].count(concurrent_line) == 1,
+              f"{path} runs the concurrent collector and preserves serial results")
+        reset = neura_run([*invocation, "--gc=concurrent", "--gc=serial", *gc_args])
+        check(reset[:2] == serial_gc[:2] and stats_of(reset[2]) == stats_of(serial_gc[2])
+              and path_taken().startswith(path) and concurrent_line not in reset[2],
+              f"{path} honors the final serial selection after a concurrent run")
+
+    if hasattr(os, "sched_getaffinity") and len(os.sched_getaffinity(0)) > 1:
+        graph = str(work.image("gc-sweep", path=REPOSITORY / "tests/backend/concurrent-gc/sweep.nra"))
+        args = ["--stats", "--tier-stats", "--max-heap-cells", "11556", graph]
+        reference = neura_run(["--runtime=off", "--gc=serial", *args])
+        selected = neura_run(["--runtime=required", f"--runtime-report={report}", *args])
+        check(reference[:2] == selected[:2] == (0, b"") and stats_of(reference[2]) == stats_of(selected[2])
+              and path_taken().startswith("service") and b"tier: GC auto: serial 0, concurrent 1" in selected[2]
+              and re.search(rb"tier: concurrent GC: started [1-9]", selected[2]),
+              "the default worker policy promotes a retained graph without changing guest counters")
+
     # Case 58: what the service does not support.
     lists = work.root / "lists.txt"
     lists.write_text("a\n")
@@ -1020,6 +1049,32 @@ def run_suite(work: Work) -> None:
     out, err = process.communicate(timeout=30)
     check(process.returncode == 137 and err == b"neura: runtime: the application was ended by signal 9\n" and
           json.loads(report.read_text())["state"] == "worker-lost", "case 39: a killed worker is worker-lost, status 137")
+
+    # Repeat case 39 after guest allocation pressure, with a live collector.
+    # The guest writes its checksum before blocking on the still-open input.
+    gc_worker = program(work, "gc-worker")
+    ready = work.root / "gc-ready"
+    checksum = b"1526416\n"
+    gc_launch = ["--runtime=required", f"--runtime-report={report}", "--gc=concurrent",
+                 "--tier-stats", "--max-heap-cells", "4096", gc_worker]
+    with ready.open("wb") as output:
+        process = subprocess.Popen([str(work.neura), "run", *gc_launch], stdin=subprocess.PIPE,
+                                   stdout=output, stderr=subprocess.PIPE, env=work.env, cwd=work.root)
+        started = wait_until(lambda: ready.read_bytes() == checksum or process.poll() is not None,
+                             timeout=20 * TIMEOUT_SCALE)
+        workers = assigned_workers(work)
+        check(started and ready.read_bytes() == checksum and len(workers) == 1,
+              "case 39: one concurrent worker reached the read after allocation pressure")
+        if len(workers) == 1:
+            os.kill(workers[0], signal.SIGKILL)
+        _, err = process.communicate(timeout=30)
+    check(process.returncode == 137 and err == b"neura: runtime: the application was ended by signal 9\n"
+          and json.loads(report.read_text())["state"] == "worker-lost",
+          "case 39: losing a concurrent worker reports signal 9 and worker-lost")
+    status, out, err = neura_run(gc_launch)
+    check(status == 0 and out == checksum and re.search(rb"tier: concurrent GC: started [1-9]", err)
+          and path_taken().startswith("service") and json.loads(report.read_text())["state"] == "exited",
+          "case 39: the service runs a fresh collector successfully after worker loss")
 
     # Signals: Ctrl-C and SIGTERM reach the application only.
     for number in (signal.SIGINT, signal.SIGTERM):

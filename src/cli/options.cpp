@@ -275,6 +275,7 @@ Options read_options(int argc, char** argv) {
         return options;
     }
     const bool runs = options.command == Command::Run || options.command == Command::Test;
+    if (runs) options.limits.gc = neura::nvm::GCMode::Auto;
     const bool proving = options.command == Command::Prove;
     const bool compiles = proving || options.command == Command::Check || options.command == Command::EmitIr ||
                           options.command == Command::Build || options.command == Command::Test ||
@@ -562,9 +563,11 @@ Options read_options(int argc, char** argv) {
         } else if (arg.starts_with("--gc=")) {
             if (!runs) throw std::runtime_error("--gc applies only to run and test");
             const auto mode = arg.substr(5);
-            if (mode != "serial" && mode != "background-release" && mode != "verify-background-mark" &&
-                mode != "verify-concurrent-object-mark")
-                throw std::runtime_error("--gc expects serial, background-release, verify-background-mark, or verify-concurrent-object-mark");
+            if (mode != "auto" && mode != "serial" && mode != "concurrent" && mode != "background-release" &&
+                mode != "verify-background-mark" && mode != "verify-concurrent-object-mark")
+                throw std::runtime_error("--gc expects auto, serial, concurrent, background-release, verify-background-mark, or verify-concurrent-object-mark");
+            using neura::nvm::GCMode;
+            options.limits.gc = mode == "auto" ? GCMode::Auto : mode == "concurrent" ? GCMode::Concurrent : GCMode::Serial;
             options.limits.background_heap_release = mode == "background-release";
             options.limits.verify_background_mark = mode == "verify-background-mark";
             options.limits.verify_concurrent_object_mark = mode == "verify-concurrent-object-mark";

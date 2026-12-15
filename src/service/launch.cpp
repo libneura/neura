@@ -126,6 +126,8 @@ Envelope make_envelope(const cli::Options& options, std::span<const std::uint8_t
     if (options.stats) envelope.flags.emplace_back("stats");
     if (options.tier_stats) envelope.flags.emplace_back("tier-stats");
     if (limits.profile) envelope.flags.emplace_back("profile");
+    if (limits.gc == nvm::GCMode::Concurrent) envelope.flags.emplace_back("gc-concurrent");
+    if (limits.gc == nvm::GCMode::Auto) envelope.flags.emplace_back("gc-auto");
     if (limits.background_heap_release) envelope.flags.emplace_back("gc-background-release");
     if (limits.verify_background_mark) envelope.flags.emplace_back("gc-mark-verify");
     if (options.trace_wall_time) envelope.flags.emplace_back("trace-wall-time");
@@ -176,6 +178,9 @@ cli::Options options_of(const Envelope& envelope) {
     options.stats = envelope.flag("stats");
     options.tier_stats = envelope.flag("tier-stats");
     limits.profile = envelope.flag("profile");
+    // Envelopes predating auto have no policy flag and retain serial GC.
+    limits.gc = envelope.flag("gc-concurrent") ? nvm::GCMode::Concurrent :
+                envelope.flag("gc-auto") ? nvm::GCMode::Auto : nvm::GCMode::Serial;
     limits.background_heap_release = envelope.flag("gc-background-release");
     limits.verify_background_mark = envelope.flag("gc-mark-verify");
     options.trace_wall_time = envelope.flag("trace-wall-time");

@@ -1,0 +1,20 @@
+// Independently allocated text blocks become unreachable on each call.
+import Std.Program as program;
+
+const grow = func(seed: string) -> int {
+    let text = seed;
+    for (let i = 0; i < 16; i += 1) {
+        text = text + text;
+    }
+    return text.byte_length;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let total = 0;
+        for (let i = 0; i < 40; i += 1) {
+            total += grow(args[0]);
+        }
+        return if (total == 2621440) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

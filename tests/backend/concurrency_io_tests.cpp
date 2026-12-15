@@ -2509,6 +2509,15 @@ NEURA_TEST(concurrency, a_collection_under_heap_pressure_leaves_pending_requests
             limits.max_heap_cells = limit;
             const auto run = run_scenario(world, scenarios(environment), scenario, limits);
             const auto label = scenario + " at " + std::to_string(limit) + " heap cells";
+            World concurrent_world;
+            limits.gc = nvm::GCMode::Concurrent;
+            const auto tracked = run_scenario(concurrent_world, scenarios(environment), scenario, limits);
+            check(tracked.result.completed == run.result.completed && tracked.result.status == run.result.status &&
+                  tracked.result.trap.kind == run.result.trap.kind && tracked.result.trap.block == run.result.trap.block &&
+                  tracked.result.trap.function == run.result.trap.function && tracked.result.trap.detail == run.result.trap.detail &&
+                  tracked.result.host_requests == run.result.host_requests && tracked.result.steps == run.result.steps &&
+                  tracked.result.peak_heap_cells == run.result.peak_heap_cells && tracked.output == run.output &&
+                  tracked.schedule == run.schedule, label + ": concurrent host and scheduler parity");
             if (run.result.completed) {
                 if (limit < peak) ++collected;
                 check_equal(run.output, base.output, label + ": output");

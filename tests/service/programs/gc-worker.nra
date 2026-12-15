@@ -1,0 +1,26 @@
+// Keep the worker in a blocking read after repeated soft collections.
+// The service test either ends the worker or closes its input normally.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Node = class (export id: int);
+let Box = class (export let child: Node) ();
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        // Retain enough nonleaf entries to qualify for concurrent tracing.
+        last boxes: List<Box> = new;
+        for (let i = 0; i < 128; i += 1) {
+            boxes.append(new Box(new Node(0)));
+        }
+        let total = 0;
+        for (let i = 0; i < 12000; i += 1) {
+            last box = boxes[i % boxes.length];
+            box.child = new Node(i & 255);
+            total += box.child.id;
+        }
+        console.print_line(total.to_string());
+        let _ = console.read_line();
+        return program.ExitCode.Ok;
+    };
+);

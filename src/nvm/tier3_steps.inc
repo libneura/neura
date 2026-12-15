@@ -38,6 +38,7 @@
     tier3::Variant tier3_variant() const {
         if (limits_.profile) return tier3::Variant::Profile;
         if (tier_check_) return tier3::Variant::Checkable;
+        if (concurrent_gc_) return tier3_full_frames_ ? tier3::Variant::Concurrent : tier3::Variant::ConcurrentSparse;
         // This is a per-run variant, not a per-epoch switch: already compiled
         // frames can remain active as collections start or end a log.
         if (gc_journal_.has_value()) return tier3::Variant::Journal;
@@ -549,7 +550,8 @@
         context.globals = globals_.data();
         context.global_initialized = global_initialized_.data();
         context.live_cells = &live_cells_;
-        context.next_collection = &next_collection_;
+        context.next_collection = concurrent_gc_ ? &gc_native_limit_ : &next_collection_;
+        context.gc_sequence_write = concurrent_gc_ ? concurrent_gc_->sequence_barrier() : nullptr;
         context.peak_cells = &peak_cells_;
         context.max_handles = limits_.max_handles;
         context.fast_allocation = Heap::native_allocation() && fleet_heap_ == nullptr && heap_log_ == nullptr;
@@ -1005,6 +1007,10 @@
     }
 
     Execution::Tier3Ending tier3_run(const tier3::Program& program, std::uint32_t entry) {
+        // This test entry bypasses cache selection. A mismatched program
+        // would omit a barrier or use a nonexistent sequence flag.
+        if (tier3::concurrent_variant(program.ir.variant) != static_cast<bool>(concurrent_gc_))
+            throw std::invalid_argument("Tier 3 program and execution have different GC policies");
         if (!started_) start();
         auto& context = tier3_context_;
         context.owner = this;

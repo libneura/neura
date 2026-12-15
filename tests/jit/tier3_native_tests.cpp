@@ -160,14 +160,13 @@ Compiled compile(t3::Function function) {
 }
 
 // Runs entry 0 of `program` on a frame of `slots` (every flag clear).
-Fake run(const t3::Program& program, const std::vector<std::uint64_t>& slots, std::uint64_t room = ~std::uint64_t{0},
-         std::uint64_t extra_result = 0) {
+Fake run_with_context(t3::Context& c, const t3::Program& program, const std::vector<std::uint64_t>& slots,
+                      std::uint64_t room = ~std::uint64_t{0}, std::uint64_t extra_result = 0) {
     Fake fake;
     fake.slots = slots;
     fake.flags.assign(slots.size(), 0);
     fake.values.assign(program.ir.insts.size(), 0xDEADBEEFDEADBEEFULL);
     fake.constants = {0x1234, 0xFFFFFFFFFFFFFFFFULL};
-    t3::Context c;
     c.owner = &fake;
     c.C = 0;
     c.room = room;
@@ -188,6 +187,12 @@ Fake run(const t3::Program& program, const std::vector<std::uint64_t>& slots, st
     std::string failure;
     program.enter(c, program.entry(nvr::Image{}, 0, bytes, failure).address);
     return fake;
+}
+
+Fake run(const t3::Program& program, const std::vector<std::uint64_t>& slots, std::uint64_t room = ~std::uint64_t{0},
+         std::uint64_t extra_result = 0) {
+    t3::Context c;
+    return run_with_context(c, program, slots, room, extra_result);
 }
 
 // --- Hand-built IR -------------------------------------------------------------------
@@ -807,6 +812,100 @@ NEURA_TEST(jit, tier_3_packed_float_stores_require_a_narrow_producer) {
     }
     check(numeric, "a rounded binary32 sum stores directly into a four-byte element");
     check(raw, "a binary32 array word can still ask the heap to widen");
+}
+
+// A clean receiver and spare list capacity put each store in the window
+// after capture, before the cut. No helper, allocator or scheduler can
+// supply a missing barrier. Each store has its own invalidation witness.
+NEURA_TEST(jit, tier_3_inline_gc_barriers) {
+    if (!native_runs()) return;
+    using H = nvm::Heap;
+    for (const auto variant : {t3::Variant::Standard, t3::Variant::Concurrent, t3::Variant::ConcurrentSparse}) {
+        Builder b(4);
+        b.f.variant = variant;
+        const auto pointer = [&](unsigned slot) {
+            const auto id = b.value(0, t3::Op::EntryLoad, 64, slot);
+            b.f.insts[id].type = b.f.slot_types[slot] = {t3::Type::Ptr, 0};
+            return id;
+        };
+        const auto object = pointer(0);
+        const auto data = pointer(1);
+        const auto list = pointer(2);
+        const auto value = b.value(0, t3::Op::EntryLoad, 64, 3);
+        const auto counter = b.value(0, t3::Op::EntryCounter, 64);
+        t3::Inst jump;
+        jump.op = t3::Op::Jump;
+        b.add(0, jump);
+        t3::Inst field;
+        field.op = t3::Op::StoreField;
+        field.flags = t3::Effect;
+        field.aux = 1;
+        field.operands[0] = object;
+        field.operands[1] = value;
+        b.add(1, field);
+        t3::Inst element;
+        element.op = t3::Op::StoreElement;
+        element.flags = t3::Effect;
+        element.imm = 8;
+        element.operands[0] = data;
+        element.operands[1] = b.value(1, t3::Op::Const, 1, 0);
+        element.operands[2] = b.value(1, t3::Op::Const, 8, 8);
+        element.operands[3] = value;
+        b.add(1, element);
+        nvr::Exit exit;
+        exit.operation = nvr::StateOp::AppendElement;
+        b.f.exits.push_back(&exit);
+        t3::Inst append;
+        append.op = t3::Op::Append;
+        append.flags = t3::Effect;
+        append.imm = 8;
+        append.aux = 0;
+        append.state = b.state(counter, 0);
+        append.operands[0] = counter;
+        append.operands[1] = list;
+        append.operands[2] = value;
+        b.add(1, append);
+        t3::Inst leave;
+        leave.op = t3::Op::Leave;
+        leave.operands[0] = counter;
+        leave.imm = 9;
+        b.add(1, leave);
+        const auto compiled = compile(std::move(b.f));
+        check(compiled.program != nullptr, "GC store code compiles: " + compiled.failure);
+
+        H heap;
+        heap.track_gc_writes();
+        const auto receiver = heap.create_object(0, 1);
+        const auto bag = heap.create_collection(nvm::EntryKind::List, 0, nvm::ElementWidth::W8, {});
+        heap.append(heap.find(bag), 0);
+        heap.remove(heap.find(bag), 0);
+        heap.clear_gc_dirty(heap.find(receiver));
+        heap.clear_gc_dirty(heap.find(bag));
+        const auto fresh = heap.create_object(0, 0);
+        const auto entry = [&](std::uint64_t id) {
+            const auto* page = reinterpret_cast<const unsigned char*>(heap.handle_table()->pages[0]);
+            std::uintptr_t address;
+            std::memcpy(&address, page + H::page_entries_offset() + id * sizeof(address), sizeof(address));
+            return address;
+        };
+        std::uint64_t slot = 0, live = 4, peak = live, next = 5;
+        std::uint8_t changed = 0;
+        t3::Context context;
+        context.gc_sequence_write = &changed;
+        context.fast_allocation = 1;
+        context.live_cells = &live;
+        context.peak_cells = &peak;
+        context.next_collection = &next;
+        const auto result = run_with_context(context, *compiled.program,
+            {entry(receiver), reinterpret_cast<std::uintptr_t>(&slot), entry(bag), fresh});
+        check(result.left_at == 9 && context.fast_appends == 1 && live == 5 && peak == live, "inline append ran");
+        check(heap.field(heap.find(receiver), 0) == fresh && slot == fresh &&
+              heap.length(heap.find(bag)) == 1 && heap.element(heap.find(bag), 0) == fresh, "all three stores committed");
+        const bool tracked = t3::concurrent_variant(variant);
+        check(heap.gc_dirty(heap.find(receiver)) == tracked, "native field barrier");
+        check(changed == tracked, "native element barrier");
+        check(heap.gc_dirty(heap.find(bag)) == tracked, "native append barrier");
+    }
 }
 
 NEURA_TEST(jit, tier_3_float_heap_field_and_global_moves_preserve_raw_words) {

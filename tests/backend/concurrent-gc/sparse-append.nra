@@ -1,0 +1,55 @@
+// Append the only reference to a fresh object to one of many old lists, each
+// list only once in 251 rounds. While a trace copies the heap, appends take
+// the ordinary path. Afterwards native code appends in place, and until the
+// next collection only its own write barrier records that the list changed.
+// No element or field is stored here, so nothing else marks the lists.
+// The walk around the ring in each round gives a trace time to finish.
+import Std.Program as program;
+
+let Node = class (export id: int) (
+    export let next: Node? = nil;
+);
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last head = new Node(0);
+        let tail = head;
+        for (let i = 1; i < 2048; i += 1) {
+            last node = new Node(i);
+            tail.next = node;
+            tail = node;
+        }
+        tail.next = head;
+        last bags: List<List<Node>> = new;
+        for (let b = 0; b < 251; b += 1) {
+            last bag: List<Node> = new;
+            bags.append(bag);
+        }
+        let wrong = 0;
+        let unused: int64 = 0;
+        let cursor = head;
+        for (let i = 0; i < 120000; i += 1) {
+            // A second, unreachable object per round brings collections sooner.
+            last spare = new Node(-i);
+            unused += (spare.id & 1) as int64;
+            last bag = bags[i % 251];
+            bag.append(new Node(i));
+            if (bag.length == 12) {
+                for (let k = 0; k < 12; k += 1) {
+                    if (bag[k].id != i - 251 * (11 - k)) {
+                        wrong += 1;
+                    }
+                }
+                while (bag.length > 0) {
+                    bag.remove_at(bag.length - 1);
+                }
+            }
+            for (let j = 0; j < 32; j += 1) {
+                cursor = cursor.next as Node;
+            }
+        }
+        // 3840000 steps go around a ring of 2048 exactly 1875 times.
+        return if (wrong == 0 && unused == 60000 && cursor === head)
+            program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

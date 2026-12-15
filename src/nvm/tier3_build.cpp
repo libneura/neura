@@ -1082,7 +1082,7 @@ private:
         case StateOp::WriteGlobal:
         case StateOp::WriteElement:
         case StateOp::WriteComponent:
-            if (!standard_variant(variant_)) return false;
+            if (!inline_overwrites(variant_)) return false;
             break;
         case StateOp::ScalarText:
             if (exit.arguments.size() < 2) return false;
@@ -2039,7 +2039,7 @@ static std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Functi
 
     [[maybe_unused]] const auto omitted = detail::prune_dead_frame_slots(image, ir);
 #ifdef NEURA_TEST_FRAME_HOOKS
-    if (ir.variant == Variant::SparseFrames) {
+    if (sparse_frames(ir.variant)) {
         static const bool audit_liveness = [] {
             const auto* test = std::getenv("NEURA_TIER3_TEST_FRAME_AUDIT");
             return test != nullptr && std::strcmp(test, "1") == 0;
@@ -2137,6 +2137,11 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     return {this, address, index};
 }
 
+// As in jit::Program::run, the generated trampoline has no Clang
+// function-type prefix and may start at the mapping's first byte.
+#if defined(__clang__)
+[[clang::no_sanitize("function")]]
+#endif
 void Program::enter(Context& context, const std::uint8_t* address) const {
     using Trampoline = void (*)(Context*, const void*);
     const auto* base = machine->address();
@@ -2289,7 +2294,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             const bool verify = tier3::verify_enabled();
             original.check_heap = verify;
             if (options_.native_passes && tier3::passes_enabled()) {
-                if (machine_code_ && tier3::standard_variant(variant) && original.entries.size() > 1) {
+                if (machine_code_ && tier3::inline_overwrites(variant) && original.entries.size() > 1) {
                     built.program->function_entry = tier3::specialize_entry(image_, original, 0, verify, checked_loops);
                     built.program->osr_entries = tier3::osr_candidate_entries(original);
                     if (!built.program->osr_entries.empty()) {

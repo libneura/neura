@@ -611,7 +611,11 @@ public:
         const auto now = Clock::now();
         const auto elapsed = now - since_;
         spent_[static_cast<std::size_t>(current_)] += elapsed;
+        if (next == Category::Collection) collection_cpu_start_ = thread_cpu_ns();
         if (current_ == Category::Collection) {
+            const auto stop = thread_cpu_ns();
+            if (collection_cpu_start_ < 0 || stop < collection_cpu_start_) collection_cpu_available_ = false;
+            else collection_cpu_ns_ += static_cast<std::uint64_t>(stop - collection_cpu_start_);
             const auto us = static_cast<std::uint64_t>(std::chrono::ceil<std::chrono::microseconds>(elapsed).count());
             ++collection_intervals_;
             ++collection_us_[std::bit_width(us)];
@@ -649,6 +653,16 @@ public:
     // categories. Exclude probe setup, background work and post-sweep cleanup.
     void collection_mark(Clock::duration elapsed) { collection_mark_ += elapsed; }
     void collection_sweep(Clock::duration elapsed) { collection_sweep_ += elapsed; }
+    struct ConcurrentStats {
+        std::uint64_t started = 0, adopted = 0, reused = 0, fallback = 0, submitted = 0;
+        std::uint64_t cached = 0, submitted_pages = 0, credited = 0;
+        // Worker counters read only after shutdown.
+        std::uint64_t released = 0, cpu_ns = 0, swept_pages = 0, reclaimed = 0;
+    };
+    // Accumulate after the helper has joined. No output from an SDK
+    // execution until the caller asks for the timeline.
+    void concurrent_gc(const ConcurrentStats& sample) noexcept;
+    void auto_gc(bool promoted) noexcept { ++auto_runs_[promoted]; }
     void verified_gc_epoch() { ++verified_gc_epochs_; }
     void retired_bytes(std::uint64_t bytes) { retired_bytes_ += bytes; }
 
@@ -667,10 +681,16 @@ private:
     Clock::duration collection_mark_{};
     Clock::duration collection_sweep_{};
     std::array<std::uint64_t, 65> collection_us_{};
+    static std::int64_t thread_cpu_ns() noexcept;
+    std::int64_t collection_cpu_start_ = 0;
+    std::uint64_t collection_cpu_ns_ = 0;
+    bool collection_cpu_available_ = true;
     std::uint64_t collection_intervals_ = 0;
     std::uint64_t max_collection_us_ = 0;
     std::uint64_t retired_bytes_ = 0;
     std::uint64_t verified_gc_epochs_ = 0;
+    std::optional<ConcurrentStats> concurrent_;
+    std::array<std::uint64_t, 2> auto_runs_{};
 };
 
 // The highest tier the process allows: NEURA_TIER=0, 1, or 2 lowers it for

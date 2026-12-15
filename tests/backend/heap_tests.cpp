@@ -3,6 +3,7 @@
 // sweeping, and the cell accounting of each kind.
 
 #include "ir-optimization/support.hpp"
+#include "allocation_fault.hpp"
 #include "nvm/addressable.hpp"
 #include "nvm/heap.hpp"
 #include "nvm/mark_probe.hpp"
@@ -461,6 +462,29 @@ NEURA_TEST(heap, traversal_visits_references_by_plan_and_flag) {
     collection.visit_elements([&](std::uint64_t bits) { seen.push_back(bits); });
     check(seen == std::vector<std::uint64_t>{target, 0}, "a builder visits its elements");
     check(collection.references().size() == 2 && collection.references()[0] == target, "builder references");
+}
+
+NEURA_TEST(heap, a_failed_replacement_page_preserves_the_exact_cut) {
+    Heap heap;
+    heap.track_gc_writes();
+    // One sparse sealed page and an unsealed page with no survivors.
+    for (unsigned i = 0; i < 300; ++i) heap.create_object(1, 2);
+    const auto kept = live(heap, 17);
+    heap.mark_page(17);
+    Heap::SweepBatch batch;
+    AllocationFault fault(1);
+    const auto cells = heap.sweep_pages(batch);
+    const bool failed = fault.fired();
+    fault.disarm();
+    check(failed, "replacement allocation failed during the cut");
+    check(cells == 299 * 3 && batch.handles() == 45 && batch.cells() == 45 * 3,
+          "only the second page proceeded to the worker");
+    check(heap.find(17) == kept && heap.next_live(0) == 17 && !heap.next_live(17),
+          "the first page used its exact bitmap for inline sweep");
+    check(heap.create_object(1, 2) == 301, "allocation continued at the old frontier");
+    batch.sweep();
+    batch.merge(heap);
+    check(heap.check().empty(), "consistent heap after mixed fallback");
 }
 
 NEURA_TEST(heap, sweep_frees_unmarked_entries_in_handle_order) {

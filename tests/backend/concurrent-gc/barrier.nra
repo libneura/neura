@@ -1,0 +1,81 @@
+// Store the only reference to a fresh object into old storage: an object
+// field, a list element, an appended list slot and an array element. Read each
+// one back just before it is overwritten, many collections later. A store that
+// a concurrent trace does not see leaves an invalid handle behind.
+import Std.Program as program;
+
+let Node = class (export id: int) (
+    export let next: Node? = nil;
+    export let extra: Node? = nil;
+);
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        // This ring is never written again, so a trace can reuse its rows.
+        last head = new Node(0);
+        let tail = head;
+        for (let i = 1; i < 4096; i += 1) {
+            last node = new Node(i);
+            tail.next = node;
+            tail = node;
+        }
+        tail.next = head;
+        // The loop below overwrites one field of each node of this ring in turn.
+        last targets = new Node(-1);
+        let target_tail = targets;
+        for (let i = 1; i < 768; i += 1) {
+            last node = new Node(-1 - i);
+            target_tail.next = node;
+            target_tail = node;
+        }
+        target_tail.next = targets;
+        last slots: List<Node> = new;
+        for (let i = 0; i < 509; i += 1) {
+            slots.append(new Node(-5000 - i));
+        }
+        last bag: List<Node> = new;
+        let fixed: Node[] = [new Node(-1), new Node(-2), new Node(-3), new Node(-4),
+            new Node(-5), new Node(-6), new Node(-7)];
+        let wrong = 0;
+        let writer = targets;
+        let cursor = head;
+        for (let i = 0; i < 120000; i += 1) {
+            // Field of an old object, stored 768 rounds ago.
+            if (writer.extra != nil && (writer.extra as Node).id != i - 768) {
+                wrong += 1;
+            }
+            writer.extra = new Node(i);
+            writer = writer.next as Node;
+            // Element of an old list, stored 509 rounds ago.
+            if (i >= 509 && slots[i % 509].id != 1000000 + i - 509) {
+                wrong += 1;
+            }
+            slots[i % 509] = new Node(1000000 + i);
+            // Appended to an old list, drained every 601 rounds.
+            bag.append(new Node(2000000 + i));
+            if (bag.length == 601) {
+                for (let k = 0; k < 601; k += 1) {
+                    if (bag[k].id != 2000000 + i - 600 + k) {
+                        wrong += 1;
+                    }
+                }
+                while (bag.length > 0) {
+                    bag.remove_at(bag.length - 1);
+                }
+            }
+            // Element of an old array, stored 679 rounds ago.
+            if (i % 97 == 0) {
+                last slot = (i / 97) % 7;
+                if (i >= 679 && fixed[slot].id != 3000000 + i - 679) {
+                    wrong += 1;
+                }
+                fixed[slot] = new Node(3000000 + i);
+            }
+            for (let j = 0; j < 3; j += 1) {
+                cursor = cursor.next as Node;
+            }
+        }
+        // 360000 steps around a ring of 4096 end 3648 nodes past its head.
+        return if (wrong == 0 && cursor.id == 3648) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

@@ -112,6 +112,7 @@ title = "Runtime"
 plate = "tape"
 pages = [
   { source = "docs/runtime/NVM.md", label = "Neura Virtual Machine" },
+  { source = "docs/design/ConcurrentGC.md", label = "Concurrent garbage collection" },
   { source = "docs/design/NVMMulticoreScheduler.md", label = "Multicore scheduler design" },
   { source = "tests/bench-service/prepared/README.md", label = "Prepared host compatibility checks" },
   { source = "docs/runtime/Service.md", label = "Runtime service" },

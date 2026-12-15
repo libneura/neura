@@ -227,8 +227,8 @@ function(expect_tier_time label stderr)
     endif()
 endfunction()
 
-# The step-count lines of a fixed run are those of the runtime without the
-# time line, which follows them.
+# The default auto policy keeps hello serial at both tiers. Its decision
+# follows the step counts and precedes the final timing line.
 string(CONCAT hello_tier_lines
     "tier: blocks 51, hinted 2, attempted 0, lifted 0 (0 by hint, 0 by search), hints rejected 0; proving 0.0 ms, searching 0.0 ms\n"
     "tier: steps 18: tier 2 0.0% (in regions 0), tier 1 88.9% (lifted 0, wired 0, empty 16), tier 0 11.1% (reference 2, declined 0)\n"
@@ -252,6 +252,7 @@ foreach(tier IN ITEMS 2 0)
     else()
         set(expected_lines "${hello_tier_lines}")
     endif()
+    string(APPEND expected_lines "tier: GC auto: serial 1, concurrent 0\n")
     neura(tier_stats "${TEST_DIR}" run --tier=${tier} --jit=off --tier-stats "${TEST_DIR}/hello.nvr")
     if(NOT tier_stats_status STREQUAL "0" OR NOT tier_stats_stdout STREQUAL "Hello, World!\n")
         message(FATAL_ERROR "--tier-stats at tier ${tier} changed the run\n${tier_stats_stdout}${tier_stats_stderr}")

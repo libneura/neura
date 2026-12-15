@@ -22,6 +22,10 @@
 #include "ui_layouts.hpp"
 
 #ifndef NEURA_WASM_RUNTIME
+#if defined(__linux__)
+#include <sched.h>
+#endif
+#include "concurrent_gc.hpp"
 #include "concurrent_object_mark_probe.hpp"
 #include "rolling_final_mark.hpp"
 #include "driver.hpp"
@@ -1185,6 +1189,25 @@ public:
         stop_queued_scalars();
         stop_scalar_pool();
         stop_parallel_workers();
+        if (times_ && limits_.gc == GCMode::Auto && !item_ && !fleet_heap_ && !shadow_role_ &&
+            !limits_.background_heap_release && !limits_.verify_background_mark && !limits_.verify_concurrent_object_mark)
+            times_->auto_gc(concurrent_gc_ && !auto_waiting_);
+        if (concurrent_gc_) {
+            concurrent_gc_->close();
+            if (times_ && !auto_waiting_) {
+                times_->concurrent_gc(concurrent_gc_->stats);
+                if (gc_reserve_) {
+                    const auto& a = heap_.allocation_stats();
+                    std::fprintf(stderr, "tier: GC reserve: chunk refills %llu, hits %llu, large blocks %llu, "
+                                 "handle pages %llu, hard collections %llu\n",
+                                 static_cast<unsigned long long>(a.chunk_refills),
+                                 static_cast<unsigned long long>(a.reserve_hits),
+                                 static_cast<unsigned long long>(a.large_blocks),
+                                 static_cast<unsigned long long>(a.page_refills),
+                                 static_cast<unsigned long long>(gc_hard_collections_));
+                }
+            }
+        }
         if (mark_probe_) finish_mark_probe(true);
         if (concurrent_object_probe_ && concurrent_object_probe_->detached_enabled())
             concurrent_object_probe_->note_detached_completion(heap_.drain_detached_release());
@@ -1424,10 +1447,44 @@ public:
 #endif
     }
 
+#ifndef NEURA_WASM_RUNTIME
+    // Only ordinary reference-scheduler runs own all mutations. Destructure
+    // the complete SDK configuration so adding a mode requires an explicit
+    // decision here. Resource bounds, tier settings, passive statistics,
+    // host modes and isolated map workers do not change heap ownership.
+    static bool ordinary_gc_execution(const RunLimits& limits) {
+        const auto& [max_steps, max_frames, max_heap_cells, max_stack_cells, keep_regions_at_end,
+                     max_handles, profile, block_observer, graph_device, tier, tier_cache, jit_mode,
+                     tier_times, max_tasks, task_quantum, max_queued_messages, max_pending_requests,
+                     max_held_answer_cells, host_modes, parallel_workers, chooser, observer, task_dump,
+                     schedule, tier_shadow, tier_check_off, gc, background_heap_release,
+                     verify_background_mark, verify_concurrent_object_mark, scalar_pair_evidence,
+                     channel_commit_observer, host_scope_tracking, join_commit_observer, observable_stream,
+                     worker_heap_read_evidence, scoped_app_request_steps, scoped_app_receive_import,
+                     scoped_app_cleanup_steps, scoped_app_checkpoint_margin, reference_pair_reservation,
+                     scoped_app_credit_lanes, prepared_spawn_evidence, scheduler_execution,
+                     reject_first_resident_peer_result, reject_first_resident_peer_head] = limits;
+        // The debugger retains regions for inspection. Coverage uses a
+        // per-block callback. Neither is an ordinary execution.
+        return scheduler_execution == SchedulerExecution::Reference && !keep_regions_at_end &&
+               !block_observer && !graph_device && !chooser && !tier_shadow && !tier_check_off &&
+               !scalar_pair_evidence && !channel_commit_observer && !host_scope_tracking &&
+               !join_commit_observer && !observable_stream && !worker_heap_read_evidence &&
+               !scoped_app_request_steps && scoped_app_receive_import == nvr::absent &&
+               !scoped_app_cleanup_steps && !scoped_app_checkpoint_margin && !reference_pair_reservation &&
+               !scoped_app_credit_lanes && !prepared_spawn_evidence &&
+               !reject_first_resident_peer_result && !reject_first_resident_peer_head;
+    }
+#endif
+
     // Tier 1 runs without a graph device, below the process's ceiling. A
     // run without a shared cache keeps its own and gives it to its parallel
     // items.
     void setup_tier() {
+        const bool diagnostic_gc = limits_.background_heap_release || limits_.verify_background_mark ||
+                                   limits_.verify_concurrent_object_mark;
+        if (limits_.gc == GCMode::Concurrent && diagnostic_gc)
+            throw std::invalid_argument("concurrent GC cannot be combined with another GC policy");
         setup_concurrent_object_probe();
         setup_scoped_app_budgets();
         // Setting up an execution is part of loading for --tier-stats.
@@ -1500,6 +1557,22 @@ public:
                     begin_gc_journal_epoch();
                 }
             }
+        }
+        // Choose the write policy before compiling anything. Auto never
+        // swaps a live native chain or compiles a second copy on promotion.
+        if (limits_.gc != GCMode::Serial && !diagnostic_gc && !item_ && ordinary_gc_execution(limits_) &&
+            !tier_shadow_enabled() && !tier_check_enabled() && !verify_vm_roots_ && !gc_journal_ &&
+            (limits_.gc == GCMode::Concurrent ||
+             (limits_.gc == GCMode::Auto && auto_gc_candidate() && gc_parallelism_available()))) {
+            try {
+                concurrent_gc_ = std::make_unique<detail::ConcurrentGC>();
+                auto_waiting_ = limits_.gc == GCMode::Auto;
+                heap_.track_gc_writes();
+                gc_native_limit_ = next_collection_;
+                const auto* option = std::getenv("NEURA_EXPERIMENT_GC_RESERVE");
+                gc_reserve_ = option && std::string_view(option) == "1";
+                if (gc_reserve_) heap_.enable_chunk_reserve();
+            } catch (const std::bad_alloc&) { /* Keep the ordinary collector. */ }
         }
 #endif
 #ifdef NEURA_WASM_RUNTIME
@@ -1968,6 +2041,9 @@ public:
         // A fleet's member has no shadow (NEURA_TIER_CHECK=2).
         if (shadow_) shadow_leave_fleet();
         fleet_heap_ = &heap;
+#ifndef NEURA_WASM_RUNTIME
+        concurrent_gc_.reset(); // No helper per fleet member.
+#endif
         reject_gc_journal_epoch();
         try {
             start();
@@ -3483,6 +3559,7 @@ private:
         if (resident_spawn_authority_ && (event.kind != Event::Kind::Completed || event.status != 0))
             resident_spawn_authority_->abandon();
 #ifndef NEURA_WASM_RUNTIME
+        if (concurrent_gc_) concurrent_gc_->close();
         stop_resident_scope();
         discard_future_heap_read();
         restore_all_persistent_hosts();
@@ -4102,8 +4179,12 @@ private:
         std::span<const ManagedRoot> other;
     };
 
-    void mark_reachable(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
-                        const PublishedRoots* published = nullptr) {
+    // Count nonleaf rows during the ordinary traversal only when deciding
+    // whether to schedule concurrent work. No second heap walk at the cut.
+    template<bool CountRows = false>
+    std::size_t mark_reachable(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
+                               const PublishedRoots* published = nullptr) {
+        std::size_t rows = 0;
         const auto mark_root = [&](std::uint64_t handle) { mark(handle); };
         if (published) {
             for (const auto& root : published->worker) mark_root(root.handle);
@@ -4125,9 +4206,10 @@ private:
             while (!mark_work_.empty()) {
                 const auto item = mark_work_.back();
                 mark_work_.pop_back();
+                if constexpr (CountRows) ++rows;
                 visit_heap_edges(item, mark_child);
             }
-            return;
+            return rows;
         }
         while (!mark_work_.empty() || !channel_work_.empty()) {
             if (!channel_work_.empty()) {
@@ -4138,8 +4220,10 @@ private:
             }
             const auto item = mark_work_.back();
             mark_work_.pop_back();
+            if constexpr (CountRows) ++rows;
             visit_heap_edges(item, mark_root);
         }
+        return rows;
     }
 
 #ifndef NEURA_WASM_RUNTIME
@@ -4819,6 +4903,74 @@ private:
         } catch (const std::bad_alloc&) { proof.fallback(); }
     }
 
+    static constexpr std::size_t auto_min_rows = 512;
+    static constexpr std::uint64_t auto_min_reclaimed = 256;
+
+    // Consult CPU availability once, and only for plausible graph workloads.
+    static bool gc_parallelism_available() {
+#if defined(__linux__)
+        cpu_set_t cpus;
+        if (sched_getaffinity(0, sizeof(cpus), &cpus) == 0) return CPU_COUNT(&cpus) > 1;
+#endif
+        return std::thread::hardware_concurrency() != 1;
+    }
+
+    // A linked layout in the type table alone can be unused (for example
+    // an imported error type). Look at actual allocation sites. Stop at a
+    // fixed budget on complex images and let the real collections decide.
+    bool auto_gc_candidate() const {
+        using enum nvr::TypeKind;
+        if (limits_.profile || image_.layouts.empty() ||
+            limits_.max_heap_cells <= auto_min_rows + auto_min_reclaimed) return false;
+        unsigned budget = 4096;
+        for (const auto& fn : image_.functions) {
+            for (const auto& block : fn.blocks) {
+                for (const auto& exit : block.exits) {
+                    if (budget-- == 0) return true;
+                    if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::AllocateObject) continue;
+                    for (const auto field : image_.layouts[exit.immediate].fields) {
+                        if (budget-- == 0) return true;
+                        const auto& target = type(field);
+                        if (target.kind == Array || target.kind == List) {
+                            const auto element = type(target.reference).kind;
+                            if (nvr::is_reference(element) || element == Aggregate) return true;
+                        } else if (target.kind == Object) {
+                            for (const auto child : image_.layouts[target.reference].fields) {
+                                if (budget-- == 0 || nvr::is_reference(type(child).kind)) return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    template<class Visit>
+    void gc_roots(std::span<const std::uint64_t> temporary, const Heap::Builder* builder, const Visit& visit) {
+        visit_roots(temporary, builder, visit, [&](auto handle, WorkerRootSource) { visit(handle); },
+                    [&](auto, auto handle, TaskRootSource) { visit(handle); });
+    }
+
+    void advance_gc(std::uint64_t cells, std::span<const std::uint64_t> temporary, const Heap::Builder* builder) {
+        // Once a packet has been submitted (or refused), leave the rest
+        // of this allocation window on the ordinary native fast path.
+        gc_native_limit_ = next_collection_;
+        gc_trace_due_ = false;
+        if (!collections_ || !heap_.last_handle() || next_collection_ == limits_.max_heap_cells ||
+            cells >= next_collection_ - std::min(live_cells_, next_collection_)) return;
+        if (gc_reserve_) concurrent_gc_->refill(heap_);
+        concurrent_gc_->advance(heap_,
+            [&](const auto& visit) { gc_roots(temporary, builder, visit); },
+            [&](auto item, const auto& visit) { visit_heap_edges(item, visit); });
+        // Ask native allocations to return here for another slice. This
+        // only lowers the inline fast-path limit, never the GC threshold.
+        if (concurrent_gc_->copying()) {
+            gc_trace_due_ = true;
+            gc_native_limit_ = 0;
+        }
+    }
+
     void finish_mark_probe(bool wait) {
         using Result = detail::MarkProbe::Result;
         const auto result = mark_probe_->finish(wait);
@@ -4879,8 +5031,33 @@ private:
 #endif
         TierTimes::Clock::time_point phase_start{};
         if (times_) phase_start = TierTimes::Clock::now();
+        const bool resources = scheduler_ && (!scheduler_->channels.empty() || !scheduler_->timers.empty() ||
+                                             !scheduler_->guards.empty());
         bool installed_rooted_cut=false;
 #ifndef NEURA_WASM_RUNTIME
+        bool page_sweep = false;
+        std::size_t rows = 0;
+        if (concurrent_gc_) {
+            // Copying the task root table is additional owner work that
+            // cannot be amortized by a forest on high fan-out schedules.
+            gc_trace_due_ = !scheduler_ || scheduler_->tasks.size() <= detail::TraceForest::slice_rows;
+            const bool eligible = soft_allocation && !published && gc_trace_due_;
+            if (const auto* forest = concurrent_gc_->take(heap_, eligible, limits_.gc == GCMode::Auto)) {
+                page_sweep = !resources && concurrent_gc_->can_sweep(heap_);
+                const auto roots = [&](const auto& visit) { gc_roots(temporary_roots, allocation, visit); };
+                const auto edges = [&](auto item, const auto& visit) { visit_heap_edges(item, visit); };
+                const bool changed = *concurrent_gc_->sequence_barrier() != 0;
+                const auto clean = page_sweep
+                    ? forest->apply<true>(heap_, roots, edges, [](auto, const auto&) {},
+                                          [](auto) { return false; }, channel_work_, changed)
+                    : forest->apply(heap_, roots, edges,
+                                    [&](auto handle, const auto& visit) { visit_scheduler_edges(handle, visit); },
+                                    [&](auto handle) { return scheduler_object(handle); }, channel_work_, changed);
+                concurrent_gc_->applied(clean);
+                gc_trace_due_ = clean >= detail::TraceForest::slice_rows / 2;
+                installed_rooted_cut = true;
+            }
+        }
         bool detach_immutable=false;
         if (concurrent_object_probe_) {
             auto& proof=*concurrent_object_probe_;
@@ -4920,7 +5097,17 @@ private:
             }
         }
 #endif
-        if (!installed_rooted_cut) mark_reachable(temporary_roots, allocation, published);
+        if (!installed_rooted_cut) {
+#ifndef NEURA_WASM_RUNTIME
+            if (gc_trace_due_) {
+                // A full slice of nonleaf entries is the minimum opening
+                // cohort. Large text buffers can have many cells but no edges.
+                rows = mark_reachable<true>(temporary_roots, allocation, published);
+                gc_trace_due_ = rows >= detail::TraceForest::slice_rows;
+            } else
+#endif
+                mark_reachable(temporary_roots, allocation, published);
+        }
         if (times_) times_->collection_mark(TierTimes::Clock::now() - phase_start);
 #ifndef NEURA_WASM_RUNTIME
         if (rolling_final_) [[unlikely]] {
@@ -4978,12 +5165,11 @@ private:
             }
         }
 #endif
-        const bool resources = scheduler_ && (!scheduler_->channels.empty() || !scheduler_->timers.empty() ||
-                                             !scheduler_->guards.empty());
-        // The sweep runs in handle order. Nothing it does depends on the
-        // order: releasing scheduler records and subtracting cells commute.
+        // Only the ordered sweep can release scheduler records. Pages
+        // handed to the worker have no remaining owner-side callbacks.
         bool background_release = false;
 #ifndef NEURA_WASM_RUNTIME
+        const auto before_sweep = live_cells_;
         background_release = limits_.background_heap_release && !limits_.verify_background_mark && !item_ && !fleet_heap_ && !shadow_role_;
 #endif
         if (times_) phase_start = TierTimes::Clock::now();
@@ -4997,7 +5183,13 @@ private:
         };
         std::size_t retired;
 #ifndef NEURA_WASM_RUNTIME
-        if (detach_immutable) {
+        if (page_sweep) {
+            remove_live_cells(concurrent_gc_->sweep(heap_));
+            retired = 0;
+        } else if (concurrent_gc_ && concurrent_gc_->running()) {
+            heap_.sweep_detached(dropped, concurrent_gc_->staging());
+            retired = concurrent_gc_->flush();
+        } else if (detach_immutable) {
             retired=heap_.sweep_detached_immutable(dropped);
             concurrent_object_probe_->note_detached_submission(retired);
         } else
@@ -5013,6 +5205,25 @@ private:
         std::erase_if(soft_cells_, [&](std::uint64_t handle) { return !heap_.find(handle); });
         const auto headroom = limits_.max_heap_cells - live_cells_;
         next_collection_ = live_cells_ + std::min(headroom, std::max<std::uint64_t>(256, live_cells_ / 2));
+#ifndef NEURA_WASM_RUNTIME
+        if (concurrent_gc_) {
+            // Do not start a thread while constructing an entirely live
+            // graph. Wait for evidence of turnover on an ordinary sweep.
+            gc_trace_due_ = gc_trace_due_ && !concurrent_gc_->resting() &&
+                            next_collection_ < limits_.max_heap_cells &&
+                            (concurrent_gc_->running() || before_sweep - live_cells_ >= detail::TraceForest::slice_rows);
+            if (auto_waiting_) {
+                // Count rows during the existing mark. Require two useful
+                // windows so construction or one burst cannot start a helper.
+                const bool useful = gc_trace_due_ && soft_allocation && !published && !resources &&
+                                    rows >= auto_min_rows && before_sweep - live_cells_ >= auto_min_reclaimed;
+                auto_waiting_ = !(auto_candidate_ && useful);
+                auto_candidate_ = useful;
+                if (auto_waiting_) gc_trace_due_ = false;
+            }
+            gc_native_limit_ = gc_trace_due_ ? 0 : next_collection_;
+        }
+#endif
     }
 
 #ifndef NEURA_WASM_RUNTIME
@@ -5357,6 +5568,10 @@ private:
             fault(TrapKind::HeapLimit, std::string(action) + std::to_string(cells) + " cells");
         }
 #ifndef NEURA_WASM_RUNTIME
+        if (concurrent_gc_) [[unlikely]] {
+            if (cells > limits_.max_heap_cells - live_cells_) ++gc_hard_collections_;
+            if (gc_trace_due_) advance_gc(cells, temporary_roots, allocation);
+        }
         if (rolling_final_ && rolling_final_->can_arm()) [[unlikely]] {
             // A below-soft ordinary allocation boundary. Do not defer a
             // collection, any hard-limit check, or a Builder/temporary root.
@@ -5394,6 +5609,10 @@ private:
             const auto projected = live_cells_ + cells;
             next_collection_ = projected + std::min(limits_.max_heap_cells - projected,
                                                     std::max<std::uint64_t>(256, projected / 2));
+#ifndef NEURA_WASM_RUNTIME
+            // A large buffer may have extended an idle native window.
+            if (concurrent_gc_ && !gc_trace_due_) gc_native_limit_ = next_collection_;
+#endif
         }
     }
 
@@ -19157,9 +19376,7 @@ private:
             const auto* authority = escrow_authority_frames(packet.key.task);
             if (!authority || !authority->empty() || packet.key.task == scheduler_->current)
                 throw std::logic_error("ordinary escrow collection: detached task still has authority frames");
-            auto& saved = proof.packets[i].emplace();
-            saved.key = packet.key;
-            saved.count = packet.count;
+            auto& saved = proof.packets[i].emplace(EscrowCollectionProbe::Slot{packet.key, {}, packet.count});
             for (std::size_t j = 0; j < packet.count; ++j) {
                 const auto& root = packet.roots[j];
                 if (root.handle == 0 || root.handle > heap_.last_handle())
@@ -20491,6 +20708,11 @@ private:
             return;
         }
         if (cells <= next_collection_ - std::min(live_cells_, next_collection_)) {
+#ifndef NEURA_WASM_RUNTIME
+            // These are speculative seeds. The real append safepoint
+            // includes the receiver and incoming typed words below.
+            if (gc_trace_due_) [[unlikely]] advance_gc(cells, {}, nullptr);
+#endif
             store();
             add_live_cells(cells);
 #ifndef NEURA_WASM_RUNTIME
@@ -21567,6 +21789,10 @@ private:
     std::unique_ptr<NativeJoinTable> native_join_parks_;
     std::unique_ptr<PreparedChildStamps> prepared_child_stamps_;
     std::optional<FutureHeapRead> future_heap_read_;
+    std::unique_ptr<detail::ConcurrentGC> concurrent_gc_;
+    bool gc_reserve_ = false, gc_trace_due_ = false;
+    bool auto_waiting_ = false, auto_candidate_ = false;
+    std::uint64_t gc_hard_collections_ = 0, gc_native_limit_ = 0;
     std::unique_ptr<detail::MarkProbe> mark_probe_;
     std::unique_ptr<detail::ConcurrentObjectMarkProbe> concurrent_object_probe_;
     std::unique_ptr<detail::RollingFinalMark> rolling_final_;

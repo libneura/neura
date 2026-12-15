@@ -652,6 +652,8 @@ struct ResidentScopeStats {
 
 };
 
+enum class GCMode : std::uint8_t { Auto, Serial, Concurrent };
+
 struct RunLimits {
     // Block evaluations, counting every block entered.
     std::uint64_t max_steps = 100'000'000;
@@ -749,6 +751,9 @@ struct RunLimits {
     // (`neura run --record` and `--replay`) says so here, and the run says
     // the oracle is not applied.
     const char* tier_check_off = nullptr;
+    // Auto starts serial and promotes only after repeated productive
+    // collections. The diagnostic policies below suppress auto placement.
+    GCMode gc = GCMode::Serial; // CLI run/test select Auto by default.
     // Native, opt-in: free eligible storage on a helper after the VM has
     // already reclaimed its handles and cells. The mark/sweep and all VM
     // accounting remain deterministic. No helper for parallel items,

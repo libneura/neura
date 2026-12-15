@@ -1,0 +1,42 @@
+// Retain a long cycle through just its head. Replace another edge repeatedly,
+// alternating between a rooted node and a newly allocated, self-linked node.
+import Std.Program as program;
+
+let Node = class (export id: int) (
+    export let next: Node? = nil;
+    export let extra: Node? = nil;
+);
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last large = args.length != 0;
+        last length = if (large) 8192 else 768;
+        last rounds = if (large) 524288 else 12288;
+        last head = new Node(0);
+        let tail = head;
+        for (let i = 1; i < length; i += 1) {
+            last node = new Node(i);
+            tail.next = node;
+            tail = node;
+        }
+        tail.next = head;
+        let cursor = head;
+        let total: int64 = 0;
+        for (let i = 0; i < rounds; i += 1) {
+            last fresh = new Node(i);
+            fresh.next = fresh;
+            head.extra = fresh;
+            for (let j = 0; j < 8; j += 1) {
+                total += (cursor.id & 7) as int64;
+                cursor = cursor.next as Node;
+            }
+            total += ((head.extra as Node).next as Node).id as int64;
+            head.extra = cursor;
+        }
+        // Each group of eight adds 0 through 7 and the current round.
+        last n = rounds as int64;
+        last expected = n * (n - 1) / 2 + 28 * n;
+        return if (cursor === head && total == expected && tail.extra == nil)
+            program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

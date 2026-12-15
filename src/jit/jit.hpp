@@ -132,6 +132,11 @@ public:
     Program(const Program&) = delete;
     Program& operator=(const Program&) = delete;
 
+    // Generated code has no Clang function-type prefix. Checking for one
+    // would read before the executable mapping, including during the probe.
+#if defined(__clang__)
+    [[clang::no_sanitize("function")]]
+#endif
     void run(Context& context) const { entry_(&context); }
     std::size_t size() const { return size_; }
     // The first byte of the code, for code with several entry points.

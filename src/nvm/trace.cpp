@@ -269,6 +269,7 @@ Trace record(const nvr::Image& image, const Bindings& bindings, std::span<const 
         throw std::invalid_argument("ordinary native scalar object stores do not support recording or replay");
     if (limits.scheduler_execution == SchedulerExecution::ResidentNumericPollAdoption)
         throw std::invalid_argument("resident numeric-poll adoption does not support recording or replay");
+    limits.gc = neura::nvm::GCMode::Serial; // Keep trace heap accounting on the serial path.
     if (limits.verify_concurrent_object_mark)
         throw std::invalid_argument("concurrent object mark verification is not available while recording");
     if (limits.observable_stream) throw std::invalid_argument("v1-v4 recording cannot own an experimental observable stream");
@@ -590,6 +591,7 @@ Replay replay(const nvr::Image& image, const Trace& expected, std::span<const st
         throw std::invalid_argument("ordinary native scalar object stores do not support recording or replay");
     if (limits.scheduler_execution == SchedulerExecution::ResidentNumericPollAdoption)
         throw std::invalid_argument("resident numeric-poll adoption does not support recording or replay");
+    limits.gc = neura::nvm::GCMode::Serial; // Keep trace heap accounting on the serial path.
     if (limits.verify_concurrent_object_mark)
         throw std::invalid_argument("concurrent object mark verification is not available while replaying");
     if (limits.observable_stream) throw std::invalid_argument("v1-v4 replay cannot own an experimental observable stream");

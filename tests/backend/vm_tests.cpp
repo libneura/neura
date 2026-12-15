@@ -12,6 +12,7 @@
 #include "platform/host_memory.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <fstream>
@@ -928,6 +929,145 @@ NEURA_TEST(vm, host_completions_are_checked_before_they_become_values) {
         } else {
             rejected(nested, value, "host value nesting exceeds 128");
         }
+    }
+}
+
+NEURA_TEST(vm, concurrent_gc_requires_ordinary_execution) {
+    const auto image = nvr::load(nvr::encode(garbage_collection_image()));
+    const auto enabled = [&](nvm::RunLimits limits) {
+        nvm::TierTimes times(nvm::TierTimes::Clock::now());
+        limits.gc = nvm::GCMode::Concurrent;
+        limits.tier_times = &times;
+        limits.tier = 0;
+        const auto result = nvm::run(image, {}, {}, limits);
+        check(result.completed && result.status == 0, "GC eligibility control completed");
+        return times.describe(nvm::TierTimes::Clock::now()).find("tier: concurrent GC:") != std::string::npos;
+    };
+    if (!nvm::tier_check_enabled() && !nvm::tier_shadow_enabled() && !std::getenv("NEURA_VERIFY_VM_ROOTS") &&
+        !std::getenv("NEURA_EXPERIMENT_GC_JOURNAL"))
+        check(enabled({}), "ordinary execution admits the collector");
+    nvm::RunLimits debug;
+    debug.keep_regions_at_end = true;
+    check(!enabled(debug), "debugger keeps serial GC");
+    nvm::RunLimits coverage;
+    coverage.block_observer = [](auto, auto) {};
+    check(!enabled(coverage), "coverage keeps serial GC");
+    nvm::RunLimits scoped;
+    scoped.host_scope_tracking = true;
+    check(!enabled(scoped), "private host scope tracking keeps serial GC");
+}
+
+// Each callback keeps its input across allocation churn and a reentrant host
+// request. The host converts arrays larger than the initial collection
+// threshold, so even a partially built answer needs temporary roots.
+NEURA_TEST(vm, concurrent_gc_preserves_nested_callback_values) {
+    using Kind = nvr::TypeKind;
+    using nvm::HostCompletion;
+    using nvm::HostType;
+    using nvm::HostValue;
+    auto model = garbage_collection_image();
+    model.imports = {{"neura.test.exchange", 1, {3}, 3, 7}};
+    const auto exchange = [](std::uint32_t input, std::uint32_t resume, std::uint32_t error) {
+        nvr::Exit host;
+        host.kind = nvr::ExitKind::Host;
+        host.arguments = {{ValueKind::Slot, 3, input}};
+        host.result_slot = 1;
+        host.resume = resume;
+        host.error_slot = 2;
+        host.error_resume = error;
+        return one_exit(host);
+    };
+    auto& main = model.functions.front();
+    main.frame_types = {3, 3, 7};
+    main.blocks = {exchange(0, 1, 2), exchange(1, 2, 2), main.blocks.back()};
+
+    nvr::Function callback;
+    callback.parameter_count = 1;
+    callback.result_type = 3;
+    callback.frame_types = {3, 3, 7, 4};
+    // Keep one full capture slice rooted in each suspended callback.
+    // Otherwise the small-graph policy would exercise only serial fallback.
+    callback.frame_types.resize(68, 4);
+    for (std::uint32_t slot = 4; slot < callback.frame_types.size(); ++slot) {
+        const auto next = static_cast<std::uint32_t>(callback.blocks.size() + 1);
+        callback.blocks.push_back(state_block(nvr::StateOp::AllocateObject, next, slot));
+    }
+    const auto churn = [&] {
+        for (unsigned i = 0; i < 256; ++i) {
+            const auto next = static_cast<std::uint32_t>(callback.blocks.size() + 1);
+            callback.blocks.push_back(state_block(nvr::StateOp::AllocateObject, next, 3));
+        }
+    };
+    churn();
+    const auto call = static_cast<std::uint32_t>(callback.blocks.size());
+    callback.blocks.push_back(exchange(0, call + 1, 0));
+    churn();
+    nvr::Exit back;
+    back.kind = nvr::ExitKind::Return;
+    back.arguments = {{ValueKind::Slot, 3, 1}};
+    callback.blocks.push_back(one_exit(back));
+    // Recover from a failed request with the original argument.
+    callback.blocks[call].exits.front().error_resume = static_cast<std::uint32_t>(callback.blocks.size());
+    back.arguments.front().index = 0;
+    callback.blocks.push_back(one_exit(back));
+    model.functions.push_back(std::move(callback));
+    model.callbacks = {{"neura.test.nested", 1, 2}};
+    const auto image = nvr::load(nvr::encode(model));
+
+    class Exchange final : public nvm::HostService {
+    public:
+        explicit Exchange(bool reject) : reject_(reject) {}
+        const nvm::HostSignature& signature() const override { return signature_; }
+        HostCompletion invoke(const nvm::HostRequest& request) override {
+            const auto seq = request.sequence;
+            check(seq == requests++ && seq < 4, "nested exchange order");
+            const auto expected = payload(reject_ ? 'b' : 'c');
+            const auto input = seq == 0 ? HostValue{} : seq == 1 ? payload('a') : seq == 2 ? payload('b') : expected;
+            check(request.arguments == std::vector<HostValue>{input}, "guest forwarded all text elements in order");
+            if (seq == 3) return HostCompletion::ok();
+            if (seq == 2) return reject_ ? HostCompletion::failed({17, {}, {}}) : HostCompletion::ok(expected);
+            if (!request.callbacks) fail("nested exchange needs callbacks");
+            const auto answer = request.callbacks->call("neura.test.nested", 1, {payload(seq == 0 ? 'a' : 'b')});
+            check(answer && *answer == expected, "callback returned the complete array");
+            return HostCompletion::ok(answer.value_or(HostValue{}));
+        }
+        std::uint64_t requests = 0;
+
+    private:
+        static HostValue payload(char tag) {
+            HostValue value;
+            for (unsigned i = 0; i < 8; ++i)
+                value.elements.push_back({0, std::string(72, tag) + std::to_string(i), {}});
+            return value;
+        }
+        const HostType array_{Kind::Array, std::vector<HostType>{HostType(Kind::Text)}};
+        const nvm::HostSignature signature_{"neura.test.exchange", 1, {array_}, array_, HostType(Kind::Unsigned, 32)};
+        bool reject_;
+    };
+    for (const bool reject : {false, true}) {
+        const auto run = [&](bool concurrent) {
+            Exchange host(reject);
+            nvm::HostRegistry registry;
+            registry.add(host);
+            nvm::RunLimits limits;
+            nvm::TierTimes times(nvm::TierTimes::Clock::now());
+            limits.tier_times = &times;
+            limits.gc = concurrent ? nvm::GCMode::Concurrent : nvm::GCMode::Serial;
+            limits.max_heap_cells = 2400;
+            const auto result = nvm::run(image, nvm::bind(image, registry), {}, limits);
+            check(result.completed && result.status == 0 && host.requests == 4 && result.host_requests == 4,
+                  "nested callback run: " + describe_trap(result, image));
+            if (concurrent && !nvm::tier_check_enabled() && !nvm::tier_shadow_enabled()) {
+                const auto report = times.describe(nvm::TierTimes::Clock::now());
+                if (report.find("tier: concurrent GC:") != std::string::npos)
+                    check(report.find("started 0,") == std::string::npos, "callback traversal never started");
+            }
+            return result;
+        };
+        const auto serial = run(false);
+        const auto concurrent = run(true);
+        check_equal(concurrent.steps, serial.steps, "nested callback steps");
+        check_equal(concurrent.peak_heap_cells, serial.peak_heap_cells, "nested callback peak cells");
     }
 }
 

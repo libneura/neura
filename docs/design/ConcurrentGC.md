@@ -6,6 +6,130 @@ Reduce time spent stopped for tracing and sweeping in allocation-heavy Neura pro
 
 GC has two distinct jobs: deciding which handles are dead and physically returning their backing storage. Do not make either job depend on the other thread's scheduling for language-visible decisions. Preserve the serial collector as a supported policy and a differential oracle.
 
+## Implemented concurrent policy
+
+The native `neura run`, `neura-run` and `neura test` commands default to `--gc=auto`. Use `--gc=serial` to keep all work on the VM thread or `--gc=concurrent` to bypass automatic selection. The standalone runner and daemon application worker use the same policy. The supervisor never owns managed pointers. An SDK embedding selects `RunLimits::gc` with `GCMode::Auto`, `GCMode::Serial` or `GCMode::Concurrent`. The low-level SDK retains its serial default for existing embedders.
+
+### Automatic selection
+
+Auto starts with serial collections. It chooses the write policy once, before Tier 3 can compile a program. It checks object allocation instructions for potential linked records or reference collections, inspecting at most 4,096 exits and field entries in the validated image. An unused recursive type in a library is insufficient. If that budget runs out the execution remains a candidate. Flat layouts, profiling, a heap limit of 768 cells or less and a known single CPU stay on ordinary serial code. Linux uses the calling thread's CPU affinity when available. The other execution restrictions below still apply.
+
+A candidate uses tracked writes from the start. It needs two consecutive soft collections that each traverse at least 512 nonleaf rows and reclaim at least 256 cells, with headroom for another soft cut. Neither cut can have a published worker root packet, live scheduler resources or a task table larger than 64. Until then the VM does all collection work and launches no helper. After admission, consecutive late results in auto delay new attempts by 1, 3, 7 and then up to 127 collections. A fresh adoption resets the delay. Low reuse and hard pressure follow the normal concurrent policy. The thresholds favor sustained work over one-time construction. They are heuristics and do not guarantee a speedup.
+
+Auto uses the existing mark and sweep to count survivors and garbage. It performs no trial execution, extra heap scan, timed calibration or recompilation when the helper starts. Candidates still pay for tracked stores and page accounting even when a small input never starts a worker. `--tier-stats` reports how many auto executions stayed serial or entered the concurrent policy. The separate adoption counters show how much work the worker actually completed in time.
+
+### Who owns each operation
+
+The VM thread remains the only reader and writer of live heap storage. A serial mark counts nonleaf entries during the existing traversal. The next window can open a trace when that count reaches 64 and at most 64 tasks are present at the cut. Starting the worker also requires at least 64 cells reclaimed in the preceding sweep, so constructing a live graph alone does not launch it. Tiny cohorts and large task-root tables therefore avoid repeated copy and thread startup costs. Once admitted, the owner can copy up to 64 rows per allocation or list-growth opportunity, with a slice budget of 2,048 typed successors. A row crossing the budget is omitted in full. Entries with more than 2,048 words of mutable payload, shared storage, and handles issued after the opening frontier stay on the owner path. Leaf entries require no outgoing traversal. An epoch holds at most 65,536 rows, 262,144 edges and 16,384 non-nil seed references. IDs remain 64-bit even for sparse heaps. The bounds apply to the copied graph. The regular VM worklist and the time to walk a large root table still depend on the program.
+
+The worker takes exclusive ownership of this numeric packet and traverses it without recursion. It records a depth-first forest in preorder with the index just past each subtree. It keeps every edge that did not discover a child, including back edges and edges out of the cohort. The seed roots only choose traversal order. No worker reads a mutable list, header, initialized mask, resource table or frame. This permits rows to be sampled at different times. Unlike a deletion log, versioned rows let the VM cut off an old branch as soon as its parent changes, with no floating garbage charged against a later allocation.
+
+At the actual soft allocation boundary, the owner acquires a finished forest without waiting. It scans the exact current roots including temporary operands, builders, regions, task continuations and pending host conversions. It follows clean discovery edges in preorder, checks each name against the live table, and enqueues cross edges. An expired name or duplicate skips its subtree. A dirty, new, uncopied or previously unreachable node uses the ordinary typed edge visitor. The owner always reads current channel and guard payloads. A root or cross edge can independently enter any skipped subtree. These rules give both directions of the reachability argument. Every installed mark has a current root or a real edge from a marked node, and each marked node accounts for all of its current successors. No historical mark mask is installed wholesale.
+
+A header bit records writes since the copy, including changes to initialization, bulk moves, shifts, removal and growth. Only a fresh row copy clears it. Tier 3 isolates both full and sparse frame variants in the cache. Sparse recovery can omit proven dead scalar slots only. It preserves every reference slot and uses the same write tracking as full recovery. Native x86-64 and interpreted Tier 3 field writes and list appends dirty the entry inline. A raw element or aggregate component overwrite has only a data pointer, so a single owner byte invalidates all copied sequence rows until the next capture. The widening helper dirties the actual entry. All globals are reread at the cut. Fresh native allocations use monotone names outside the opening frontier. A lower native fast-path limit requests the next copy slice without moving the real collection threshold. Retaining storage advances a revision and cancels a prior packet even if the new alias disappears immediately. This protects rows copied before publication. For storage already published at capture, the owner skips the row so a second name cannot clear the same physical dirty bit. The cut uses individual name marks and current physical edges for shared storage.
+
+A late packet cannot be adopted at a future collection. A successfully consumed forest with at least 32 clean rows and at least half its traversal reusable can serve up to seven more soft cuts. Each requires a new allocation opportunity, the same storage revision, accumulated dirty bits and an entirely fresh root walk. Low reuse, lag and allocation failures back off further copying. A hard-limit request, a forced collection, or a cut after soft-pointer eviction uses serial reachability. Scheduler publication protocols with other heap writers, devices, tier checking, shadow runs, debugging, recording, replay, fleets, parallel items and WebAssembly retain the ordinary collector. The SDK eligibility check enumerates the complete `RunLimits` structure so an added field requires review at compile time. It admits only the reference scheduler. The debugger requests retained regions and coverage installs a block observer, both of which select serial collection. Execution termination, trap and early destruction drain accepted work and join the helper.
+
+### Concurrent sweep
+
+Before marking, the VM chooses a single mark representation for the entire cut. An adopted trace with no storage aliases, no live scheduler resources and an available sweep slot uses four 64-bit words per 256-handle page. The VM counts set bits and skips pages with no garbage. When at most one quarter of a page's current entries survive, the owner moves their pointers to a replacement page at the same table index. Object addresses and handle numbers stay fixed. A sealed page with no survivors needs no replacement. A partially allocated last page remains available for monotone allocation.
+
+The owner can credit a whole detached page without visiting each dead entry. Every fixed-length allocation of at most 4,095 cells contributes its count and charge to a packed page total, including native inline allocations. The count must match the page's live count. A mutable list, missing contribution or larger entry prevents transfer. The low 20 bits fit the maximum charge of 256 × 4,095 cells. Explicit free, ordinary sweep and inline bitmap sweep subtract exactly the removed entries' contributions. Fixed-length survivors keep their subtotal across fallbacks. Once the last excluded entry dies, the remaining page can qualify for transfer again. The owner subtracts surviving contributions before retiring a page. A page above the density or byte limit, an incomplete total or a failed replacement allocation uses the same bitmap to sweep inline. Aliased names, scheduler cleanup, busy sweep slots and serial collections use the ordinary ordered per-handle sweep.
+
+Only after every surviving pointer has left the old page can the tracing worker walk its remaining slots, dispose of independent and widened buffers, free the old page and build private chains of pooled blocks. It never reads a live page, mutates the allocator's active free lists or runs guest cleanup. At every collection the VM checks for completion before considering adoption. It splices completed chains into the allocator even on hard cuts, serial fallbacks and cuts with storage aliases. A busy batch stays private until a later poll. At shutdown the helper joins before the allocator destroys its chunks. One batch holds at most 128 pages and a conservative 2 MiB including dead storage. A separate queue can return large detached blocks of 64 KiB through 2 MiB from an ordinary sweep when the helper is already running. That queue permits at most 4 MiB across staged and submitted blocks. Pure text turnover alone does not launch a worker.
+
+### Counters and qualification
+
+With `--tier-stats`, `started` counts submitted traversals, `adopted` counts first uses, `cached` counts subsequent uses, `reused` counts clean rows consumed and `fallback` counts serial collections. The sweep line reports submitted and completed pages, reclaimed handles and the corresponding logical cell credit. Detached byte counters describe the separate block queue. Page and byte submissions match their respective completions after drain. On platforms providing a thread CPU clock the report includes helper CPU and owner collection CPU. The pause histogram measures the collection boundary. Incremental capture and store barriers occur outside that interval and contribute to application time and total CPU.
+
+`NEURA_EXPERIMENT_GC_RESERVE=1` additionally requests one untouched 64 KiB pool chunk on this same worker. The owner consumes it only at an ordinary chunk refill, otherwise allocating synchronously. The reserve carries no handles, roots or logical cells. Only one preparation may be outstanding, and the allocation stays bounded to one spare chunk through execution teardown. The reserve report separates chunk refills, hits, large blocks, handle page refills and hard-limit collections. Existing Tier 3 counts distinguish inline and slow allocations. This diagnostic stays off by default. No escape analysis, lifetime change or speculative stack placement is required for collection.
+
+The native tests check both header and page marks on the same 512 generated mutation trials. A forced replacement-page allocation failure verifies inline recovery and exact cell credits. The SDK alternates successful and handle-limited runs for 64 executions sharing one tier cache. Additional cases exercise aliases, deep graphs, duplicate roots, released nodes, out-of-cohort edges, budget overflow and repeated reuse. A 40,037-entry native sweep mixes empty and dense pages, mutable lists, holes, widened arrays, transferred buffers and prefetched pages. The owner allocates and writes surviving objects during the sweep, then verifies the allocator after reusing the returned chains. The SDK sparse-page fixture succeeds at 11,556 cells and traps at 11,555 on both tested tiers. SDK pairs exercise reference lists, regions, partial initialization, soft pointers, one-cell failures, handle exhaustion, nested callbacks, parked tasks, cancellation, monitors and timers. Service tests cover worker loss during a blocked read after pressure and the next launch.
+
+The native JIT test `tier_3_inline_gc_barriers` executes the generated stores with clean receiver headers, a clear sequence flag and spare list capacity. It checks the committed values, fast append count and three independent barrier results for both concurrent variants and a serial control. Removing each barrier in turn from a scratch build failed the corresponding assertion in all three repetitions per removal. The `barrier.nra` and `sparse-append.nra` programs also exercise these stores through the installed runtime. Guest scheduling alone cannot guarantee a store in the interval between capture and adoption.
+
+Hard-limit parity covers two different cases. A tight heap may never open a trace window. The sparse sweep test instead checks for earlier adoptions and page handoffs in the same execution as the final 8,193-cell allocation, both at the minimum and one cell below it. If the short run misses its scheduling window, a longer traversal adds two arguments and 14 live cells to both limits. Single-CPU runs still compare outcomes without requiring helper progress. The final hard-pressure collection always uses fresh serial reachability. Only the earlier soft cuts exercise adoption.
+
+`NEURA_TIER3_VERIFY=1` checks the heap after each inline allocation and append. This diagnostic includes the cost of visiting all live handles and pooled free chains. The checker verifies page totals during its header walk and indexes live block starts with one bit per eight bytes of pooled storage when free chains exist. It does not inspect detached pages. The performance measurements below use ordinary Release execution.
+
+To measure automatic selection with the same protocol, add `--trial auto` to each benchmark invocation and use distinct output files. The acceptance commands include the following.
+
+```sh
+ctest --test-dir build-gc-qualified --output-on-failure -R '^(backend-(concurrent-.*|gc-journal.*|jit|vm|heap|tier3|concurrency|each)|service-(run|worker|parity)|pointer-qualification)$'
+for n in 1 2; do
+    python3 -B tests/backend/concurrent-gc/bench.py build-gc-qualified --cpus 2,3 --pairs 24 --output "build-gc-qualified/gc-timed-$n.json"
+    python3 -B tests/backend/concurrent-gc/bench.py build-gc-qualified --cpus 2,3 --pairs 24 --no-tier-stats --output "build-gc-qualified/gc-plain-$n.json"
+done
+for mode in timed plain; do
+    python3 -B tests/backend/concurrent-gc/compare.py build-gc-qualified/gc-"$mode"-{1,2}.json --output "build-gc-qualified/gc-$mode-comparison.json"
+done
+```
+
+The audit rerun compared a separate pre-collector build of `9b71ca845` with the CLI default, explicit auto, serial and concurrent modes on ten guest programs. All 336 comparisons agreed on output, return status, runtime counters and traps across native, interpreted and disabled Tier 3. A separate 500-seed model stress run checked the live set and cell credits against an independent traversal. These samples do not prove equivalence for all programs.
+
+On Linux x86-64 the native graph, heap and SDK cases passed under GCC and Clang AddressSanitizer plus UndefinedBehaviorSanitizer, including leak checks. GCC ThreadSanitizer exercised the same paths with Tier 3 interpreted. The SDK reports verified page handoff and completion under all three builds. A separate Clang run with pool poisoning covered the private free chains. Additional checks ran the sparse-page fixture with verification enabled on a single CPU using both native and interpreted Tier 3. These are observations on this host.
+
+Clang's indirect-call sanitizer looks for a type prefix eight bytes before a function address. The JIT probe could enter at the first byte of a mapping and fault on that read. Only the two C++ calls into generated code (the program entry and Tier 3 trampoline) now omit that function-type check on Clang. Other checks remain enabled. Generated instructions themselves do not receive compiler sanitizer instrumentation.
+
+### Automatic selection measurements on Linux x86-64
+
+On a Ryzen 7 9800X3D with GCC 14.2 Release and affinity to CPUs 2 and 3, the audit rerun compared auto and explicit concurrent separately against serial. Two rounds of 24 counterbalanced pairs covered each workload and temperature with and without tier statistics. All 5,376 measured executions agreed on guest output, steps, peak cells and host requests within each case. An interrupted round was discarded and repeated after an unrelated build stopped. The time columns use uninstrumented warm medians. Ratios are medians of the paired times. The pause columns use separate instrumented runs and show median histogram upper bounds.
+
+| Workload | Serial ms | Auto ms | Auto / serial | Warm p99 µs, serial → auto |
+| --- | ---: | ---: | ---: | ---: |
+| Small | 0.0575 | 0.0574 | 1.001 | — |
+| Churn | 3.344 | 3.359 | 1.005 | 3 → 3 |
+| Retained, 768 nodes | 1.329 | 1.268 | 0.954 | 8 → 8 |
+| Large, 8,192 nodes | 25.036 | 18.991 | 0.758 | 90 → 79 |
+| Detached text turnover | 0.2630 | 0.2635 | 1.000 | 4 → 4 |
+| Text | 2.055 | 2.066 | 1.002 | 7 → 7 |
+| Requests | 20.775 | 20.751 | 0.997 | 128 → 128 |
+
+Only the retained graphs entered concurrent collection. The large graph's median paired cold elapsed ratio was 0.844 and its warm CPU ratio was 0.825. The smaller graph used 2.4% more CPU despite finishing sooner. Explicit concurrent measured a warm p99 bound of 63 µs on the large graph versus 79 µs for auto. The extra serial observation window can affect the tail. The five serial controls were within 0.5% of serial on paired median warm elapsed time. Other machines and programs can have different costs.
+
+A preliminary selector considered declared layouts alone. An unallocated recursive library type put the churn workload on tracked native code and cost 3.8% in warm elapsed time. Checking allocation sites restored ordinary serial code for this workload. The differential suite checks the emitted native program count and byte size as well as guest outcomes.
+
+### Initial Release measurements on Linux x86-64
+
+On a Ryzen 7 9800X3D, GCC 14.2 Release with affinity to CPUs 2 and 3, two rounds each ran 24 alternating serial/concurrent pairs per workload and temperature. A separate two rounds repeated that protocol without tier profiling. Builds were stopped during measurement. The runner used the same precompiled images and verified output hashes, steps, peak logical cells and host requests in all 2,688 measured executions. Cold includes process launch and loading. Warm runs a fresh execution against the previous execution's image and tier cache. Warm RSS includes warmup. The optional chunk reserve was off. The JSON reports retain source, image and binary hashes and each observation. The comparison script checks pairing order, matching inputs and completeness before reporting ratios and dispersion.
+
+Each table entry is a median across both rounds. Cold time, warm throughput, total CPU and RSS come from the runs without tier profiling. Pause columns give the per-run histogram upper bounds and observed maximum, in microseconds. Mark and sweep give total foreground wall time per execution. GC CPU covers the owner pause intervals and the helper thread, excluding barriers and capture outside pauses. All columns except cold time refer to warm runs.
+
+| Workload | GC | Cold ms | Warm runs/s | Total CPU ms | Peak MiB | p50 / p95 / p99 / max µs | Mark / sweep µs | GC CPU µs |
+| --- | --- | ---: | ---: | ---: | ---: | --- | --- | ---: |
+| small | serial | 0.941 | 17409.6 | 0.059 | 7.00 | — | 0.0 / 0.0 | 0.0 |
+| small | concurrent | 0.936 | 17271.3 | 0.060 | 7.03 | — | 0.0 / 0.0 | 0.0 |
+| churn | serial | 11.516 | 299.4 | 3.324 | 20.71 | 3 / 3 / 3 / 4 | 149.0 / 435.3 | 636.0 |
+| churn | concurrent | 11.485 | 291.5 | 3.405 | 20.67 | 3 / 3 / 3 / 4 | 151.2 / 435.4 | 637.7 |
+| retained | serial | 12.694 | 751.2 | 1.323 | 12.35 | 8 / 8 / 8 / 8 | 193.9 / 57.9 | 258.3 |
+| retained | concurrent | 12.635 | 790.2 | 1.361 | 12.37 | 3 / 7 / 8 / 8 | 73.6 / 20.0 | 191.6 |
+| large | serial | 37.566 | 38.5 | 25.069 | 12.50 | 94 / 94 / 94 / 94 | 7748.2 / 2235.2 | 9987.0 |
+| large | concurrent | 31.322 | 51.1 | 20.670 | 12.46 | 31 / 31 / 63 / 73 | 2212.2 / 173.8 | 4122.9 |
+| detach | serial | 1.380 | 3841.2 | 0.261 | 7.97 | 1 / 1 / 4 / 4 | 6.5 / 21.6 | 41.8 |
+| detach | concurrent | 1.378 | 3837.1 | 0.262 | 7.97 | 1 / 1 / 4 / 4 | 7.0 / 21.1 | 41.7 |
+| text | serial | 20.105 | 488.0 | 2.047 | 11.76 | 3 / 7 / 7 / 7 | 16.2 / 15.2 | 35.4 |
+| text | concurrent | 20.073 | 484.0 | 2.065 | 11.81 | 3 / 7 / 7 / 7 | 16.2 / 15.5 | 35.7 |
+| requests | serial | 30.428 | 48.9 | 20.432 | 21.20 | 7 / 128 / 128 / 128 | 360.5 / 13.2 | 377.5 |
+| requests | concurrent | 30.403 | 48.9 | 20.410 | 21.15 | 7 / 127 / 127 / 127 | 363.1 / 13.1 | 379.6 |
+
+The large cycle retained 8,192 nodes for 524,288 mutation iterations. Across 48 warm pairs, median elapsed time fell from 25.98 to 19.59 ms. The median paired concurrent/serial elapsed ratio was 0.759 (0.762 and 0.756 by round). The paired p99 upper-bound ratio was 0.706. Every pair improved on each measure. The worker swept a median 2,159 pages containing 520,787 dead handles. The 768-node cycle also used the helper, reclaiming 11,963 handles over 77 pages. Its warm elapsed ratio was 0.953 and cold ratio 1.000. Waiting for turnover removed the roughly 5% cold cost observed when tracing began during initial construction.
+
+The other five controls launched no helper. The warm p99 upper-bound ratios for text, detached text turnover and requests were 1.000, 1.000 and 0.992 respectively. The corresponding warm elapsed ratios were 1.006, 1.004 and 0.999. A median of paired ratios need not equal a ratio of medians. Warm churn still cost 2.4% in elapsed time and the smaller retained graph used 2.7% more total CPU. The largest cold RSS ratio was 1.016.
+
+### Deployment scope
+
+The measurements cover Linux x86-64. Auto targets repeated collections over substantial retained graphs. Check the workload's own pause, CPU and memory budget with both policies before rolling out. Compare the same image and limits, and check whether the worker actually takes over pages. Switch back with `--gc=serial` or set `RunLimits::gc` to `GCMode::Serial` on the next execution. No artifact or heap conversion is required. The other native platforms have not been qualified here.
+
+| Input | Image SHA-256 | Steps | Peak cells | Host requests |
+| --- | --- | ---: | ---: | ---: |
+| small | `de060a526a8a3a5cc14758fd2d56ba18cf4780d40ca16db88ec5cab1faaac6ba` | 8 | 33 | 0 |
+| churn | `e431c002a2342674b63cb43e475719a0f24d6f7b68a312592335094d502b93f7` | 1,260,689 | 2,211 | 1 |
+| retained | `94b3113e904e8df15be3289af6bef01fb495fdb371e98d83273d7bdc2811bb74` | 818,704 | 4,659 | 0 |
+| large | `94b3113e904e8df15be3289af6bef01fb495fdb371e98d83273d7bdc2811bb74` | 34,684,944 | 49,214 | 0 |
+| detach | `ce54d3bd590ffa8d7d2b7cc9c5b719b6b5b471d70e802d5ec97c6723f72cc2a5` | 2,927 | 131,120 | 0 |
+| text | `e182a143b2ae6580ff6cf72c8a4a93b70c1c5dace91e5c8c525283b4afa20778` | 290,618 | 105,103 | 1 |
+| requests | `8b3fda976809e87599d444e83c8f0cbf38d4c105da7754ec759c2edfd317a31b` | 1,529,655 | 192,656 | 1 |
+
 ## Background release experiment
 
 `--gc=background-release` moves eligible, already-detached blocks to a bounded per-execution queue. It runs in the daemon's application worker, in the direct runner's process, or inside the embedding process. Its helper knows no VM or allocator-pool state. Handle invalidation, aliased-storage accounting, task-owned resources, soft-pointer eviction, traps and all reachability stay on the VM thread. The 4 MiB bound includes one staged and one submitted batch. A full or busy queue falls back to inline free; startup failure, normal return and trap teardown do not leave detached jobs behind. The code does not release the allocator's in-use pools or run guest cleanup on a helper.
@@ -45,7 +169,7 @@ This is identical-bit reinstallation after serial parity, not a speedup, a scala
 
 The nested private setting NEURA_EXPERIMENT_GC_CLOSURE_CUT=1 is honored only inside the opt-in native tier-0 edge-card diagnostic. In a single-authority run without tasks, host calls, weak cells, aliases or published worker roots, it may qualify the first completed current cut if the pending allocation already fits the hard heap budget. An unavailable or pending cut, a hard-budget collection, and an unsupported context use ordinary serial marking. The VM does not wait for another helper batch to enable adoption.
 
-The owner independently re-enumerates canonical typed roots. It verifies unchanged ticket and frontier, a bounded, empty physical mark plane, valid live handle names, and then reads the actual typed edges for each candidate from the real Heap. Every live root and successor must be present, and every candidate must in discovery order have a true root or an already witnessed real predecessor. This second condition rules out extra nodes and even a disconnected cycle; closure alone is not enough. No mark writes occur until the whole bounded certificate is validated. The ordinary serial sweep then consumes the exact mask. This one trial is the only case without an initial serial mark. Resource drops, heap cell accounting, region cleanup, weak-cell behavior and later collections retain their existing authorities.
+The owner independently re-enumerates canonical typed roots. It verifies unchanged ticket and frontier, a bounded, empty physical mark plane, valid live handle names, and then reads the actual typed edges for each candidate from the real Heap. Every live root and successor must be present, and every candidate must in discovery order have a true root or an already witnessed real predecessor. This second condition rules out extra nodes and even a disconnected cycle; closure alone is not enough. No mark writes occur until the whole bounded certificate is validated. The ordinary serial sweep then consumes the exact mask. Within this diagnostic, only this trial skips the initial serial mark. Resource drops, heap cell accounting, region cleanup, weak-cell behavior and later collections retain their existing authorities.
 
 This is not concurrent sweeping, a default, or a speed claim. The owner still reads the entire candidate edge set and bounded physical frontier; general concurrent mutator barriers and root/resource handshakes are not implied.
 
@@ -83,7 +207,7 @@ Fresh rootedness and closure are required as in the other trials. An owner may n
 
 The additionally nested NEURA_EXPERIMENT_GC_EARLY_DETACH=1 diagnostic admits verified, bounded immutable Text concatenations (at most 16 typed operands) and Text length reads. Its collection boundary is the ordinary allocation check: the pending operands enter the fresh typed root visit, the allocation must still fit the hard heap budget, and the Heap owner must validate the complete unchanged rooted cut before any mark installation or disposal eligibility. Merely reaching a Text operation never authorizes disposal. Pending results, reference mutation and hard pressure preserve ordinary serial marking and inline disposal.
 
-Only an adopted early cut may send independently allocated Text/Bytes blocks to the established bounded detached queue. The owner still performs ordered callbacks, handle invalidation and logical accounting; the worker performs only blind allocator return. Small partial staging is freed inline for this one-shot trial. The native marker or reclaimer is never joined to obtain an adoption; execution teardown drains the exact accepted disposal and reports submitted and completed bytes. Completed bytes mean C++ allocator return, not process RSS reduction. The normal CLI modes are still mutually exclusive and never gain this behavior. This is a bounded diagnostic, not general concurrent sweeping or a performance claim.
+Only an adopted early cut may send independently allocated Text/Bytes blocks to the established bounded detached queue. The owner still performs ordered callbacks, handle invalidation and logical accounting; the worker performs only blind allocator return. Small partial staging is freed inline for this one-shot trial. The native marker or reclaimer is never joined to obtain an adoption; execution teardown drains the exact accepted disposal and reports submitted and completed bytes. Completed bytes mean C++ allocator return, not process RSS reduction. This diagnostic remains separate from the concurrent CLI policy. This is a bounded diagnostic, not general concurrent sweeping or a performance claim.
 
 ### Rolling final-view shadow verification
 

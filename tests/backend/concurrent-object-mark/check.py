@@ -431,6 +431,14 @@ def main(compiler, runner):
 
         trace = str(base / "serial.trace")
         check(run("serial", before=("--record", trace)).returncode == 0, "could not record control")
+        # Both record and replay use the serial collector, even when selected
+        # after another mode that normally excludes tracing.
+        recorded = base / "concurrent.trace"
+        for action, target in (("--record", recorded), ("--replay", trace)):
+            control = run(mode, before=("--gc=concurrent", "--tier-stats", action, target))
+            check(control.returncode == 0 and b"tier: concurrent GC:" not in control.stderr
+                  and not SUMMARY.search(control.stderr), control.stderr)
+        check(recorded.read_bytes() == Path(trace).read_bytes(), "GC selection changed the recorded trace")
         for options, message in (
             (("--tier=2",), b"requires an isolated tier-0"),
             (("--jit=auto",), b"requires an isolated tier-0"),

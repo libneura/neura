@@ -914,6 +914,62 @@ NEURA_TEST(tier3, journal_callees_keep_typed_stores_in_a_shared_cache) {
     check(saw_store, "a cloned field write reached the typed helper");
 }
 
+// The owner marks copied rows dirty on inline field stores and appends.
+// Raw element overwrites invalidate all copied sequence rows.
+NEURA_TEST(tier3, concurrent_stores_keep_their_policy_in_a_shared_cache) {
+    const auto image = heap_image(environment);
+    for (bool concurrent : {false, true}) {
+        auto limits = heap_limits(0);
+        limits.gc = concurrent ? nvm::GCMode::Concurrent : nvm::GCMode::Serial;
+        nvm::Execution execution(image, std::vector<std::string>{}, limits);
+        t3::Program mismatch;
+        mismatch.ir.variant = concurrent ? t3::Variant::Standard : t3::Variant::ConcurrentSparse;
+        bool refused = false;
+        try {
+            execution.tier3_run(mismatch, 0);
+        } catch (const std::invalid_argument&) { refused = true; }
+        check(refused && execution.tier3_frames().empty(), "mismatched write policy rejected before startup");
+    }
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        for (const auto& arguments : std::vector<std::vector<std::string>>{
+                 {"objects", "350"}, {"append", "400"}, {"wide", "30"}, {"globals", "20"}, {"inlined", "400"}}) {
+            const auto reference = same_as_tier_0(image, cache, arguments[0], arguments);
+            auto limits = heap_limits(2, &cache);
+            limits.gc = nvm::GCMode::Concurrent;
+            check_same_capture(run_captured(image, limits, std::nullopt, arguments), reference, arguments[0]);
+        }
+        std::map<t3::Op, std::size_t> counts;
+        bool rejected = false;
+        for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+            const auto* program = function_program(cache, function);
+            if (!program) continue;
+            const auto* ordinary = cache.native_code(*program, t3::Variant::Standard);
+            if (!ordinary) ordinary = cache.native_code(*program, t3::Variant::SparseFrames);
+            const auto* active = cache.native_code(*program, t3::Variant::Concurrent);
+            if (!active) active = cache.native_code(*program, t3::Variant::ConcurrentSparse);
+            if (!active) continue;
+            check(active != ordinary && t3::concurrent_variant(active->ir.variant), "isolated concurrent cache entry");
+            check(t3::verify(image, active->ir).empty(), "optimized concurrent IR verifies");
+            for (const auto op : {t3::Op::StoreField, t3::Op::StoreGlobal, t3::Op::StoreElement,
+                                  t3::Op::AllocObject, t3::Op::Append})
+                counts[op] += count_ops(active->ir, op);
+            if (count_ops(active->ir, t3::Op::StoreElement)) {
+                auto invalid = active->ir;
+                invalid.variant = t3::Variant::Journal;
+                const auto failures = t3::verify(image, invalid);
+                rejected = std::ranges::any_of(failures, [](const auto& v) { return v.starts_with("V2:"); });
+                check(rejected, "verifier rejects concurrent stores in journal mode");
+            }
+        }
+        check(rejected, "the concurrent variant performed an element store");
+        for (const auto& [op, count] : counts)
+            check(count > 0, "concurrent variant inlined heap op " + std::to_string(static_cast<int>(op)));
+        if (heap_mode == nvm::TierOptions::Tier3::Native && machine_code_runs())
+            check(cache.statistics().native_rejections.empty(), "concurrent code emitted without fallback");
+    });
+}
+
 // --- Fleets ---------------------------------------------------------------------------------
 
 // Members of a fleet share the cell count (no inline allocation then); each

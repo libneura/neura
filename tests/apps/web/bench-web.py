@@ -4,7 +4,8 @@ headless browsers: builds tests/apps/web/bench/rows.nra (each row a component; R
 click-to-commit median and 95th percentile, the reversal figures and the long tasks, with the machine's load
 average; then runs bench/growth.nra, 1,000 mount and unmount cycles of ten clicks, and prints neura.ui.stats, the
 open roots, the subscribers and the runtime's memory after cycle 100 and after the last. Writes the reports as JSON
-with --out. A measurement, not a test: it fails only when a run fails."""
+with --out. Use --preact /path/to/preact/dist/preact.mjs to add a keyed Preact comparison
+for rows. This is a comparison of interactions after mount only. A measurement, not a test: it fails only when a run fails."""
 
 import argparse
 import json
@@ -32,23 +33,34 @@ def main():
     parser.add_argument('--wasm', default=ROOT / 'build/wasm-runtime', type=Path)
     parser.add_argument('--browser', action='append', default=[], help='chromium or firefox executable')
     parser.add_argument('--out', type=Path, help='write the reports here as JSON')
+    parser.add_argument('--preact', type=Path, help='optional production Preact ES module for the rows comparison')
+    parser.add_argument('--only', choices=('rows', 'list', 'growth', 'preact'), action='append')
     args = parser.parse_args()
+    workloads = args.only or ['rows', 'list', 'growth'] + (['preact'] if args.preact else [])
+    if 'preact' in workloads and not args.preact:
+        parser.error('--only preact requires --preact')
     reports = []
     with TemporaryDirectory(prefix='neura-bench-web-') as path:
         work = Path(path)
-        for name in ('rows', 'list', 'growth'):
+        for name in dict.fromkeys(workloads):
             directory = work / name
             directory.mkdir()
             image = directory / 'app.nvr'
-            subprocess.run([args.neura, 'build', HERE / f'bench/{name}.nra', '-o', image], cwd=ROOT, check=True,
-                           timeout=120)
-            for copied in (args.wasm / 'nvm.wasm', args.wasm / 'nvm.mjs', HERE / 'bench-web.mjs',
-                           *(ROOT / 'hosts/web' / file for file in ('nvm.js', 'dom.mjs', 'ui.mjs', 'ui-wire.mjs'))):
-                shutil.copy(copied, directory / copied.name)
+            shutil.copy(HERE / 'bench-web.mjs', directory)
+            if name == 'preact':
+                shutil.copy(args.preact, directory / 'preact.mjs')
+                shutil.copy(HERE / 'bench/preact-rows.mjs', directory)
+            else:
+                subprocess.run([args.neura, 'build', HERE / f'bench/{name}.nra', '-o', image], cwd=ROOT, check=True,
+                               timeout=120)
+                for copied in (args.wasm / 'nvm.wasm', args.wasm / 'nvm.mjs',
+                               *(ROOT / 'hosts/web' / file for file in ('nvm.js', 'dom.mjs', 'ui.mjs', 'ui-wire.mjs'))):
+                    shutil.copy(copied, directory)
             app_check.page(directory, image, 'bench-web.mjs')
-            if name == 'growth':
+            if name in ('growth', 'preact'):
                 index = (directory / 'index.html').read_text()
-                (directory / 'index.html').write_text(index.replace('<title>', '<meta name="neura-bench" content="growth"><title>'))
+                meta = f'<meta name="neura-bench" content="{name}">'
+                (directory / 'index.html').write_text(index.replace('<title>', meta + '<title>'))
             for browser in args.browser:
                 version = subprocess.check_output([browser, '--version'], text=True, timeout=10).strip()
                 load = os.getloadavg()

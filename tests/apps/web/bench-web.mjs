@@ -5,10 +5,6 @@
 // B-W7. The image tests/apps/web/bench/growth.nra (a page with #close) is the browser half of B-W9 instead: mount
 // and unmount cycles of ten clicks each, with neura.ui.stats, the open roots, the state's subscribers and the
 // runtime's memory read after cycle 100 and after the last. Posts the samples and the page's conditions.
-import createNvm from './nvm.mjs';
-import { NvmExecution, browserHost } from './nvm.js';
-import { HistoryHost, UiHost } from './ui.mjs';
-
 async function read(relative) {
     const response = await fetch(new URL(relative, import.meta.url));
     if (!response.ok) throw new Error(`${relative}: ${response.status}`);
@@ -39,7 +35,7 @@ async function timedClick(element) {
 function summary(samples) {
     const sorted = [...samples].sort((a, b) => a - b);
     const at = q => sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)];
-    return { count: sorted.length, median: at(0.5), p95: at(0.95), max: sorted[sorted.length - 1] };
+    return { count: sorted.length, median: at(0.5), p95: at(0.95), max: sorted[sorted.length - 1], samples };
 }
 
 async function measure() {
@@ -75,11 +71,21 @@ async function measure() {
     const reversals = [];
     const reverse = document.getElementById('reverse');
     if (reverse) {
+        const original = Array.from(buttons(), button => [button, button.textContent]);
         for (let i = 0; i < 50; i += 1) {
             const first = buttons()[0].dataset.key;
             reversals.push(await timedClick(reverse));
             const expected = first === 'r0' ? 'r999' : 'r0';
-            if (buttons()[0].dataset.key !== expected) throw new Error(`reversal ${i} left ${buttons()[0].dataset.key} first`);
+            const current = buttons();
+            if (current.length !== original.length || current[0].dataset.key !== expected) {
+                throw new Error(`reversal ${i} did not put ${expected} first`);
+            }
+            for (let j = 0; j < current.length; ++j) {
+                const [node, value] = original[i % 2 === 0 ? current.length - 1 - j : j];
+                if (current[j] !== node || current[j].textContent !== value) {
+                    throw new Error(`reversal ${i} lost identity or state at row ${j}`);
+                }
+            }
         }
     }
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -119,28 +125,37 @@ async function growth(ui, lines, module) {
     return { growth: snapshots, cores: navigator.hardwareConcurrency, agent: navigator.userAgent };
 }
 
-// Counts the roots opened and closed, and keeps the latest handle.
-class CountingUiHost extends UiHost {
-    opened = 0;
-    closed = 0;
-    lastHandle = null;
-
-    openRoot(selector) {
-        const handle = super.openRoot(selector);
-        if (typeof handle !== 'object') {
-            this.opened += 1;
-            this.lastHandle = handle;
-        }
-        return handle;
-    }
-
-    closeRoot(handle) {
-        this.closed += 1;
-        return super.closeRoot(handle);
-    }
-}
-
 async function main() {
+    const workload = document.querySelector('meta[name="neura-bench"]')?.content;
+    if (workload === 'preact') {
+        await import('./preact-rows.mjs');
+        return measure();
+    }
+    const { default: createNvm } = await import('./nvm.mjs');
+    const { NvmExecution, browserHost } = await import('./nvm.js');
+    const { HistoryHost, UiHost } = await import('./ui.mjs');
+
+    // Count the roots opened and closed and keep the latest handle.
+    class CountingUiHost extends UiHost {
+        opened = 0;
+        closed = 0;
+        lastHandle = null;
+
+        openRoot(selector) {
+            const handle = super.openRoot(selector);
+            if (typeof handle !== 'object') {
+                this.opened += 1;
+                this.lastHandle = handle;
+            }
+            return handle;
+        }
+
+        closeRoot(handle) {
+            this.closed += 1;
+            return super.closeRoot(handle);
+        }
+    }
+
     const module = await createNvm({ wasmBinary: await read('nvm.wasm') });
     const lines = [];
     const ui = new CountingUiHost();
@@ -152,7 +167,7 @@ async function main() {
     });
     try {
         const running = execution.run().then(outcome => ({ outcome }));
-        const work = document.querySelector('meta[name="neura-bench"]')?.content === 'growth' ? growth(ui, lines, module) : measure();
+        const work = workload === 'growth' ? growth(ui, lines, module) : measure();
         const measured = work.then(report => ({ report }), error => ({ error }));
         const first = await Promise.race([running, measured]);
         if (first.error) throw first.error;
@@ -160,7 +175,7 @@ async function main() {
             throw new Error(`the image ended: ${first.outcome.kind} ${first.outcome.status} ${first.outcome.diagnostic ?? ''}; `
                             + JSON.stringify(lines));
         }
-        return first.report;
+        return { ...first.report, tiers: execution.tierStatistics };
     } finally {
         routes.close();
         execution.close();

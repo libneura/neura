@@ -570,6 +570,46 @@ int text_suite() {
     CHECK_EQ(count_of(s, euro), 2);
     CHECK_EQ(count_of("", "a"), 0);
     CHECK_EQ(count_of("abc", ""), -1000 - NEURA_TRAP_EMPTY_TARGET);
+    // A needle of one byte is searched eight bytes at a step: every length
+    // around the step, every offset, and bytes that differ from the needle
+    // in one bit or only above it, against a byte-by-byte search.
+    {
+        const std::string alphabet("a`b\x00\x01\x7f\x80\x81\xe1\xff", 10);
+        std::uint64_t state = 0x9e3779b97f4a7c15ULL;
+        const auto next = [&] {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            return state;
+        };
+        for (std::size_t length = 0; length <= 40; ++length) {
+            for (int round = 0; round < 24; ++round) {
+                std::string hay(length, 'a');
+                // Few distinct bytes in the early rounds, so matches are common.
+                const auto spread = round < 8 ? 2U : round < 16 ? 4U : 10U;
+                for (auto& c : hay) c = alphabet[next() % spread];
+                const std::string needle(1, alphabet[next() % spread]);
+                std::vector<std::int64_t> expected;
+                for (std::size_t i = 0; i < hay.size(); ++i) {
+                    if (hay[i] == needle[0]) expected.push_back(static_cast<std::int64_t>(i));
+                }
+                CHECK_EQ(count_of(hay, needle), static_cast<std::int64_t>(expected.size()));
+                neura_status status = NEURA_OK;
+                CHECK(separators(hay, needle, 2147483647, &status) == expected);
+                CHECK_EQ(status, NEURA_OK);
+                const auto some = static_cast<std::int64_t>(expected.size() / 2);
+                CHECK(separators(hay, needle, some, &status) ==
+                      std::vector<std::int64_t>(expected.begin(), expected.begin() + some));
+                for (std::size_t from = 0; from <= hay.size(); ++from) {
+                    // Strings.find refuses to start inside a character.
+                    if (from < hay.size() && (static_cast<unsigned char>(hay[from]) & 0xc0U) == 0x80U) continue;
+                    const auto found = hay.find(needle[0], from);
+                    CHECK_EQ(index_of(hay, needle, static_cast<std::int64_t>(from)),
+                             found == std::string::npos ? -1 : static_cast<std::int64_t>(found));
+                }
+            }
+        }
+    }
     CHECK_EQ(mapped(neura_k_text_ascii_lower, "Hello, W\xc3\x89RLD @[`{"), std::string("hello, w\xc3\x89rld @[`{"));
     CHECK_EQ(mapped(neura_k_text_ascii_upper, "Hello, w\xc3\xa9rld @[`{"), std::string("HELLO, W\xc3\xa9RLD @[`{"));
     CHECK_EQ(mapped(neura_k_text_ascii_lower, ""), std::string(""));

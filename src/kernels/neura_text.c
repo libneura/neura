@@ -243,6 +243,34 @@ static int64_t find_prepared(const two_way* w, neura_text s, int64_t from) {
     return scan(w, forwards(s.data + from, s.len - (uint64_t)from), s, from, FIND_RULE);
 }
 
+/* Strings.find for a needle of one byte: the first offset from `from` on
+ * that holds the byte, or -1. FIND_RULE accepts every byte match of such a
+ * needle, so this is the whole search, eight bytes at a step and without a
+ * prepared needle. */
+static int64_t find_byte(neura_text s, uint8_t byte, int64_t from) {
+    const uint64_t ones = 0x0101010101010101ULL;
+    const uint64_t highs = 0x8080808080808080ULL;
+    const uint64_t pattern = ones * byte;
+    uint64_t i = (uint64_t)from;
+    for (; i + 8 <= s.len; i += 8) {
+        uint64_t word = 0;
+        for (unsigned k = 0; k < 8; k++) {
+            word |= (uint64_t)s.data[i + k] << (8 * k);
+        }
+        /* A zero byte of `word ^ pattern` is a match; the first one decides. */
+        uint64_t x = word ^ pattern;
+        if (((x - ones) & ~x & highs) != 0) {
+            break;
+        }
+    }
+    for (; i < s.len; i++) {
+        if (s.data[i] == byte) {
+            return (int64_t)i;
+        }
+    }
+    return -1;
+}
+
 /* Strings.find: from is 0 through the length. */
 static int64_t find(neura_text s, neura_text needle, int64_t from) {
     if (needle.len == 0) {
@@ -250,6 +278,9 @@ static int64_t find(neura_text s, neura_text needle, int64_t from) {
     }
     if (needle.len > s.len - (uint64_t)from) {
         return -1;
+    }
+    if (needle.len == 1) {
+        return find_byte(s, needle.data[0], from);
     }
     two_way w = prepare(forwards(needle.data, needle.len));
     return find_prepared(&w, s, from);
@@ -287,8 +318,15 @@ neura_status neura_k_text_index_of(neura_text s, neura_text needle, neura_i64 fr
     if (whole) {
         end = final_end;
     }
-    two_way w = prepare(forwards(needle.data, n));
-    int64_t found = scan(&w, forwards(s.data + start, end - start + n - 1), s, from, FIND_RULE);
+    int64_t found;
+    if (n == 1) {
+        neura_text window = s;
+        window.len = end;
+        found = find_byte(window, needle.data[0], from);
+    } else {
+        two_way w = prepare(forwards(needle.data, n));
+        found = scan(&w, forwards(s.data + start, end - start + n - 1), s, from, FIND_RULE);
+    }
     *result = (found >= 0 || whole) ? found : -2 - (int64_t)end;
     return NEURA_OK;
 }
@@ -342,6 +380,20 @@ static int64_t occurrences(neura_text s, neura_text target, int64_t limit, int64
     }
     int64_t n = (int64_t)target.len;
     int64_t count = 0;
+    if (n == 1) {
+        /* A separator of one byte, the usual one: no needle to prepare. */
+        int64_t found = find_byte(s, target.data[0], 0);
+        while (found >= 0 && count < limit) {
+            if (offsets != 0 && (uint64_t)count < capacity) {
+                offsets[count] = found;
+            }
+            count++;
+            if (count < limit) {
+                found = find_byte(s, target.data[0], found + 1);
+            }
+        }
+        return count;
+    }
     two_way w = prepare(forwards(target.data, target.len));
     int64_t found = find_prepared(&w, s, 0);
     while (found >= 0 && count < limit) {

@@ -21538,14 +21538,38 @@ private:
         }
         case nvr::StateOp::TextFromUtf8: {
             const auto source = typed_entry(args[0], types[0].type);
-            auto text = Heap::Builder::text(EntryKind::Text, image_.layouts[exit.immediate].fields[1]);
+            const auto text_type = image_.layouts[exit.immediate].fields[1];
             bool valid = heap_.length(source) <= max_text_bytes;
-            if (valid) {
-                text.append_elements(heap_, source);
-                valid = nvr::valid_utf8(text.bytes());
-                if (!valid) text.clear_bytes();
+            std::uint64_t handle = 0;
+            // Bytes kept one to an element are checked where they are and,
+            // if the text fits before the next collection, copied straight
+            // into it (as TextSlice does). Otherwise the text is built
+            // outside the heap first, which keeps the collector's roots and
+            // accounting: the source need not survive this exit.
+            const auto elements = heap_.elements(source);
+            bool direct = false;
+            if (elements.width == ElementWidth::W1) {
+                std::string_view bytes(static_cast<const char*>(elements.data), valid ? elements.length : 0);
+                if (valid && !nvr::valid_utf8(bytes)) {
+                    valid = false;
+                    bytes = {};
+                }
+                const auto cells = Heap::text_cells(bytes.size());
+                if (live_cells_ <= next_collection_ && cells <= next_collection_ - live_cells_) {
+                    handle = allocate_text(EntryKind::Text, text_type, bytes);
+                    direct = true;
+                }
             }
-            const auto handle = allocate(std::move(text));
+            if (!direct) {
+                auto text = Heap::Builder::text(EntryKind::Text, text_type);
+                valid = heap_.length(source) <= max_text_bytes;
+                if (valid) {
+                    text.append_elements(heap_, source);
+                    valid = nvr::valid_utf8(text.bytes());
+                    if (!valid) text.clear_bytes();
+                }
+                handle = allocate(std::move(text));
+            }
             auto result = Heap::Builder::object(exit.immediate, 2);
             result.set_field(0, static_cast<std::uint64_t>(valid));
             result.set_field(1, handle);

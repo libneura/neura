@@ -48,7 +48,7 @@ For readers who know another language's vocabulary:
 
 ## 3. Rules in brief
 
-The rules the rest of the page specifies, in one place. [Design notes](https://github.com/libneura/neura/blob/main/docs/design/Concurrency.md) record why each was chosen.
+The rules the rest of the page specifies, in one place. [Design notes](https://github.com/libneura/neura/blob/main/docs/design/Concurrency.md) record why each was chosen. The [multicore scheduler proposal](https://github.com/libneura/neura/blob/main/docs/design/NVMMulticoreScheduler.md) describes future execution policies, not additional language guarantees.
 
 - Tasks, with one function style. There are no `async` functions and no `await`. A function called from a task may suspend at a channel, a join, or host I/O without any marking in its signature.
 - Concurrency is structured. Every `spawn` is lexically inside a `scope` of the same function body, and every exit from that scope waits for its tasks and their descendants. There are no detached tasks.

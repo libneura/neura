@@ -439,7 +439,7 @@ changes nothing.
 
 The host and its workers write JSON lines on standard error: `time_ms`, `level`, `request_id` when there is one, `message`, and named fields. A worker replaces each copy of a request credential in a record's message, field names and field values with `[redacted]` and keeps the rest of the record. The credentials are the values of at least 8 bytes of the `Authorization` and `Proxy-Authorization` headers (the part after the scheme), the `X-API-Key`, `X-Auth-Token` and `X-CSRF-Token` headers, the host's session cookies (`__Host-neura_session`, `neura_session_dev` and the legacy `neura_session`), and the cookies named in `log.credential_cookies`. Any other cookie is client data, not a credential, so a client cannot blank chosen text in its own records (`Cookie: x=/admin/delete`). List an application's own session or API cookies there, separated by commas (`log.credential_cookies=sid, api_key`); a name that is not a cookie name stops the host at startup. A worker remembers at most 64 credentials and 64 KiB of them; past that, later values are not remembered, and the authorization headers and the host's session cookies are taken first, so a flood of other values cannot push them out. A message and each field are cut to the 16 KiB record limit before the search, which is linear in their length, and a credential that the cut ends in the middle of is replaced too. During a login, renewal or logout the application started, its records are written as `[redacted]` whole. No request header switches the log off. A program's `neura.app.log` call whose fields include one of the names `time_ms`, `level`, `request_id`, `message` or `truncated` fails with `InvalidInput` (4) and writes nothing, so a field cannot stand in for the record's own keys. A record longer than 16 KiB keeps its first 2 KiB of message and gains `"truncated":"true"`.
 
-`SIGTERM` and `SIGINT` stop accepting, answer 503 to new requests, wait up to S-12 for the requests in flight and for the worker of each answered request to exit (with `--record-dir`, after its trace is written; a worker past its grace period is still killed), kill the remaining workers and exit (status 0, or 1 when a request was still running). `SIGHUP` rereads the certificate and key; a failed reload keeps the previous pair. When the host itself is killed, its workers see their channel close and exit.
+`SIGTERM` and `SIGINT` stop accepting, answer 503 with `Retry-After: 1` to requests still waiting for admission, refuse new requests, wait up to S-12 for admitted requests and for the worker of each answered request to exit (with `--record-dir`, after its trace is written; a worker past its grace period is still killed), kill the remaining workers and exit (status 0, or 1 when a request was still running). `SIGHUP` rereads the certificate and key; a failed reload keeps the previous pair. When the host itself is killed, its workers see their channel close and exit.
 
 On Windows, Ctrl+C and Ctrl+Break start the same drain. The worker process bound is S-1 + S-2 + 1 because Windows uses exec workers and has no zygote.
 
@@ -481,3 +481,52 @@ Under `neura run` without a trace, a server image binds its application services
 ## Not in 0.3.1
 
 HTTP/3, WebSocket and other upgrades, `Upgrade: h2c` and server push (approved decision 9 of the design note, as amended for HTTP/2), and trusted proxies. See the [implementation status](https://github.com/libneura/neura/blob/main/docs/design/Backend030.md#implementation-status-2026-11-17).
+
+## Experimental prepared App on Linux
+
+The native host has a separate opt-in preview for a **trusted, reviewed,
+SHA-256-pinned App image**. It is not the default `neura serve` path and
+does not qualify the parallel scheduler or a production service.
+
+```sh
+neura-server-host --experimental-prepared-app <reviewed-sha256> \
+  --listen 127.0.0.1:8080 /path/to/app.nvr
+```
+
+The switch must be the first argument. Use exactly one explicit IPv4
+loopback endpoint; port `0` selects an ephemeral port. The only other
+accepted switches are `--max-in-flight` (1–3; default 3),
+`--max-connections` (1–128; default 32), `--request-timeout`
+(1–5 seconds; default 2), and `--drain-timeout` (0–5 seconds; default 3).
+Options from the normal host are not silently ignored: TLS, HTTP/2,
+authentication/session configuration, web assets and rendering, SQL,
+ambient/provider capabilities, replay and native execution are not
+supported by this profile.
+
+The host validates its configuration and starts a dedicated process from
+its own executable through Linux procfs before binding. The process verifies
+a sealed copy of the pinned image, runs a bounded App startup check, and
+installs App-phase kernel syscall restrictions before the check executes.
+The pin does not authenticate a publisher or make the image safe to run
+as untrusted code. Later worker incarnations reuse the same sealed image.
+Each request has a separate App execution and heap; the worker is replaced
+after a bounded number of assignments or an expired deadline-anchor bank.
+
+Only bodyless GET and small buffered responses (up to 512 body bytes)
+are supported. The Host authority must name the listener's actual port
+at `127.0.0.1` or `localhost`. Credential and unsupported headers are
+rejected before App evaluation. The bounded mailbox is both host and
+client admission accounting: some slots may wait for an authenticated
+worker, and no separate v1 queue is used. The host replies 503 when full
+and never retries a committed assignment. A disconnected or timed-out
+request keeps its slot until the worker acknowledges cleanup or has been
+reaped. Physical worker loss may also fail other work assigned to that
+process. The connection responder owns all HTTP writes. On drain, the
+host closes admission, supervises cleanup, then shuts down remaining TCP
+connections.
+
+This profile requires the supported Linux/glibc process, descriptor and
+seccomp facilities. Startup fails closed if those facilities or the
+image's exact provider profile are unavailable. The preview never falls
+back to v1. Do not expose this local diagnostic profile through a proxy
+or use it in place of a production host.

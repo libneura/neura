@@ -52,6 +52,8 @@ void ZygoteClient::stop() { control_ = -1; }
 #include <unistd.h>
 
 #ifdef __linux__
+#include "nvm/tier1.hpp"
+
 #include <sched.h>
 #include <sys/prctl.h>
 #include <sys/syscall.h>
@@ -107,8 +109,15 @@ int run_worker_zygote(const WorkerOptions& options) {
     constexpr int control = worker_channel_descriptor;
     ::prctl(PR_SET_NAME, "neura-zygote", 0, 0, 0);
     std::optional<PreparedImage> prepared;
+    std::optional<nvm::TierCache> tiers;
     try {
         prepared.emplace(prepare_image(options));
+        // Decode hints and allocate the empty tables once. The parent never
+        // executes or proves a block. Each single-use child mutates a private
+        // copy through fork's copy-on-write mapping. Construct only after
+        // the image has reached its final address, which the cache retains.
+        if (!options.reuse && options.tier.value_or(2) >= 1 && nvm::tier_ceiling() >= 1)
+            tiers.emplace(prepared->image);
     } catch (const std::exception& error) {
         std::cerr << "neura-server-host: worker zygote: " << error.what() << '\n';
         return 70;
@@ -150,7 +159,7 @@ int run_worker_zygote(const WorkerOptions& options) {
                 worker_options.refuse_assign = (flags & ZygoteClient::refuse_assign_flag) != 0;
                 int status = 1;
                 try {
-                    status = serve_assignment(worker_options, *prepared);
+                    status = serve_assignment(worker_options, *prepared, tiers ? &*tiers : nullptr);
                 } catch (const std::exception& error) {
                     std::cerr << "neura-server-host: " << error.what() << '\n';
                 }

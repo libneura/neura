@@ -413,7 +413,8 @@ PreparedImage prepare_image(const WorkerOptions& options) {
     return PreparedImage{std::move(bytes), image_digest, std::move(image)};
 }
 
-int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared) {
+int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared,
+                     nvm::TierCache* initial_tiers) {
     const auto& bytes = prepared.bytes;
     const auto& image_digest = prepared.digest;
     const auto& image = prepared.image;
@@ -477,9 +478,9 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
         return 0;
     }
 
-    // Nothing owning request state crosses this boundary: runner::run creates
-    // an NVM and a tier cache per invocation; all services, handles and queues
-    // are local. The only image shared by runs is the const verified image.
+    // Every assignment gets a fresh NVM and tier cache. Reusable workers
+    // always construct the cache inside runner::run. No request state
+    // crosses a renewal, including compilation counters and dispatch data.
     const auto execute = [&](neura::nvm::ServerRequest request, Clock::time_point deadline) -> int {
         // The image runs at once; the request body follows as it reads it.
         channel.read_while_sending(true);
@@ -491,6 +492,7 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
         });
         runner::Host host(capabilities, &exchange, options.response_bytes, &sql);
         runner::RunOptions run_options;
+        if (!options.reuse) run_options.limits.tier_cache = initial_tiers;
         run_options.limits.scheduler_mode = options.scheduler_mode;
         run_options.limits.parallel_config.workers = options.scheduler_workers;
         if (options.max_steps) run_options.limits.max_steps = *options.max_steps;

@@ -3,6 +3,7 @@
 #include "host.hpp"
 #include "jit/jit.hpp"
 #include "nvr/image.hpp"
+#include "nvm/scheduler_config.hpp"
 
 #include <array>
 #include <atomic>
@@ -30,6 +31,9 @@ class Fleet;
 class TierCache;
 class TierTimes;
 class TaskClock;
+class ParallelTraceRecorder;
+class ParallelTraceReplayer;
+class ResourceBudget;
 struct RunResult;
 
 struct TaskDumpRequest;
@@ -792,6 +796,12 @@ struct RunLimits {
     // Internal only: exercise the real post-primary peer-result refusal.
     bool reject_first_resident_peer_result = false;
     bool reject_first_resident_peer_head = false;
+    SchedulerMode scheduler_mode = SchedulerMode::Reference;
+    ParallelSchedulerConfig parallel_config{};
+    ParallelTraceRecorder* parallel_trace_recorder = nullptr;
+    ParallelTraceReplayer* parallel_trace_replayer = nullptr;
+    SchedulerMetrics* scheduler_metrics = nullptr;
+    std::shared_ptr<ResourceBudget> resource_budget{};
 };
 
 // Chooses among the runnable tasks at a scheduling decision
@@ -1351,6 +1361,7 @@ private:
 #endif
 
     friend class ReferenceI32FieldAuthority;
+    friend class ParallelScheduler;
     Execution(const nvr::Image&, RunLimits, ReferenceI32FieldAuthority&);
 
     static void validate_entry_arguments(const nvr::Image& image, std::uint32_t entry,

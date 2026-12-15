@@ -656,6 +656,31 @@ Options read_options(int argc, char** argv) {
             options.link_arguments.emplace_back(next());
         } else if (options.command == Command::CBindings && arg == "--linked") {
             options.linked = true;
+        } else if (arg == "--scheduler" || arg.starts_with("--scheduler=")) {
+            if (!runs) throw std::runtime_error("--scheduler applies only to run and test");
+            const auto val = arg == "--scheduler" ? std::string_view(next()) : arg.substr(12);
+            const auto parsed = neura::nvm::parse_scheduler_mode(val);
+            if (!parsed) throw std::runtime_error("--scheduler expects reference or parallel");
+            options.limits.scheduler_mode = *parsed;
+        } else if (arg == "--scheduler-workers" || arg.starts_with("--scheduler-workers=")) {
+            if (!runs) throw std::runtime_error("--scheduler-workers applies only to run and test");
+            const std::string val_str = arg == "--scheduler-workers"
+                ? std::string(next()) : std::string(arg.substr(20));
+            const auto value = parse_limit("--scheduler-workers", val_str.c_str());
+            if (value > 1024) throw std::runtime_error("--scheduler-workers is at most 1024");
+            options.limits.parallel_config.workers = static_cast<std::size_t>(value);
+        } else if (arg == "--trace-policy" || arg.starts_with("--trace-policy=")) {
+            if (options.command != Command::Run) throw std::runtime_error("--trace-policy applies only to run");
+            const auto val = arg == "--trace-policy" ? std::string_view(next()) : arg.substr(15);
+            const auto parsed = neura::nvm::parse_trace_recording_policy(val);
+            if (!parsed) throw std::runtime_error("--trace-policy expects full, redacted, or metadata-only");
+            options.limits.parallel_config.trace_policy = *parsed;
+        } else if (arg == "--trace-overflow" || arg.starts_with("--trace-overflow=")) {
+            if (options.command != Command::Run) throw std::runtime_error("--trace-overflow applies only to run");
+            const auto val = arg == "--trace-overflow" ? std::string_view(next()) : arg.substr(17);
+            const auto parsed = neura::nvm::parse_trace_overflow_policy(val);
+            if (!parsed) throw std::runtime_error("--trace-overflow expects fail, drop-optional, or truncate");
+            options.limits.parallel_config.trace_overflow = *parsed;
         } else if (options.command == Command::Run && arg == "--record") {
             options.record = fs::path(next());
         } else if (options.command == Command::Run && arg == "--replay") {
@@ -800,6 +825,14 @@ Options read_options(int argc, char** argv) {
     }
     if (options.record && options.replay) {
         throw std::runtime_error("--record and --replay cannot be combined");
+    }
+    if (options.limits.scheduler_mode == neura::nvm::SchedulerMode::Parallel &&
+        (options.exploration_options || options.schedule)) {
+        throw std::runtime_error("--scheduler=parallel cannot be combined with deterministic schedule exploration");
+    }
+    if (options.limits.scheduler_mode != neura::nvm::SchedulerMode::Parallel &&
+        options.limits.parallel_config.workers != 0) {
+        throw std::runtime_error("--scheduler-workers requires --scheduler=parallel");
     }
     if (runs) options.gpu.read_environment();
     options.gpu.validate();

@@ -378,6 +378,8 @@ public:
     // exploration. Never configure concurrently with a run.
     // Does not change the synchronous host path or grant network access.
     void attach_post_fork_dns_pool(std::shared_ptr<BlockingPool> pool);
+    // Attaches a bounded file-I/O BlockingPool independent from dns_pool.
+    void attach_post_fork_fs_pool(std::shared_ptr<BlockingPool> pool);
 
     std::size_t open_files() const;
     std::size_t open_sockets() const;

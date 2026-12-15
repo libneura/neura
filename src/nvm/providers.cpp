@@ -1528,11 +1528,11 @@ StandardServices::StandardServices(ConsoleSink& output, ConsoleSink& error, Cons
     const Adder adder = [this](HostSignature signature, FunctionService::Handler handler) {
         add(std::move(signature), std::move(handler));
     };
-    add_fs_services(adder, *tables_, capabilities_, prefixes_);
     const OverlapAdder overlap = [this](HostSignature signature, FunctionService::Handler handler,
                                         FunctionService::Begin begin) {
         add_overlapping(std::move(signature), std::move(handler), std::move(begin));
     };
+    add_fs_services(adder, overlap, *tables_, capabilities_, prefixes_);
     add_net_services(adder, overlap, *tables_, capabilities_);
     add_socket_services(adder, overlap, *tables_, capabilities_, prefixes_);
     add_handoff_services(adder, *tables_, capabilities_);

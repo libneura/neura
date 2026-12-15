@@ -25,6 +25,7 @@
 #include "concurrent_object_mark_probe.hpp"
 #include "rolling_final_mark.hpp"
 #include "driver.hpp"
+#include "parallel_scheduler.hpp"
 #include "parallel_workers.hpp"
 #include "private_array_transaction.hpp"
 #include "private_heap_read_gate.hpp"
@@ -22862,6 +22863,9 @@ void SteadyTaskClock::wait_until(std::int64_t deadline) {
 
 RunResult run(const nvr::Image& image, const Bindings& bindings, std::span<const std::string> arguments,
               RunLimits limits, TaskClock* clock) {
+    if (limits.scheduler_mode == SchedulerMode::Parallel) {
+        return run_parallel(image, bindings, arguments, limits, clock);
+    }
     std::uint64_t requests = 0;
     if (!image.transferable_layouts) {
         // An image without tasks answers every request before it continues.

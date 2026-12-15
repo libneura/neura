@@ -781,6 +781,43 @@ private:
             opened.clear();
         }
 
+        // A phi reads its inputs on its edges. Where an instruction reads
+        // the phi, or a phi that it feeds, the input is a value the code
+        // computes with, not one that only a frame state names: its read on
+        // the edge is a data use, so that the new value of a loop-carried
+        // variable stays in a register inside its loop (used_in_loop).
+        {
+            std::vector<std::uint8_t> read(f_.vreg_count, 0);
+            std::vector<std::uint32_t> work;
+            for (std::uint32_t v = 0; v < f_.vreg_count; ++v) {
+                if (!intervals_[v].data_uses.empty()) {
+                    read[v] = 1;
+                    work.push_back(v);
+                }
+            }
+            while (!work.empty()) {
+                const auto v = work.back();
+                work.pop_back();
+                if (def_inst_[v] != -1 || def_block_[v] == kNone) continue;
+                for (const auto& phi : blocks[def_block_[v]].phis) {
+                    if (phi.def.id != v) continue;
+                    for (const auto& input : phi.inputs) {
+                        if (read[input.id] != 0) continue;
+                        read[input.id] = 1;
+                        work.push_back(input.id);
+                    }
+                }
+            }
+            for (std::uint32_t b = 0; b < n_; ++b) {
+                for (const auto& phi : blocks[b].phis) {
+                    if (read[phi.def.id] == 0) continue;
+                    for (std::size_t k = 0; k < phi.inputs.size(); ++k) {
+                        intervals_[phi.inputs[k].id].data_uses.push_back(start_[blocks[b].preds[k] + 1] - 1);
+                    }
+                }
+            }
+        }
+
         for (auto& it : intervals_) {
             auto& ranges = it.ranges;
             std::sort(ranges.begin(), ranges.end(), [](const Range& a, const Range& b) { return a.from < b.from; });
@@ -836,10 +873,17 @@ private:
         return i == it.data_uses.end() ? kNever : *i;
     }
 
-    // The last use before `pos`, or kNever.
+    // The last position before `pos` where an instruction reads or writes
+    // the value in a place of its own choosing or in a register, or kNever:
+    // a frame state's read does not count, since it takes the value from
+    // wherever it is.
     static Pos last_use_before(const Interval& it, Pos pos) {
-        const auto i = std::lower_bound(it.uses.begin(), it.uses.end(), pos);
-        return i == it.uses.begin() ? kNever : *std::prev(i);
+        Pos last = kNever;
+        const auto d = std::lower_bound(it.data_uses.begin(), it.data_uses.end(), pos);
+        if (d != it.data_uses.begin()) last = *std::prev(d);
+        const auto r = std::lower_bound(it.reg_uses.begin(), it.reg_uses.end(), pos);
+        if (r != it.reg_uses.begin() && (last == kNever || *std::prev(r) > last)) last = *std::prev(r);
+        return last;
     }
 
     bool covers_now(Interval& it, Pos pos) {

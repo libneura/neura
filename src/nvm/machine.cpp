@@ -9468,7 +9468,6 @@ private:
 
     std::optional<Event> finish_active_step() { return finish_active_step(authority_frame_turn()); }
 
-#ifndef NEURA_WASM_RUNTIME
     bool detached_scalar(std::uint32_t index) const {
         if (index >= image_.types.size()) return false;
         const auto& t = type(index);
@@ -9477,6 +9476,7 @@ private:
                 t.width != 0 && t.width <= 64);
     }
 
+#ifndef NEURA_WASM_RUNTIME
     std::optional<ScalarOperand> scalar_operand(const nvr::Function& fn, const nvr::Value& value,
                                                   std::size_t output_width) const {
         if (!detached_scalar(value.type)) return std::nullopt;

@@ -1195,12 +1195,10 @@ private:
                 result = heap_op(Op::LoadElement, result_type, data, word, storage, none, 8, component, bounds);
             } else {
                 const auto id = heap_op(Op::StoreElement, {}, data, word, storage, args[2], 8, component, bounds);
-                if (exit.immediate < components->size() &&
-                    nvr::is_reference(image_.types[(*components)[exit.immediate]].kind)) {
-                    f_->insts[id].flags |= RefWrite;
-                } else {
-                    f_->insts[id].flags |= ScalarWrite;
-                }
+                // A reference write unless the component is known to be a scalar.
+                const bool scalar = exit.immediate < components->size() &&
+                                    !nvr::is_reference(image_.types[(*components)[exit.immediate]].kind);
+                if (!scalar) f_->insts[id].flags |= RefWrite;
             }
             break;
         }
@@ -1227,12 +1225,12 @@ private:
                 result = heap_op(Op::LoadElement, result_type, data, args[1], storage, none, declared, none, bounds);
             } else {
                 const auto id = heap_op(Op::StoreElement, {}, data, args[1], storage, args[2], declared, none, bounds);
-                if ((col_type.kind == nvr::TypeKind::Array || col_type.kind == nvr::TypeKind::List) &&
-                    nvr::is_reference(image_.types[col_type.reference].kind)) {
-                    f_->insts[id].flags |= RefWrite;
-                } else {
-                    f_->insts[id].flags |= ScalarWrite;
-                }
+                // A reference write unless the element is known to be a scalar.
+                const bool scalar =
+                    col_type.kind == nvr::TypeKind::Text || col_type.kind == nvr::TypeKind::Bytes ||
+                    ((col_type.kind == nvr::TypeKind::Array || col_type.kind == nvr::TypeKind::List) &&
+                     col_type.reference < image_.types.size() && !nvr::is_reference(image_.types[col_type.reference].kind));
+                if (!scalar) f_->insts[id].flags |= RefWrite;
             }
             break;
         }

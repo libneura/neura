@@ -1152,8 +1152,33 @@ private:
     void roots() {
         // The literal nil handle does not denote a heap entry. Folding a
         // reference phi to nil may turn a frame-state slot into a constant.
-        const auto is_ref = [](const Inst& in) {
-            return in.type.type == Type::Ref && in.op != Op::RunConst && (in.op != Op::Const || in.imm != 0);
+        // A phi whose inputs are all the nil literal, directly or through
+        // other such phis, is nil too. Inlining leaves cycles of them for a
+        // callee slot that no path assigns; they name no heap entry either.
+        std::vector<std::uint8_t> nil(f_.insts.size(), 0);
+        for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
+            const auto& in = f_.insts[id];
+            nil[id] = in.type.type == Type::Ref && (in.op == Op::Phi || (in.op == Op::Const && in.imm == 0));
+        }
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
+                const auto& in = f_.insts[id];
+                if (!nil[id] || in.op != Op::Phi) continue;
+                bool all = in.count != 0;
+                for (std::uint32_t j = 0; all && j < in.count; ++j) {
+                    const auto operand = f_.extras[in.extra + j];
+                    all = operand < f_.insts.size() && nil[operand];
+                }
+                if (!all) {
+                    nil[id] = 0;
+                    changed = true;
+                }
+            }
+        }
+        const auto is_ref = [&](const Inst& in) {
+            return in.type.type == Type::Ref && in.op != Op::RunConst &&
+                   !nil[static_cast<std::size_t>(&in - f_.insts.data())];
         };
         bool any = false;
         for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
@@ -1226,7 +1251,7 @@ private:
                         written != written_before_.end() && !written->second[frame_slot[v]]) {
                         continue;
                     }
-                    fail("V7", "reference %" + std::to_string(v) + " is live across " + at(insts[k]) +
+                    fail("V7", "reference " + at(v) + " is live across " + at(insts[k]) +
                                    " but no frame holds it");
                 }
             }

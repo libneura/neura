@@ -1,0 +1,75 @@
+// A long-lived graph, garbage beside it, and every kind of write into the
+// long-lived entries: the output and the heap peak must not depend on
+// whether a collection traces the whole heap or only its young entries.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Node = class (export id: int);
+
+let Box = class (
+    export let child: Node = new Node(1);
+    export let scalar: int = 1;
+);
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last n = result.value_or<int32>(int32s.parse(args[0]), 0);
+        last box: Box = new;
+        last kept: List<Node?> = new;
+        for (let i = 0; i < 2000; i += 1) {
+            kept.append(new Node(i));
+        }
+        let checksum: int64 = 0;
+        // Garbage only: nothing reaches the kept entries.
+        for (let i = 0; i < n; i += 1) {
+            last junk = new Node(i & 255);
+            checksum += junk.id as int64;
+        }
+        // A scalar written into a kept entry between collections.
+        for (let i = 0; i < n; i += 1) {
+            last junk = new Node(i & 255);
+            box.scalar = (i & 7) + 1;
+            checksum += (junk.id + box.scalar) as int64;
+        }
+        // A young entry that only a kept object's field reaches: the next
+        // round overwrites the slot that named it, and the loop does not
+        // read the field, which would name it too. The stores are rare,
+        // because a kept entry that refers to an entry made since the
+        // collection before last keeps the old generation open.
+        for (let i = 0; i < n; i += 1) {
+            last fresh = new Node((i >> 10) + 40);
+            if ((i & 1023) == 512) {
+                box.child = fresh;
+            }
+            checksum += fresh.id as int64;
+        }
+        checksum += box.child.id as int64;
+        // A young entry that only a kept list's element reaches, and a kept
+        // entry that nothing reaches any more.
+        for (let i = 0; i < n; i += 1) {
+            last fresh = new Node((i >> 10) + 60);
+            if ((i & 1023) == 512) {
+                kept[i >> 10] = fresh;
+            }
+            if ((i & 1023) == 0) {
+                kept[1999 - (i >> 10)] = nil;
+            }
+            checksum += fresh.id as int64;
+        }
+        // Garbage only again, with the planted entries in place.
+        for (let i = 0; i < n; i += 1) {
+            last junk = new Node(i & 255);
+            checksum += junk.id as int64;
+        }
+        for (let i = 0; i < 2000; i += 1) {
+            last node = kept[i];
+            if (node != nil) {
+                checksum += node.id as int64;
+            }
+        }
+        console.println("minor {} {} {}", checksum, kept.length, box.child.id);
+        return program.ExitCode.Ok;
+    };
+);

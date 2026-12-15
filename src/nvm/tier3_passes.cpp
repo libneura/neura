@@ -520,6 +520,67 @@ bool merge_counter_adds(Function& f, Counts& counts) {
     return true;
 }
 
+// (x % 2^k) == 0 and (x % 2^k) != 0 read only the low k bits of x: the
+// remainder of a signed or an unsigned x by 2^k is zero exactly when those
+// bits are (docs/lang/Numbers.md: the remainder has the dividend's sign and
+// x = q * 2^k + r). A remainder that only such tests read, and no frame
+// state names, becomes the mask of those bits; a constant 2^k never fails
+// its zero check, so no check goes with it.
+bool reduce_remainder_tests(Function& f, Counts& counts) {
+    using lift::Opcode;
+    const auto zero_test = [&](const Inst& in) {
+        return in.op == Op::Lift && (in.lifted.op == Opcode::Equal || in.lifted.op == Opcode::NotEqual) &&
+               in.lifted.format == lift::FloatType::None;
+    };
+    const auto zero = [&](std::uint32_t v) { return is_const(f, v) && f.insts[v].imm == 0; };
+    std::vector<std::uint32_t> reads(f.insts.size(), 0), tests(f.insts.size(), 0);
+    for (const auto& block : f.blocks) {
+        for (const auto id : block.insts) {
+            const auto& in = f.insts[id];
+            for_each_operand(f, in, [&](std::uint32_t v) { ++reads[v]; });
+            if (!zero_test(in) || in.operands[0] == none || in.operands[1] == none) continue;
+            if (zero(in.operands[1])) ++tests[in.operands[0]];
+            else if (zero(in.operands[0])) ++tests[in.operands[1]];
+        }
+    }
+    // Every state counts, whoever names it: over-counting keeps a remainder.
+    for (std::uint32_t s = 0; s < f.states.size(); ++s) {
+        for (const auto& slot : f.states[s].slots) {
+            if (slot.kind == StateSlot::Kind::Value) ++reads[static_cast<std::uint32_t>(slot.value)];
+        }
+        for (const auto& flag : f.states[s].flags) {
+            if (flag.kind == StateFlag::Kind::Value) ++reads[flag.value];
+        }
+    }
+    bool changed = false;
+    for (const auto& block : f.blocks) {
+        for (const auto id : block.insts) {
+            auto& in = f.insts[id];
+            if (in.op != Op::Lift || in.lifted.op != Opcode::Remainder || in.lifted.format != lift::FloatType::None ||
+                reads[id] == 0 || reads[id] != tests[id] || in.operands[0] == none || !is_const(f, in.operands[1])) {
+                continue;
+            }
+            const unsigned w = in.lifted.width;
+            if (w == 0 || w > 64) continue;
+            const auto bits = f.insts[in.operands[1]].imm & lift::mask_of(w);
+            // 2^k with 1 <= k, and below the sign bit of a signed divisor.
+            if (bits < 2 || (bits & (bits - 1)) != 0) continue;
+            if (in.lifted.is_signed && bits == (std::uint64_t{1} << (w - 1))) continue;
+            unsigned k = 0;
+            while ((std::uint64_t{1} << k) != bits) ++k;
+            Inst mask;
+            mask.op = Op::Mask;
+            mask.operands[0] = in.operands[0];
+            mask.imm = k;
+            mask.type = {Type::Int, static_cast<std::uint8_t>(k)};
+            in = mask;
+            ++counts["fold.remainder-test"];
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 // Branch, Switch and Dispatch on a constant become a Jump; the edges not
 // taken go, with their phi operands.
 bool fold_control(Function& f, Counts& counts) {
@@ -674,6 +735,7 @@ bool simplify(Function& f, Counts& counts) {
         changed |= remove_unreachable(f);
         changed |= copy_phis(f, counts);
         changed |= merge_counter_adds(f, counts);
+        changed |= reduce_remainder_tests(f, counts);
         if (!changed) break;
         any = true;
     }

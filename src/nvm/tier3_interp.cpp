@@ -478,7 +478,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
             case Op::StoreElement: {
                 const auto bytes = element_bytes(operand(2), in.imm);
                 store(operand(0) + operand(1) * bytes, bytes, operand(3));
-                if (concurrent_variant(fn.variant) && (in.flags & ScalarWrite) == 0) *context.gc_sequence_write = 1;
+                if (concurrent_variant(fn.variant)) *context.gc_sequence_write = 1;
                 if ((in.flags & RefWrite) != 0 && context.old_gen_dirty != nullptr) *context.old_gen_dirty = 1;
                 break;
             }

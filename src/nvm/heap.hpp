@@ -1128,6 +1128,17 @@ public:
 
     // Minor sweep over handles strictly above `frontier`, leaving all old-gen
     // entries (<= frontier) untouched. Requires !has_storage_aliases().
+    // Whether the eight slots from `slots` on are all empty. A swept page of
+    // a heap that churns is mostly empty slots, and a sweep reads them in
+    // groups; page_size is a multiple of eight.
+    static bool empty_group(Entry* const* slots) noexcept {
+        static_assert(page_size % 8 == 0);
+        return (reinterpret_cast<std::uintptr_t>(slots[0]) | reinterpret_cast<std::uintptr_t>(slots[1]) |
+                reinterpret_cast<std::uintptr_t>(slots[2]) | reinterpret_cast<std::uintptr_t>(slots[3]) |
+                reinterpret_cast<std::uintptr_t>(slots[4]) | reinterpret_cast<std::uintptr_t>(slots[5]) |
+                reinterpret_cast<std::uintptr_t>(slots[6]) | reinterpret_cast<std::uintptr_t>(slots[7])) == 0;
+    }
+
     template <typename Dropped>
     void sweep_young(std::uint64_t frontier, Dropped&& dropped) {
         const auto first_page = static_cast<std::size_t>(frontier >> page_bits);
@@ -1152,6 +1163,10 @@ public:
             const auto base_handle = static_cast<std::uint64_t>(page) << page_bits;
             Entry** flat_page = (base_handle < handle_table_.flat_limit) ? (flat_ + base_handle) : nullptr;
             for (std::size_t index = begin; index < page_size; ++index) {
+                if ((index & 7U) == 0 && empty_group(entries + index)) {
+                    index += 7;
+                    continue;
+                }
                 auto* item = entries[index];
                 if (!item) continue;
                 const auto f = item->flags;
@@ -1266,6 +1281,10 @@ private:
             if (unaliased && !retired) {
                 auto* entries = stored->entries.data();
                 for (std::size_t index = 0; index < page_size; ++index) {
+                    if ((index & 7U) == 0 && empty_group(entries + index)) {
+                        index += 7;
+                        continue;
+                    }
                     auto* item = entries[index];
                     if (!item) continue;
                     const auto handle = base_handle | index;
@@ -2167,7 +2186,15 @@ private:
 #ifdef NEURA_HEAP_FLAT_TABLE
         void* mapped = ::mmap(nullptr, flat_capacity * sizeof(Entry*), PROT_READ | PROT_WRITE,
                               MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-        if (mapped != MAP_FAILED) flat_ = static_cast<Entry**>(mapped);
+        if (mapped != MAP_FAILED) {
+            flat_ = static_cast<Entry**>(mapped);
+            // Where huge pages are always on, the first handle would fault
+            // and zero a whole huge page for every heap, most of which stay
+            // small. The start of the table takes small pages; a heap that
+            // grows past it takes whatever the system gives the rest.
+            constexpr std::size_t small_page_bytes = std::size_t{2} << 20;
+            (void)::madvise(mapped, std::min(small_page_bytes, flat_capacity * sizeof(Entry*)), MADV_NOHUGEPAGE);
+        }
 #endif
     }
 

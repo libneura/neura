@@ -35,6 +35,7 @@
 #include "nvm/tier3.hpp"
 
 #include <algorithm>
+#include <span>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -940,6 +941,28 @@ private:
         if (!ia.after.empty()) throw EmitError("moves after a branch");
     }
 
+    // Constant bytes at `base` + `at` on, in the widest stores that cover
+    // exactly them: eight or four at once, then single bytes (a 16-bit
+    // immediate store has a length-changing prefix). `t` is free.
+    void store_bytes(Gpr base, std::int32_t at, std::span<const std::uint8_t> bytes, Gpr t) {
+        for (std::size_t i = 0; i < bytes.size();) {
+            const auto where = Mem::at(base, displacement(static_cast<std::uint64_t>(at) + i));
+            const auto left = bytes.size() - i;
+            const auto width = left >= 8 ? 8U : left >= 4 ? 4U : 1U;
+            std::uint64_t bits = 0;
+            for (unsigned j = 0; j < width; ++j) bits |= std::uint64_t{bytes[i + j]} << (8 * j);
+            if (width == 8 && simm32(bits)) {
+                a_.mov(S64, where, imm32(bits));
+            } else if (width == 8) {
+                a_.mov_constant(t, bits);
+                a_.mov(S64, where, t);
+            } else {
+                a_.mov(width == 4 ? S32 : S8, where, imm32(bits));
+            }
+            i += width;
+        }
+    }
+
     // The physical frame from the state: each slot whose entry is not
     // Unchanged (a value already in its own frame slot needs no store; a
     // deferred float value is stored canonical), each initialized flag, and
@@ -1014,15 +1037,28 @@ private:
             if (!flags) a_.mov(S64, scratch, Mem::at(context, off::flags));
             flags = true;
         };
+        // Known flags of slots in a row go in one store (store_bytes); a
+        // flag that is not written, or comes from a value, ends the row.
+        std::vector<std::uint8_t> known_flags;
+        std::uint32_t first_known = 0;
+        const auto store_known = [&] {
+            if (known_flags.empty()) return;
+            flags_base();
+            store_bytes(scratch, static_cast<std::int32_t>(displacement(first_known)), known_flags, t);
+            known_flags.clear();
+        };
         for (std::uint32_t r = 0; r < state.flags.size(); ++r) {
             const auto& entry = state.flags[r];
             std::uint64_t bits = 0;
             if (entry.kind == t3::StateFlag::Kind::One ||
                 (entry.kind == t3::StateFlag::Kind::Value && constant(entry.value, bits))) {
                 if (entry.kind == t3::StateFlag::Kind::One) bits = 1;
-                flags_base();
-                a_.mov(S8, Mem::at(scratch, displacement(r)), Imm32{static_cast<std::int32_t>(bits & 1U)});
-            } else if (entry.kind == t3::StateFlag::Kind::Value) {
+                if (known_flags.empty()) first_known = r;
+                known_flags.push_back(static_cast<std::uint8_t>(bits & 1U));
+                continue;
+            }
+            store_known();
+            if (entry.kind == t3::StateFlag::Kind::Value) {
                 if (inst.uses[u].vreg.cls == mir::RegClass::Xmm) throw EmitError("an initialized flag in an XMM register");
                 load(t, ia.uses[u++]);
                 a_.alu(Alu::and_, S32, t, Imm32{1});
@@ -1030,6 +1066,7 @@ private:
                 a_.mov(S8, Mem::at(scratch, displacement(r)), t);
             }
         }
+        store_known();
         a_.mov(S64, scratch, Mem::at(context, off::block));
         a_.mov(S32, Mem::at(scratch), imm32(state.block));
     }
@@ -1086,8 +1123,11 @@ private:
             } else {
                 a_.mov(S64, Mem::at(values, at), Imm32{0});
             }
-            a_.mov(S8, Mem::at(flags, static_cast<std::int32_t>(i)), Imm32{i < count ? 1 : 0});
         }
+        // The flags of those slots: set for the arguments, clear after them.
+        std::vector<std::uint8_t> pushed_flags(prefix, 0);
+        std::fill_n(pushed_flags.begin(), std::min(count, prefix), std::uint8_t{1});
+        store_bytes(flags, 0, pushed_flags, t);
         a_.alu(Alu::add, S64, size, Imm32{1});
         a_.mov(S64, Mem::at(record, frame_off::size), size);
         a_.mov(S64, Mem::at(record, frame_off::slot_size), end);
@@ -1659,7 +1699,7 @@ private:
             const auto p = gpr(ia.uses[0]);
             const auto i = gpr(ia.uses[1]);
             const bool load = step.kind == Kind::LoadElement;
-            if (!load && t3::concurrent_variant(f_.variant) && !step.scalar_write) {
+            if (!load && t3::concurrent_variant(f_.variant)) {
                 // All width paths below commit the store without a safepoint.
                 a_.mov(S64, scratch, Mem::at(context, o3::gc_sequence_write));
                 a_.mov(S8, Mem::at(scratch, 0), Imm32{1});

@@ -1222,6 +1222,11 @@ public:
                 static_cast<unsigned long long>(rolling_list_temporary_only_),static_cast<unsigned long long>(rolling_list_after_cut_));
         rolling_final_.reset();
         restore_all_persistent_hosts();
+#ifndef NEURA_WASM_RUNTIME
+        if (verify_minor_ && !shadow_role_ && !item_)
+            std::fprintf(stderr, "neura: minor collections %llu, each checked by a whole trace\n",
+                         static_cast<unsigned long long>(minor_verified_));
+#endif
         if (gc_journal_) {
             gc_journal_->finish_epoch();
             if (times_) {
@@ -1550,6 +1555,17 @@ public:
         } else if ((!mode || std::string_view(mode) != "0") && !tier_check_enabled() && !tier_shadow_enabled()) {
             heap_.prefetch_handle_pages(limits_.max_handles, 15);
         }
+#ifndef NEURA_WASM_RUNTIME
+        // NEURA_EXPERIMENT_OLD_GEN=0 keeps every collection a full trace.
+        // NEURA_GC_VERIFY_MINOR=1 traces the whole heap beside each minor
+        // collection and aborts when the full trace reaches a young entry
+        // the minor trace did not: a reference written into the old
+        // generation without setting the heap's old_gen_dirty byte.
+        if (const auto* mode = std::getenv("NEURA_EXPERIMENT_OLD_GEN"); mode && std::string_view(mode) == "0")
+            old_gen_enabled_ = false;
+        if (const auto* mode = std::getenv("NEURA_GC_VERIFY_MINOR"); mode && std::string_view(mode) == "1")
+            verify_minor_ = true;
+#endif
         ref_const_indices_.clear();
         for (std::size_t i = 0; i < image_.constants.size(); ++i) {
             if (nvr::is_reference(type(image_.constants[i].type).kind)) ref_const_indices_.push_back(i);
@@ -4967,6 +4983,36 @@ private:
     }
 #endif
 
+#ifndef NEURA_WASM_RUNTIME
+    // NEURA_GC_VERIFY_MINOR=1, after a minor trace has marked the young
+    // entries it keeps: a full trace from the same roots must not reach a
+    // young entry without a mark. Leaves the marks as it found them.
+    void verify_minor_trace(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
+                            std::uint64_t frontier) {
+        std::vector<Heap::Ref> added, work;
+        const auto visit = [&](std::uint64_t handle) {
+            if (handle == 0) return;
+            const auto child = heap_.find(handle);
+            if (!child || !heap_.mark(child)) return;
+            if (handle > frontier) {
+                std::fprintf(stderr, "neura: minor collection would free reachable handle %llu (frontier %llu)\n",
+                             static_cast<unsigned long long>(handle), static_cast<unsigned long long>(frontier));
+                std::abort();
+            }
+            added.push_back(child);
+            if (!heap_.leaf(child)) work.push_back(child);
+        };
+        visit_roots(temporary_roots, allocation, visit, [&](auto handle, WorkerRootSource) { visit(handle); },
+                    [&](auto, auto handle, TaskRootSource) { visit(handle); });
+        while (!work.empty()) {
+            const auto item = work.back();
+            work.pop_back();
+            visit_heap_edges(item, visit);
+        }
+        for (const auto ref : added) heap_.clear_mark_only(ref);
+    }
+#endif
+
     void collect_live(std::span<const std::uint64_t> temporary_roots,const Heap::Builder* allocation,
                       const PublishedRoots* published=nullptr,[[maybe_unused]] bool soft_allocation=false) {
         const TierTimes::Scope timing(times_, TierTimes::Category::Collection);
@@ -5005,7 +5051,7 @@ private:
         bool installed_rooted_cut=false;
 #ifndef NEURA_WASM_RUNTIME
         constexpr std::size_t max_old_gen_roots = 4096;
-        const bool old_gen_capable = limits_.gc != GCMode::Concurrent &&
+        const bool old_gen_capable = old_gen_enabled_ && limits_.gc != GCMode::Concurrent &&
             !scheduler_ && !published && !heap_.has_storage_aliases() &&
             !gc_journal_.has_value() && soft_cells_.empty() &&
             !item_ && !fleet_heap_ && !shadow_role_ &&
@@ -5052,6 +5098,10 @@ private:
                     const auto item = mark_work_.back();
                     mark_work_.pop_back();
                     visit_heap_edges(item, mark_young);
+                }
+                if (verify_minor_) {
+                    verify_minor_trace(temporary_roots, allocation, frontier);
+                    ++minor_verified_;
                 }
                 if (times_) times_->collection_mark(TierTimes::Clock::now() - phase_start);
                 if (times_) phase_start = TierTimes::Clock::now();
@@ -21627,7 +21677,8 @@ private:
     std::unique_ptr<detail::ConcurrentGC> concurrent_gc_;
     bool gc_reserve_ = false, gc_trace_due_ = false;
     bool auto_waiting_ = false, auto_candidate_ = false;
-    bool old_gen_armed_ = false;
+    bool old_gen_armed_ = false, old_gen_enabled_ = true, verify_minor_ = false;
+    std::uint64_t minor_verified_ = 0; // NEURA_GC_VERIFY_MINOR: minor collections checked
     unsigned minor_overgrowth_ = 0;
     std::uint64_t old_gen_frontier_ = 0, old_gen_cells_ = 0, prev_gc_frontier_ = 0;
     std::vector<Heap::Ref> old_gen_root_refs_, minor_old_roots_seen_, minor_young_roots_seen_;

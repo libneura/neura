@@ -112,8 +112,6 @@ struct Step {
     bool checked = true;
     // StoreField, StoreElement, Append: whether the written field/element can hold a reference.
     bool ref_write = false;
-    // StoreElement: whether the written element type is known to be a scalar (non-reference).
-    bool scalar_write = false;
     // Gather: the bit of each use.
     std::vector<std::uint32_t> bits;
     // AllocObject, Append: the uses that are the helper's arguments (the

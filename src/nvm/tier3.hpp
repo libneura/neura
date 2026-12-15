@@ -230,7 +230,6 @@ enum Flag : std::uint16_t {
     Deferred = 16,
     BoundsProven = 32,   // Element access whose bounds were proved without a guard.
     RefWrite = 64,       // Heap write/append whose target field or element can hold a reference.
-    ScalarWrite = 128,   // Element write whose target element type is a scalar (non-reference).
 };
 
 struct Inst {

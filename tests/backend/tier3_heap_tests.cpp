@@ -965,8 +965,11 @@ NEURA_TEST(tier3, concurrent_stores_keep_their_policy_in_a_shared_cache) {
         check(rejected, "the concurrent variant performed an element store");
         for (const auto& [op, count] : counts)
             check(count > 0, "concurrent variant inlined heap op " + std::to_string(static_cast<int>(op)));
-        if (heap_mode == nvm::TierOptions::Tier3::Native && machine_code_runs())
-            check(cache.statistics().native_rejections.empty(), "concurrent code emitted without fallback");
+        if (heap_mode == nvm::TierOptions::Tier3::Native && machine_code_runs()) {
+            std::string reasons;
+            for (const auto& [reason, count] : cache.statistics().native_rejections) reasons += " [" + reason + "]";
+            check(reasons.empty(), "concurrent code emitted without fallback:" + reasons);
+        }
     });
 }
 

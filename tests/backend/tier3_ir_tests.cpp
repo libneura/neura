@@ -104,7 +104,8 @@ struct Built {
 
 // Forms the program of every function the cache has lifted blocks for (run
 // the image through the cache first) and builds its IR, with the verifier.
-std::vector<Built> build_all(const nvr::Image& image, nvm::TierCache& cache) {
+std::vector<Built> build_all(const nvr::Image& image, nvm::TierCache& cache,
+                             t3::Variant variant = t3::Variant::Standard) {
     std::vector<Built> list;
     for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
         const auto formation = nvm::tier2::form_program(
@@ -131,7 +132,7 @@ std::vector<Built> build_all(const nvr::Image& image, nvm::TierCache& cache) {
         Built built;
         built.function = function;
         built.region = formation.region;
-        built.result = t3::build(image, *formation.region, true);
+        built.result = t3::build(image, *formation.region, true, variant);
         list.push_back(std::move(built));
     }
     return list;
@@ -144,15 +145,24 @@ struct Corpus {
 };
 
 Corpus corpus_of(const Environment& environment, const std::string& directory, const std::string& name,
-                 const std::vector<std::vector<std::string>>& runs) {
+                 const std::vector<std::vector<std::string>>& runs, t3::Variant variant = t3::Variant::Standard) {
     Corpus corpus;
     corpus.image = build_program({program_in(environment, directory, name)});
     corpus.cache = std::make_unique<nvm::TierCache>(corpus.image, native_options());
     for (const auto& arguments : runs) {
         run_captured(corpus.image, limits_at(2, corpus.cache.get()), std::nullopt, arguments);
     }
-    corpus.built = build_all(corpus.image, *corpus.cache);
+    corpus.built = build_all(corpus.image, *corpus.cache, variant);
     return corpus;
+}
+
+// The journal variant leaves every overwrite to state(), so its IR keeps
+// them as inline state operations (StateCall). The standard variant runs
+// every state operation of these programs on the published layout.
+Corpus journal_corpus(const Environment& environment) {
+    return corpus_of(environment, "tier", "program-calls",
+                     {{"calls", "4"}, {"overflow", "4"}, {"index", "4"}, {"nil", "4"}, {"field", "4"}},
+                     t3::Variant::Journal);
 }
 
 const std::vector<std::vector<std::string>> shapes_runs{{"sum", "40"}, {"make", "8"}, {"descend", "6"}, {"grow", "30"}};
@@ -833,7 +843,8 @@ NEURA_TEST(tier3, the_builder_makes_ssa_with_a_phi_for_every_value_a_loop_carrie
 }
 
 NEURA_TEST(tier3, frame_states_are_the_block_entry_for_checks_and_the_commit_for_helpers_and_calls) {
-    const auto all = everything(environment);
+    auto all = everything(environment);
+    all.corpora.push_back(journal_corpus(environment));
     std::size_t checked = 0;
     std::size_t helpers = 0;
     std::size_t calls = 0;
@@ -853,7 +864,8 @@ NEURA_TEST(tier3, frame_states_are_the_block_entry_for_checks_and_the_commit_for
                     const auto& count = ir.insts[state.blocks];
                     // An allocation or append with a fast path is a helper on its slow path.
                     const bool commit_state = in.op == t3::Op::Helper || in.op == t3::Op::Call || in.op == t3::Op::WriteBack ||
-                                              in.op == t3::Op::AllocObject || in.op == t3::Op::Append;
+                                              in.op == t3::Op::AllocObject || in.op == t3::Op::Append ||
+                                              in.op == t3::Op::FastOp;
                     if (commit_state) {
                         // After the block's commit: the block's step is in the count.
                         check(count.op == t3::Op::CounterAdd && count.origin_block == in.origin_block,
@@ -954,7 +966,9 @@ NEURA_TEST(tier3, the_verifier_rejects_a_crafted_violation_of_each_rule) {
     }
     // V5: a check after the inline state operation of its block.
     {
-        const auto found = find_ir(all, [](const t3::Function& ir) { return has_state_call(ir); });
+        Everything journal;
+        journal.corpora.push_back(journal_corpus(environment));
+        const auto found = find_ir(journal, [](const t3::Function& ir) { return has_state_call(ir); });
         check(found.ir != nullptr, "an IR with an inline state operation");
         expect_rejected(*found.image, *found.ir, "V5", "V5", [](t3::Function& ir) {
             const auto at = locate(ir, [](const t3::Inst& in) {

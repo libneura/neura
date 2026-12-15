@@ -1627,7 +1627,6 @@ private:
             if (in.imm != 1 && in.imm != 2 && in.imm != 4 && in.imm != 8) refuse("an element width out of range");
             step.kind = in.op == Op::LoadElement ? Kind::LoadElement : Kind::StoreElement;
             step.ref_write = (in.flags & t3::RefWrite) != 0;
-            step.scalar_write = (in.flags & t3::ScalarWrite) != 0;
             const bool fixed_storage =
                 in.imm == 8 || (known(in.operands[2]) && known_value(in.operands[2]) == in.imm);
             step.b_constant = fixed_storage;

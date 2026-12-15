@@ -4,6 +4,7 @@
 // passes at work on programs, compared with tier 0 and with the passes off at
 // every step limit. The `tier3` suite (backend-tier3).
 #include "graph_test_support.hpp"
+#include "lift/evaluate.hpp"
 
 #include "nvm/tier1.hpp"
 #include "nvm/tier2.hpp"
@@ -472,6 +473,68 @@ NEURA_TEST(tier3, a_failing_division_or_shift_on_constants_stays_and_a_valid_one
     check(ir.f.insts[by_zero].op == t3::Op::Lift && ir.checked(by_zero), "10 / 0 stays");
     check(ir.f.insts[by_two].op == t3::Op::Const && ir.f.insts[by_two].imm == 5, "10 / 2 folds");
     check(ir.f.insts[wide_shift].op == t3::Op::Lift && ir.checked(wide_shift), "a shift by the width stays");
+}
+
+NEURA_TEST(tier3, a_remainder_by_a_power_of_two_that_only_zero_tests_read_becomes_a_mask) {
+    // The rewrite's claim, over every 8-bit value and each power of two a
+    // remainder may be by, signed and unsigned: the remainder is zero
+    // exactly when the low bits are.
+    for (const bool is_signed : {false, true}) {
+        for (unsigned k = 1; k < (is_signed ? 7U : 8U); ++k) {
+            lift::Instruction remainder;
+            remainder.op = Opcode::Remainder;
+            remainder.width = 8;
+            remainder.is_signed = is_signed;
+            for (std::uint64_t x = 0; x < 256; ++x) {
+                bool failed = false;
+                const auto r = lift::evaluate(remainder, x, std::uint64_t{1} << k, failed);
+                check(!failed && (r == 0) == ((x & ((std::uint64_t{1} << k) - 1)) == 0),
+                      "x % 2^k is zero exactly when the low k bits of x are");
+            }
+        }
+    }
+
+    Straight s(2, 32);
+    auto& ir = s.ir;
+    const auto x = s.entry.slot[0];
+    const auto y = s.entry.slot[1];
+    const auto zero = ir.konst(s.body, 0);
+    const auto by_four = ir.lift(s.body, Opcode::Remainder, true, x, ir.konst(s.body, 4), true, s.state);
+    const auto is_zero = ir.lift(s.body, Opcode::Equal, true, by_four, zero);
+    const auto by_eight = ir.lift(s.body, Opcode::Remainder, false, y, ir.konst(s.body, 8), true, s.state);
+    const auto not_zero = ir.lift(s.body, Opcode::NotEqual, false, zero, by_eight);
+    // Each of these keeps its remainder: another divisor, the sign bit as a
+    // divisor, a comparison with another constant, a second reader, and a
+    // frame state that names it.
+    const auto by_three = ir.lift(s.body, Opcode::Remainder, true, x, ir.konst(s.body, 3), true, s.state);
+    ir.lift(s.body, Opcode::Equal, true, by_three, zero);
+    const auto by_minimum = ir.lift(s.body, Opcode::Remainder, true, x, ir.konst(s.body, 0x80000000), true, s.state);
+    ir.lift(s.body, Opcode::Equal, true, by_minimum, zero);
+    const auto against_one = ir.lift(s.body, Opcode::Remainder, true, x, ir.konst(s.body, 2), true, s.state);
+    ir.lift(s.body, Opcode::Equal, true, against_one, ir.konst(s.body, 1));
+    const auto read_twice = ir.lift(s.body, Opcode::Remainder, true, y, ir.konst(s.body, 16), true, s.state);
+    ir.lift(s.body, Opcode::Equal, true, read_twice, zero);
+    ir.lift(s.body, Opcode::BitOr, false, read_twice, x);
+    const auto in_a_state = ir.lift(s.body, Opcode::Remainder, false, x, ir.konst(s.body, 2), true, s.state);
+    ir.lift(s.body, Opcode::Equal, false, in_a_state, zero);
+    ir.state(1, s.entry.counter, {{0, in_a_state}});
+    end_straight(s);
+    ir.expect_valid("before");
+    d3::simplify(ir.f, ir.counts);
+    ir.expect_valid("after folding");
+    const auto& four = ir.f.insts[by_four];
+    check(four.op == t3::Op::Mask && four.imm == 2 && four.operands[0] == x && four.operands[1] == t3::none,
+          "x % 4 == 0 tests the low two bits of x");
+    check(!ir.checked(by_four) && four.state == t3::none, "the mask has no check and no state");
+    check(four.type == t3::ValueType{t3::Type::Int, 2}, "the mask is two bits wide");
+    check(ir.f.insts[is_zero].operands[0] == by_four, "the test reads the mask");
+    const auto& eight = ir.f.insts[by_eight];
+    check(eight.op == t3::Op::Mask && eight.imm == 3 && eight.operands[0] == y, "0 != y % 8 tests the low three bits of y");
+    check(ir.f.insts[not_zero].operands[1] == by_eight, "the test reads that mask");
+    for (const auto kept : {by_three, by_minimum, against_one, read_twice, in_a_state}) {
+        check(ir.f.insts[kept].op == t3::Op::Lift && ir.f.insts[kept].lifted.op == Opcode::Remainder, "the remainder stays");
+    }
+    check_equal(ir.count_of("fold.remainder-test"), std::uint64_t{2}, "the two rewrites are counted");
 }
 
 NEURA_TEST(tier3, a_float_op_on_constants_folds_in_the_default_environment_and_not_in_another) {

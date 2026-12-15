@@ -74,6 +74,9 @@ Observed run_image(const nvr::Image& image, std::size_t quantum, std::size_t max
     limits.max_tasks = max_tasks;
     limits.schedule = &observed.schedule;
     limits.profile = true;
+    // A fleet member collects within 256 cells of its live data: the serial
+    // runs it is compared with do the same, so that the peaks agree.
+    limits.soft_heap_window = 256;
     observed.result = nvm::run(image, nvm::bind(image, registry), {}, limits);
     return observed;
 }

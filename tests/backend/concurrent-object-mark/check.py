@@ -53,6 +53,9 @@ def machine_outcome(result):
 def main(compiler, runner):
     here = Path(__file__).parent
     env = {k: v for k, v in os.environ.items() if not k.startswith(("NEURA_TIER", "NEURA_EXPERIMENT_", "NEURA_VERIFY_"))}
+    # These programs are small: collections within a few hundred cells give
+    # the collector its epochs (RunLimits::soft_heap_window).
+    env["NEURA_GC_WINDOW"] = "256"
     env["NEURA_GPU"] = "off"
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)

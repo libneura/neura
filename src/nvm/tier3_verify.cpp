@@ -1232,12 +1232,36 @@ private:
                 const auto& physical = f_.states[root];
                 // A phi whose operands are one value (or itself) is that value
                 // (inlining leaves such phis for the passes to remove).
-                const auto same_value = [&](std::uint32_t v) {
+                const auto one_operand = [&](std::uint32_t v) {
                     for (std::uint32_t depth = 0; depth < 64 && v < f_.insts.size() && f_.insts[v].op == Op::Phi; ++depth) {
                         const auto& phi = f_.insts[v];
                         std::uint32_t only = none;
                         for (std::uint32_t j = 0; j < phi.count; ++j) {
                             const auto operand = f_.extras[phi.extra + j];
+                            if (operand == v || operand == only) continue;
+                            if (only != none) return v;
+                            only = operand;
+                        }
+                        if (only == none) return v;
+                        v = only;
+                    }
+                    return v;
+                };
+                // So is a phi that takes one value and, on its other edges,
+                // itself by way of such phis: a caller's value that a loop
+                // of an inlined callee carries round, through the phi at
+                // the loop's header and the single-operand phis of blocks
+                // inside the loop. Those edges are back edges (the phi
+                // dominates them), so the one value comes from outside the
+                // loop and is not defined again while the loop runs.
+                const auto same_value = [&](std::uint32_t v) {
+                    for (std::uint32_t depth = 0; depth < 64; ++depth) {
+                        v = one_operand(v);
+                        if (v >= f_.insts.size() || f_.insts[v].op != Op::Phi) return v;
+                        const auto& phi = f_.insts[v];
+                        std::uint32_t only = none;
+                        for (std::uint32_t j = 0; j < phi.count; ++j) {
+                            const auto operand = one_operand(f_.extras[phi.extra + j]);
                             if (operand == v || operand == only) continue;
                             if (only != none) return v;
                             only = operand;

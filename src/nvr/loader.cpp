@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <set>
@@ -32,6 +34,20 @@ bool valid_utf8(std::string_view bytes) {
         const auto lead = static_cast<unsigned char>(bytes[i]);
         if (lead < 0x80) {
             ++i;
+            // Skip complete ASCII words without alignment or padding
+            // requirements. Locate the first non-ASCII byte in a mixed
+            // word so short runs between code points are scanned once.
+            while (bytes.size() - i >= sizeof(std::uint64_t)) {
+                std::uint64_t word;
+                std::memcpy(&word, bytes.data() + i, sizeof word);
+                const auto high = word & 0x8080808080808080ULL;
+                if (high) {
+                    if constexpr (std::endian::native == std::endian::little) i += std::countr_zero(high) / 8;
+                    if constexpr (std::endian::native == std::endian::big) i += std::countl_zero(high) / 8;
+                    break;
+                }
+                i += sizeof word;
+            }
             continue;
         }
         std::size_t length = 0;

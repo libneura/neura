@@ -56,6 +56,20 @@ void mutate_logic(const std::function<void(nvr::Image&)>& change, std::string_vi
 
 } // namespace
 
+NEURA_TEST(format, utf8_across_ascii_words) {
+    for (std::size_t n = 0; n < 25; ++n) {
+        const std::string prefix(n, 'x');
+        const std::string suffix(17, 'y');
+        check(nvr::valid_utf8(prefix), "short or partial ASCII word");
+        check(nvr::valid_utf8(prefix + "\xf0\x9f\x98\x80" + suffix), "four-byte code point");
+        check(!nvr::valid_utf8(prefix + "\x80" + suffix), "unexpected continuation");
+        check(!nvr::valid_utf8(prefix + "\xc0\x80" + suffix), "overlong NUL");
+        check(!nvr::valid_utf8(prefix + "\xed\xa0\x80" + suffix), "surrogate");
+        check(!nvr::valid_utf8(prefix + "\xf4\x90\x80\x80" + suffix), "outside Unicode");
+        check(!nvr::valid_utf8(prefix + "\xe2\x82"), "truncated tail");
+    }
+}
+
 NEURA_TEST(format, function_step_limits) {
     auto model = logic_model();
     model.functions.front().max_steps = 1;

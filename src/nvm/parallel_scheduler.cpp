@@ -2503,11 +2503,18 @@ struct ParallelScheduler::Impl {
                 throw std::runtime_error("Trace v5 duplicate or retired task");
         } else if (local < worker_count_) {
             // A single worker can consume its next local wake directly.
-            // During recording another worker would have to wait for
-            // this slice to commit before resuming the channel peer.
+            // So can any worker for the peer of a channel operation: the
+            // waker usually parks on the same channel next, and a peer
+            // pushed to the pool instead costs a wake of a sleeping worker
+            // per handoff, which then steals the peer away just before
+            // this worker runs out of work and sleeps in its turn. A waker
+            // that keeps running gives way at the end of its slice, where
+            // it goes to the global queue for another worker to take, so a
+            // pair that computes on both sides still spreads out. Every
+            // global_poll_interval-th wake in a row goes to the pool.
             // The owner cannot sleep or skip a yield with a pending key.
             auto& scratch = worker_scratches_[local];
-            if ((worker_count_ == 1 || (recorder_ && channel_wake)) && !scratch.next_local &&
+            if ((worker_count_ == 1 || channel_wake) && !scratch.next_local &&
                 scratch.local_pop_streak < config_.global_poll_interval) {
                 scratch.next_local = key;
                 ++scratch.local_pop_streak;

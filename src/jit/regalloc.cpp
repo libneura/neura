@@ -821,7 +821,10 @@ private:
         // the phi, or a phi that it feeds, the input is a value the code
         // computes with, not one that only a frame state names: its read on
         // the edge is a data use, so that the new value of a loop-carried
-        // variable stays in a register inside its loop (used_in_loop).
+        // variable stays in a register inside its loop (used_in_loop). A
+        // phi that is its own input on an edge reads nothing there: the
+        // value stays where it is, as in a loop that carries a value of the
+        // loop around it past its header without using it.
         {
             std::vector<std::uint8_t> read(f_.vreg_count, 0);
             std::vector<std::uint32_t> work;
@@ -848,6 +851,7 @@ private:
                 for (const auto& phi : blocks[b].phis) {
                     if (read[phi.def.id] == 0) continue;
                     for (std::size_t k = 0; k < phi.inputs.size(); ++k) {
+                        if (phi.inputs[k].id == phi.def.id) continue;
                         intervals_[phi.inputs[k].id].data_uses.push_back(start_[blocks[b].preds[k] + 1] - 1);
                     }
                 }

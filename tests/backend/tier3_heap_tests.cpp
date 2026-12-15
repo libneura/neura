@@ -447,14 +447,19 @@ std::pair<std::vector<std::uint64_t>, nvm::Event::Kind> heap_after(const nvr::Im
 // ranges and the slow paths collect, take new pages and chunks, and grow
 // the lists. The heap each tier-3 mode leaves is the one tier 0 leaves.
 NEURA_TEST(tier3, inline_allocations_and_appends_leave_the_heap_the_reference_leaves_word_for_word) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "alloc.nra"});
+    // held-entries.nra keeps entry pointers across the allocations and
+    // appends (rule V6), whose slow paths collect while native code holds
+    // them.
+    for (const std::string program : {"alloc.nra", "held-entries.nra"}) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / program});
     for (const std::uint64_t cells : {std::uint64_t{1} << 26, std::uint64_t{700}, std::uint64_t{3000}}) {
         auto reference_limits = heap_limits(0);
         reference_limits.max_heap_cells = cells;
         const auto reference = heap_after(image, reference_limits);
         std::array<std::uint64_t, 4> interpreted{};
         in_each_mode([&] {
-            const auto label = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter") +
+            const auto label = program + ": " +
+                               std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter") +
                                " with " + std::to_string(cells) + " cells";
             nvm::TierCache cache(image, heap_options());
             auto limits = heap_limits(2, &cache);
@@ -484,6 +489,7 @@ NEURA_TEST(tier3, inline_allocations_and_appends_leave_the_heap_the_reference_le
                 check_equal(stats.native_mode, std::string("native"), label + ": machine code ran");
             }
         });
+    }
     }
 }
 

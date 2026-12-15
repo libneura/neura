@@ -295,6 +295,10 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
     // leave it are those nothing in it changes (6.4, 6.6 of the design: a
     // helper, call or state call may free, collect, grow or write anything).
     bool safepoint = false;
+    // A helper, call or state call: it may free an entry the frames name.
+    // The inline allocation, append and fast ops are safepoints that cannot
+    // (tier3_passes.cpp, Memory::identity).
+    bool frees = false;
     bool widens = false;
     bool stable_for_preflight = !loop_preflight_disabled(f, loop, checked_loops);
     bool has_list_bounds = false;
@@ -310,6 +314,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
             if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall || in.op == Op::AllocObject ||
                 in.op == Op::Append || in.op == Op::FastOp) {
                 safepoint = true;
+                if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall) frees = true;
             }
             else if (in.op == Op::Widen) widens = true;
             else if (in.op == Op::StoreField) fields.push_back(in.imm);
@@ -409,13 +414,15 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                 plan.push_back({id, false});
             } else if (is_heap_check(in.op)) {
                 // A check of values (nil, bounds) holds wherever they are the
-                // same; one of an entry's liveness, kind or flags, or of a
-                // global's flag, while nothing in the loop frees or
-                // collects.
+                // same; one of which entry a handle names or of that entry's
+                // kind, while nothing in the loop frees an entry a frame
+                // names; one of an entry's flags, or of a global's flag,
+                // while the loop has no safepoint at all.
                 const bool of_values = in.op == Op::CheckNotNil || in.op == Op::CheckIndex;
+                const bool of_identity = in.op == Op::Lookup || in.op == Op::CheckKind;
                 if (const auto reason = check_refusal(in, on_every_path, effect_seen)) {
                     refuse(reason);
-                } else if (!of_values && safepoint) {
+                } else if (!of_values && (of_identity ? frees : safepoint)) {
                     refuse("loop may invalidate a heap check");
                 } else {
                     take_constants();

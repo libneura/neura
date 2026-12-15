@@ -233,7 +233,8 @@ Tiers 0, 1 and 2 do every heap access through the reference `state()` (`machine.
 | Interval proof | `tier3_range.cpp:930-940` (S) | The intervals are 128-bit (NVM.md:132) |
 | `BoundsProven` | `tier3_range.cpp:982-988` (R) | Sets the flag on an access whose guard was removed. V10 accepts the flag without proving it again (`tier3_verify.cpp:1373`, R; gap 2) |
 | Hoisted heap bounds | `guard_heap_bounds` (S), with `stable_length` (`tier3_range.cpp:1222-1232`, R) | No effect in the loop but a `StoreElement`, and `Widen` is an effect (`tier3_passes.cpp:133-150`, R) |
-| LICM preflight | `tier3_licm.cpp:297-371` (R) | Refused when the loop has a safepoint, meaning a `Helper`, `Call`, `StateCall`, `AllocObject` or `Append`, or a `Widen` |
+| LICM preflight | `tier3_licm.cpp:297-371` (R) | Refused when the loop has a safepoint, meaning a `Helper`, `Call`, `StateCall`, `AllocObject`, `Append` or `FastOp`, or a `Widen` |
+| LICM of `Lookup` and `CheckKind` | `tier3_licm.cpp`, `hoist_one` (R) | Refused when the loop has a `Helper`, `Call` or `StateCall`. An `AllocObject`, `Append` or `FastOp` in the loop does not refuse it: the entry does not move, its kind and type are written once, and it is not freed while a frame names its handle, which V6 requires there. Every other heap check and read is refused by any safepoint, as before |
 | Value numbering of checks | `tier3_passes.cpp:731-930` (S, partly read) | — |
 
 The nil receiver hint (`NILP`) is metadata, but it removes only `CheckNotNil`, and `Lookup` still fails on handle 0. Tier 0 also re-checks receivers whatever the hint says (`machine.cpp:1843-1851`, R). Test: `expressions-nil-elision` with a wrong hint (S). `LIFT` hints are proved again by the runner: "A hint is a claim, never evidence" (`src/lift/hints.hpp`; `lift.cpp:112-176`, S). Tests: `backend-tier` `a_wrong_hint_falls_back_to_the_reference` and `a_corrupted_section_is_ignored`; `lift-proof` (S).
@@ -275,8 +276,8 @@ A collection runs only at an allocation or a growth. A reference missed by the r
 | --- | --- | --- |
 | `append_element` keeps `Ref item` across a collection (`machine.cpp:4031-4040`, S) | the handle is a root, and headers do not move | argued |
 | `run_kernel` passes element storage in place to C (`machine.cpp:4655-4739`, S) | "nothing between here and the copy-back changes the heap" | argued |
-| Tier 3: no raw `Ptr` across a safepoint or a `Widen` | V6 | verify-only (`tier3_verify.cpp:994`, S) |
-| Tier 3: every reference live across a helper is in the deoptimization state | V7 | verify-only (`tier3_verify.cpp:1127`, S); V7 skips `StateCall` on the grounds that "a region allocates nothing" |
+| Tier 3: no raw `Ptr` across a `Helper`, `Call` or `StateCall`; no element-data `Ptr` across any safepoint or a `Widen`; an entry `Ptr` (a `Lookup`) across an `AllocObject`, `Append` or `FastOp` only where that op's frame state names its handle, or the handle is a run constant or nil | V6 | verify-only (`tier3_verify.cpp`, `pointers` and the end of `roots`, R); negative tests for each of the three in `the_verifier_rejects_a_crafted_violation_of_each_rule` |
+| Tier 3: every reference live across a helper is in the deoptimization state | V7 | verify-only (`tier3_verify.cpp:1127`, S); V7 skips `StateCall` on the grounds that "a region allocates nothing". Since 0.3.1 native code holds entry addresses across inline allocations, appends and fast ops, so a state that failed to name a live handle there would leave a freed entry's address in use, where before the next access looked the handle up again and failed safely. V6 and V7 are what rule that out, and they run only under `NEURA_TIER3_VERIFY=1` |
 
 No host provider holds a heap reference. A `HostValue` is a deep copy (`host.hpp:22-31`, S), and a pending request keeps only a slot and a block number (`machine.cpp:980-986`, S).
 
@@ -680,13 +681,13 @@ Each gap has a number, a kind (**bug**, **missing test**, **missing check**, **a
       - `AllocObject` can collect but moves nothing (the collector is non-moving); it counts as a kill anyway.
       - `StoreElement` changes neither the length nor the data. An array's length never changes.
     - *Where value numbering and the range pass respect them.*
-      - In value numbering, `Lookup` and `LoadLength` depend on the `entries` class, which every one of the ops above kills (`Memory::writes`, `kill(all)`). `LoadData` and `LoadStorage` depend on the `storage` class, which `Widen` also kills (`tier3_passes.cpp:723-805`, R).
-      - A `CheckIndex` depends on its operands only. So a later check merges with an earlier one only where its `LoadLength`, and hence its `Lookup`, already merged, that is, where nothing between them changed the length.
+      - In value numbering, `LoadLength` depends on the `entries` class, which every one of the ops above kills (`Memory::writes`: `kill(all)` for a helper, a call and a state call, `kill(heap)` for an inline `AllocObject`, `Append` and `FastOp`). `Lookup` depends on the `identity` class, which only `kill(all)` ends: across an inline allocation, append or fast op two lookups of one handle may be one value, while the lengths read through it before and after are two. `LoadData` and `LoadStorage` depend on the `storage` class, which `Widen` also kills (`tier3_passes.cpp:723-805`, R).
+      - A `CheckIndex` depends on its operands only. So a later check merges with an earlier one only where its `LoadLength` already merged, that is, where nothing between them changed the length.
       - The range pass's `index_below` compares only the same count value ("an append between them, inline or not, keeps them apart", `tier3_range.cpp:594-597`).
       - `guard_heap_bounds` requires a loop with no effect but `StoreElement` (`stable_length`).
       - LICM's preflight requires the same, plus no safepoint and no `Widen` (`tier3_licm.cpp:297-371`).
     - *Hardening (`tier3_bounds.hpp`, `tier3_verify.cpp`).*
-      - `same_entry` no longer treats two lookups of one handle as one entry. They must be one value, because value numbering keeps two lookups apart exactly when an op between them may free the entry or change its length.
+      - `same_entry` no longer treats two lookups of one handle as one entry. They must be one value. One lookup value says which entry is accessed, not what its length is: it may span an inline allocation, append or fast op, so the length a check compared is the `LoadLength` value it read, which value numbering keeps apart from a read after such an op, and the path rule of V10 below is what ties a check to its access.
       - V10 rejects an element access that some path reaches from its check or guard through such an op. A `Widen` between `LoadData` and the access is V6's case (no pointer lives across a `Widen`).
       - `BoundsProven` accesses carry no check to measure from. Their proof is about the length value the access's own check read (gap 2).
     - *Tests.*

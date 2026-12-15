@@ -52,11 +52,14 @@ inline bool single_word(const Function& f, std::uint32_t v, std::uint64_t& out, 
     return any;
 }
 
-// Two entries are the same heap entry read at the same time: one value. Two
-// lookups of one handle are not: value numbering keeps them apart exactly
-// when an op between them may free the entry or change its length
-// (tier3_passes.cpp, Memory: a Lookup depends on the `entries` class), so a
-// check against one lookup's length says nothing about the other's
+// Two entries are the same heap entry: one value. Two lookups of one handle
+// are not: value numbering keeps them apart when an op between them may
+// free the entry (tier3_passes.cpp, Memory: a Lookup depends on the
+// `identity` class). One lookup may span an inline allocation, append or
+// fast op, which can change the entry's length, so the same entry is not the
+// same length: a check is about the LoadLength value it compared, which value
+// numbering reads again after such an op (the `entries` class), and V10
+// rejects an access that a path reaches from its check through one
 // (docs/design/MemorySafety031.md, gap 31).
 inline bool same_entry(const Function&, std::uint32_t a, std::uint32_t b) {
     return a != none && a == b;
@@ -64,7 +67,8 @@ inline bool same_entry(const Function&, std::uint32_t a, std::uint32_t b) {
 
 // An op that may change an entry's length or move its element data between
 // a bounds check and the access it covers: what value numbering treats as
-// writing every alias class (tier3_passes.cpp, Memory::writes `all`). A
+// writing every alias class of the heap's words (tier3_passes.cpp,
+// Memory::writes `all` and `heap`). A
 // Widen moves element data too, but leaves the length; V6 keeps a data
 // pointer from living across one.
 inline bool changes_lengths(const Inst& in) {

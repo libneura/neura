@@ -975,6 +975,183 @@ NEURA_TEST(tier3, a_repeated_reference_check_goes_unless_a_helper_a_call_or_a_jo
     }
 }
 
+// The heap ops of an entry, as the builder writes them: the lookup of a
+// handle, the kind check of the entry (type test `test`), and a read of one
+// of its words.
+std::uint32_t lookup_of(Ir& ir, std::uint32_t b, std::uint32_t handle, std::uint32_t state) {
+    t3::Inst in;
+    in.op = t3::Op::Lookup;
+    in.type = {t3::Type::Ptr, 0};
+    in.operands[0] = handle;
+    in.flags = t3::Checked;
+    in.state = state;
+    return ir.add(b, in);
+}
+
+std::uint64_t list_test(Ir& ir) {
+    t3::TypeTest list;
+    list.kind = static_cast<std::uint8_t>(nvm::EntryKind::List);
+    ir.f.type_tests.push_back(list);
+    return ir.f.type_tests.size() - 1;
+}
+
+std::uint32_t kind_check_of(Ir& ir, std::uint32_t b, std::uint32_t entry, std::uint64_t test, std::uint32_t state) {
+    t3::Inst in;
+    in.op = t3::Op::CheckKind;
+    in.operands[0] = entry;
+    in.imm = test;
+    in.flags = t3::Checked;
+    in.state = state;
+    return ir.add(b, in);
+}
+
+std::uint32_t entry_read(Ir& ir, std::uint32_t b, t3::Op op, t3::ValueType type, std::uint32_t entry) {
+    t3::Inst in;
+    in.op = op;
+    in.type = type;
+    in.operands[0] = entry;
+    return ir.add(b, in);
+}
+
+// Makes a slot, and the values that carry it (its entry loads and their
+// phis), a reference.
+void make_reference(Ir& ir, std::uint32_t slot, std::initializer_list<std::uint32_t> values) {
+    ir.f.slot_types[slot] = {t3::Type::Ref, 64};
+    for (const auto v : values) ir.f.insts[v].type = {t3::Type::Ref, 64};
+}
+
+const char* effect_name(t3::Op op) {
+    switch (op) {
+    case t3::Op::AllocObject: return "an inline allocation";
+    case t3::Op::Append: return "an inline append";
+    case t3::Op::FastOp: return "a fast op";
+    case t3::Op::Helper: return "a helper";
+    case t3::Op::Call: return "a call";
+    default: return "a state call";
+    }
+}
+
+bool keeps_entries(t3::Op op) { return op == t3::Op::AllocObject || op == t3::Op::Append || op == t3::Op::FastOp; }
+
+// An entry never moves and its kind and type are written once, and an
+// inline allocation, append or fast op frees no entry a frame names: a
+// lookup, a kind check and a tag read made before one hold after it. Its
+// length does not (an append changes it), and after a helper, a call or a
+// state call, which may free the entry, nothing does.
+NEURA_TEST(tier3, a_lookup_and_its_kind_hold_across_an_inline_allocation_append_or_fast_op_and_its_length_does_not) {
+    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
+        const std::string what = effect_name(op);
+        Straight s(2, 64);
+        auto& ir = s.ir;
+        make_reference(ir, 0, {s.entry.slot[0]});
+        const auto test = list_test(ir);
+        const auto entry = lookup_of(ir, s.body, s.entry.slot[0], s.state);
+        const auto kind = kind_check_of(ir, s.body, entry, test, s.state);
+        const auto tag = entry_read(ir, s.body, t3::Op::LoadTag, {t3::Type::Int, 32}, entry);
+        const auto length = entry_read(ir, s.body, t3::Op::LoadLength, {t3::Type::Int, 64}, entry);
+        ir.effect(s.body, op, s.state, op == t3::Op::StateCall ? t3::none : s.entry.counter);
+        // What follows the effect is in the next image block.
+        const auto next = ir.block(2);
+        ir.jump(s.body, next);
+        const auto entry_again = lookup_of(ir, next, s.entry.slot[0], s.state);
+        const auto kind_again = kind_check_of(ir, next, entry_again, test, s.state);
+        const auto tag_again = entry_read(ir, next, t3::Op::LoadTag, {t3::Type::Int, 32}, entry_again);
+        const auto length_again = entry_read(ir, next, t3::Op::LoadLength, {t3::Type::Int, 64}, entry_again);
+        ir.deopt(next, s.entry.counter, s.state);
+        ir.finish();
+        d3::number_values(ir.f, ir.counts);
+        check(ir.present(entry) && ir.present(kind) && ir.present(tag) && ir.present(length), what + ": what precedes it stays");
+        check_equal(!ir.present(entry_again), keeps_entries(op), what + ": the lookup after it goes");
+        check_equal(!ir.present(kind_again), keeps_entries(op), what + ": the kind check after it goes");
+        check_equal(!ir.present(tag_again), keeps_entries(op), what + ": the tag read after it goes");
+        check(ir.present(length_again), what + ": the length is read again");
+        check_equal(ir.f.insts[length_again].operands[0], keeps_entries(op) ? entry : entry_again,
+                    what + ": the entry the second length is read from");
+    }
+}
+
+// The same at a join: what one arm of a branch does decides what the block
+// after the two arms inherits from the block before them.
+NEURA_TEST(tier3, a_lookup_holds_after_a_branch_one_arm_of_which_allocates_or_appends_inline_and_its_length_does_not) {
+    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
+        const std::string what = effect_name(op);
+        Ir ir(2, 64);
+        const auto head = ir.block(1);
+        const auto left = ir.block(2);
+        const auto right = ir.block(3);
+        const auto join = ir.block(4);
+        const auto start = ir.entry(1, head);
+        const auto state = ir.state(1, start.counter);
+        make_reference(ir, 0, {start.slot[0]});
+        const auto test = list_test(ir);
+        const auto entry = lookup_of(ir, head, start.slot[0], state);
+        const auto kind = kind_check_of(ir, head, entry, test, state);
+        const auto length = entry_read(ir, head, t3::Op::LoadLength, {t3::Type::Int, 64}, entry);
+        const auto cond = ir.lift(head, Opcode::Less, true, start.slot[1], ir.konst(head, 5));
+        ir.branch(head, cond, left, right);
+        ir.effect(left, op, state, op == t3::Op::StateCall ? t3::none : start.counter);
+        ir.jump(left, join);
+        ir.jump(right, join);
+        const auto entry_again = lookup_of(ir, join, start.slot[0], state);
+        const auto kind_again = kind_check_of(ir, join, entry_again, test, state);
+        const auto length_again = entry_read(ir, join, t3::Op::LoadLength, {t3::Type::Int, 64}, entry_again);
+        ir.deopt(join, start.counter, state);
+        ir.finish();
+        d3::number_values(ir.f, ir.counts);
+        check(ir.present(entry) && ir.present(kind) && ir.present(length), what + ": what precedes the branch stays");
+        check_equal(!ir.present(entry_again), keeps_entries(op), what + " on one arm: the lookup after the join goes");
+        check_equal(!ir.present(kind_again), keeps_entries(op), what + " on one arm: the kind check after the join goes");
+        check(ir.present(length_again), what + " on one arm: the length is read again after the join");
+    }
+}
+
+// And around a loop: the body's lookup is the one made before the loop when
+// the body only allocates or appends inline; the length it reads is not the
+// one read before the loop, whatever the body does after reading it.
+NEURA_TEST(tier3, a_lookup_made_before_a_loop_holds_in_a_body_that_allocates_or_appends_inline_and_its_length_does_not) {
+    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
+        const std::string what = effect_name(op);
+        Ir ir(2, 64);
+        const auto pre = ir.block(0);
+        const auto head = ir.block(1);
+        const auto body = ir.block(2);
+        const auto exit = ir.block(3);
+        const auto start = ir.entry(0, pre);
+        const auto state = ir.state(0, start.counter);
+        make_reference(ir, 0, {start.slot[0]});
+        const auto test = list_test(ir);
+        const auto entry = lookup_of(ir, pre, start.slot[0], state);
+        const auto kind = kind_check_of(ir, pre, entry, test, state);
+        const auto length = entry_read(ir, pre, t3::Op::LoadLength, {t3::Type::Int, 64}, entry);
+        ir.budget(pre, start.counter, state);
+        const auto c0 = ir.counter_add(pre, start.counter, 1);
+        ir.jump(pre, head);
+        const auto i = ir.phi(head, 64, 2);
+        const auto c = ir.phi(head, 64, 2);
+        ir.budget(head, c, ir.state(1, c, {{1, i}}));
+        const auto cond = ir.lift(head, Opcode::Less, true, i, length);
+        ir.branch(head, cond, body, exit);
+        const auto entry_again = lookup_of(ir, body, start.slot[0], state);
+        const auto kind_again = kind_check_of(ir, body, entry_again, test, state);
+        const auto length_again = entry_read(ir, body, t3::Op::LoadLength, {t3::Type::Int, 64}, entry_again);
+        ir.effect(body, op, state, op == t3::Op::StateCall ? t3::none : start.counter);
+        const auto sum = ir.lift(body, Opcode::AddWrapping, false, i, length_again);
+        const auto c_next = ir.counter_add(body, c, 1);
+        ir.jump(body, head);
+        ir.set_phi(i, 0, start.slot[1]);
+        ir.set_phi(i, 1, sum);
+        ir.set_phi(c, 0, c0);
+        ir.set_phi(c, 1, c_next);
+        ir.deopt(exit, start.counter, state);
+        ir.finish();
+        d3::number_values(ir.f, ir.counts);
+        check(ir.present(entry) && ir.present(kind) && ir.present(length), what + ": what precedes the loop stays");
+        check_equal(!ir.present(entry_again), keeps_entries(op), what + " in the body: the body's lookup goes");
+        check_equal(!ir.present(kind_again), keeps_entries(op), what + " in the body: the body's kind check goes");
+        check(ir.present(length_again), what + " in the body: the body reads the length again");
+    }
+}
+
 // --- Range analysis and check elimination ----------------------------------------------------------
 
 NEURA_TEST(tier3, a_checked_add_whose_interval_reaches_the_types_maximum_keeps_its_check) {
@@ -2194,6 +2371,45 @@ NEURA_TEST(tier3, a_check_is_not_hoisted_past_a_state_call_that_writes_a_helper_
         check(p != t3::none, what + ": a preheader was made for the check before the effect");
         check_equal(ir.block_of(before), p, what + ": the check before the effect moves");
         check(ir.block_of(after) != p, what + ": the check after the effect stays");
+    }
+}
+
+// The lookup and the kind check of a handle the loop does not change leave a
+// loop whose only safepoints are inline allocations, appends and fast ops;
+// the entry's length stays, and so does everything when the loop holds a
+// helper, a call or a state call.
+NEURA_TEST(tier3, a_lookup_and_its_kind_check_leave_a_loop_whose_safepoints_free_no_entry) {
+    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
+        const std::string what = effect_name(op);
+        std::uint32_t entry = 0, kind = 0, length = 0;
+        LoopOptions options;
+        // The second slot is the handle: nothing compares the loop variable with it.
+        options.bound = false;
+        auto l = counted_loop(options, [&](Loop& loop) {
+            auto& ir = loop.ir;
+            entry = lookup_of(ir, loop.body, loop.n, loop.body_state);
+            kind = kind_check_of(ir, loop.body, entry, list_test(ir), loop.body_state);
+            length = entry_read(ir, loop.body, t3::Op::LoadLength, {t3::Type::Int, 64}, entry);
+            ir.effect(loop.body, op, loop.body_state, op == t3::Op::StateCall ? t3::none : loop.c);
+            const auto later = ir.block(7);
+            ir.jump(loop.body, later);
+            const auto one = ir.konst(later, 1);
+            loop.next = ir.lift(later, Opcode::AddWrapping, false, loop.i, one);
+            loop.latch = later;
+        });
+        auto& ir = l->ir;
+        make_reference(ir, 1, {l->n, l->first.slot[1], l->middle.slot[1]});
+        d3::hoist_invariants(ir.image, ir.f, ir.counts);
+        const auto p = preheader_of(ir, l->head);
+        if (keeps_entries(op)) {
+            check(p != t3::none, what + ": a preheader was made");
+            check_equal(ir.block_of(entry), p, what + ": the lookup moves");
+            check_equal(ir.block_of(kind), p, what + ": the kind check moves");
+        } else {
+            check_equal(ir.block_of(entry), l->body, what + ": the lookup stays");
+            check_equal(ir.block_of(kind), l->body, what + ": the kind check stays");
+        }
+        check_equal(ir.block_of(length), l->body, what + ": the length stays in the loop");
     }
 }
 

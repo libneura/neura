@@ -1058,7 +1058,14 @@ private:
                     }
                 }
                 if (!safepoint(f_.insts[insts[k]])) continue;
+                // An inline allocation, append or fast op frees no entry a
+                // frame names and moves none, so an entry pointer may live
+                // across one: roots() checks that a frame holds its handle
+                // there. A data pointer may not (an append moves the data),
+                // and nothing may across a helper, a call or a state call.
+                const bool keeps_entries = fast_path(f_.insts[insts[k]].op);
                 for (const auto v : live_after(live, b, k)) {
+                    if (keeps_entries && f_.insts[v].op == Op::Lookup) continue;
                     fail("V6", "pointer %" + std::to_string(v) + " is live across " + at(insts[k]));
                 }
             }
@@ -1184,8 +1191,13 @@ private:
         for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
             if (block_of_[id] != none && is_ref(f_.insts[id])) any = true;
         }
+        // Without such a reference every lookup is of a constant, which the
+        // collector always keeps.
         if (!any) return;
         const auto live = liveness(is_ref);
+        // The entry pointers, for V6: one that lives across an inline
+        // allocation, append or fast op needs its handle in a frame there.
+        const auto entries = liveness([](const Inst& in) { return in.op == Op::Lookup; });
         const auto frame_slot = frame_slots();
         for (std::uint32_t b = 0; b < f_.blocks.size(); ++b) {
             if (!reachable(b)) continue;
@@ -1193,7 +1205,12 @@ private:
             for (std::size_t k = 0; k < insts.size(); ++k) {
                 const auto& in = f_.insts[insts[k]];
                 if (in.op != Op::Helper && in.op != Op::Call && !fast_path(in.op)) continue;
-                if (in.state == none || in.state >= f_.states.size()) continue;
+                if (in.state == none || in.state >= f_.states.size()) {
+                    if (fast_path(in.op) && !live_after(entries, b, k).empty()) {
+                        fail("V6", "a pointer is live across " + at(insts[k]) + ", which has no frame state");
+                    }
+                    continue;
+                }
                 // The values the state writes into the frames.
                 std::vector<std::uint32_t> named;
                 for (std::uint32_t s = in.state, depth = 0; s < f_.states.size() && depth < 64; s = f_.states[s].caller, ++depth) {
@@ -1231,8 +1248,9 @@ private:
                     return v;
                 };
                 std::vector<std::uint32_t> canonical_named;
-                for (const auto v : live_after(live, b, k)) {
-                    if (std::find(named.begin(), named.end(), v) != named.end()) continue;
+                // Whether a frame holds the reference `v` at this safepoint.
+                const auto held = [&](std::uint32_t v) {
+                    if (std::find(named.begin(), named.end(), v) != named.end()) return true;
                     // An inlined frame can name an earlier phi on the same
                     // chain. Canonicalize its values on the first alias check
                     // and reuse them for the rest of this safepoint.
@@ -1242,17 +1260,31 @@ private:
                             for (const auto id : named) canonical_named.push_back(same_value(id));
                             std::sort(canonical_named.begin(), canonical_named.end());
                         }
-                        if (std::binary_search(canonical_named.begin(), canonical_named.end(), same_value(v))) continue;
+                        if (std::binary_search(canonical_named.begin(), canonical_named.end(), same_value(v))) return true;
                     }
                     // The frame already holds an unchanged slot's value.
                     const auto written = written_before_.find(insts[k]);
-                    if (frame_slot[v] != none && physical.caller == none && frame_slot[v] < physical.slots.size() &&
-                        physical.slots[frame_slot[v]].kind == StateSlot::Kind::Unchanged &&
-                        written != written_before_.end() && !written->second[frame_slot[v]]) {
-                        continue;
-                    }
+                    return frame_slot[v] != none && physical.caller == none && frame_slot[v] < physical.slots.size() &&
+                           physical.slots[frame_slot[v]].kind == StateSlot::Kind::Unchanged &&
+                           written != written_before_.end() && !written->second[frame_slot[v]];
+                };
+                for (const auto v : live_after(live, b, k)) {
+                    if (held(v)) continue;
                     fail("V7", "reference " + at(v) + " is live across " + at(insts[k]) +
                                    " but no frame holds it");
+                }
+                // V6: the collection this op may run keeps an entry only
+                // while a frame names its handle (a constant's and nil's
+                // aside), whether or not the handle itself is read again.
+                if (!fast_path(in.op)) continue;
+                for (const auto pointer : live_after(entries, b, k)) {
+                    const auto handle = f_.insts[pointer].operands[0];
+                    if (handle != none && handle < f_.insts.size() && f_.insts[handle].type.type == Type::Ref &&
+                        (!is_ref(f_.insts[handle]) || held(handle))) {
+                        continue;
+                    }
+                    fail("V6", "pointer %" + std::to_string(pointer) + " is live across " + at(insts[k]) +
+                                   " but no frame holds its handle");
                 }
             }
         }

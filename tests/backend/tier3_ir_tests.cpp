@@ -1001,6 +1001,64 @@ NEURA_TEST(tier3, the_verifier_rejects_a_crafted_violation_of_each_rule) {
             ir.insts[ir.extras[ir.insts[at.id].extra]].type = {t3::Type::Ptr, 0};
         });
     }
+    // V6: an entry pointer lives across an inline allocation, append or
+    // fast op only while a frame holds its handle there; a data pointer
+    // never does, and no pointer lives across a helper.
+    {
+        const auto frees_nothing = [](t3::Op op) {
+            return op == t3::Op::AllocObject || op == t3::Op::Append || op == t3::Op::FastOp;
+        };
+        const auto report_of = [](const std::vector<std::string>& violations, const std::string& text, bool unheld) {
+            return std::any_of(violations.begin(), violations.end(), [&](const std::string& v) {
+                return v.starts_with("V6") && v.find(text) != std::string::npos &&
+                       (v.find("no frame holds its handle") != std::string::npos) == unheld;
+            });
+        };
+        // tests/backend/tier3/held-entries.nra writes an object's fields on
+        // both sides of an append and of the allocation of another.
+        const auto corpus = corpus_of(environment, "tier3", "held-entries", {{}});
+        bool done = false;
+        {
+            for (const auto& item : corpus.built) {
+                if (done || !item.result.program) continue;
+                // The passes make such pointers: as built, every access
+                // looks its entry up again.
+                auto ir = item.result.program->ir;
+                t3::optimize(corpus.image, ir, true);
+                for (std::uint32_t id = 0; id < ir.insts.size() && !done; ++id) {
+                    const auto& in = ir.insts[id];
+                    if (!frees_nothing(in.op) || in.state == t3::none) continue;
+                    auto unnamed = ir;
+                    for (auto& slot : unnamed.states[in.state].slots) slot = {};
+                    const auto reported = t3::verify(corpus.image, unnamed);
+                    const auto unheld = std::find_if(reported.begin(), reported.end(), [](const std::string& v) {
+                        return v.starts_with("V6") && v.find("no frame holds its handle") != std::string::npos;
+                    });
+                    if (unheld == reported.end()) continue;
+                    const auto percent = unheld->find("pointer %");
+                    check(percent != std::string::npos, "the report names the pointer: " + *unheld);
+                    if (percent == std::string::npos) continue;
+                    const auto pointer = static_cast<std::uint32_t>(std::stoul(unheld->substr(percent + 9)));
+                    const auto live = "pointer %" + std::to_string(pointer) + " is live across";
+                    check(pointer < ir.insts.size() && ir.insts[pointer].op == t3::Op::Lookup, "the pointer is a lookup's");
+                    expect_rejected(corpus.image, ir, "V6", "V6 with a handle no frame holds", [&](t3::Function& broken) {
+                        for (auto& slot : broken.states[in.state].slots) slot = {};
+                    });
+                    auto data = ir;
+                    data.insts[pointer].op = t3::Op::LoadData;
+                    check(report_of(t3::verify(corpus.image, data), live, false),
+                          "V6 rejects a data pointer live across an inline allocation, append or fast op");
+                    auto helper = ir;
+                    helper.insts[id].op = t3::Op::Helper;
+                    check(report_of(t3::verify(corpus.image, helper), live, false),
+                          "V6 rejects an entry pointer live across a helper");
+                    done = true;
+                }
+            }
+        }
+        check(done, "an entry pointer lives across some inline allocation, append or fast op of the corpus, and "
+                    "forgetting its handle's slot is rejected");
+    }
     // V7: a reference live across a call that no frame holds.
     {
         bool done = false;

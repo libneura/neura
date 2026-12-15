@@ -1,0 +1,116 @@
+// Objects and lists read and written on both sides of inline allocations and
+// appends, for the entry pointers tier 3 keeps across them
+// (docs/runtime/NVM.md, "Tier 3's heap access"): a pair is written, another
+// is allocated and a list appended to, and the first pair is written and read
+// again; two lists are made before the loop and appended to in it, and a
+// third is replaced every few rounds, so that appends grow a small list often
+// and collections start at appends as well as at allocations. A second
+// function holds more entries at once than there are registers. It writes
+// nothing: tests/backend/tier3_heap_tests.cpp compares the heaps the runs
+// leave, word for word, and tests/backend/tier3_ir_tests.cpp reads the IR.
+import Std.Program as program;
+
+let Tier3HeldEntries = module:program.Entry (
+    const Mask: int64 = 1048575;
+
+    let Pair = class (
+        export let left: int64 = 0;
+        export let right: int64 = 0;
+    );
+
+    let churn = func(rounds: int32) -> int64 {
+        let list: List<int64> = new;
+        let kept: List<Pair> = new;
+        let scratch: List<int64> = new;
+        let sum: int64 = 0;
+        for (let i = 0; i < rounds; i = i + 1) {
+            if (i % 6 == 0) {
+                scratch = new;
+            }
+            let pair = new Pair();
+            pair.left = i as int64;
+            list.append(pair.left);
+            scratch.append(pair.left);
+            let other = new Pair();
+            pair.right = (i * 3) as int64;
+            other.left = pair.right;
+            scratch.append(other.left + pair.left);
+            list.append(other.left + pair.left + (scratch.length as int64));
+            if (i % 16 == 0) {
+                kept.append(other);
+            }
+            sum = (sum + pair.left + pair.right + other.left) & Mask;
+        }
+        for (let i = 0; i < kept.length; i = i + 1) {
+            sum = (sum + kept[i].left) & Mask;
+        }
+        return sum + (list.length as int64);
+    };
+
+    // Sixteen lists whose lengths are read and that are then appended to, each
+    // round: the sixteen entry pointers live across every append of the loop,
+    // more than the machine has registers, so some are in spill slots while
+    // a slow path collects.
+    let spread = func(rounds: int32) -> int64 {
+        let l0: List<int64> = new;
+        let l1: List<int64> = new;
+        let l2: List<int64> = new;
+        let l3: List<int64> = new;
+        let l4: List<int64> = new;
+        let l5: List<int64> = new;
+        let l6: List<int64> = new;
+        let l7: List<int64> = new;
+        let l8: List<int64> = new;
+        let l9: List<int64> = new;
+        let l10: List<int64> = new;
+        let l11: List<int64> = new;
+        let l12: List<int64> = new;
+        let l13: List<int64> = new;
+        let l14: List<int64> = new;
+        let l15: List<int64> = new;
+        let sum: int64 = 0;
+        for (let i = 0; i < rounds; i = i + 1) {
+            sum = (sum
+                + (l0.length as int64)
+                + (l1.length as int64)
+                + (l2.length as int64)
+                + (l3.length as int64)
+                + (l4.length as int64)
+                + (l5.length as int64)
+                + (l6.length as int64)
+                + (l7.length as int64)
+                + (l8.length as int64)
+                + (l9.length as int64)
+                + (l10.length as int64)
+                + (l11.length as int64)
+                + (l12.length as int64)
+                + (l13.length as int64)
+                + (l14.length as int64)
+                + (l15.length as int64)) & Mask;
+            l0.append((i + 0) as int64);
+            l1.append((i + 1) as int64);
+            l2.append((i + 2) as int64);
+            l3.append((i + 3) as int64);
+            l4.append((i + 4) as int64);
+            l5.append((i + 5) as int64);
+            l6.append((i + 6) as int64);
+            l7.append((i + 7) as int64);
+            l8.append((i + 8) as int64);
+            l9.append((i + 9) as int64);
+            l10.append((i + 10) as int64);
+            l11.append((i + 11) as int64);
+            l12.append((i + 12) as int64);
+            l13.append((i + 13) as int64);
+            l14.append((i + 14) as int64);
+            l15.append((i + 15) as int64);
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        if (churn(600) + spread(300) < 0) {
+            return program.ExitCode.Ok;
+        }
+        return program.ExitCode.Ok;
+    };
+);

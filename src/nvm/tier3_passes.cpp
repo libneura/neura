@@ -789,9 +789,10 @@ bool value_key(const Function& f, const Inst& in, Replacements& repl, bool check
 // What a heap read or check depends on, as versions that change where a
 // write may change it (docs/runtime/NVM.md, "Execution tiers"): the alias
 // classes of the heap (a field index of any object, the elements of a
-// declared width, the element storage of arrays and lists, a global) and,
-// under every class, the entries that are live and the words that only a
-// helper or a call changes. A merge inherits the immediate dominator's
+// declared width, the element storage of arrays and lists, a global), the
+// words that only a safepoint changes (`entries`), and which entry a handle
+// names with that entry's kind and type (`identity`), which only a helper, a
+// call or a state call changes. A merge inherits the immediate dominator's
 // version of an alias class only when no incoming path writes that class.
 class Memory {
 public:
@@ -800,11 +801,22 @@ public:
     static std::uint64_t elements(std::uint64_t width) { return (std::uint64_t{2} << 56) | width; }
     static constexpr std::uint64_t storage = std::uint64_t{3} << 56;
     static std::uint64_t global(std::uint64_t index) { return (std::uint64_t{4} << 56) | index; }
-    // Entries live, and words only helpers and calls write.
+    // The words of an entry that any safepoint may change, an inline
+    // allocation, append or fast op included: its initialized bits, its
+    // length, a list's version.
     static constexpr std::uint64_t entries = std::uint64_t{5} << 56;
     // The words of one component of the elements of collections of
     // aggregates (NVR 1.7): a component access names it in `aux`.
     static std::uint64_t component(std::uint64_t index) { return (std::uint64_t{6} << 56) | index; }
+    // Which entry a handle names, and that entry's kind and type. An entry
+    // never moves and those two words are written once, so only an op that
+    // may free an entry the frames still name changes them: a helper, a call
+    // or a state call (a destroy, the end of a storage region, another
+    // task's turn). An inline allocation, append or fast op frees nothing
+    // but what its own collection finds unreachable, and every reference
+    // native code reads after one is in a frame there (verifier rules V6 and
+    // V7), so a lookup or a kind check made before one holds after it.
+    static constexpr std::uint64_t identity = std::uint64_t{7} << 56;
     static std::uint64_t element_class(const Inst& in) {
         return in.aux != none ? component(in.aux) : elements(in.imm);
     }
@@ -819,11 +831,20 @@ public:
         base_ = ++*counter_;
         classes_.clear();
     }
+    // Every class but identity.
+    void kill_heap() {
+        const auto kept = version(identity);
+        base_ = ++*counter_;
+        classes_.clear();
+        classes_[identity] = kept;
+    }
     void kill(std::uint64_t cls) { classes_[cls] = ++*counter_; }
 
-    // A wildcard invalidates all classes. Other effects invalidate only
-    // the same classes they already invalidated on a straight-line path.
+    // Two wildcards: `all` invalidates every class, `heap` every class but
+    // identity. Other effects invalidate only the same classes they already
+    // invalidated on a straight-line path.
     static constexpr std::uint64_t all = 0;
+    static constexpr std::uint64_t heap = 1;
     template <typename Kill>
     static void writes(const Inst& in, Kill kill) {
         switch (in.op) {
@@ -835,10 +856,10 @@ public:
             for (const std::uint64_t w : {1, 2, 4, 8}) kill(elements(w));
             break;
         case Op::Helper:
-        case Op::Call:
+        case Op::Call: kill(all); break;
         case Op::AllocObject:
         case Op::Append:
-        case Op::FastOp: kill(all); break;
+        case Op::FastOp: kill(heap); break;
         case Op::StateCall:
             if ((in.flags & CheckReference) == 0) kill(all);
             break;
@@ -852,6 +873,7 @@ public:
 
     void accept_write(std::uint64_t cls) {
         if (cls == all) kill_all();
+        else if (cls == heap) kill_heap();
         else kill(cls);
     }
 
@@ -872,10 +894,10 @@ std::uint64_t depends_on(const Inst& in) {
     case Op::LoadGlobal: return Memory::global(in.imm);
     case Op::Lookup:
     case Op::CheckKind:
+    case Op::TestKind:
+    case Op::LoadTag: return Memory::identity;
     case Op::CheckInit:
     case Op::CheckGlobalInit:
-    case Op::TestKind:
-    case Op::LoadTag:
     case Op::LoadLength:
     case Op::LoadVersion:
     case Op::TextEqual: return Memory::entries;

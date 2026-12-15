@@ -101,21 +101,27 @@ class Host:
         # is left out unless asked for.
         pids = []
         if LINUX and not TASK_CHILDREN:
-            # Linux can be built without CONFIG_PROC_CHILDREN. The stat
-            # parent is the process ID even for another thread's children.
-            for stat in Path("/proc").glob("[0-9]*/stat"):
+            # Without CONFIG_PROC_CHILDREN take a single PID snapshot first.
+            # Each child still present when we read stat existed at the end
+            # of listdir. Look at higher PIDs first to catch brief workers.
+            for pid in reversed(os.listdir("/proc")):
+                if not pid.isdecimal():
+                    continue
                 try:
-                    fields = stat.read_bytes().rsplit(b")", 1)[1].split()
-                    if int(fields[1]) == self.process.pid:
-                        pids.append(int(stat.parent.name))
+                    name, rest = Path(f"/proc/{pid}/stat").read_bytes().rsplit(b")", 1)
                 except OSError:
-                    pass  # Exited while taking the snapshot.
-        else:
-            for task in Path(f"/proc/{self.process.pid}/task").glob("*"):
-                try:
-                    pids += [int(pid) for pid in (task / "children").read_text().split()]
-                except OSError:
-                    pass
+                    continue  # Exited while taking the snapshot.
+                fields = rest.split()
+                if int(fields[1]) != self.process.pid or (running and fields[0] == b"Z"):
+                    continue
+                if (name.split(b"(", 1)[1] == b"neura-zygote") == zygote:
+                    pids.append(int(pid))
+            return sorted(pids)
+        for task in Path(f"/proc/{self.process.pid}/task").glob("*"):
+            try:
+                pids += [int(pid) for pid in (task / "children").read_text().split()]
+            except OSError:
+                pass
         # Each thread's list is read at a different moment, so a worker
         # reaped after one list was read can appear next to its replacement
         # from a later one. Only the processes that still exist after every

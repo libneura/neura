@@ -1399,6 +1399,7 @@ StandardServices::StandardServices(ConsoleSink& output, ConsoleSink& error, Cons
         if (!capabilities_.env) return denied();
         const auto& name = request.arguments.at(0).bytes;
         if (!usable_text(name) || name.find('=') != std::string::npos) return fail(host_error::invalid_input);
+        if (hidden_env_ && hidden_env_(name)) return HostCompletion::ok(tuple_value({scalar(0), bytes_value({})}));
 #ifdef _WIN32
         // The UTF-16 environment (W18): names match without case, and a
         // value that is not valid UTF-16 answers unsupported.
@@ -1447,6 +1448,13 @@ StandardServices::StandardServices(ConsoleSink& output, ConsoleSink& error, Cons
         if (nanos < 0) return fail(host_error::invalid_input);
         if (clock_) {
             clock_->wait_until(deadline_after(clock_->now(), nanos));
+#ifndef NEURA_WASM_RUNTIME
+        } else if (request_deadline_ != PendingOperation::no_deadline) {
+            SteadyTaskClock steady;
+            const auto end = deadline_after(steady.now(), nanos);
+            steady.wait_until(std::min(end, request_deadline_));
+            if (end > request_deadline_) return fail(host_error::timed_out);
+#endif
         } else {
 #ifdef _WIN32
             if (!sleep_precisely(nanos)) std::this_thread::sleep_for(std::chrono::nanoseconds(nanos));

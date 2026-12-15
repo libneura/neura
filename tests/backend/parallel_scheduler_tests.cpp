@@ -5,6 +5,7 @@
 #include "nvm/providers.hpp"
 #include "nvm/resource_budget.hpp"
 #include "nvm/scheduler_config.hpp"
+#include "nvm/schedule.hpp"
 #include "nvm/step_budget.hpp"
 #include "nvm/task_region.hpp"
 #include "nvm/task_slab.hpp"
@@ -310,6 +311,8 @@ void test_scheduler_config_and_metrics() {
     check(nvm::parse_cgroup_v2_cpu_max("200000 100000") == 2, "200000/100000 must yield 2");
     check(nvm::parse_cgroup_v2_cpu_max("50000 100000") == 1, "50000/100000 must clamp to >= 1");
     check(nvm::parse_cgroup_v2_cpu_max("250000 100000") == 3, "250000/100000 must round up to 3");
+    check(nvm::parse_cgroup_v2_cpu_max("18446744073709551615 9223372036854775808") == 2,
+          "rounding quota up must not overflow");
     check(!nvm::parse_cgroup_v2_cpu_max("invalid").has_value(), "invalid cpu.max must return nullopt");
 
     check(nvm::parse_cpuset_cpu_count("0-3") == 4, "cpuset 0-3 must yield 4");
@@ -498,8 +501,14 @@ void test_work_stealing_pool() {
 // ---------------------------------------------------------------------------
 // 4. BatchedStepBudget invariant: consumed + reserved <= hard_limit
 void test_batched_step_budget() {
+    {
+        nvm::BatchedStepBudget tight(3);
+        nvm::LocalStepSlice busy(tight, 64), other(tight, 64);
+        check(busy.consume_one() && other.consume_one() && busy.consume_one() && !other.consume_one(),
+              "unused credits held by a busy worker must not cause an early trap");
+    }
     constexpr std::uint64_t kHardLimit = 5000;
-    nvm::BatchedStepBudget budget(kHardLimit, 17);
+    nvm::BatchedStepBudget budget(kHardLimit);
     std::atomic<std::uint64_t> total_consumed{0};
 
     std::vector<std::thread> threads;
@@ -806,7 +815,8 @@ void test_scheduler_select_and_guards() {
         limits.task_quantum = 1;
         limits.max_steps = 50'000;
         limits.scheduler_metrics = &metrics;
-        const auto res = nvm::run(img, host.bind(img), {}, limits);
+        nvm::VirtualTaskClock clock;
+        const auto res = nvm::run(img, host.bind(img), {}, limits, &clock);
         check(res.completed && res.status == 77, "select + guard must return 77");
         check(metrics.snapshot().selects_executed >= 1, "select metric should record >= 1");
         check(metrics.snapshot().guards_acquired >= 2, "guard metric should record both tasks acquiring");
@@ -1269,7 +1279,7 @@ void test_trace_v5_record_replay_and_diagnostics() {
         manifest.worker_count = 4;
         manifest.max_tasks = 65'536;
         manifest.max_steps = 50'000;
-        manifest.max_heap_cells = 1'048'576;
+        manifest.max_heap_cells = nvm::RunLimits{}.max_heap_cells;
         nvm::ParallelTraceRecorder recorder(manifest);
 
         nvm::RunLimits limits;
@@ -1388,6 +1398,45 @@ void test_trace_v5_record_replay_and_diagnostics() {
         check(rec.record(nvm::ParallelTraceEvent{0, nvm::ParallelEventKind::HostSubmit, 1, 0, 0, 0, 0, 0, {}}) == 0,
               "mandatory event fails under FailRun when budget exhausted");
         check(rec.overflow_failed(), "FailRun must mark overflow_failed");
+        rec.finish();
+        const auto manifest = rec.snapshot().manifest;
+        check(manifest.truncated && !manifest.complete, "failed traces must not claim completion");
+    }
+    {
+        const std::array<std::uint8_t, 5> empty_list_body{2, 0x40, 0x42, 0x0f, 0};
+        std::span<const std::uint8_t> cursor(empty_list_body);
+        nvm::HostValue value;
+        check(!nvm::decode_host_value(cursor, value) && value.elements.empty(),
+              "a truncated list must be refused before allocating its elements");
+    }
+    for (int change = 0; change < 3; ++change) {
+        auto file = decoded.trace;
+        if (change == 0) file.events.push_back(file.events.back());
+        if (change == 1) ++file.events.back().value_i64;
+        if (change == 2) {
+            for (auto& event : file.events) {
+                if (event.kind != nvm::ParallelEventKind::HostSubmit) continue;
+                event.payload.back() ^= 1;
+                break;
+            }
+        }
+        StandardHostFixture host;
+        BlockingStubService svc("test.echo_async", true);
+        host.add(svc);
+        nvm::ParallelTraceReplayer replay(std::move(file), img, {});
+        nvm::RunLimits limits;
+        limits.scheduler_mode = nvm::SchedulerMode::Parallel;
+        limits.parallel_config.workers = 1;
+        limits.host_modes = &modes;
+        limits.max_steps = 50'000;
+        limits.parallel_trace_replayer = &replay;
+        bool refused = false;
+        try {
+            (void)nvm::run(img, host.bind(img), {}, limits);
+        } catch (const std::runtime_error&) {
+            refused = true;
+        }
+        check(refused && !svc.calls.load(), "extra events, changed answers or host arguments must fail replay");
     }
 }
 
@@ -1422,9 +1471,8 @@ void test_track_b_fs_pool() {
     auto* read_v2 = reg.find("neura.fs.read", 2);
     auto* seek_v1 = reg.find("neura.fs.seek", 1);
     auto* close_v1 = reg.find("neura.fs.close", 1);
-    check(open_svc && write_v2 && read_v2 && seek_v1 && close_v1, "missing FS services in registry");
-
 #ifdef __linux__
+    check(open_svc && write_v2 && read_v2 && seek_v1 && close_v1, "missing FS services in registry");
     check(write_v2->overlapping() && write_v2->cancellable(), "Linux v2 fs.write must be overlapping & cancellable");
     check(read_v2->overlapping() && read_v2->cancellable(), "Linux v2 fs.read must be overlapping & cancellable");
 

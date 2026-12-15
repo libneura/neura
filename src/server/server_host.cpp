@@ -212,6 +212,7 @@ struct HostOptions {
     fs::path config_base = fs::current_path();
     bool migrate_only = false;
     bool zygote = zygote_supported();
+    bool explicit_start = false;
     // Environment variables that hold the host's secrets (the variables the
     // pools' password_env settings name, and PG* with a PostgreSQL pool):
     // never passed to a worker, and never read through Context.config.
@@ -369,6 +370,7 @@ HostOptions read_options(int argc, char** argv) {
             if (mode == "zygote" && !zygote_supported()) {
                 throw std::runtime_error("--worker-start zygote needs Linux");
             }
+            options.explicit_start = true;
             options.zygote = mode == "zygote";
         } else if (is(arg, "--scheduler")) {
             const auto mode = value_of(i, arg, "--scheduler");
@@ -450,6 +452,15 @@ HostOptions read_options(int argc, char** argv) {
         throw std::runtime_error("--worker-requests above one needs a nonzero --ready-workers");
     if (options.service_mode == HostOptions::ServiceMode::Multicore && !options.scheduler_explicit) {
         options.scheduler_mode = neura::nvm::SchedulerMode::Parallel;
+    }
+    if (options.scheduler_mode == neura::nvm::SchedulerMode::Parallel && options.worker_jit &&
+        *options.worker_jit != "off")
+        throw std::runtime_error("--worker-jit=on or auto requires --scheduler=reference");
+    if (options.snapshot_init == HostOptions::SnapshotInitMode::Off &&
+        options.isolation == HostOptions::IsolationMode::Process) {
+        if (options.explicit_start && options.zygote)
+            throw std::runtime_error("--snapshot-init=off conflicts with --worker-start=zygote");
+        options.zygote = false;
     }
     if (options.scheduler_workers > 0 &&
         options.scheduler_mode != neura::nvm::SchedulerMode::Parallel) {
@@ -579,8 +590,7 @@ class Host {
 public:
     Host(HostOptions options, fs::path executable, SqlHost& sql, std::optional<WebBundle> web)
         : options_(std::move(options)), executable_(std::move(executable)), sql_(sql), web_(std::move(web)),
-          sessions_(options_.config, options_.config_base),
-          scheduler_metrics_(std::make_shared<neura::nvm::SchedulerMetrics>()) {
+          sessions_(options_.config, options_.config_base) {
         const auto bytes = neura::runner::read_file(options_.image);
         neura::util::Sha256 digest;
         digest.update(std::span<const std::uint8_t>(bytes));
@@ -594,6 +604,11 @@ public:
                 throw std::runtime_error(std::string("the image does not load: ") + error.what());
             }
             inproc_image_bytes_ = bytes.size();
+            if (options_.scheduler_mode == neura::nvm::SchedulerMode::Parallel) {
+                neura::nvm::ParallelSchedulerConfig config;
+                config.workers = options_.scheduler_workers;
+                scheduler_metrics_ = std::make_shared<neura::nvm::SchedulerMetrics>(neura::nvm::resolve_worker_count(config));
+            }
             if (options_.snapshot_init != HostOptions::SnapshotInitMode::Off) {
                 inproc_tier_cache_ = std::make_shared<neura::nvm::TierCache>(*inproc_image_);
                 snapshot_init_active_ = true;
@@ -1975,7 +1990,8 @@ private:
 
         neura::nvm::SqlAnswer call(neura::nvm::SqlOperation operation,
                                    const std::vector<neura::nvm::HostValue>& arguments) override {
-            const std::uint32_t id = next_id_.fetch_add(1, std::memory_order_relaxed);
+            std::lock_guard lock(session_mutex_);
+            const std::uint32_t id = next_id_++;
             const auto raw_call = worker::encode_sql_call({id, operation, arguments});
             const auto raw_return = SqlHost::answer(session_.get(), raw_call);
             if (auto decoded = worker::decode_sql_return(id, raw_return)) return *decoded;
@@ -1985,12 +2001,13 @@ private:
 
     private:
         std::shared_ptr<neura::sql::Session> session_;
-        std::atomic<std::uint32_t> next_id_{1};
+        std::mutex session_mutex_;
+        std::uint32_t next_id_ = 1;
     };
 
     Outcome serve_in_process(const neura::nvm::ServerRequest& request, http::RequestBody* body,
                              http::ResponseWriter& writer, Clock::time_point deadline, const WebRoute& route,
-                             std::atomic<bool>& cancelled, int* run_status = nullptr) {
+                             std::atomic<bool>& cancelled, int* run_status = nullptr) try {
         const bool reads = request.kind != neura::nvm::ServerRequest::startup_check &&
                            (request.method == "GET" || request.method == "HEAD");
         const auto sql_session = sql_.session(deadline, reads);
@@ -2001,12 +2018,25 @@ private:
                                          cancelled);
         InProcessSqlExchange sql_exchange(sql_session);
         neura::nvm::Capabilities caps = options_.capabilities;
+        caps.clock = true;
+        caps.entropy = true;
+        caps.native = false;
         caps.http_server = true;
         caps.app = true;
         caps.sql = sql_.enabled();
         neura::runner::Host run_host(caps, &exchange, options_.limits.http.response_bytes, &sql_exchange);
+        run_host.services.hide_environment([this](std::string_view name) { return secret_variable(name); });
         if (inproc_fs_pool_) run_host.services.attach_post_fork_fs_pool(inproc_fs_pool_);
         neura::runner::RunOptions run_options;
+        neura::nvm::TaskDumpRequest local_dump;
+        run_options.limits.task_dump = &local_dump;
+        run_options.limits.request_deadline = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            deadline.time_since_epoch()).count();
+        run_host.services.set_request_deadline(run_options.limits.request_deadline);
+        run_options.limits.block_observer = [deadline, &cancelled](auto, auto) {
+            if (cancelled.load(std::memory_order_relaxed) || Clock::now() >= deadline)
+                throw std::runtime_error("request cancelled or deadline passed");
+        };
         run_options.limits.scheduler_mode = options_.scheduler_mode;
         run_options.limits.parallel_config.workers = options_.scheduler_workers;
         run_options.limits.scheduler_metrics = scheduler_metrics_.get();
@@ -2028,10 +2058,17 @@ private:
         const int status = neura::runner::run(*inproc_image_, run_host, arguments, run_options,
                                               argument_path(options_.image), inproc_image_bytes_);
         if (run_status) *run_status = status;
+        if (!outcome.done && Clock::now() >= deadline) outcome.timed_out = true;
         if (status != 0 && !cancelled.load(std::memory_order_acquire) && !outcome.timed_out) {
             ++metrics_.abnormal;
         }
         return outcome;
+    } catch (...) {
+        if (run_status) *run_status = 70;
+        Outcome failed;
+        failed.timed_out = Clock::now() >= deadline;
+        if (!failed.timed_out && !cancelled.load()) ++metrics_.abnormal;
+        return failed;
     }
 
     std::optional<std::string> lookup_config(std::string_view key) const {

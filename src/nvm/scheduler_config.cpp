@@ -155,7 +155,7 @@ std::optional<std::size_t> detect_cgroup_quota_cpus() {
                 auto quota = parse_i64(*quota_text);
                 auto period = parse_i64(*period_text);
                 if (quota && period && *quota > 0 && *period > 0) {
-                    const auto cpus = static_cast<std::size_t>((*quota + *period - 1) / *period);
+                    const auto cpus = static_cast<std::size_t>(1 + (*quota - 1) / *period);
                     update_best(std::max<std::size_t>(1, cpus));
                 }
             }
@@ -291,7 +291,7 @@ std::optional<std::size_t> parse_cgroup_v2_cpu_max(std::string_view content) noe
     if (!quota || !period || *quota == 0 || *period == 0) {
         return std::nullopt;
     }
-    const std::uint64_t cpus = (*quota + *period - 1) / *period;
+    const std::uint64_t cpus = 1 + (*quota - 1) / *period;
     return static_cast<std::size_t>(std::max<std::uint64_t>(1, cpus));
 }
 
@@ -310,14 +310,14 @@ std::optional<std::size_t> parse_cpuset_cpu_count(std::string_view content) noex
         }
         const auto dash = part.find('-');
         if (dash == std::string_view::npos) {
-            if (!parse_u64(part)) {
+            if (!parse_u64(part) || count == SIZE_MAX) {
                 return std::nullopt;
             }
             ++count;
         } else {
             auto lo = parse_u64(part.substr(0, dash));
             auto hi = parse_u64(part.substr(dash + 1));
-            if (!lo || !hi || *hi < *lo) {
+            if (!lo || !hi || *hi < *lo || *hi - *lo >= SIZE_MAX - count) {
                 return std::nullopt;
             }
             count += static_cast<std::size_t>(*hi - *lo + 1);

@@ -1,0 +1,306 @@
+#pragma once
+
+#include "heap.hpp"
+#include "machine.hpp"
+#include "kernel_binding.hpp"
+#include "nvr/format.hpp"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstring>
+#include <limits>
+
+namespace neura::nvm {
+extern std::atomic<std::uint64_t> kernel_views_in_place;
+
+namespace detail {
+inline constexpr std::size_t max_kernel_params = 16;
+
+inline std::uint64_t kernel_mask(unsigned width) {
+    return width >= 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << width) - 1;
+}
+
+// The value a formula sees for a scalar argument: a negative or NaN
+// value counts as 0 (neura_kernel.h, "Formulas").
+inline std::uint64_t formula_scalar(kernels::Kind kind, std::uint64_t bits) {
+    const auto width = kernels::scalar_width(kind);
+    if (kernels::float_kind(kind)) {
+        double value = 0;
+        if (kind == kernels::Kind::F32) {
+            float single = 0;
+            const auto low = static_cast<std::uint32_t>(bits);
+            std::memcpy(&single, &low, sizeof single);
+            value = single;
+        } else {
+            std::memcpy(&value, &bits, sizeof value);
+        }
+        if (!(value > 0)) return 0;
+        return value >= 18446744073709551615.0 ? std::numeric_limits<std::uint64_t>::max()
+                                               : static_cast<std::uint64_t>(value);
+    }
+    if (kernels::signed_kind(kind) && ((bits >> (width - 1)) & 1U) != 0) return 0;
+    return bits & kernel_mask(width);
+}
+
+// Stores slot bits as the C scalar of `kind` at `out`.
+inline void store_scalar(kernels::Kind kind, std::uint64_t bits, void* out) {
+    using kernels::Kind;
+    switch (kind) {
+    case Kind::I8: case Kind::U8: { const auto v = static_cast<std::uint8_t>(bits); std::memcpy(out, &v, 1); break; }
+    case Kind::Bool: { const std::uint8_t v = bits != 0; std::memcpy(out, &v, 1); break; }
+    case Kind::I16: case Kind::U16: { const auto v = static_cast<std::uint16_t>(bits); std::memcpy(out, &v, 2); break; }
+    case Kind::I32: case Kind::U32: case Kind::F32: {
+        const auto v = static_cast<std::uint32_t>(bits);
+        std::memcpy(out, &v, 4);
+        break;
+    }
+    default: std::memcpy(out, &bits, 8); break;
+    }
+}
+
+// The slot bits of the C scalar of `kind` at `in`.
+inline std::uint64_t load_scalar(kernels::Kind kind, const void* in) {
+    using kernels::Kind;
+    switch (kind) {
+    case Kind::I8: case Kind::U8: { std::uint8_t v = 0; std::memcpy(&v, in, 1); return v; }
+    case Kind::Bool: { std::uint8_t v = 0; std::memcpy(&v, in, 1); return v != 0; }
+    case Kind::I16: case Kind::U16: { std::uint16_t v = 0; std::memcpy(&v, in, 2); return v; }
+    case Kind::I32: case Kind::U32: case Kind::F32: { std::uint32_t v = 0; std::memcpy(&v, in, 4); return v; }
+    default: { std::uint64_t v = 0; std::memcpy(&v, in, 8); return v; }
+    }
+}
+
+inline std::size_t element_bytes(kernels::Kind element) { return kernels::scalar_width(element) / 8; }
+
+// Both engines use the same binding plan and ABI. All borrowed heap views
+// expire before the first result allocation, which may initiate collection.
+inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const kernels::Binding& binding,
+                                   std::vector<std::vector<std::uint8_t>>& kernel_buffers_,
+                                   const nvr::Exit& exit, std::span<const std::uint64_t> args,
+                                   auto typed_entry, auto charge_kernel_steps, auto collection_width,
+                                   auto allocate_text, auto allocate, auto fault) {
+    using kernels::Kind;
+    using kernels::Role;
+    const auto& info = *binding.info;
+    const auto& entry = image_.kernels[exit.immediate];
+    const auto count = info.param_count;
+
+    // Resolve the arguments and the lengths and values the formulas see.
+    std::array<std::uint64_t, max_kernel_params> values{};
+    std::array<Heap::Ref, max_kernel_params> items{};
+    for (std::size_t a = 0; a < binding.arguments.size(); ++a) {
+        const auto p = binding.arguments[a];
+        const auto kind = info.params[p];
+        if (kernels::scalar_kind(kind)) {
+            values[p] = formula_scalar(kind, args[a]);
+        } else {
+            items[p] = typed_entry(args[a], exit.arguments[a].type);
+            values[p] = heap_.length(items[p]);
+        }
+    }
+    charge_kernel_steps(kernels::evaluate(info.cost, values.data()));
+
+    // Lay out the C arguments. Read-only text, bytes, and views point
+    // into the heap entry when its storage width is the width the
+    // parameter reads; other views (a collection whose storage widened),
+    // writable views, and states are copied into buffers this state
+    // reuses, and writable ones are copied back only when the kernel
+    // succeeds.
+    std::array<std::uint64_t, max_kernel_params> sizes{};
+    for (std::size_t i = 0; i < info.buffer_count; ++i) {
+        sizes[info.buffers[i].param] = kernels::evaluate(info.buffers[i].size, values.data());
+    }
+    if (kernel_buffers_.size() < count) kernel_buffers_.resize(count);
+    struct alignas(16) Cell {
+        unsigned char bytes[32];
+    };
+    std::array<Cell, max_kernel_params> cells{};
+    std::array<std::uint64_t, max_kernel_params> results{};
+    std::array<void*, max_kernel_params> pointers{};
+    // The C ABI can pad between a pointer and a uint64_t, as on wasm32.
+    // The view declarations all use the same pointer/length layout.
+    const auto view = [](Cell& cell, const void* data, std::uint64_t length) {
+        const neura_bytes record{static_cast<const std::uint8_t*>(data), length};
+        std::memcpy(cell.bytes, &record, sizeof record);
+    };
+    constexpr auto output_offset = alignof(neura_out_bytes);
+    constexpr auto state_offset = alignof(neura_state);
+    static_assert(sizeof(neura_bytes) <= sizeof(Cell));
+    static_assert(output_offset >= sizeof(void*) && output_offset + sizeof(neura_out_bytes) <= sizeof(Cell));
+    static_assert(state_offset >= sizeof(void*) && state_offset + sizeof(neura_state) <= sizeof(Cell));
+    static_assert(sizeof(neura_out_bytes) == sizeof(neura_out_text) &&
+                  alignof(neura_out_bytes) == alignof(neura_out_text) &&
+                  offsetof(neura_out_bytes, len) == offsetof(neura_out_text, len) &&
+                  offsetof(neura_out_bytes, cap) == offsetof(neura_out_text, cap));
+    const auto buffer_bytes = [](std::uint64_t count, std::size_t width = 1) {
+        if (count > detail::addressable_bytes) throw std::bad_array_new_length();
+        return detail::allocation_bytes(static_cast<std::size_t>(count), width);
+    };
+    const auto pack = [&](std::size_t p, Heap::Ref item, Kind element) {
+        auto& buffer = kernel_buffers_[p];
+        const auto width = element_bytes(element);
+        if (heap_.kind(item) == EntryKind::Text || heap_.kind(item) == EntryKind::Bytes) {
+            const auto bytes = heap_.text(item);
+            buffer.assign(bytes.begin(), bytes.end());
+            return;
+        }
+        buffer.resize(detail::allocation_bytes(heap_.length(item), width));
+        heap_.copy_out(item, buffer.data(), static_cast<ElementWidth>(width));
+    };
+    for (std::size_t p = 0; p < count; ++p) {
+        const auto kind = info.params[p];
+        auto& cell = cells[p];
+        pointers[p] = cell.bytes;
+        switch (binding.roles[p]) {
+        case Role::Argument: {
+            if (kernels::scalar_kind(kind)) {
+                const auto a = static_cast<std::size_t>(
+                    std::ranges::find(binding.arguments, p) - binding.arguments.begin());
+                store_scalar(kind, args[a], cell.bytes);
+                break;
+            }
+            const auto item = items[p];
+            const auto element = kernels::element_kind(kind);
+            const bool read_only = kind == Kind::Text || kind == Kind::Bytes || kernels::view_kind(kind);
+            if (read_only) {
+                // A read-only view whose storage holds each element at
+                // the width the parameter reads is passed in place.
+                // Valid while the kernel runs: nothing between here and
+                // the copy-back changes the heap.
+                const auto elements = heap_.elements(item);
+                const auto needed = kind == Kind::Text || kind == Kind::Bytes ? std::size_t{1} : element_bytes(element);
+                if (static_cast<std::size_t>(elements.width) == needed) {
+                    kernel_views_in_place.fetch_add(1, std::memory_order_relaxed);
+                    view(cell, elements.data, elements.length);
+                    break;
+                }
+            }
+            pack(p, item, element);
+            auto& buffer = kernel_buffers_[p];
+            if (kind == Kind::State) {
+                const neura_state record{buffer.data(), buffer.size()};
+                void* state = cell.bytes + state_offset;
+                std::memcpy(state, &record, sizeof record);
+                std::memcpy(cell.bytes, &state, sizeof state);
+            } else {
+                view(cell, buffer.data(), buffer.size() / element_bytes(element));
+            }
+            break;
+        }
+        case Role::Scratch: {
+            const auto element = kernels::element_kind(kind);
+            auto& buffer = kernel_buffers_[p];
+            buffer.assign(buffer_bytes(sizes[p], element_bytes(element)), 0);
+            view(cell, buffer.data(), sizes[p]);
+            break;
+        }
+        case Role::Output:
+        case Role::ErrorOffset:
+            if (kind == Kind::OutText || kind == Kind::OutBytes) {
+                auto& buffer = kernel_buffers_[p];
+                buffer.assign(buffer_bytes(sizes[p]), 0);
+                const neura_out_bytes record{buffer.data(), 0, sizes[p]};
+                void* out = cell.bytes + output_offset;
+                std::memcpy(out, &record, sizeof record);
+                std::memcpy(cell.bytes, &out, sizeof out);
+            } else {
+                void* result = &results[p];
+                std::memcpy(cell.bytes, &result, sizeof result);
+            }
+            break;
+        }
+    }
+
+    // Run it. An output that turned out too small (which a correct
+    // capacity formula rules out) is grown and the call repeated without
+    // a second charge.
+    alignas(8) unsigned char returned[8]{};
+    neura_status status = NEURA_OK;
+    for (int attempt = 0;; ++attempt) {
+        info.thunk(pointers.data(), returned);
+        if (info.result != Kind::Status) break;
+        std::memcpy(&status, returned, sizeof status);
+        if (status != NEURA_NEED_CAPACITY || attempt == 1 || binding.value_param == kernels::Binding::none) break;
+        auto& cell = cells[binding.value_param];
+        neura_out_bytes out{};
+        std::memcpy(&out, cell.bytes + output_offset, sizeof out);
+        if (out.len <= out.cap) break;
+        auto& buffer = kernel_buffers_[binding.value_param];
+        buffer.assign(buffer_bytes(out.len), 0);
+        out.data = buffer.data();
+        out.cap = out.len;
+        out.len = 0;
+        std::memcpy(cell.bytes + output_offset, &out, sizeof out);
+    }
+    const bool error = status >= NEURA_ERR_INVALID_START_BYTE && status < NEURA_TRAP_OFFSET_OUT_OF_RANGE;
+    if (status != NEURA_OK && !(error && binding.result == kernels::ResultShape::Outcome)) {
+        // A trap status is the program trap the Neura implementation
+        // raises, with the same message (reason 3).
+        fault(TrapKind::Program, neura_kernel_status_message(status),
+              static_cast<std::uint32_t>(nvr::TrapReason::ProgramFailure));
+    }
+
+    // Copy writable arguments back.
+    for (std::size_t a = 0; a < binding.arguments.size(); ++a) {
+        const auto p = binding.arguments[a];
+        const auto kind = info.params[p];
+        if (kind != Kind::State && !kernels::mut_kind(kind)) continue;
+        const auto element = kernels::element_kind(kind);
+        const auto& buffer = kernel_buffers_[p];
+        const auto width = element_bytes(element);
+        heap_.copy_in(items[p], buffer.data(), buffer.size() / width, static_cast<ElementWidth>(width));
+    }
+
+    // The result, allocated as ConstructText and collection allocation
+    // allocate: the same cell accounting, safepoint, and handle order.
+    const auto value_bits = [&]() -> std::uint64_t {
+        if (binding.value_param == kernels::Binding::none) return load_scalar(binding.value_kind, returned);
+        return load_scalar(binding.value_kind, &results[binding.value_param]);
+    };
+    const auto allocate_value = [&](std::uint32_t value_type, bool empty,
+                                    std::span<const std::uint64_t> roots) -> std::uint64_t {
+        const auto kind = binding.value_kind;
+        if (kind != Kind::OutText && kind != Kind::OutBytes) {
+            if (empty) return 0;
+            return value_bits() & kernel_mask(kernels::scalar_width(kind));
+        }
+        neura_out_bytes out{};
+        std::memcpy(&out, cells[binding.value_param].bytes + output_offset, sizeof out);
+        const auto length = empty ? 0 : static_cast<std::size_t>(std::min(out.len, out.cap));
+        if (kind == Kind::OutText) {
+            const std::string_view bytes(reinterpret_cast<const char*>(out.data), length);
+            if (!nvr::valid_utf8(bytes)) fault(TrapKind::InvalidText);
+            return allocate_text(EntryKind::Text, value_type, bytes, roots);
+        }
+        auto item = Heap::Builder::collection(EntryKind::List, value_type, collection_width(value_type));
+        item.push_bytes(out.data, length);
+        return allocate(std::move(item), roots);
+    };
+    switch (binding.result) {
+    case kernels::ResultShape::Void:
+        return 0;
+    case kernels::ResultShape::Scalar:
+    case kernels::ResultShape::Text:
+    case kernels::ResultShape::Bytes:
+        return allocate_value(entry.result_type, false, {});
+    case kernels::ResultShape::Outcome: {
+        const auto layout = image_.types[entry.result_type].reference;
+        const auto& fields = image_.layouts[layout].fields;
+        auto outcome = Heap::Builder::object(layout, fields.size() == 3 ? 3 : 2);
+        outcome.set_field(0, static_cast<std::uint64_t>(status));
+        outcome.set_field(1, error ? results[binding.error_param] : 0);
+        std::array<std::uint64_t, 1> roots{};
+        if (fields.size() == 3) {
+            const auto value = allocate_value(fields[2], error, {});
+            outcome.set_field(2, value);
+            if (nvr::is_reference(image_.types[fields[2]].kind)) roots[0] = value;
+        }
+        return allocate(std::move(outcome), roots);
+    }
+    }
+    return 0;
+}
+
+} // namespace detail
+} // namespace neura::nvm

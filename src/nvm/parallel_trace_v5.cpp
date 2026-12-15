@@ -8,6 +8,7 @@
 #include <fstream>
 #include <limits>
 #include <sstream>
+#include <stdexcept>
 
 namespace neura::nvm {
 
@@ -41,11 +42,13 @@ void write_i64(std::vector<std::uint8_t>& out, std::int64_t v) {
 }
 
 void write_bytes(std::vector<std::uint8_t>& out, std::span<const std::uint8_t> data) {
+    if (data.size() > 64ULL * 1024 * 1024) throw std::length_error("Trace v5 event exceeds 64 MiB");
     write_u32(out, static_cast<std::uint32_t>(data.size()));
     out.insert(out.end(), data.begin(), data.end());
 }
 
 void write_str(std::vector<std::uint8_t>& out, std::string_view s) {
+    if (s.size() > 16ULL * 1024 * 1024) throw std::length_error("Trace v5 text exceeds 16 MiB");
     write_u32(out, static_cast<std::uint32_t>(s.size()));
     const auto* ptr = reinterpret_cast<const std::uint8_t*>(s.data());
     out.insert(out.end(), ptr, ptr + s.size());
@@ -140,12 +143,14 @@ bool decode_event_body(std::span<const std::uint8_t>& cur, ParallelTraceEvent& e
     return true;
 }
 
-void encode_host_value_into(std::vector<std::uint8_t>& out, const HostValue& value) {
+void encode_host_value_into(std::vector<std::uint8_t>& out, const HostValue& value, std::size_t depth = 0) {
+    if (depth > kMaxValueDecodeDepth || value.elements.size() > 1'000'000U)
+        throw std::length_error("Trace v5 host value exceeds shape limits");
     if (!value.elements.empty()) {
         write_u8(out, 2);
         write_u32(out, static_cast<std::uint32_t>(value.elements.size()));
         for (const auto& elem : value.elements) {
-            encode_host_value_into(out, elem);
+            encode_host_value_into(out, elem, depth + 1);
         }
     } else if (!value.bytes.empty()) {
         write_u8(out, 1);
@@ -154,6 +159,7 @@ void encode_host_value_into(std::vector<std::uint8_t>& out, const HostValue& val
         write_u8(out, 0);
         write_u64(out, value.bits);
     }
+    if (out.size() > 64ULL * 1024 * 1024) throw std::length_error("Trace v5 host value exceeds 64 MiB");
 }
 
 } // namespace
@@ -176,6 +182,7 @@ std::string_view to_string(ParallelEventKind kind) noexcept {
     case ParallelEventKind::RandomSample: return "RandomSample";
     case ParallelEventKind::ParallelMapDecision: return "ParallelMapDecision";
     case ParallelEventKind::RunResultHeader: return "RunResultHeader";
+    case ParallelEventKind::RunConfig: return "RunConfig";
     case ParallelEventKind::WorkerSteal: return "WorkerSteal";
     case ParallelEventKind::GcSafepoint: return "GcSafepoint";
     case ParallelEventKind::MetricMarker: return "MetricMarker";
@@ -229,11 +236,13 @@ bool decode_host_value(std::span<const std::uint8_t>& cursor, HostValue& out, st
         if (!read_u32(cursor, count) || count > 1'000'000U) {
             return false;
         }
-        out.elements.resize(count);
+        // Even an empty text/list needs a tag and a 32-bit length.
+        // Commit one child at a time, only after its bytes have parsed.
+        if (count > cursor.size() / 5) return false;
         for (std::uint32_t i = 0; i < count; ++i) {
-            if (!decode_host_value(cursor, out.elements[i], depth + 1)) {
-                return false;
-            }
+            HostValue child;
+            if (!decode_host_value(cursor, child, depth + 1)) return false;
+            out.elements.push_back(std::move(child));
         }
         return true;
     }
@@ -281,6 +290,7 @@ bool decode_host_completion(std::span<const std::uint8_t> bytes, HostCompletion&
 
 std::vector<std::uint8_t> encode_host_arguments(std::span<const HostValue> args) {
     std::vector<std::uint8_t> out;
+    if (args.size() > 65536) throw std::length_error("Trace v5 too many arguments");
     write_u32(out, static_cast<std::uint32_t>(args.size()));
     for (const auto& a : args) {
         encode_host_value_into(out, a);
@@ -294,6 +304,7 @@ bool decode_host_arguments(std::span<const std::uint8_t> bytes, std::vector<Host
     if (!read_u32(cur, count) || count > 65536U) {
         return false;
     }
+    if (count > cur.size() / 5) return false;
     out.resize(count);
     for (std::uint32_t i = 0; i < count; ++i) {
         if (!decode_host_value(cur, out[i])) {
@@ -355,6 +366,7 @@ ParallelTraceRecorder::ParallelTraceRecorder(ParallelTraceManifest manifest,
     if (manifest_.recording_policy == TraceRecordingPolicy::Redacted ||
         manifest_.recording_policy == TraceRecordingPolicy::MetadataOnly) {
         manifest_.redacted = true;
+        manifest_.arguments.clear();
     }
 }
 
@@ -373,10 +385,8 @@ void ParallelTraceRecorder::apply_policy(ParallelTraceEvent& event) {
     }
     if (event.kind == ParallelEventKind::HostSubmit || event.kind == ParallelEventKind::HostComplete) {
         event.payload.clear();
-        manifest_.redacted = true;
     } else if (manifest_.recording_policy == TraceRecordingPolicy::MetadataOnly) {
         event.payload.clear();
-        manifest_.redacted = true;
     }
 }
 
@@ -405,7 +415,7 @@ ParallelTraceRecorder::Reservation ParallelTraceRecorder::reserve(ParallelEventK
         return res;
     }
 
-    if (max_bytes_ > 0 && committed_bytes_ + reserved_bytes_ + need > max_bytes_) {
+    if (payload_bytes > 64ULL * 1024 * 1024 || (max_bytes_ > 0 && need > max_bytes_ - committed_bytes_ - reserved_bytes_)) {
         switch (manifest_.overflow_policy) {
         case TraceOverflowPolicy::DropOptional:
             if (is_optional_trace_event(kind)) {
@@ -428,6 +438,9 @@ ParallelTraceRecorder::Reservation ParallelTraceRecorder::reserve(ParallelEventK
             if (metrics_) metrics_->inc_trace_dropped();
             return res;
         case TraceOverflowPolicy::FailRun:
+            manifest_.truncated = true;
+            manifest_.complete = false;
+            truncated_.store(true, std::memory_order_release);
             overflow_failed_.store(true, std::memory_order_release);
             res.overflow_failed_ = true;
             return res;
@@ -459,6 +472,12 @@ std::uint64_t ParallelTraceRecorder::commit_reserved(Reservation reservation,
     const std::size_t actual_bytes = estimate_event_bytes(event);
 
     std::lock_guard<std::mutex> lock(mutex_);
+    if (actual_bytes > reservation.reserved_bytes_) {
+        manifest_.truncated = true;
+        manifest_.complete = false;
+        truncated_.store(true);
+        overflow_failed_.store(true);
+    }
     if (reservation.reserved_bytes_ <= reserved_bytes_) {
         reserved_bytes_ -= reservation.reserved_bytes_;
     } else {
@@ -504,7 +523,7 @@ std::uint64_t ParallelTraceRecorder::dropped_optional_events() const noexcept {
 
 void ParallelTraceRecorder::finish() {
     std::lock_guard<std::mutex> lock(mutex_);
-    manifest_.complete = true;
+    manifest_.complete = !manifest_.truncated && !overflow_failed();
 }
 
 ParallelTraceFile ParallelTraceRecorder::snapshot() const {
@@ -535,6 +554,7 @@ std::vector<std::uint8_t> ParallelTraceRecorder::encode_file(const ParallelTrace
     write_u8(out, m.truncated ? 1 : 0);
     write_u8(out, m.complete ? 1 : 0);
     write_u32(out, std::max<std::uint32_t>(1, m.chunk_interval));
+    if (m.arguments.size() > 65536) throw std::length_error("Trace v5 too many program arguments");
     write_u32(out, static_cast<std::uint32_t>(m.arguments.size()));
     for (const auto& arg : m.arguments) {
         write_str(out, arg);
@@ -666,7 +686,10 @@ TraceDecodeResult ParallelTraceRecorder::decode(std::span<const std::uint8_t> by
         !read_u8(cur, comp_byte) ||
         !read_u32(cur, m.chunk_interval) ||
         !read_u32(cur, arg_count) ||
-        arg_count > 65536U) {
+        arg_count > 65536U || arg_count > cur.size() / 4 ||
+        rec_byte > static_cast<unsigned>(TraceRecordingPolicy::MetadataOnly) ||
+        ov_byte > static_cast<unsigned>(TraceOverflowPolicy::Truncate) ||
+        trunc_byte > 1 || red_byte > 1 || comp_byte > 1 || !m.worker_count || m.worker_count > 1024) {
         result.error = "Trace v5 malformed manifest fields";
         return result;
     }
@@ -699,7 +722,8 @@ TraceDecodeResult ParallelTraceRecorder::decode(std::span<const std::uint8_t> by
 
         if (tag == kTagEvent) {
             ParallelTraceEvent ev;
-            if (!decode_event_body(cur, ev)) {
+            if (!decode_event_body(cur, ev) || ev.commit_seq != result.trace.events.size() + 1 ||
+                to_string(ev.kind) == "Unknown" || (ev.worker_id != UINT32_MAX && ev.worker_id >= m.worker_count)) {
                 result.error = "Trace v5 malformed EVNT event record";
                 return result;
             }
@@ -735,7 +759,8 @@ TraceDecodeResult ParallelTraceRecorder::decode(std::span<const std::uint8_t> by
                 !read_u64(cur, footer_events) ||
                 !read_u64(cur, footer_dropped) ||
                 !read_u8(cur, footer_trunc) ||
-                !read_u8(cur, footer_red) ||
+                !read_u8(cur, footer_red) || footer_red != red_byte ||
+                footer_trunc != trunc_byte || footer_complete != comp_byte ||
                 !cur.empty()) {
                 result.error = "Trace v5 malformed FOOT footer";
                 return result;
@@ -812,7 +837,7 @@ ParallelTraceReplayer::ParallelTraceReplayer(ParallelTraceFile trace,
             "Trace v5 is incomplete (recording did not finish cleanly)"};
         return;
     }
-    if (m.redacted) {
+    if (m.redacted || m.recording_policy != TraceRecordingPolicy::Full) {
         validation_error_ = ReplayDiagnostic{
             ReplayDiagnostic::Kind::CorruptOrIncompatible, 0,
             ParallelEventKind::TaskDispatch, 0, ParallelEventKind::TaskDispatch, 0,

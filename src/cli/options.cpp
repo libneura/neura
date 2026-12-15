@@ -285,6 +285,8 @@ Options read_options(int argc, char** argv) {
     const bool builds = options.command == Command::Build;
     std::optional<std::string_view> first_policy_flag;
     bool positional_only = false;
+    bool parallel_workers_given = false;
+    bool trace_policy_given = false;
     for (int i = 2; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (!positional_only && options.gpu.parse(arg, runs)) continue;
@@ -592,7 +594,10 @@ Options read_options(int argc, char** argv) {
             else if (arg == "--max-queued-messages") options.limits.max_queued_messages = value;
             else if (arg == "--max-pending-requests") options.limits.max_pending_requests = value;
             else if (value > 1024) throw std::runtime_error("--parallel-workers is at most 1024");
-            else options.limits.parallel_workers = static_cast<std::uint32_t>(value);
+            else {
+                parallel_workers_given = true;
+                options.limits.parallel_workers = static_cast<std::uint32_t>(value);
+            }
         } else if (arg == "--max-held-answer-cells") {
             // Not a native policy setting: a run of a started request's image.
             if (!runs) throw std::runtime_error("--max-held-answer-cells applies only to run and test");
@@ -674,12 +679,14 @@ Options read_options(int argc, char** argv) {
             const auto val = arg == "--trace-policy" ? std::string_view(next()) : arg.substr(15);
             const auto parsed = neura::nvm::parse_trace_recording_policy(val);
             if (!parsed) throw std::runtime_error("--trace-policy expects full, redacted, or metadata-only");
+            trace_policy_given = true;
             options.limits.parallel_config.trace_policy = *parsed;
         } else if (arg == "--trace-overflow" || arg.starts_with("--trace-overflow=")) {
             if (options.command != Command::Run) throw std::runtime_error("--trace-overflow applies only to run");
             const auto val = arg == "--trace-overflow" ? std::string_view(next()) : arg.substr(17);
             const auto parsed = neura::nvm::parse_trace_overflow_policy(val);
             if (!parsed) throw std::runtime_error("--trace-overflow expects fail, drop-optional, or truncate");
+            trace_policy_given = true;
             options.limits.parallel_config.trace_overflow = *parsed;
         } else if (options.command == Command::Run && arg == "--record") {
             options.record = fs::path(next());
@@ -834,6 +841,14 @@ Options read_options(int argc, char** argv) {
         options.limits.parallel_config.workers != 0) {
         throw std::runtime_error("--scheduler-workers requires --scheduler=parallel");
     }
+    if (options.limits.scheduler_mode == neura::nvm::SchedulerMode::Parallel) {
+        if (options.trace_events) throw std::runtime_error("--trace-events requires --scheduler=reference");
+        if (parallel_workers_given)
+            throw std::runtime_error("--parallel-workers requires --scheduler=reference, use --scheduler-workers for parallel");
+    } else if (trace_policy_given) {
+        throw std::runtime_error("--trace-policy and --trace-overflow require --scheduler=parallel");
+    }
+    if (trace_policy_given && !options.record) throw std::runtime_error("trace policy options require --record");
     if (runs) options.gpu.read_environment();
     options.gpu.validate();
     return options;

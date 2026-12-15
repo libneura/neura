@@ -886,6 +886,10 @@ void add_fs_services(const Adder& add, const OverlapAdder& overlap, StandardServ
         // Under prefixes the last component was resolved too: a link there
         // now was put there after the check.
         if (checked.restricted) flags |= O_NOFOLLOW;
+#ifdef __linux__
+        // An in-process worker must never block opening a FIFO.
+        if (files->fs_pool) flags |= O_NONBLOCK;
+#endif
         const int descriptor = retry_openat(checked.directory, checked.name.c_str(), flags);
         if (descriptor < 0) {
             const int error = errno;
@@ -897,6 +901,12 @@ void add_fs_services(const Adder& add, const OverlapAdder& overlap, StandardServ
             ::close(descriptor);
             return fail(host_error::is_a_directory);
         }
+#ifdef __linux__
+        if (files->fs_pool && !S_ISREG(info.st_mode)) {
+            ::close(descriptor);
+            return fail(host_error::unsupported);
+        }
+#endif
         const auto id = files->next_file++;
         files->files[id] = {descriptor, readable, writable};
         return HostCompletion::ok(int64_value(id));
@@ -1059,20 +1069,36 @@ void add_fs_services(const Adder& add, const OverlapAdder& overlap, StandardServ
 
 #ifdef __linux__
     // Version 2: overlapping + cancellable file read/write executed on isolated `fs_pool`.
-    const auto submit_fs_op = [files](int raw_fd, BlockingPool::Work work, HostValue payload)
+    // A cancelled OS job can outlive its logical answer. Hold admission
+    // against that request until physical completion, including queued jobs.
+    using Jobs = std::vector<std::pair<BlockingPool::Ticket, std::size_t>>;
+    const auto submit_fs_op = [files, jobs = std::make_shared<Jobs>()](
+        int raw_fd, BlockingPool::Work work, HostValue payload, std::int64_t now)
         -> std::variant<HostCompletion, PendingOperation> {
         if (!files->fs_pool) {
             files->fs_pool = std::make_shared<BlockingPool>(4, 256);
         }
         auto pool = files->fs_pool;
         if (!pool->belongs_to_current_process()) return fail(host_error::unsupported);
+        struct stat info {};
+        if (::fstat(raw_fd, &info) != 0) return errno_failure();
+        if (!S_ISREG(info.st_mode)) return fail(host_error::unsupported);
+        std::erase_if(*jobs, [](const auto& job) { return job.first.physically_finished(); });
+        const auto bytes = payload.bytes.empty() ? std::min<std::size_t>(payload.bits, max_read_bytes)
+                                                 : payload.bytes.size();
+        std::size_t remaining = 2 * max_read_bytes;
+        for (const auto& job : *jobs) remaining -= job.second;
+        if (jobs->size() >= 2 || bytes > remaining) return fail(host_error::other);
+
         const int dup_fd = ::fcntl(raw_fd, F_DUPFD_CLOEXEC, 0);
         if (dup_fd < 0) return errno_failure();
 
         const std::uint64_t tok = inflight_fds().register_fd(dup_fd);
         HostValue job_in;
         job_in.elements = {HostValue{tok, {}, {}}, std::move(payload)};
-        auto submitted = pool->submit(work, std::move(job_in));
+        constexpr auto timeout = std::chrono::seconds(5);
+        auto dropper = std::make_shared<InflightFdDropper>(tok);
+        auto submitted = pool->submit(work, std::move(job_in), BlockingPool::Clock::now() + timeout);
         if (submitted.status != BlockingPool::Admission::Accepted || !submitted.ticket) {
             (void)inflight_fds().take(tok);
             return fail(host_error::other);
@@ -1080,7 +1106,12 @@ void add_fs_services(const Adder& add, const OverlapAdder& overlap, StandardServ
         PendingOperation op;
         op.wait_source = submitted.ticket->wait_source();
         auto ticket = *submitted.ticket;
-        auto dropper = std::make_shared<InflightFdDropper>(tok);
+        jobs->emplace_back(ticket, bytes);
+        op.deadline = deadline_after(now, std::chrono::duration_cast<std::chrono::nanoseconds>(timeout).count());
+        op.expire = [ticket] {
+            ticket.cancel();
+            return fail(host_error::timed_out);
+        };
         op.attempt = [ticket, dropper](bool cancelled) mutable -> std::optional<HostCompletion> {
             if (cancelled) {
                 ticket.cancel();
@@ -1139,7 +1170,7 @@ void add_fs_services(const Adder& add, const OverlapAdder& overlap, StandardServ
                     const auto req_max = static_cast<std::size_t>(input.elements.at(1).bits);
                     auto guard = inflight_fds().take(tok);
                     if (!guard) return fail(host_error::cancelled);
-                    const int fd = guard->fd.exchange(-1, std::memory_order_acq_rel);
+                    const int fd = guard->fd.load(std::memory_order_acquire);
                     if (fd < 0) return fail(host_error::cancelled);
                     std::string buffer(std::min(req_max, max_read_bytes), '\0');
                     HostCompletion out;
@@ -1155,10 +1186,9 @@ void add_fs_services(const Adder& add, const OverlapAdder& overlap, StandardServ
                             break;
                         }
                     }
-                    ::close(fd);
                     return out;
                 };
-                return submit_fs_op(found->second.descriptor, work, int64_value(max));
+                return submit_fs_op(found->second.descriptor, work, int64_value(max), request.now);
             });
     }
 
@@ -1192,7 +1222,7 @@ void add_fs_services(const Adder& add, const OverlapAdder& overlap, StandardServ
                     const auto& data = input.elements.at(1).bytes;
                     auto guard = inflight_fds().take(tok);
                     if (!guard) return fail(host_error::cancelled);
-                    const int fd = guard->fd.exchange(-1, std::memory_order_acq_rel);
+                    const int fd = guard->fd.load(std::memory_order_acquire);
                     if (fd < 0) return fail(host_error::cancelled);
                     const auto size = std::min<std::size_t>(data.size(), INT32_MAX);
                     HostCompletion out;
@@ -1207,10 +1237,11 @@ void add_fs_services(const Adder& add, const OverlapAdder& overlap, StandardServ
                             break;
                         }
                     }
-                    ::close(fd);
                     return out;
                 };
-                return submit_fs_op(found->second.descriptor, work, bytes_value(bytes));
+                // A write may complete with a prefix, as for write(2).
+                return submit_fs_op(found->second.descriptor, work, bytes_value(bytes.substr(0, max_read_bytes)),
+                                    request.now);
             });
     }
 #else

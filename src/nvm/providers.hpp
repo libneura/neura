@@ -389,6 +389,9 @@ public:
     // clock is its reading, the wall clock is its reading after
     // 2000-01-01T00:00:00Z, and a sleep that does not overlap moves it
     // instead of waiting. Null restores the host's clocks.
+    // In-process requests apply the same environment filter as worker creation.
+    void set_request_deadline(std::int64_t ns) { request_deadline_ = ns; }
+    void hide_environment(std::function<bool(std::string_view)> hidden) { hidden_env_ = std::move(hidden); }
     void set_clock(TaskClock* clock) { clock_ = clock; }
     // The shared object from the image's NATV section, which
     // neura.ffi.library.embedded loads on first use. The services keep a
@@ -408,6 +411,8 @@ private:
     ConsoleSource& input_;
     Capabilities capabilities_;
     TaskClock* clock_ = nullptr;
+    std::int64_t request_deadline_ = PendingOperation::no_deadline;
+    std::function<bool(std::string_view)> hidden_env_;
     std::vector<ResolvedPath> prefixes_;
     std::unique_ptr<Tables> tables_;
     std::string embedded_object_;

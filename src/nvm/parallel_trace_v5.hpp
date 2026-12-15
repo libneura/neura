@@ -37,6 +37,7 @@ enum class ParallelEventKind : std::uint8_t {
     RandomSample = 14,
     ParallelMapDecision = 15,
     RunResultHeader = 16,
+    RunConfig = 17,
 
     // Optional telemetry events (>= 128) droppable under TraceOverflowPolicy::DropOptional.
     WorkerSteal = 128,
@@ -247,6 +248,7 @@ public:
     bool valid() const noexcept { return valid_; }
     const ReplayDiagnostic& validation_error() const noexcept { return validation_error_; }
     const ParallelTraceManifest& manifest() const noexcept { return trace_.manifest; }
+    const ParallelTraceFile& trace() const noexcept { return trace_; }
     std::size_t total_events() const noexcept { return trace_.events.size(); }
     std::size_t cursor() const noexcept;
     bool at_end() const noexcept;

@@ -50,6 +50,8 @@
 #include "nvr/names.hpp"
 
 #include "kernel_binding.hpp"
+#include "kernel_call.hpp"
+#include "parallel_item.hpp"
 #ifndef NEURA_WASM_RUNTIME
 #include "platform/host_memory.hpp"
 #endif
@@ -1102,7 +1104,7 @@ class Execution::State {
         Tier0Workspace& work;
     };
 
-    struct ParallelItem;
+    friend struct ParallelItem;
 #ifndef NEURA_WASM_RUNTIME
     struct ScalarCandidate;
     struct OverlappingEscrowSlot;
@@ -2907,67 +2909,6 @@ private:
         bool held = false;
         std::uint64_t holder = 0;
         std::deque<Waiter> waiters;
-    };
-
-    // A transferable value detached from any heap: scalars as their bits,
-    // and the objects and texts a reference reaches as numbered nodes. A
-    // parallel item receives its argument and returns its result in this
-    // form, so it shares no heap with the run that started it.
-    struct PortableGraph {
-        struct Node {
-            EntryKind kind = EntryKind::Object;
-            std::uint32_t type = 0;
-            std::string bytes;
-            // A scalar field's bits, or for a reference field the number of
-            // the node it names plus one; zero is nil.
-            std::vector<std::uint64_t> cells;
-            std::vector<std::uint8_t> initialized;
-            std::vector<std::uint8_t> reference;
-        };
-        std::vector<Node> nodes;
-        std::uint64_t root = 0;
-        bool reference = false;
-
-        std::uint64_t cells() const {
-            std::uint64_t total = 1;
-            for (const auto& node : nodes) total += 1 + node.cells.size() + node.bytes.size();
-            return total;
-        }
-    };
-
-    using GlobalsSnapshot = std::vector<std::pair<std::uint32_t, PortableGraph>>;
-
-    // One isolated item of a parallel map (Concurrency.md section 12).
-    struct ParallelItem {
-        std::uint64_t id = 0;
-        // The item's position in its map, for diagnostics.
-        std::uint64_t index = 0;
-        std::uint32_t function = 0;
-        PortableGraph argument;
-        std::shared_ptr<const GlobalsSnapshot> globals;
-        // The steps the item may take: its declared limit, or the steps the run
-        // had left when it started if that is fewer (`clamped`).
-        std::uint64_t max_steps = 0;
-        bool clamped = false;
-        // The heap cells the item may hold: its declared limit, or the cells the
-        // run had left when it started if that is fewer (`clamped_cells`).
-        std::uint64_t max_cells = 0;
-        bool clamped_cells = false;
-        std::uint64_t charged_cells = 0;
-        // The run's live cells when the item started (after the collection
-        // that bounds its budget, if one ran), with the item's charged cells
-        // counted, and the peak of the item's own heap, set when it ends by
-        // any path. Their sum, at the join, is a bound on the limit the item
-        // needs, and goes into the run's peak (docs/runtime/NVM.md, "Heap").
-        std::uint64_t start_live_cells = 0;
-        std::uint64_t own_peak_cells = 0;
-        bool started = false;
-        bool done = false;
-        bool trapped = false;
-        bool call_limit_trap = false;
-        Trap trap;
-        PortableGraph result;
-        std::uint64_t steps = 0;
     };
 
     struct Parallel {
@@ -6985,60 +6926,10 @@ private:
     // must have a marked layout, as for a spawn, and none may be a channel,
     // timer, or guard: those are identities of this run's scheduler.
     PortableGraph export_value(std::uint64_t value, std::uint32_t value_type) {
-        PortableGraph graph;
-        if (!nvr::is_reference(type(value_type).kind)) {
-            graph.root = value;
-            return graph;
-        }
-        graph.reference = true;
-        std::unordered_map<std::uint64_t, std::uint64_t> numbers;
-        std::vector<std::uint64_t> handles;
-        const auto visit = [&](std::uint64_t handle, std::uint32_t static_type) -> std::uint64_t {
-            if (handle == 0 && type(static_type).kind == nvr::TypeKind::Object) return 0;
-            if (const auto found = numbers.find(handle); found != numbers.end()) return found->second;
-            typed_entry(handle, static_type);
-            handles.push_back(handle);
-            numbers.emplace(handle, handles.size());
-            return handles.size();
-        };
-        graph.root = visit(value, value_type);
-        for (std::size_t i = 0; i < handles.size(); ++i) {
-            const auto item = entry(handles[i]);
-            PortableGraph::Node node;
-            node.kind = heap_.kind(item);
-            node.type = heap_.type(item);
-            switch (heap_.kind(item)) {
-            case EntryKind::Text:
-            case EntryKind::Bytes:
-                node.bytes = heap_.text(item);
-                break;
-            case EntryKind::Object: {
-                if (!std::ranges::binary_search(*image_.transferable_layouts, heap_.type(item)) ||
-                    scheduler_object(handles[i]) || heap_.is_storage_handle(handles[i])) {
-                    fault(TrapKind::InvalidTaskOperation, "a value that enters or leaves a parallel item is not transferable");
-                }
-                const auto& fields = image_.layouts[heap_.type(item)].fields;
-                node.cells.assign(fields.size(), 0);
-                node.initialized.assign(fields.size(), 0);
-                node.reference.assign(fields.size(), 0);
-                for (std::uint32_t field = 0; field < fields.size(); ++field) {
-                    if (!heap_.initialized(item, field)) continue;
-                    node.initialized[field] = 1;
-                    if (nvr::is_reference(type(fields[field]).kind)) {
-                        node.reference[field] = 1;
-                        node.cells[field] = visit(heap_.field(item, field), fields[field]);
-                    } else {
-                        node.cells[field] = heap_.field(item, field);
-                    }
-                }
-                break;
-            }
-            default:
-                fault(TrapKind::InvalidTaskOperation, "a value that enters or leaves a parallel item is not transferable");
-            }
-            graph.nodes.push_back(std::move(node));
-        }
-        return graph;
+        return detach_value(image_, heap_, value, value_type,
+            [&](auto h, auto t) { return typed_entry(h, t); },
+            [&](auto h) { return scheduler_object(h); },
+            [&](auto k, auto msg) { fault(k, msg); });
     }
 
     // Builds a detached value in this heap. Nodes are allocated in their
@@ -7097,6 +6988,10 @@ private:
     static void run_item(const nvr::Image& image, const RunLimits& parent, ParallelItem& item, bool shadowed) {
         RunLimits limits;
         limits.max_steps = item.max_steps;
+        if (parent.request_deadline != PendingOperation::no_deadline) {
+            limits.request_deadline = parent.request_deadline;
+            limits.block_observer = parent.block_observer;
+        }
         limits.max_heap_cells = item.max_cells;
         limits.max_stack_cells = parent.max_stack_cells;
         limits.max_frames = parent.max_frames;
@@ -21196,64 +21091,12 @@ private:
             const auto* info = kernels::find_kernel(entry.name, entry.abi_version);
             if (!info) fault(TrapKind::InvalidCompletion, "no kernel " + entry.name);
             slot = kernels::plan_binding(*info);
-            if (slot.problem || info->param_count > max_kernel_params) {
+            if (slot.problem || info->param_count > detail::max_kernel_params) {
                 fault(TrapKind::InvalidCompletion, "kernel " + entry.name + " has no binding");
             }
         }
         return slot;
     }
-
-    // The value a formula sees for a scalar argument: a negative or NaN
-    // value counts as 0 (neura_kernel.h, "Formulas").
-    static std::uint64_t formula_scalar(kernels::Kind kind, std::uint64_t bits) {
-        const auto width = kernels::scalar_width(kind);
-        if (kernels::float_kind(kind)) {
-            double value = 0;
-            if (kind == kernels::Kind::F32) {
-                float single = 0;
-                const auto low = static_cast<std::uint32_t>(bits);
-                std::memcpy(&single, &low, sizeof single);
-                value = single;
-            } else {
-                std::memcpy(&value, &bits, sizeof value);
-            }
-            if (!(value > 0)) return 0;
-            return value >= 18446744073709551615.0 ? std::numeric_limits<std::uint64_t>::max()
-                                                   : static_cast<std::uint64_t>(value);
-        }
-        if (kernels::signed_kind(kind) && ((bits >> (width - 1)) & 1U) != 0) return 0;
-        return bits & mask(width);
-    }
-
-    // Stores slot bits as the C scalar of `kind` at `out`.
-    static void store_scalar(kernels::Kind kind, std::uint64_t bits, void* out) {
-        using kernels::Kind;
-        switch (kind) {
-        case Kind::I8: case Kind::U8: { const auto v = static_cast<std::uint8_t>(bits); std::memcpy(out, &v, 1); break; }
-        case Kind::Bool: { const std::uint8_t v = bits != 0; std::memcpy(out, &v, 1); break; }
-        case Kind::I16: case Kind::U16: { const auto v = static_cast<std::uint16_t>(bits); std::memcpy(out, &v, 2); break; }
-        case Kind::I32: case Kind::U32: case Kind::F32: {
-            const auto v = static_cast<std::uint32_t>(bits);
-            std::memcpy(out, &v, 4);
-            break;
-        }
-        default: std::memcpy(out, &bits, 8); break;
-        }
-    }
-
-    // The slot bits of the C scalar of `kind` at `in`.
-    static std::uint64_t load_scalar(kernels::Kind kind, const void* in) {
-        using kernels::Kind;
-        switch (kind) {
-        case Kind::I8: case Kind::U8: { std::uint8_t v = 0; std::memcpy(&v, in, 1); return v; }
-        case Kind::Bool: { std::uint8_t v = 0; std::memcpy(&v, in, 1); return v != 0; }
-        case Kind::I16: case Kind::U16: { std::uint16_t v = 0; std::memcpy(&v, in, 2); return v; }
-        case Kind::I32: case Kind::U32: case Kind::F32: { std::uint32_t v = 0; std::memcpy(&v, in, 4); return v; }
-        default: { std::uint64_t v = 0; std::memcpy(&v, in, 8); return v; }
-        }
-    }
-
-    static std::size_t element_bytes(kernels::Kind element) { return kernels::scalar_width(element) / 8; }
 
     // Charges a kernel's declared steps before it runs, with the limit check
     // of a block step, to the running task and, under --profile, to the
@@ -21287,227 +21130,13 @@ private:
     }
 
     std::uint64_t run_kernel(const nvr::Exit& exit, const std::vector<std::uint64_t>& args) {
-        using kernels::Kind;
-        using kernels::Role;
-        const auto& binding = kernel_binding(exit.immediate);
-        const auto& info = *binding.info;
-        const auto& entry = image_.kernels[exit.immediate];
-        const auto count = info.param_count;
-
-        // Resolve the arguments and the lengths and values the formulas see.
-        std::array<std::uint64_t, max_kernel_params> values{};
-        std::array<Heap::Ref, max_kernel_params> items{};
-        for (std::size_t a = 0; a < binding.arguments.size(); ++a) {
-            const auto p = binding.arguments[a];
-            const auto kind = info.params[p];
-            if (kernels::scalar_kind(kind)) {
-                values[p] = formula_scalar(kind, args[a]);
-            } else {
-                items[p] = typed_entry(args[a], exit.arguments[a].type);
-                values[p] = length(items[p]);
-            }
-        }
-        charge_kernel_steps(kernels::evaluate(info.cost, values.data()));
-
-        // Lay out the C arguments. Read-only text, bytes, and views point
-        // into the heap entry when its storage width is the width the
-        // parameter reads; other views (a collection whose storage widened),
-        // writable views, and states are copied into buffers this state
-        // reuses, and writable ones are copied back only when the kernel
-        // succeeds.
-        std::array<std::uint64_t, max_kernel_params> sizes{};
-        for (std::size_t i = 0; i < info.buffer_count; ++i) {
-            sizes[info.buffers[i].param] = kernels::evaluate(info.buffers[i].size, values.data());
-        }
-        if (kernel_buffers_.size() < count) kernel_buffers_.resize(count);
-        struct alignas(16) Cell {
-            unsigned char bytes[32];
-        };
-        std::array<Cell, max_kernel_params> cells{};
-        std::array<std::uint64_t, max_kernel_params> results{};
-        std::array<void*, max_kernel_params> pointers{};
-        // The C ABI can pad between a pointer and a uint64_t, as on wasm32.
-        // The view declarations all use the same pointer/length layout.
-        const auto view = [](Cell& cell, const void* data, std::uint64_t length) {
-            const neura_bytes record{static_cast<const std::uint8_t*>(data), length};
-            std::memcpy(cell.bytes, &record, sizeof record);
-        };
-        constexpr auto output_offset = alignof(neura_out_bytes);
-        constexpr auto state_offset = alignof(neura_state);
-        static_assert(sizeof(neura_bytes) <= sizeof(Cell));
-        static_assert(output_offset >= sizeof(void*) && output_offset + sizeof(neura_out_bytes) <= sizeof(Cell));
-        static_assert(state_offset >= sizeof(void*) && state_offset + sizeof(neura_state) <= sizeof(Cell));
-        static_assert(sizeof(neura_out_bytes) == sizeof(neura_out_text) &&
-                      alignof(neura_out_bytes) == alignof(neura_out_text) &&
-                      offsetof(neura_out_bytes, len) == offsetof(neura_out_text, len) &&
-                      offsetof(neura_out_bytes, cap) == offsetof(neura_out_text, cap));
-        const auto buffer_bytes = [](std::uint64_t count, std::size_t width = 1) {
-            if (count > detail::addressable_bytes) throw std::bad_array_new_length();
-            return detail::allocation_bytes(static_cast<std::size_t>(count), width);
-        };
-        const auto pack = [&](std::size_t p, Heap::Ref item, Kind element) {
-            auto& buffer = kernel_buffers_[p];
-            const auto width = element_bytes(element);
-            if (heap_.kind(item) == EntryKind::Text || heap_.kind(item) == EntryKind::Bytes) {
-                const auto bytes = heap_.text(item);
-                buffer.assign(bytes.begin(), bytes.end());
-                return;
-            }
-            buffer.resize(detail::allocation_bytes(heap_.length(item), width));
-            heap_.copy_out(item, buffer.data(), static_cast<ElementWidth>(width));
-        };
-        for (std::size_t p = 0; p < count; ++p) {
-            const auto kind = info.params[p];
-            auto& cell = cells[p];
-            pointers[p] = cell.bytes;
-            switch (binding.roles[p]) {
-            case Role::Argument: {
-                if (kernels::scalar_kind(kind)) {
-                    const auto a = static_cast<std::size_t>(
-                        std::ranges::find(binding.arguments, p) - binding.arguments.begin());
-                    store_scalar(kind, args[a], cell.bytes);
-                    break;
-                }
-                const auto item = items[p];
-                const auto element = kernels::element_kind(kind);
-                const bool read_only = kind == Kind::Text || kind == Kind::Bytes || kernels::view_kind(kind);
-                if (read_only) {
-                    // A read-only view whose storage holds each element at
-                    // the width the parameter reads is passed in place.
-                    // Valid while the kernel runs: nothing between here and
-                    // the copy-back changes the heap.
-                    const auto elements = heap_.elements(item);
-                    const auto needed = kind == Kind::Text || kind == Kind::Bytes ? std::size_t{1} : element_bytes(element);
-                    if (static_cast<std::size_t>(elements.width) == needed) {
-                        kernel_views_in_place.fetch_add(1, std::memory_order_relaxed);
-                        view(cell, elements.data, elements.length);
-                        break;
-                    }
-                }
-                pack(p, item, element);
-                auto& buffer = kernel_buffers_[p];
-                if (kind == Kind::State) {
-                    const neura_state record{buffer.data(), buffer.size()};
-                    void* state = cell.bytes + state_offset;
-                    std::memcpy(state, &record, sizeof record);
-                    std::memcpy(cell.bytes, &state, sizeof state);
-                } else {
-                    view(cell, buffer.data(), buffer.size() / element_bytes(element));
-                }
-                break;
-            }
-            case Role::Scratch: {
-                const auto element = kernels::element_kind(kind);
-                auto& buffer = kernel_buffers_[p];
-                buffer.assign(buffer_bytes(sizes[p], element_bytes(element)), 0);
-                view(cell, buffer.data(), sizes[p]);
-                break;
-            }
-            case Role::Output:
-            case Role::ErrorOffset:
-                if (kind == Kind::OutText || kind == Kind::OutBytes) {
-                    auto& buffer = kernel_buffers_[p];
-                    buffer.assign(buffer_bytes(sizes[p]), 0);
-                    const neura_out_bytes record{buffer.data(), 0, sizes[p]};
-                    void* out = cell.bytes + output_offset;
-                    std::memcpy(out, &record, sizeof record);
-                    std::memcpy(cell.bytes, &out, sizeof out);
-                } else {
-                    void* result = &results[p];
-                    std::memcpy(cell.bytes, &result, sizeof result);
-                }
-                break;
-            }
-        }
-
-        // Run it. An output that turned out too small (which a correct
-        // capacity formula rules out) is grown and the call repeated without
-        // a second charge.
-        alignas(8) unsigned char returned[8]{};
-        neura_status status = NEURA_OK;
-        for (int attempt = 0;; ++attempt) {
-            info.thunk(pointers.data(), returned);
-            if (info.result != Kind::Status) break;
-            std::memcpy(&status, returned, sizeof status);
-            if (status != NEURA_NEED_CAPACITY || attempt == 1 || binding.value_param == kernels::Binding::none) break;
-            auto& cell = cells[binding.value_param];
-            neura_out_bytes out{};
-            std::memcpy(&out, cell.bytes + output_offset, sizeof out);
-            if (out.len <= out.cap) break;
-            auto& buffer = kernel_buffers_[binding.value_param];
-            buffer.assign(buffer_bytes(out.len), 0);
-            out.data = buffer.data();
-            out.cap = out.len;
-            out.len = 0;
-            std::memcpy(cell.bytes + output_offset, &out, sizeof out);
-        }
-        const bool error = status >= NEURA_ERR_INVALID_START_BYTE && status < NEURA_TRAP_OFFSET_OUT_OF_RANGE;
-        if (status != NEURA_OK && !(error && binding.result == kernels::ResultShape::Outcome)) {
-            // A trap status is the program trap the Neura implementation
-            // raises, with the same message (reason 3).
-            fault(TrapKind::Program, neura_kernel_status_message(status),
-                  static_cast<std::uint32_t>(nvr::TrapReason::ProgramFailure));
-        }
-
-        // Copy writable arguments back.
-        for (std::size_t a = 0; a < binding.arguments.size(); ++a) {
-            const auto p = binding.arguments[a];
-            const auto kind = info.params[p];
-            if (kind != Kind::State && !kernels::mut_kind(kind)) continue;
-            const auto element = kernels::element_kind(kind);
-            const auto& buffer = kernel_buffers_[p];
-            const auto width = element_bytes(element);
-            heap_.copy_in(items[p], buffer.data(), buffer.size() / width, static_cast<ElementWidth>(width));
-        }
-
-        // The result, allocated as ConstructText and collection allocation
-        // allocate: the same cell accounting, safepoint, and handle order.
-        const auto value_bits = [&]() -> std::uint64_t {
-            if (binding.value_param == kernels::Binding::none) return load_scalar(binding.value_kind, returned);
-            return load_scalar(binding.value_kind, &results[binding.value_param]);
-        };
-        const auto allocate_value = [&](std::uint32_t value_type, bool empty,
-                                        std::span<const std::uint64_t> roots) -> std::uint64_t {
-            const auto kind = binding.value_kind;
-            if (kind != Kind::OutText && kind != Kind::OutBytes) {
-                if (empty) return 0;
-                return value_bits() & mask(kernels::scalar_width(kind));
-            }
-            neura_out_bytes out{};
-            std::memcpy(&out, cells[binding.value_param].bytes + output_offset, sizeof out);
-            const auto length = empty ? 0 : static_cast<std::size_t>(std::min(out.len, out.cap));
-            if (kind == Kind::OutText) {
-                const std::string_view bytes(reinterpret_cast<const char*>(out.data), length);
-                if (!nvr::valid_utf8(bytes)) fault(TrapKind::InvalidText);
-                return allocate_text(EntryKind::Text, value_type, bytes, roots);
-            }
-            auto item = Heap::Builder::collection(EntryKind::List, value_type, collection_width(value_type));
-            item.push_bytes(out.data, length);
-            return allocate(std::move(item), roots);
-        };
-        switch (binding.result) {
-        case kernels::ResultShape::Void:
-            return 0;
-        case kernels::ResultShape::Scalar:
-        case kernels::ResultShape::Text:
-        case kernels::ResultShape::Bytes:
-            return allocate_value(entry.result_type, false, {});
-        case kernels::ResultShape::Outcome: {
-            const auto layout = type(entry.result_type).reference;
-            const auto& fields = image_.layouts[layout].fields;
-            auto outcome = Heap::Builder::object(layout, fields.size() == 3 ? 3 : 2);
-            outcome.set_field(0, static_cast<std::uint64_t>(status));
-            outcome.set_field(1, error ? results[binding.error_param] : 0);
-            std::array<std::uint64_t, 1> roots{};
-            if (fields.size() == 3) {
-                const auto value = allocate_value(fields[2], error, {});
-                outcome.set_field(2, value);
-                if (nvr::is_reference(type(fields[2]).kind)) roots[0] = value;
-            }
-            return allocate(std::move(outcome), roots);
-        }
-        }
-        return 0;
+        return detail::invoke_kernel(image_, heap_, kernel_binding(exit.immediate), kernel_buffers_, exit, args,
+            [&](auto h, auto t) { return typed_entry(h, t); },
+            [&](auto cost) { charge_kernel_steps(cost); },
+            [&](auto t) { return collection_width(t); },
+            [&](auto&&... values) { return allocate_text(std::forward<decltype(values)>(values)...); },
+            [&](auto&& item, auto roots) { return allocate(std::move(item), roots); },
+            [&](auto... values) { fault(values...); });
     }
 
     const nvr::Image& image_;
@@ -21743,7 +21372,7 @@ private:
     std::vector<GraphKernel> graph_kernels_;
     // Kernel exits: each KERN entry's binding, and the argument and output
     // buffers they reuse, one per kernel parameter.
-    static constexpr std::size_t max_kernel_params = 16;
+
     std::vector<kernels::Binding> kernel_bindings_;
     std::vector<std::vector<std::uint8_t>> kernel_buffers_;
     // Tier 1 (tier1_steps.inc): the cache, its owner when the run has its own, and
@@ -21843,6 +21472,11 @@ private:
 #endif
 #endif
 };
+
+void ParallelItem::run(const nvr::Image& image, const RunLimits& limits) {
+    Execution::State::run_item(image, limits, *this, false);
+}
+
 
 #ifndef NEURA_WASM_RUNTIME
 bool Execution::State::probe_opaque_scalar_frame_window() {
@@ -22838,6 +22472,7 @@ std::optional<HostValue> Execution::invoke_callback(std::string_view name, std::
 }
 
 std::uint64_t Execution::steps() const { return state_->steps(); }
+std::int64_t Execution::request_deadline() const { return state_->limits_.request_deadline; }
 std::uint64_t Execution::live_heap_cells() const { return state_->live_heap_cells(); }
 std::uint64_t Execution::peak_heap_cells() const { return state_->peak_heap_cells(); }
 std::uint64_t Execution::collections() const { return state_->collections(); }

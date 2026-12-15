@@ -164,14 +164,14 @@ public:
 
     // Charges one step against all ancestor frames that declare a positive max_steps
     // ceiling. Returns false if any frame limit would be exceeded.
-    bool charge_step_ceilings() noexcept {
+    bool charge_step_ceilings(std::uint64_t count = 1) noexcept {
         for (Frame& frame : frames_) {
             if (frame.max_steps > 0) {
-                if (frame.steps_taken >= frame.max_steps) {
+                if (count > frame.max_steps - frame.steps_taken) {
                     return false;
                 }
             }
-            ++frame.steps_taken;
+            frame.steps_taken += count;
         }
         return true;
     }
@@ -182,6 +182,13 @@ public:
         }
         regions_.push_back(RegionEntry{id, frames_.size(), stack_cells_at_entry, {}});
         return id;
+    }
+
+    RegionEntry* owner_of(std::uint64_t h) {
+        for (auto& r : regions_) {
+            if (std::ranges::find(r.handles, h) != r.handles.end()) return &r;
+        }
+        return nullptr;
     }
 
     RegionEntry* current_region() noexcept {

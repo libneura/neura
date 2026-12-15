@@ -267,13 +267,22 @@ public:
     std::uint64_t next_live(std::uint64_t handle) const {
         const auto from = handle + 1;
         if (from == 0 || from > blocks_.native.last) return 0;
-        const auto first = static_cast<std::size_t>(from >> page_bits);
-        for (auto at = std::lower_bound(live_pages_.begin(), live_pages_.end(), first); at != live_pages_.end(); ++at) {
+        const auto first = from >> page_bits;
+        // A trace usually resumes inside a dense page. Scan its remaining
+        // slots directly and search the sparse index only on a page miss.
+        // Restored watermarks can extend beyond the allocated page table.
+        if (first >= pages_.size()) return 0;
+        if (const auto* stored = pages_[first]) {
+            for (auto index = static_cast<std::size_t>(from & page_mask); index < page_size; ++index) {
+                if (stored->entries[index]) return (first << page_bits) | index;
+            }
+        }
+        for (auto at = std::upper_bound(live_pages_.begin(), live_pages_.end(), first); at != live_pages_.end(); ++at) {
             const auto page = *at;
             if (page > (blocks_.native.last >> page_bits)) break;
             const auto& stored = pages_[page];
             if (!stored) continue;
-            for (auto index = page == first ? static_cast<std::size_t>(from & page_mask) : 0; index < page_size; ++index) {
+            for (std::size_t index = 0; index < page_size; ++index) {
                 if (stored->entries[index]) return (static_cast<std::uint64_t>(page) << page_bits) | index;
             }
         }

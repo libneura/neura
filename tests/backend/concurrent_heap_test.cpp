@@ -250,6 +250,21 @@ void verify_free_chains() {
     allocator.free[slot] = saved;
 }
 
+void live_cursor() {
+    Heap heap;
+    for (unsigned i = 1; i <= 770; ++i) heap.create_object(0, 0);
+    for (unsigned i = 1; i <= 770; ++i) {
+        if (i != 1 && i != 254 && i != 256 && i != 768) heap.free(i);
+    }
+    check(heap.next_live(0) == 1 && heap.next_live(1) == 254, "holes within a page");
+    check(heap.next_live(254) == 256 && heap.next_live(255) == 256, "first slot on next page");
+    check(heap.next_live(256) == 768 && heap.next_live(511) == 768, "released page");
+    // Simulate a restored checkpoint with no allocated pages in the tail.
+    heap.native_allocator()->last = 1ull << 42;
+    check(!heap.next_live(768) && !heap.next_live(1ull << 40) && !heap.next_live(UINT64_MAX),
+          "sparse restored tail");
+}
+
 void page_boundaries() {
     for (unsigned count : {1, 254, 255, 256, 257, 511, 512, 513}) {
         Heap heap;
@@ -272,6 +287,7 @@ int main() {
     reserve();
     aliases_and_sweep();
     page_sweep();
+    live_cursor();
     page_boundaries();
     fallback_charges();
     verify_free_chains();

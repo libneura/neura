@@ -152,6 +152,10 @@ nvm::RunLimits fleet_corpus_limits(const CorpusImage& item) {
     if (item.label.starts_with("traps/endless-loop.nra") || item.label.starts_with("traps/empty-endless-loop.nra")) {
         limits.max_steps = 1'000; // Use the bounds declared by these CLI fixtures.
     }
+    // A fleet's members collect in a window of at most 256 cells
+    // (RunLimits::soft_heap_window); the serial runs they are compared with
+    // use the same, so that the peaks agree.
+    limits.soft_heap_window = 256;
     return limits;
 }
 

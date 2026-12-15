@@ -1054,6 +1054,8 @@ NEURA_TEST(vm, concurrent_gc_preserves_nested_callback_values) {
             limits.tier_times = &times;
             limits.gc = concurrent ? nvm::GCMode::Concurrent : nvm::GCMode::Serial;
             limits.max_heap_cells = 2400;
+            // Soft collections inside the 2400 cells, for a traversal to start at.
+            limits.soft_heap_window = 256;
             const auto result = nvm::run(image, nvm::bind(image, registry), {}, limits);
             check(result.completed && result.status == 0 && host.requests == 4 && result.host_requests == 4,
                   "nested callback run: " + describe_trap(result, image));
@@ -1746,11 +1748,16 @@ const make = func(count: int) -> string {
     "        let total = strings.to_bytes(results[0]).length + strings.to_bytes(results[1]).length + strings.to_bytes(results[2]).length;\n"
     "        if (total != 900) { return program.ExitCode.Failure; }\n");
     const auto image = build_program({path});
-    const auto free = run_captured(image);
+    // With a window of one cell every allocation collects first, so the
+    // peak holds no garbage: it is what the run needs.
+    nvm::RunLimits tight;
+    tight.soft_heap_window = 1;
+    const auto free = run_captured(image, tight);
     check(free.result.completed && free.result.status == 0, "the program completes under the default limit: " + describe_trap(free.result, image));
     const auto peak = free.result.peak_heap_cells;
     in_every_heap_configuration(image, peak - 1, "sum", [&](const auto& run, const std::string& where) {
-        check(!run.result.completed && run.result.trap.kind == TrapKind::HeapLimit, where + ": heap limit at the join");
+        check(!run.result.completed && run.result.trap.kind == TrapKind::HeapLimit,
+              where + ": heap limit at the join, with " + std::to_string(peak - 1) + " cells: " + describe_trap(run.result, image));
         check(run.result.trap.detail.find("(item") == std::string::npos &&
                   run.result.trap.detail.find("a parallel item passed") == std::string::npos,
               where + ": the join's own trap, not a clamp: " + run.result.trap.detail);

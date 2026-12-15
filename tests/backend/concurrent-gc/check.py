@@ -32,6 +32,9 @@ def environment():
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("NEURA_TIER", "NEURA_JIT", "NEURA_EXPERIMENT_", "NEURA_VERIFY_"))}
     env["NEURA_GPU"] = "off"
+    # These programs are small: collections within a few hundred cells give
+    # the collector its trace windows (RunLimits::soft_heap_window).
+    env["NEURA_GC_WINDOW"] = "256"
     return env
 
 

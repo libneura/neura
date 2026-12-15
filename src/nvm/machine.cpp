@@ -1461,7 +1461,7 @@ public:
     // decision here. Resource bounds, tier settings, passive statistics,
     // host modes and isolated map workers do not change heap ownership.
     static bool ordinary_gc_execution(const RunLimits& limits) {
-        const auto& [max_steps, max_frames, max_heap_cells, max_stack_cells, keep_regions_at_end,
+        const auto& [max_steps, max_frames, max_heap_cells, soft_heap_window, max_stack_cells, keep_regions_at_end,
                      max_handles, profile, block_observer, graph_device, tier, tier_cache, jit_mode,
                      tier_times, max_tasks, task_quantum, max_queued_messages, max_pending_requests,
                      max_held_answer_cells, host_modes, parallel_workers, chooser, observer, task_dump,
@@ -2074,6 +2074,9 @@ public:
         // A fleet's member has no shadow (NEURA_TIER_CHECK=2).
         if (shadow_) shadow_leave_fleet();
         fleet_heap_ = &heap;
+        // A member starts with the fleet's window.
+        soft_window_floor_ = std::min(soft_window_floor_, fleet_soft_window);
+        next_collection_ = std::min<std::uint64_t>(soft_window_floor_, limits_.max_heap_cells);
 #ifndef NEURA_WASM_RUNTIME
         concurrent_gc_.reset(); // No helper per fleet member.
 #endif
@@ -3911,6 +3914,25 @@ private:
         std::inplace_merge(destination.begin(), destination.begin() + static_cast<std::ptrdiff_t>(old), destination.end());
     }
 
+    // How far the heap may grow past `live` retained cells before the next
+    // soft collection (RunLimits::soft_heap_window).
+    std::uint64_t soft_window(std::uint64_t live) const {
+        return std::max<std::uint64_t>(soft_window_floor_, live / 2);
+    }
+    // The members of a fleet share one limit, and admission waits on the
+    // cells all of them hold: they keep a small window.
+    static constexpr std::uint64_t fleet_soft_window = 256;
+    static std::uint64_t configured_soft_window(const RunLimits& limits) {
+#ifndef NEURA_WASM_RUNTIME
+        if (const auto* text = std::getenv("NEURA_GC_WINDOW"); text && *text) {
+            char* end = nullptr;
+            const auto cells = std::strtoull(text, &end, 10);
+            if (*end == '\0') return std::max<std::uint64_t>(1, cells);
+        }
+#endif
+        return std::max<std::uint64_t>(1, limits.soft_heap_window);
+    }
+
     void add_live_cells(std::uint64_t cells) {
         live_cells_ += cells;
         if (fleet_heap_) fleet_heap_->add(cells);
@@ -5108,7 +5130,7 @@ private:
                 heap_.sweep_young(frontier, [&](std::uint64_t, std::uint64_t cells) { remove_live_cells(cells); });
                 if (times_) times_->collection_sweep(TierTimes::Clock::now() - phase_start);
                 const auto headroom = limits_.max_heap_cells - live_cells_;
-                next_collection_ = live_cells_ + std::min(headroom, std::max<std::uint64_t>(256, live_cells_ / 2));
+                next_collection_ = live_cells_ + std::min(headroom, soft_window(live_cells_));
                 if (concurrent_gc_) {
                     ++concurrent_gc_->stats.cached;
                     gc_trace_due_ = false;
@@ -5397,7 +5419,7 @@ private:
         // its registration goes with it. Handles are never reused.
         std::erase_if(soft_cells_, [&](std::uint64_t handle) { return !heap_.find(handle); });
         const auto headroom = limits_.max_heap_cells - live_cells_;
-        next_collection_ = live_cells_ + std::min(headroom, std::max<std::uint64_t>(256, live_cells_ / 2));
+        next_collection_ = live_cells_ + std::min(headroom, soft_window(live_cells_));
 #ifndef NEURA_WASM_RUNTIME
         if (concurrent_gc_) {
             // Do not start a thread while constructing an entirely live
@@ -5805,7 +5827,7 @@ private:
         if (cells > next_collection_ - live_cells_) {
             const auto projected = live_cells_ + cells;
             next_collection_ = projected + std::min(limits_.max_heap_cells - projected,
-                                                    std::max<std::uint64_t>(256, projected / 2));
+                                                    soft_window(projected));
 #ifndef NEURA_WASM_RUNTIME
             // A large buffer may have extended an idle native window.
             if (concurrent_gc_ && !gc_trace_due_) gc_native_limit_ = next_collection_;
@@ -7467,6 +7489,8 @@ private:
             limits.block_observer = parent.block_observer;
         }
         limits.max_heap_cells = item.max_cells;
+        // The item's peak is part of the run's: it collects as the run does.
+        limits.soft_heap_window = parent.soft_heap_window;
         limits.max_stack_cells = parent.max_stack_cells;
         limits.max_frames = parent.max_frames;
         limits.max_handles = parent.max_handles;
@@ -21728,7 +21752,8 @@ private:
     std::uint64_t peak_held_cells_ = 0;
     Heap::TextCounters text_baseline_{};
     std::vector<std::uint64_t> function_steps_;
-    std::uint64_t next_collection_ = std::min<std::uint64_t>(256, limits_.max_heap_cells);
+    std::uint64_t soft_window_floor_ = configured_soft_window(limits_);
+    std::uint64_t next_collection_ = std::min<std::uint64_t>(soft_window_floor_, limits_.max_heap_cells);
     std::vector<std::uint64_t> const_values_;
     std::vector<std::size_t> ref_const_indices_;
     std::vector<std::uint64_t> globals_;

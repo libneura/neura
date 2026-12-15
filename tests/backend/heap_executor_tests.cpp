@@ -843,6 +843,54 @@ std::uint64_t smallest_heap(const nvr::Image& image, nvm::RunLimits limits, cons
 
 } // namespace
 
+// The soft window (RunLimits::soft_heap_window) decides how often the
+// collector runs and nothing else: a run's output, the smallest heap it
+// completes in and the heap-limit trap one cell below are the same for a
+// window of one cell, the fleet's 256, the default and one larger than the
+// run allocates. A larger window collects no more often, and the peak each
+// run reports is a limit it completes in.
+NEURA_TEST(heap, the_soft_window_changes_how_often_the_collector_runs_and_nothing_else) {
+    const auto image = build_program({environment.source_dir / "tests" / "pointer" / "heap-limit.nra"});
+    check_equal(nvm::RunLimits{}.soft_heap_window, std::uint64_t{32768}, "the default window");
+    for (const auto* mode : {"plain", "churn", "mixed"}) {
+        const std::vector<std::string> arguments{mode};
+        std::optional<std::uint64_t> smallest;
+        std::optional<std::string> output;
+        std::optional<std::uint64_t> collections;
+        for (const std::uint64_t window : {std::uint64_t{1}, std::uint64_t{256}, std::uint64_t{32768}, std::uint64_t{1} << 22}) {
+            const auto what = std::string(mode) + " with a window of " + std::to_string(window);
+            nvm::RunLimits limits;
+            limits.soft_heap_window = window;
+            limits.task_quantum = std::uint64_t{1} << 40;
+            const auto free = observe(image, limits, arguments);
+            check(completed(free), what + " completes");
+            if (output) check_equal(free.output, *output, what + ": the output");
+            output = free.output;
+            if (collections) check(free.collections <= *collections, what + ": no more collections than a smaller window");
+            collections = free.collections;
+            const auto cells = smallest_heap(image, limits, arguments);
+            if (smallest) check_equal(cells, *smallest, what + ": the smallest heap");
+            smallest = cells;
+            limits.max_heap_cells = cells - 1;
+            check(heap_trap(observe(image, limits, arguments)), what + ": one cell less traps with HeapLimit");
+            const auto watched = [&] {
+                auto bounded = limits;
+                bounded.max_heap_cells = cells;
+                return observe(image, bounded, arguments, true);
+            }();
+            check(completed(watched) && watched.next_within_limit && !watched.live_above_next,
+                  what + ": the collection point stays inside the limit");
+        }
+        if (std::string_view(mode) == "churn") {
+            nvm::RunLimits narrow;
+            narrow.soft_heap_window = 1;
+            narrow.task_quantum = std::uint64_t{1} << 40;
+            check(observe(image, narrow, arguments).collections > *collections,
+                  "a window of one cell collects more often than one the run never fills");
+        }
+    }
+}
+
 // The semantic heap limit with soft eviction: a request traps
 // exactly when the cells reachable at it, once every soft-only target is
 // dropped, plus the request exceed the limit. So the smallest heap a run

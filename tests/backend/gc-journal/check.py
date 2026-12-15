@@ -37,6 +37,9 @@ def main(compiler, runner):
     env = {k: v for k, v in os.environ.items() if not k.startswith("NEURA_TIER")
            and k not in ("NEURA_EXPERIMENT_GC_JOURNAL", "NEURA_EXPERIMENT_PREFETCH_PAGES", "NEURA_JIT")}
     env["NEURA_GPU"] = "off"
+    # The program is small: collections within a few hundred cells open the
+    # epochs the journal records (RunLimits::soft_heap_window).
+    env["NEURA_GC_WINDOW"] = "256"
     src = Path(__file__).with_name("overwrite.nra")
     with tempfile.TemporaryDirectory() as temp:
         image = Path(temp) / "overwrite.nvr"

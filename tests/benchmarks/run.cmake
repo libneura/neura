@@ -56,7 +56,11 @@ foreach(source IN LISTS benchmarks)
     endif()
     set(steps_list "")
     foreach(size IN ITEMS ${first} ${second})
-        execute_process(COMMAND "${NEURA}" run --stats "${TEST_DIR}/${name}.nvr" -- ${size}
+        # The baseline's peak is the heap a benchmark needs: a soft window of
+        # 256 cells (RunLimits::soft_heap_window) keeps uncollected garbage
+        # out of it, so a 10% growth is the program's and not the window's.
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E env NEURA_GC_WINDOW=256
+                "${NEURA}" run --stats "${TEST_DIR}/${name}.nvr" -- ${size}
             RESULT_VARIABLE status OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr)
         if(NOT status STREQUAL "0" OR NOT stdout STREQUAL "ok\n")
             message(FATAL_ERROR "${name} ${size}: status ${status}, stdout '${stdout}'\n${stderr}")

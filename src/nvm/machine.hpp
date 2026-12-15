@@ -666,6 +666,16 @@ struct RunLimits {
     // Heap storage after reclaiming unreachable entries: one cell per entry
     // plus one per object field, collection element, and text or bytes byte.
     std::uint64_t max_heap_cells = std::uint64_t{1} << 26;
+    // The least number of cells the heap grows by between two soft
+    // collections (docs/runtime/NVM.md, "Garbage collection"): the next one
+    // is due when the heap has grown past what the last one retained by the
+    // larger of this and half of that. A collection costs its live graph,
+    // so a small window spends more on marking than it frees. The window
+    // never changes output, steps or heap-limit traps: only how often the
+    // collector runs and so the reported peak, which counts the garbage no
+    // collection had reclaimed. A fleet's members use at most 256.
+    // NEURA_GC_WINDOW=<cells> in the environment replaces it (a debugging aid).
+    std::uint64_t soft_heap_window = 32768;
     // Live cells of region entries (NVR 1.7, docs/runtime/NVM.md, "Storage
     // regions"): one per entry plus one per field or element. They are stack
     // cells: they do not count against max_heap_cells.

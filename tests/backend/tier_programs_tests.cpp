@@ -37,6 +37,9 @@ nvm::RunLimits limits_at(std::uint8_t tier, nvm::TierCache* cache = nullptr) {
     limits.tier = tier;
     limits.tier_cache = cache;
     limits.profile = true;
+    // The programs here are small: their heap-limit sweeps and their
+    // collection checks need collections within a few hundred cells.
+    limits.soft_heap_window = 256;
     return limits;
 }
 

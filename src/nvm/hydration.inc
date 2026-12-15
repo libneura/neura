@@ -370,7 +370,7 @@ void Execution::resume_ui(std::string_view bytes) try {
     check_ui(s.live_cells_ <= s.limits_.max_heap_cells && s.live_stack_cells_ <= s.limits_.max_stack_cells);
     s.peak_stack_cells_ = s.live_stack_cells_;
     s.peak_cells_ = s.live_cells_;
-    s.next_collection_ = std::min(s.limits_.max_heap_cells, s.live_cells_ + std::max<std::uint64_t>(256, s.live_cells_ / 2));
+    s.next_collection_ = std::min(s.limits_.max_heap_cells, s.live_cells_ + s.soft_window(s.live_cells_));
     s.complete(HostCompletion::ok({}));
     check_ui(!s.finished_);
 } catch (const Fault&) {

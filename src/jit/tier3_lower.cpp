@@ -82,11 +82,15 @@ bool is_float_compare(Opcode op) {
 }
 
 // The blocks reachable from `roots`, in reverse postorder, and the natural
-// loops among them, by header: the targets of retreating edges.
+// loops among them, by header: the targets of retreating edges. `nests`
+// gives, for a header with several retreating edges, the loops inside the
+// whole one that share its header, innermost first: the shape of an outer
+// loop that is entered at its inner loop's header.
 struct Cfg {
     std::vector<std::uint32_t> rpo;
     std::vector<std::uint32_t> number;  // position in rpo; none: unreachable
     std::map<std::uint32_t, std::vector<std::uint8_t>> loops;
+    std::map<std::uint32_t, std::vector<std::vector<std::uint8_t>>> nests;
 };
 
 Cfg analyze(const t3::Function& f, const std::vector<std::uint32_t>& roots) {
@@ -117,27 +121,59 @@ Cfg analyze(const t3::Function& f, const std::vector<std::uint32_t>& roots) {
     cfg.rpo.assign(post.rbegin(), post.rend());
     cfg.number.assign(nb, t3::none);
     for (std::uint32_t i = 0; i < cfg.rpo.size(); ++i) cfg.number[cfg.rpo[i]] = i;
+    // The loop of one retreating edge u -> h, added to `body`.
+    const auto add_loop = [&](std::vector<std::uint8_t>& body, std::uint32_t u, std::uint32_t h) {
+        if (body.empty()) body.assign(nb, 0);
+        body[h] = 1;
+        std::vector<std::uint32_t> work;
+        if (!body[u]) {
+            body[u] = 1;
+            work.push_back(u);
+        }
+        while (!work.empty()) {
+            const auto x = work.back();
+            work.pop_back();
+            for (const auto p : f.blocks[x].preds) {
+                if (cfg.number[p] == t3::none || body[p]) continue;
+                body[p] = 1;
+                work.push_back(p);
+            }
+        }
+    };
+    std::map<std::uint32_t, std::vector<std::uint32_t>> latches;
     for (const auto u : cfg.rpo) {
         for (const auto h : f.blocks[u].succs) {
             if (cfg.number[h] > cfg.number[u]) continue;
-            auto& body = cfg.loops[h];
-            if (body.empty()) body.assign(nb, 0);
-            body[h] = 1;
-            std::vector<std::uint32_t> work;
-            if (!body[u]) {
-                body[u] = 1;
-                work.push_back(u);
-            }
-            while (!work.empty()) {
-                const auto x = work.back();
-                work.pop_back();
-                for (const auto p : f.blocks[x].preds) {
-                    if (cfg.number[p] == t3::none || body[p]) continue;
-                    body[p] = 1;
-                    work.push_back(p);
-                }
-            }
+            add_loop(cfg.loops[h], u, h);
+            latches[h].push_back(u);
         }
+    }
+    for (const auto& [h, sources] : latches) {
+        if (sources.size() < 2) continue;
+        // An edge on which a phi of the header keeps its own value belongs
+        // to a loop inside the one that changes it: the edges that keep more
+        // phis are the inner ones, and edges that keep equally many are one
+        // loop.
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> ranked;  // (phis kept, source)
+        const auto& preds = f.blocks[h].preds;
+        for (const auto u : sources) {
+            const auto k = static_cast<std::uint32_t>(std::find(preds.begin(), preds.end(), u) - preds.begin());
+            std::uint32_t kept = 0;
+            for (const auto id : f.blocks[h].insts) {
+                const auto& in = f.insts[id];
+                if (in.op != Op::Phi) break;
+                if (k < preds.size() && f.extras[in.extra + k] == id) ++kept;
+            }
+            ranked.emplace_back(kept, u);
+        }
+        std::stable_sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        std::vector<std::vector<std::uint8_t>> nest;
+        std::vector<std::uint8_t> body;
+        for (std::size_t i = 0; i + 1 < ranked.size(); ++i) {
+            add_loop(body, ranked[i].second, h);
+            if (ranked[i + 1].first != ranked[i].first) nest.push_back(body);
+        }
+        if (!nest.empty()) cfg.nests.emplace(h, std::move(nest));
     }
     return cfg;
 }
@@ -494,13 +530,21 @@ private:
             placed[e] = 1;
         }
         // Places the blocks of `members` in reverse postorder, each inner
-        // loop's blocks together when its header comes.
+        // loop's blocks together when its header comes. A loop that is being
+        // placed as part of a larger one with the same header (`header` is
+        // placed already) places only what is left of it.
         std::function<void(const std::vector<std::uint8_t>*, std::uint32_t)> place =
             [&](const std::vector<std::uint8_t>* members, std::uint32_t header) {
                 for (const auto v : cfg.rpo) {
                     if (placed[v] || (members && !(*members)[v])) continue;
                     const auto found = cfg.loops.find(v);
                     if (v != header && found != cfg.loops.end()) {
+                        // Loops that share this header: the innermost first,
+                        // so that each one's blocks stay together.
+                        const auto nest = cfg.nests.find(v);
+                        if (nest != cfg.nests.end()) {
+                            for (const auto& inner : nest->second) place(&inner, v);
+                        }
                         place(&found->second, v);
                         continue;
                     }

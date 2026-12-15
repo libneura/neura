@@ -11,6 +11,7 @@
 #include <queue>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -182,6 +183,8 @@ private:
     std::vector<std::vector<InstInfo>> info_;
     std::array<std::array<std::vector<Range>, 16>, 2> fixed_;
     std::vector<std::vector<Range>> life_;  // by vreg: its ranges before any split
+    std::vector<std::vector<Pos>> wants_;   // by vreg: where instructions read or write it, sorted
+    std::unordered_map<std::uint64_t, std::uint32_t> weights_;  // by (loop, vreg): weight_in
 
     // The scan.
     std::vector<std::uint8_t> regs_;
@@ -487,25 +490,58 @@ private:
         }
         depth_.assign(n_, 0);
         std::vector<std::uint32_t> mark(n_, kNone);
+        std::uint32_t next_stamp = 0;
         for (auto it = postorder_.rbegin(); it != postorder_.rend(); ++it) {
             const auto h = *it;
             if (latches[h].empty()) continue;
-            Loop loop{h, {h}};
-            mark[h] = h;
-            std::vector<std::uint32_t> work = latches[h];
-            while (!work.empty()) {
-                const auto x = work.back();
-                work.pop_back();
-                if (mark[x] == h) continue;
-                mark[x] = h;
-                loop.body.push_back(x);
-                for (const auto p : blocks[x].preds) {
-                    if (mark[p] != h) work.push_back(p);
+            // The loop of each retreating edge to h on its own. An outer loop
+            // that is entered at its inner loop's header has its retreating
+            // edge to that header too, so one header can stand for several
+            // nested loops. They are told apart by the header's phis: an edge
+            // on which a phi keeps its own value belongs to a loop inside
+            // the one that changes it, so the edges that keep more phis are
+            // the inner ones. Edges that keep equally many are one loop.
+            std::vector<std::pair<std::uint32_t, std::vector<std::uint32_t>>> bodies;  // (phis kept, body)
+            for (const auto latch : latches[h]) {
+                std::vector<std::uint32_t> body{h};
+                const auto stamp = next_stamp++;
+                mark[h] = stamp;
+                std::vector<std::uint32_t> work{latch};
+                while (!work.empty()) {
+                    const auto x = work.back();
+                    work.pop_back();
+                    if (mark[x] == stamp) continue;
+                    mark[x] = stamp;
+                    body.push_back(x);
+                    for (const auto p : blocks[x].preds) {
+                        if (mark[p] != stamp) work.push_back(p);
+                    }
                 }
+                std::sort(body.begin(), body.end());
+                std::uint32_t kept = 0;
+                const auto& preds = blocks[h].preds;
+                const auto k = static_cast<std::size_t>(std::find(preds.begin(), preds.end(), latch) - preds.begin());
+                for (const auto& phi : blocks[h].phis) {
+                    if (k < phi.inputs.size() && phi.inputs[k].id == phi.def.id) ++kept;
+                }
+                bodies.emplace_back(kept, std::move(body));
             }
-            std::sort(loop.body.begin(), loop.body.end());
-            for (const auto x : loop.body) ++depth_[x];
-            loops_.push_back(std::move(loop));
+            std::stable_sort(bodies.begin(), bodies.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+            std::vector<Loop> nest;  // inner loops first
+            std::vector<std::uint32_t> body;
+            for (std::size_t i = 0; i < bodies.size(); ++i) {
+                std::vector<std::uint32_t> both;
+                std::set_union(body.begin(), body.end(), bodies[i].second.begin(), bodies[i].second.end(),
+                               std::back_inserter(both));
+                body = std::move(both);
+                const bool last = i + 1 == bodies.size();
+                if (!last && bodies[i + 1].first == bodies[i].first) continue;
+                if (nest.empty() || nest.back().body.size() < body.size()) nest.push_back({h, body});
+            }
+            for (auto loop = nest.rbegin(); loop != nest.rend(); ++loop) {
+                for (const auto x : loop->body) ++depth_[x];
+                loops_.push_back(std::move(*loop));
+            }
         }
 
         // A sparse table over the layout for the shallowest block of a range
@@ -852,10 +888,16 @@ private:
         }
         parts_.assign(f_.vreg_count, {});
         life_.assign(f_.vreg_count, {});
+        wants_.assign(f_.vreg_count, {});
         for (std::uint32_t v = 0; v < f_.vreg_count; ++v) {
             if (intervals_[v].ranges.empty()) continue;
             parts_[v].push_back(v);
             life_[v] = intervals_[v].ranges;
+            auto& wants = wants_[v];
+            wants.resize(intervals_[v].data_uses.size() + intervals_[v].reg_uses.size());
+            std::merge(intervals_[v].data_uses.begin(), intervals_[v].data_uses.end(), intervals_[v].reg_uses.begin(),
+                       intervals_[v].reg_uses.end(), wants.begin());
+            wants.erase(std::unique(wants.begin(), wants.end()), wants.end());
         }
     }
 
@@ -871,6 +913,12 @@ private:
     static Pos next_data_use(const Interval& it, Pos from) {
         const auto i = std::lower_bound(it.data_uses.begin(), it.data_uses.end(), from);
         return i == it.data_uses.end() ? kNever : *i;
+    }
+
+    // The first position at or after `from` where an instruction reads the
+    // value, whether or not it needs a register for it, or kNever.
+    static Pos next_want(const Interval& it, Pos from) {
+        return std::min(next_reg_use(it, from), next_data_use(it, from));
     }
 
     // The last position before `pos` where an instruction reads or writes
@@ -983,13 +1031,37 @@ private:
         return -1;
     }
 
-    // The end of the innermost loop that contains `pos`, or kNever.
-    Pos innermost_loop_end(Pos pos) const {
+    // The innermost loop that contains `pos`, or null.
+    const Loop* innermost_loop(Pos pos) const {
         const auto b = block_containing(pos);
         for (auto it = loops_.rbegin(); it != loops_.rend(); ++it) {
-            if (std::binary_search(it->body.begin(), it->body.end(), b)) return start_[it->body.back() + 1];
+            if (std::binary_search(it->body.begin(), it->body.end(), b)) return &*it;
         }
-        return kNever;
+        return nullptr;
+    }
+
+    // The end of the innermost loop that contains `pos`, or kNever.
+    Pos innermost_loop_end(Pos pos) const {
+        const Loop* loop = innermost_loop(pos);
+        return loop == nullptr ? kNever : start_[loop->body.back() + 1];
+    }
+
+    // How many times the instructions of `loop` read or write the vreg of
+    // `it`, on one pass through each: what a register for it saves there. A
+    // temp counts as more than any vreg.
+    std::uint32_t weight_in(const Loop& loop, const Interval& it) {
+        if (it.vreg == kNone) return std::numeric_limits<std::uint32_t>::max();
+        const auto key = (static_cast<std::uint64_t>(&loop - loops_.data()) << 32) | it.vreg;
+        const auto [known, fresh] = weights_.try_emplace(key, 0);
+        if (!fresh) return known->second;
+        const auto& wants = wants_[it.vreg];
+        std::uint32_t n = 0;
+        auto w = std::lower_bound(wants.begin(), wants.end(), start_[loop.body.front()]);
+        for (const Pos end = start_[loop.body.back() + 1]; w != wants.end() && *w < end; ++w) {
+            if (std::binary_search(loop.body.begin(), loop.body.end(), block_containing(*w))) ++n;
+        }
+        known->second = n;
+        return n;
     }
 
     // False when the part of a vreg that starts inside a loop is read in that
@@ -1004,8 +1076,8 @@ private:
         const Pos loop_end = innermost_loop_end(start);
         if (loop_end == kNever || it.vreg == kNone) return true;
         if (next_data_use(it, start) < loop_end) return true;
-        const Pos first = next_reg_use(it, start);
-        if (first < loop_end) return true;
+        if (next_reg_use(it, start) < loop_end) return true;
+        const Pos first = next_want(it, start);
         if (first == kNever) {
             intervals_[id].spilled = true;
             return false;
@@ -1140,21 +1212,36 @@ private:
         const Pos end = intervals_[id].end();
         const Pos gap = gap_at_or_before(start);
         const Pos first = next_reg_use(intervals_[id], start);
-        std::array<Pos, 16> use{}, block{};
-        for (const auto r : regs_) use[r] = block[r] = kNever;
+        // `use` is where a register's holder next needs a register, `want`
+        // where an instruction next reads the holder at all, `heavy` how
+        // often the innermost loop here reads its holders. A register can be
+        // taken only when its `use` is later than this interval's first
+        // register use. Among those, in a loop the one whose holder the loop
+        // reads least goes, and otherwise (or on a tie) the one whose holder
+        // is read last.
+        const Loop* loop = innermost_loop(start);
+        std::array<Pos, 16> use{}, want{}, block{};
+        std::array<std::uint32_t, 16> heavy{};
+        for (const auto r : regs_) use[r] = want[r] = block[r] = kNever;
         // An active interval gives up its register at the latest split
         // position at or before `start`, so it needs the register again at
         // its first register use from there.
         for (const auto a : active_) {
             const auto r = static_cast<std::size_t>(intervals_[a].reg);
             use[r] = std::min(use[r], next_reg_use(intervals_[a], gap));
+            want[r] = std::min(want[r], next_want(intervals_[a], gap));
+            if (loop != nullptr) heavy[r] = std::max(heavy[r], weight_in(*loop, intervals_[a]));
         }
         for (const auto r : regs_) {
             for (const auto& [next, a] : inactive_[r]) {
-                if (next >= use[r] || next >= end) break;
+                // An interval that comes back at or after `want` is read no
+                // sooner than that; its weight is left out.
+                if (next >= want[r] || next >= end) break;
                 const auto& it = intervals_[a];
                 if (intersection(it.ranges, it.cursor, intervals_[id].ranges, 0, start) == kNever) continue;
                 use[r] = std::min(use[r], next_reg_use(it, start));
+                want[r] = std::min(want[r], next_want(it, start));
+                if (loop != nullptr) heavy[r] = std::max(heavy[r], weight_in(*loop, it));
             }
         }
         // A register fixed from x on serves only up to the split position at
@@ -1162,18 +1249,26 @@ private:
         for (const auto r : regs_) {
             const Pos x = fixed_intersection(r, intervals_[id]);
             block[r] = x;
-            if (x < end) use[r] = std::min(use[r], gap_at_or_before(x));
+            if (x < end) {
+                use[r] = std::min(use[r], gap_at_or_before(x));
+                want[r] = std::min(want[r], gap_at_or_before(x));
+            }
         }
         const int hint = hint_for(id);
         int reg = -1;
         for (const auto r : regs_) {
-            if (reg < 0 || use[r] > use[static_cast<std::size_t>(reg)] ||
-                (use[r] == use[static_cast<std::size_t>(reg)] && r == hint)) {
+            // Its holder must be able to come back before it needs a register.
+            if (use[r] <= first || (use[r] != kNever && gap_at_or_before(use[r]) <= start)) continue;
+            const auto best = static_cast<std::size_t>(reg);
+            if (reg < 0 || heavy[r] < heavy[best] ||
+                (heavy[r] == heavy[best] &&
+                 (want[r] > want[best] || (want[r] == want[best] && use[r] > use[best]) ||
+                  (want[r] == want[best] && use[r] == use[best] && r == hint)))) {
                 reg = r;
             }
         }
 
-        if (reg < 0 || use[static_cast<std::size_t>(reg)] <= first) {
+        if (reg < 0) {
             // Every register is needed no later than this interval needs one:
             // it goes to memory until just before its first register use.
             if (first == kNever) {
@@ -1185,6 +1280,24 @@ private:
             intervals_[id].spilled = true;
             push(child, start);
             return;
+        }
+        if (first == kNever || gap_at_or_before(first) > start) {
+            // No register has to be taken now. Where the loop reads every
+            // holder at least as often as this interval, or outside loops
+            // where every holder is read no later than it, the interval
+            // waits in memory and asks again before its next read that a
+            // split can precede.
+            Pos mine = next_want(intervals_[id], start);
+            const bool wait = loop != nullptr ? heavy[static_cast<std::size_t>(reg)] >= weight_in(*loop, intervals_[id])
+                                              : want[static_cast<std::size_t>(reg)] <= mine;
+            if (wait) {
+                while (mine != kNever && gap_at_or_before(mine) <= start) {
+                    mine = next_want(intervals_[id], mine + 1);
+                }
+                if (mine != kNever) push(split(id, split_position(start, mine)), start);
+                intervals_[id].spilled = true;
+                return;
+            }
         }
 
         const auto r = static_cast<std::size_t>(reg);
@@ -1215,10 +1328,15 @@ private:
 
     // An active interval loses its register to the interval starting at
     // `start`: it goes to memory from a split position at or before `gap`
-    // (after its last use before there) and back to a register just before
-    // its next register use.
+    // (after its last use before there) and asks for a register again just
+    // before an instruction next reads it.
     void evict_active(std::uint32_t a, Pos start, Pos gap) {
-        const Pos u = next_reg_use(intervals_[a], gap);
+        // It asks for a register again before its next read; a read that no
+        // split can precede, and that needs no register, is served from
+        // memory.
+        const Pos must = next_reg_use(intervals_[a], gap);
+        Pos u = next_want(intervals_[a], gap);
+        while (u != kNever && u != must && gap_at_or_before(u) <= start) u = next_want(intervals_[a], u + 1);
         if (u != kNever) {
             if (gap_at_or_before(u) <= start) {
                 reject(where(start) + "internal error: an eviction without a reload position");
@@ -1366,6 +1484,58 @@ private:
             after[b].resize(blocks[b].insts.size());
         }
 
+        // A vreg has one definition, and its stack location is its own for
+        // as long as it lives, so the location still holds the value once it
+        // was written there. Where the stores that follow a vreg's moves out
+        // of registers would run more often than one store at its definition
+        // (by loop depth), the vreg is stored there once and never again.
+        const auto cost = [&](std::uint32_t depth) { return std::uint64_t{1} << (3 * std::min<std::uint32_t>(depth, 12)); };
+        const auto stores = [&](std::uint32_t v, const Location& from, const Location& to) {
+            return has_stack_[v] && from.kind == LocKind::Reg && to == stack_loc_[v];
+        };
+        std::vector<std::uint64_t> store_cost(f_.vreg_count, 0);
+        for (std::uint32_t v = 0; v < f_.vreg_count; ++v) {
+            const auto& parts = parts_[v];
+            for (std::size_t i = 1; i < parts.size(); ++i) {
+                const Pos pos = intervals_[parts[i]].start();
+                const auto b = block_containing(pos);
+                if (pos == start_[b]) continue;
+                if (stores(v, location_of(parts[i - 1]), location_of(parts[i]))) store_cost[v] += cost(depth_[b]);
+            }
+        }
+        for (std::uint32_t b = 0; b < n_; ++b) {
+            for (const auto s : blocks[b].succs) {
+                for (const auto v : live_in_[s]) {
+                    if (parts_[v].size() == 1) continue;
+                    if (stores(v, location_at(v, start_[b + 1] - 1), location_at(v, start_[s]))) {
+                        store_cost[v] += cost(std::min(depth_[b], depth_[s]));
+                    }
+                }
+            }
+        }
+        std::vector<std::uint8_t> stored_once(f_.vreg_count, 0);
+        for (std::uint32_t v = 0; v < f_.vreg_count; ++v) {
+            const auto b = def_block_[v];
+            if (store_cost[v] == 0 || b == kNone || cost(depth_[b]) >= store_cost[v]) continue;
+            if (def_inst_[v] < 0) {
+                // A phi: its value is in place at the block's entry.
+                if (blocks[b].insts.empty() || !covers(life_[v], start_[b] + kStride - 1)) continue;
+                const auto from = location_at(v, start_[b]);
+                if (from.kind == LocKind::Reg) before[b][0].push_back({from, stack_loc_[v], f_.classes[v], v});
+            } else {
+                const auto j = static_cast<std::size_t>(def_inst_[v]);
+                if (j + 1 >= blocks[b].insts.size()) continue;
+                const Pos p = base(b, j);
+                if (!covers(life_[v], p + kAfter)) continue;
+                Location from = location_at(v, p + kAfter);
+                for (const auto& def : blocks[b].insts[j].defs) {
+                    if (def.vreg.id == v && def.c == Constraint::Fixed) from = {LocKind::Reg, def.fixed};
+                }
+                if (from.kind == LocKind::Reg) after[b][j].push_back({from, stack_loc_[v], f_.classes[v], v});
+            }
+            stored_once[v] = 1;
+        }
+
         // A part that begins inside a block continues the part before it at
         // that gap; a part that begins at a block's entry is joined to its
         // predecessors on the edges.
@@ -1380,6 +1550,7 @@ private:
                 }
                 const auto from = location_of(parts[i - 1]);
                 const auto to = location_of(parts[i]);
+                if (stored_once[v] && stores(v, from, to)) continue;
                 if (!(from == to)) before[b][(pos - start_[b]) / kStride - 1].push_back({from, to, f_.classes[v], v});
             }
         }
@@ -1455,6 +1626,7 @@ private:
                     if (parts_[v].size() == 1) continue;  // one location throughout
                     const auto from = location_at(v, edge);
                     const auto to = location_at(v, entry);
+                    if (stored_once[v] && stores(v, from, to)) continue;
                     if (!(from == to)) moves.push_back({from, to, f_.classes[v], v});
                 }
                 for (const auto& phi : blocks[s].phis) {

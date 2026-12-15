@@ -2,7 +2,9 @@
 // checker (src/jit/mir_check.{hpp,cpp}). The test checks:
 //
 // - hand-built functions: a loop with more live values than registers, a
-//   value live through a loop that does not use it, phi swaps and a rotation
+//   value live through a loop that does not use it, a loop-carried value that
+//   only its phi reads, values a loop spills on every pass (stored once), phi
+//   swaps and a rotation
 //   that need the scratch registers, fixed registers
 //   (a shift count, a division), calls with values live across them, a
 //   SameAsUse def whose use is live after it, state uses that keep a value
@@ -245,6 +247,88 @@ void live_through_loop_test() {
     b.inst(body, {reg(x1)}, {reg(x)});
     b.inst(exit, {}, {reg(v)});
     verified(b.f, "live through a loop");
+}
+
+// A loop-carried value whose new value only the loop's phi reads (and the
+// frame state of the loop's check): the phi reads it on the back edge, so it
+// stays in a register and the back edge moves nothing through memory.
+void loop_carried_test() {
+    Builder b;
+    const auto entry = b.block(), header = b.block(1), body = b.block(1), exit = b.block();
+    b.edge(entry, header);
+    b.edge(header, body);
+    b.edge(header, exit);
+    b.edge(body, header);
+    const auto x0 = b.gpr(3), x = b.gpr(3), x1 = b.gpr(3), n = b.gpr(4);
+    b.inst(entry, {reg(x0)}, {});
+    b.inst(entry, {reg(n)}, {});
+    b.phi(header, x, {x0, x1});
+    b.inst(header, {}, {}, {any(x), any(n)});
+    b.inst(header, {}, {reg(x), reg(n)});
+    b.inst(body, {reg(x1)}, {reg(x)});
+    b.inst(body, {}, {}, {any(x1), any(n)});
+    b.inst(exit, {}, {any(x)});
+    const auto a = verified(b.f, "loop carried");
+    if (a.blocks.size() != 4) return;
+    bool memory = false;
+    for (const auto& moves : a.blocks[body].edges) {
+        for (const auto& m : moves) memory = memory || m.from.kind != LocKind::Reg || m.to.kind != LocKind::Reg;
+    }
+    for (const auto& inst : a.blocks[body].insts) {
+        for (const auto& m : inst.before) memory = memory || m.from.kind != LocKind::Reg || m.to.kind != LocKind::Reg;
+        for (const auto& m : inst.after) memory = memory || m.from.kind != LocKind::Reg || m.to.kind != LocKind::Reg;
+    }
+    expect(!memory, "loop carried: the loop moves the value through no memory");
+}
+
+// A value from before a loop that the loop reads, and that loses its register
+// to the loop's temps on every pass: its stack location still holds it after
+// the first store, so the loop reloads it but never stores it again.
+void stored_once_test() {
+    Builder b;
+    const auto entry = b.block(), header = b.block(1), body = b.block(1), exit = b.block();
+    b.edge(entry, header);
+    b.edge(header, body);
+    b.edge(header, exit);
+    b.edge(body, header);
+    std::vector<VReg> kept;
+    for (int i = 0; i < 12; ++i) {
+        kept.push_back(b.gpr());
+        b.inst(entry, {reg(kept.back())}, {});
+    }
+    b.inst(entry, {}, {});  // the entry's jump: a store at a definition goes before it
+    b.inst(header, {}, {reg(kept[0])});
+    for (const auto v : kept) b.inst(body, {}, {reg(v)});
+    std::vector<Operand> all;
+    for (int i = 0; i < 10; ++i) {
+        const auto t = b.gpr();
+        b.inst(body, {reg(t)}, {});
+        all.push_back(reg(t));
+    }
+    b.inst(body, {}, all);
+    for (const auto v : kept) b.inst(body, {}, {reg(v)});
+    std::vector<Operand> last;
+    for (const auto v : kept) last.push_back(any(v));
+    b.inst(exit, {}, last);
+    const auto a = verified(b.f, "stored once");
+    if (a.blocks.size() != 4) return;
+    std::size_t stores_in_loop = 0, loads_in_loop = 0;
+    const auto count = [&](const std::vector<Move>& moves) {
+        for (const auto& m : moves) {
+            if (m.vreg >= kept.size()) continue;  // a temp of the loop
+            stores_in_loop += m.to.kind != LocKind::Reg ? 1 : 0;
+            loads_in_loop += m.from.kind != LocKind::Reg ? 1 : 0;
+        }
+    };
+    for (const auto block : {header, body}) {
+        for (const auto& inst : a.blocks[block].insts) {
+            count(inst.before);
+            count(inst.after);
+        }
+    }
+    count(a.blocks[body].edges[0]);
+    expect(loads_in_loop > 0, "stored once: the loop's temps take registers from the kept values");
+    expect(stores_in_loop == 0, "stored once: the loop stores no kept value, since its stack location already holds it");
 }
 
 // Values that only a frame state and the code after a loop read must not take
@@ -1982,6 +2066,8 @@ int main(int argc, char** argv) {
     const auto t0 = std::chrono::steady_clock::now();
     pressure_test();
     live_through_loop_test();
+    loop_carried_test();
+    stored_once_test();
     state_only_phis_leave_the_loop_registers_test();
     cycle_test(RegClass::Gpr, 2);
     cycle_test(RegClass::Xmm, 2);

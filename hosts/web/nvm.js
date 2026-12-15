@@ -831,21 +831,51 @@ export class NvmExecution {
 
     // Resolves when an answer is queued, the clock reaches `deadline`, or the
     // run fails or closes. It never polls.
-    #sleepUntil(deadline, clock) {
+    #sleepUntil(deadline, clock, idle, hasPendingEvents, onProof) {
         if (this.#ready.length || this.#failure || !this.#handle) return Promise.resolve();
-        return new Promise(resolve => {
-            let timer;
+        return new Promise((resolve, reject) => {
+            let timer, callback;
             const done = () => {
                 clearTimeout(timer);
+                if (callback !== undefined) globalThis.cancelIdleCallback?.(callback);
                 this.#wake = null;
                 resolve();
             };
-            this.#wake = done;
             if (deadline !== null) {
                 const nanos = deadline - clock();
                 timer = setTimeout(done, nanos <= 0n ? 0 : Math.min(Math.ceil(Number(nanos) / 1e6), 0x7fffffff));
             }
+            this.#wake = done;
+            // The deadline and wake handler are armed before asking for idle
+            // time. Never make input wait for the browser to grant it. An
+            // idle callback belongs to this wait only, even after a close.
+            if (idle !== browserIdle || typeof globalThis.requestIdleCallback !== 'function') return;
+            const available = () => this.#wake === done && !this.#ready.length &&
+                (deadline === null || clock() < deadline) && !hasPendingEvents();
+            const work = budget => {
+                callback = undefined;
+                try {
+                    if (budget && available() && !budget.didTimeout && budget.timeRemaining() > 0) {
+                        this.#proveBatch(budget, available, onProof);
+                    }
+                    if (available() && this.proofPending) callback = globalThis.requestIdleCallback(work);
+                } catch (error) {
+                    reject(error);
+                    done();
+                }
+            };
+            work(null);
         });
+    }
+
+    #proveBatch(budget, available, onProof) {
+        const stop = performance.now() + 2;
+        do {
+            const elapsed = this.proveOneIdle();
+            if (elapsed === null) break;
+            onProof(elapsed);
+        } while (budget && performance.now() < stop && budget.timeRemaining() > 1 &&
+                 available() && this.proofPending);
     }
 
     async #attemptProof(idle, hasPendingEvents, onProof) {
@@ -855,13 +885,8 @@ export class NvmExecution {
             await idle(deadline => {
                 if (!available || !this.#handle || hasPendingEvents()) return;
                 available = false;
-                const stop = performance.now() + 2;
-                do {
-                    const elapsed = this.proveOneIdle();
-                    if (elapsed === null) break;
-                    onProof(elapsed);
-                } while (idle === browserIdle && performance.now() < stop && deadline.timeRemaining() > 1 &&
-                         this.#handle && !this.#ready.length && !hasPendingEvents() && this.proofPending);
+                this.#proveBatch(idle === browserIdle ? deadline : null,
+                    () => this.#handle && !this.#ready.length && !hasPendingEvents(), onProof);
             });
         } finally {
             available = false;
@@ -907,8 +932,10 @@ export class NvmExecution {
                         this.#fail(new Error('the run waits for a host request that was never started'));
                     }
                     for (;;) {
-                        if (!this.#ready.length) await this.#attemptProof(idle, hasPendingEvents, onProof);
-                        await this.#sleepUntil(event.deadline, clock);
+                        if (idle !== browserIdle && !this.#ready.length) {
+                            await this.#attemptProof(idle, hasPendingEvents, onProof);
+                        }
+                        await this.#sleepUntil(event.deadline, clock, idle, hasPendingEvents, onProof);
                         this.#checkFailure();
                         const delivered = this.deliverReady();
                         const expired = event.timer && clock() >= event.deadline ? this.advanceClock(clock()) : 0;

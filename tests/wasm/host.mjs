@@ -85,6 +85,41 @@ function collect(module, image, oracle, options, budget, doIdle, kernelBoundarie
     }
 }
 
+// Hold an idle opportunity past a timer wake. The run must complete without
+// waiting for the callback, and a late callback must not touch the next turn.
+async function checkIdleWake(module, image) {
+    const request = globalThis.requestIdleCallback;
+    const cancel = globalThis.cancelIdleCallback;
+    let delayed, cancelled, attempts = 0;
+    let waiting = true;
+    class Waiting extends NvmExecution {
+        advanceSlice() {
+            return waiting ? { kind: 'waiting', timer: true, deadline: 1000000n } : { kind: 'completed' };
+        }
+        advanceClock() { waiting = false; return 1; }
+        get proofPending() { return true; }
+        proveOneIdle() { ++attempts; return 0; }
+    }
+    const run = new Waiting(module, image);
+    try {
+        globalThis.requestIdleCallback = callback => { delayed = callback; return 42; };
+        globalThis.cancelIdleCallback = id => { cancelled = id; };
+        let now = 0n;
+        const finished = run.run({ clock: () => now });
+        now = 1000000n;
+        equal((await finished).kind, 'completed', 'timer wins over idle callback');
+        equal(cancelled, 42, 'cancelled idle callback');
+        delayed({ didTimeout: false, timeRemaining: () => 5 });
+        equal(attempts, 0, 'stale idle proof');
+    } finally {
+        run.close();
+        if (request) globalThis.requestIdleCallback = request;
+        else delete globalThis.requestIdleCallback;
+        if (cancel) globalThis.cancelIdleCallback = cancel;
+        else delete globalThis.cancelIdleCallback;
+    }
+}
+
 async function main() {
     const module = await createNvm({ wasmBinary: await read('nvm.wasm') });
     const oracles = JSON.parse(new TextDecoder().decode(await read('oracles.json')));
@@ -128,6 +163,7 @@ async function main() {
         throw new Error('the region fixture must exercise both idle proof and unproved fallback');
     }
 
+    await checkIdleWake(module, regions);
     const execution = new NvmExecution(module, regions);
     let yields = 0;
     let denied = 0;

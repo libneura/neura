@@ -27,6 +27,7 @@ import curl_request
 
 FAILURES = []
 LINUX = sys.platform.startswith("linux")
+TASK_CHILDREN = LINUX and Path(f"/proc/self/task/{os.getpid()}/children").exists()
 # Windows (docs/design/Windows030.md, W10 and W34): the host runs in a
 # process group of its own, Ctrl+Break stands for SIGTERM, `neura-server-host
 # --reload <pid>` for SIGHUP, os.kill ends a process with TerminateProcess,
@@ -99,11 +100,22 @@ class Host:
         # worker forked by the zygote is a child of the host too. The zygote
         # is left out unless asked for.
         pids = []
-        for task in Path(f"/proc/{self.process.pid}/task").glob("*"):
-            try:
-                pids += [int(pid) for pid in (task / "children").read_text().split()]
-            except OSError:
-                pass
+        if LINUX and not TASK_CHILDREN:
+            # Linux can be built without CONFIG_PROC_CHILDREN. The stat
+            # parent is the process ID even for another thread's children.
+            for stat in Path("/proc").glob("[0-9]*/stat"):
+                try:
+                    fields = stat.read_bytes().rsplit(b")", 1)[1].split()
+                    if int(fields[1]) == self.process.pid:
+                        pids.append(int(stat.parent.name))
+                except OSError:
+                    pass  # Exited while taking the snapshot.
+        else:
+            for task in Path(f"/proc/{self.process.pid}/task").glob("*"):
+                try:
+                    pids += [int(pid) for pid in (task / "children").read_text().split()]
+                except OSError:
+                    pass
         # Each thread's list is read at a different moment, so a worker
         # reaped after one list was read can appear next to its replacement
         # from a later one. Only the processes that still exist after every

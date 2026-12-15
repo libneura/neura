@@ -5164,6 +5164,16 @@ if(BUILD_TESTING)
             set_property(TEST "${test}" APPEND PROPERTY LABELS nvm-scheduler-diagnostics)
         endif()
     endforeach()
+    # These check what a collection does to parked frames, escrow packets and
+    # replays, in programs that hold a few hundred cells: they run at the
+    # 256-cell collection window (the default is 32,768, RunLimits).
+    foreach(test IN ITEMS nvm-resident-retained-field nvm-resident-escrow-safepoint-4 nvm-resident-escrow-safepoint-8
+            nvm-internal-reference-replay nvm-bounded-replay-qualification
+            server-private-scoped-lookup-reviewed-http-host-governance)
+        if(TEST "${test}")
+            set_property(TEST "${test}" APPEND PROPERTY ENVIRONMENT NEURA_GC_WINDOW=256)
+        endif()
+    endforeach()
     # The longest tests start first under ctest --parallel, so they overlap
     # the many short ones instead of running alone at the end. The costs are
     # their seconds on the x86_64 Linux CI runner (release trial 16); a

@@ -22,6 +22,9 @@ def main(neura: Path) -> None:
     env = {key: value for key, value in os.environ.items()
            if not key.startswith("NEURA_")}
     env["NEURA_TIER3"] = "off"
+    # The audit needs collections while frames are parked: the program holds
+    # a few hundred cells, far below the default collection window.
+    env["NEURA_GC_WINDOW"] = "256"
 
     def run(*args, audit=False):
         target_env = env | ({"NEURA_VERIFY_VM_ROOTS": "1"} if audit else {})

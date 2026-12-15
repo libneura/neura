@@ -13,6 +13,9 @@ HERE = Path(__file__).resolve().parent
 
 def run(neura, neurac, stdlib, fixture):
     env = {key: value for key, value in os.environ.items() if not key.startswith("NEURA_")}
+    # A collection has to run while the host frame is parked: the program
+    # holds a few hundred cells, far below the default collection window.
+    env["NEURA_GC_WINDOW"] = "256"
     with tempfile.TemporaryDirectory(prefix="neura-resident-host-") as scratch:
         sdk = Path(scratch)
         bin_dir = sdk / "bin"

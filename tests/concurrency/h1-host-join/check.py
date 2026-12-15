@@ -33,6 +33,9 @@ def need(ok, detail):
 
 def main(neura, neurac, stdlib, fixture):
     clean = {k: v for k, v in os.environ.items() if not k.startswith("NEURA_")}
+    # Collections have to reenter host-value allocation: the programs hold a
+    # few hundred cells, far below the default collection window.
+    clean["NEURA_GC_WINDOW"] = "256"
     audit = clean | {"NEURA_VERIFY_VM_ROOTS": "1", "NEURA_VERIFY_H1_HOST_ROOTS": "1"}
     with tempfile.TemporaryDirectory(prefix="neura-h1-host-join-") as directory:
         base = Path(directory)

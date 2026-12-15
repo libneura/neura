@@ -39,10 +39,11 @@ def measure(args, cpus, name, directory):
     image = directory / (name + ".nvr")
     subprocess.run([args.neura, "build", source, "-o", image], check=True)
     configs = [("reference", 1), ("default", min(8, len(cpus)))]
+    largest = max(n for n in (1, 2, 4, 8) if n <= len(cpus))
     for n in (1, 2, 4, 8):
         if n <= len(cpus):
             configs.append(("parallel", n))
-            if n in (1, 8):
+            if n in (1, largest):
                 configs.append(("record", n))
     if args.before and name != "compute":
         configs.append(("before", 1))
@@ -90,6 +91,7 @@ def measure(args, cpus, name, directory):
         "steps": steps, "default": selection, "seconds": times, "medians": med,
         "one_worker_relative_to_reference": med["reference-1"] / one,
         "speedup": {n: one / med[f"parallel-{n}"] for mode, n in configs if mode == "parallel"},
+        "efficiency": {n: one / (n * med[f"parallel-{n}"]) for mode, n in configs if mode == "parallel"},
         "recording_throughput_loss": {n: 1 - med[f"parallel-{n}"] / med[f"record-{n}"]
                                       for mode, n in configs if mode == "record"},
         "trace_bytes": {n: (directory / f"{name}-{n}.trace").stat().st_size

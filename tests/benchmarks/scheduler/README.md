@@ -11,7 +11,7 @@ python3 tests/benchmarks/scheduler/measure.py --neura build/neura \
     --before /path/to/previous/build/neura --runs 11 --json /tmp/scheduler.json
 ```
 
-The harness uses one logical CPU per physical core and pins each child with `taskset`. It rotates the measurement order. Each fresh CLI execution includes loading, runtime compilation, execution, output, worker shutdown and, when requested, writing the trace. Compilation of the Neura source and the subsequent replay checks are outside the timed interval. Every configuration runs the same artifact. The harness checks output and logical steps on every run and replays the final recording for each setting on one worker. The parent needs Linux sysfs and `taskset`.
+The harness uses one logical CPU per physical core and pins each child with `taskset`. It rotates the measurement order. Each fresh CLI execution includes loading, runtime compilation, execution, output, worker shutdown and, when requested, writing the trace. Compilation of the Neura source and the subsequent replay checks are outside the timed interval. Every configuration runs the same artifact. The harness checks output and logical steps on every run and replays the final recording for each setting on one worker. The parent needs Linux sysfs and `taskset`. On a VM with a four-CPU quota and five visible vCPUs, prefix the command with `taskset -c 0-3` to constrain the sweep to 1, 2 and 4 workers. Recording runs at one worker and the largest tested worker count. Efficiency is the one-worker parallel median divided by the product of the worker count and its parallel median. Only independent work measures scaling. Virtual CPU results do not establish physical-core scaling.
 
 ## Measurements with the default quantum
 

@@ -26,7 +26,7 @@ namespace neura::tool {
 namespace {
 
 
-constexpr std::array<std::string_view, 5> compiler_words{"contracts", "build", "check", "prove", "emit-ir"};
+constexpr std::array<std::string_view, 5> compiler_words{"build", "contracts", "check", "prove", "emit-ir"};
 constexpr std::array<std::string_view, 3> run_words{"run", "runtime", "serve"};
 constexpr std::array<std::string_view, 1> test_words{"test"};
 constexpr std::array<std::string_view, 2> inspect_words{"inspect", "inspect-image"};

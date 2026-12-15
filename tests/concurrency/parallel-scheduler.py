@@ -92,6 +92,40 @@ def verify(work):
         assert b"scheduler: auto, parallel" not in res.stderr
     assert b"scheduler: auto, parallel" not in invoke("run", "--stats", scope).stderr
 
+    # Each transfer crosses wrapper calls, a checked increment and a
+    # conditional. The final branch leaves the observed path. Check both
+    # sides of the rendezvous, including replay without lifted blocks.
+    source_text = (benchmarks / "scheduler" / "rendezvous.nra").read_text()
+    short.write_text(source_text.replace("100000", "1000"))
+    channel = work / "channel.nvr"
+    for opt in ([], ["--no-optimize"]):
+        invoke("build", *opt, short, "-o", channel)
+        for tail in ([], ["--", "round"]):
+            ref = invoke("run", "--scheduler=reference", "--stats", channel, *tail)
+            steps = re.search(rb"stats: steps (\d+)", ref.stderr).group(1)
+            for quantum in ("17", "1024"):
+                opts = [*parallel, "--scheduler-workers", "1", "--task-quantum", quantum, "--stats"]
+                live = invoke("run", *opts, "--record", trace, channel, *tail)
+                replay = invoke("run", *opts, "--tier=0", "--replay", trace, channel, *tail)
+                for result in (live, replay):
+                    assert result.stdout == ref.stdout == b"499500\n"
+                    assert b"stats: steps " + steps + b"," in result.stderr
+            for limit in ("16001", "16007", "16017"):
+                limited = [*opts, "--max-steps", limit]
+                for flags in (["--record", trace], ["--tier=0", "--replay", trace]):
+                    result = invoke("run", *limited, *flags, channel, *tail, status=152)
+                    assert f"stats: steps {limit},".encode() in result.stderr
+
+    # Force a checked addition to fail after the receive path is hot.
+    # Neither the take nor any frame writes can commit twice on fallback.
+    short.write_text(source_text.replace("100000", "1000").replace(
+        "sum: int64 = 0", "sum: int64 = 9223372036854700000"))
+    invoke("build", short, "-o", channel)
+    opts = [*parallel, "--scheduler-workers", "1", "--stats"]
+    slow = invoke("run", *opts, "--tier=0", channel, status=136)
+    fast = invoke("run", *opts, channel, status=136)
+    assert b"source arithmetic failure" in fast.stderr and fast.stderr == slow.stderr
+
     sha = work / "sha256.nvr"
     invoke("build", benchmarks / "sha256.nra", "-o", sha)
     for argument in ("1024", "bad-integer"):

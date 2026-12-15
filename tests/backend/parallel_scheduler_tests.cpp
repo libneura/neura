@@ -12,6 +12,7 @@
 #include "nvm/work_stealing_pool.hpp"
 #include "nvr/format.hpp"
 #include "nvr/image.hpp"
+#include "util/sha256.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -1420,6 +1421,61 @@ void test_trace_v5_record_replay_and_diagnostics() {
         nvm::ParallelTraceRecorder limited(m, 128);
         limited.record_dispatches(9, 1, 3);
         check(limited.overflow_failed() && limited.event_count() == 2, "compression relaxed the event budget");
+    }
+
+    // Periodic references copy codes, so each transfer still advances
+    // its own channel sequence. Split both the period and a run at chunks.
+    {
+        using Recorder = nvm::ParallelTraceRecorder;
+        using Kind = nvm::ParallelEventKind;
+        nvm::ParallelTraceManifest m;
+        m.worker_count = 2;
+        m.chunk_interval = 103;
+        Recorder packed(m, 0, nullptr, Recorder::Access::SchedulerExclusive);
+        nvm::ParallelTraceFile expected;
+        expected.manifest = m;
+        expected.manifest.complete = true;
+        for (unsigned i = 0; i < 10000; ++i) {
+            const auto worker = i % 2;
+            const auto task = worker + 1;
+            packed.record_fixed<Kind::TaskDispatch>(task, 0, 0, 0, 0, worker);
+            packed.record_fixed<Kind::ChannelTransfer>(task, 3 - task, 17, 0, i, worker);
+            expected.events.push_back({2 * i + 1, Kind::TaskDispatch, task, 0, 0, 0, 0, worker, {}});
+            expected.events.push_back({2 * i + 2, Kind::ChannelTransfer, task, 3 - task, 17, 0, i, worker, {}});
+        }
+        packed.finish();
+        auto wire = packed.encode();
+        const auto decoded = Recorder::decode(wire);
+        check(decoded.ok && Recorder::encode_file(decoded.trace) == Recorder::encode_file(expected),
+              "periodic references changed a dispatch or transfer");
+        const std::string_view bytes(reinterpret_cast<const char*>(wire.data()), wire.size());
+        const auto group = bytes.find("RPT5");
+        check(group != bytes.npos, "missing RPT5 group");
+        const auto run = bytes.find(static_cast<char>(128), group + 8);
+        check(run != bytes.npos && wire.size() - run >= 4, "missing periodic encoding");
+        const auto reject = [&] {
+            util::Sha256 hash;
+            hash.update(std::span(wire).first(wire.size() - 32));
+            const auto digest = hash.finish();
+            std::copy(digest.begin(), digest.end(), wire.end() - 32);
+            const auto result = Recorder::decode(wire);
+            check(!result.ok && result.error.find("invalid RPT5 run") != std::string::npos,
+                  "malformed period must be rejected before checksum validation");
+        };
+        const auto period = wire[run + 1];
+        wire[run + 1] = 0;
+        reject();
+        wire[run + 1] = 9;
+        reject();
+        wire[run + 1] = period;
+        wire[run + 2] = wire[run + 3] = 255;
+        reject();
+        wire[run + 2] = wire[run + 3] = 0;
+        reject();
+
+        Recorder capped(m, 128, nullptr, Recorder::Access::SchedulerExclusive);
+        for (unsigned i = 0; i < 3; ++i) capped.record_fixed<Kind::TaskDispatch>(1, 0, 0, 0, 0, 0);
+        check(capped.overflow_failed() && capped.event_count() == 2, "exclusive recorder exceeded budget");
     }
 
     // 14e. TraceOverflowPolicy: DropOptional, Truncate, FailRun.

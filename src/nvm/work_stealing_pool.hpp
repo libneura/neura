@@ -446,9 +446,9 @@ private:
                 if (metrics_) {
                     metrics_->worker(self_id).steals_succeeded.fetch_add(1, std::memory_order_relaxed);
                 }
-                // try_pop already exhausted this worker's deque. Only the
-                // owner pushes here, so the bounded batch fits. These
-                // entries never left the runnable count.
+                // Spawn can refill this worker's deque during the steal.
+                // Spill any overflow without charging these runnable
+                // entries a second time.
                 std::vector<TaskKey> overflow;
                 for (auto i = count; i > 1; --i) deques_[self_id]->push_back(batch[i - 1], false, overflow);
                 if (!overflow.empty()) {

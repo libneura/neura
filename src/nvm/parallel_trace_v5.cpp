@@ -19,10 +19,10 @@ constexpr std::array<char, 4> kTagEvent = {'E', 'V', 'N', 'T'};
 constexpr std::array<char, 4> kTagRepeat = {'R', 'P', 'T', '5'};
 // Bound expansion independently of the producer's trace budget. Longer
 // recordings continue with ordinary EVNT frames after this prefix.
-constexpr std::uint64_t kPackingLimit = 4 * 1024 * 1024;
+constexpr auto kPackingLimit = ParallelTraceRecorder::kPackingLimit;
 constexpr std::array<char, 4> kTagChunkHash = {'C', 'H', 'N', 'K'};
 constexpr std::array<char, 4> kTagFooter = {'F', 'O', 'O', 'T'};
-constexpr std::size_t kFixedEventWireBytes = 1 + 4 + 8 + 1 + 8 + 8 + 8 + 8 + 8 + 4 + 4;
+
 constexpr std::size_t kMaxValueDecodeDepth = 128;
 
 void write_u8(std::vector<std::uint8_t>& out, std::uint8_t v) {
@@ -373,8 +373,8 @@ ParallelTraceRecorder::Reservation::operator=(Reservation&& other) noexcept {
 
 ParallelTraceRecorder::ParallelTraceRecorder(ParallelTraceManifest manifest,
                                              std::uint64_t max_bytes,
-                                             SchedulerMetrics* metrics)
-    : manifest_(std::move(manifest)),
+                                             SchedulerMetrics* metrics, Access access)
+    : access_(access), manifest_(std::move(manifest)),
       max_bytes_(max_bytes),
       metrics_(metrics) {
     manifest_.format_version = 5;
@@ -510,31 +510,26 @@ std::uint64_t ParallelTraceRecorder::commit_reserved(Reservation reservation,
     return append_locked(std::move(event), actual_bytes);
 }
 
+// Long streams can grow to millions of references. Reserve a larger
+// block once there is sustained traffic, capped by the logical budget.
+void ParallelTraceRecorder::reserve_run() {
+    constexpr std::size_t batch = 1 << 20;
+    repeats_.reserve(max_bytes_ ? std::min<std::size_t>(batch, max_bytes_ / kFixedEventWireBytes) : batch);
+}
+
 std::uint64_t ParallelTraceRecorder::append_locked(ParallelTraceEvent event, std::size_t bytes) {
     event.commit_seq = next_seq_;
     bool repeated = false;
     if (next_seq_ <= kPackingLimit && repeatable(event)) {
-        // Hash collisions simply cost a literal. Check every field before
-        // emitting the pair. References may themselves refer to repeats.
-        if (recent_.empty()) recent_.resize(4096);
-        const auto hash = event.task_canonical ^ (event.related_task_canonical >> 16) ^
-            (event.object_id * 31) ^ (static_cast<std::uint64_t>(event.value_i64) * 137) ^
-            (event.worker_id * 67) ^ (static_cast<unsigned>(event.kind) * 503);
-        auto& prior = recent_[hash & (recent_.size() - 1)];
-        const auto distance = next_seq_ - prior.sequence;
-        const auto delta = event.value_u64 - prior.value;
-        if (prior.sequence && distance <= UINT16_MAX && event.value_u64 >= prior.value && delta <= 255) {
-            const auto& src = events_[prior.literal];
-            if (src.kind == event.kind && src.task_canonical == event.task_canonical &&
-                src.related_task_canonical == event.related_task_canonical && src.object_id == event.object_id &&
-                src.worker_id == event.worker_id && src.value_i64 == event.value_i64) {
-                repeats_.push_back(static_cast<std::uint32_t>(distance | (delta << 16)));
-                repeated = true;
-            }
+        if (recent_.empty()) recent_.resize(kDictionarySize);
+        repeated = try_repeat(event.kind, event.task_canonical, event.related_task_canonical,
+                              event.object_id, event.value_i64, event.value_u64, event.worker_id);
+        if (!repeated) {
+            auto& slot = recent_[index(event.kind, event.task_canonical, event.related_task_canonical,
+                                       event.object_id, event.value_i64, event.worker_id)];
+            slot = {next_seq_, event.value_u64, event.task_canonical, event.related_task_canonical,
+                    event.object_id, event.value_i64, event.worker_id, event.kind};
         }
-        if (!repeated) prior.literal = events_.size();
-        prior.sequence = next_seq_;
-        prior.value = event.value_u64;
     }
     if (!repeated) events_.push_back(std::move(event));
     // Charge the uncompressed size, so compression cannot change a
@@ -691,7 +686,29 @@ static std::vector<std::uint8_t> encode_stream(const ParallelTraceManifest& m,
             // One byte for nearby identical events (high bit set
             // for a unit sequence increment). Zero escapes to the
             // full distance and increment for interleaved producers.
-            for (auto code : repeats.subspan(pair, n)) {
+            const auto codes = repeats.subspan(pair, n);
+            for (std::size_t i = 0; i < n;) {
+                // 0x80 has distance zero, previously invalid. Copy a
+                // periodic run of reference codes within this group.
+                // Distances and deltas apply at each new event position.
+                std::size_t period = 1;
+                while (period <= 8 && period <= i && codes[i] != codes[i - period]) ++period;
+                if (period <= 8 && period <= i && n - i >= 6) {
+                    const auto end = std::min<std::size_t>(n, i + UINT16_MAX);
+                    auto j = i;
+                    while (end - j >= 16 &&
+                           !std::memcmp(codes.data() + j, codes.data() + j - period, 16 * sizeof(codes[0]))) j += 16;
+                    while (j < end && codes[j] == codes[j - period]) ++j;
+                    if (j - i >= 6) {
+                        write_u8(out, 128);
+                        write_u8(out, static_cast<std::uint8_t>(period));
+                        write_u8(out, static_cast<std::uint8_t>(j - i));
+                        write_u8(out, static_cast<std::uint8_t>((j - i) >> 8));
+                        i = j;
+                        continue;
+                    }
+                }
+                const auto code = codes[i++];
                 const auto distance = code & 65535;
                 const auto delta = code >> 16;
                 if (distance < 128 && delta < 2) {
@@ -863,20 +880,39 @@ TraceDecodeResult ParallelTraceRecorder::decode(std::span<const std::uint8_t> by
             result.trace.events.push_back(std::move(ev));
         } else if (tag == kTagRepeat) {
             std::uint32_t count = 0;
-            if (!read_u32(cur, count) || count == 0 || count > cur.size() ||
+            if (!read_u32(cur, count) || count == 0 ||
                 count > kPackingLimit || result.trace.events.size() > kPackingLimit - count ||
                 in_chunk > m.chunk_interval || count > m.chunk_interval - in_chunk) {
                 result.error = "Trace v5 malformed RPT5 count";
                 return result;
             }
-            for (std::uint32_t i = 0; i < count; ++i) {
-                std::uint8_t byte = 0;
-                std::uint32_t code = 0;
-                if (!read_u8(cur, byte) || (!byte && !read_u32(cur, code)) ||
-                    !expand_repeat(result.trace.events, byte ? byte & 127 : code & 65535,
-                                   byte ? byte >> 7 : code >> 16)) {
-                    result.error = "Trace v5 invalid RPT5 reference";
+            std::array<std::uint32_t, 8> history{};
+            for (std::uint32_t i = 0; i < count;) {
+                std::uint8_t byte = 0, period = 0;
+                std::uint32_t code = 0, run = 1;
+                if (!read_u8(cur, byte) || (!byte && !read_u32(cur, code))) {
+                    result.error = "Trace v5 truncated RPT5 reference";
                     return result;
+                }
+                if (byte == 128) {
+                    std::uint8_t lo = 0, hi = 0;
+                    if (!read_u8(cur, period) || !read_u8(cur, lo) || !read_u8(cur, hi)) {
+                        result.error = "Trace v5 truncated RPT5 run";
+                        return result;
+                    }
+                    run = lo + (static_cast<std::uint32_t>(hi) << 8);
+                    if (!period || period > history.size() || period > i || !run || run > count - i) {
+                        result.error = "Trace v5 invalid RPT5 run";
+                        return result;
+                    }
+                } else if (byte) code = (byte & 127) | ((byte >> 7) << 16);
+                for (std::uint32_t j = 0; j < run; ++j, ++i) {
+                    if (period) code = history[(i - period) % history.size()];
+                    history[i % history.size()] = code;
+                    if (!expand_repeat(result.trace.events, code & 65535, code >> 16)) {
+                        result.error = "Trace v5 invalid RPT5 reference";
+                        return result;
+                    }
                 }
             }
             chunk_hash.update({record_start, static_cast<std::size_t>(cur.data() - record_start)});

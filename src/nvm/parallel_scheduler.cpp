@@ -6,6 +6,7 @@
 #include "lift/evaluate.hpp"
 #include "lift/lift.hpp"
 #include "lift/lowered_block.hpp"
+#include "nvm/channel_continuation.hpp"
 #include "nvm/driver.hpp"
 #include "nvm/heap.hpp"
 #include "nvm/kernel_call.hpp"
@@ -260,6 +261,7 @@ struct ParallelScheduler::Impl {
         std::vector<std::uint64_t> scope_stack;
         std::uint32_t next_spawn_ordinal = 0;
         std::uint64_t selects_committed = 0;
+        bool channel_resume = false;
         bool has_take_value = false;
         std::uint64_t take_value = 0;
         std::uint32_t take_type = 0;
@@ -420,7 +422,15 @@ struct ParallelScheduler::Impl {
         std::uint64_t threshold = 0;
     };
 
+    struct PathSlot {
+        ChannelContinuation::Entry key{};
+        std::unique_ptr<ChannelContinuation> path;
+        unsigned attempts = 0;
+    };
+
     struct alignas(64) WorkerScratch {
+        std::array<PathSlot, 32> paths{};
+        std::vector<ChannelContinuation::Step> sample;
         std::array<LoopPlan, 64> loops{};
         std::vector<std::uint8_t> flags;
         std::array<BlockPlan, 256> plans{};
@@ -562,6 +572,8 @@ struct ParallelScheduler::Impl {
             }
         }
 
+        channel_paths_ = serial_commits_ && tier_cache_ && !limits_.profile &&
+                         !limits_.block_observer && !tier_check_enabled();
         if (limits_.profile) {
             function_steps_.resize(image_.functions.size(), 0);
         }
@@ -909,11 +921,24 @@ struct ParallelScheduler::Impl {
             c->status = 1;
             return std::uint64_t{0};
         };
-        // Recording can grant the same task a short consecutive run of
-        // turns while it only computes into scratch. Recheck the entry
+        // Prefer whole iterations at the end of a batch. A checkpoint
+        // gives a scheduling hint only. The native runner reports the
+        // actual block count even if the loop has a shorter path.
+        if (turns > 1 && region.checkpoints.size() == 1) {
+            const auto period = region.checkpoints.front().steps;
+            if (period && period <= turns) turns -= static_cast<unsigned>(turns % period);
+        }
+        // Grant the same task a short consecutive run of turns while
+        // it only computes into scratch. Recheck the entry
         // proof and poll for GC at each boundary. Never cross an effect.
         std::uint64_t done = 0;
-        for (unsigned turn = 0; turn < turns; ++turn) {
+        const auto target = turns * ctx.allowance;
+        const auto attempts = turns > 1 ? turns + 1 : 1;
+        for (unsigned turn = 0; turn < attempts && done < target; ++turn) {
+            // A budget checkpoint can leave a short remainder on each
+            // invocation. Finish that tail in private scratch too if it
+            // fits, keeping it outside the trace order lock.
+            ctx.max_steps = ctx.allowance = std::min<std::uint64_t>(1024, target - done);
             for (auto r : region.entry_reads) if (!init[r]) return {};
             for (auto [r, width] : region.entry_canonical) if (regs[r] >> width) return {};
             for (const auto& c : region.constants) regs[c.reg] = const_values_[c.index] & lift::mask_of(c.width);
@@ -2409,30 +2434,35 @@ struct ParallelScheduler::Impl {
             }
             return false;
         }
-        park_locked(task, reason, resume_block, result_slot);
+        park_locked(task, reason, resume_block, result_slot, thread_worker_index());
         return true;
     }
 
     // When both the waiter list and the task remain locked, registration
     // and publication are one transition. No early-wake window is needed.
     void park_locked(ParallelTask& task, ParkReason reason, std::uint32_t resume_block,
-                     std::uint32_t result_slot) {
+                     std::uint32_t result_slot, std::uint32_t worker) {
         task.state = Lifecycle::Parked;
         task.park_reason = reason;
         task.resume_block = resume_block;
         task.result_slot = result_slot;
         metrics_->add_parked_tasks(1);
         if (recorder_ || replayer_) {
-            observe(ParallelTraceEvent{
-                0, ParallelEventKind::TaskPark, task.logical_id.canonical, 0,
-                static_cast<std::uint64_t>(reason), resume_block, 0,
-                thread_worker_index(), {}});
+            observe_fixed<ParallelEventKind::TaskPark>(task.logical_id.canonical, 0,
+                static_cast<std::uint64_t>(reason), resume_block, 0, worker);
         }
     }
 
     // Tracing gives whole task slices and coordinator deliveries a single
     // commit order. Replay dispatches only the recorded runnable task. It
     // never speculates an exit or forces an unready select arm.
+    template<ParallelEventKind kind>
+    void observe_fixed(std::uint64_t task, std::uint64_t related, std::uint64_t object, std::int64_t value,
+                       std::uint64_t sequence, std::uint32_t worker) {
+        if (recorder_) recorder_->record_fixed<kind>(task, related, object, value, sequence, worker);
+        else observe({0, kind, task, related, object, value, sequence, worker, {}});
+    }
+
     void observe(ParallelTraceEvent event) {
         if (recorder_) {
             recorder_->record(std::move(event));
@@ -2968,7 +2998,12 @@ struct ParallelScheduler::Impl {
             }
 
             cpin->reset();
-            enqueue_ready(ckey, worker_id);
+            // Spread a burst of siblings across stealable deques. Otherwise
+            // the first few thieves can each take one task and leave the
+            // parent with most of the remaining work until they finish.
+            if (worker_count_ > 1 && config_.enable_work_stealing && !replayer_)
+                pool_.push_local((worker_id + ordinal + 1) % worker_count_, ckey);
+            else enqueue_ready(ckey, worker_id);
 
             if (exit.result_slot != nvr::absent) {
                 task.frame_stack.write_slot(exit.result_slot, child_handle);
@@ -3142,10 +3177,9 @@ struct ParallelScheduler::Impl {
                     if (delivered) {
                         metrics_->inc_channel_messages();
                         if (recorder_ || replayer_) {
-                            observe(ParallelTraceEvent{
-                                0, ParallelEventKind::ChannelTransfer, task.logical_id.canonical,
+                            observe_fixed<ParallelEventKind::ChannelTransfer>(task.logical_id.canonical,
                                 rpin->logical_id.canonical, ch->id, 0, ch->transfer_seq++,
-                                thread_worker_index(), {}});
+                                static_cast<std::uint32_t>(worker_id));
                         }
                         task.frame_stack.write_slot(exit.result_slot, done_out);
                         return advance_resume();
@@ -3164,9 +3198,8 @@ struct ParallelScheduler::Impl {
                 ch->buffer.push_back(args[1]);
                 metrics_->inc_channel_messages();
                 if (recorder_ || replayer_) {
-                    observe(ParallelTraceEvent{
-                        0, ParallelEventKind::ChannelTransfer, task.logical_id.canonical,
-                        0, ch->id, 1, ch->transfer_seq++, thread_worker_index(), {}});
+                    observe_fixed<ParallelEventKind::ChannelTransfer>(task.logical_id.canonical,
+                        0, ch->id, 1, ch->transfer_seq++, static_cast<std::uint32_t>(worker_id));
                 }
                 task.frame_stack.write_slot(exit.result_slot,
                                             static_cast<std::uint32_t>(nvr::SchedulerOutcome::Done));
@@ -3191,7 +3224,7 @@ struct ParallelScheduler::Impl {
             task.park_send_value = args[1];
             task.park_send_type = ch->elem_type;
             ch->send_waiters.push_back(Waiter{task.key, task.park_epoch, 0, nvr::absent, args[1]});
-            park_locked(task, ParkReason::ChannelSend, exit.resume, exit.result_slot);
+            park_locked(task, ParkReason::ChannelSend, exit.resume, exit.result_slot, static_cast<std::uint32_t>(worker_id));
             return false;
         }
         case Op::ChannelReceive:
@@ -3231,9 +3264,8 @@ struct ParallelScheduler::Impl {
                 task.take_value = val;
                 task.take_type = ch->elem_type;
                 if (recorder_ || replayer_) {
-                    observe(ParallelTraceEvent{
-                        0, ParallelEventKind::ChannelTransfer, task.logical_id.canonical,
-                        0, ch->id, 2, ch->transfer_seq++, thread_worker_index(), {}});
+                    observe_fixed<ParallelEventKind::ChannelTransfer>(task.logical_id.canonical,
+                        0, ch->id, 2, ch->transfer_seq++, static_cast<std::uint32_t>(worker_id));
                 }
                 task.frame_stack.write_slot(exit.result_slot,
                                             static_cast<std::uint32_t>(nvr::SchedulerOutcome::Done));
@@ -3258,10 +3290,9 @@ struct ParallelScheduler::Impl {
                         task.take_type = ch->elem_type;
                         metrics_->inc_channel_messages();
                         if (recorder_ || replayer_) {
-                            observe(ParallelTraceEvent{
-                                0, ParallelEventKind::ChannelTransfer, task.logical_id.canonical,
+                            observe_fixed<ParallelEventKind::ChannelTransfer>(task.logical_id.canonical,
                                 spin->logical_id.canonical, ch->id, 3, ch->transfer_seq++,
-                                thread_worker_index(), {}});
+                                static_cast<std::uint32_t>(worker_id));
                         }
                         task.frame_stack.write_slot(exit.result_slot, done_out);
                         return advance_resume();
@@ -3289,7 +3320,7 @@ struct ParallelScheduler::Impl {
             ++task.park_epoch;
             task.woken_early = false;
             ch->recv_waiters.push_back(Waiter{task.key, task.park_epoch});
-            park_locked(task, ParkReason::ChannelReceive, exit.resume, exit.result_slot);
+            park_locked(task, ParkReason::ChannelReceive, exit.resume, exit.result_slot, static_cast<std::uint32_t>(worker_id));
             return false;
         }
         case Op::TimerOpen: {
@@ -4695,9 +4726,8 @@ struct ParallelScheduler::Impl {
         ParallelTask& task = *pin;
         metrics_->worker(worker_id).tasks_dispatched.fetch_add(1, std::memory_order_relaxed);
         if (recorder_ || replayer_) {
-            observe(ParallelTraceEvent{
-                0, ParallelEventKind::TaskDispatch, task.logical_id.canonical, 0,
-                0, 0, 0, static_cast<std::uint32_t>(worker_id), {}});
+            observe_fixed<ParallelEventKind::TaskDispatch>(task.logical_id.canonical, 0,
+                0, 0, 0, static_cast<std::uint32_t>(worker_id));
         }
 
         {
@@ -4723,17 +4753,67 @@ struct ParallelScheduler::Impl {
                 slice_steps = commit_loop(worker_id, task, prepared);
                 // No other event can occur in these pure turns. Record
                 // each boundary so replay can use any execution tier.
-                const auto extra = static_cast<std::uint32_t>(slice_steps / max_slice);
+                const auto extra = static_cast<std::uint32_t>(slice_steps ? (slice_steps - 1) / max_slice : 0);
                 if (extra) {
-                    recorder_->record_dispatches(task.logical_id.canonical, static_cast<std::uint32_t>(worker_id), extra);
+                    if (recorder_) {
+                        recorder_->record_dispatches(task.logical_id.canonical,
+                                                     static_cast<std::uint32_t>(worker_id), extra);
+                    }
                     worker_scratches_[worker_id].local_pop_streak += extra;
                     metrics_->worker(worker_id).tasks_dispatched.fetch_add(extra, std::memory_order_relaxed);
-                    slice_steps %= max_slice;
+                    slice_steps -= extra * max_slice;
                 }
             }
             BlockOutputs outputs;
             auto& scratch = worker_scratches_[worker_id];
+            PathSlot* sampling = nullptr;
             while (!task.frame_stack.empty() && !finished_run()) {
+                if (slice_steps >= max_slice) {
+                    if (!recorder_ && !replayer_ &&
+                        !scratch.next_local && (!pool_.approx_queued() ||
+                        pool_.renew_local(worker_id, scratch.local_pop_streak))) {
+                        sampling = nullptr;
+                        slice_steps = 0;
+                        continue;
+                    }
+                    const TaskKey key = task.key;
+                    {
+                        std::lock_guard<std::mutex> tlock(task.mutex);
+                        task.state = Lifecycle::Runnable;
+                    }
+                    pin.reset();
+                    if (replayer_ || scratch.next_local || worker_count_ == 1) enqueue_ready(key);
+                    else scratch.next_local = pool_.yield_local(worker_id, key, scratch.local_pop_streak);
+                    return;
+                }
+                if (task.channel_resume) {
+                    task.channel_resume = false;
+                    auto& fs = task.frame_stack;
+                    if (fs.depth() >= 2 && fs.current().slot_count && !fs.has_step_ceiling() &&
+                        task.step_scopes.empty() && !fs.has_region() && !fs.has_hook()) {
+                        const auto key = ChannelContinuation::Entry::from(fs);
+                        auto& slot = scratch.paths[(key.caller * 13 + key.function * 7 + key.resume) % scratch.paths.size()];
+                        if (slot.key != key) slot = {key, nullptr, 0};
+                        if (auto* path = slot.path.get()) {
+                            if (path->steps < max_slice - slice_steps && path->steps < limits_.max_steps - single_steps_ &&
+                                fs.depth() + path->extra_depth <= limits_.max_frames &&
+                                (path->take_type == nvr::absent ||
+                                 (task.has_take_value && task.take_type == path->take_type)) &&
+                                path->run(fs, heap_, globals_, global_initialized_, task.take_value)) {
+                                if (path->take_type != nvr::absent) {
+                                    task.has_take_value = false;
+                                    task.take_value = 0;
+                                }
+                                single_steps_ += path->steps;
+                                slice_steps += path->steps;
+                                scratch.pending_steps += path->steps;
+                            }
+                        } else if (++slot.attempts >= 32 && slot.attempts <= 1024 && slot.attempts % 32 == 0) {
+                            scratch.sample.clear();
+                            sampling = &slot;
+                        }
+                    }
+                }
                 if (task.continuation) {
                     if (!execute_scheduler_op(worker_id, task, *task.continuation, {})) return;
                     continue;
@@ -4774,18 +4854,30 @@ struct ParallelScheduler::Impl {
                     outputs.lowered = nullptr;
                     outputs.lanes.clear();
                 }
+                if (sampling) {
+                    if (exit.kind == nvr::ExitKind::Scheduler && exit.scheduler != nvr::SchedulerOp::Take) {
+                        if (exit.scheduler == nvr::SchedulerOp::ChannelSend ||
+                            exit.scheduler == nvr::SchedulerOp::ChannelReceive) {
+                            auto plan = std::make_unique<ChannelContinuation>();
+                            if (plan->build(image_, const_values_, sampling->key, scratch.sample))
+                                sampling->path = std::move(plan);
+                        }
+                        sampling = nullptr;
+                    } else if (scratch.sample.size() == ChannelContinuation::max_steps ||
+                               exit.kind == nvr::ExitKind::Host) sampling = nullptr;
+                    else scratch.sample.push_back({&exit, outputs.lowered});
+                }
                 if (!exit.assignments.empty()) apply_assignments(task.frame_stack, exit.assignments, outputs);
 
                 // A poll checks for rendezvous without forcing a context switch.
-                bool should_yield = slice_steps >= max_slice;
+                const bool should_yield = slice_steps >= max_slice;
 
                 switch (exit.kind) {
                 case nvr::ExitKind::Continue:
                     cur_f.current_block = exit.resume;
-                    if (exit.poll && native_loops_ && !should_yield) {
+                    if (exit.poll && native_loops_ && !should_yield && !sampling) {
                         const auto loop = prepare_loop(worker_id, task, max_slice - slice_steps);
                         slice_steps += commit_loop(worker_id, task, loop);
-                        should_yield = slice_steps >= max_slice;
                     }
                     break;
 
@@ -4861,6 +4953,9 @@ struct ParallelScheduler::Impl {
                     break;
 
                 case nvr::ExitKind::Scheduler:
+                    if (channel_paths_ && (exit.scheduler == nvr::SchedulerOp::ChannelSend ||
+                                           exit.scheduler == nvr::SchedulerOp::ChannelReceive))
+                        task.channel_resume = true;
                     if (!execute_scheduler_op(worker_id, task, exit, outputs)) {
                         return; // Parked cleanly.
                     }
@@ -4884,23 +4979,6 @@ struct ParallelScheduler::Impl {
                 }
 
                 if (!task.parked_select_arms.empty()) unlink_select(task);
-                if (should_yield && !task.frame_stack.empty() && !finished_run()) {
-                    if (!recorder_ && !replayer_ &&
-                        !scratch.next_local && (!pool_.approx_queued() ||
-                        pool_.renew_local(worker_id, scratch.local_pop_streak))) {
-                        slice_steps = 0;
-                        continue;
-                    }
-                    const TaskKey key = task.key;
-                    {
-                        std::lock_guard<std::mutex> tlock(task.mutex);
-                        task.state = Lifecycle::Runnable;
-                    }
-                    pin.reset();
-                    if (replayer_ || scratch.next_local || worker_count_ == 1) enqueue_ready(key);
-                    else scratch.next_local = pool_.yield_local(worker_id, key, scratch.local_pop_streak);
-                    return;
-                }
             }
         } catch (const InternalFault& f) {
             handle_task_fault(worker_id, std::move(pin), f);
@@ -5115,17 +5193,28 @@ struct ParallelScheduler::Impl {
                     set_active(true);
                     std::unique_lock order(trace_order_, std::defer_lock);
                     PreparedLoop prepared;
+                    // Only read the exclusively dequeued task. Its frame
+                    // stays intact and rooted until the dispatch event
+                    // commits. A complete turn goes directly to the
+                    // usual yield path, including rotation and stealing.
+                    // Batch only where idle peers can steal waiting work.
+                    // A lone worker must rotate through its ready queue
+                    // at each quantum to keep channel and I/O latency bounded.
+                    const auto* dump = limits_.task_dump;
+                    if (native_loops_ && worker_count_ > 1 && config_.enable_work_stealing &&
+                        limits_.task_quantum > 1 && !pin->channel_resume &&
+                        !gc_requests_.load(std::memory_order_relaxed) &&
+                        !(dump && (dump->requested.load(std::memory_order_relaxed) ||
+                                   (dump->process_signal && dump->process_signal->test(std::memory_order_relaxed)))) &&
+                        !pin->continuation && !pin->has_host_completion && pin->parked_select_arms.empty()) {
+                        // Poll early if a short tail would fragment the next batch.
+                        if (scratch.local_pop_streak >= config_.global_poll_interval / 2 &&
+                            !pool_.global_size()) scratch.local_pop_streak = 0;
+                        const auto turns = scratch.local_pop_streak < config_.global_poll_interval
+                            ? std::min<unsigned>(32, config_.global_poll_interval - scratch.local_pop_streak) : 1;
+                        prepared = prepare_loop(worker_id, *pin, limits_.task_quantum, turns);
+                    }
                     if (recorder_) {
-                        // Only read the exclusively dequeued task. Its frame
-                        // stays intact and rooted until the dispatch event
-                        // commits. Leave at least one block for the ordinary
-                        // dispatch path and its quantum/GC checks.
-                        if (native_loops_ && worker_count_ > 1 && limits_.task_quantum > 1 &&
-                            !pin->continuation && !pin->has_host_completion && pin->parked_select_arms.empty()) {
-                            const auto turns = scratch.local_pop_streak < config_.global_poll_interval
-                                ? std::min<unsigned>(32, config_.global_poll_interval - scratch.local_pop_streak) : 1;
-                            prepared = prepare_loop(worker_id, *pin, limits_.task_quantum - 1, turns);
-                        }
                         // A pure dispatch typically holds the lock for
                         // just its commit. Avoid leaving and rejoining the
                         // mutator set on each short contention.
@@ -5143,6 +5232,14 @@ struct ParallelScheduler::Impl {
                         if (finished_run()) break;
                     }
                     execute_task_slice(worker_id, std::move(pin), prepared);
+                    // A bounded chain of direct wakes is already ordered
+                    // on this worker. Amortize coordinator synchronization.
+                    if (recorder_ && worker_count_ == 1) {
+                        for (unsigned i = 1; i < 32 && scratch.next_local && !finished_run(); ++i) {
+                            auto peer = tasks_.pin(*std::exchange(scratch.next_local, std::nullopt));
+                            if (peer) execute_task_slice(worker_id, std::move(peer), {});
+                        }
+                    }
                 }
                 continue;
             }
@@ -5802,6 +5899,7 @@ struct ParallelScheduler::Impl {
     std::vector<std::uint8_t> global_initialized_;
 
     // Per-worker state.
+    bool channel_paths_ = false;
     bool serial_commits_ = false;
     std::uint64_t single_steps_ = 0;
     std::vector<WorkerScratch> worker_scratches_;

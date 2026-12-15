@@ -8,26 +8,26 @@ Use a Release build with the standard library available and a quiet machine. Pro
 
 ```sh
 python3 tests/benchmarks/scheduler/measure.py --neura build/neura \
-    --before /path/to/previous/build/neura --runs 7 --json /tmp/scheduler.json
+    --before /path/to/previous/build/neura --runs 11 --json /tmp/scheduler.json
 ```
 
 The harness uses one logical CPU per physical core and pins each child with `taskset`. It rotates the measurement order. Each fresh CLI execution includes loading, runtime compilation, execution, output, worker shutdown and, when requested, writing the trace. Compilation of the Neura source and the subsequent replay checks are outside the timed interval. Every configuration runs the same artifact. The harness checks output and logical steps on every run and replays the final recording for each setting on one worker. The parent needs Linux sysfs and `taskset`.
 
 ## Measurements with the default quantum
 
-On 2026-12-14, Linux x86-64, Ryzen 7 9800X3D, eight physical cores, SMT disabled, GCC 14.2 Release, 1,024-block parallel quantum, 1,000,000,000-step ceiling. No separate CPU quota or memory cap was applied. Values are medians in milliseconds across seven launches. The before column uses the one-worker parallel scheduler at `091c98668`. Reference and parallel columns use the revised build. Auto had all eight cores available.
+On 2026-12-14, Linux x86-64, Ryzen 7 9800X3D, eight physical cores, SMT disabled, GCC 14.2 Release, 1,024-block parallel quantum, 1,000,000,000-step ceiling. No separate CPU quota or memory cap was applied. Values are medians in milliseconds across 22 launches per configuration. The command above ran twice with the same binaries. The table pools the raw samples from both runs. Before uses the one-worker parallel scheduler at `13576774e`. Reference and parallel columns use the revised build. Auto had all eight cores available.
 
 | Workload | Before | Reference | Parallel 1 | Parallel 2 | Parallel 4 | Parallel 8 | Auto |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 100,000 one-way rendezvous | 116.58 | 62.47 | 55.80 | 104.20 | 145.47 | 172.31 | 61.99 |
-| 100,000 round trips | 206.22 | 115.12 | 93.62 | 185.72 | 259.96 | 303.90 | 114.80 |
-| 200,000-message channel pipeline | 471.51 | 202.42 | 180.52 | 167.14 | 185.63 | 260.17 | 204.52 |
-| 64 independent arithmetic chains | — | 2,878.17 | 584.83 | 297.72 | 151.24 | 85.20 | 84.54 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100,000 one-way rendezvous | 55.99 | 61.97 | 22.89 | 106.17 | 144.98 | 172.29 | 61.57 |
+| 100,000 round trips | 93.30 | 111.55 | 39.37 | 188.33 | 262.94 | 301.97 | 112.45 |
+| 200,000-message channel pipeline | 180.53 | 205.08 | 78.50 | 165.57 | 183.23 | 258.52 | 206.65 |
+| 64 independent arithmetic chains | — | 2,894.79 | 586.94 | 269.65 | 136.82 | 76.65 | 75.93 |
 
-- One worker delivered 112%, 123%, 112% and 492% of reference throughput respectively. The arithmetic comparison includes the difference between the two engines' execution tiers. It does not isolate scheduling cost.
-- The rendezvous timings include the sender and receiver loops, channel wrappers, scheduling and resumption. Elapsed time divided by 100,000 gives 558 ns per one-way handoff and 936 ns per complete round trip on one worker, improvements of 2.09× and 2.20× against the same workload on the previous build. The historical 3.3 µs pipeline estimate measures a different operation. The 300 ns one-way objective remains open.
-- Only the arithmetic chains have sufficient independent work to assess eight-core scaling. Each task runs two million iterations, then sends one checksum. The final sum is 31,831,321. Speedups at two, four and eight workers were 1.96×, 3.87× and 6.86×. Eight-core efficiency was 85.8%, above the initial 80% target and below the 90% objective.
-- Auto selected parallel for arithmetic and reference for the channel programs. The pipeline has one producer, four handlers and a single collector. Eight workers increased synchronization costs. The two-party rendezvous also slowed down with extra workers. Auto is conservative and can miss improvements such as the two-worker pipeline result.
+- With one worker the parallel scheduler delivered 2.71×, 2.83×, 2.61×, 4.93× reference throughput respectively. The arithmetic comparison includes differences between execution tiers.
+- Dividing the one-worker rendezvous times by 100,000 gives 229 ns per one-way handoff and 394 ns per complete round trip. The measurements include the sender and receiver loops, channel wrappers, scheduling and resumption. The one-way result was 2.45× faster than the previous build. The scheduler forwards values through transient frames between transfers and checks the observed branch choices before committing.
+- Only the arithmetic chains have sufficient independent work to assess eight-core scaling. Each task runs two million iterations and sends one checksum. The final sum is 31,831,321. Speedups at two, four and eight workers were 2.18×, 4.29× and 7.66×. Eight-core efficiency was 95.7%. Workers spread siblings across stealable queues and batch consecutive pure turns. One worker rotates through ready peers at each quantum. Batching reduces dispatch costs, so speedup can exceed the core count.
+- Auto selected parallel for arithmetic and reference for the channel programs. To use the fast uncontended path explicitly, pass `--scheduler=parallel --scheduler-workers 1`. Adding workers to the two-party exchanges or the pipeline increased synchronization costs.
 
 ## Recording
 
@@ -35,9 +35,18 @@ These times include Trace v5 encoding, integrity checksums and file writes. Thro
 
 | Workload | Recorded 1 (ms) | Loss 1 | Recorded 8 (ms) | Loss 8 |
 | --- | ---: | ---: | ---: | ---: |
-| One-way | 67.79 | 17.7% | 71.23 | −141.9% |
-| Round trip | 111.66 | 16.2% | 118.43 | −156.6% |
-| Pipeline | 207.68 | 13.1% | 262.24 | 0.8% |
-| Compute | 609.25 | 4.0% | 91.56 | 6.9% |
+| One-way | 24.78 | 7.6% | 27.57 | -524.8% |
+| Round-trip | 43.13 | 8.7% | 48.37 | -524.3% |
+| Pipeline | 85.27 | 7.9% | 131.71 | -96.3% |
+| Compute | 602.73 | 2.6% | 83.27 | 8.0% |
 
-The negative losses on eight-worker rendezvous runs reflect a change in scheduling. Recording orders commits, so the current worker can resume a waiting channel peer directly, avoiding repeated cross-core transfers. These results do not measure the encoder in isolation. The initial 20% loss budget held for the measured pairs. The 10% objective did not hold across all pairs.
+The largest median throughput loss was 8.71%, equivalent to a 9.54% elapsed-time increase. Recording serializes commits, so eight-worker channel runs can use direct peer wakes and the same guarded paths as a single worker. This explains the negative losses. They include the change in scheduling. The recorder compresses repeated event patterns and continues to charge every logical event against the byte limit.
+
+These are workload and machine measurements. Scheduling noise, competing CPU load, the execution tier and different program shapes can change the results.
+
+## Repeatability
+
+| Series | One-way (ns) | Eight-core efficiency | Largest recording loss | Largest elapsed-time increase |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 232 | 94.8% | 9.63% | 10.66% |
+| 2 | 228 | 102.1% | 8.65% | 9.47% |

@@ -651,7 +651,8 @@ int run(const nvr::Image& image, Host& host, std::span<const std::string> argume
             }
             host.secrets.set_recording(true);
             nvm::ParallelTraceRecorder recorder(
-                std::move(manifest), limits.parallel_config.trace_max_bytes, limits.scheduler_metrics);
+                std::move(manifest), limits.parallel_config.trace_max_bytes, limits.scheduler_metrics,
+                nvm::ParallelTraceRecorder::Access::SchedulerExclusive);
             limits.parallel_trace_recorder = &recorder;
             const auto bindings = nvm::bind(image, host.registry);
             begin();

@@ -172,9 +172,14 @@ public:
         std::size_t reserved_bytes_ = 0;
     };
 
+    static constexpr std::uint64_t kPackingLimit = 4 * 1024 * 1024;
+
+    // SchedulerExclusive is for a run-private sink with all writers
+    // serialized by the scheduler and readers only after workers join.
+    enum class Access { Shared, SchedulerExclusive };
     ParallelTraceRecorder(ParallelTraceManifest manifest,
                           std::uint64_t max_bytes = 0,
-                          SchedulerMetrics* metrics = nullptr);
+                          SchedulerMetrics* metrics = nullptr, Access access = Access::Shared);
 
     // Phase 1 (pre-lock): reserves byte budget cleanly under OverflowPolicy.
     Reservation reserve(ParallelEventKind kind, std::size_t payload_bytes = 0);
@@ -185,6 +190,24 @@ public:
     // Convenience helper combining reserve + commit in one call.
     // Returns assigned commit_seq, or 0 if skipped/dropped/failed.
     std::uint64_t record(ParallelTraceEvent event);
+    // Fast references for payload-free events in the scheduler's commit
+    // order. On a dictionary miss use the ordinary reservation and codec.
+    template<ParallelEventKind kind>
+    void record_fixed(std::uint64_t task, std::uint64_t related, std::uint64_t object,
+                      std::int64_t value, std::uint64_t sequence, std::uint32_t worker) {
+        static_assert(kind == ParallelEventKind::TaskDispatch || kind == ParallelEventKind::TaskPark ||
+                      kind == ParallelEventKind::ChannelTransfer);
+        if (access_ == Access::SchedulerExclusive && next_seq_ <= kPackingLimit && !recent_.empty() &&
+            !truncated() && (!max_bytes_ || kFixedEventWireBytes <= max_bytes_ - committed_bytes_ - reserved_bytes_) &&
+            try_repeat(kind, task, related, object, value, sequence, worker)) {
+            ++next_seq_;
+            committed_bytes_ += kFixedEventWireBytes;
+            if (metrics_) metrics_->inc_trace_recorded(1, kFixedEventWireBytes);
+            return;
+        }
+        record({0, kind, task, related, object, value, sequence, worker, {}});
+    }
+
     void record_dispatches(std::uint64_t task, std::uint32_t worker, std::uint32_t count);
 
     bool overflow_failed() const noexcept {
@@ -211,11 +234,20 @@ public:
     static std::vector<std::uint8_t> encode_file(const ParallelTraceFile& file);
 
 private:
+    void reserve_run();
     std::uint64_t append_locked(ParallelTraceEvent event, std::size_t bytes);
     void release_reservation(std::size_t bytes) noexcept;
     std::size_t estimate_event_bytes(const ParallelTraceEvent& event) const noexcept;
     void apply_policy(ParallelTraceEvent& event);
 
+    static constexpr std::size_t kFixedEventWireBytes = 1 + 4 + 8 + 1 + 8 + 8 + 8 + 8 + 8 + 4 + 4;
+    static constexpr std::size_t kDictionarySize = 4096;
+    static std::size_t index(ParallelEventKind kind, std::uint64_t task, std::uint64_t related,
+                             std::uint64_t object, std::int64_t value, std::uint32_t worker) {
+        return (task ^ (related >> 16) ^ (object * 31) ^ (static_cast<std::uint64_t>(value) * 137) ^
+                (worker * 67) ^ (static_cast<unsigned>(kind) * 503)) & (kDictionarySize - 1);
+    }
+    Access access_;
     ParallelTraceManifest manifest_;
     std::uint64_t max_bytes_ = 0;
     SchedulerMetrics* metrics_ = nullptr;
@@ -228,10 +260,35 @@ private:
     // A missing sequence between literal events consumes one pair in
     // repeats_: distance to the source event and value_u64 increment.
     struct Recent {
-        std::size_t literal = 0;
         std::uint64_t sequence = 0;
         std::uint64_t value = 0;
+        std::uint64_t task = 0, related = 0, object = 0;
+        std::int64_t signed_value = 0;
+        std::uint32_t worker = 0;
+        ParallelEventKind kind{};
     };
+
+    // The dictionary is a hint. Check all fields and the exact delta,
+    // including across intervening literals and other repeated events.
+#if defined(__GNUC__) || defined(__clang__)
+    [[gnu::always_inline]]
+#endif
+    bool try_repeat(ParallelEventKind kind, std::uint64_t task, std::uint64_t related,
+                    std::uint64_t object, std::int64_t value, std::uint64_t sequence,
+                    std::uint32_t worker) {
+        auto& prior = recent_[index(kind, task, related, object, value, worker)];
+        const auto distance = next_seq_ - prior.sequence;
+        const auto delta = sequence - prior.value;
+        if (!prior.sequence || distance > UINT16_MAX || sequence < prior.value || delta > 255 ||
+            prior.task != task || prior.kind != kind || prior.worker != worker ||
+            prior.related != related || prior.object != object || prior.signed_value != value) return false;
+        if (repeats_.size() == 16384) reserve_run();
+        repeats_.push_back(static_cast<std::uint32_t>(distance | (delta << 16)));
+        prior.sequence = next_seq_;
+        prior.value = sequence;
+        return true;
+    }
+
     std::vector<Recent> recent_;
     std::vector<std::uint32_t> repeats_;
     std::vector<ParallelTraceEvent> events_;

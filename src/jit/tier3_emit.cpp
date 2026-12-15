@@ -402,6 +402,29 @@ private:
     }
 
     // r &= mask(w).
+    // r = the lanes of `run` of the value at `from`, from bit 0, the bits
+    // above them zero.
+    void gather_run(Gpr r, const mir::Location& from, const GatherRun& run) {
+        const unsigned end = unsigned{run.first} + run.length;
+        const unsigned lanes = run.lanes();
+        if (run.repeat == 0) {
+            load(r, from);
+            if (run.first != 0) a_.shift(Shift::shr, S64, r, Imm8{run.first});
+            if (end < 64) mask(r, run.length);
+            return;
+        }
+        // The run's bits with the last of them at bit 63, then shifted down
+        // arithmetically: the last bit fills every bit above the run's.
+        if (run.first == 0 && run.length == 32) {
+            a_.movsxd(r, rm(from));
+        } else {
+            load(r, from);
+            if (end < 64) a_.shift(Shift::shl, S64, r, Imm8{static_cast<std::uint8_t>(64 - end)});
+            a_.shift(Shift::sar, S64, r, Imm8{static_cast<std::uint8_t>(64 - run.length)});
+        }
+        mask(r, lanes);
+    }
+
     void mask(Gpr r, unsigned w) {
         if (w >= 64) return;
         if (w == 32) {
@@ -744,16 +767,22 @@ private:
             if (step.a_width > step.width) mask(gpr(ia.defs[0]), step.width);
             return;
         case Kind::Gather: {
-            const auto t = Gpr{ia.temps_gpr.at(0)};
-            a_.alu(Alu::xor_, S32, t, t);
-            for (std::size_t i = 0; i < step.bits.size(); ++i) {
-                load(scratch, ia.uses[i]);
-                if (step.bits[i] != 0) a_.shift(Shift::shr, S64, scratch, Imm8{static_cast<std::uint8_t>(step.bits[i])});
-                a_.alu(Alu::and_, S32, scratch, Imm32{1});
-                if (i != 0) a_.shift(Shift::shl, S64, scratch, Imm8{static_cast<std::uint8_t>(i)});
-                a_.alu(Alu::or_, S64, t, scratch);
+            // One run is computed in the result's register, which the run's
+            // source is read into first. Several collect in a temporary.
+            const bool one = step.runs.size() == 1;
+            const auto d = gpr(ia.defs[0]);
+            const auto t = one ? d : Gpr{ia.temps_gpr.at(0)};
+            if (!one) a_.alu(Alu::xor_, S32, t, t);
+            unsigned lane = 0;
+            for (std::size_t i = 0; i < step.runs.size(); ++i) {
+                const auto& run = step.runs[i];
+                const auto r = one ? d : scratch;
+                gather_run(r, ia.uses[i], run);
+                if (lane != 0) a_.shift(Shift::shl, S64, r, Imm8{static_cast<std::uint8_t>(lane)});
+                if (!one) a_.alu(Alu::or_, S64, t, r);
+                lane += run.lanes();
             }
-            a_.mov(S64, gpr(ia.defs[0]), t);
+            if (!one) a_.mov(S64, d, t);
             return;
         }
         case Kind::Budget: {

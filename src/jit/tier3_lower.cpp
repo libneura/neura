@@ -1269,18 +1269,25 @@ private:
             Step step;
             step.kind = Kind::Gather;
             step.inst = id;
-            std::vector<mir::Operand> uses;
-            for (std::uint32_t i = 0; i + 1 < in.count; i += 2) {
-                const auto bit_number = f_.extras[in.extra + i + 1];
-                if (bit_number >= 64) refuse("a gathered bit outside a register");
-                uses.push_back(any(use_as(f_.extras[in.extra + i], mir::RegClass::Gpr)));
-                step.bits.push_back(bit_number);
+            const std::uint32_t lanes = in.count / 2;
+            if (lanes > 64) refuse("a gather wider than a register");
+            for (std::uint32_t i = 0; i < lanes; ++i) {
+                if (f_.extras[in.extra + 2 * i + 1] >= 64) refuse("a gathered bit outside a register");
             }
-            if (step.bits.size() > 64) refuse("a gather wider than a register");
+            // Runs of one source's bits in order, each with its last bit
+            // repeated, take shifts; a sign extension is one such run.
+            step.runs = gather_runs(lanes, [&](std::size_t i) {
+                return std::pair{f_.extras[in.extra + 2 * i], f_.extras[in.extra + 2 * i + 1]};
+            });
+            std::vector<mir::Operand> uses;
+            for (const auto& run : step.runs) uses.push_back(any(use_as(run.source, mir::RegClass::Gpr)));
+            const bool one = uses.size() == 1;
             auto& inst = emit(std::move(step));
             inst.uses = std::move(uses);
             inst.defs.push_back(reg(vreg(id)));
-            inst.temps_gpr = 1;
+            // Several runs collect in a temporary: the result's register may
+            // be a source's.
+            if (!one) inst.temps_gpr = 1;
             return;
         }
         case Op::CounterAdd: {

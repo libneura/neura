@@ -1,5 +1,6 @@
 #pragma once
 
+#include "jit/gather_runs.hpp"
 #include "jit/mir.hpp"
 #include "lift/lowered_block.hpp"
 #include "nvm/tier3.hpp"
@@ -31,7 +32,7 @@ enum class Kind : std::uint8_t {
     CounterAdd,      // C (r12) += imm
     Lift,            // the IR Lift `inst` (LiftShape)
     Mask,            // defs[0] = uses[0] & mask(width)
-    Gather,          // defs[0] = bit `bits[i]` of uses[i], for each i
+    Gather,          // defs[0] = the lanes of `runs[i]` of uses[i], for each i, from lane 0
     Budget,          // deoptimizes when C + imm > room
     SwitchCheck,     // deoptimizes when uses[0] >= imm
     Guard,           // deoptimizes when uses[0] & 1 is 0
@@ -112,8 +113,8 @@ struct Step {
     bool checked = true;
     // StoreField, StoreElement, Append: whether the written field/element can hold a reference.
     bool ref_write = false;
-    // Gather: the bit of each use.
-    std::vector<std::uint32_t> bits;
+    // Gather: one run of lanes for each use (gather_runs.hpp).
+    std::vector<GatherRun> runs;
     // AllocObject, Append: the uses that are the helper's arguments (the
     // write-back's values follow them).
     std::uint32_t arguments = 0;

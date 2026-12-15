@@ -1204,10 +1204,29 @@ Region random_region(std::mt19937_64& rng) {
             case 7: {
                 op.code = Code::Gather;
                 op.dst = reg();
-                op.width = static_cast<std::uint8_t>(1 + rng() % 9);
                 op.index = static_cast<std::uint32_t>(region.gathers.size());
-                for (unsigned k = 0; k < op.width; ++k) {
-                    region.gathers.push_back({reg(), static_cast<std::uint32_t>(rng() % 64)});
+                if (rng() % 2) {
+                    op.width = static_cast<std::uint8_t>(1 + rng() % 9);
+                    for (unsigned k = 0; k < op.width; ++k) {
+                        region.gathers.push_back({reg(), static_cast<std::uint32_t>(rng() % 64)});
+                    }
+                    break;
+                }
+                // Runs of one register's bits in order with the last bit
+                // repeated (sign extensions, shifts and fields), which take
+                // shifts in place of one step for each bit.
+                op.width = static_cast<std::uint8_t>(1 + rng() % 64);
+                for (unsigned k = 0; k < op.width;) {
+                    const auto source = reg();
+                    const auto first = static_cast<std::uint32_t>(rng() % 64);
+                    const auto length = std::min<unsigned>({1 + static_cast<unsigned>(rng() % 40), 64 - first,
+                                                            static_cast<unsigned>(op.width) - k});
+                    for (unsigned j = 0; j < length; ++j) region.gathers.push_back({source, first + j});
+                    k += length;
+                    const auto repeat = std::min<unsigned>(rng() % 3 == 0 ? 0 : static_cast<unsigned>(rng() % 40),
+                                                           static_cast<unsigned>(op.width) - k);
+                    for (unsigned j = 0; j < repeat; ++j) region.gathers.push_back({source, first + length - 1});
+                    k += repeat;
                 }
                 break;
             }

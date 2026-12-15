@@ -1604,6 +1604,112 @@ NEURA_TEST(jit, tier_3_leaves_no_spilled_value_in_a_slot_a_later_state_calls_unc
     check_equal(fake.slots[0], std::uint64_t{100}, "slot 0 still holds its entry value");
 }
 
+// entry: a = slot 0, b = slot 1, C; then block 1: r = Gather of `lanes`
+// ((0: a, 1: b), bit) pairs; C + 1; WriteBack slot 2 = r; Leave at block 9.
+t3::Function gather_function(const std::vector<std::pair<unsigned, unsigned>>& lanes) {
+    Builder b(3);
+    const std::uint32_t sources[] = {b.value(0, t3::Op::EntryLoad, 64, 0), b.value(0, t3::Op::EntryLoad, 64, 1)};
+    const auto c = b.value(0, t3::Op::EntryCounter, 64, 0);
+    t3::Inst jump;
+    jump.op = t3::Op::Jump;
+    b.add(0, jump);
+    t3::Inst gather;
+    gather.op = t3::Op::Gather;
+    gather.imm = lanes.size();
+    gather.type = {t3::Type::Int, static_cast<std::uint8_t>(lanes.size())};
+    gather.extra = static_cast<std::uint32_t>(b.f.extras.size());
+    gather.count = static_cast<std::uint32_t>(2 * lanes.size());
+    for (const auto& [source, bit] : lanes) {
+        b.f.extras.push_back(sources[source]);
+        b.f.extras.push_back(bit);
+    }
+    const auto r = b.add(1, gather);
+    const auto c1 = b.value(1, t3::Op::CounterAdd, 64, 1, c);
+    const auto commit = b.state(c1, 3);
+    b.f.states[commit].slots[2] = {t3::StateSlot::Kind::Value, r};
+    b.f.states[commit].flags[2] = {t3::StateFlag::Kind::One, 0};
+    t3::Inst back;
+    back.op = t3::Op::WriteBack;
+    back.flags = t3::Effect;
+    back.state = commit;
+    b.add(1, back);
+    t3::Inst leave;
+    leave.op = t3::Op::Leave;
+    leave.operands[0] = c1;
+    leave.imm = 9;
+    b.add(1, leave);
+    return std::move(b.f);
+}
+
+// A Gather is compiled as runs of one source's bits in order, each with its
+// last bit repeated (src/jit/gather_runs.hpp): sign extensions, shifts by a
+// constant, bit tests and fields take shifts. Every shape gives the lanes of
+// the bit-by-bit definition, and one of several sources does too.
+NEURA_TEST(jit, tier_3_gathers_match_the_bit_by_bit_definition) {
+    if (!native_runs()) return;
+    using Lanes = std::vector<std::pair<unsigned, unsigned>>;
+    const auto run_of = [](Lanes& lanes, unsigned source, unsigned first, unsigned length, unsigned repeat) {
+        for (unsigned i = 0; i < length; ++i) lanes.emplace_back(source, first + i);
+        for (unsigned i = 0; i < repeat; ++i) lanes.emplace_back(source, first + length - 1);
+    };
+    std::vector<std::pair<std::string, Lanes>> shapes;
+    const auto shape = [&](const std::string& name, std::initializer_list<std::array<unsigned, 4>> runs) {
+        Lanes lanes;
+        for (const auto& r : runs) run_of(lanes, r[0], r[1], r[2], r[3]);
+        shapes.emplace_back(name, std::move(lanes));
+    };
+    // Sign extensions from every width class, to 64 lanes and to fewer.
+    for (const unsigned from : {1U, 2U, 8U, 16U, 17U, 31U, 32U, 33U, 63U}) {
+        shape("sign extension of " + std::to_string(from) + " to 64", {{0, 0, from, 64 - from}});
+        if (from < 40) shape("sign extension of " + std::to_string(from) + " to 40", {{0, 0, from, 40 - from}});
+    }
+    // Arithmetic and logical shifts by a constant, and one bit.
+    for (const unsigned k : {1U, 7U, 31U, 32U, 33U, 63U}) {
+        shape("arithmetic shift by " + std::to_string(k), {{0, k, 64 - k, k}});
+        shape("logical shift by " + std::to_string(k), {{0, k, 64 - k, 0}});
+        shape("bit " + std::to_string(k), {{0, k, 1, 0}});
+        shape("bit " + std::to_string(k) + " in every lane", {{0, k, 1, 63}});
+    }
+    // Fields inside a register, with and without their sign.
+    shape("a field of 12 from bit 20", {{0, 20, 12, 0}});
+    shape("a signed field of 12 from bit 20", {{0, 20, 12, 21}});
+    shape("a field of 40 from bit 8", {{0, 8, 40, 0}});
+    shape("a signed field of 40 from bit 8, 50 lanes", {{0, 8, 40, 10}});
+    // Several runs, of one source and of two.
+    shape("two halves exchanged", {{0, 32, 32, 0}, {0, 0, 32, 0}});
+    shape("halves of two sources", {{0, 0, 32, 0}, {1, 0, 32, 0}});
+    shape("bytes of two sources with their signs", {{1, 0, 8, 8}, {0, 8, 8, 8}, {1, 56, 8, 24}});
+    shape("bits out of order", {{0, 5, 1, 0}, {0, 3, 1, 0}, {1, 63, 1, 0}, {0, 0, 1, 0}, {1, 1, 1, 0}});
+    shape("a bit of each source in turn", {{0, 63, 1, 0}, {1, 63, 1, 0}, {0, 0, 1, 0}, {1, 0, 1, 0}});
+    const auto values = boundary_values(64, false);
+    std::size_t cases = 0;
+    std::size_t failures = 0;
+    std::string first;
+    for (const auto& [name, lanes] : shapes) {
+        const auto compiled = compile(gather_function(lanes));
+        check(compiled.program != nullptr, name + " compiles: " + compiled.failure);
+        if (!compiled.program) continue;
+        for (const auto a : values) {
+            for (const std::uint64_t b : std::initializer_list<std::uint64_t>{a, ~a, 0x8000000080008081ULL, 0x0123456789ABCDEFULL}) {
+                const std::uint64_t sources[] = {a, b};
+                std::uint64_t expected = 0;
+                for (std::size_t i = 0; i < lanes.size(); ++i) {
+                    expected |= ((sources[lanes[i].first] >> lanes[i].second) & 1U) << i;
+                }
+                const auto fake = run(*compiled.program, {a, b, 0x77});
+                ++cases;
+                if (fake.left_at == 9 && fake.slots[2] == expected && fake.slots[0] == a && fake.slots[1] == b) continue;
+                if (failures++ == 0) {
+                    first = name + " a=" + std::to_string(a) + " b=" + std::to_string(b) + ": result " +
+                            std::to_string(fake.slots[2]) + ", the lanes give " + std::to_string(expected);
+                }
+            }
+        }
+    }
+    check(failures == 0, "every gather gives its lanes: " + first);
+    check(cases > 2000, "the shapes ran");
+}
+
 NEURA_TEST(jit, tier_3_code_is_the_same_for_the_same_ir) {
     if (!native_runs()) return;
     lift::Instruction in;

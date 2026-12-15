@@ -26,6 +26,7 @@
 // - Budget, Poll, CheckRef, and State do what the interpreter does, the
 //   last three through helpers that run the interpreter's own code.
 #include "assembler.hpp"
+#include "gather_runs.hpp"
 #include "jit.hpp"
 
 #include "lift/evaluate.hpp"
@@ -318,18 +319,38 @@ private:
         check_register(op.dst);
         if (op.width > 64) throw GenerationError("a gather wider than a register");
         if (op.index + op.width > region_.gathers.size()) throw GenerationError("a gather outside its bits");
-        m_.move_immediate(T0, 0);
         for (unsigned i = 0; i < op.width; ++i) {
             const auto& bit = region_.gathers[op.index + i];
             check_register(bit.reg);
             if (bit.bit >= 64) throw GenerationError("a gathered bit outside a register");
-            // value |= ((reg >> bit) & 1) << i
-            m_.load(T1, bit.reg);
-            if (bit.bit != 0) m_.shift_immediate(Shift::LogicalRight, T1, bit.bit);
-            m_.move_immediate(T3, 1);
+        }
+        // Each run of one register's bits in order, its last bit repeated,
+        // takes shifts (gather_runs.hpp): a sign extension is one run.
+        const auto runs = gather_runs(op.width, [&](std::size_t i) {
+            const auto& bit = region_.gathers[op.index + i];
+            return std::pair{bit.reg, bit.bit};
+        });
+        const auto keep = [&](unsigned lanes) {
+            if (lanes >= 64) return;
+            m_.move_immediate(T3, (std::uint64_t{1} << lanes) - 1);
             m_.alu(Alu::And, T1, T3);
-            if (i != 0) m_.shift_immediate(Shift::Left, T1, i);
+        };
+        m_.move_immediate(T0, 0);
+        unsigned lane = 0;
+        for (const auto& run : runs) {
+            const unsigned end = unsigned{run.first} + run.length;
+            m_.load(T1, run.source);
+            if (run.repeat == 0) {
+                if (run.first != 0) m_.shift_immediate(Shift::LogicalRight, T1, run.first);
+                if (end < 64) keep(run.length);
+            } else {
+                if (end < 64) m_.shift_immediate(Shift::Left, T1, 64 - end);
+                m_.shift_immediate(Shift::ArithmeticRight, T1, 64 - run.length);
+                keep(run.lanes());
+            }
+            if (lane != 0) m_.shift_immediate(Shift::Left, T1, lane);
             m_.alu(Alu::Or, T0, T1);
+            lane += run.lanes();
         }
         m_.store(op.dst, T0);
     }

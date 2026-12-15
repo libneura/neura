@@ -1070,6 +1070,32 @@ NEURA_TEST(tier3, a_lookup_and_its_kind_hold_across_an_inline_allocation_append_
     }
 }
 
+// A class test or a cast looks its handle up letting nil through (imm bit
+// 0). After the strict lookup of the same handle, which deoptimizes on nil,
+// that lookup finds the same entry and goes; a strict lookup after a
+// nil-tolerant one stays, because it still has nil to reject.
+NEURA_TEST(tier3, a_lookup_that_lets_nil_through_goes_after_the_strict_lookup_of_its_handle_and_not_the_reverse) {
+    for (const bool strict_first : {true, false}) {
+        const std::string what = strict_first ? "strict first" : "nil-tolerant first";
+        Straight s(2, 64);
+        auto& ir = s.ir;
+        make_reference(ir, 0, {s.entry.slot[0]});
+        const auto test = list_test(ir);
+        const auto first = lookup_of(ir, s.body, s.entry.slot[0], s.state);
+        ir.f.insts[first].imm = strict_first ? 0 : 1;
+        const auto second = lookup_of(ir, s.body, s.entry.slot[0], s.state);
+        ir.f.insts[second].imm = strict_first ? 1 : 0;
+        const auto kind = kind_check_of(ir, s.body, second, test, s.state);
+        ir.deopt(s.body, s.entry.counter, s.state);
+        ir.finish();
+        d3::number_values(ir.f, ir.counts);
+        check(ir.present(first), what + ": the first lookup stays");
+        check_equal(!ir.present(second), strict_first, what + ": the second lookup goes");
+        check_equal(ir.f.insts[kind].operands[0], strict_first ? first : second,
+                    what + ": the entry the kind check tests");
+    }
+}
+
 // The same at a join: what one arm of a branch does decides what the block
 // after the two arms inherits from the block before them.
 NEURA_TEST(tier3, a_lookup_holds_after_a_branch_one_arm_of_which_allocates_or_appends_inline_and_its_length_does_not) {

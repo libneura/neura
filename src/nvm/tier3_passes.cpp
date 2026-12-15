@@ -1019,7 +1019,17 @@ bool number_pure(Function& f, Counts& counts) {
             }
             Key own;
             if (heap_key(in, repl, memory, own)) {
-                const auto found = table.find(own);
+                auto found = table.find(own);
+                if (found == table.end() && in.op == Op::Lookup && (in.imm & 1U) != 0) {
+                    // A lookup that lets nil through (of a class test or a
+                    // cast) after the strict lookup of the same handle: that
+                    // one deoptimized on nil, so here the handle is not nil
+                    // and the entry is the one it found. The reverse does
+                    // not hold: a strict lookup has its own nil check.
+                    Key strict = own;
+                    strict[2] = in.imm & ~std::uint64_t{1};
+                    found = table.find(strict);
+                }
                 if (found != table.end()) {
                     repl.set(id, found->second);
                     removed.push_back(id);

@@ -86,6 +86,12 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
     const auto& entry = image_.kernels[exit.immediate];
     const auto count = info.param_count;
 
+    // Each role below writes its own ABI payload before the thunk runs.
+    // Only result slots and output buffers need an initial zero value.
+    struct alignas(16) Cell {
+        unsigned char bytes[32];
+    };
+    std::array<Cell, max_kernel_params> cells;
     // Resolve the arguments and the lengths and values the formulas see.
     std::array<std::uint64_t, max_kernel_params> values{};
     std::array<Heap::Ref, max_kernel_params> items{};
@@ -94,6 +100,9 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
         const auto kind = info.params[p];
         if (kernels::scalar_kind(kind)) {
             values[p] = formula_scalar(kind, args[a]);
+            // The binding already gives us the parameter index. Pack the
+            // scalar now instead of searching for its argument again.
+            store_scalar(kind, args[a], cells[p].bytes);
         } else {
             items[p] = typed_entry(args[a], exit.arguments[a].type);
             values[p] = heap_.length(items[p]);
@@ -112,12 +121,8 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
         sizes[info.buffers[i].param] = kernels::evaluate(info.buffers[i].size, values.data());
     }
     if (kernel_buffers_.size() < count) kernel_buffers_.resize(count);
-    struct alignas(16) Cell {
-        unsigned char bytes[32];
-    };
-    std::array<Cell, max_kernel_params> cells{};
     std::array<std::uint64_t, max_kernel_params> results{};
-    std::array<void*, max_kernel_params> pointers{};
+    std::array<void*, max_kernel_params> pointers;
     // The C ABI can pad between a pointer and a uint64_t, as on wasm32.
     // The view declarations all use the same pointer/length layout.
     const auto view = [](Cell& cell, const void* data, std::uint64_t length) {
@@ -154,12 +159,7 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
         pointers[p] = cell.bytes;
         switch (binding.roles[p]) {
         case Role::Argument: {
-            if (kernels::scalar_kind(kind)) {
-                const auto a = static_cast<std::size_t>(
-                    std::ranges::find(binding.arguments, p) - binding.arguments.begin());
-                store_scalar(kind, args[a], cell.bytes);
-                break;
-            }
+            if (kernels::scalar_kind(kind)) break;
             const auto item = items[p];
             const auto element = kernels::element_kind(kind);
             const bool read_only = kind == Kind::Text || kind == Kind::Bytes || kernels::view_kind(kind);

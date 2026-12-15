@@ -95,8 +95,10 @@ void store(std::uint64_t address, unsigned bytes, std::uint64_t value) {
 // The entry of `handle` through the published handle table, or 0.
 std::uint64_t lookup(const Context& context, std::uint64_t handle) {
     const auto* table = static_cast<const Heap::HandleTable*>(context.handle_table);
+    if (table == nullptr) return 0;
+    if (handle < table->flat_limit) return reinterpret_cast<std::uintptr_t>(table->flat[handle]);
     const auto page = handle >> Heap::handle_page_bits();
-    if (table == nullptr || page >= table->count) return 0;
+    if (page >= table->count) return 0;
     const auto address = reinterpret_cast<std::uintptr_t>(table->pages[page]);
     if (address == 0) return 0;
     return load(address + Heap::page_entries_offset() + 8 * (handle & Heap::handle_page_mask()), 8);
@@ -159,6 +161,7 @@ bool allocate_inline(Context& context, std::uint32_t layout, std::uint64_t field
     const auto zeroed = (fields + 63) / 64 + fields;
     if (zeroed != 0) std::memset(block + Heap::initialized_offset(), 0, static_cast<std::size_t>(8 * zeroed));
     store(page + Heap::page_entries_offset() + 8 * (h & Heap::handle_page_mask()), 8, address);
+    if (h < table->flat_limit) store(reinterpret_cast<std::uintptr_t>(table->flat) + 8 * h, 8, address);
     store(page + Heap::page_live_offset(), 8, load(page + Heap::page_live_offset(), 8) + 1);
     if (context.gc_sequence_write)
         store(page + Heap::page_charge_offset(), 8, load(page + Heap::page_charge_offset(), 8) + Heap::page_charge(cells));
@@ -464,6 +467,10 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 const auto entry = operand(0);
                 store(field_address(entry, in.imm, in.aux), 8, operand(1));
                 dirty_row(entry);
+                if ((in.flags & RefWrite) != 0 && context.old_gen_dirty != nullptr &&
+                    (load(entry + Heap::flags_offset(), 1) & Heap::old_gen_flag_mask()) != 0) {
+                    *context.old_gen_dirty = 1;
+                }
                 const auto flags = entry + Heap::initialized_offset() + 8 * (in.imm / 64);
                 store(flags, 8, load(flags, 8) | (std::uint64_t{1} << (in.imm % 64)));
                 break;
@@ -471,7 +478,8 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
             case Op::StoreElement: {
                 const auto bytes = element_bytes(operand(2), in.imm);
                 store(operand(0) + operand(1) * bytes, bytes, operand(3));
-                if (concurrent_variant(fn.variant)) *context.gc_sequence_write = 1;
+                if (concurrent_variant(fn.variant) && (in.flags & ScalarWrite) == 0) *context.gc_sequence_write = 1;
+                if ((in.flags & RefWrite) != 0 && context.old_gen_dirty != nullptr) *context.old_gen_dirty = 1;
                 break;
             }
             case Op::StoreGlobal:
@@ -479,18 +487,30 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 context.global_initialized[in.imm] = 1;
                 break;
             case Op::AllocObject:
-            case Op::Append: {
+            case Op::Append:
+            case Op::FastOp: {
                 bool fast = false;
                 std::uint64_t result = 0;
                 if (in.op == Op::AllocObject) {
                     fast = allocate_inline(context, static_cast<std::uint32_t>(fn.exits[in.aux]->immediate), in.imm, result);
                     context.fast_allocations += fast ? 1 : 0;
+                } else if (in.op == Op::FastOp) {
+                    gather_arguments();
+                    if (context.heap_functions.fast_op != nullptr) {
+                        result = context.heap_functions.fast_op(&context, in.imm, arguments.data(),
+                                                                static_cast<std::uint32_t>(arguments.size()));
+                        fast = result != 0;
+                    }
                 } else {
                     bool failed = false;
                     fast = append_inline(context, operand(1), operand(2), &failed);
                     if (failed) return {Outcome::Exception, 0};
                     if (fast) {
                         dirty_row(operand(1));
+                        if ((in.flags & RefWrite) != 0 && context.old_gen_dirty != nullptr &&
+                            (load(operand(1) + Heap::flags_offset(), 1) & Heap::old_gen_flag_mask()) != 0) {
+                            *context.old_gen_dirty = 1;
+                        }
                         ++context.fast_appends;
                     }
                 }
@@ -499,7 +519,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                     values[id] = result;
                     break;
                 }
-                gather_arguments();
+                if (in.op != Op::FastOp) gather_arguments();
                 context.C = operand(0);
                 if (fn.states[in.state].caller != none) {
                     // Inside inlined code: every frame materialized, the
@@ -512,6 +532,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                     return {Outcome::Leave, 0};
                 }
                 // The helper (R3), after the frame is written back.
+                if (fn.states[in.state].kernel_steps != none) context.K = values[fn.states[in.state].kernel_steps];
                 helpers.write_back(&context, &fn, in.state, values.data());
                 const auto status = helpers.helper(&context, fn.exits[in.aux], arguments.data(),
                                                    static_cast<std::uint32_t>(arguments.size()), &result);
@@ -525,6 +546,68 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                     return {Outcome::Exception, 0};
                 }
                 break;
+            case Op::TextEqual: {
+                const auto a = operand(0);
+                const auto b = operand(1);
+                if (a == b) {
+                    values[id] = 1;
+                    break;
+                }
+                const auto len = load(a + Heap::length_offset(), 8);
+                if (len != load(b + Heap::length_offset(), 8)) {
+                    values[id] = 0;
+                    break;
+                }
+                const auto* pa = reinterpret_cast<const void*>(a + Heap::inline_data_offset());
+                const auto* pb = reinterpret_cast<const void*>(b + Heap::inline_data_offset());
+                values[id] = (len == 0 || std::memcmp(pa, pb, static_cast<std::size_t>(len)) == 0) ? 1 : 0;
+                break;
+            }
+            case Op::TextKernel: {
+                const auto c = operand(0);
+                const auto entry = operand(1);
+                const auto k_next = operand(2);
+                const auto total = c + (k_next - context.K) + in.aux;
+                if (total > context.room) {
+                    return deoptimize(in, Reason::Budget);
+                }
+                const auto len = static_cast<std::size_t>(load(entry + Heap::length_offset(), 8));
+                const auto* bytes = reinterpret_cast<const std::uint8_t*>(entry + Heap::inline_data_offset());
+                const auto is_space = [](std::uint8_t b) { return b == 32U || (b >= 9U && b <= 13U); };
+                switch (static_cast<TextKernelKind>(in.imm)) {
+                case TextKernelKind::SpacePrefix: {
+                    std::size_t i = 0;
+                    while (i < len && is_space(bytes[i])) ++i;
+                    values[id] = i;
+                    break;
+                }
+                case TextKernelKind::SpaceSuffix: {
+                    std::size_t i = len;
+                    while (i > 0 && is_space(bytes[i - 1])) --i;
+                    values[id] = i;
+                    break;
+                }
+                case TextKernelKind::BlankPrefix: {
+                    std::size_t i = 0;
+                    while (i < len && bytes[i] <= 32U) ++i;
+                    values[id] = i;
+                    break;
+                }
+                case TextKernelKind::BlankSuffix: {
+                    std::size_t i = len;
+                    while (i > 0 && bytes[i - 1] <= 32U) --i;
+                    values[id] = i;
+                    break;
+                }
+                case TextKernelKind::HashString: {
+                    std::uint32_t h = 0;
+                    for (std::size_t i = 0; i < len; ++i) h = h * 31U + bytes[i];
+                    values[id] = h;
+                    break;
+                }
+                }
+                break;
+            }
             }
         }
         if (next == none) throw std::logic_error("tier 3: a block ended without a terminator");

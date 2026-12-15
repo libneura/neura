@@ -72,6 +72,7 @@ void for_each_operand_position(const Inst& in, Visit&& visit) {
     case Op::Select:
     case Op::AllocObject:
     case Op::Append:
+    case Op::FastOp:
     case Op::Return:
         for (std::uint32_t i = 0; i < in.count; ++i) visit(operand_slots + i);
         break;
@@ -162,6 +163,8 @@ bool hoist_invariants(const nvr::Image& image, Function& f, Counts& counts,
                       std::span<const LoopSite> checked_loops = {});
 // Bounds checks covered by stable heap metadata and a preheader guard.
 bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> checked_loops = {});
+// Storage-width guards in loop preheaders for invariant narrow collections.
+bool guard_storage_widths(Function& f, Counts& counts, std::span<const LoopSite> checked_loops = {});
 
 // A natural loop with a single header that dominates it.
 struct Loop {

@@ -72,7 +72,8 @@ inline bool changes_lengths(const Inst& in) {
     case Op::Helper:
     case Op::Call:
     case Op::AllocObject:
-    case Op::Append: return true;
+    case Op::Append:
+    case Op::FastOp: return true;
     case Op::StateCall: return (in.flags & CheckReference) == 0;
     default: return false;
     }

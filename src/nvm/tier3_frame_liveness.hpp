@@ -208,6 +208,7 @@ inline bool precommit_deopt(const Inst& inst) {
     case Op::Deopt:
     case Op::Guard:
     case Op::Budget:
+    case Op::TextKernel:
     case Op::SwitchCheck:
     case Op::CheckNotNil:
     case Op::Lookup:

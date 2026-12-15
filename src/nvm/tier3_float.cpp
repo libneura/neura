@@ -435,6 +435,7 @@ BitsUse bits_use(const Function& f, const Inst& in, unsigned position) {
     case Op::Widen:
     case Op::AllocObject:
     case Op::Append:
+    case Op::FastOp:
     case Op::Select: return BitsUse::Sensitive;
     case Op::Canon: return insensitive(in.type.width);
     case Op::Sqrt: return BitsUse::Insensitive64;

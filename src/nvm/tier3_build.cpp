@@ -286,6 +286,34 @@ bool inline_sqrt(const nvr::Image& image, const nvr::Exit& exit) {
            binary64(entry.parameter_types[0]) && binary64(entry.result_type);
 }
 
+std::optional<TextKernelKind> inline_text_kernel(const nvr::Image& image, const nvr::Exit& exit) {
+    if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::Kernel) return std::nullopt;
+    if (exit.immediate >= image.kernels.size() || exit.arguments.size() != 1) return std::nullopt;
+    const auto& entry = image.kernels[exit.immediate];
+    if (entry.abi_version != 1 || entry.parameter_types.size() != 1) return std::nullopt;
+    if (exit.arguments[0].type >= image.types.size() || image.types[exit.arguments[0].type].kind != nvr::TypeKind::Text)
+        return std::nullopt;
+    if (entry.parameter_types[0] >= image.types.size() ||
+        image.types[entry.parameter_types[0]].kind != nvr::TypeKind::Text)
+        return std::nullopt;
+    if (entry.result_type >= image.types.size()) return std::nullopt;
+    const auto* info = kernels::find_kernel(entry.name, entry.abi_version);
+    if (!info || info->param_count != 1 || info->params[0] != kernels::Kind::Text || info->buffer_count != 0)
+        return std::nullopt;
+    const auto& rt = image.types[entry.result_type];
+    if (entry.name == "neura.text.space_prefix_length" && rt.kind == nvr::TypeKind::Signed && rt.width == 64)
+        return TextKernelKind::SpacePrefix;
+    if (entry.name == "neura.text.space_suffix_start" && rt.kind == nvr::TypeKind::Signed && rt.width == 64)
+        return TextKernelKind::SpaceSuffix;
+    if (entry.name == "neura.text.blank_prefix_length" && rt.kind == nvr::TypeKind::Signed && rt.width == 64)
+        return TextKernelKind::BlankPrefix;
+    if (entry.name == "neura.text.blank_suffix_start" && rt.kind == nvr::TypeKind::Signed && rt.width == 64)
+        return TextKernelKind::BlankSuffix;
+    if (entry.name == "neura.hash.string" && rt.kind == nvr::TypeKind::Unsigned && rt.width == 32)
+        return TextKernelKind::HashString;
+    return std::nullopt;
+}
+
 // Most (assigned slot, flag) entries all frame states of a function may hold.
 constexpr std::uint64_t max_state_entries = std::uint64_t{1} << 23;
 constexpr std::size_t max_instructions = std::size_t{1} << 21;
@@ -361,10 +389,13 @@ private:
         // A function with an inline kernel keeps K as an SSA value, and its
         // native code depends on the floating-point environment.
         for (const auto& op : region_.code) {
-            if (op.code == Code::Helper && op.index < region_.exits.size() &&
-                inline_sqrt(image_, *region_.exits[op.index])) {
-                f_->inline_kernels = true;
-                f_->uses_float = true;
+            if (op.code == Code::Helper && op.index < region_.exits.size()) {
+                if (inline_sqrt(image_, *region_.exits[op.index])) {
+                    f_->inline_kernels = true;
+                    f_->uses_float = true;
+                } else if (inline_text_kernel(image_, *region_.exits[op.index])) {
+                    f_->inline_kernels = true;
+                }
             }
         }
         // The most words a Return hands over (Context::result_words).
@@ -1076,6 +1107,7 @@ private:
         case StateOp::ReadElement:
         case StateOp::ReadVersion:
         case StateOp::ReadComponent:
+        case StateOp::TextEqual:
         case StateOp::ClassIs:
         case StateOp::ClassCast: break;
         case StateOp::WriteField:
@@ -1107,7 +1139,17 @@ private:
         }
         case StateOp::WriteField: {
             const auto entry = typed_entry(args[0], types[0].type, state, exit.receiver_non_nil);
-            heap_op(Op::StoreField, {}, entry, args[1], none, none, exit.immediate, f_->type_tests[type_test(types[0].type)].words);
+            const auto id = heap_op(Op::StoreField, {}, entry, args[1], none, none, exit.immediate,
+                                    f_->type_tests[type_test(types[0].type)].words);
+            bool is_ref = true;
+            const auto& obj_type = image_.types[types[0].type];
+            if (obj_type.kind == nvr::TypeKind::Object && obj_type.reference < image_.layouts.size()) {
+                const auto& fields = image_.layouts[obj_type.reference].fields;
+                if (exit.immediate < fields.size()) {
+                    is_ref = nvr::is_reference(image_.types[fields[exit.immediate]].kind);
+                }
+            }
+            if (is_ref) f_->insts[id].flags |= RefWrite;
             break;
         }
         case StateOp::ReadGlobal:
@@ -1146,13 +1188,19 @@ private:
             const auto word = arithmetic(lift::Opcode::Add, first, constant(exit.immediate, integer(bits_of(exit.immediate))),
                                          state);
             const auto data = heap_op(Op::LoadData, {Type::Ptr, 0}, entry);
-            const auto storage = heap_op(Op::LoadStorage, integer(8), entry);
+            const auto storage = constant(8, integer(8));
             // The component rides in aux: its own alias class (Memory).
             const auto component = static_cast<std::uint32_t>(exit.immediate);
             if (exit.operation == StateOp::ReadComponent) {
                 result = heap_op(Op::LoadElement, result_type, data, word, storage, none, 8, component, bounds);
             } else {
-                heap_op(Op::StoreElement, {}, data, word, storage, args[2], 8, component, bounds);
+                const auto id = heap_op(Op::StoreElement, {}, data, word, storage, args[2], 8, component, bounds);
+                if (exit.immediate < components->size() &&
+                    nvr::is_reference(image_.types[(*components)[exit.immediate]].kind)) {
+                    f_->insts[id].flags |= RefWrite;
+                } else {
+                    f_->insts[id].flags |= ScalarWrite;
+                }
             }
             break;
         }
@@ -1169,12 +1217,22 @@ private:
                 heap_op(Op::Widen, {}, args[0], args[1], args[2], none, 0, none, bounds);
                 break;
             }
+            const auto& col_type = image_.types[types[0].type];
             const auto data = heap_op(Op::LoadData, {Type::Ptr, 0}, entry);
-            const auto storage = heap_op(Op::LoadStorage, integer(8), entry);
+            const auto storage = (col_type.kind == nvr::TypeKind::Text || col_type.kind == nvr::TypeKind::Bytes)
+                                     ? constant(1, integer(8))
+                                     : declared == 8 ? constant(8, integer(8))
+                                                     : heap_op(Op::LoadStorage, integer(8), entry);
             if (exit.operation == StateOp::ReadElement) {
                 result = heap_op(Op::LoadElement, result_type, data, args[1], storage, none, declared, none, bounds);
             } else {
-                heap_op(Op::StoreElement, {}, data, args[1], storage, args[2], declared, none, bounds);
+                const auto id = heap_op(Op::StoreElement, {}, data, args[1], storage, args[2], declared, none, bounds);
+                if ((col_type.kind == nvr::TypeKind::Array || col_type.kind == nvr::TypeKind::List) &&
+                    nvr::is_reference(image_.types[col_type.reference].kind)) {
+                    f_->insts[id].flags |= RefWrite;
+                } else {
+                    f_->insts[id].flags |= ScalarWrite;
+                }
             }
             break;
         }
@@ -1182,6 +1240,12 @@ private:
             const auto entry = typed_entry(args[0], types[0].type, state);
             result = image_.types[types[0].type].kind == nvr::TypeKind::List ? heap_op(Op::LoadVersion, result_type, entry)
                                                                              : constant(0, result_type);
+            break;
+        }
+        case StateOp::TextEqual: {
+            const auto left = typed_entry(args[0], types[0].type, state);
+            const auto right = typed_entry(args[1], types[1].type, state);
+            result = heap_op(Op::TextEqual, result_type, left, right);
             break;
         }
         case StateOp::ClassIs:
@@ -1227,26 +1291,81 @@ private:
         const bool allocates = exit.operation == nvr::StateOp::AllocateObject && arguments.empty() &&
                                exit.immediate < image_.layouts.size();
         const bool appends = arguments.size() == 2 && scalar_append(image_, exit);
-        if (!allocates && !appends) return false;
+        std::uint64_t fast_spec = 0;
+        if (!allocates && !appends) {
+            const auto pack = [](FastOpKind kind, std::uint32_t result_type, std::uint64_t extra = 0) {
+                return static_cast<std::uint64_t>(kind) | (std::uint64_t{result_type} << 8) | (extra << 40);
+            };
+            const auto& fn_types = image_.functions[region_.function].frame_types;
+            if (exit.operation == nvr::StateOp::TextSlice && arguments.size() == 3 && !exit.arguments.empty()) {
+                fast_spec = pack(FastOpKind::TextSlice, exit.arguments[0].type);
+            } else if (exit.operation == nvr::StateOp::ScalarText && arguments.size() == 1 &&
+                       !exit.arguments.empty() && exit.result_slot != none && exit.result_slot < fn_types.size()) {
+                const auto& arg_t = image_.types[exit.arguments[0].type];
+                if (arg_t.kind == nvr::TypeKind::Bool || arg_t.kind == nvr::TypeKind::Unsigned ||
+                    arg_t.kind == nvr::TypeKind::Signed) {
+                    const std::uint64_t k = arg_t.kind == nvr::TypeKind::Bool     ? 0U
+                                            : arg_t.kind == nvr::TypeKind::Unsigned ? 1U
+                                                                                    : 2U;
+                    const std::uint64_t extra = k | (std::uint64_t{arg_t.width} << 8);
+                    fast_spec = pack(FastOpKind::IntText, fn_types[exit.result_slot], extra);
+                }
+            } else if (exit.operation == nvr::StateOp::ConcatText && arguments.size() >= 2 &&
+                       arguments.size() <= 16 && exit.result_slot != none && exit.result_slot < fn_types.size()) {
+                fast_spec = pack(FastOpKind::ConcatText, fn_types[exit.result_slot]);
+            } else if (exit.operation == nvr::StateOp::AllocateCollection && arguments.empty() &&
+                       exit.immediate < image_.types.size() &&
+                       nvr::collection_components(image_, exit.immediate) == nullptr) {
+                const auto& col_t = image_.types[exit.immediate];
+                if (col_t.kind == nvr::TypeKind::Array || col_t.kind == nvr::TypeKind::List) {
+                    const std::uint64_t is_list = col_t.kind == nvr::TypeKind::List ? 1U : 0U;
+                    const std::uint64_t w = static_cast<std::uint64_t>(declared_bytes(exit.immediate));
+                    fast_spec = pack(FastOpKind::AllocEmptyCollection, exit.immediate, is_list | (w << 1));
+                }
+            } else if (exit.operation == nvr::StateOp::ConstructText && arguments.size() == 1 &&
+                       !exit.arguments.empty() && exit.immediate < image_.types.size() &&
+                       exit.arguments[0].type < (std::uint32_t{1} << 20)) {
+                const auto& dst_t = image_.types[exit.immediate];
+                const auto& src_t = image_.types[exit.arguments[0].type];
+                if ((dst_t.kind == nvr::TypeKind::Text || dst_t.kind == nvr::TypeKind::Bytes) &&
+                    (src_t.kind == nvr::TypeKind::Array || src_t.kind == nvr::TypeKind::List)) {
+                    const std::uint64_t is_text = dst_t.kind == nvr::TypeKind::Text ? 1U : 0U;
+                    const std::uint64_t src_list = src_t.kind == nvr::TypeKind::List ? 1U : 0U;
+                    const std::uint64_t extra = is_text | (src_list << 1) | (std::uint64_t{exit.arguments[0].type} << 4);
+                    fast_spec = pack(FastOpKind::ConstructText, exit.immediate, extra);
+                }
+            }
+            if (fast_spec == 0) return false;
+        }
         std::uint32_t entry = none;
         if (appends) entry = typed_entry(arguments[0], exit.arguments[0].type, entry_state(op.block));
         const auto charged = counter_add(read(c_var(), cur_), 1);
         def_[cur_][c_var()] = charged;
         Inst in;
-        in.op = allocates ? Op::AllocObject : Op::Append;
+        in.op = allocates ? Op::AllocObject : appends ? Op::Append : Op::FastOp;
         in.operands[0] = charged;
         if (appends) {
             in.operands[1] = entry;
             in.operands[2] = arguments[1];
         }
         in.aux = op.index;
-        in.imm = allocates ? image_.layouts[exit.immediate].fields.size() : declared_bytes(exit.arguments[0].type);
+        in.imm = allocates ? image_.layouts[exit.immediate].fields.size()
+                           : appends ? declared_bytes(exit.arguments[0].type) : fast_spec;
         in.flags = Effect;
+        if (appends) {
+            const auto& col_type = image_.types[exit.arguments[0].type];
+            if (col_type.kind == nvr::TypeKind::List && nvr::is_reference(image_.types[col_type.reference].kind)) {
+                in.flags |= RefWrite;
+            }
+        }
         in.state = commit_state(op.block, charged);
-        in.type = allocates ? slot_type_or(exit.result_slot, ValueType{Type::Ref, 64}) : ValueType{};
+        in.type = (allocates || fast_spec != 0) ? slot_type_or(exit.result_slot, ValueType{Type::Ref, 64}) : ValueType{};
         set_extras(in, arguments);
         const auto id = emit(std::move(in));
-        if (op.dst != none) write(op.dst, allocates ? id : constant(0, slot_type_or(exit.result_slot, integer(64))), true);
+        if (op.dst != none) {
+            write(op.dst, (allocates || fast_spec != 0) ? id : constant(0, slot_type_or(exit.result_slot, integer(64))),
+                  true);
+        }
         terminate(Op::Jump);
         return true;
     }
@@ -1422,6 +1541,54 @@ private:
                 if (op.dst != none) write(op.dst, id, true);
                 terminate(Op::Jump);
                 return true;
+            }
+            if (!call && arguments.size() == 1) {
+                if (const auto tk = inline_text_kernel(image_, exit)) {
+                    const auto state = entry_state(op.block);
+                    const auto entry = typed_entry(arguments[0], exit.arguments[0].type, state);
+                    const auto len = heap_op(Op::LoadLength, integer(64), entry);
+                    Inst shr;
+                    shr.op = Op::Lift;
+                    shr.lifted.op = lift::Opcode::ShiftRight;
+                    shr.lifted.width = 64;
+                    shr.operands[0] = len;
+                    shr.operands[1] = constant(6, integer(3));
+                    shr.type = integer(64);
+                    const auto q = emit(std::move(shr));
+                    Inst add1;
+                    add1.op = Op::Lift;
+                    add1.lifted.op = lift::Opcode::AddWrapping;
+                    add1.lifted.width = 64;
+                    add1.operands[0] = q;
+                    add1.operands[1] = constant(1, integer(1));
+                    add1.type = integer(64);
+                    const auto cost = emit(std::move(add1));
+                    Inst kadd;
+                    kadd.op = Op::Lift;
+                    kadd.lifted.op = lift::Opcode::AddWrapping;
+                    kadd.lifted.width = 64;
+                    kadd.operands[0] = read(k_var(), cur_);
+                    kadd.operands[1] = cost;
+                    kadd.type = integer(64);
+                    const auto k_next = emit(std::move(kadd));
+                    const auto c = read(c_var(), cur_);
+                    Inst tk_inst;
+                    tk_inst.op = Op::TextKernel;
+                    tk_inst.operands[0] = c;
+                    tk_inst.operands[1] = entry;
+                    tk_inst.operands[2] = k_next;
+                    tk_inst.imm = static_cast<std::uint64_t>(*tk);
+                    tk_inst.aux = 1;
+                    tk_inst.flags = Checked;
+                    tk_inst.state = state;
+                    tk_inst.type = *tk == TextKernelKind::HashString ? integer(32) : integer(64);
+                    const auto id = emit(std::move(tk_inst));
+                    def_[cur_][c_var()] = counter_add(c, 1);
+                    def_[cur_][k_var()] = k_next;
+                    if (op.dst != none) write(op.dst, id, true);
+                    terminate(Op::Jump);
+                    return true;
+                }
             }
             if (!call && fast_path(op, exit, arguments)) return true;
             // The block's step, the commit, and the frame the reference sees.
@@ -1647,6 +1814,7 @@ private:
         for (std::uint32_t s = 0; s < f_->states.size(); ++s) {
             auto& state = f_->states[s];
             if (state.blocks != none) state.blocks = find(state.blocks);
+            if (state.kernel_steps != none) state.kernel_steps = find(state.kernel_steps);
             slot_values[s].assign(count, none);
             flag_values[s].assign(count, none);
             for (std::uint32_t r = 0; r < count; ++r) {
@@ -1713,7 +1881,7 @@ private:
     // of `written`) a write-back stores, and a call's result slot.
     void apply_writes(const Inst& in, std::vector<std::uint8_t>& written) const {
         const auto count = static_cast<std::size_t>(slots_);
-        if (in.op == Op::WriteBack || in.op == Op::AllocObject || in.op == Op::Append) {
+        if (in.op == Op::WriteBack || in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp) {
             const auto& state = f_->states[in.state];
             for (std::size_t r = 0; r < count; ++r) {
                 if (state.slots[r].kind != StateSlot::Kind::Unchanged) written[r] = 1;
@@ -1814,7 +1982,8 @@ private:
             for (const auto operand : in.operands) mark(operand);
             mark(in.guard);
             if (in.op == Op::Phi || in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call ||
-                in.op == Op::Select || in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::Return) {
+                in.op == Op::Select || in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp ||
+                in.op == Op::Return) {
                 for (std::uint32_t i = 0; i < in.count; ++i) mark(f_->extras[in.extra + i]);
             } else if (in.op == Op::Gather) {
                 for (std::uint32_t i = 0; i < in.count; i += 2) mark(f_->extras[in.extra + i]);
@@ -1935,6 +2104,7 @@ private:
         for (std::uint32_t b = 0; b < n; ++b) {
             for (const auto id : f_->blocks[b].insts) {
                 if (f_->insts[id].op == Op::Budget) f_->insts[id].imm = longest[b];
+                else if (f_->insts[id].op == Op::TextKernel) f_->insts[id].aux = static_cast<std::uint32_t>(longest[b]);
             }
         }
     }

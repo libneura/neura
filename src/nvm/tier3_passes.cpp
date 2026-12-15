@@ -125,7 +125,8 @@ bool is_heap_read(Op op) {
     case Op::LoadStorage:
     case Op::LoadElement:
     case Op::LoadVersion:
-    case Op::LoadGlobal: return true;
+    case Op::LoadGlobal:
+    case Op::TextEqual: return true;
     default: return false;
     }
 }
@@ -137,7 +138,8 @@ bool is_effect(const Inst& in) {
     case Op::StoreGlobal:
     case Op::Widen:
     case Op::AllocObject:
-    case Op::Append: return true;
+    case Op::Append:
+    case Op::FastOp: return true;
     case Op::StateCall: return (in.flags & CheckReference) == 0;
     case Op::WriteBack:
     case Op::Helper:
@@ -180,7 +182,7 @@ void Replacements::apply(Function& f) {
             if (in.op == Op::Gather && (i % 2) != 0) continue;
             if (in.op != Op::Gather && in.op != Op::Phi && in.op != Op::StateCall && in.op != Op::Helper &&
                 in.op != Op::Call && in.op != Op::Select && in.op != Op::AllocObject && in.op != Op::Append &&
-                in.op != Op::Return) {
+                in.op != Op::FastOp && in.op != Op::Return) {
                 continue;
             }
             auto& extra = f.extras[in.extra + i];
@@ -400,6 +402,7 @@ void compute_budgets(Function& f) {
     for (std::uint32_t b = 0; b < n; ++b) {
         for (const auto id : f.blocks[b].insts) {
             if (f.insts[id].op == Op::Budget) f.insts[id].imm = longest[b];
+            else if (f.insts[id].op == Op::TextKernel) f.insts[id].aux = static_cast<std::uint32_t>(longest[b]);
         }
     }
 }
@@ -772,7 +775,8 @@ public:
         case Op::Helper:
         case Op::Call:
         case Op::AllocObject:
-        case Op::Append: kill(all); break;
+        case Op::Append:
+        case Op::FastOp: kill(all); break;
         case Op::StateCall:
             if ((in.flags & CheckReference) == 0) kill(all);
             break;
@@ -811,7 +815,8 @@ std::uint64_t depends_on(const Inst& in) {
     case Op::TestKind:
     case Op::LoadTag:
     case Op::LoadLength:
-    case Op::LoadVersion: return Memory::entries;
+    case Op::LoadVersion:
+    case Op::TextEqual: return Memory::entries;
     default: return none;
     }
 }
@@ -922,6 +927,12 @@ bool number_pure(Function& f, Counts& counts) {
         Memory memory = entry_memory(b);
         for (const auto id : f.blocks[b].insts) {
             const auto& in = f.insts[id];
+            if (in.op == Op::CheckNotNil && in.operands[0] != none &&
+                f.insts[repl.find(in.operands[0])].op == Op::AllocObject) {
+                removed.push_back(id);
+                ++counts["gvn.nil"];
+                continue;
+            }
             Key own;
             if (heap_key(in, repl, memory, own)) {
                 const auto found = table.find(own);
@@ -1033,7 +1044,8 @@ bool remove_repeated_reference_checks(Function& f, Counts& counts) {
             auto& bit = set[index.at(std::make_pair(in.operands[0], in.imm))];
             redundant = bit != 0;
             bit = 1;
-        } else if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::AllocObject || in.op == Op::Append) {
+        } else if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::AllocObject || in.op == Op::Append ||
+                   in.op == Op::FastOp) {
             std::fill(set.begin(), set.end(), 0);
         }
     };
@@ -1172,6 +1184,7 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
     run("loop-invariant code motion", [&] { hoist_invariants(image, f, counts, checked_loops); });
     run("value numbering", [&] { number_values(f, counts); });
     run("guarded heap bounds", [&] { guard_heap_bounds(f, counts, checked_loops); });
+    run("guarded storage widths", [&] { guard_storage_widths(f, counts, checked_loops); });
     run("dead code removal", [&] { remove_dead(f, counts); });
     run("checkpoint lengths", [&] { compute_budgets(f); });
     f.pass_counts = std::move(counts);

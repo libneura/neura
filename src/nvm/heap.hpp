@@ -39,6 +39,10 @@
 #if defined(NEURA_HEAP_ADDRESS_SANITIZER)
 #include <sanitizer/asan_interface.h>
 #endif
+#if defined(__linux__) && !defined(NEURA_WASM_RUNTIME) && !defined(NEURA_HEAP_ADDRESS_SANITIZER)
+#define NEURA_HEAP_FLAT_TABLE 1
+#include <sys/mman.h>
+#endif
 
 // NEURA_HEAP_ANNOTATE_LISTS (the CMake option of that name, ASan builds only):
 // tell AddressSanitizer which part of a list's buffer holds elements, with
@@ -187,6 +191,10 @@ public:
         sweep_reclaimer_.reset();
 #endif
         release_all();
+        for (auto* page : free_pages_) delete page;
+#ifdef NEURA_HEAP_FLAT_TABLE
+        if (flat_) ::munmap(flat_, flat_capacity * sizeof(Entry*));
+#endif
     }
 
     // --- Lookup ---------------------------------------------------------
@@ -194,7 +202,10 @@ public:
     // The entry a reference word names, or a null Ref. The only way to turn
     // a handle into an entry; the executor's checked lookups (`entry`,
     // `typed_entry`) wrap it with their traps.
-    Ref find(std::uint64_t handle) const {
+    NEURA_HEAP_INLINE Ref find(std::uint64_t handle) const {
+#ifdef NEURA_HEAP_FLAT_TABLE
+        if (handle < handle_table_.flat_limit) [[likely]] return Ref{handle_table_.flat[handle]};
+#endif
         const auto page = handle >> page_bits;
         if (page >= pages_.size() || !pages_[page]) return Ref{};
         return Ref{pages_[page]->entries[handle & page_mask]};
@@ -210,6 +221,12 @@ public:
     // bit cannot distinguish aliases, so skip shared rows at capture and
     // reject a changed storage revision, even if the alias was already freed.
     static constexpr std::uint8_t gc_dirty_flag_mask() { return gc_dirty_flag; }
+    static constexpr std::uint8_t old_gen_flag_mask() { return old_gen_flag; }
+    std::uint8_t* old_gen_dirty_ptr() noexcept { return &old_gen_dirty_; }
+    bool old_gen_dirty() const noexcept { return old_gen_dirty_ != 0; }
+    void clear_old_gen_dirty() noexcept { old_gen_dirty_ = 0; }
+    void mark_old_gen_dirty() noexcept { old_gen_dirty_ = 1; }
+    void clear_mark_only(Ref ref) noexcept { ref.entry_->flags &= static_cast<std::uint8_t>(~marked_flag); }
     void track_gc_writes() noexcept {
         if (std::exchange(track_gc_writes_, true)) return;
 #ifndef NEURA_WASM_RUNTIME
@@ -228,7 +245,10 @@ public:
 
     // Opt in for the allocator experiment. The limit is checked by the VM
     // before assigning a handle; a reserved slot conveys no reference.
-    void prefetch_handle_pages(std::uint64_t limit) { prefetch_handle_limit_ = limit; }
+    void prefetch_handle_pages(std::uint64_t limit, std::size_t ahead = 3) {
+        prefetch_handle_limit_ = limit;
+        prefetch_ahead_ = ahead;
+    }
 
 #ifdef NEURA_WASM_RUNTIME
     // Inspection between steps. Clear the collector's marks without a
@@ -714,6 +734,72 @@ public:
         return store_new(&item->head);
     }
 
+    // Fast non-throwing inline-pool allocation of a text or bytes entry when
+    // the handle page and pool block are already available; returns 0 without
+    // modifying the heap otherwise.
+    std::uint64_t try_fast_create_text(EntryKind kind, std::uint32_t type, std::size_t length,
+                                       unsigned char*& out_data) noexcept {
+        const auto bytes = sizeof(ArrayEntry) + length;
+        if (bytes < length) return 0;
+        const auto h = blocks_.native.last + 1;
+        const auto page_idx = h >> page_bits;
+        if (page_idx >= pages_.size() || !pages_[page_idx]) return 0;
+        void* block = blocks_.try_allocate_fast(bytes);
+        if (!block) return 0;
+        auto* item = new (block) ArrayEntry{};
+        const auto flags = static_cast<std::uint8_t>(inline_flag | (track_gc_writes_ ? gc_dirty_flag : 0));
+        item->head = {kind, flags, ElementWidth::W1, ElementWidth::W1, type, length};
+        item->data = reinterpret_cast<unsigned char*>(item + 1);
+        out_data = item->data;
+        auto& stored = *pages_[page_idx];
+        stored.entries[h & page_mask] = &item->head;
+        if (h < handle_table_.flat_limit) flat_[h] = &item->head;
+#ifndef NEURA_WASM_RUNTIME
+        if (track_gc_writes_) stored.charge += Page::contribution(&item->head);
+#endif
+        ++stored.live;
+        blocks_.native.last = h;
+        ++text_counters_.allocations;
+        text_counters_.bytes_copied += length;
+        return h;
+    }
+
+    // Fast non-throwing inline-pool allocation of an empty array or list.
+    std::uint64_t try_fast_create_empty_collection(EntryKind kind, std::uint32_t type, ElementWidth width) noexcept {
+        const auto h = blocks_.native.last + 1;
+        const auto page_idx = h >> page_bits;
+        if (page_idx >= pages_.size() || !pages_[page_idx]) return 0;
+        Entry* head = nullptr;
+        if (kind == EntryKind::List) {
+            void* block = blocks_.try_allocate_fast(sizeof(ListEntry));
+            if (!block) return 0;
+            auto* item = new (block) ListEntry{};
+            const auto flags = static_cast<std::uint8_t>(track_gc_writes_ ? gc_dirty_flag : 0);
+            item->array.head = {EntryKind::List, flags, width, width, type, 0};
+            item->array.data = blocks_.empty_block();
+            item->capacity = 0;
+            item->version = 0;
+            head = &item->array.head;
+        } else {
+            void* block = blocks_.try_allocate_fast(sizeof(ArrayEntry));
+            if (!block) return 0;
+            auto* item = new (block) ArrayEntry{};
+            const auto flags = static_cast<std::uint8_t>(inline_flag | (track_gc_writes_ ? gc_dirty_flag : 0));
+            item->head = {EntryKind::Array, flags, width, width, type, 0};
+            item->data = reinterpret_cast<unsigned char*>(item + 1);
+            head = &item->head;
+        }
+        auto& stored = *pages_[page_idx];
+        stored.entries[h & page_mask] = head;
+        if (h < handle_table_.flat_limit) flat_[h] = head;
+#ifndef NEURA_WASM_RUNTIME
+        if (track_gc_writes_) stored.charge += Page::contribution(head);
+#endif
+        ++stored.live;
+        blocks_.native.last = h;
+        return h;
+    }
+
     // Test-only counts of the text and bytes entries the heap has created
     // and the payload bytes copied into them. Tests read them through
     // RunResult to prove that a string chain allocates once; no output
@@ -775,6 +861,7 @@ public:
         // cannot fail. Revoke this physical backing before the new name
         // enters the handle table, not after the alias escapes to a frame.
         ++storage_revision_; // Each publication consumes a unique handle.
+        old_gen_dirty_ = 1;
         ref.entry_->flags |= published_storage_flag;
         return store_new(ref.entry_);
     }
@@ -806,10 +893,12 @@ public:
         const auto page = handle >> page_bits;
         auto& stored = pages_[page];
         auto& item = stored->entries[handle & page_mask];
+        if ((item->flags & old_gen_flag) != 0) old_gen_dirty_ = 1;
         if (track_gc_writes_) stored->forget(item);
+        if (handle < handle_table_.flat_limit) flat_[handle] = nullptr;
         drop_handle(handle, std::exchange(item, nullptr));
         if (--stored->live == 0 && page < ((blocks_.native.last + 1) >> page_bits)) {
-            delete std::exchange(stored, nullptr);
+            recycle_page(std::exchange(stored, nullptr));
             // The page's index stays in live_pages_ until it is compacted,
             // once at least half of the list is released pages.
             if (++released_pages_ * 2 > live_pages_.size()) compact_pages();
@@ -1027,7 +1116,67 @@ public:
     // handed to the optional helper after the handles were invalidated.
     template <typename Dropped>
     std::size_t sweep(Dropped&& dropped, bool background_release = false) {
-        return sweep_with_release(dropped,background_release,false);
+        return sweep_with_release(dropped,background_release,false,0);
+    }
+
+    // Full sweep that sets `old_gen_flag` on surviving entries with
+    // `handle <= arm_old_frontier` and clears it on entries above it.
+    template <typename Dropped>
+    std::size_t sweep_arm_old(Dropped&& dropped, std::uint64_t arm_old_frontier, bool background_release = false) {
+        return sweep_with_release(dropped, background_release, false, arm_old_frontier);
+    }
+
+    // Minor sweep over handles strictly above `frontier`, leaving all old-gen
+    // entries (<= frontier) untouched. Requires !has_storage_aliases().
+    template <typename Dropped>
+    void sweep_young(std::uint64_t frontier, Dropped&& dropped) {
+        const auto first_page = static_cast<std::size_t>(frontier >> page_bits);
+        const auto first_index = static_cast<std::size_t>(frontier & page_mask) + 1;
+        const auto last_page = static_cast<std::size_t>(blocks_.native.last >> page_bits);
+        const auto seal_page = static_cast<std::size_t>((blocks_.native.last + 1) >> page_bits);
+        const auto start_it = std::lower_bound(live_pages_.begin(), live_pages_.end(), first_page);
+        std::size_t kept = static_cast<std::size_t>(start_it - live_pages_.begin());
+        swept_pages_ = 0;
+        DeadFlatRun dead_flat{this};
+        for (std::size_t at = kept; at < live_pages_.size(); ++at) {
+            const auto page = live_pages_[at];
+            auto& stored = pages_[page];
+            if (!stored) continue;
+            if (page > last_page) {
+                live_pages_[kept++] = page;
+                continue;
+            }
+            ++swept_pages_;
+            const std::size_t begin = (page == first_page) ? first_index : 0;
+            auto* entries = stored->entries.data();
+            const auto base_handle = static_cast<std::uint64_t>(page) << page_bits;
+            Entry** flat_page = (base_handle < handle_table_.flat_limit) ? (flat_ + base_handle) : nullptr;
+            for (std::size_t index = begin; index < page_size; ++index) {
+                auto* item = entries[index];
+                if (!item) continue;
+                const auto f = item->flags;
+                if ((f & marked_flag) != 0) {
+                    item->flags = static_cast<std::uint8_t>(f & ~marked_flag);
+                    continue;
+                }
+                const auto handle = base_handle | index;
+                dropped(handle, 1 + item->count);
+                if (track_gc_writes_) stored->forget(item);
+                entries[index] = nullptr;
+                if (flat_page) flat_page[index] = nullptr;
+                release(item, nullptr);
+                --stored->live;
+            }
+            if (stored->live == 0 && page < seal_page) {
+                recycle_page(std::exchange(stored, nullptr));
+                dead_flat.note(page);
+                continue;
+            }
+            live_pages_[kept++] = page;
+        }
+        dead_flat.flush();
+        live_pages_.resize(kept);
+        // Note: pages below first_page may still hold tombstones from explicit free().
     }
 
 #ifndef NEURA_WASM_RUNTIME
@@ -1048,14 +1197,14 @@ public:
     // This never starts a second worker or delegates logical reclamation.
     template<typename Dropped>
     void sweep_detached(Dropped&& dropped, detail::RetiredBlocks& retired) {
-        sweep_entries(dropped, &retired, false);
+        sweep_entries(dropped, &retired, false, 0);
     }
 
     // Still the owner sweep; only independently allocated immutable leaf
     // blocks can cross threads. Do not keep a partial one-shot batch.
     template<typename Dropped>
     std::size_t sweep_detached_immutable(Dropped&& dropped) {
-        return sweep_with_release(dropped,true,true);
+        return sweep_with_release(dropped,true,true,0);
     }
 
     // Only at execution teardown, not an owner safepoint or slow path.
@@ -1066,7 +1215,8 @@ public:
 
 private:
     template<typename Dropped>
-    std::size_t sweep_with_release(Dropped& dropped, bool background_release, bool immutable_only) {
+    std::size_t sweep_with_release(Dropped& dropped, bool background_release, bool immutable_only,
+                                   std::uint64_t arm_old_frontier) {
 #ifndef NEURA_WASM_RUNTIME
         if (background_release && !reclaimer_unavailable_) {
             if (!sweep_reclaimer_) {
@@ -1079,7 +1229,7 @@ private:
                 }
             }
             if (sweep_reclaimer_) {
-                sweep_entries(dropped,&sweep_reclaimer_->staging(),immutable_only);
+                sweep_entries(dropped,&sweep_reclaimer_->staging(),immutable_only,arm_old_frontier);
                 return sweep_reclaimer_->flush_ready(!immutable_only);
             }
         }
@@ -1087,43 +1237,79 @@ private:
         static_cast<void>(background_release);
         static_cast<void>(immutable_only);
 #endif
-        sweep_entries(dropped,nullptr,false);
+        sweep_entries(dropped,nullptr,false,arm_old_frontier);
         return 0;
     }
 
     template <typename Dropped>
-    void sweep_entries(Dropped& dropped, detail::RetiredBlocks* retired, bool immutable_only) {
+    void sweep_entries(Dropped& dropped, detail::RetiredBlocks* retired, bool immutable_only,
+                       std::uint64_t arm_old_frontier) {
         // Visits only the pages that exist, in ascending order, and drops
         // the released ones from live_pages_ as it goes.
         std::size_t kept = 0;
         swept_pages_ = 0;
+        const bool unaliased = storage_aliases_.empty();
+        const auto last_page = static_cast<std::size_t>(blocks_.native.last >> page_bits);
+        const auto seal_page = static_cast<std::size_t>((blocks_.native.last + 1) >> page_bits);
+        DeadFlatRun dead_flat{this};
         for (std::size_t at = 0; at < live_pages_.size(); ++at) {
             const auto page = live_pages_[at];
             auto& stored = pages_[page];
             if (!stored) continue;
-            if (page > (blocks_.native.last >> page_bits)) {
+            if (page > last_page) {
                 live_pages_[kept++] = page;
                 continue;
             }
             ++swept_pages_;
-            for (std::size_t index = 0; index < page_size; ++index) {
-                auto& item = stored->entries[index];
-                if (!item) continue;
-                const auto handle = (static_cast<std::uint64_t>(page) << page_bits) | index;
-                if (clear_mark(handle, item)) continue;
-                dropped(handle, cells_released_by(handle, Ref{item}));
-                if (track_gc_writes_) stored->forget(item);
-                const bool detachable=!immutable_only ||
-                    (item->kind==EntryKind::Text || item->kind==EntryKind::Bytes);
-                drop_handle(handle,std::exchange(item,nullptr),detachable ? retired : nullptr);
-                --stored->live;
+            const auto base_handle = static_cast<std::uint64_t>(page) << page_bits;
+            Entry** flat_page = (base_handle < handle_table_.flat_limit) ? (flat_ + base_handle) : nullptr;
+            if (unaliased && !retired) {
+                auto* entries = stored->entries.data();
+                for (std::size_t index = 0; index < page_size; ++index) {
+                    auto* item = entries[index];
+                    if (!item) continue;
+                    const auto handle = base_handle | index;
+                    const auto f = item->flags;
+                    if ((f & marked_flag) != 0) {
+                        item->flags = (arm_old_frontier != 0 && handle <= arm_old_frontier)
+                            ? static_cast<std::uint8_t>((f & ~marked_flag) | old_gen_flag)
+                            : static_cast<std::uint8_t>(f & ~(marked_flag | old_gen_flag));
+                        continue;
+                    }
+                    dropped(handle, 1 + item->count);
+                    if (track_gc_writes_) stored->forget(item);
+                    entries[index] = nullptr;
+                    if (flat_page) flat_page[index] = nullptr;
+                    release(item, nullptr);
+                    --stored->live;
+                }
+            } else {
+                for (std::size_t index = 0; index < page_size; ++index) {
+                    auto& item = stored->entries[index];
+                    if (!item) continue;
+                    const auto handle = base_handle | index;
+                    if (clear_mark(handle, item)) {
+                        if (arm_old_frontier != 0 && handle <= arm_old_frontier) item->flags |= old_gen_flag;
+                        else item->flags &= static_cast<std::uint8_t>(~old_gen_flag);
+                        continue;
+                    }
+                    dropped(handle, cells_released_by(handle, Ref{item}));
+                    if (track_gc_writes_) stored->forget(item);
+                    if (flat_page) flat_page[index] = nullptr;
+                    const bool detachable=!immutable_only ||
+                        (item->kind==EntryKind::Text || item->kind==EntryKind::Bytes);
+                    drop_handle(handle,std::exchange(item,nullptr),detachable ? retired : nullptr);
+                    --stored->live;
+                }
             }
-            if (stored->live == 0 && page < ((blocks_.native.last + 1) >> page_bits)) {
-                delete std::exchange(stored, nullptr);
+            if (stored->live == 0 && page < seal_page) {
+                recycle_page(std::exchange(stored, nullptr));
+                dead_flat.note(page);
                 continue;
             }
             live_pages_[kept++] = page;
         }
+        dead_flat.flush();
         live_pages_.resize(kept);
         released_pages_ = 0;
     }
@@ -1198,7 +1384,12 @@ public:
     // allocates) and tests; it decides nothing.
     std::string check() const {
         const auto last = blocks_.native.last;
-        if (handle_table_.pages != pages_.data() || handle_table_.count != pages_.size()) return "the handle table record";
+        const auto expected_flat_limit =
+            flat_ ? std::min<std::uint64_t>(static_cast<std::uint64_t>(pages_.size()) << page_bits, flat_capacity) : 0;
+        if (handle_table_.pages != pages_.data() || handle_table_.count != pages_.size() ||
+            handle_table_.flat != flat_ || handle_table_.flat_limit != expected_flat_limit) {
+            return "the handle table record";
+        }
         // Free blocks must belong to the pool. Index only its chunks,
         // with one bit per possible block start. This avoids sorting every
         // live handle after every verified allocation or append.
@@ -1227,16 +1418,19 @@ public:
 #endif
             for (std::size_t index = 0; index < page_size; ++index) {
                 const auto* item = stored->entries[index];
+                const auto handle = (std::uint64_t{page} << page_bits) | index;
+                if (flat_ && handle < handle_table_.flat_limit && flat_[handle] != item) {
+                    return "the flat handle table of handle " + std::to_string(handle);
+                }
                 if (!item) continue;
                 ++entries;
-                const auto handle = (std::uint64_t{page} << page_bits) | index;
                 if (handle == 0 || handle > last) return "handle " + std::to_string(handle) + " above the last";
                 const bool widths = (item->declared == ElementWidth::W1 || item->declared == ElementWidth::W2 ||
                                      item->declared == ElementWidth::W4 || item->declared == ElementWidth::W8) &&
                                     (item->storage == item->declared || item->storage == ElementWidth::W8);
                 if (static_cast<unsigned>(item->kind) > static_cast<unsigned>(EntryKind::Bytes) || !widths ||
                     (item->flags & ~(marked_flag | inline_flag | region_flag | adopted_wide_flag |
-                                     published_storage_flag | gc_dirty_flag)) != 0 ||
+                                     published_storage_flag | gc_dirty_flag | old_gen_flag)) != 0 ||
                     (item->flags & marked_flag) != 0) {
                     return "the header of handle " + std::to_string(handle);
                 }
@@ -1363,6 +1557,7 @@ public:
                 out.push_back(place(item));
                 std::uint64_t head[2];
                 std::memcpy(head, item, sizeof head);
+                head[0] &= ~(std::uint64_t{old_gen_flag} << 8);
                 out.insert(out.end(), head, head + 2);
                 const auto count = static_cast<std::size_t>(item->count);
                 if (item->kind == EntryKind::Object) {
@@ -1488,6 +1683,8 @@ public:
     struct HandleTable {
         Page* const* pages;
         std::uint64_t count;
+        Entry* const* flat;
+        std::uint64_t flat_limit;
     };
     const HandleTable* handle_table() const { return &handle_table_; }
     static constexpr unsigned handle_page_bits() { return page_bits; }
@@ -1588,9 +1785,12 @@ private:
     static constexpr std::uint8_t adopted_wide_flag = 8;
     static constexpr std::uint8_t published_storage_flag = 16;
     static constexpr std::uint8_t gc_dirty_flag = 32;
+    static constexpr std::uint8_t old_gen_flag = 64;
 
     void note_gc_write(Ref ref) noexcept {
-        if (track_gc_writes_) ref.entry_->flags |= gc_dirty_flag;
+        const auto f = ref.entry_->flags;
+        if ((f & old_gen_flag) != 0) old_gen_dirty_ = 1;
+        if (track_gc_writes_) ref.entry_->flags = static_cast<std::uint8_t>(f | gc_dirty_flag);
     }
 
     // The header every entry starts with (Published layout).
@@ -1746,6 +1946,22 @@ private:
             native.free[c] = block;
             poison(block, sizes[c]);
         }
+
+        void* try_allocate_fast(std::size_t bytes) noexcept {
+            if (!native_pool || bytes == 0 || bytes > largest) return nullptr;
+            const auto c = class_of(bytes);
+            const std::size_t size = sizes[c];
+            if (void* block = native.free[c]) {
+                std::memcpy(&native.free[c], block, sizeof(void*));
+                return block;
+            }
+            if (static_cast<std::size_t>(native.end[c] - native.next[c]) < size) return nullptr;
+            void* block = native.next[c];
+            native.next[c] += size;
+            return block;
+        }
+
+        static unsigned char* empty_block() noexcept { return empty_; }
 
     private:
 #if defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_HEAP_POOL_UNDER_SANITIZERS)
@@ -1945,20 +2161,115 @@ private:
         annotate_list(item, item.capacity, length);
     }
 
+    void ensure_flat() noexcept {
+        if (flat_tried_) return;
+        flat_tried_ = true;
+#ifdef NEURA_HEAP_FLAT_TABLE
+        void* mapped = ::mmap(nullptr, flat_capacity * sizeof(Entry*), PROT_READ | PROT_WRITE,
+                              MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        if (mapped != MAP_FAILED) flat_ = static_cast<Entry**>(mapped);
+#endif
+    }
+
+    void publish_handle_table() noexcept {
+        handle_table_.pages = pages_.data();
+        handle_table_.count = pages_.size();
+        handle_table_.flat = flat_;
+        handle_table_.flat_limit =
+            flat_ ? std::min<std::uint64_t>(static_cast<std::uint64_t>(pages_.size()) << page_bits, flat_capacity) : 0;
+    }
+
+    Page* acquire_page() {
+        if (!free_pages_.empty()) {
+            auto* page = free_pages_.back();
+            free_pages_.pop_back();
+            return page;
+        }
+        return new Page();
+    }
+
+    Page* acquire_page_nothrow() noexcept {
+        if (!free_pages_.empty()) {
+            auto* page = free_pages_.back();
+            free_pages_.pop_back();
+            return page;
+        }
+        return new (std::nothrow) Page();
+    }
+
+    void recycle_page(Page* page) noexcept {
+        if (!page) return;
+#ifndef NEURA_HEAP_ADDRESS_SANITIZER
+        if (free_pages_.size() < max_free_pages) {
+            page->live = 0;
+#ifndef NEURA_WASM_RUNTIME
+            page->marks.fill(0);
+            page->charge = 0;
+#endif
+            free_pages_.push_back(page);
+            return;
+        }
+#endif
+        delete page;
+    }
+
+    struct DeadFlatRun {
+        Heap* heap;
+        std::size_t start = 0;
+        std::size_t end = 0;
+
+        void note(std::size_t page) noexcept {
+#ifdef NEURA_HEAP_FLAT_TABLE
+            if (!heap->flat_) return;
+            if (end == 0) {
+                start = page;
+                end = page + 1;
+            } else if (page == end) {
+                ++end;
+            } else {
+                flush();
+                start = page;
+                end = page + 1;
+            }
+#else
+            static_cast<void>(page);
+#endif
+        }
+
+        void flush() noexcept {
+#ifdef NEURA_HEAP_FLAT_TABLE
+            if (!heap->flat_ || end - start < 32) {
+                start = end = 0;
+                return;
+            }
+            // Each 4 KiB OS page spans two 256-entry handle pages (2 * 2048 B).
+            const auto max_flat_pages = static_cast<std::size_t>(flat_capacity >> page_bits);
+            const auto first = (start + 1) & ~std::size_t{1};
+            const auto last = std::min(end, max_flat_pages) & ~std::size_t{1};
+            if (last > first) {
+                ::madvise(heap->flat_ + (first << page_bits), (last - first) * page_size * sizeof(Entry*),
+                          MADV_DONTNEED);
+            }
+            start = end = 0;
+#endif
+        }
+    };
+
     // Makes sure the page of handle last_handle() + 1 exists, before the
     // entry's blocks are allocated, so that store_new() cannot fail.
     void reserve_handle() {
+        ensure_flat();
         const auto page = (blocks_.native.last + 1) >> page_bits;
         if (page >= pages_.size()) {
             if (page >= pages_.max_size()) throw std::bad_array_new_length();
             pages_.resize(static_cast<std::size_t>(page) + 1);
-            handle_table_ = {pages_.data(), pages_.size()};
+            publish_handle_table();
         }
         auto& stored = pages_[page];
         if (!stored) {
             live_pages_.push_back(static_cast<std::size_t>(page));
             try {
-                stored = new Page();
+                stored = acquire_page();
                 if (blocks_.reserve_enabled_) ++blocks_.stats_.page_refills;
             } catch (...) {
                 live_pages_.pop_back();
@@ -1970,22 +2281,27 @@ private:
     }
 
     // Reduces exits from a native allocation loop when it reaches the next
-    // handle page. At most three zeroed pages ahead; failure to reserve any
-    // of them must not affect the required current allocation.
+    // handle page. At most prefetch_ahead_ zeroed pages ahead; failure to
+    // reserve any of them must not affect the required current allocation.
     void reserve_future_handle_pages(std::size_t current) {
         const auto max_page = std::min<std::uint64_t>(prefetch_handle_limit_ >> page_bits,
                                                       pages_.max_size() - 1);
         if (current >= max_page) return;
-        const auto spare = static_cast<std::size_t>(std::min<std::uint64_t>(3, max_page - current));
+        const auto spare = static_cast<std::size_t>(std::min<std::uint64_t>(prefetch_ahead_, max_page - current));
         if (live_pages_.size() > live_pages_.max_size() - spare) return;
         try {
             if (current + 1 + spare > pages_.size()) pages_.resize(current + 1 + spare);
-            handle_table_ = {pages_.data(), pages_.size()};
+            publish_handle_table();
             for (std::size_t page = current + 1; page <= current + spare; ++page) {
                 if (pages_[page]) break;
-                auto entry = std::make_unique<Page>();
-                live_pages_.push_back(page);
-                pages_[page] = entry.release();
+                Page* entry = acquire_page();
+                try {
+                    live_pages_.push_back(page);
+                } catch (...) {
+                    recycle_page(entry);
+                    throw;
+                }
+                pages_[page] = entry;
                 if (blocks_.reserve_enabled_) ++blocks_.stats_.page_refills;
             }
         } catch (const std::bad_alloc&) {
@@ -2006,6 +2322,7 @@ private:
         const auto handle = blocks_.native.last + 1;
         auto& stored = *pages_[handle >> page_bits];
         stored.entries[handle & page_mask] = item;
+        if (handle < handle_table_.flat_limit) flat_[handle] = item;
 #ifndef NEURA_WASM_RUNTIME
         if (track_gc_writes_) stored.charge += Page::contribution(item);
 #endif
@@ -2069,6 +2386,10 @@ private:
     }
 
     void drop_handle(std::uint64_t handle, Entry* item, detail::RetiredBlocks* retired = nullptr) {
+        if (storage_aliases_.empty()) {
+            release(item, retired);
+            return;
+        }
         const auto alias = storage_aliases_.find(handle);
         if (alias == storage_aliases_.end()) {
             release(item, retired);
@@ -2153,9 +2474,14 @@ private:
     Blocks blocks_;
     // Owns the pages it points to (null: a page that does not exist).
     std::vector<Page*> pages_;
+    std::vector<Page*> free_pages_;
+    static constexpr std::size_t max_free_pages = 256;
+    static constexpr std::uint64_t flat_capacity = std::uint64_t{1} << 28;
+    Entry** flat_ = nullptr;
+    bool flat_tried_ = false;
     // The published record of pages_ (handle_table()), rewritten whenever
     // pages_ is resized.
-    HandleTable handle_table_{nullptr, 0};
+    HandleTable handle_table_{nullptr, 0, nullptr, 0};
     // The indices of the pages that exist, ascending, so that the walks in
     // handle order (sweep, for_each, next_live) skip released pages. A page
     // is appended when its first handle is reserved, which is above every
@@ -2166,8 +2492,10 @@ private:
     std::size_t swept_pages_ = 0;
     std::uint64_t last_identity_ = 0;
     std::uint64_t prefetch_handle_limit_ = 0;
+    std::size_t prefetch_ahead_ = 3;
     std::uint64_t storage_revision_ = 0;
     bool track_gc_writes_ = false;
+    std::uint8_t old_gen_dirty_ = 0;
     TextCounters text_counters_{};
 #ifndef NEURA_WASM_RUNTIME
     std::unique_ptr<detail::SweepReclaimer> sweep_reclaimer_;
@@ -2243,6 +2571,7 @@ inline std::uint64_t Heap::sweep_pages(SweepBatch& batch) noexcept {
     std::uint64_t credited = 0;
     std::size_t kept = 0;
     swept_pages_ = 0;
+    DeadFlatRun dead_flat{this};
     for (const auto page : live_pages_) {
         auto& slot = pages_[page];
         auto* old = slot;
@@ -2252,6 +2581,8 @@ inline std::uint64_t Heap::sweep_pages(SweepBatch& batch) noexcept {
             continue;
         }
         ++swept_pages_;
+        const auto base_handle = static_cast<std::uint64_t>(page) << page_bits;
+        Entry** flat_page = (base_handle < handle_table_.flat_limit) ? (flat_ + base_handle) : nullptr;
         std::size_t survivors = 0;
         for (auto word : old->marks) survivors += std::popcount(word);
         const bool sealed = page < ((last_handle() + 1) >> page_bits);
@@ -2259,7 +2590,7 @@ inline std::uint64_t Heap::sweep_pages(SweepBatch& batch) noexcept {
         if (survivors == old->live) {
             old->marks.fill(0);
         } else if (survivors * 4 <= old->live && batch.admit(*old) &&
-                   ((!survivors && sealed) || (replacement = new (std::nothrow) Page))) {
+                   ((!survivors && sealed) || (replacement = acquire_page_nothrow()))) {
             // Transfer sparse survivors to a replacement page. Preserve
             // header addresses, including for outstanding Heap::Refs. The
             // frontier page must stay writable even if no entries survived.
@@ -2270,6 +2601,15 @@ inline std::uint64_t Heap::sweep_pages(SweepBatch& batch) noexcept {
                     auto* item = std::exchange(old->entries[index], nullptr);
                     slot->entries[index] = item;
                     slot->charge += page_charge(1 + item->count);
+                }
+            }
+            if (flat_page) {
+                if (survivors == 0) {
+                    std::memset(flat_page, 0, page_size * sizeof(Entry*));
+                } else {
+                    for (std::size_t i = 0; i < page_size; ++i) {
+                        if (old->entries[i]) flat_page[i] = nullptr;
+                    }
                 }
             }
             if (slot) {
@@ -2290,14 +2630,17 @@ inline std::uint64_t Heap::sweep_pages(SweepBatch& batch) noexcept {
                 if (!item || (old->marks[i / 64] & (std::uint64_t{1} << (i % 64)))) continue;
                 credited += 1 + item->count;
                 old->forget(item);
+                if (flat_page) flat_page[i] = nullptr;
                 release(std::exchange(item, nullptr));
                 --old->live;
             }
             old->marks.fill(0);
         }
-        if (slot && !slot->live && sealed) delete std::exchange(slot, nullptr);
+        if (slot && !slot->live && sealed) recycle_page(std::exchange(slot, nullptr));
+        if (!slot && sealed) dead_flat.note(page);
         if (slot) live_pages_[kept++] = page;
     }
+    dead_flat.flush();
     live_pages_.resize(kept);
     released_pages_ = 0;
     return credited;

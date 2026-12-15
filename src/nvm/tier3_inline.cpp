@@ -697,7 +697,7 @@ private:
             if (in.state != none) in.state += os;
             in.guard = map(in.guard);
             if ((in.op == Op::StateCall && (in.flags & CheckReference) == 0) || in.op == Op::Helper || in.op == Op::Call ||
-                in.op == Op::AllocObject || in.op == Op::Append) {
+                in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp) {
                 in.aux += oe;
             }
             if (in.op == Op::Dispatch) in.imm += od;

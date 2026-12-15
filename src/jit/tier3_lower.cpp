@@ -20,6 +20,7 @@
 #include "jit/tier3_lower.hpp"
 
 #include "lift/evaluate.hpp"
+#include "nvm/heap.hpp"
 #include "nvm/tier3_passes.hpp"
 
 #include <algorithm>
@@ -238,7 +239,7 @@ private:
             if (operand != t3::none) f(operand);
         }
         if (in.op == Op::Phi || in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call || in.op == Op::Select ||
-            in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::Return) {
+            in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp || in.op == Op::Return) {
             for (std::uint32_t i = 0; i < in.count; ++i) f(f_.extras[in.extra + i]);
         } else if (in.op == Op::Gather) {
             for (std::uint32_t i = 0; i < in.count; i += 2) f(f_.extras[in.extra + i]);
@@ -410,6 +411,8 @@ private:
                 case Op::Deopt:
                 case Op::AllocObject:
                 case Op::Append:
+                case Op::FastOp:
+                case Op::TextKernel:
                     expect(in.operands[0]);
                     for (int k = 1; k < 4; ++k) {
                         if (in.operands[k] != t3::none && counter_[in.operands[k]]) refuse("the block counter as a value");
@@ -448,7 +451,7 @@ private:
     template <typename F>
     void for_each_extra(const t3::Inst& in, F&& f) const {
         if (in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call || in.op == Op::Select ||
-            in.op == Op::AllocObject || in.op == Op::Append) {
+            in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp) {
             for (std::uint32_t i = 0; i < in.count; ++i) f(f_.extras[in.extra + i]);
         }
     }
@@ -846,6 +849,15 @@ private:
                 }
                 if (in.op == Op::Branch && fused_[in.operands[0]]) continue;
                 if (in.op == Op::WriteBack) continue;
+                if (in.op == Op::LoadElement || in.op == Op::StoreElement) {
+                    need(in.operands[0]);
+                    need(in.operands[1]);
+                    const bool fixed_storage =
+                        in.imm == 8 || (known(in.operands[2]) && known_value(in.operands[2]) == in.imm);
+                    if (!fixed_storage) need(in.operands[2]);
+                    if (in.op == Op::StoreElement) need(in.operands[3]);
+                    continue;
+                }
                 for_each_value_use(in, need);
             }
         }
@@ -937,7 +949,8 @@ private:
         case Op::StateCall:
         case Op::Select:
         case Op::ResultWord:
-        case Op::AllocObject: return mir::RegClass::Gpr;
+        case Op::AllocObject:
+        case Op::FastOp: return mir::RegClass::Gpr;
         default: return mir::RegClass::Xmm;
         }
     }
@@ -1526,7 +1539,6 @@ private:
             auto& inst = emit(std::move(step));
             use(inst, 0);
             def(inst);
-            inst.temps_gpr = 1;
             add_state(inst, in.state);
             return;
         }
@@ -1538,9 +1550,20 @@ private:
             step.index = static_cast<std::uint32_t>(in.imm);
             if (in.op == Op::CheckKind) {
                 if (in.imm >= f_.type_tests.size()) refuse("a type test out of range");
+                const auto& source = f_.insts[canon(in.operands[0])];
+                if (source.op == Op::Lookup && (source.imm & 1U) == 0 && source.operands[0] != t3::none) {
+                    const auto& producer = f_.insts[canon(source.operands[0])];
+                    if (producer.op == Op::AllocObject && producer.aux < f_.exits.size()) {
+                        const auto& test = f_.type_tests[in.imm];
+                        const auto layout = f_.exits[producer.aux]->immediate;
+                        if (test.kind == static_cast<std::uint8_t>(nvm::EntryKind::Object) &&
+                            (test.any_type || std::binary_search(test.types.begin(), test.types.end(), layout))) {
+                            return;
+                        }
+                    }
+                }
                 // An entry from a lookup that does not let nil through is
                 // never 0.
-                const auto& source = f_.insts[canon(in.operands[0])];
                 step.checked = !(source.op == Op::Lookup && (source.imm & 1U) == 0);
             }
             auto& inst = emit(std::move(step));
@@ -1603,10 +1626,15 @@ private:
         case Op::StoreElement: {
             if (in.imm != 1 && in.imm != 2 && in.imm != 4 && in.imm != 8) refuse("an element width out of range");
             step.kind = in.op == Op::LoadElement ? Kind::LoadElement : Kind::StoreElement;
+            step.ref_write = (in.flags & t3::RefWrite) != 0;
+            step.scalar_write = (in.flags & t3::ScalarWrite) != 0;
+            const bool fixed_storage =
+                in.imm == 8 || (known(in.operands[2]) && known_value(in.operands[2]) == in.imm);
+            step.b_constant = fixed_storage;
             auto& inst = emit(std::move(step));
             use(inst, 0);
             use(inst, 1);
-            inst.uses.push_back(any(value(in.operands[2])));
+            if (!fixed_storage) inst.uses.push_back(any(value(in.operands[2])));
             if (in.op == Op::StoreElement) use(inst, 3);
             else def(inst);
             return;
@@ -1630,6 +1658,7 @@ private:
         case Op::StoreField: {
             step.kind = Kind::StoreField;
             step.index = in.aux;
+            step.ref_write = (in.flags & t3::RefWrite) != 0;
             auto& inst = emit(std::move(step));
             use(inst, 0);
             use(inst, 1);
@@ -1655,12 +1684,37 @@ private:
             inst.is_call = true;
             return;
         }
+        case Op::TextEqual: {
+            step.kind = Kind::TextEqual;
+            auto& inst = emit(std::move(step));
+            use(inst, 0);
+            use(inst, 1);
+            def(inst);
+            inst.temps_gpr = 2;
+            return;
+        }
+        case Op::TextKernel: {
+            step.kind = Kind::TextKernel;
+            step.index = in.aux;
+            step.reason = static_cast<std::uint8_t>(t3::Reason::Budget);
+            auto& inst = emit(std::move(step));
+            use(inst, 1);
+            use(inst, 2);
+            def(inst);
+            inst.temps_gpr = 2;
+            add_state(inst, in.state);
+            return;
+        }
         case Op::AllocObject:
-        case Op::Append: {
+        case Op::Append:
+        case Op::FastOp: {
             if (in.aux >= f_.exits.size()) refuse("an exit out of range");
-            step.kind = in.op == Op::AllocObject ? Kind::AllocObject : Kind::Append;
+            step.kind = in.op == Op::AllocObject ? Kind::AllocObject
+                        : in.op == Op::Append    ? Kind::Append
+                                                 : Kind::FastOp;
             step.index = in.aux;
             step.state = in.state;
+            step.ref_write = (in.flags & t3::RefWrite) != 0;
             if (in.op == Op::Append) {
                 // The value may not fit the storage unless its type fits the
                 // declared width (imm bytes), which the storage never is below.
@@ -1677,12 +1731,14 @@ private:
             for (std::uint32_t i = 0; i < in.count; ++i) inst.uses.push_back(any(vreg(f_.extras[in.extra + i])));
             made.arguments = in.count;
             out_.argument_words = std::max(out_.argument_words, in.count);
+            const auto has_def = in.op == Op::AllocObject || in.op == Op::FastOp;
+            const auto temps = in.op == Op::AllocObject ? 4U : in.op == Op::Append ? 3U : 1U;
             if (f_.states[in.state].caller != t3::none) {
                 // Inside inlined code the slow path materializes every frame
                 // of the state from its values, as a deoptimization stub does.
                 made.inlined = true;
-                if (in.op == Op::AllocObject) def(inst);
-                inst.temps_gpr = in.op == Op::AllocObject ? 4 : 3;
+                if (has_def) def(inst);
+                inst.temps_gpr = temps;
                 inst.clobbers_xmm = allocatable_xmm;
                 add_state(inst, in.state);
                 return;
@@ -1701,8 +1757,12 @@ private:
             for (const auto& flag : state.flags) {
                 if (flag.kind == t3::StateFlag::Kind::Value) value(flag.value);
             }
-            if (in.op == Op::AllocObject) def(inst);
-            inst.temps_gpr = in.op == Op::AllocObject ? 4 : 3;
+            if (state.kernel_steps != t3::none) {
+                made.b_constant = true;
+                inst.uses.push_back(any(vreg(state.kernel_steps)));
+            }
+            if (has_def) def(inst);
+            inst.temps_gpr = temps;
             inst.clobbers_xmm = allocatable_xmm;
             return;
         }
@@ -2013,7 +2073,7 @@ private:
                 for (const auto& u : inst.state_uses) set(live, u.vreg.id);
                 const auto& step = out_.steps[inst.opcode];
                 const bool observer = step.kind == Kind::WriteBack || step.kind == Kind::Helper || step.kind == Kind::Call ||
-                                      step.kind == Kind::AllocObject || step.kind == Kind::Append;
+                                      step.kind == Kind::AllocObject || step.kind == Kind::Append || step.kind == Kind::FastOp;
                 const auto state_id = step.kind == Kind::Helper || step.kind == Kind::Call ? f_.insts[step.inst].state
                                                                                           : step.state;
                 Bits around = live;

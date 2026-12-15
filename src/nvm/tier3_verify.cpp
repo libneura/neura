@@ -40,13 +40,16 @@ bool has_value(Op op) {
     case Op::LoadGlobal:
     case Op::Select:
     case Op::ResultWord:
-    case Op::AllocObject: return true;
+    case Op::AllocObject:
+    case Op::TextEqual:
+    case Op::TextKernel:
+    case Op::FastOp: return true;
     default: return false;
     }
 }
 
 // An allocation or append with a fast path: a helper on its slow path.
-bool fast_path(Op op) { return op == Op::AllocObject || op == Op::Append; }
+bool fast_path(Op op) { return op == Op::AllocObject || op == Op::Append || op == Op::FastOp; }
 
 // A check of the heap (each names a state and may deoptimize).
 bool heap_check(Op op) {
@@ -82,6 +85,7 @@ bool terminator(Op op) {
 bool needs_state(const Inst& in) {
     switch (in.op) {
     case Op::Budget:
+    case Op::TextKernel:
     case Op::SwitchCheck:
     case Op::Guard:
     case Op::StateCall:
@@ -136,8 +140,8 @@ const char* name_of(Op op) {
                                   "testkind",  "loadtag",  "loadfield", "loadlength", "loaddata",   "loadstorage",
                                   "loadelement", "loadversion", "loadglobal", "select", "storefield", "storeelement",
                                   "storeglobal", "widen", "allocobject", "append", "canon",     "sqrt",
-                                  "resultword"};
-    static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(Op::ResultWord) + 1);
+                                  "resultword", "textequal", "textkernel", "fastop"};
+    static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(Op::FastOp) + 1);
     return names[static_cast<int>(op)];
 }
 
@@ -567,6 +571,7 @@ private:
                 break;
             case Op::AllocObject:
             case Op::Append:
+            case Op::FastOp:
                 if (in.operands[0] == none || f_.insts[in.operands[0]].type != ValueType{Type::Int, 64}) {
                     fail("V2", at(id) + " takes a counter that is not a 64-bit integer");
                 }
@@ -576,6 +581,19 @@ private:
                 }
                 for (std::uint32_t j = 0; j < in.count; ++j) operand_bits(f_.extras[in.extra + j], "an argument");
                 if (in.aux >= f_.exits.size()) fail("V2", at(id) + " names an exit that does not exist");
+                break;
+            case Op::TextEqual:
+                pointer(in.operands[0], "its left text");
+                pointer(in.operands[1], "its right text");
+                break;
+            case Op::TextKernel:
+                if (in.operands[0] == none || f_.insts[in.operands[0]].type != ValueType{Type::Int, 64}) {
+                    fail("V2", at(id) + " takes a counter that is not a 64-bit integer");
+                }
+                pointer(in.operands[1], "its text entry");
+                if (in.operands[2] == none || f_.insts[in.operands[2]].type != ValueType{Type::Int, 64}) {
+                    fail("V2", at(id) + " takes a kernel counter that is not a 64-bit integer");
+                }
                 break;
             case Op::Select:
                 integer_operand(in.operands[0], "its index");
@@ -1466,7 +1484,8 @@ private:
         for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
             const auto& in = f_.insts[id];
             if (block_of_[id] == none || !reachable(block_of_[id])) continue;
-            if (in.op != Op::Helper && in.op != Op::StateCall && in.op != Op::AllocObject && in.op != Op::Append) continue;
+            if (in.op != Op::Helper && in.op != Op::StateCall && in.op != Op::AllocObject && in.op != Op::Append &&
+                in.op != Op::FastOp) continue;
             if (in.aux >= f_.exits.size()) continue;
             const auto& exit = *f_.exits[in.aux];
             if (exit.kind != nvr::ExitKind::State || !nvr::is_region_operation(exit.operation)) continue;
@@ -1509,6 +1528,8 @@ private:
         case Op::LoadStorage:
             return test.kind <= static_cast<std::uint8_t>(EntryKind::Bytes) && kind != EntryKind::Object;
         case Op::LoadVersion: return kind == EntryKind::List;
+        case Op::TextEqual:
+        case Op::TextKernel: return kind == EntryKind::Text;
         default: return true;
         }
     }
@@ -1522,9 +1543,36 @@ private:
                 kinds[in.operands[0]].push_back(id);
             }
         }
+        const auto check_entry = [&](std::uint32_t id, const Inst& in, std::uint32_t entry) {
+            if (entry == none || entry >= f_.insts.size() || f_.insts[entry].op != Op::Lookup ||
+                (f_.insts[entry].imm & 1U) != 0) {
+                fail("V12", at(id) + " reads an entry that is not a lookup that deoptimizes for nil");
+                return;
+            }
+            if (in.op == Op::LoadTag) return;
+            const auto words = in.op == Op::CheckInit ? none : in.aux;
+            const bool checked = std::any_of(kinds[entry].begin(), kinds[entry].end(), [&](std::uint32_t k) {
+                const auto& test_id = f_.insts[k].imm;
+                return test_id < f_.type_tests.size() && available(k, block_of_[id], position_[id]) &&
+                       kind_admits(in.op, f_.type_tests[test_id], in.imm, words);
+            });
+            if (!checked) {
+                fail("V12", at(id) + " has no dominating kind check of entry %" + std::to_string(entry) +
+                                " that admits only entries with the words it accesses");
+            }
+        };
         for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
             const auto& in = f_.insts[id];
             if (block_of_[id] == none || !reachable(block_of_[id])) continue;
+            if (in.op == Op::TextEqual) {
+                check_entry(id, in, in.operands[0]);
+                check_entry(id, in, in.operands[1]);
+                continue;
+            }
+            if (in.op == Op::TextKernel) {
+                check_entry(id, in, in.operands[1]);
+                continue;
+            }
             switch (in.op) {
             case Op::LoadField:
             case Op::StoreField:
@@ -1536,23 +1584,7 @@ private:
             case Op::LoadTag: break;
             default: continue;
             }
-            const auto entry = in.operands[0];
-            if (entry == none || entry >= f_.insts.size() || f_.insts[entry].op != Op::Lookup ||
-                (f_.insts[entry].imm & 1U) != 0) {
-                fail("V12", at(id) + " reads an entry that is not a lookup that deoptimizes for nil");
-                continue;
-            }
-            if (in.op == Op::LoadTag) continue;
-            const auto words = in.op == Op::CheckInit ? none : in.aux;
-            const bool checked = std::any_of(kinds[entry].begin(), kinds[entry].end(), [&](std::uint32_t k) {
-                const auto& test_id = f_.insts[k].imm;
-                return test_id < f_.type_tests.size() && available(k, block_of_[id], position_[id]) &&
-                       kind_admits(in.op, f_.type_tests[test_id], in.imm, words);
-            });
-            if (!checked) {
-                fail("V12", at(id) + " has no dominating kind check of entry %" + std::to_string(entry) +
-                                " that admits only entries with the words it accesses");
-            }
+            check_entry(id, in, in.operands[0]);
         }
     }
 

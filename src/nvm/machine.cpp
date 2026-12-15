@@ -1545,8 +1545,19 @@ public:
                 }
             persistent_host_frames_ = std::make_unique<PersistentHostFrames>();
         }
-        if (const auto* mode = std::getenv("NEURA_EXPERIMENT_PREFETCH_PAGES"); mode && std::string_view(mode) == "1")
-            heap_.prefetch_handle_pages(limits_.max_handles);
+        if (const auto* mode = std::getenv("NEURA_EXPERIMENT_PREFETCH_PAGES"); mode && std::string_view(mode) == "1") {
+            heap_.prefetch_handle_pages(limits_.max_handles, 15);
+        } else if ((!mode || std::string_view(mode) != "0") && !tier_check_enabled() && !tier_shadow_enabled()) {
+            heap_.prefetch_handle_pages(limits_.max_handles, 15);
+        }
+        ref_const_indices_.clear();
+        for (std::size_t i = 0; i < image_.constants.size(); ++i) {
+            if (nvr::is_reference(type(image_.constants[i].type).kind)) ref_const_indices_.push_back(i);
+        }
+        ref_global_indices_.clear();
+        for (std::size_t i = 0; i < image_.globals.size(); ++i) {
+            if (nvr::is_reference(type(image_.globals[i].type).kind)) ref_global_indices_.push_back(i);
+        }
         if (!item_ && !limits_.tier_shadow) {
             if (const auto* mode = std::getenv("NEURA_EXPERIMENT_GC_JOURNAL");
                 mode && !tier_check_enabled() && !tier_shadow_enabled()) {
@@ -4030,14 +4041,12 @@ private:
     template <class Visit, class WorkerVisit, class TaskVisit>
     void visit_roots(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
                      const Visit& visit, const WorkerVisit& visit_worker, const TaskVisit& visit_task) {
-        for (std::size_t i = 0; i < const_values_.size(); ++i) {
-            if (nvr::is_reference(type(image_.constants[i].type).kind)) {
-                visit(const_values_[i]);
-            }
+        if (!const_values_.empty()) {
+            for (const auto i : ref_const_indices_) visit(const_values_[i]);
         }
-        for (std::size_t i = 0; i < globals_.size(); ++i) {
-            if (global_initialized_[i] && nvr::is_reference(type(image_.globals[i].type).kind)) {
-                visit(globals_[i]);
+        if (!globals_.empty()) {
+            for (const auto i : ref_global_indices_) {
+                if (global_initialized_[i]) visit(globals_[i]);
             }
         }
         visit_continuation_roots(frames_, [&](auto handle, auto source) {
@@ -4118,6 +4127,21 @@ private:
             }
         }
     };
+
+#ifndef NEURA_WASM_RUNTIME
+    struct YoungMark {
+        State& state;
+        std::uint64_t frontier;
+
+        NEURA_HEAP_INLINE void operator()(std::uint64_t handle) const {
+            if (handle <= frontier) return;
+            const auto child = state.heap_.find(handle);
+            if (child && state.heap_.mark(child) && !state.heap_.leaf(child)) {
+                state.mark_work_.push_back(child);
+            }
+        }
+    };
+#endif
 
     struct PublishedRoots {
         std::span<const ManagedRoot> worker;
@@ -4980,9 +5004,100 @@ private:
                                              !scheduler_->guards.empty());
         bool installed_rooted_cut=false;
 #ifndef NEURA_WASM_RUNTIME
+        constexpr std::size_t max_old_gen_roots = 4096;
+        const bool old_gen_capable = limits_.gc != GCMode::Concurrent &&
+            !scheduler_ && !published && !heap_.has_storage_aliases() &&
+            !gc_journal_.has_value() && soft_cells_.empty() &&
+            !item_ && !fleet_heap_ && !shadow_role_ &&
+            !concurrent_object_probe_ && !rolling_final_ &&
+            !limits_.verify_background_mark && !mark_probe_ &&
+            !escrow_root_table_;
+        bool full_marked_from_minor = false;
+        std::uint64_t arm_old_frontier = 0;
+        const bool had_old_dirty = old_gen_armed_ && heap_.old_gen_dirty();
+        if (old_gen_capable && old_gen_armed_ && !heap_.old_gen_dirty() &&
+            (!concurrent_gc_ || !auto_waiting_)) {
+            const auto frontier = old_gen_frontier_;
+            minor_old_roots_seen_.clear();
+            minor_young_roots_seen_.clear();
+            const auto visit_minor_root = [&](std::uint64_t handle) {
+                if (handle == 0) return;
+                const auto child = heap_.find(handle);
+                if (!child) return;
+                if (handle > frontier) {
+                    if (heap_.mark(child)) {
+                        if (minor_young_roots_seen_.size() <= max_old_gen_roots) minor_young_roots_seen_.push_back(child);
+                        if (!heap_.leaf(child)) mark_work_.push_back(child);
+                    }
+                } else {
+                    if (heap_.mark(child)) minor_old_roots_seen_.push_back(child);
+                }
+            };
+            visit_roots(temporary_roots, allocation, visit_minor_root,
+                        [&](auto handle, WorkerRootSource) { visit_minor_root(handle); },
+                        [&](auto, auto handle, TaskRootSource) { visit_minor_root(handle); });
+            bool all_old_roots_present = true;
+            for (const auto ref : old_gen_root_refs_) {
+                if (!heap_.marked(ref)) {
+                    all_old_roots_present = false;
+                    break;
+                }
+            }
+            if (all_old_roots_present) {
+                for (const auto ref : minor_old_roots_seen_) heap_.clear_mark_only(ref);
+                minor_old_roots_seen_.clear();
+                minor_young_roots_seen_.clear();
+                const YoungMark mark_young{*this, frontier};
+                while (!mark_work_.empty()) {
+                    const auto item = mark_work_.back();
+                    mark_work_.pop_back();
+                    visit_heap_edges(item, mark_young);
+                }
+                if (times_) times_->collection_mark(TierTimes::Clock::now() - phase_start);
+                if (times_) phase_start = TierTimes::Clock::now();
+                heap_.sweep_young(frontier, [&](std::uint64_t, std::uint64_t cells) { remove_live_cells(cells); });
+                if (times_) times_->collection_sweep(TierTimes::Clock::now() - phase_start);
+                const auto headroom = limits_.max_heap_cells - live_cells_;
+                next_collection_ = live_cells_ + std::min(headroom, std::max<std::uint64_t>(256, live_cells_ / 2));
+                if (concurrent_gc_) {
+                    ++concurrent_gc_->stats.cached;
+                    gc_trace_due_ = false;
+                    gc_native_limit_ = next_collection_;
+                }
+                if (live_cells_ > old_gen_cells_ + std::max<std::uint64_t>(4096, old_gen_cells_)) {
+                    if (++minor_overgrowth_ >= 2) {
+                        old_gen_armed_ = false;
+                        minor_overgrowth_ = 0;
+                        prev_gc_frontier_ = heap_.last_handle();
+                    }
+                } else {
+                    minor_overgrowth_ = 0;
+                }
+                return;
+            }
+            // At least one old root was dropped: finish exact full mark from
+            // the roots we already marked without re-scanning roots.
+            for (const auto ref : minor_old_roots_seen_) {
+                if (!heap_.leaf(ref)) mark_work_.push_back(ref);
+            }
+            minor_old_roots_seen_.clear();
+            minor_young_roots_seen_.clear();
+            const PlainMark mark_child{*this};
+            while (!mark_work_.empty()) {
+                const auto item = mark_work_.back();
+                mark_work_.pop_back();
+                visit_heap_edges(item, mark_child);
+            }
+            full_marked_from_minor = true;
+            old_gen_armed_ = false;
+            prev_gc_frontier_ = heap_.last_handle();
+            if (concurrent_gc_) {
+                concurrent_gc_->take(heap_, false, limits_.gc == GCMode::Auto);
+            }
+        }
         bool page_sweep = false;
         std::size_t rows = 0;
-        if (concurrent_gc_) {
+        if (concurrent_gc_ && !full_marked_from_minor) {
             // Copying the task root table is additional owner work that
             // cannot be amortized by a forest on high fan-out schedules.
             gc_trace_due_ = !scheduler_ || scheduler_->tasks.size() <= detail::TraceForest::slice_rows;
@@ -5042,9 +5157,76 @@ private:
             }
         }
 #endif
-        if (!installed_rooted_cut) {
+        if (!installed_rooted_cut && !full_marked_from_minor) {
 #ifndef NEURA_WASM_RUNTIME
-            if (gc_trace_due_) {
+            if (old_gen_capable && prev_gc_frontier_ != 0) {
+                // Age-based tenuring: try to close the old generation at
+                // `prev_gc_frontier_` (objects that survived at least one
+                // prior collection). Phase 1 traces from old roots (<= F)
+                // verifying no old->young edge; Phase 2 traces young roots
+                // (> F) verifying no unmarked old object is reachable only
+                // through young objects.
+                const auto candidate = prev_gc_frontier_;
+                old_gen_root_refs_.clear();
+                minor_young_roots_seen_.clear();
+                bool closed = true;
+                const auto mark_root = [&](std::uint64_t handle) {
+                    if (handle == 0) return;
+                    const auto child = heap_.find(handle);
+                    if (!child) return;
+                    if (handle <= candidate) {
+                        if (heap_.mark(child)) {
+                            if (old_gen_root_refs_.size() < max_old_gen_roots) old_gen_root_refs_.push_back(child);
+                            else closed = false;
+                            if (!heap_.leaf(child)) mark_work_.push_back(child);
+                        }
+                    } else {
+                        minor_young_roots_seen_.push_back(child);
+                    }
+                };
+                visit_roots(temporary_roots, allocation, mark_root,
+                            [&](auto handle, WorkerRootSource) { mark_root(handle); },
+                            [&](auto, auto handle, TaskRootSource) { mark_root(handle); });
+                // Phase 1: trace old subgraph from old roots.
+                const auto mark_old_edge = [&](std::uint64_t handle) {
+                    if (handle == 0) return;
+                    if (handle > candidate) {
+                        closed = false;
+                    }
+                    const auto child = heap_.find(handle);
+                    if (child && heap_.mark(child) && !heap_.leaf(child)) {
+                        mark_work_.push_back(child);
+                    }
+                };
+                while (!mark_work_.empty()) {
+                    const auto item = mark_work_.back();
+                    mark_work_.pop_back();
+                    if (gc_trace_due_) ++rows;
+                    visit_heap_edges(item, mark_old_edge);
+                }
+                // Phase 2: trace young roots; if any unmarked old object is
+                // reached here, it is not solely rooted in old-gen.
+                for (const auto child : minor_young_roots_seen_) {
+                    if (heap_.mark(child) && !heap_.leaf(child)) mark_work_.push_back(child);
+                }
+                minor_young_roots_seen_.clear();
+                const auto mark_young_edge = [&](std::uint64_t handle) {
+                    if (handle == 0) return;
+                    const auto child = heap_.find(handle);
+                    if (child && heap_.mark(child)) {
+                        if (handle <= candidate) closed = false;
+                        if (!heap_.leaf(child)) mark_work_.push_back(child);
+                    }
+                };
+                while (!mark_work_.empty()) {
+                    const auto item = mark_work_.back();
+                    mark_work_.pop_back();
+                    if (gc_trace_due_) ++rows;
+                    visit_heap_edges(item, mark_young_edge);
+                }
+                if (gc_trace_due_) gc_trace_due_ = rows >= detail::TraceForest::slice_rows;
+                if (closed && !old_gen_root_refs_.empty()) arm_old_frontier = candidate;
+            } else if (gc_trace_due_) {
                 // A full slice of nonleaf entries is the minimum opening
                 // cohort. Large text buffers can have many cells but no edges.
                 rows = mark_reachable<true>(temporary_roots, allocation, published);
@@ -5139,8 +5321,24 @@ private:
             concurrent_object_probe_->note_detached_submission(retired);
         } else
 #endif
+#ifndef NEURA_WASM_RUNTIME
+            retired=heap_.sweep_arm_old(dropped,arm_old_frontier,background_release);
+#else
             retired=heap_.sweep(dropped,background_release);
+#endif
         if (times_) times_->collection_sweep(TierTimes::Clock::now() - phase_start);
+#ifndef NEURA_WASM_RUNTIME
+        if (arm_old_frontier != 0 && live_cells_ >= 256) {
+            old_gen_armed_ = true;
+            old_gen_frontier_ = arm_old_frontier;
+            old_gen_cells_ = live_cells_;
+            heap_.clear_old_gen_dirty();
+        } else {
+            old_gen_armed_ = false;
+            old_gen_root_refs_.clear();
+            if (old_gen_capable) prev_gc_frontier_ = heap_.last_handle();
+        }
+#endif
 #ifndef NEURA_WASM_RUNTIME
         if (escrow_probe) after_ordinary_escrow_collection(*escrow_probe);
 #endif
@@ -5165,6 +5363,10 @@ private:
                 auto_waiting_ = !(auto_candidate_ && useful);
                 auto_candidate_ = useful;
                 if (auto_waiting_) gc_trace_due_ = false;
+            }
+            if (old_gen_armed_ && !had_old_dirty && !auto_waiting_ && limits_.gc == GCMode::Auto &&
+                concurrent_gc_->stats.started > 0) {
+                gc_trace_due_ = false;
             }
             gc_native_limit_ = gc_trace_due_ ? 0 : next_collection_;
         }
@@ -21425,6 +21627,10 @@ private:
     std::unique_ptr<detail::ConcurrentGC> concurrent_gc_;
     bool gc_reserve_ = false, gc_trace_due_ = false;
     bool auto_waiting_ = false, auto_candidate_ = false;
+    bool old_gen_armed_ = false;
+    unsigned minor_overgrowth_ = 0;
+    std::uint64_t old_gen_frontier_ = 0, old_gen_cells_ = 0, prev_gc_frontier_ = 0;
+    std::vector<Heap::Ref> old_gen_root_refs_, minor_old_roots_seen_, minor_young_roots_seen_;
     std::uint64_t gc_hard_collections_ = 0, gc_native_limit_ = 0;
     std::unique_ptr<detail::MarkProbe> mark_probe_;
     std::unique_ptr<detail::ConcurrentObjectMarkProbe> concurrent_object_probe_;
@@ -21473,7 +21679,9 @@ private:
     std::vector<std::uint64_t> function_steps_;
     std::uint64_t next_collection_ = std::min<std::uint64_t>(256, limits_.max_heap_cells);
     std::vector<std::uint64_t> const_values_;
+    std::vector<std::size_t> ref_const_indices_;
     std::vector<std::uint64_t> globals_;
+    std::vector<std::size_t> ref_global_indices_;
     std::vector<std::uint8_t> global_initialized_;
     FrameStack frames_;
 #ifndef NEURA_WASM_RUNTIME

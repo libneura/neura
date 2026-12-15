@@ -488,6 +488,9 @@
                                               const std::uint64_t* arguments, std::uint32_t count, std::uint64_t* result) {
         auto& self = tier3_self(context);
         tier3_materialize(context, fn, state, values);
+        if (const auto& leaf = fn->states[state]; leaf.kernel_steps != tier3::none) {
+            context->K = values[leaf.kernel_steps];
+        }
         const auto status = tier3_helper(context, exit, arguments, count, result);
         if (status != tier3::Status::Ok) return status;
         auto frame = self.frames_.back();
@@ -524,6 +527,185 @@
         return 0;
     }
 
+    static std::uint64_t tier3_native_fast_op(tier3::Context* context, std::uint64_t spec,
+                                              const std::uint64_t* arguments, std::uint32_t count) noexcept {
+        if (context->fast_allocation == 0) return 0;
+        auto& self = tier3_self(context);
+#ifndef NEURA_WASM_RUNTIME
+        if (self.concurrent_object_probe_ || self.rolling_final_) return 0;
+#endif
+        if (self.heap_.last_handle() >= context->max_handles) return 0;
+        const auto live = *context->live_cells;
+        const auto next = *context->next_collection;
+        if (live > next) return 0;
+        const auto room = next - live;
+        const auto kind = static_cast<tier3::FastOpKind>(spec & 0xFFU);
+        const auto result_type = static_cast<std::uint32_t>((spec >> 8) & 0xFFFFFFFFU);
+        const auto extra = spec >> 40;
+        const auto finish = [&](std::uint64_t handle, std::uint64_t cells) -> std::uint64_t {
+            if (handle == 0) return 0;
+            const auto updated = live + cells;
+            *context->live_cells = updated;
+            if (updated > *context->peak_cells) *context->peak_cells = updated;
+            ++context->fast_allocations;
+            return handle;
+        };
+        switch (kind) {
+        case tier3::FastOpKind::TextSlice: {
+            if (count != 3) return 0;
+            const auto ref = self.heap_.find(arguments[0]);
+            if (!ref || self.heap_.kind(ref) != EntryKind::Text) return 0;
+            const auto src = self.heap_.text(ref);
+            const auto start = arguments[1];
+            const auto end = arguments[2];
+            if (start > end || end > src.size()) return 0;
+            if ((start < src.size() && (static_cast<unsigned char>(src[start]) & 0xC0U) == 0x80U) ||
+                (end < src.size() && (static_cast<unsigned char>(src[end]) & 0xC0U) == 0x80U)) {
+                return 0;
+            }
+            const auto len = static_cast<std::size_t>(end - start);
+            const auto cells = Heap::text_cells(len);
+            if (cells > room) return 0;
+            unsigned char* out = nullptr;
+            const auto h = self.heap_.try_fast_create_text(EntryKind::Text, result_type, len, out);
+            if (h == 0) return 0;
+            if (len != 0) std::memcpy(out, src.data() + start, len);
+            return finish(h, cells);
+        }
+        case tier3::FastOpKind::IntText: {
+            if (count != 1) return 0;
+            const auto arg_kind = extra & 0xFFU;
+            const auto width = static_cast<unsigned>((extra >> 8) & 0xFFU);
+            const auto bits = arguments[0];
+            char buf[24];
+            const char* ptr = buf;
+            std::size_t len = 0;
+            if (arg_kind == 0) {
+                if (bits != 0) {
+                    ptr = "true";
+                    len = 4;
+                } else {
+                    ptr = "false";
+                    len = 5;
+                }
+            } else {
+                static constexpr char digits200[] =
+                    "0001020304050607080910111213141516171819"
+                    "2021222324252627282930313233343536373839"
+                    "4041424344454647484950515253545556575859"
+                    "6061626364656667686970717273747576777879"
+                    "8081828384858687888990919293949596979899";
+                bool neg = false;
+                std::uint64_t v = bits;
+                if (arg_kind == 2 && width > 0 && width <= 64 && ((bits >> (width - 1)) & 1U) != 0) {
+                    neg = true;
+                    v = width == 64 ? (std::uint64_t{0} - bits) : ((std::uint64_t{1} << width) - bits);
+                }
+                char* p = buf + sizeof(buf);
+                while (v >= 100) {
+                    const auto q = v / 100;
+                    const auto r = static_cast<std::size_t>(v - q * 100) * 2;
+                    v = q;
+                    *--p = digits200[r + 1];
+                    *--p = digits200[r];
+                }
+                if (v >= 10) {
+                    const auto r = static_cast<std::size_t>(v) * 2;
+                    *--p = digits200[r + 1];
+                    *--p = digits200[r];
+                } else {
+                    *--p = static_cast<char>('0' + v);
+                }
+                if (neg) *--p = '-';
+                ptr = p;
+                len = static_cast<std::size_t>((buf + sizeof(buf)) - p);
+            }
+            const auto cells = Heap::text_cells(len);
+            if (cells > room) return 0;
+            unsigned char* out = nullptr;
+            const auto h = self.heap_.try_fast_create_text(EntryKind::Text, result_type, len, out);
+            if (h == 0) return 0;
+            std::memcpy(out, ptr, len);
+            return finish(h, cells);
+        }
+        case tier3::FastOpKind::ConcatText: {
+            if (count < 2 || count > 16) return 0;
+            std::string_view parts[16];
+            std::uint64_t total = 0;
+            for (std::uint32_t i = 0; i < count; ++i) {
+                const auto ref = self.heap_.find(arguments[i]);
+                if (!ref || self.heap_.kind(ref) != EntryKind::Text) return 0;
+                parts[i] = self.heap_.text(ref);
+                total += parts[i].size();
+                if (total > max_text_bytes) return 0;
+            }
+            const auto len = static_cast<std::size_t>(total);
+            const auto cells = Heap::text_cells(len);
+            if (cells > room) return 0;
+            unsigned char* out = nullptr;
+            const auto h = self.heap_.try_fast_create_text(EntryKind::Text, result_type, len, out);
+            if (h == 0) return 0;
+            std::size_t at = 0;
+            for (std::uint32_t i = 0; i < count; ++i) {
+                if (!parts[i].empty()) {
+                    std::memcpy(out + at, parts[i].data(), parts[i].size());
+                    at += parts[i].size();
+                }
+            }
+            return finish(h, cells);
+        }
+        case tier3::FastOpKind::AllocEmptyCollection: {
+            if (count != 0 || room < 1) return 0;
+            const auto entry_kind = (extra & 1U) != 0 ? EntryKind::List : EntryKind::Array;
+            const auto width = static_cast<ElementWidth>((extra >> 1) & 0xFU);
+            const auto h = self.heap_.try_fast_create_empty_collection(entry_kind, result_type, width);
+            return finish(h, 1);
+        }
+        case tier3::FastOpKind::ConstructText: {
+            if (count != 1) return 0;
+            const auto ref = self.heap_.find(arguments[0]);
+            const auto is_text = (extra & 1U) != 0;
+            const auto expected_kind = (extra & 2U) != 0 ? EntryKind::List : EntryKind::Array;
+            const auto expected_type = static_cast<std::uint32_t>(extra >> 4);
+            if (!ref || self.heap_.kind(ref) != expected_kind || self.heap_.type(ref) != expected_type) return 0;
+            const auto view = self.heap_.elements(ref);
+            if (view.width != ElementWidth::W1) return 0;
+            const auto len = view.length;
+            if (is_text) {
+                const auto* bytes = static_cast<const unsigned char*>(view.data);
+                std::size_t i = 0;
+                bool ascii = true;
+                for (; i + 8 <= len; i += 8) {
+                    std::uint64_t w = 0;
+                    std::memcpy(&w, bytes + i, 8);
+                    if ((w & 0x8080808080808080ULL) != 0) {
+                        ascii = false;
+                        break;
+                    }
+                }
+                if (ascii) {
+                    for (; i < len; ++i) {
+                        if ((bytes[i] & 0x80U) != 0) {
+                            ascii = false;
+                            break;
+                        }
+                    }
+                }
+                if (!ascii && !nvr::valid_utf8(std::string_view(reinterpret_cast<const char*>(bytes), len))) return 0;
+            }
+            const auto cells = Heap::text_cells(len);
+            if (cells > room) return 0;
+            unsigned char* out = nullptr;
+            const auto h =
+                self.heap_.try_fast_create_text(is_text ? EntryKind::Text : EntryKind::Bytes, result_type, len, out);
+            if (h == 0) return 0;
+            if (len != 0) std::memcpy(out, view.data, len);
+            return finish(h, cells);
+        }
+        }
+        return 0;
+    }
+
     static void tier3_native_check_heap(tier3::Context* context) {
         tier3_check_heap(context);
         tier3_native_status(context, tier3::NativeStatus::Ok);
@@ -552,6 +734,7 @@
         context.live_cells = &live_cells_;
         context.next_collection = concurrent_gc_ ? &gc_native_limit_ : &next_collection_;
         context.gc_sequence_write = concurrent_gc_ ? concurrent_gc_->sequence_barrier() : nullptr;
+        context.old_gen_dirty = heap_.old_gen_dirty_ptr();
         context.peak_cells = &peak_cells_;
         context.max_handles = limits_.max_handles;
         context.fast_allocation = Heap::native_allocation() && fleet_heap_ == nullptr && heap_log_ == nullptr;
@@ -559,7 +742,8 @@
         context.fast_appends = 0;
         context.cell_entries = 0;
         context.heap_functions = {&State::tier3_native_set_element, &State::tier3_native_check_heap,
-                                  &State::tier3_native_inlined_helper, &State::tier3_native_grow_list};
+                                  &State::tier3_native_inlined_helper, &State::tier3_native_grow_list,
+                                  &State::tier3_native_fast_op};
     }
 
     // The statistics of the inline allocations and appends of an activation.

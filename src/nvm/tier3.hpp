@@ -191,6 +191,30 @@ enum class Op : std::uint8_t {
     // Return left it in Context::result_words, and nothing else runs between the two. The value of a call's
     // first word is the Call itself.
     ResultWord,
+    // Inline text equality: compares two checked EntryKind::Text entries (operands[0], operands[1]), returning 0/1.
+    TextEqual,
+    // Inline pure text kernel with variable step cost (1 + len/64): operands[0] = C, operands[1] = checked Text entry,
+    // operands[2] = K_next; imm = TextKernelKind; aux = remaining block budget P from compute_budgets.
+    TextKernel,
+    // Fast-path allocating helper (same slow-path contract as AllocObject): operands[0] = C, extras = helper arguments,
+    // aux = exit index, imm = packed FastOpKind + type metadata.
+    FastOp,
+};
+
+enum class FastOpKind : std::uint8_t {
+    TextSlice = 1,
+    IntText = 2,
+    ConcatText = 3,
+    AllocEmptyCollection = 4,
+    ConstructText = 5,
+};
+
+enum class TextKernelKind : std::uint8_t {
+    SpacePrefix = 0,
+    SpaceSuffix = 1,
+    BlankPrefix = 2,
+    BlankSuffix = 3,
+    HashString = 4,
 };
 
 enum Flag : std::uint16_t {
@@ -205,6 +229,8 @@ enum Flag : std::uint16_t {
     // observed bit the reference's).
     Deferred = 16,
     BoundsProven = 32,   // Element access whose bounds were proved without a guard.
+    RefWrite = 64,       // Heap write/append whose target field or element can hold a reference.
+    ScalarWrite = 128,   // Element write whose target element type is a scalar (non-reference).
 };
 
 struct Inst {
@@ -904,6 +930,9 @@ struct Context {
     std::uint64_t fast_appends = 0;
     // Required for Concurrent. The owner resets this byte at capture start.
     std::uint8_t* gc_sequence_write = nullptr;
+    // Set when a reference field/element of an old-gen entry is mutated.
+    static inline std::uint8_t default_old_gen_dirty_ = 0;
+    std::uint8_t* old_gen_dirty = &default_old_gen_dirty_;
     // The heap's helpers for native code (System V AMD64, the context
     // first); each sets `status`.
     struct HeapFunctions {
@@ -917,6 +946,9 @@ struct Context {
         // Grows the full list whose entry is the second argument (Heap::grow);
         // status Ok, or Exception when the allocation fails.
         std::uint64_t (*grow_list)(Context*, void* entry);
+        // Fast non-throwing helper for Op::FastOp: returns new handle (!= 0) on
+        // success, or 0 without modifying the heap to fall back to slow_path.
+        std::uint64_t (*fast_op)(Context*, std::uint64_t spec, const std::uint64_t* arguments, std::uint32_t count);
     } heap_functions{};
 };
 
@@ -1003,6 +1035,7 @@ inline constexpr std::int32_t max_handles = static_cast<std::int32_t>(offsetof(C
 inline constexpr std::int32_t fast_allocation = static_cast<std::int32_t>(offsetof(Context, fast_allocation));
 inline constexpr std::int32_t fast_allocations = static_cast<std::int32_t>(offsetof(Context, fast_allocations));
 inline constexpr std::int32_t gc_sequence_write = static_cast<std::int32_t>(offsetof(Context, gc_sequence_write));
+inline constexpr std::int32_t old_gen_dirty = static_cast<std::int32_t>(offsetof(Context, old_gen_dirty));
 inline constexpr std::int32_t fast_appends = static_cast<std::int32_t>(offsetof(Context, fast_appends));
 inline constexpr std::int32_t set_element =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, set_element));
@@ -1012,6 +1045,8 @@ inline constexpr std::int32_t grow_list =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, grow_list));
 inline constexpr std::int32_t inlined_helper =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, inlined_helper));
+inline constexpr std::int32_t fast_op =
+    static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, fast_op));
 } // namespace offsets
 
 inline constexpr std::uint32_t max_native_depth = 256;

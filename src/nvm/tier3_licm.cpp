@@ -308,7 +308,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                 has_list_bounds = true;
             }
             if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall || in.op == Op::AllocObject ||
-                in.op == Op::Append) {
+                in.op == Op::Append || in.op == Op::FastOp) {
                 safepoint = true;
             }
             else if (in.op == Op::Widen) widens = true;
@@ -509,6 +509,69 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
     return true;
 }
 
+bool guard_storage_one(Function& f, const Loop& loop, Counts& counts, std::span<const LoopSite> checked_loops) {
+    if (head_state(f, loop) == none || loop_preflight_disabled(f, loop, checked_loops)) return false;
+    const Places places(f);
+    for (const auto b : loop.body) {
+        for (const auto id : f.blocks[b].insts) {
+            const auto& in = f.insts[id];
+            if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall || in.op == Op::AllocObject ||
+                in.op == Op::Append || in.op == Op::FastOp || in.op == Op::Widen) {
+                return false;
+            }
+        }
+    }
+    std::map<std::pair<std::uint32_t, std::uint64_t>, std::vector<std::uint32_t>> specs;
+    for (const auto b : loop.body) {
+        for (const auto id : f.blocks[b].insts) {
+            const auto& in = f.insts[id];
+            if ((in.op == Op::LoadElement || in.op == Op::StoreElement) && in.imm < 8) {
+                const auto s = in.operands[2];
+                if (s != none && f.insts[s].op == Op::LoadStorage) {
+                    const auto sb = places.block[s];
+                    if (sb != none && !loop.in_body[sb]) specs[{s, in.imm}].push_back(id);
+                }
+            }
+        }
+    }
+    if (specs.empty()) return false;
+    const auto preheader = make_preheader(f, loop);
+    const auto state = preheader_state(f, loop, preheader);
+    f.states[state].loop_preflight = true;
+    const auto add_pre = [&](Inst in) {
+        in.origin_block = f.blocks[preheader].origin_block;
+        in.origin_function = f.blocks[preheader].origin_function;
+        const auto id = static_cast<std::uint32_t>(f.insts.size());
+        f.insts.push_back(std::move(in));
+        f.blocks[preheader].insts.insert(f.blocks[preheader].insts.end() - 1, id);
+        return id;
+    };
+    for (const auto& [key, uses] : specs) {
+        Inst c;
+        c.op = Op::Const;
+        c.type = {Type::Int, 8};
+        c.imm = key.second;
+        const auto c_id = add_pre(std::move(c));
+        Inst eq;
+        eq.op = Op::Lift;
+        eq.type = {Type::Int, 1};
+        eq.lifted.op = lift::Opcode::Equal;
+        eq.lifted.width = 8;
+        eq.operands[0] = key.first;
+        eq.operands[1] = c_id;
+        const auto eq_id = add_pre(std::move(eq));
+        Inst g;
+        g.op = Op::Guard;
+        g.operands[0] = eq_id;
+        g.state = state;
+        g.flags = Checked;
+        add_pre(std::move(g));
+        for (const auto use_id : uses) f.insts[use_id].operands[2] = c_id;
+        ++counts["licm.storage_guard"];
+    }
+    return true;
+}
+
 } // namespace
 
 bool hoist_invariants(const nvr::Image& image, Function& f, Counts& counts, std::span<const LoopSite> checked_loops) {
@@ -524,6 +587,23 @@ bool hoist_invariants(const nvr::Image& image, Function& f, Counts& counts, std:
         const auto found = std::find_if(loops.begin(), loops.end(), [&](const Loop& l) { return l.header == header; });
         if (found == loops.end()) continue;
         any |= hoist_one(image, f, cfg, *found, counts, checked_loops);
+    }
+    return any;
+}
+
+bool guard_storage_widths(Function& f, Counts& counts, std::span<const LoopSite> checked_loops) {
+    std::vector<std::uint32_t> headers;
+    {
+        const Cfg cfg(f);
+        for (const auto& loop : find_loops(f, cfg)) headers.push_back(loop.header);
+    }
+    bool any = false;
+    for (const auto header : headers) {
+        const Cfg cfg(f);
+        const auto loops = find_loops(f, cfg);
+        const auto found = std::find_if(loops.begin(), loops.end(), [&](const Loop& l) { return l.header == header; });
+        if (found == loops.end()) continue;
+        any |= guard_storage_one(f, *found, counts, checked_loops);
     }
     return any;
 }

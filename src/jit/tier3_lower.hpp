@@ -83,6 +83,9 @@ enum class Kind : std::uint8_t {
     Sqrt,            // defs[0] = the binary64 square root of uses[0]; canonical unless `checked` is false
     Abs,             // defs[0] = uses[0] with the sign bit of `width` bits cleared
     ResultWord,      // defs[0] = the context's result word imm (a word after the first of a multi-word result)
+    TextEqual,       // defs[0] = 1 iff checked Text entries uses[0] and uses[1] have identical bytes
+    TextKernel,      // defs[0] = inline pure text kernel imm on checked Text entry uses[0] (budget uses[1], P=index)
+    FastOp,          // defs[0] = fast non-throwing allocating helper imm, falling back to exits[index] slow path
 };
 
 struct Step {
@@ -107,6 +110,10 @@ struct Step {
     // passes proved that lift::evaluate reports no failure for its operands)
     // computes evaluate's result only.
     bool checked = true;
+    // StoreField, StoreElement, Append: whether the written field/element can hold a reference.
+    bool ref_write = false;
+    // StoreElement: whether the written element type is known to be a scalar (non-reference).
+    bool scalar_write = false;
     // Gather: the bit of each use.
     std::vector<std::uint32_t> bits;
     // AllocObject, Append: the uses that are the helper's arguments (the

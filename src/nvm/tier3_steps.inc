@@ -431,7 +431,7 @@
         const auto& code = published->for_entry(0);
         if (self.frames_.size() + code.ir.max_inline_depth > self.limits_.max_frames) return nullptr;
         if (code.ir.uses_float && !context->float_default) return nullptr;
-        if (!tier3_clean_entry(code.ir, 0, frame.slots)) return nullptr;
+        if (!tier3_clean_entry(code.ir, 0, frame.slots, frame.initialized)) return nullptr;
         return &code;
     }
 
@@ -997,10 +997,14 @@
 
     // Whether every slot the entry's code takes as clean
     // (Function::clean_slots) holds no NaN but the canonical NaN of its float
-    // format.
-    static bool tier3_clean_entry(const tier3::Function& fn, std::uint32_t entry, const std::uint64_t* slots) {
+    // format. An uninitialized slot holds no value: its bits, which a frame
+    // that native code pushed leaves as they were, are read by nothing, so
+    // they do not count.
+    static bool tier3_clean_entry(const tier3::Function& fn, std::uint32_t entry, const std::uint64_t* slots,
+                                  const std::uint8_t* initialized) {
         if (entry >= fn.clean_slots.size()) return true;
         for (const auto slot : fn.clean_slots[entry]) {
+            if (initialized[slot] == 0) continue;
             if (tier3::canonical_nan(slots[slot], fn.slot_types[slot].width) != slots[slot]) return false;
         }
         return true;
@@ -1083,7 +1087,7 @@
             // (Region::Entry::flags) are the frame's.
             if (code.verify && tier3_native_ && code.machine) tier3_check_flag_facts(entered, entry, frame.initialized);
             refuse = refuse || frames_.size() + code.ir.max_inline_depth > limits_.max_frames;
-            refuse = refuse || !tier3_clean_entry(code.ir, selected.index, frame.slots);
+            refuse = refuse || !tier3_clean_entry(code.ir, selected.index, frame.slots, frame.initialized);
             if (refuse) {
                 ++region_counts_.refused;
                 ++native_counts_.refused;

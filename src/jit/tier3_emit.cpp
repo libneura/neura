@@ -1107,11 +1107,15 @@ private:
     static constexpr std::uint32_t max_unrolled_frame = 64;
     static constexpr std::uint32_t max_inline_frame = 128;
 
-    // The callee's frame pushed in place, exactly as FrameStack::push does:
-    // the header (block 0, the return slot and block, the base, not a
-    // boundary, called from this program), every slot zero and
-    // uninitialized, the arguments (on the stack) in the first slots with
-    // their flags set, and the stack's sizes. Only where the stack has room
+    // The callee's frame pushed in place, as FrameStack::push does: the
+    // header (block 0, the return slot and block, the base, not a boundary,
+    // called from this program), every slot uninitialized, the arguments (on
+    // the stack) in the first slots with their flags set, and the stack's
+    // sizes. Unlike FrameStack::push it leaves the words of the slots after
+    // the arguments as they are: the bits of an uninitialized slot are read
+    // by nothing (the collector, the entry checks and the shadow of
+    // NEURA_TIER_CHECK=2 go by the flag), and a slot's first write sets
+    // them. Only where the stack has room
     // for it without growing and the frame limit lets it be pushed (else
     // `slow`); the innermost frame in the context becomes the callee's.
     void inline_push(const Step& step, std::uint32_t count, std::uint32_t slots, Label slow) {
@@ -1144,14 +1148,10 @@ private:
         a_.mov(S64, flags, Mem::at(record, frame_off::initialized));
         a_.alu(Alu::add, S64, flags, base);
         const auto prefix = slots <= max_unrolled_frame ? slots : count;
-        for (std::uint32_t i = 0; i < prefix; ++i) {
+        for (std::uint32_t i = 0; i < count; ++i) {
             const auto at = static_cast<std::int32_t>(8 * i);
-            if (i < count) {
-                a_.mov(S64, t, Mem::at(x64::rsp, at));
-                a_.mov(S64, Mem::at(values, at), t);
-            } else {
-                a_.mov(S64, Mem::at(values, at), Imm32{0});
-            }
+            a_.mov(S64, t, Mem::at(x64::rsp, at));
+            a_.mov(S64, Mem::at(values, at), t);
         }
         // The flags of those slots: set for the arguments, clear after them.
         std::vector<std::uint8_t> pushed_flags(prefix, 0);
@@ -1166,13 +1166,10 @@ private:
         a_.mov(S64, Mem::at(context, off::block), t);
         if (prefix < slots) {
             // System V leaves the direction flag clear. All capacity checks
-            // have passed, and no helper sees the frame until both arrays
-            // are initialized. REP consumes the header, size, and record
-            // registers, which the push has finished using.
+            // have passed, and no helper sees the frame until its flags are
+            // clear. REP consumes the header, size, and record registers,
+            // which the push has finished using.
             a_.alu(Alu::xor_, S32, x64::rax, x64::rax);
-            a_.lea(S64, x64::rdi, Mem::at(values, displacement(8 * prefix)));
-            a_.mov(S32, x64::rcx, imm32(slots - prefix));
-            a_.rep_stos(S64);
             a_.lea(S64, x64::rdi, Mem::at(flags, displacement(prefix)));
             a_.mov(S32, x64::rcx, imm32(slots - prefix));
             a_.rep_stos(S8);

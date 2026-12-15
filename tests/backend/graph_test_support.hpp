@@ -46,8 +46,15 @@ inline void check_same_frames(const std::vector<nvm::Execution::Tier3Frame>& act
         check_equal(actual[i].return_slot, expected[i].return_slot, where + " return slot");
         check_equal(actual[i].return_block, expected[i].return_block, where + " return block");
         check_equal(actual[i].boundary, expected[i].boundary, where + " boundary");
-        check(actual[i].slots == expected[i].slots, where + " slots");
         check(actual[i].initialized == expected[i].initialized, where + " initialized flags");
+        // An uninitialized slot holds no value: its word is whatever the
+        // frame's memory held when it was pushed (tier 3's native push
+        // leaves it), so only initialized slots are compared.
+        check_equal(actual[i].slots.size(), expected[i].slots.size(), where + " slot count");
+        for (std::size_t s = 0; s < std::min(actual[i].slots.size(), expected[i].slots.size()); ++s) {
+            if (s >= actual[i].initialized.size() || actual[i].initialized[s] == 0) continue;
+            check_equal(actual[i].slots[s], expected[i].slots[s], where + " slot " + std::to_string(s));
+        }
     }
 }
 

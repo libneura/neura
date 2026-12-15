@@ -1233,7 +1233,9 @@ void test_scheduler_limits_budget_and_invalid_options() {
         StandardHostFixture host;
         nvm::RunLimits limits;
         limits.scheduler_mode = nvm::SchedulerMode::Parallel;
-        limits.parallel_config.workers = 2;
+        // Keep the parent on its first slice so neither child can
+        // finish before the second admission.
+        limits.parallel_config.workers = 1;
         limits.max_tasks = 2;
         limits.max_steps = 50'000;
         const auto res = nvm::run(img, host.bind(img), {}, limits);

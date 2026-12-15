@@ -39,6 +39,19 @@ def verify(work):
                             image, status=status)
             assert replay.stdout == recorded.stdout, name
 
+    scope = work / "scope.nvr"
+    invoke("build", source / "parallel-scope.nra", "-o", scope)
+    for workers in (1, 2, 8):
+        result = invoke("run", *parallel, "--scheduler-workers", str(workers), "--max-tasks", "2", scope)
+        assert result.stdout == b"0\nfalse\nfalse\n1\n1\n2\n2\n3\n3\n"
+
+    # The reference trace cannot enforce v5 policy, and the multicore
+    # scheduler uses the same pool for both ordinary tasks and map items.
+    for flags in (["--trace-policy", "redacted", "--record", trace],
+                  [*parallel, "--trace-events", trace], [*parallel, "--parallel-workers", "2"],
+                  [*parallel, "--gc=concurrent"]):
+        invoke("run", *flags, scope, status=1)
+
     detached = work / "many.nra"
     detached.write_text((programs / "detached.nra").read_text().replace("20000", "70000"))
     image = work / "many.nvr"
@@ -52,6 +65,12 @@ def verify(work):
     for argument in ("1024", "bad-integer"):
         result = invoke("run", *parallel, sha, "--", argument)
         assert result.stdout == b"ok\n"
+    for opt in ([], ["--no-optimize"]):
+        mapped = work / "mapped.nvr"
+        invoke("build", *opt, source / "parallel" / "map.nra", "-o", mapped)
+        actual = invoke("run", *parallel, "--scheduler-workers", "4", mapped)
+        assert actual.stdout == (source / "parallel" / "map.expected").read_bytes()
+
     primes = work / "primes.nvr"
     invoke("build", benchmarks / "concurrency" / "parallel-primes.nra", "-o", primes)
     for workers in (1, 4):

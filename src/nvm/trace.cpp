@@ -527,6 +527,10 @@ struct Classified {
 constexpr Classified cancellable_table[] = {
     {"neura.clock.sleep", 2, CancelledAnswer::Own},
     {"neura.console.read", 2, CancelledAnswer::Own},
+#ifdef __linux__
+    {"neura.fs.read", 2, CancelledAnswer::Own},
+    {"neura.fs.write", 2, CancelledAnswer::Own},
+#endif
     {"neura.http.fetch", 1, CancelledAnswer::Own},
     {"neura.http.fetch", 2, CancelledAnswer::Own},
     {"neura.net.accept", 2, CancelledAnswer::Own},

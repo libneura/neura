@@ -1466,10 +1466,13 @@ public:
                      worker_heap_read_evidence, scoped_app_request_steps, scoped_app_receive_import,
                      scoped_app_cleanup_steps, scoped_app_checkpoint_margin, reference_pair_reservation,
                      scoped_app_credit_lanes, prepared_spawn_evidence, scheduler_execution,
-                     reject_first_resident_peer_result, reject_first_resident_peer_head] = limits;
+                     reject_first_resident_peer_result, reject_first_resident_peer_head, request_deadline,
+                     scheduler_mode, parallel_config, parallel_trace_recorder, parallel_trace_replayer,
+                     scheduler_metrics, resource_budget] = limits;
         // The debugger retains regions for inspection. Coverage uses a
         // per-block callback. Neither is an ordinary execution.
-        return scheduler_execution == SchedulerExecution::Reference && !keep_regions_at_end &&
+        return scheduler_mode == SchedulerMode::Reference && !parallel_trace_recorder && !parallel_trace_replayer &&
+               !resource_budget && scheduler_execution == SchedulerExecution::Reference && !keep_regions_at_end &&
                !block_observer && !graph_device && !chooser && !tier_shadow && !tier_check_off &&
                !scalar_pair_evidence && !channel_commit_observer && !host_scope_tracking &&
                !join_commit_observer && !observable_stream && !worker_heap_read_evidence &&

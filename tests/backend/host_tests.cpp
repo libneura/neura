@@ -3478,6 +3478,7 @@ NEURA_TEST(host, endpoint_session_secure_cookie_and_request_binding) {
     Sessions sessions(config, {});
     nvm::ServerRequest request;
     request.method = "POST";
+    request.peer = "192.0.2.1";
     request.scheme = "https";
     request.headers = {{"host", "app.example"}, {"origin", "https://app.example"}, {"neura-version", "1"}};
     // Worker Call 7, operation 4, login policy staff, identity user.

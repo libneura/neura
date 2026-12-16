@@ -887,6 +887,20 @@ NEURA_TEST(heap, the_soft_window_changes_how_often_the_collector_runs_and_nothin
             narrow.task_quantum = std::uint64_t{1} << 40;
             check(observe(image, narrow, arguments).collections > *collections,
                   "a window of one cell collects more often than one the run never fills");
+            // Under a heap limit the window is at most an eighth of the
+            // limit, so a limit below the default window is not the only
+            // place the run collects.
+            nvm::RunLimits limited;
+            limited.task_quantum = std::uint64_t{1} << 40;
+            limited.max_heap_cells = *smallest + 4096;
+            auto eighth = limited;
+            eighth.soft_heap_window = std::max<std::uint64_t>(256, limited.max_heap_cells / 8);
+            const auto by_default = observe(image, limited, arguments);
+            check(completed(by_default), "churn under a limit below the default window completes");
+            check_equal(by_default.collections, observe(image, eighth, arguments).collections,
+                        "under a limit the default window is an eighth of the limit");
+            check(by_default.collections > *collections,
+                  "which collects more often than the window the run never fills");
         }
     }
 }

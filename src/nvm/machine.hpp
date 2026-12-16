@@ -673,7 +673,9 @@ struct RunLimits {
     // so a small window spends more on marking than it frees. The window
     // never changes output, steps or heap-limit traps: only how often the
     // collector runs and so the reported peak, which counts the garbage no
-    // collection had reclaimed. A fleet's members use at most 256.
+    // collection had reclaimed. A fleet's members use at most 256, and a run
+    // with a heap limit at most an eighth of the limit (256 at least), so
+    // that a small limit is not the only place it collects.
     // NEURA_GC_WINDOW=<cells> in the environment replaces it (a debugging aid).
     std::uint64_t soft_heap_window = 32768;
     // Live cells of region entries (NVR 1.7, docs/runtime/NVM.md, "Storage

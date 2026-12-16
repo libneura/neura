@@ -3941,7 +3941,11 @@ private:
             if (*end == '\0') return std::max<std::uint64_t>(1, cells);
         }
 #endif
-        return std::max<std::uint64_t>(1, limits.soft_heap_window);
+        // Under a heap limit the window is at most an eighth of it (256 at
+        // least): a window the limit cannot hold would leave every collection
+        // to the limit itself, where nothing can run beside the program.
+        const auto under_limit = std::max<std::uint64_t>(fleet_soft_window, limits.max_heap_cells / 8);
+        return std::max<std::uint64_t>(1, std::min(limits.soft_heap_window, under_limit));
     }
 
     void add_live_cells(std::uint64_t cells) {

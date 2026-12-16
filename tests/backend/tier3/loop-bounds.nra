@@ -1,13 +1,15 @@
 // Counted loops for the pass that gives a loop a bound in place of its head's
 // Budget (docs/runtime/NVM.md, "Steps and checks"): `<` and `<=`, a loop left
 // in its middle, a loop of a few turns inside another, counters of 8 and 64
-// bits, and a counter that starts below zero. The argument is the size.
+// bits, a counter that starts below zero, and a loop after a text kernel,
+// whose steps the bound has to count. The argument is the size.
 // tests/backend/tier3_pass_tests.cpp and tier3_native_tests.cpp run it with
 // the bounds on, at every step limit.
 import Std.Io.Console as console;
 import Std.Core.Int32 as int32s;
 import Std.Program as program;
 import Std.Core.Result as result;
+import Std.Text.Strings as strings;
 
 let Tier3LoopBounds = module:program.Entry (
     let report = func(label: string, value: int64) {
@@ -77,6 +79,17 @@ let Tier3LoopBounds = module:program.Entry (
         return total;
     };
 
+    // Trimming runs a text kernel, which costs a step for every 64 bytes;
+    // where the call is inlined, those steps are this function's when its
+    // loop computes a bound.
+    let after_kernel = func(text: string, n: int32) -> int64 {
+        let total: int64 = strings.trim_start(text).byte_length as int64;
+        for (let i = 0; i < n; i = i + 1) {
+            total = total + ((i as int64) & 3);
+        }
+        return total;
+    };
+
     export let main = func(args: string[]) -> program.ExitCode {
         let n = 40;
         if (args.length > 0) {
@@ -89,6 +102,12 @@ let Tier3LoopBounds = module:program.Entry (
         report("narrow", narrow((n & 255) as uint8) + narrow(0));
         report("wide", wide(n as uint64));
         report("across zero", across_zero(n));
+        // 2048 spaces: 33 steps of the kernel.
+        let padding = "                                                                ";
+        for (let doubling = 0; doubling < 5; doubling = doubling + 1) {
+            padding = padding + padding;
+        }
+        report("after kernel", after_kernel(padding + "x", n));
         return program.ExitCode.Ok;
     };
 );

@@ -27,10 +27,11 @@
 // the turns that take HT need no test of the room: BudgetHeld states what
 // they would have tested, and the interpreter of the IR checks it.
 //
-// What it costs: a run of the loop passes X twice, where it passed the head's
-// Budget once a turn. A loop of a few turns is slower for it, and nothing in
-// the IR says how many turns a loop takes, so the pass is off unless asked
-// for (Function::loop_bounds; docs/runtime/NVM.md has the measurements).
+// What it costs: a run of the loop passes X at least twice, on its way in and
+// on its way out, where it passed the head's Budget once a turn. A loop of a
+// few turns is slower for it, and nothing in the IR says how many turns a
+// loop takes, so the pass is off unless asked for (Function::loop_bounds;
+// docs/runtime/NVM.md has the measurements).
 //
 // What the bound rests on, and the verifier checks again (V13): between two
 // arrivals at X the bound does not change and i grows by one a turn; and

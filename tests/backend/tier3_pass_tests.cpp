@@ -2774,29 +2774,41 @@ nvm::TierOptions bound_options(std::uint32_t native_after) {
 // The IR interpreter checks, at every turn that passes no Budget, that the
 // Budget the loop had would have passed (Op::BudgetHeld): a bound that let a
 // turn run past the room is an error of the run, not only a difference.
+// Without --profile the programs inline their calls, and the loop after the
+// trim has the kernel's steps in its bound.
 NEURA_TEST(tier3, counted_loops_with_a_bound_match_tier_0_at_every_step_limit) {
     if (!programs_run() || !t3::passes_enabled()) return;
     const auto image = build_program({backend_dir(environment) / "tier3" / "loop-bounds.nra"});
-    for (const auto after : {1U, 7U}) {
-        for (const auto* size : {"40", "3", "300"}) {
-            nvm::TierCache cache(image, bound_options(after));
-            const std::vector<std::string> arguments{size};
-            const auto label = std::string("size ") + size + " after " + std::to_string(after);
-            compare_with_tier_0(image, cache, label, arguments);
-            if (after == 1 && nvm::tier3_after() == 0) {
-                check(cache.statistics().native_loop_bounds >= 5, label + ": the loops got bounds");
-                check(cache.statistics().native.steps > 0, label + ": and ran as native programs");
-            }
-            nvm::TierCache plain(image, native_options(after, true));
-            compare_with_tier_0(image, plain, label + " without bounds", arguments);
-            // NEURA_EXPERIMENT_LOOP_BOUNDS=1 asks for them in every cache.
-            if (!t3::loop_bounds_enabled()) {
-                check_equal(plain.statistics().native_loop_bounds, std::uint64_t{0}, label + ": no bounds unless asked for");
-            }
-            const auto steps = run_captured(image, limits_at(0), std::nullopt, arguments).result.steps;
-            for (const auto limit : limit_points(steps)) {
-                compare_with_tier_0(image, cache, label + " with " + std::to_string(limit) + " steps", arguments,
-                                    [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+    for (const bool profile : {true, false}) {
+        for (const auto after : {1U, 7U}) {
+            for (const auto* size : {"40", "3", "300"}) {
+                nvm::TierCache cache(image, bound_options(after));
+                const std::vector<std::string> arguments{size};
+                const auto label = std::string("size ") + size + " after " + std::to_string(after) +
+                                   (profile ? " with --profile" : "");
+                const Adjust whole = [&](nvm::RunLimits& limits) { limits.profile = profile; };
+                compare_with_tier_0(image, cache, label, arguments, whole);
+                if (after == 1 && nvm::tier3_after() == 0) {
+                    check(cache.statistics().native_loop_bounds >= 5, label + ": the loops got bounds");
+                    check(cache.statistics().native.steps > 0, label + ": and ran as native programs");
+                }
+                nvm::TierCache plain(image, native_options(after, true));
+                compare_with_tier_0(image, plain, label + " without bounds", arguments, whole);
+                // NEURA_EXPERIMENT_LOOP_BOUNDS=1 asks for them in every cache.
+                if (!t3::loop_bounds_enabled()) {
+                    check_equal(plain.statistics().native_loop_bounds, std::uint64_t{0},
+                                label + ": no bounds unless asked for");
+                }
+                auto whole_limits = limits_at(0);
+                whole_limits.profile = profile;
+                const auto steps = run_captured(image, whole_limits, std::nullopt, arguments).result.steps;
+                for (const auto limit : limit_points(steps)) {
+                    compare_with_tier_0(image, cache, label + " with " + std::to_string(limit) + " steps", arguments,
+                                        [&](nvm::RunLimits& limits) {
+                                            limits.profile = profile;
+                                            limits.max_steps = limit;
+                                        });
+                }
             }
         }
     }

@@ -345,6 +345,15 @@ public:
     // remembered and never retried. Blocks that share a graph and a lift key
     // (lift::lift_key) share the result.
     Resolution resolve(std::uint32_t function, std::uint32_t block, std::uint64_t runs);
+    // Proves the image's hinted blocks now, in the order of their function
+    // and block, each as its first attempt in a run would (the work of a
+    // block that has run hint_after times), until `deadline`. For a process
+    // that will not run the image itself but hands the cache on, as the
+    // server's zygote does to the workers it forks: what it proves depends
+    // on the image alone, and how far it gets only on the time allowed,
+    // which changes which blocks a later run finds lifted and never what
+    // the run does. Returns the number of blocks it settled.
+    std::size_t prove_hints(std::chrono::steady_clock::time_point deadline);
     // Takes one queued attempt, if any, and returns its wall duration. The
     // embedder calls this between slices when no host work is waiting.
     std::optional<std::chrono::steady_clock::duration> prove_one_idle();

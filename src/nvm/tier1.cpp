@@ -513,6 +513,18 @@ std::optional<std::chrono::steady_clock::duration> TierCache::prove_one_idle() {
     return elapsed;
 }
 
+std::size_t TierCache::prove_hints(std::chrono::steady_clock::time_point deadline) {
+    // The table is ordered by function and block and does not change.
+    std::size_t settled = 0;
+    for (const auto& [at, form] : hints_) {
+        if (std::chrono::steady_clock::now() >= deadline) break;
+        const auto [function, block] = at;
+        if (function >= image_.functions.size() || block >= image_.functions[function].blocks.size()) continue;
+        if (resolve_now(function, block, options_.hint_after).settled) ++settled;
+    }
+    return settled;
+}
+
 TierCache::Resolution TierCache::resolve_now(std::uint32_t function, std::uint32_t block, std::uint64_t runs) {
     const auto& decoded = image_.functions.at(function).blocks.at(block);
     const auto& graph = image_.graphs.at(decoded.graph);

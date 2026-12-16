@@ -9,6 +9,7 @@
 #include "nvm/graph_device.hpp"
 #include "nvm/tier1.hpp"
 
+#include <chrono>
 #include <algorithm>
 #include <limits>
 #include <string>
@@ -115,6 +116,32 @@ NEURA_TEST(tier, programs_match_the_reference_tier) {
     if (nvm::tier_ceiling() >= 1) {
         check(lifted > 0, "tier 1 ran lifted blocks");
         check(hinted > 0, "hinted blocks were lifted");
+    }
+}
+
+// A cache whose hinted blocks were proved ahead (as the server's zygote
+// proves them for the workers it forks) gives the run of tier 0, and that
+// run finds its hinted blocks lifted without proving one itself.
+NEURA_TEST(tier, hinted_blocks_proved_ahead_are_the_proofs_a_run_would_make) {
+    if (nvm::tier_ceiling() < 1) return;
+    for (const auto* name : {"computation", "collections", "closures"}) {
+        const auto image = build_program({program_path(environment, name)});
+        const auto reference = run_captured(image, tier_limits(0));
+        nvm::TierCache lazy(image, eager());
+        check_same_capture(run_captured(image, tier_limits(1, &lazy)), reference, std::string(name) + " proved as it runs");
+        nvm::TierCache ahead(image, eager());
+        const auto settled = ahead.prove_hints(std::chrono::steady_clock::time_point::max());
+        const auto before = ahead.statistics();
+        check_equal(settled, static_cast<std::size_t>(before.hinted), std::string(name) + ": every hinted block settled");
+        check(before.lifted_by_hint >= lazy.statistics().lifted_by_hint,
+              std::string(name) + ": no fewer blocks lifted ahead than a run lifts by hint");
+        check_same_capture(run_captured(image, tier_limits(1, &ahead)), reference, std::string(name) + " proved ahead");
+        check_equal(ahead.statistics().lifted_by_hint, before.lifted_by_hint, std::string(name) + ": the run proved no hint");
+        // No time: nothing is proved, and the run is the same.
+        nvm::TierCache none(image, eager());
+        check_equal(none.prove_hints(std::chrono::steady_clock::time_point::min()), std::size_t{0},
+                    std::string(name) + ": nothing proved without time");
+        check_same_capture(run_captured(image, tier_limits(1, &none)), reference, std::string(name) + " with no time");
     }
 }
 

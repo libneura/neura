@@ -1,6 +1,7 @@
 #include "server/worker_zygote.hpp"
 
 #ifdef _WIN32
+#include <chrono>
 #include <iostream>
 
 namespace neura::server {
@@ -106,18 +107,30 @@ bool zygote_supported() {
 
 int run_worker_zygote(const WorkerOptions& options) {
 #ifdef __linux__
+    // The zygote starts no proof later than this after its first, before
+    // it reports the image loaded (hello-server's 146 hinted blocks take
+    // 2.4 ms). Which blocks it reaches in that time depends on the clock;
+    // that changes which blocks a worker finds lifted, not what it does.
+    constexpr auto zygote_proof_time = std::chrono::milliseconds(200);
     constexpr int control = worker_channel_descriptor;
     ::prctl(PR_SET_NAME, "neura-zygote", 0, 0, 0);
     std::optional<PreparedImage> prepared;
     std::optional<nvm::TierCache> tiers;
     try {
         prepared.emplace(prepare_image(options));
-        // Decode hints and allocate the empty tables once. The parent never
-        // executes or proves a block. Each single-use child mutates a private
-        // copy through fork's copy-on-write mapping. Construct only after
-        // the image has reached its final address, which the cache retains.
-        if (!options.reuse && options.tier.value_or(2) >= 1 && nvm::tier_ceiling() >= 1)
+        // Decode hints and allocate the tables once, and prove the image's
+        // hinted blocks here, so that a single-use child inherits the
+        // proofs through fork's copy-on-write mapping and does not make
+        // them again on every request. Proving reads the image and runs
+        // none of its code; what a child proves or compiles beyond this
+        // changes its private copy only. The time is bounded: a block not
+        // reached is proved by the workers that run it, as before.
+        // Construct only after the image has reached its final address,
+        // which the cache retains.
+        if (!options.reuse && options.tier.value_or(2) >= 1 && nvm::tier_ceiling() >= 1) {
             tiers.emplace(prepared->image);
+            tiers->prove_hints(std::chrono::steady_clock::now() + zygote_proof_time);
+        }
     } catch (const std::exception& error) {
         std::cerr << "neura-server-host: worker zygote: " << error.what() << '\n';
         return 70;

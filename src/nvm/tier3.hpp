@@ -199,6 +199,27 @@ enum class Op : std::uint8_t {
     // Fast-path allocating helper (same slow-path contract as AllocObject): operands[0] = C, extras = helper arguments,
     // aux = exit index, imm = packed FastOpKind + type metadata.
     FastOp,
+    // A counted loop that runs its turns against a bound in place of a Budget
+    // (tier3_chunk.cpp, docs/runtime/NVM.md "Steps and checks"). The loop's
+    // head H compares its counter i with a bound b (a phi) and goes on while
+    // i < b; otherwise to a block X that holds the loop's Budget, the loop's
+    // own test of i against n, and a LoopBound, which gives the bound for the
+    // turns that follow.
+    //
+    // LoopBound: operands[0] = C, operands[1] = K (as its block's Budget,
+    // which precedes it and has passed), operands[2] = i, operands[3] = n;
+    // lifted.width and lifted.is_signed are those of the loop's test. With
+    // room - (C + (K - context.K) + imm) blocks left over by the Budget and
+    // a turn of at most 2^aux blocks, m = 1 + (left >> aux) turns fit; the
+    // value is i + min((n - i) mod 2^width, m), in `width` bits. It checks
+    // nothing and changes nothing. imm and aux are compute_budgets's.
+    LoopBound,
+    // The first instruction of the block H goes to while i < b: a Budget of
+    // operands[0] = C, operands[1] = K and imm = P that cannot fail, since
+    // the LoopBound counted the turn it starts. It ends the run that reaches
+    // it, as a Budget does. Native code has nothing for it; the interpreter
+    // of the IR checks it and reports a failure as a fault of the compiler.
+    BudgetHeld,
 };
 
 enum class FastOpKind : std::uint8_t {
@@ -430,6 +451,9 @@ struct Function {
     // NEURA_TIER3_VERIFY=1: after every inline allocation and append the
     // code asks the executor to check the heap's consistency.
     bool check_heap = false;
+    // The counted loops get a bound in place of their head's Budget
+    // (tier3_chunk.cpp): TierOptions::loop_bounds, set before the passes run.
+    bool loop_bounds = false;
     // The deepest inlining: a native activation is entered only with room
     // for the frames it may materialize.
     std::uint32_t max_inline_depth = 0;
@@ -621,6 +645,9 @@ void optimize(const nvr::Image& image, Function& function, bool verify,
 // result when `verify` is set.
 void place_canons(const nvr::Image& image, Function& function, bool verify);
 bool passes_enabled();
+// NEURA_EXPERIMENT_LOOP_BOUNDS=1: the counted loops of every native program
+// get a bound (TierOptions::loop_bounds, tier3_chunk.cpp).
+bool loop_bounds_enabled();
 
 // A readable listing, for tests and debugging.
 std::string describe(const Function& function);

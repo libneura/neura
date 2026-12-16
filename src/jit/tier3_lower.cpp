@@ -440,6 +440,8 @@ private:
                     current = id;
                     break;
                 case Op::Budget:
+                case Op::BudgetHeld:
+                case Op::LoopBound:
                 case Op::Helper:
                 case Op::Call:
                 case Op::Return:
@@ -1361,6 +1363,28 @@ private:
             // K: C + (K - context.K) + P against the room.
             if (in.operands[1] != t3::none) inst.uses.push_back(reg(vreg(in.operands[1])));
             add_state(inst, in.state);
+            return;
+        }
+        case Op::BudgetHeld:
+            // A Budget that holds (tier3_chunk.cpp): nothing to test.
+            return;
+        case Op::LoopBound: {
+            const auto counter = use_as(in.operands[2], mir::RegClass::Gpr);
+            const auto limit = use_as(in.operands[3], mir::RegClass::Gpr);
+            Step step;
+            step.kind = Kind::LoopBound;
+            step.inst = id;
+            step.imm = in.imm;
+            step.index = in.aux;
+            step.width = in.lifted.width;
+            auto& inst = emit(std::move(step));
+            inst.uses.push_back(reg(counter));
+            inst.uses.push_back(reg(limit));
+            if (in.operands[1] != t3::none) inst.uses.push_back(reg(vreg(in.operands[1])));
+            // The bound is computed onto the counter; the distance to the
+            // limit needs a register of its own.
+            inst.defs.push_back(same(vreg(id)));
+            inst.temps_gpr = 1;
             return;
         }
         case Op::SwitchCheck:

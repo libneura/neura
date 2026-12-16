@@ -313,6 +313,21 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                     return deoptimize(in, Reason::Budget);
                 }
                 break;
+            case Op::BudgetHeld:
+                // A Budget that the loop's LoopBound has shown to hold.
+                if (operand(0) + (in.operands[1] != none ? operand(1) - context.K : 0) + in.imm > context.room) {
+                    throw std::logic_error("tier 3: a loop with a bound ran past the room its Budget left");
+                }
+                break;
+            case Op::LoopBound: {
+                // Its block's Budget passed, so `used` is within the room.
+                const auto used = operand(0) + (in.operands[1] != none ? operand(1) - context.K : 0) + in.imm;
+                const auto turns = ((context.room - used) >> in.aux) + 1;
+                const auto mask = lift::mask_of(in.lifted.width);
+                const auto distance = (operand(3) - operand(2)) & mask;
+                values[id] = (operand(2) + std::min(distance, turns)) & mask;
+                break;
+            }
             case Op::SwitchCheck:
                 if (operand(0) >= in.imm) return deoptimize(in, Reason::Selectors);
                 break;

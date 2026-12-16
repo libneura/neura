@@ -367,7 +367,9 @@ void compute_budgets(Function& f) {
         }
         for (const auto id : f.blocks[b].insts) {
             if (f.insts[id].op == Op::Phi) continue;
-            starts[b] = f.insts[id].op == Op::Budget;
+            // A BudgetHeld ends the run that reaches it as a Budget does:
+            // the loop's LoopBound has accounted for the run it starts.
+            starts[b] = f.insts[id].op == Op::Budget || f.insts[id].op == Op::BudgetHeld;
             break;
         }
     }
@@ -401,8 +403,20 @@ void compute_budgets(Function& f) {
     }
     for (std::uint32_t b = 0; b < n; ++b) {
         for (const auto id : f.blocks[b].insts) {
-            if (f.insts[id].op == Op::Budget) f.insts[id].imm = longest[b];
+            if (f.insts[id].op == Op::Budget || f.insts[id].op == Op::BudgetHeld) f.insts[id].imm = longest[b];
             else if (f.insts[id].op == Op::TextKernel) f.insts[id].aux = static_cast<std::uint32_t>(longest[b]);
+        }
+    }
+    // A LoopBound (tier3_chunk.cpp): the P of its block's Budget, and the
+    // power of two that the run of one turn of its loop fits in.
+    for (std::uint32_t b = 0; b < n; ++b) {
+        for (const auto id : f.blocks[b].insts) {
+            if (f.insts[id].op != Op::LoopBound) continue;
+            // X, from the head, whose first successor is HT.
+            const auto head = f.blocks[b].preds.at(0);
+            const auto held = f.blocks[f.blocks[head].succs.at(0)].insts.at(0);
+            f.insts[id].imm = longest[b];
+            f.insts[id].aux = chunk_shift(f.insts[held].imm);
         }
     }
 }
@@ -1253,6 +1267,15 @@ bool passes_enabled() {
     return enabled;
 }
 
+bool loop_bounds_enabled() {
+    static const bool enabled = [] {
+        require_bound_environment("NEURA_EXPERIMENT_LOOP_BOUNDS");
+        const char* text = std::getenv("NEURA_EXPERIMENT_LOOP_BOUNDS");
+        return text && std::strcmp(text, "1") == 0;
+    }();
+    return enabled;
+}
+
 void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<const LoopSite> checked_loops) {
     using namespace detail;
     Counts counts = std::move(f.pass_counts);
@@ -1280,6 +1303,7 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
     run("guarded heap bounds", [&] { guard_heap_bounds(f, counts, checked_loops); });
     run("guarded storage widths", [&] { guard_storage_widths(f, counts, checked_loops); });
     run("dead code removal", [&] { remove_dead(f, counts); });
+    run("counted loops", [&] { chunk_counted_loops(f, counts); });
     run("checkpoint lengths", [&] { compute_budgets(f); });
     f.pass_counts = std::move(counts);
 }

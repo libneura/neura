@@ -43,7 +43,8 @@ bool has_value(Op op) {
     case Op::AllocObject:
     case Op::TextEqual:
     case Op::TextKernel:
-    case Op::FastOp: return true;
+    case Op::FastOp:
+    case Op::LoopBound: return true;
     default: return false;
     }
 }
@@ -140,8 +141,8 @@ const char* name_of(Op op) {
                                   "testkind",  "loadtag",  "loadfield", "loadlength", "loaddata",   "loadstorage",
                                   "loadelement", "loadversion", "loadglobal", "select", "storefield", "storeelement",
                                   "storeglobal", "widen", "allocobject", "append", "canon",     "sqrt",
-                                  "resultword", "textequal", "textkernel", "fastop"};
-    static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(Op::FastOp) + 1);
+                                  "resultword", "textequal", "textkernel", "fastop", "loopbound", "budgetheld"};
+    static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(Op::BudgetHeld) + 1);
     return names[static_cast<int>(op)];
 }
 
@@ -173,6 +174,7 @@ public:
         pointers();
         roots();
         budgets();
+        chunks();
         floats();
         guards();
         regions();
@@ -512,6 +514,8 @@ private:
                 break;
             case Op::CounterAdd:
             case Op::Budget:
+            case Op::BudgetHeld:
+            case Op::LoopBound:
             case Op::Leave:
             case Op::Deopt:
                 if (in.operands[0] == none || f_.insts[in.operands[0]].type.type != Type::Int ||
@@ -1314,6 +1318,232 @@ private:
         }
     }
 
+    // --- V13: loops that run against a bound ----------------------------------------------
+    //
+    // A BudgetHeld is a Budget nothing tests. It holds because of the loop
+    // around it (tier3_chunk.cpp), and this rule checks every part of that
+    // argument on the graph as it is, with nothing taken from the pass:
+    //
+    //   H:  i, b phis; ...; branch i < b -> HT, X
+    //   HT: budgetheld C K #W; jump T
+    //   X:  budget C K #P; l = loopbound C K i n #P s; branch (i < n or i <= n) -> XT, out
+    //   XT: jump T
+    //   T:  b' = phi(HT: b, XT: l)
+    //
+    // 1. The bound H tests is the one X last gave: b is b' on every back edge,
+    //    and b' is b or l. From outside, b is i's own entry value, so the first
+    //    arrival fails i < b and goes to X, where the Budget is.
+    // 2. i grows by one on every back edge and wraps nowhere below the bound.
+    //    XT runs only where X's test holds, so n - i there is the distance to
+    //    the limit in the test's order, and l = i + min(n - i, m): after X at
+    //    most min(n - i, m) - 1 arrivals find i < b, which is m - 1 turns
+    //    through HT, each a run of at most W blocks from HT (V8).
+    // 3. m = 1 + ((room - C - K - P) >> s) with 2^s >= W and P >= W (V8: P
+    //    covers through XT what W covers from HT), so the j-th of those turns
+    //    starts with C + K + W at most the C + K at X plus P + j * W, within
+    //    the room.
+    // 4. Nothing in the loop but its CounterAdds moves C, the kernel steps or
+    //    the room, and H does nothing a second run of its image block from the
+    //    start would repeat (X's Budget deoptimizes to the head's state).
+
+    static bool leaves_chunk(Op op) {
+        switch (op) {
+        case Op::Budget:
+        case Op::BudgetHeld:
+        case Op::LoopBound:
+        case Op::EntryCounter:
+        case Op::StateCall:
+        case Op::WriteBack:
+        case Op::Helper:
+        case Op::Call:
+        case Op::ResultWord:
+        case Op::Return:
+        case Op::Leave:
+        case Op::Deopt:
+        case Op::Dispatch:
+        case Op::AllocObject:
+        case Op::Append:
+        case Op::TextKernel:
+        case Op::FastOp: return true;
+        default: return false;
+        }
+    }
+
+    void chunks() {
+        const auto n = f_.blocks.size();
+        std::vector<std::uint8_t> shown(n, 0);
+        for (std::uint32_t x = 0; x < n; ++x) {
+            if (!reachable(x)) continue;
+            for (const auto id : f_.blocks[x].insts) {
+                if (f_.insts[id].op != Op::LoopBound) continue;
+                const auto why = chunk(x, id, shown);
+                if (!why.empty()) fail("V13", at(id) + ": " + why);
+            }
+        }
+        for (std::uint32_t b = 0; b < n; ++b) {
+            if (!reachable(b)) continue;
+            const auto& insts = f_.blocks[b].insts;
+            for (std::size_t k = 0; k < insts.size(); ++k) {
+                if (f_.insts[insts[k]].op != Op::BudgetHeld) continue;
+                if (k != 0 || !shown[b]) fail("V13", at(insts[k]) + " is not the held Budget of a loop with a bound");
+            }
+        }
+    }
+
+    // Why the LoopBound `l` of block `x` does not show its loop's BudgetHeld
+    // to hold; empty when it does (and the BudgetHeld's block is marked).
+    std::string chunk(std::uint32_t x, std::uint32_t l, std::vector<std::uint8_t>& shown) const {
+        const auto ok = [&](std::uint32_t v) { return v != none && v < f_.insts.size() && block_of_[v] != none; };
+        // X, the block of l.
+        const auto& bx = f_.blocks[x];
+        const auto& lb = f_.insts[l];
+        if (bx.preds.size() != 1 || bx.succs.size() != 2 || bx.insts.size() < 3) return "its block is not a loop's checking block";
+        const auto budget_id = bx.insts.front();
+        const auto& budget = f_.insts[budget_id];
+        const auto& branch_x = f_.insts[bx.insts.back()];
+        if (budget.op != Op::Budget || branch_x.op != Op::Branch) return "its block does not start with a Budget and end with a branch";
+        for (std::size_t k = 1; k + 1 < bx.insts.size(); ++k) {
+            const auto& in = f_.insts[bx.insts[k]];
+            if (bx.insts[k] != l && (in.op != Op::Lift || in.state != none)) return "its block holds more than the loop's test";
+        }
+        if (lb.operands[0] != budget.operands[0] || lb.operands[1] != budget.operands[1] || lb.imm != budget.imm) {
+            return "it does not take its block's Budget";
+        }
+        if (lb.aux < 1 || lb.aux > 62) return "its shift is out of range";
+        const auto i = lb.operands[2];
+        const auto limit = lb.operands[3];
+        const auto width = lb.lifted.width;
+        if (!ok(i) || !ok(limit) || width == 0 || width > 64) return "it has no counter and limit";
+        if (!ok(branch_x.operands[0])) return "its block branches on nothing";
+        const auto& test = f_.insts[branch_x.operands[0]];
+        if (test.op != Op::Lift || (test.lifted.op != lift::Opcode::Less && test.lifted.op != lift::Opcode::LessEqual) ||
+            test.operands[0] != i || test.operands[1] != limit || test.lifted.width != width ||
+            test.lifted.is_signed != lb.lifted.is_signed || test.lifted.op != lb.lifted.op) {
+            return "its block does not branch on its counter against its limit";
+        }
+        // H.
+        const auto h = bx.preds[0];
+        const auto& bh = f_.blocks[h];
+        if (bh.succs.size() != 2 || bh.succs[1] != x || bh.succs[0] == x) return "the head does not go to it on a failed test";
+        const auto ht = bh.succs[0];
+        const auto xt = bx.succs[0];
+        const auto& branch_h = f_.insts[bh.insts.back()];
+        if (branch_h.op != Op::Branch || !ok(branch_h.operands[0])) return "the head does not end with a branch";
+        const auto& below = f_.insts[branch_h.operands[0]];
+        if (below.op != Op::Lift || below.lifted.op != lift::Opcode::Less || below.lifted.width != width ||
+            below.lifted.is_signed != lb.lifted.is_signed || below.operands[0] != i || !ok(below.operands[1])) {
+            return "the head does not test the counter against a bound";
+        }
+        const auto b = below.operands[1];
+        const auto& counter = f_.insts[i];
+        const auto& bound = f_.insts[b];
+        if (counter.op != Op::Phi || bound.op != Op::Phi || block_of_[i] != h || block_of_[b] != h) {
+            return "the counter and the bound are not phis of the head";
+        }
+        if (counter.type.type != Type::Int || counter.type.width != width || !(bound.type == counter.type) ||
+            !(lb.type == counter.type) || f_.insts[limit].type.type != Type::Int || f_.insts[limit].type.width > width) {
+            return "the counter, the bound and the limit do not have the test's width";
+        }
+        if (counter.count != bh.preds.size() || bound.count != bh.preds.size()) return "a phi of the head is malformed";
+        // 4: a second run of the head's image block repeats nothing.
+        for (const auto id : bh.insts) {
+            const auto& in = f_.insts[id];
+            if (effect(in) || in.op == Op::CounterAdd || leaves_chunk(in.op)) return "the head does more than test";
+        }
+        if (budget.state == none || budget.state >= f_.states.size() || f_.states[budget.state].block != bh.origin_block ||
+            f_.states[budget.state].function != bh.origin_function) {
+            return "its Budget does not deoptimize to the head";
+        }
+        // HT, XT and T.
+        if (ht >= f_.blocks.size() || xt >= f_.blocks.size()) return "a successor is missing";
+        const auto& bht = f_.blocks[ht];
+        const auto& bxt = f_.blocks[xt];
+        if (bht.preds.size() != 1 || bht.succs.size() != 1 || bht.insts.size() != 2 ||
+            f_.insts[bht.insts[0]].op != Op::BudgetHeld || f_.insts[bht.insts[1]].op != Op::Jump) {
+            return "the head's successor is not a held Budget and a jump";
+        }
+        const auto& held = f_.insts[bht.insts[0]];
+        if (held.operands[0] != budget.operands[0] || held.operands[1] != budget.operands[1]) {
+            return "the held Budget does not take the Budget's counters";
+        }
+        if (lb.aux < 63 && (std::uint64_t{1} << lb.aux) < held.imm) return "a turn of the loop does not fit its shift";
+        if (budget.imm < held.imm) return "the Budget does not cover a turn of the loop";
+        if (bxt.preds.size() != 1 || bxt.succs.size() != 1 || bxt.insts.size() != 1 || f_.insts[bxt.insts[0]].op != Op::Jump) {
+            return "its block's successor is not a jump";
+        }
+        const auto t = bht.succs[0];
+        const auto& bt = f_.blocks[t];
+        if (bxt.succs[0] != t || bt.preds.size() != 2 || t == h || t == x) return "the two paths do not join";
+        const auto from_ht = bt.preds[0] == ht ? 0U : 1U;
+        if (bt.preds[from_ht] != ht || bt.preds[1 - from_ht] != xt) return "the two paths do not join";
+        // The loop: the blocks that reach a back edge of H.
+        std::vector<std::uint8_t> in_loop(f_.blocks.size(), 0);
+        in_loop[h] = 1;
+        std::vector<std::uint32_t> work;
+        bool back = false;
+        for (std::uint32_t k = 0; k < bh.preds.size(); ++k) {
+            const auto p = bh.preds[k];
+            if (!reachable(p)) return "the head has a predecessor nothing reaches";
+            if (!dominates(h, p)) {
+                // 1: from outside the bound is the counter.
+                if (f_.extras[bound.extra + k] != f_.extras[counter.extra + k]) return "an entry gives the bound another value than the counter";
+                continue;
+            }
+            back = true;
+            // 1: on a back edge the bound is T's phi of b and l.
+            const auto joined = f_.extras[bound.extra + k];
+            if (!ok(joined) || f_.insts[joined].op != Op::Phi || block_of_[joined] != t || f_.insts[joined].count != 2 ||
+                f_.extras[f_.insts[joined].extra + from_ht] != b || f_.extras[f_.insts[joined].extra + 1 - from_ht] != l) {
+                return "a back edge gives the bound another value than the last one";
+            }
+            // 2: and the counter is one more.
+            const auto next = f_.extras[counter.extra + k];
+            if (!ok(next)) return "a back edge gives the counter nothing";
+            const auto& add = f_.insts[next];
+            if (add.op != Op::Lift || add.operands[0] != i || !ok(add.operands[1]) || add.lifted.width != width ||
+                f_.insts[add.operands[1]].op != Op::Const || f_.insts[add.operands[1]].imm != 1) {
+                return "a back edge does not add one to the counter";
+            }
+            if (test.lifted.op == lift::Opcode::Less) {
+                if (add.lifted.op != lift::Opcode::Add && add.lifted.op != lift::Opcode::AddWrapping) {
+                    return "a back edge does not add one to the counter";
+                }
+            } else if (add.lifted.op != lift::Opcode::Add || (add.flags & Checked) == 0 || add.state == none ||
+                       add.lifted.is_signed != test.lifted.is_signed) {
+                return "a loop that runs at its limit adds to the counter without the check of its order";
+            }
+            if (!in_loop[p]) {
+                in_loop[p] = 1;
+                work.push_back(p);
+            }
+        }
+        if (!back) return "the head has no back edge";
+        while (!work.empty()) {
+            const auto q = work.back();
+            work.pop_back();
+            for (const auto p : f_.blocks[q].preds) {
+                if (!reachable(p)) continue;
+                if (!dominates(h, p)) return "the loop is entered past its head";
+                if (!in_loop[p]) {
+                    in_loop[p] = 1;
+                    work.push_back(p);
+                }
+            }
+        }
+        // 4.
+        for (std::uint32_t q = 0; q < f_.blocks.size(); ++q) {
+            if (!in_loop[q]) continue;
+            for (const auto id : f_.blocks[q].insts) {
+                if (id == budget_id || id == l || id == bht.insts[0]) continue;
+                if (leaves_chunk(f_.insts[id].op)) {
+                    return "the loop holds %" + std::to_string(id) + " (" + name_of(f_.insts[id].op) + ")";
+                }
+            }
+        }
+        shown[ht] = 1;
+        return {};
+    }
+
     // --- V8: budgets --------------------------------------------------------------------
 
     void budgets() {
@@ -1328,7 +1558,9 @@ private:
             }
             for (const auto id : f_.blocks[b].insts) {
                 if (f_.insts[id].op == Op::Phi) continue;
-                starts[b] = f_.insts[id].op == Op::Budget;
+                // A BudgetHeld ends a run as a Budget does; V13 shows that
+                // it holds.
+                starts[b] = f_.insts[id].op == Op::Budget || f_.insts[id].op == Op::BudgetHeld;
                 break;
             }
         }
@@ -1367,7 +1599,7 @@ private:
             if (!reachable(b)) continue;
             for (const auto id : f_.blocks[b].insts) {
                 const auto& in = f_.insts[id];
-                if (in.op == Op::Budget && in.imm < longest[b]) {
+                if ((in.op == Op::Budget || in.op == Op::BudgetHeld) && in.imm < longest[b]) {
                     fail("V8", at(id) + " covers " + std::to_string(in.imm) + " blocks, the longest run to the next Budget is " +
                                    std::to_string(longest[b]));
                 }

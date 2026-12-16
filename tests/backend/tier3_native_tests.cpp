@@ -246,6 +246,35 @@ NEURA_TEST(tier3, a_loop_head_entry_gets_machine_code_when_the_interpreter_hands
           "the program interpreter ran the first iterations");
 }
 
+// Machine code of counted loops that run their turns against a bound in
+// place of their head's Budget (tier3_chunk.cpp): `<` and `<=`, a loop left
+// in its middle, loops of a few turns, counters of 8 and 64 bits. At every
+// step limit the run is tier 0's: the trap is at the same block with the
+// same steps, so no turn ran past the room its bound was computed from.
+NEURA_TEST(tier3, machine_code_of_counted_loops_with_a_bound_matches_tier_0_at_every_step_limit) {
+    if (!nvm::tier3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "loop-bounds.nra"});
+    for (const auto after : {1U, 7U}) {
+        for (const auto* size : {"40", "3", "300"}) {
+            auto options = machine_options();
+            options.native_after = after;
+            options.loop_bounds = true;
+            nvm::TierCache cache(image, options);
+            const std::vector<std::string> arguments{size};
+            const auto label = std::string("bounds, size ") + size + " after " + std::to_string(after);
+            compare(image, cache, label, arguments);
+            if (after == 1 && nvm::tier3_after() == 0 && !nvm::tier_eager()) {
+                check(cache.statistics().native_loop_bounds >= 5, label + ": the loops got bounds");
+            }
+            const auto steps = run_at(image, 0, nullptr, arguments, {}).result.steps;
+            for (const auto limit : limits_from(1, steps + 1, 2000)) {
+                compare(image, cache, label + " with " + std::to_string(limit) + " steps", arguments,
+                        [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+            }
+        }
+    }
+}
+
 // tests/backend/tier3/passes.nra's `window` loop gets a guard in its
 // preheader (the variable starts at 0 or more) that covers its index check.
 // Handed to machine code at its seventh checkpoint arrival, in its middle

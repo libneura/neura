@@ -2634,6 +2634,174 @@ NEURA_TEST(tier3, a_loop_that_ends_on_not_equal_and_starts_past_its_bound_deopti
     check_equal(fine.statistics().native.guards, std::uint64_t{0}, "and holds when the variable starts below it");
 }
 
+// --- Counted loops with a bound ----------------------------------------------------------------------------
+
+// A loop that counts i up by one while i <test> 100, with a checked or a
+// wrapping addition, an entry at its head, and its limit a constant.
+std::unique_ptr<Loop> bounded_loop(Opcode test, Opcode add, std::uint64_t by = 1, bool is_signed = true) {
+    LoopOptions options;
+    options.test = test;
+    options.is_signed = is_signed;
+    options.constant_bound = 100;
+    auto l = counted_loop(options, [&](Loop& loop) {
+        const auto step = loop.ir.konst(loop.body, by, 32);
+        const bool checked = add == Opcode::Add;
+        loop.next = loop.ir.lift(loop.body, add, is_signed, loop.i, step, checked, checked ? loop.body_state : t3::none, 32);
+    });
+    l->ir.f.loop_bounds = true;
+    return l;
+}
+
+NEURA_TEST(tier3, a_counted_loop_gets_a_bound_in_place_of_its_heads_budget_and_the_verifier_checks_it) {
+    for (const auto test : {Opcode::Less, Opcode::LessEqual}) {
+        for (const bool is_signed : {true, false}) {
+            auto l = bounded_loop(test, Opcode::Add, 1, is_signed);
+            auto& ir = l->ir;
+            ir.expect_valid("before");
+            check(d3::chunk_counted_loops(ir.f, ir.counts), "the loop gets a bound");
+            ir.expect_valid("with the bound");
+            check_equal(ir.count_of("chunk.loop"), std::uint64_t{1}, "one loop is counted");
+            const auto bounds = ir.all_of(t3::Op::LoopBound);
+            const auto held = ir.all_of(t3::Op::BudgetHeld);
+            check_equal(bounds.size(), std::size_t{1}, "one LoopBound");
+            check_equal(held.size(), std::size_t{1}, "one BudgetHeld");
+            if (bounds.size() != 1 || held.size() != 1) continue;
+            const auto x = ir.block_of(bounds[0]);
+            const auto& head = ir.f.blocks[l->head];
+            check(std::none_of(head.insts.begin(), head.insts.end(),
+                               [&](std::uint32_t id) { return ir.f.insts[id].op == t3::Op::Budget; }),
+                  "the head has no Budget");
+            check(ir.f.insts[ir.f.blocks[x].insts.front()].op == t3::Op::Budget, "the Budget starts the checking block");
+            check_equal(ir.f.insts[ir.f.blocks[x].insts.front()].state, l->head_state, "with the head's state");
+            check_equal(head.succs.at(1), x, "the head goes there when the counter is not below the bound");
+            check(ir.block_of(held[0]) == head.succs.at(0), "and to the held Budget while it is");
+            check(ir.f.insts[bounds[0]].aux >= 1, "the bound's shift leaves room for one turn");
+            check(ir.f.insts[bounds[0]].lifted.op == test && ir.f.insts[bounds[0]].lifted.is_signed == is_signed,
+                  "the bound has the test's order");
+            // A second run finds nothing to do.
+            check(!d3::chunk_counted_loops(ir.f, ir.counts), "a loop with a bound is left");
+
+            // What the verifier rejects.
+            const auto rejects = [&](const std::string& label, const std::string& rule,
+                                     const std::function<void(t3::Function&)>& corrupt) {
+                auto copy = ir.f;
+                corrupt(copy);
+                const auto violations = t3::verify(ir.image, copy);
+                check(std::any_of(violations.begin(), violations.end(),
+                                  [&](const std::string& v) { return v.starts_with(rule + ":"); }),
+                      label + ": " + rule + " rejects it" + (violations.empty() ? ": nothing was reported" : ": " + violations.front()));
+            };
+            rejects("a bound with no shift", "V13", [&](t3::Function& f) { f.insts[bounds[0]].aux = 0; });
+            rejects("a bound that counts fewer blocks than its Budget", "V13",
+                    [&](t3::Function& f) { f.insts[bounds[0]].imm = 0; });
+            rejects("a held Budget that covers no block", "V8", [&](t3::Function& f) { f.insts[held[0]].imm = 0; });
+            rejects("a bound of another limit", "V13", [&](t3::Function& f) { f.insts[bounds[0]].operands[3] = l->i; });
+            rejects("a bound of another order", "V13",
+                    [&](t3::Function& f) { f.insts[bounds[0]].lifted.is_signed = !is_signed; });
+            rejects("a counter that grows by two", "V13", [&](t3::Function& f) {
+                f.insts[f.insts[l->next].operands[1]].imm = 2;
+            });
+            rejects("a head that takes the held Budget when the counter is not below the bound", "V13",
+                    [&](t3::Function& f) { std::swap(f.blocks[l->head].succs[0], f.blocks[l->head].succs[1]); });
+            rejects("a bound that an entry does not start at the counter", "V13", [&](t3::Function& f) {
+                // The head's first phi is the bound's: give its entry the limit.
+                const auto& phi = f.insts[f.blocks[l->head].insts.front()];
+                f.extras[phi.extra] = f.insts[bounds[0]].operands[3];
+            });
+            rejects("a held Budget outside a loop with a bound", "V13", [&](t3::Function& f) {
+                auto& exit = f.blocks[l->exit].insts;
+                t3::Inst in = f.insts[held[0]];
+                f.insts.push_back(in);
+                exit.insert(exit.begin(), static_cast<std::uint32_t>(f.insts.size() - 1));
+            });
+        }
+    }
+}
+
+NEURA_TEST(tier3, a_loop_whose_turns_cannot_be_counted_keeps_its_heads_budget) {
+    const auto left = [](std::unique_ptr<Loop> l, const std::string& label) {
+        auto& ir = l->ir;
+        ir.expect_valid(label + " before");
+        check(!d3::chunk_counted_loops(ir.f, ir.counts), label + ": the loop is left");
+        check(ir.all_of(t3::Op::LoopBound).empty() && ir.all_of(t3::Op::BudgetHeld).empty(), label + ": nothing is added");
+        ir.expect_valid(label + " after");
+    };
+    left(bounded_loop(Opcode::Less, Opcode::Add, 2), "a counter that grows by two");
+    // i <= n with n the type's last value: a wrapping addition starts the
+    // count again below a bound that is no longer the loop's.
+    left(bounded_loop(Opcode::LessEqual, Opcode::AddWrapping), "<= with a wrapping addition");
+    left(bounded_loop(Opcode::NotEqual, Opcode::Add), "a loop that ends on !=");
+    {
+        auto off = bounded_loop(Opcode::Less, Opcode::Add);
+        off->ir.f.loop_bounds = false;
+        left(std::move(off), "a function that did not ask for bounds");
+    }
+    {
+        // The limit is a phi of the head: it is not known to stay as it is.
+        LoopOptions options;
+        auto l = counted_loop(options, [](Loop& loop) { increment(loop, 32); });
+        l->ir.f.loop_bounds = true;
+        left(std::move(l), "a limit defined in the loop");
+    }
+    {
+        // A helper in the loop can charge steps and change the room.
+        LoopOptions options;
+        options.constant_bound = 100;
+        auto l = counted_loop(options, [](Loop& loop) {
+            increment(loop, 32);
+            t3::Inst in;
+            in.op = t3::Op::WriteBack;
+            in.operands[0] = loop.c;
+            in.state = loop.body_state;
+            loop.ir.add(loop.body, in);
+        });
+        l->ir.f.loop_bounds = true;
+        auto& ir = l->ir;
+        check(!d3::chunk_counted_loops(ir.f, ir.counts), "a loop that writes the frame back is left");
+    }
+    // And the same loop with < and a wrapping addition gets one.
+    auto wrapping = bounded_loop(Opcode::Less, Opcode::AddWrapping);
+    check(d3::chunk_counted_loops(wrapping->ir.f, wrapping->ir.counts), "< with a wrapping addition gets a bound");
+    wrapping->ir.expect_valid("< with a wrapping addition");
+}
+
+nvm::TierOptions bound_options(std::uint32_t native_after) {
+    auto options = native_options(native_after, true);
+    options.loop_bounds = true;
+    return options;
+}
+
+// The IR interpreter checks, at every turn that passes no Budget, that the
+// Budget the loop had would have passed (Op::BudgetHeld): a bound that let a
+// turn run past the room is an error of the run, not only a difference.
+NEURA_TEST(tier3, counted_loops_with_a_bound_match_tier_0_at_every_step_limit) {
+    if (!programs_run() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "loop-bounds.nra"});
+    for (const auto after : {1U, 7U}) {
+        for (const auto* size : {"40", "3", "300"}) {
+            nvm::TierCache cache(image, bound_options(after));
+            const std::vector<std::string> arguments{size};
+            const auto label = std::string("size ") + size + " after " + std::to_string(after);
+            compare_with_tier_0(image, cache, label, arguments);
+            if (after == 1 && nvm::tier3_after() == 0) {
+                check(cache.statistics().native_loop_bounds >= 5, label + ": the loops got bounds");
+                check(cache.statistics().native.steps > 0, label + ": and ran as native programs");
+            }
+            nvm::TierCache plain(image, native_options(after, true));
+            compare_with_tier_0(image, plain, label + " without bounds", arguments);
+            // NEURA_EXPERIMENT_LOOP_BOUNDS=1 asks for them in every cache.
+            if (!t3::loop_bounds_enabled()) {
+                check_equal(plain.statistics().native_loop_bounds, std::uint64_t{0}, label + ": no bounds unless asked for");
+            }
+            const auto steps = run_captured(image, limits_at(0), std::nullopt, arguments).result.steps;
+            for (const auto limit : limit_points(steps)) {
+                compare_with_tier_0(image, cache, label + " with " + std::to_string(limit) + " steps", arguments,
+                                    [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+            }
+        }
+    }
+}
+
 // The function programs of a cache's run, built without the passes.
 struct Built {
     std::uint32_t function = 0;

@@ -2461,6 +2461,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             auto& original = built.program->ir;
             const bool verify = tier3::verify_enabled();
             original.check_heap = verify;
+            original.loop_bounds = options_.loop_bounds || tier3::loop_bounds_enabled();
             if (options_.native_passes && tier3::passes_enabled()) {
                 if (machine_code_ && tier3::inline_overwrites(variant) && original.entries.size() > 1) {
                     built.program->function_entry = tier3::specialize_entry(image_, original, 0, verify, checked_loops);
@@ -2552,6 +2553,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             }
             for (const auto& [name, count] : pass_counts) {
                 constexpr std::string_view skip = "licm.skip.";
+                if (name == "chunk.loop") statistics_.native_loop_bounds += count;
                 if (name.starts_with(skip)) {
                     statistics_.native_loop_refusals[name.substr(skip.size())] += count;
                     continue;

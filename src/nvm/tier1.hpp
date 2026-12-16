@@ -145,6 +145,11 @@ struct TierOptions {
     // (tier3_inline.cpp). A test turns it off to compare a run with and
     // without.
     bool native_inlining = true;
+    // Whether a counted loop of a native program runs its turns against a
+    // bound in place of its head's Budget (tier3_chunk.cpp);
+    // NEURA_EXPERIMENT_LOOP_BOUNDS=1 turns it on whatever this says. Off: a
+    // loop of a few turns is slower for it (docs/runtime/NVM.md).
+    bool loop_bounds = false;
 };
 
 // Steps of one execution by how the block was evaluated. `lifted` ran a
@@ -311,6 +316,9 @@ struct TierStatistics {
     // out of loops.
     std::map<std::string, std::uint64_t> native_heap_checks;
     std::uint64_t native_heap_hoisted = 0;
+    // The counted loops of those programs that got a bound in place of their
+    // head's Budget (TierOptions::loop_bounds).
+    std::uint64_t native_loop_bounds = 0;
 };
 
 class CompileObserver;

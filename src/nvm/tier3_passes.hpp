@@ -135,6 +135,16 @@ void compact(Function& f);
 // Recomputes the P of every Budget on the final graph. Throws when a loop has
 // no Budget.
 void compute_budgets(Function& f);
+// Counted loops whose turns run against a bound in place of a Budget
+// (tier3_chunk.cpp): the last pass before compute_budgets.
+bool chunk_counted_loops(Function& f, Counts& counts);
+// The shift of a LoopBound whose loop runs at most `turn` blocks between two
+// arrivals at its head: the least s of at least 1 with 2^s >= turn.
+inline std::uint32_t chunk_shift(std::uint64_t turn) {
+    std::uint32_t s = 1;
+    while (s < 62 && (std::uint64_t{1} << s) < turn) ++s;
+    return s;
+}
 
 // Constant folding, trivial phis, and unreachable blocks, to a fixed point.
 bool simplify(Function& f, Counts& counts);

@@ -1,0 +1,94 @@
+// Counted loops for the pass that gives a loop a bound in place of its head's
+// Budget (docs/runtime/NVM.md, "Steps and checks"): `<` and `<=`, a loop left
+// in its middle, a loop of a few turns inside another, counters of 8 and 64
+// bits, and a counter that starts below zero. The argument is the size.
+// tests/backend/tier3_pass_tests.cpp and tier3_native_tests.cpp run it with
+// the bounds on, at every step limit.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+let Tier3LoopBounds = module:program.Entry (
+    let report = func(label: string, value: int64) {
+        console.print_line(label + " " + value.to_string());
+    };
+
+    let below = func(n: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < n; i = i + 1) {
+            total = total + ((i as int64) & 7);
+        }
+        return total;
+    };
+
+    let through = func(n: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i = 1; i <= n; i = i + 1) {
+            total = total + (i as int64);
+        }
+        return total;
+    };
+
+    // Left at `stop`, before the counter reaches the limit.
+    let stops = func(n: int32, stop: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < n; i = i + 1) {
+            if (i == stop) {
+                break;
+            }
+            total = total + 3;
+        }
+        return total;
+    };
+
+    // The inner loop runs zero to three turns each time it is entered.
+    let nested = func(n: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < n; i = i + 1) {
+            for (let j = 0; j < (i & 3); j = j + 1) {
+                total = total + (j as int64) + 1;
+            }
+        }
+        return total;
+    };
+
+    let narrow = func(n: uint8) -> int64 {
+        let total: int64 = 0;
+        for (let i: uint8 = 0; i < n; i = i + 1) {
+            total = total + (i as int64);
+        }
+        return total;
+    };
+
+    let wide = func(n: uint64) -> int64 {
+        let total: uint64 = 0;
+        for (let i: uint64 = 0; i < n; i = i + 1) {
+            total = total + (i ^ 5);
+        }
+        return total as int64;
+    };
+
+    let across_zero = func(n: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i = -n; i < n; i = i + 1) {
+            total = total + (i as int64);
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let n = 40;
+        if (args.length > 0) {
+            n = result.value_or<int32>(int32s.parse(args[0]), 40);
+        }
+        report("below", below(n) + below(0) + below(1));
+        report("through", through(n) + through(0));
+        report("stops", stops(n, n / 2) + stops(n, -1));
+        report("nested", nested(n));
+        report("narrow", narrow((n & 255) as uint8) + narrow(0));
+        report("wide", wide(n as uint64));
+        report("across zero", across_zero(n));
+        return program.ExitCode.Ok;
+    };
+);

@@ -928,6 +928,39 @@ private:
             if (!one) a_.mov(S64, d, t);
             return;
         }
+        case Kind::LoopBound: {
+            // The turns that fit what the block's Budget left of the room,
+            // 1 + ((room - C - P) >> shift) with the kernel steps as the
+            // Budget counts them, and the counter moved on by the lesser of
+            // that and its distance to the limit. The Budget before it
+            // passed, so the difference does not wrap, and the shift (at
+            // least 1) leaves room for the one.
+            const auto d = gpr(ia.defs[0]);
+            const auto limit = gpr(ia.uses[1]);
+            const auto t = Gpr{ia.temps_gpr.at(0)};
+            a_.mov(S64, scratch, Mem::at(context, off::room));
+            a_.alu(Alu::sub, S64, scratch, counter);
+            if (ia.uses.size() > 2) {
+                a_.alu(Alu::sub, S64, scratch, gpr(ia.uses[2]));
+                a_.alu(Alu::add, S64, scratch, Mem::at(context, off::K));
+            }
+            if (step.imm + pending_ <= 0x7FFFFFFFULL) {
+                a_.alu(Alu::sub, S64, scratch, Imm32{static_cast<std::int32_t>(step.imm + pending_)});
+            } else {
+                a_.mov_constant(t, step.imm + pending_);
+                a_.alu(Alu::sub, S64, scratch, t);
+            }
+            a_.shift(Shift::shr, S64, scratch, Imm8{static_cast<std::uint8_t>(step.index)});
+            a_.alu(Alu::add, S64, scratch, Imm32{1});
+            a_.mov(S64, t, limit);
+            a_.alu(Alu::sub, S64, t, d);
+            mask(t, step.width);
+            a_.alu(Alu::cmp, S64, t, scratch);
+            a_.cmov(Cond::a, S64, t, scratch);
+            a_.alu(Alu::add, S64, d, t);
+            mask(d, step.width);
+            return;
+        }
         case Kind::Budget: {
             // Deoptimizes when C + P > room (unsigned, wrapping as the
             // interpreter's sum); with inline kernels, C + (K - context.K) +
@@ -3153,8 +3186,8 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
                     "LoadLength", "LoadData", "LoadStorage", "LoadElement", "LoadVersion", "LoadGlobal", "Select",
                     "StoreField", "StoreElement", "StoreGlobal", "Widen", "AllocObject", "Append", "Convert",
                     "KernelLoad", "KernelAdd", "Canon", "Sqrt", "Abs", "ResultWord", "TextEqual", "TextKernel",
-                    "FastOp"};
-                static_assert(std::size(kind_names) == static_cast<std::size_t>(Kind::FastOp) + 1,
+                    "FastOp", "LoopBound"};
+                static_assert(std::size(kind_names) == static_cast<std::size_t>(Kind::LoopBound) + 1,
                               "one name for every step kind");
                 const auto text = mir::describe(lowered.function, allocation, [&](std::uint32_t op) {
                     const auto& step = lowered.steps[op];

@@ -176,6 +176,7 @@ public:
 
         // Cold code.
         for (std::size_t i = 0; i < cold_.size(); ++i) cold_[i]();
+        if (have_decoder_) stub_decoder();
         for (const auto& [key, label] : tails_) {
             a_.bind(label);
             a_.mov(S64, x64::rdi, context);
@@ -536,8 +537,77 @@ private:
         if (const auto found = stubs_.find(key); found != stubs_.end()) return found->second;
         const auto label = a_.label();
         stubs_.emplace(std::move(key), label);
-        const auto tail = tail_for(step.state, reason);
         const auto blocks = f_.states[step.state].blocks;
+        // A state of more than a few values is a table the unit's one
+        // decoder reads (stub_decoder): four bytes a value in place of a
+        // store of seven, or a load and a store of fifteen. Stubs that
+        // differ only in their reason or pending steps share a table; the
+        // stub pushes those two as one word (the reason in its low byte).
+        if (values.size() >= min_table_values) {
+            // The table as its words: the state and the value that takes C
+            // (32 bits each), the two counts (16 each), a value and its
+            // place per named value (16 each), then a value (32) and its
+            // bits (64) per constant.
+            std::vector<std::uint64_t> table{step.state, blocks, values.size(), constants.size()};
+            bool fits = pending <= 0x7FFFFFULL && reason <= 0xFF && values.size() <= 0xFFFF &&
+                        constants.size() <= 0xFFFF && spill_base_ % 8 == 0;
+            for (const auto& named : values) {
+                // Where the decoder finds the value, in words: from its
+                // stack pointer (the saved registers, the stub's word,
+                // then this code's stack), or below zero from the frame
+                // register.
+                std::int64_t where = 0;
+                switch (named.location.kind) {
+                case mir::LocKind::Reg: where = (named.xmm ? 16 : 0) + std::int64_t{named.location.index}; break;
+                case mir::LocKind::Stack:
+                    where = saved_words + 1 + spill_base_ / 8 + std::int64_t{named.location.index};
+                    break;
+                case mir::LocKind::FrameSlot: where = -1 - std::int64_t{named.location.index}; break;
+                }
+                fits = fits && named.value <= 0xFFFF && where >= -0x8000 && where <= 0x7FFF;
+                table.push_back(named.value);
+                table.push_back(static_cast<std::uint16_t>(static_cast<std::int16_t>(where)));
+            }
+            for (const auto& [value, bits] : constants) {
+                table.push_back(value);
+                table.push_back(bits);
+            }
+            if (fits) {
+                auto found = tables_.find(table);
+                if (found == tables_.end()) {
+                    const auto data = a_.label();
+                    found = tables_.emplace(table, data).first;
+                    data_.push_back([this, data, table = std::move(table)] {
+                        a_.bind(data);
+                        a_.data32(static_cast<std::uint32_t>(table[0]));
+                        a_.data32(static_cast<std::uint32_t>(table[1]));
+                        a_.data16(static_cast<std::uint16_t>(table[2]));
+                        a_.data16(static_cast<std::uint16_t>(table[3]));
+                        std::size_t i = 4;
+                        for (std::uint64_t k = 0; k < 2 * table[2]; ++k) a_.data16(static_cast<std::uint16_t>(table[i++]));
+                        for (std::uint64_t k = 0; k < table[3]; ++k) {
+                            a_.data32(static_cast<std::uint32_t>(table[i++]));
+                            a_.data64(table[i++]);
+                        }
+                    });
+                }
+                if (!have_decoder_) {
+                    decoder_ = a_.label();
+                    have_decoder_ = true;
+                }
+                const auto data = found->second;
+                const auto decoder = decoder_;
+                cold_.push_back([this, label, data, decoder, pending, reason] {
+                    a_.bind(label);
+                    a_.alu(Alu::sub, S64, x64::rsp, Imm32{8});
+                    a_.mov(S64, Mem::at(x64::rsp), Imm32{static_cast<std::int32_t>((pending << 8) | reason)});
+                    a_.lea(S64, scratch, Mem::rip_relative(data));
+                    a_.jmp(decoder);
+                });
+                return label;
+            }
+        }
+        const auto tail = tail_for(step.state, reason);
         cold_.push_back([this, label, tail, blocks, values, constants, pending] {
             a_.bind(label);
             a_.mov(S64, scratch, Mem::at(context, off::values));
@@ -570,6 +640,79 @@ private:
             a_.jmp(tail);
         });
         return label;
+    }
+
+    static constexpr std::size_t min_table_values = 5;
+    static constexpr std::int32_t saved_words = 32;  // sixteen general registers, sixteen XMM
+    std::map<std::vector<std::uint64_t>, Label> tables_;  // by a table's words (stub)
+    Label decoder_;
+    bool have_decoder_ = false;
+
+    // The unit's one decoder of stub tables, entered with the table's
+    // address in the scratch register, the stub's word (its pending steps
+    // above its reason's byte) on the stack, and every other register as the
+    // check left it. It does what a stub's own code does: every named value into the
+    // context's value array, C, the constants, then the deoptimization
+    // helper with the table's state and the reason.
+    void stub_decoder() {
+        const auto table = scratch, array = x64::rdi, at = x64::rsi, left = x64::rcx, value = x64::rax,
+                   word = x64::rdx;
+        const auto header = [&](std::int32_t offset) { return Mem::at(table, offset); };
+        a_.bind(decoder_);
+        a_.alu(Alu::sub, S64, x64::rsp, Imm32{8 * saved_words});
+        for (std::uint8_t r = 0; r < 16; ++r) {
+            if (Gpr{r} == x64::rsp) continue;
+            a_.mov(S64, Mem::at(x64::rsp, 8 * r), Gpr{r});
+        }
+        for (std::uint8_t r = 0; r < 16; ++r) a_.movs(Prec::dbl, Mem::at(x64::rsp, 8 * (16 + r)), Xmm{r});
+        a_.mov(S64, array, Mem::at(context, off::values));
+        a_.lea(S64, at, header(12));
+        a_.movzx(S32, left, S16, Rm(header(8)));
+        const auto values = a_.label(), from_frame = a_.label(), store = a_.label(), values_done = a_.label();
+        a_.test(S32, left, left);
+        a_.jcc(Cond::e, values_done);
+        a_.bind(values);
+        a_.movzx(S32, value, S16, Rm(Mem::at(at, 0)));
+        a_.movsx(S64, word, S16, Rm(Mem::at(at, 2)));
+        a_.test(S64, word, word);
+        a_.jcc(Cond::s, from_frame);
+        a_.mov(S64, word, Mem::at(x64::rsp, word, 8, 0));
+        a_.jmp(store);
+        a_.bind(from_frame);
+        a_.not_(S64, Rm(word));
+        a_.mov(S64, word, Mem::at(frame, word, 8, 0));
+        a_.bind(store);
+        a_.mov(S64, Mem::at(array, value, 8, 0), word);
+        a_.alu(Alu::add, S64, at, Imm32{4});
+        a_.alu(Alu::sub, S32, left, Imm32{1});
+        a_.jcc(Cond::ne, values);
+        a_.bind(values_done);
+        // C: r12 and the steps not yet added to it.
+        a_.mov(S64, value, Mem::at(x64::rsp, 8 * saved_words));
+        a_.shift(Shift::shr, S64, Rm(value), Imm8{8});
+        a_.alu(Alu::add, S64, value, counter);
+        a_.mov(S32, word, header(4));
+        a_.mov(S64, Mem::at(array, word, 8, 0), value);
+        const auto constants = a_.label(), constants_done = a_.label();
+        a_.movzx(S32, left, S16, Rm(header(10)));
+        a_.test(S32, left, left);
+        a_.jcc(Cond::e, constants_done);
+        a_.bind(constants);
+        a_.mov(S32, value, Mem::at(at, 0));
+        a_.mov(S64, word, Mem::at(at, 4));
+        a_.mov(S64, Mem::at(array, value, 8, 0), word);
+        a_.alu(Alu::add, S64, at, Imm32{12});
+        a_.alu(Alu::sub, S32, left, Imm32{1});
+        a_.jcc(Cond::ne, constants);
+        a_.bind(constants_done);
+        a_.movzx(S32, x64::rdx, S8, Rm(Mem::at(x64::rsp, 8 * saved_words)));
+        a_.alu(Alu::add, S64, x64::rsp, Imm32{8 * (saved_words + 1)});
+        a_.mov(S64, x64::rdi, context);
+        a_.mov(S32, x64::rsi, header(0));
+        a_.call(Mem::at(context, off::deoptimize));
+        a_.mov(S64, frame, Mem::at(context, off::slots));
+        a_.mov(S32, x64::rcx, imm32(static_cast<std::uint32_t>(t3::Outcome::Deopt)));
+        a_.jmp(ret_outcome_);
     }
 
     Label tail_for(std::uint32_t state, std::uint32_t reason) {

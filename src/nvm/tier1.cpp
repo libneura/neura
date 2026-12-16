@@ -433,6 +433,7 @@ TierCache::TierCache(const nvr::Image& image, TierOptions options)
     regions_ = std::vector<RegionEntry>(total);
     programs_ = std::vector<RegionEntry>(image.functions.size());
     settled_proofs_ = std::vector<std::uint64_t>(image.functions.size());
+    pending_proofs_ = std::vector<std::uint32_t>(image.functions.size());
 #ifndef NEURA_WASM_RUNTIME
     // A function has at most five programs over its life: the first and four
     // refreshes (TierCache::program).
@@ -446,7 +447,45 @@ TierCache::TierCache(const nvr::Image& image, TierOptions options)
     statistics_.hinted = hints_.size();
 }
 
-TierCache::~TierCache() = default;
+TierCache::~TierCache() {
+    {
+        const std::lock_guard lock(mutex_);
+        stopping_ = true;
+    }
+    proof_queued_.notify_all();
+    for (auto& helper : helpers_) helper.join();
+}
+
+void TierCache::await_proofs(std::uint32_t function) {
+    if (options_.proof_helpers == 0) return;
+    for (;;) {
+        {
+            std::unique_lock lock(mutex_);
+            if (pending_proofs_[function] == 0) return;
+            const bool queued = std::any_of(proof_queue_.begin(), proof_queue_.end(),
+                                            [&](const QueuedProof& proof) { return proof.function == function; });
+            if (!queued) {
+                // Every one of them is with a helper.
+                proof_settled_.wait(lock);
+                continue;
+            }
+        }
+        prove_queued(function);
+    }
+}
+
+void TierCache::proof_helper() {
+    std::unique_lock lock(mutex_);
+    for (;;) {
+        ++idle_helpers_;
+        proof_queued_.wait(lock, [&] { return stopping_ || !proof_queue_.empty(); });
+        --idle_helpers_;
+        if (stopping_) return;
+        lock.unlock();
+        prove_one_idle();
+        lock.lock();
+    }
+}
 
 TierCache::Entry& TierCache::entry(std::uint32_t function, std::uint32_t block) {
     return entries_[first_entry_[function] + block];
@@ -474,7 +513,7 @@ TierCache::Resolution TierCache::lookup(std::uint32_t function, std::uint32_t bl
 }
 
 TierCache::Resolution TierCache::resolve(std::uint32_t function, std::uint32_t block, std::uint64_t runs) {
-    if (!options_.defer_proofs) return resolve_now(function, block, runs);
+    if (!options_.defer_proofs && options_.proof_helpers == 0) return resolve_now(function, block, runs);
     const std::lock_guard lock(mutex_);
     auto& found = entry(function, block);
     if (found.state == Entry::State::Settled) return {found.lowered.get(), true};
@@ -482,6 +521,18 @@ TierCache::Resolution TierCache::resolve(std::uint32_t function, std::uint32_t b
     if (!found.queued && found.state != Entry::State::Lifting) {
         proof_queue_.push_back({function, block, runs});
         found.queued = true;
+        ++pending_proofs_[function];
+#ifndef NEURA_WASM_RUNTIME
+        if (options_.proof_helpers != 0) {
+            // A helper that waits takes it; one more is started while the
+            // queue holds more than the waiting ones can take.
+            if (proof_queue_.size() > idle_helpers_ && helpers_.size() < options_.proof_helpers) {
+                helpers_.emplace_back([this] { proof_helper(); });
+            } else {
+                proof_queued_.notify_one();
+            }
+        }
+#endif
     }
     // The next visit can see the result published by the idle callback.
     return {nullptr, false, runs};
@@ -492,13 +543,19 @@ bool TierCache::proofs_pending() const {
     return !proof_queue_.empty();
 }
 
-std::optional<std::chrono::steady_clock::duration> TierCache::prove_one_idle() {
+std::optional<std::chrono::steady_clock::duration> TierCache::prove_one_idle() { return prove_queued(nvr::absent); }
+
+std::optional<std::chrono::steady_clock::duration> TierCache::prove_queued(std::uint32_t function) {
     QueuedProof proof;
     {
         const std::lock_guard lock(mutex_);
-        if (proof_queue_.empty()) return std::nullopt;
-        proof = proof_queue_.front();
-        proof_queue_.pop_front();
+        const auto at = function == nvr::absent
+                            ? proof_queue_.begin()
+                            : std::find_if(proof_queue_.begin(), proof_queue_.end(),
+                                           [&](const QueuedProof& queued) { return queued.function == function; });
+        if (at == proof_queue_.end()) return std::nullopt;
+        proof = *at;
+        proof_queue_.erase(at);
         entry(proof.function, proof.block).queued = false;
         last_idle_proof_ = {proof.function, proof.block};
     }
@@ -506,10 +563,12 @@ std::optional<std::chrono::steady_clock::duration> TierCache::prove_one_idle() {
     const auto start = std::chrono::steady_clock::now();
     const auto settled = resolve_now(proof.function, proof.block, std::max(runs, proof.runs)).settled;
     const auto elapsed = std::chrono::steady_clock::now() - start;
-    if (settled) {
+    {
         const std::lock_guard lock(mutex_);
-        ++settled_proofs_[proof.function];
+        if (settled) ++settled_proofs_[proof.function];
+        --pending_proofs_[proof.function];
     }
+    proof_settled_.notify_all();
     return elapsed;
 }
 
@@ -541,18 +600,30 @@ TierCache::Resolution TierCache::resolve_now(std::uint32_t function, std::uint32
     std::uint64_t edges = 0;
     for (const auto& node : graph.nodes) edges += node.edges.size();
     {
-        const std::lock_guard lock(mutex_);
+        std::unique_lock lock(mutex_);
         auto& found = entry(function, block);
         if (found.state == Entry::State::Settled) return {found.lowered.get(), true};
         // Another thread is lifting the block; ask again later.
         if (found.state == Entry::State::Lifting) return {nullptr, false, std::max<std::uint64_t>(runs * 2, 2)};
         if (runs < found.next_attempt) return {nullptr, false, found.next_attempt};
         key = {decoded.graph, lift::lift_key(image_, decoded)};
-        if (const auto it = accepted_.find(key); it != accepted_.end()) {
-            found.lowered = it->second;
-            found.state = Entry::State::Settled;
-            statistics_.block_reasons.erase({function, block});
-            return {found.lowered.get(), true};
+        for (;;) {
+            if (const auto it = accepted_.find(key); it != accepted_.end()) {
+                found.lowered = it->second;
+                found.state = Entry::State::Settled;
+                statistics_.block_reasons.erase({function, block});
+                proof_settled_.notify_all();
+                return {found.lowered.get(), true};
+            }
+            // Another thread is lifting a block with this graph and key: its
+            // result is this block's too. A helper waits for it, with the
+            // block marked as being lifted; a thread that runs the image
+            // asks again later.
+            if (!lifting_.contains(key)) break;
+            if (options_.proof_helpers == 0) return {nullptr, false, std::max<std::uint64_t>(runs * 2, 2)};
+            found.state = Entry::State::Lifting;
+            proof_settled_.wait(lock);
+            found.state = Entry::State::Unknown;
         }
         retry = found.retry;
         if (retry) {
@@ -577,6 +648,7 @@ TierCache::Resolution TierCache::resolve_now(std::uint32_t function, std::uint32
             ++statistics_.attempted;
         }
         found.state = Entry::State::Lifting;
+        lifting_.insert(key);
         // A search's time, unlike the proof's work, is wall time: whether a
         // search finishes can differ between runs. That changes only which
         // blocks run lifted, never what a run does.
@@ -619,7 +691,13 @@ TierCache::Resolution TierCache::resolve_now(std::uint32_t function, std::uint32
     }
     time = std::chrono::steady_clock::now() - start;
 
+    // Whoever waits for this attempt looks again once the lock is free.
+    struct Settled {
+        std::condition_variable& waiting;
+        ~Settled() { waiting.notify_all(); }
+    } settled{proof_settled_};
     const std::lock_guard lock(mutex_);
+    lifting_.erase(key);
     (hint ? hint_spent_ : search_spent_) += time;
     const auto spent = [&](Resolution resolution) {
         (hint ? resolution.proving : resolution.searching) = time;

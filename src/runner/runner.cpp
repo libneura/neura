@@ -2,6 +2,7 @@
 
 #include "nvm/schedule.hpp"
 #include "nvm/credential_headers.hpp"
+#include "nvm/environment.hpp"
 #include "nvm/parallel_trace_v5.hpp"
 #include "nvm/tier1.hpp"
 
@@ -19,6 +20,10 @@
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
+#include <thread>
+#ifdef __linux__
+#include <sched.h>
+#endif
 #include <unordered_map>
 
 #ifndef _WIN32
@@ -530,6 +535,38 @@ bool times_runs(const nvm::RunLimits& limits) {
     return !limits.graph_device && limits.parallel_workers <= 1;
 }
 
+namespace {
+
+// How many threads prove the blocks that become due beside the run
+// (nvm::TierOptions::proof_helpers): one for each other processor the
+// process may use, four at most, and none unless there are two. None where the tiers' statistics or times
+// are reported or a run is recorded, replayed or traced, so that those are
+// repeatable; none under the modes that compare tiers or lift a block where
+// it first runs. NEURA_TIER_PROOFS=inline asks for none, and =background for
+// them wherever the run has a second processor.
+std::uint32_t proof_helpers(const RunOptions& options) {
+    nvm::require_bound_environment("NEURA_TIER_PROOFS");
+    const char* mode = std::getenv("NEURA_TIER_PROOFS");
+    const bool forced = mode && std::string_view(mode) == "background";
+    if (mode && std::string_view(mode) == "inline") return 0;
+    if (nvm::tier_eager() || nvm::tier_check_enabled() || nvm::tier_shadow_enabled()) return 0;
+    if (!forced && (options.tier_stats || options.record || options.replay || options.trace_events ||
+                    options.virtual_time || options.limits.profile || options.limits.tier_shadow)) {
+        return 0;
+    }
+    // With one helper the proofs still run one after another, and with none
+    // to spare they take the run's own processor.
+    std::uint32_t processors = std::thread::hardware_concurrency();
+#ifdef __linux__
+    cpu_set_t allowed;
+    CPU_ZERO(&allowed);
+    if (sched_getaffinity(0, sizeof(allowed), &allowed) == 0) processors = static_cast<std::uint32_t>(CPU_COUNT(&allowed));
+#endif
+    return processors > 2 ? std::min<std::uint32_t>(processors - 1, 4) : 0;
+}
+
+} // namespace
+
 nvm::RunResult run_bound(const nvr::Image& image, Host& host, const nvm::Bindings& bindings,
                          std::span<const std::string> arguments, const nvm::RunLimits& limits, bool virtual_time) {
     nvm::VirtualTaskClock virtual_clock;
@@ -573,7 +610,9 @@ int run(const nvr::Image& image, Host& host, std::span<const std::string> argume
     // reported; the run would otherwise keep its own.
     std::optional<nvm::TierCache> tiers;
     if (!limits.graph_device && !limits.tier_cache && std::min(limits.tier, nvm::tier_ceiling()) >= 1) {
-        tiers.emplace(image);
+        nvm::TierOptions tier_options;
+        tier_options.proof_helpers = proof_helpers(options);
+        tiers.emplace(image, tier_options);
         limits.tier_cache = &*tiers;
     }
     std::optional<TraceEvents> events;

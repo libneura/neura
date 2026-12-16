@@ -2049,6 +2049,12 @@ TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint
         ++proofs;
         resolve(function, b, options_.hint_after);
     }
+#ifndef NEURA_WASM_RUNTIME
+    // With helpers those proofs, and the ones of blocks that became due, may
+    // still be under way: the program is formed from what they settle, as it
+    // is when each block is proved where it becomes due.
+    await_proofs(function);
+#endif
     const auto form = [&](std::uint32_t b) {
         tier2::BlockForm result;
         const auto& decoded = blocks[b];

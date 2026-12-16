@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <limits>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -117,6 +118,55 @@ NEURA_TEST(tier, programs_match_the_reference_tier) {
         check(lifted > 0, "tier 1 ran lifted blocks");
         check(hinted > 0, "hinted blocks were lifted");
     }
+}
+
+// A cache with helpers (TierOptions::proof_helpers, as `neura run` uses) proves
+// the blocks that become due on other threads while the run goes on. The run
+// is tier 0's whatever the helpers have settled when it asks, and what it
+// lifts in the end is what a run that proves each block where it becomes due
+// lifts: the helpers change when a block is lifted, never whether.
+NEURA_TEST(tier, blocks_proved_by_helpers_beside_the_run_leave_the_run_as_it_is) {
+    if (nvm::tier_ceiling() < 1) return;
+    std::uint64_t lifted = 0;
+    for (const auto* name : {"computation", "collections", "floats", "objects", "closures", "recursive-enums"}) {
+        const auto image = build_program({program_path(environment, name)});
+        const auto reference = run_captured(image, tier_limits(0));
+        for (const std::uint8_t tier : {std::uint8_t{1}, std::uint8_t{2}}) {
+            nvm::TierCache inline_cache(image);
+            check_same_capture(run_captured(image, tier_limits(tier, &inline_cache)), reference,
+                               std::string(name) + " proved where blocks become due");
+            for (const std::uint32_t helpers : {1U, 3U}) {
+                nvm::TierOptions options;
+                options.proof_helpers = helpers;
+                const auto label = std::string(name) + " at tier " + std::to_string(tier) + " with " +
+                                   std::to_string(helpers) + " helpers";
+                std::uint64_t by_hint = 0;
+                {
+                    nvm::TierCache cache(image, options);
+                    // Twice: the second run finds settled what the first queued.
+                    check_same_capture(run_captured(image, tier_limits(tier, &cache)), reference, label);
+                    check_same_capture(run_captured(image, tier_limits(tier, &cache)), reference, label + ", again");
+                    // A third after the queue has emptied: every block the
+                    // runs made due is settled by now or being settled.
+                    while (cache.proofs_pending()) std::this_thread::yield();
+                    check_same_capture(run_captured(image, tier_limits(tier, &cache)), reference, label + ", settled");
+                    // An attempt a helper has taken off the queue may still
+                    // be under way.
+                    const auto patience = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+                    while (cache.statistics().lifted_by_hint < inline_cache.statistics().lifted_by_hint &&
+                           std::chrono::steady_clock::now() < patience) {
+                        std::this_thread::yield();
+                    }
+                    by_hint = cache.statistics().lifted_by_hint;
+                    lifted += cache.statistics().steps.lifted + cache.statistics().steps.region;
+                }
+                check(by_hint > 0, label + ": the helpers lifted hinted blocks");
+                check(by_hint >= inline_cache.statistics().lifted_by_hint,
+                      label + ": every block lifted without helpers is lifted with them");
+            }
+        }
+    }
+    check(lifted > 0, "runs with helpers ran lifted blocks");
 }
 
 // A cache whose hinted blocks were proved ahead (as the server's zygote

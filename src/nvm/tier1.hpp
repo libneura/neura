@@ -10,14 +10,17 @@
 #include <atomic>
 #include <bit>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -55,6 +58,19 @@ struct TierOptions {
     // Count and queue due blocks during execution. Only the embedder's
     // explicit idle callback may perform work on the queue.
     bool defer_proofs = false;
+    // Threads that take the queued blocks and prove them while the run goes
+    // on; 0 proves a block where it becomes due, on the thread that runs it.
+    // With helpers a block that becomes due is queued, runs on tier 0 until a
+    // helper has settled it, and several are proved at once; a function's
+    // program is formed once the proofs of its blocks have ended, the
+    // forming thread taking queued attempts itself meanwhile. Which
+    // executions of a block run lifted then depends on the clock, as with a
+    // cache that parallel workers share: that changes how fast a run is and
+    // what the statistics of the tiers count, never what the run does. The
+    // cache starts a helper when a block is queued and none is free, and its
+    // destructor waits for the attempts under way. Not with defer_proofs,
+    // and not in a process that forks while the cache lives.
+    std::uint32_t proof_helpers = 0;
 
     // Executions of a block with a LIFT hint before the hint is proven, and
     // of a block without one before its form is searched for, counted over
@@ -504,10 +520,27 @@ private:
         std::uint64_t runs;
     };
     std::deque<QueuedProof> proof_queue_;
+    // The helpers of TierOptions::proof_helpers: those started, how many of
+    // them wait for a queued block, and the cache's end.
+    std::vector<std::thread> helpers_;
+    std::condition_variable proof_queued_, proof_settled_;
+    // With helpers: returns once none of the function's blocks is queued or
+    // with a helper, taking the function's queued attempts itself meanwhile.
+    void await_proofs(std::uint32_t function);
+    // The queue's first attempt, or the first of one function's.
+    std::optional<std::chrono::steady_clock::duration> prove_queued(std::uint32_t function);
+    // Per function, the attempts queued or taken and not yet ended.
+    std::vector<std::uint32_t> pending_proofs_;
+    std::size_t idle_helpers_ = 0;
+    bool stopping_ = false;
+    void proof_helper();
     std::pair<std::uint32_t, std::uint32_t> last_idle_proof_{nvr::absent, nvr::absent};
     // Accepted results by (graph, lift key), and keys whose search failed.
     std::map<Key, std::shared_ptr<const lift::LoweredBlock>> accepted_;
     std::map<Key, std::string> searched_;
+    // The keys some thread is lifting now: another block with one of them
+    // waits for that result and does not repeat the work beside it.
+    std::set<Key> lifting_;
     lift::GraphProofs graph_proofs_;
     // Tier 2, per block: its region, and when to try forming it again.
     struct RegionEntry {

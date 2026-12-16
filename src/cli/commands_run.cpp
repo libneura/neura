@@ -276,6 +276,7 @@ int run_image(const Options& options, std::span<const std::uint8_t> bytes, const
     run_options.limits.graph_device = gpu.device();
     run_options.virtual_time = options.virtual_time;
     run_options.tier_stats = options.tier_stats;
+    run_options.background_proofs = true;
     run_options.started = started;
     run_options.ending = ending;
     const auto status = neura::runner::run(image, host, options.arguments, run_options, neura::platform::utf8_path(path), image_bytes);

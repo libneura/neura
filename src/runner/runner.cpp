@@ -538,17 +538,19 @@ bool times_runs(const nvm::RunLimits& limits) {
 namespace {
 
 // How many threads prove the blocks that become due beside the run
-// (nvm::TierOptions::proof_helpers): one for each other processor the
-// process may use, four at most, and none unless there are two. None where the tiers' statistics or times
-// are reported or a run is recorded, replayed or traced, so that those are
-// repeatable; none under the modes that compare tiers or lift a block where
-// it first runs. NEURA_TIER_PROOFS=inline asks for none, and =background for
-// them wherever the run has a second processor.
+// (nvm::TierOptions::proof_helpers), for a caller that allows them
+// (RunOptions::background_proofs): one for each other processor the process
+// may use, four at most, and none unless there are two. None where the
+// tiers' statistics or times are reported or a run is recorded, replayed or
+// traced, so that those are repeatable; none under the modes that compare
+// tiers or lift a block where it first runs. NEURA_TIER_PROOFS=inline asks
+// for none, and =background for them wherever the run has two processors
+// to spare.
 std::uint32_t proof_helpers(const RunOptions& options) {
     nvm::require_bound_environment("NEURA_TIER_PROOFS");
     const char* mode = std::getenv("NEURA_TIER_PROOFS");
     const bool forced = mode && std::string_view(mode) == "background";
-    if (mode && std::string_view(mode) == "inline") return 0;
+    if (!options.background_proofs || (mode && std::string_view(mode) == "inline")) return 0;
     if (nvm::tier_eager() || nvm::tier_check_enabled() || nvm::tier_shadow_enabled()) return 0;
     if (!forced && (options.tier_stats || options.record || options.replay || options.trace_events ||
                     options.virtual_time || options.limits.profile || options.limits.tier_shadow)) {

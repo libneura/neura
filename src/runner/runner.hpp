@@ -61,6 +61,12 @@ struct RunOptions {
     // where the wall time went from `started` (read before the image was;
     // when unset, when run() begins) to the report.
     bool tier_stats = false;
+    // The run may prove its blocks on helper threads (TierOptions::
+    // proof_helpers) where the process has processors to spare: for a
+    // process that runs one program and never forks while the run's cache
+    // lives, as `neura run` and a built executable do. A server's hosts and
+    // workers leave it off.
+    bool background_proofs = false;
     std::optional<std::chrono::steady_clock::time_point> started{};
     // Receives how the run ended, when set: whether it trapped, and the
     // class of the trap (docs/design/Service030.md, "States and records").

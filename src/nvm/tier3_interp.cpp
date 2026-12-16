@@ -11,6 +11,11 @@
 namespace neura::nvm::tier3 {
 namespace {
 
+static_assert(offsetof(Context::NoOldWrites, elements) == offsetof(Heap::OldWrites, elements) &&
+              offsetof(Context::NoOldWrites, next) == offsetof(Heap::OldWrites, next) &&
+              offsetof(Context::NoOldWrites, end) == offsetof(Heap::OldWrites, end),
+              "the default record of old writes has the heap's layout");
+
 // A Deferred float operation as the hardware computes it: the result of
 // lift::evaluate where it is not a NaN, and the hardware's NaN where it is
 // (native code canonicalizes it only where a use observes its bits).
@@ -469,7 +474,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 dirty_row(entry);
                 if ((in.flags & RefWrite) != 0 && context.old_gen_dirty != nullptr &&
                     (load(entry + Heap::flags_offset(), 1) & Heap::old_gen_flag_mask()) != 0) {
-                    *context.old_gen_dirty = 1;
+                    Heap::log_old_write(context.old_gen_dirty, entry);
                 }
                 const auto flags = entry + Heap::initialized_offset() + 8 * (in.imm / 64);
                 store(flags, 8, load(flags, 8) | (std::uint64_t{1} << (in.imm % 64)));
@@ -479,7 +484,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 const auto bytes = element_bytes(operand(2), in.imm);
                 store(operand(0) + operand(1) * bytes, bytes, operand(3));
                 if (concurrent_variant(fn.variant)) *context.gc_sequence_write = 1;
-                if ((in.flags & RefWrite) != 0 && context.old_gen_dirty != nullptr) *context.old_gen_dirty = 1;
+                if ((in.flags & RefWrite) != 0 && context.old_gen_dirty != nullptr) Heap::note_old_elements(context.old_gen_dirty);
                 break;
             }
             case Op::StoreGlobal:
@@ -509,7 +514,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                         dirty_row(operand(1));
                         if ((in.flags & RefWrite) != 0 && context.old_gen_dirty != nullptr &&
                             (load(operand(1) + Heap::flags_offset(), 1) & Heap::old_gen_flag_mask()) != 0) {
-                            *context.old_gen_dirty = 1;
+                            Heap::note_old_elements(context.old_gen_dirty);
                         }
                         ++context.fast_appends;
                     }

@@ -4269,6 +4269,12 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura-run${CMAKE_EXECUTABLE_SUFFIX}")
     set_tests_properties(backend-minor-gc PROPERTIES TIMEOUT 180 FIXTURES_REQUIRED stdlib)
 
+    add_test(NAME backend-generational-gc COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/generational-gc/check.py"
+        "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+        "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura-run${CMAKE_EXECUTABLE_SUFFIX}")
+    set_tests_properties(backend-generational-gc PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED stdlib)
+
     add_executable(neura_backend_tests
         tests/backend/allocation_fault.cpp
         tests/backend/assembler.cpp
@@ -5139,7 +5145,7 @@ if(BUILD_TESTING)
     set(neura_scheduler_diagnostics
         nvm-resource-budget nvm-scoped-request-escrow nvm-internal-parallel-trace nvm-parallel-workers nvm-internal-resident-scope
         nvm-resident-issue-admission nvm-resident-receipt-table nvm-resident-vm-spawn-replay nvm-resident-vm-sibling-replay nvm-resident-vm-close-replay nvm-resident-fifo-replay nvm-internal-owned-turn nvm-resident-heap-access nvm-internal-resident-pair-mailbox
-        backend-concurrent-trace backend-concurrent-heap backend-concurrent-gc backend-concurrent-edge-cards backend-concurrent-object-mark backend-gc-journal backend-gc-journal-run backend-minor-gc
+        backend-concurrent-trace backend-concurrent-heap backend-concurrent-gc backend-concurrent-edge-cards backend-concurrent-object-mark backend-gc-journal backend-gc-journal-run backend-minor-gc backend-generational-gc
         nvm-mutator-rendezvous nvm-rendezvous-roots nvm-h1-host-join-roots nvm-private-heap-read-gate nvm-internal-shared-heap-proof
         nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-worker-channel-wake nvm-channel-claim-replay nvm-observable-channel-stream nvm-observable-cancel-batch nvm-observable-scope-deadline nvm-observable-clock-checkpoint nvm-observable-ordinary-async-host nvm-observable-mixed-async-scope nvm-observable-cancellable-host-choice nvm-worker-join-completion nvm-internal-channel-replay
         nvm-private-heap-permit nvm-copied-private-read nvm-live-private-read nvm-resident-channel-replay nvm-resident-observable-stream nvm-resident-host-replay nvm-copied-private-write nvm-worker-region-arena

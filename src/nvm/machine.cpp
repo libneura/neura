@@ -1223,9 +1223,16 @@ public:
         rolling_final_.reset();
         restore_all_persistent_hosts();
 #ifndef NEURA_WASM_RUNTIME
-        if (verify_minor_ && !shadow_role_ && !item_)
+        if (verify_minor_ && !shadow_role_ && !item_) {
             std::fprintf(stderr, "neura: minor collections %llu, each checked by a whole trace\n",
                          static_cast<unsigned long long>(minor_verified_));
+            if (generations_enabled_)
+                std::fprintf(stderr, "neura: generational collections %llu, each checked by a whole trace; "
+                             "major collections %llu, looks through every old entry %llu\n",
+                             static_cast<unsigned long long>(gen_verified_),
+                             static_cast<unsigned long long>(gen_majors_),
+                             static_cast<unsigned long long>(gen_whole_scans_));
+        }
 #endif
         if (gc_journal_) {
             gc_journal_->finish_epoch();
@@ -1565,6 +1572,10 @@ public:
             old_gen_enabled_ = false;
         if (const auto* mode = std::getenv("NEURA_GC_VERIFY_MINOR"); mode && std::string_view(mode) == "1")
             verify_minor_ = true;
+        // NEURA_EXPERIMENT_GENERATIONS=1 makes the soft collections of a large
+        // heap generational ones, which are short (collect_generation).
+        if (const auto* mode = std::getenv("NEURA_EXPERIMENT_GENERATIONS"); mode && std::string_view(mode) == "1")
+            generations_enabled_ = true;
 #endif
         ref_const_indices_.clear();
         for (std::size_t i = 0; i < image_.constants.size(); ++i) {
@@ -5035,6 +5046,333 @@ private:
     }
 #endif
 
+#ifndef NEURA_WASM_RUNTIME
+    // --- Generational collections of a large heap ---------------------------
+    //
+    // A whole collection stops the program for as long as its live graph is
+    // large, and a minor collection of the kind above for as long as the
+    // entries made since the old generation closed are many. With
+    // NEURA_EXPERIMENT_GENERATIONS=1, once a whole collection leaves
+    // gen_enter_cells or more, soft collections are these instead, and each
+    // is short. They keep entries a whole collection would free, for a while
+    // (below), so the peak and the points of later collections differ from a
+    // run without them, and the program does less in the same time.
+    //
+    // Young and old. Every entry up to gen_frontier_ is old. A soft
+    // collection traces from the roots through the younger entries only and
+    // sweeps those. It is due gen_window cells after the last, however large
+    // the heap. The survivors stay young while they hold little
+    // (gen_age_cells), so that what dies soon is freed by the next
+    // collection, and become old together once they hold more, so that no
+    // collection traces more than that again; the frontier then moves to the
+    // last handle.
+    //
+    // Writes. An old entry can come to refer to a younger one only by a
+    // write, and the heap records those (Heap::OldWrites): the objects
+    // written, in a log; that some element was stored in an old sequence;
+    // and, when the log is full, only that something was written. A soft
+    // collection takes the younger referents of the logged objects; once an
+    // element was stored, also of every old sequence that holds references
+    // (old_sequences_); and once the record said no more than "something",
+    // of every old entry. Each of these holds until the survivors next become
+    // old, since until then the old entries still refer to younger ones.
+    // How much the record says differs between tiers (the heap's own writes
+    // record more than native code's), so it decides only how long a
+    // collection takes: when the survivors become old, and when the next
+    // collection is due, depend on cell counts alone.
+    //
+    // Old entries. An old entry is white (unmarked) until a major collection
+    // has found it reachable, and black (marked and visited, gc_scanned_flag)
+    // from then on: black entries are not looked at again, so a major
+    // collection costs what became old since the last one, not the whole
+    // heap. The states of major_:
+    //   - Idle: entries become old white. When the white ones hold an ordinary
+    //     window's worth over the black ones, marking is due.
+    //   - Marking: each soft collection marks the white entries that the roots
+    //     and its young survivors refer to, and visits a slice of the marked
+    //     ones' edges. The soft collection that leaves none to visit ends it:
+    //     every reachable old entry is then black (the survivors that become
+    //     old in that collection too), and the white ones are unreachable.
+    //   - Sweeping: each soft collection frees a slice of those white entries.
+    //   - Clearing: a black entry that dies later is found by no such
+    //     collection, so once the black entries hold twice what they did after
+    //     the last full mark, each soft collection clears a slice of all the
+    //     marks, and marking then starts again with every old entry white.
+    // In every state but Clearing, a written entry that is black gives its
+    // white referents to be marked, since nothing else would visit it again.
+    //
+    // What a collection keeps depends on the heap, the roots and the points at
+    // which earlier collections ran, not on the tier, and not on how much the
+    // record of writes says beyond what was written: an entry looked at
+    // without need adds nothing. A collection that is not soft (the request
+    // does not fit the limit, or the caller forces one) is a whole, exact one,
+    // so the heap-limit trap is at the same request as without any of this.
+    static constexpr std::size_t gen_sweep_pages = 32, gen_clear_pages = 128;
+
+    bool holds_reference_elements(Heap::Ref item) {
+        const auto kind = heap_.kind(item);
+        if (kind != EntryKind::Array && kind != EntryKind::List) return false;
+        return components_of(heap_.type(item)) != nullptr ||
+               nvr::is_reference(type(type(heap_.type(item)).reference).kind);
+    }
+
+    // An edge out of an entry: a younger referent is marked for this
+    // collection, and with `major` a white old one for the major collection.
+    // With `black` the edge is a black entry's, and its younger referents
+    // are noted: they are marked again when they become old.
+    struct GenMark {
+        State& state;
+        std::uint64_t frontier;
+        bool major;
+        bool black = false;
+
+        NEURA_HEAP_INLINE void operator()(std::uint64_t handle) const {
+            if (handle == 0) return;
+            const auto child = state.heap_.find(handle);
+            if (!child) return;
+            if (handle > frontier) {
+                if (black) state.black_referents_.push_back(handle);
+                if (!state.heap_.mark(child)) return;
+                state.young_cells_ += state.heap_.cells(child);
+                if (!state.heap_.leaf(child)) {
+                    state.mark_work_.push_back(child);
+                    if (state.heap_.kind(child) != EntryKind::Object) state.young_sequences_.push_back(handle);
+                }
+            } else if (major && state.heap_.mark(child)) {
+                state.black_cells_ += state.heap_.cells(child);
+                if (!state.heap_.leaf(child)) state.major_work_.push_back(handle);
+            }
+        }
+    };
+    struct MajorMark {
+        State& state;
+        std::uint64_t frontier;
+
+        NEURA_HEAP_INLINE void operator()(std::uint64_t handle) const {
+            if (handle == 0) return;
+            if (handle > frontier) {
+                // A younger referent is marked already: the entry was written
+                // to refer to it.
+                state.black_referents_.push_back(handle);
+                return;
+            }
+            const auto child = state.heap_.find(handle);
+            if (!child || !state.heap_.mark(child)) return;
+            state.black_cells_ += state.heap_.cells(child);
+            if (!state.heap_.leaf(child)) state.major_work_.push_back(handle);
+        }
+    };
+
+    // The distances are parts of the soft window, so that a test with a
+    // small window meets every state. A soft collection is due after half a
+    // window, which bounds what it can find alive.
+    std::uint64_t gen_enter_cells() const { return soft_window_floor_; }
+    std::uint64_t gen_leave_cells() const { return soft_window_floor_ / 2; }
+    std::uint64_t gen_window() const { return std::max<std::uint64_t>(1, soft_window_floor_ / 2); }
+    // The cells young survivors may hold before they become old.
+    std::uint64_t gen_age_cells() const { return soft_window_floor_ / 8; }
+    // The cells of old entries whose edges one soft collection visits while
+    // marking: twice what can become old in it, so that marking ends.
+    std::uint64_t major_slice_cells() const { return std::max<std::uint64_t>(2, soft_window_floor_); }
+
+    // NEURA_GC_VERIFY_MINOR: traces the whole heap from the same roots
+    // without touching a mark, and aborts when it reaches a younger entry
+    // this collection did not mark or, with `all`, any entry the finished
+    // major collection did not mark.
+    void verify_generation(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
+                           std::uint64_t frontier, bool all, bool colours) {
+        std::vector<bool> seen(static_cast<std::size_t>(heap_.last_handle()) + 1);
+        std::vector<Heap::Ref> work;
+        const auto visit = [&](std::uint64_t handle) {
+            if (handle == 0 || handle >= seen.size() || seen[static_cast<std::size_t>(handle)]) return;
+            const auto child = heap_.find(handle);
+            if (!child) return;
+            seen[static_cast<std::size_t>(handle)] = true;
+            if ((handle > frontier || all) && !heap_.marked(child)) {
+                std::fprintf(stderr, "neura: generational collection would free reachable handle %llu "
+                             "(frontier %llu, %s)\n", static_cast<unsigned long long>(handle),
+                             static_cast<unsigned long long>(frontier), all ? "major" : "minor");
+                std::abort();
+            }
+            if (!heap_.leaf(child)) work.push_back(child);
+        };
+        visit_roots(temporary_roots, allocation, visit, [&](auto handle, WorkerRootSource) { visit(handle); },
+                    [&](auto, auto handle, TaskRootSource) { visit(handle); });
+        while (!work.empty()) {
+            const auto item = work.back();
+            work.pop_back();
+            visit_heap_edges(item, visit);
+        }
+        // No black entry refers to a white one, or to a younger one that this
+        // collection did not mark.
+        if (colours) heap_.for_each_through(frontier, [&](std::uint64_t handle, Heap::Ref item) {
+            if (!heap_.scanned(item) || heap_.leaf(item)) return;
+            visit_heap_edges(item, [&](std::uint64_t to) {
+                const auto child = to == 0 ? Heap::Ref{} : heap_.find(to);
+                if (!child || heap_.marked(child)) return;
+                std::fprintf(stderr, "neura: generational collection left black handle %llu referring to "
+                             "unmarked handle %llu (frontier %llu)\n", static_cast<unsigned long long>(handle),
+                             static_cast<unsigned long long>(to), static_cast<unsigned long long>(frontier));
+                std::abort();
+            });
+        });
+        ++gen_verified_;
+    }
+
+    void rebuild_old_sequences() {
+        old_sequences_.clear();
+        heap_.for_each_through(heap_.last_handle(), [&](std::uint64_t handle, Heap::Ref item) {
+            if (!heap_.leaf(item) && holds_reference_elements(item)) old_sequences_.push_back(handle);
+        });
+    }
+
+    // One soft collection of the generational kind.
+    void collect_generation(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
+        TierTimes::Clock::time_point phase_start{};
+        if (times_) phase_start = TierTimes::Clock::now();
+        ++gen_minors_;
+        const auto frontier = gen_frontier_;
+        if (major_ == Major::Due) {
+            major_ = Major::Marking;
+            ++gen_majors_;
+        }
+        const bool marking = major_ == Major::Marking, clearing = major_ == Major::Clearing;
+        const GenMark live_edge{*this, frontier, marking}, young_edge{*this, frontier, false};
+        const GenMark black_edge{*this, frontier, true, true};
+        young_sequences_.clear();
+        black_referents_.clear();
+        young_cells_ = 0;
+        const auto root = [&](std::uint64_t handle) { live_edge(handle); };
+        visit_roots(temporary_roots, allocation, root, [&](auto handle, WorkerRootSource) { root(handle); },
+                    [&](auto, auto handle, TaskRootSource) { root(handle); });
+        // An old entry that was written. A black one gives its white
+        // referents too; any other only the younger ones (it is not known to
+        // be live, and is visited when it is marked).
+        const auto written = [&](Heap::Ref item) {
+            if (!clearing && heap_.scanned(item)) visit_heap_edges(item, black_edge);
+            else visit_heap_edges(item, young_edge);
+        };
+        // What the record says beyond the log holds until the survivors
+        // become old, and that is decided by what they hold alone: how much
+        // the record says is then a matter of time only, never of what is
+        // kept or of when the next collection runs.
+        if (heap_.take_old_dirty()) rescan_all_ = true;
+        if (heap_.take_old_elements()) rescan_sequences_ = true;
+        if (rescan_all_) {
+            ++gen_whole_scans_;
+            heap_.for_each_through(frontier, [&](std::uint64_t, Heap::Ref item) {
+                if (!heap_.leaf(item)) written(item);
+            });
+            heap_.flag_old_through(frontier);
+            heap_.clear_old_gen_dirty();
+        } else {
+            heap_.visit_old_log(written);
+            if (rescan_sequences_) {
+                for (const auto handle : old_sequences_) {
+                    if (const auto item = heap_.find(handle); item && !heap_.leaf(item)) written(item);
+                }
+            }
+        }
+        while (!mark_work_.empty()) {
+            const auto item = mark_work_.back();
+            mark_work_.pop_back();
+            visit_heap_edges(item, live_edge);
+        }
+        if (marking) {
+            // A slice, counted in cells so that it is the same work whatever
+            // the entries are.
+            const MajorMark old_edge{*this, frontier};
+            auto budget = major_slice_cells();
+            while (!major_work_.empty() && budget != 0) {
+                const auto handle = major_work_.back();
+                major_work_.pop_back();
+                const auto item = heap_.find(handle);
+                if (!item) continue; // Freed by the program since it was marked.
+                heap_.set_scanned(item);
+                budget -= std::min<std::uint64_t>(budget, heap_.cells(item));
+                visit_heap_edges(item, old_edge);
+            }
+        }
+        const bool finished = marking && major_work_.empty();
+        if (verify_minor_) verify_generation(temporary_roots, allocation, frontier, finished, !clearing);
+        // The survivors become old once they hold more than gen_age_cells,
+        // or to be black with everything else the finished mark found
+        // reachable.
+        const bool promote = finished || young_cells_ > gen_age_cells();
+        if (promote) {
+            heap_.take_old_log([](Heap::Ref) {});
+            rescan_all_ = rescan_sequences_ = false;
+        }
+        if (times_) times_->collection_mark(TierTimes::Clock::now() - phase_start);
+        if (times_) phase_start = TierTimes::Clock::now();
+        const auto dropped = [&](std::uint64_t, std::uint64_t cells) { remove_live_cells(cells); };
+        heap_.sweep_young(frontier, dropped, promote ? Heap::promoted_flags(finished) : std::uint8_t{0});
+        if (promote) {
+            gen_frontier_ = heap_.last_handle();
+            if (finished) black_cells_ += young_cells_;
+            else white_cells_ += young_cells_;
+            if (!finished) {
+                // A black entry is not visited again, so what it refers to
+                // may not become old white.
+                const MajorMark old_edge{*this, gen_frontier_};
+                for (const auto handle : black_referents_) old_edge(handle);
+            }
+            for (const auto handle : young_sequences_) {
+                if (const auto item = heap_.find(handle); item && holds_reference_elements(item))
+                    old_sequences_.push_back(handle);
+            }
+        }
+        young_sequences_.clear();
+        if (finished) {
+            // The white entries are those that became old since the last
+            // major collection ended, less the ones this one marked.
+            major_ = Major::Sweeping;
+            major_sweep_page_ = heap_.page_of(major_cohort_ + 1);
+            major_cohort_ = gen_frontier_;
+            white_cells_ = 0;
+        } else if (major_ == Major::Sweeping) {
+            if (heap_.sweep_old_slice(major_sweep_page_, major_cohort_, gen_sweep_pages, dropped, true)) {
+                major_ = Major::Idle;
+                std::erase_if(old_sequences_, [&](std::uint64_t handle) { return !heap_.find(handle); });
+            }
+        } else if (clearing) {
+            if (heap_.clear_marks_slice(major_sweep_page_, gen_frontier_, gen_clear_pages)) {
+                // Every old entry is white: what was to be visited is found
+                // again from the roots.
+                major_work_.clear();
+                black_cells_ = 0;
+                black_base_ = 0;
+                white_cells_ = 0;
+                major_cohort_ = 0;
+                major_ = Major::Due;
+            }
+        }
+        if (major_ == Major::Idle) {
+            if (black_base_ != 0 && black_cells_ >= 2 * black_base_ + soft_window_floor_) {
+                major_ = Major::Clearing;
+                major_sweep_page_ = 0;
+            } else if (white_cells_ >= soft_window(black_cells_)) {
+                major_ = Major::Due;
+            }
+        }
+        if (black_base_ == 0 && major_ == Major::Idle) black_base_ = std::max<std::uint64_t>(1, black_cells_);
+        if (times_) times_->collection_sweep(TierTimes::Clock::now() - phase_start);
+        const auto headroom = limits_.max_heap_cells - live_cells_;
+        next_collection_ = live_cells_ + std::min(headroom, gen_window());
+        if (concurrent_gc_) {
+            gc_trace_due_ = false;
+            gc_native_limit_ = next_collection_;
+        }
+    }
+
+    // Before a whole collection, which starts from a heap without marks.
+    void abandon_major() {
+        heap_.clear_marks_through(gen_frontier_);
+        major_work_.clear();
+        major_ = Major::Idle;
+    }
+#endif
+
     void collect_live(std::span<const std::uint64_t> temporary_roots,const Heap::Builder* allocation,
                       const PublishedRoots* published=nullptr,[[maybe_unused]] bool soft_allocation=false) {
         const TierTimes::Scope timing(times_, TierTimes::Category::Collection);
@@ -5080,6 +5418,23 @@ private:
             !concurrent_object_probe_ && !rolling_final_ &&
             !limits_.verify_background_mark && !mark_probe_ &&
             !escrow_root_table_;
+        // A shadow execution compares its heap with this one's, entry by
+        // entry, and has whole collections.
+        const bool gen_capable = old_gen_capable && generations_enabled_ && !shadow_ && !limits_.tier_shadow &&
+                                 !tier_shadow_enabled() &&
+                                 !(concurrent_gc_ && concurrent_gc_->running());
+        if (gen_active_) {
+            if (gen_capable && soft_allocation) {
+                collect_generation(temporary_roots, allocation);
+                return;
+            }
+            abandon_major();
+            if (!gen_capable) {
+                gen_active_ = false;
+                heap_.old_free_is_write(true);
+            }
+        }
+        bool gen_swept = false;
         bool full_marked_from_minor = false;
         std::uint64_t arm_old_frontier = 0;
         const bool had_old_dirty = old_gen_armed_ && heap_.old_gen_dirty();
@@ -5231,7 +5586,7 @@ private:
 #endif
         if (!installed_rooted_cut && !full_marked_from_minor) {
 #ifndef NEURA_WASM_RUNTIME
-            if (old_gen_capable && prev_gc_frontier_ != 0) {
+            if (old_gen_capable && prev_gc_frontier_ != 0 && !gen_active_) {
                 // Age-based tenuring: try to close the old generation at
                 // `prev_gc_frontier_` (objects that survived at least one
                 // prior collection). Phase 1 traces from old roots (<= F)
@@ -5394,7 +5749,13 @@ private:
         } else
 #endif
 #ifndef NEURA_WASM_RUNTIME
-            retired=heap_.sweep_arm_old(dropped,arm_old_frontier,background_release);
+        {
+            // In the generational regime every survivor is old.
+            gen_swept = true;
+            retired=heap_.sweep_arm_old(dropped,gen_active_ ? heap_.last_handle() : arm_old_frontier,
+                                        background_release);
+            heap_.drop_old_log();
+        }
 #else
             retired=heap_.sweep(dropped,background_release);
 #endif
@@ -5410,6 +5771,28 @@ private:
             old_gen_root_refs_.clear();
             if (old_gen_capable) prev_gc_frontier_ = heap_.last_handle();
         }
+        // A whole collection of a large heap starts, or keeps, the
+        // generational regime (collect_generation); one that leaves a small
+        // heap ends it.
+        if (gen_active_ && (!gen_swept || live_cells_ < gen_leave_cells())) gen_active_ = false;
+        else if (!gen_active_ && gen_capable && gen_swept && live_cells_ >= gen_enter_cells()) {
+            gen_active_ = true;
+            old_gen_armed_ = false;
+            old_gen_root_refs_.clear();
+        }
+        heap_.old_free_is_write(!gen_active_);
+        if (gen_active_) {
+            // What a whole collection leaves is reachable: old and black.
+            heap_.flag_old_marked();
+            gen_frontier_ = major_cohort_ = heap_.last_handle();
+            black_cells_ = black_base_ = live_cells_;
+            white_cells_ = 0;
+            major_ = Major::Idle;
+            major_work_.clear();
+            rescan_all_ = rescan_sequences_ = false;
+            heap_.clear_old_gen_dirty();
+            rebuild_old_sequences();
+        }
 #endif
 #ifndef NEURA_WASM_RUNTIME
         if (escrow_probe) after_ordinary_escrow_collection(*escrow_probe);
@@ -5419,9 +5802,16 @@ private:
         // its registration goes with it. Handles are never reused.
         std::erase_if(soft_cells_, [&](std::uint64_t handle) { return !heap_.find(handle); });
         const auto headroom = limits_.max_heap_cells - live_cells_;
-        next_collection_ = live_cells_ + std::min(headroom, soft_window(live_cells_));
 #ifndef NEURA_WASM_RUNTIME
-        if (concurrent_gc_) {
+        next_collection_ = live_cells_ + std::min(headroom, gen_active_ ? gen_window() : soft_window(live_cells_));
+#else
+        next_collection_ = live_cells_ + std::min(headroom, soft_window(live_cells_));
+#endif
+#ifndef NEURA_WASM_RUNTIME
+        if (concurrent_gc_ && gen_active_) {
+            gc_trace_due_ = false;
+            gc_native_limit_ = next_collection_;
+        } else if (concurrent_gc_) {
             // Do not start a thread while constructing an entirely live
             // graph. Wait for evidence of turnover on an ordinary sweep.
             gc_trace_due_ = gc_trace_due_ && !concurrent_gc_->resting() &&
@@ -21725,11 +22115,19 @@ private:
     std::unique_ptr<detail::ConcurrentGC> concurrent_gc_;
     bool gc_reserve_ = false, gc_trace_due_ = false;
     bool auto_waiting_ = false, auto_candidate_ = false;
-    bool old_gen_armed_ = false, old_gen_enabled_ = true, verify_minor_ = false;
+    bool old_gen_armed_ = false, old_gen_enabled_ = true, verify_minor_ = false, generations_enabled_ = false;
     std::uint64_t minor_verified_ = 0; // NEURA_GC_VERIFY_MINOR: minor collections checked
     unsigned minor_overgrowth_ = 0;
     std::uint64_t old_gen_frontier_ = 0, old_gen_cells_ = 0, prev_gc_frontier_ = 0;
     std::vector<Heap::Ref> old_gen_root_refs_, minor_old_roots_seen_, minor_young_roots_seen_;
+    // The generational collections of a large heap (collect_generation).
+    enum class Major : std::uint8_t { Idle, Due, Marking, Sweeping, Clearing };
+    bool gen_active_ = false, rescan_all_ = false, rescan_sequences_ = false;
+    Major major_ = Major::Idle;
+    std::uint64_t gen_frontier_ = 0, major_cohort_ = 0, young_cells_ = 0, black_cells_ = 0, black_base_ = 0, white_cells_ = 0;
+    std::size_t major_sweep_page_ = 0;
+    std::vector<std::uint64_t> major_work_, old_sequences_, young_sequences_, black_referents_;
+    std::uint64_t gen_minors_ = 0, gen_whole_scans_ = 0, gen_majors_ = 0, gen_verified_ = 0;
     std::uint64_t gc_hard_collections_ = 0, gc_native_limit_ = 0;
     std::unique_ptr<detail::MarkProbe> mark_probe_;
     std::unique_ptr<detail::ConcurrentObjectMarkProbe> concurrent_object_probe_;

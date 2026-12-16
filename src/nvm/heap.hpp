@@ -222,10 +222,82 @@ public:
     // reject a changed storage revision, even if the alias was already freed.
     static constexpr std::uint8_t gc_dirty_flag_mask() { return gc_dirty_flag; }
     static constexpr std::uint8_t old_gen_flag_mask() { return old_gen_flag; }
-    std::uint8_t* old_gen_dirty_ptr() noexcept { return &old_gen_dirty_; }
-    bool old_gen_dirty() const noexcept { return old_gen_dirty_ != 0; }
-    void clear_old_gen_dirty() noexcept { old_gen_dirty_ = 0; }
-    void mark_old_gen_dirty() noexcept { old_gen_dirty_ = 1; }
+    // What the heap and native code record about writes that may put a
+    // reference into an old entry (one that carries old_gen_flag). Native
+    // code reaches it through old_gen_dirty_ptr(), by these offsets.
+    //   - `log`: the objects a reference field of which was written, once
+    //     each; an object in it has lost its flag, so that it is not entered
+    //     again, and the collector gives it back.
+    //   - `elements`: a reference element was stored or appended somewhere.
+    //     The heap sets it only for an old sequence; native code that has
+    //     only the data pointer sets it for any.
+    //   - `dirty`: anything else: a full log, a freed or published old entry.
+    struct OldWrites {
+        std::uint8_t dirty = 0;
+        std::uint8_t elements = 0;
+        Entry** next = nullptr;
+        Entry** end = nullptr;
+    };
+    static constexpr std::int32_t old_elements_offset() { return offsetof(OldWrites, elements); }
+    static constexpr std::int32_t old_log_next_offset() { return offsetof(OldWrites, next); }
+    static constexpr std::int32_t old_log_end_offset() { return offsetof(OldWrites, end); }
+    static constexpr std::size_t old_log_capacity = 1024;
+    std::uint8_t* old_gen_dirty_ptr() noexcept { return &old_writes_.dirty; }
+    // Any of the three: all the minor collections that keep an exact old
+    // generation need to know.
+    bool old_gen_dirty() const noexcept {
+        return old_writes_.dirty != 0 || old_writes_.elements != 0 || old_writes_.next != old_log_.get();
+    }
+    bool old_writes_dirty() const noexcept { return old_writes_.dirty != 0; }
+    bool old_elements_written() const noexcept { return old_writes_.elements != 0; }
+    // Forgets what was recorded. The entries of the log keep the flag they
+    // have: the caller has given it back, or is about to sweep them.
+    void clear_old_gen_dirty() noexcept {
+        old_writes_.dirty = 0;
+        old_writes_.elements = 0;
+        old_writes_.next = old_log_.get();
+    }
+    void mark_old_gen_dirty() noexcept { old_writes_.dirty = 1; }
+    // What the record says beyond the log, which it then no longer says.
+    bool take_old_dirty() noexcept { return std::exchange(old_writes_.dirty, std::uint8_t{0}) != 0; }
+    bool take_old_elements() noexcept { return std::exchange(old_writes_.elements, std::uint8_t{0}) != 0; }
+    // Empties the log without looking at its entries, which a whole sweep
+    // may have freed; the record still says that something was written.
+    void drop_old_log() noexcept {
+        if (old_writes_.next == old_log_.get()) return;
+        old_writes_.dirty = 1;
+        old_writes_.next = old_log_.get();
+    }
+    // Whether freeing an old entry counts as a write (it does for the minor
+    // collections that keep an exact old generation).
+    void old_free_is_write(bool on) noexcept { old_free_is_write_ = on; }
+    // Each logged object, in the order they were written, with its flag back.
+    template <typename Visit>
+    void take_old_log(Visit&& visit) {
+        for (auto** at = old_log_.get(); at != old_writes_.next; ++at) {
+            (*at)->flags |= old_gen_flag;
+            visit(Ref{*at});
+        }
+        old_writes_.next = old_log_.get();
+    }
+    // Each logged object, which stays in the log without its flag.
+    template <typename Visit>
+    void visit_old_log(Visit&& visit) const {
+        for (auto** at = old_log_.get(); at != old_writes_.next; ++at) visit(Ref{*at});
+    }
+    // A write to the old object at `entry` from code that holds only the
+    // record's address and the entry's (tier 3's interpreter).
+    static void log_old_write(std::uint8_t* record, std::uint64_t entry) noexcept {
+        auto* writes = reinterpret_cast<OldWrites*>(record);
+        auto* item = reinterpret_cast<Entry*>(static_cast<std::uintptr_t>(entry));
+        if (writes->next == writes->end) {
+            writes->dirty = 1;
+            return;
+        }
+        *writes->next++ = item;
+        item->flags &= static_cast<std::uint8_t>(~old_gen_flag);
+    }
+    static void note_old_elements(std::uint8_t* record) noexcept { reinterpret_cast<OldWrites*>(record)->elements = 1; }
     void clear_mark_only(Ref ref) noexcept { ref.entry_->flags &= static_cast<std::uint8_t>(~marked_flag); }
     void track_gc_writes() noexcept {
         if (std::exchange(track_gc_writes_, true)) return;
@@ -861,7 +933,7 @@ public:
         // cannot fail. Revoke this physical backing before the new name
         // enters the handle table, not after the alias escapes to a frame.
         ++storage_revision_; // Each publication consumes a unique handle.
-        old_gen_dirty_ = 1;
+        old_writes_.dirty = 1;
         ref.entry_->flags |= published_storage_flag;
         return store_new(ref.entry_);
     }
@@ -893,7 +965,12 @@ public:
         const auto page = handle >> page_bits;
         auto& stored = pages_[page];
         auto& item = stored->entries[handle & page_mask];
-        if ((item->flags & old_gen_flag) != 0) old_gen_dirty_ = 1;
+        if ((item->flags & old_gen_flag) != 0) {
+            if (old_free_is_write_) old_writes_.dirty = 1;
+        } else if (old_writes_.next != old_log_.get()) {
+            // A logged object has no flag: it must not stay in the log.
+            old_writes_.next = std::remove(old_log_.get(), old_writes_.next, item);
+        }
         if (track_gc_writes_) stored->forget(item);
         if (handle < handle_table_.flat_limit) flat_[handle] = nullptr;
         drop_handle(handle, std::exchange(item, nullptr));
@@ -932,6 +1009,13 @@ public:
     }
 
     bool marked(Ref ref) const { return (ref.entry_->flags & marked_flag) != 0; }
+    // What a survivor that becomes old carries: in the collection that ends
+    // an incremental mark, it counts as marked and visited.
+    static constexpr std::uint8_t promoted_flags(bool marked) {
+        return marked ? static_cast<std::uint8_t>(old_gen_flag | marked_flag | gc_scanned_flag) : old_gen_flag;
+    }
+    bool scanned(Ref ref) const noexcept { return (ref.entry_->flags & gc_scanned_flag) != 0; }
+    void set_scanned(Ref ref) noexcept { ref.entry_->flags |= gc_scanned_flag; }
     bool marked(std::uint64_t handle, Ref ref) const {
         return shared_handle(handle) ? storage_aliases_.at(handle).marked : marked(ref);
     }
@@ -1139,8 +1223,11 @@ public:
                 reinterpret_cast<std::uintptr_t>(slots[6]) | reinterpret_cast<std::uintptr_t>(slots[7])) == 0;
     }
 
+    // Each survivor is left with the flags of `promote`: with
+    // promoted_flags(), an old entry, and the caller moves its frontier to the
+    // last handle.
     template <typename Dropped>
-    void sweep_young(std::uint64_t frontier, Dropped&& dropped) {
+    void sweep_young(std::uint64_t frontier, Dropped&& dropped, std::uint8_t promote = 0) {
         const auto first_page = static_cast<std::size_t>(frontier >> page_bits);
         const auto first_index = static_cast<std::size_t>(frontier & page_mask) + 1;
         const auto last_page = static_cast<std::size_t>(blocks_.native.last >> page_bits);
@@ -1171,7 +1258,7 @@ public:
                 if (!item) continue;
                 const auto f = item->flags;
                 if ((f & marked_flag) != 0) {
-                    item->flags = static_cast<std::uint8_t>(f & ~marked_flag);
+                    item->flags = static_cast<std::uint8_t>((f & ~marked_flag) | promote);
                     continue;
                 }
                 const auto handle = base_handle | index;
@@ -1192,6 +1279,132 @@ public:
         dead_flat.flush();
         live_pages_.resize(kept);
         // Note: pages below first_page may still hold tombstones from explicit free().
+    }
+
+    // One slice of the sweep that follows an incremental mark of the entries
+    // up to `limit`: visits at most `pages` existing pages from page `next`
+    // on (the caller keeps `next`), releases the unmarked entries with
+    // handles up to `limit` and clears the mark of the others, or with
+    // `keep_marks` leaves it. True when no page with such a handle is left. A released page keeps its index in the
+    // page list until that is compacted, as after free(). Unaliased heaps
+    // only.
+    template <typename Dropped>
+    bool sweep_old_slice(std::size_t& next, std::uint64_t limit, std::size_t pages, Dropped&& dropped,
+                         bool keep_marks = false) {
+        const auto limit_page = static_cast<std::size_t>(limit >> page_bits);
+        const auto seal_page = static_cast<std::size_t>((blocks_.native.last + 1) >> page_bits);
+        DeadFlatRun dead_flat{this};
+        bool done = true;
+        for (auto it = std::lower_bound(live_pages_.begin(), live_pages_.end(), next); it != live_pages_.end(); ++it) {
+            const auto page = *it;
+            if (page > limit_page) break;
+            auto& stored = pages_[page];
+            if (!stored) continue;
+            if (pages == 0) {
+                next = page;
+                done = false;
+                break;
+            }
+            --pages;
+            const std::size_t end = page == limit_page ? static_cast<std::size_t>(limit & page_mask) + 1 : page_size;
+            auto* entries = stored->entries.data();
+            const auto base_handle = static_cast<std::uint64_t>(page) << page_bits;
+            Entry** flat_page = (base_handle < handle_table_.flat_limit) ? (flat_ + base_handle) : nullptr;
+            for (std::size_t index = 0; index < end; ++index) {
+                if ((index & 7U) == 0 && index + 8 <= end && empty_group(entries + index)) {
+                    index += 7;
+                    continue;
+                }
+                auto* item = entries[index];
+                if (!item) continue;
+                const auto f = item->flags;
+                if ((f & marked_flag) != 0) {
+                    if (!keep_marks) item->flags = static_cast<std::uint8_t>(f & ~(marked_flag | gc_scanned_flag));
+                    continue;
+                }
+                dropped(base_handle | index, 1 + item->count);
+                // An old entry without its flag is in the log.
+                if ((f & old_gen_flag) == 0 && old_writes_.next != old_log_.get())
+                    old_writes_.next = std::remove(old_log_.get(), old_writes_.next, item);
+                if (track_gc_writes_) stored->forget(item);
+                entries[index] = nullptr;
+                if (flat_page) flat_page[index] = nullptr;
+                release(item, nullptr);
+                --stored->live;
+            }
+            if (stored->live == 0 && page < seal_page) {
+                recycle_page(std::exchange(stored, nullptr));
+                dead_flat.note(page);
+                ++released_pages_;
+            }
+        }
+        dead_flat.flush();
+        if (done) {
+            next = limit_page + 1;
+            if (released_pages_ != 0) compact_pages();
+        }
+        return done;
+    }
+
+    // Clears the mark of every entry with a handle up to `limit`: an
+    // incremental mark that is given up.
+    void clear_marks_through(std::uint64_t limit) noexcept {
+        for_each_through(limit, [](std::uint64_t, Ref ref) {
+            ref.entry_->flags &= static_cast<std::uint8_t>(~(marked_flag | gc_scanned_flag));
+        });
+    }
+
+    // Makes every entry with a handle up to `limit` an old entry.
+    void flag_old_through(std::uint64_t limit) noexcept {
+        for_each_through(limit, [](std::uint64_t, Ref ref) { ref.entry_->flags |= old_gen_flag; });
+    }
+    // Makes every entry an old one that an incremental mark has marked and
+    // visited: the survivors of a whole collection.
+    void flag_old_marked() noexcept {
+        for_each_through(last_handle(), [](std::uint64_t, Ref ref) {
+            ref.entry_->flags |= static_cast<std::uint8_t>(old_gen_flag | marked_flag | gc_scanned_flag);
+        });
+    }
+    // One slice of clearing every mark up to `limit`: at most `pages`
+    // existing pages from page `next` on. True when none is left.
+    bool clear_marks_slice(std::size_t& next, std::uint64_t limit, std::size_t pages) noexcept {
+        const auto limit_page = static_cast<std::size_t>(limit >> page_bits);
+        for (auto it = std::lower_bound(live_pages_.begin(), live_pages_.end(), next); it != live_pages_.end(); ++it) {
+            const auto page = *it;
+            if (page > limit_page) break;
+            const auto& stored = pages_[page];
+            if (!stored) continue;
+            if (pages == 0) {
+                next = page;
+                return false;
+            }
+            --pages;
+            const std::size_t end = page == limit_page ? static_cast<std::size_t>(limit & page_mask) + 1 : page_size;
+            auto* entries = stored->entries.data();
+            for (std::size_t index = 0; index < end; ++index) {
+                if (auto* item = entries[index]) item->flags &= static_cast<std::uint8_t>(~(marked_flag | gc_scanned_flag));
+            }
+        }
+        next = limit_page + 1;
+        return true;
+    }
+    std::size_t page_of(std::uint64_t handle) const noexcept { return static_cast<std::size_t>(handle >> page_bits); }
+
+    // Every entry with a handle up to `limit`, in ascending handle order.
+    template <typename Visit>
+    void for_each_through(std::uint64_t limit, Visit&& visit) const {
+        const auto limit_page = static_cast<std::size_t>(limit >> page_bits);
+        for (const auto page : live_pages_) {
+            if (page > limit_page) break;
+            const auto& stored = pages_[page];
+            if (!stored) continue;
+            const std::size_t end = page == limit_page ? static_cast<std::size_t>(limit & page_mask) + 1 : page_size;
+            auto* entries = stored->entries.data();
+            const auto base_handle = static_cast<std::uint64_t>(page) << page_bits;
+            for (std::size_t index = 0; index < end; ++index) {
+                if (auto* item = entries[index]) visit(base_handle | index, Ref{item});
+            }
+        }
     }
 
 #ifndef NEURA_WASM_RUNTIME
@@ -1805,10 +2018,22 @@ private:
     static constexpr std::uint8_t published_storage_flag = 16;
     static constexpr std::uint8_t gc_dirty_flag = 32;
     static constexpr std::uint8_t old_gen_flag = 64;
+    // An incremental mark has visited the entry's edges (the entry is marked
+    // too). Cleared with the mark.
+    static constexpr std::uint8_t gc_scanned_flag = 128;
 
     void note_gc_write(Ref ref) noexcept {
         const auto f = ref.entry_->flags;
-        if ((f & old_gen_flag) != 0) old_gen_dirty_ = 1;
+        if ((f & old_gen_flag) != 0) {
+            if (ref.entry_->kind != EntryKind::Object) old_writes_.elements = 1;
+            else if (old_writes_.next == old_writes_.end) old_writes_.dirty = 1;
+            else {
+                *old_writes_.next++ = ref.entry_;
+                ref.entry_->flags = static_cast<std::uint8_t>(f & ~old_gen_flag);
+                if (track_gc_writes_) ref.entry_->flags |= gc_dirty_flag;
+                return;
+            }
+        }
         if (track_gc_writes_) ref.entry_->flags = static_cast<std::uint8_t>(f | gc_dirty_flag);
     }
 
@@ -2522,7 +2747,9 @@ private:
     std::size_t prefetch_ahead_ = 3;
     std::uint64_t storage_revision_ = 0;
     bool track_gc_writes_ = false;
-    std::uint8_t old_gen_dirty_ = 0;
+    std::unique_ptr<Entry*[]> old_log_ = std::make_unique<Entry*[]>(old_log_capacity);
+    OldWrites old_writes_{0, 0, old_log_.get(), old_log_.get() + old_log_capacity};
+    bool old_free_is_write_ = true;
     TextCounters text_counters_{};
 #ifndef NEURA_WASM_RUNTIME
     std::unique_ptr<detail::SweepReclaimer> sweep_reclaimer_;

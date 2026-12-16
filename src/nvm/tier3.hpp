@@ -930,8 +930,15 @@ struct Context {
     // Required for Concurrent. The owner resets this byte at capture start.
     std::uint8_t* gc_sequence_write = nullptr;
     // Set when a reference field/element of an old-gen entry is mutated.
-    static inline std::uint8_t default_old_gen_dirty_ = 0;
-    std::uint8_t* old_gen_dirty = &default_old_gen_dirty_;
+    // The heap's record of such writes (Heap::OldWrites); the default is one
+    // with a log that takes nothing.
+    struct NoOldWrites {
+        std::uint8_t dirty, elements;
+        void* next;
+        void* end;
+    };
+    static inline NoOldWrites default_old_writes_{0, 0, nullptr, nullptr};
+    std::uint8_t* old_gen_dirty = &default_old_writes_.dirty;
     // The heap's helpers for native code (System V AMD64, the context
     // first); each sets `status`.
     struct HeapFunctions {

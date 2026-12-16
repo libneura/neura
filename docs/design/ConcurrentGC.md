@@ -242,6 +242,18 @@ Before the Journal variant, both diagnostic arms used the Checkable variant, dis
 
 The overwrite case recorded 180,000 non-nil handles. For this workload, the log added about 2% wall time relative to the inactive control; switching off fast paths accounted for most of the slowdown. Median peak RSS across the three modes stayed around 19.4–19.6 MiB for overwrite and 22.0–22.1 MiB for Collatz. These are measurements of the diagnostic and fallback, not a throughput or pause claim for concurrent tracing. The figures above are a historical baseline, not measurements of the Journal variant.
 
+## Pause length: generational collections (experiment)
+
+The policies above move collector work off the mutator's thread; they do not bound a pause. A serial whole collection of binary-trees 16 stops the program for up to 2.8 ms, and a minor collection for up to 1.6 ms, because the old generation is exact: it closes only where no old entry is reachable through a younger one, and what was made since is traced whole at every collection.
+
+`NEURA_EXPERIMENT_GENERATIONS=1` trades that exactness for short pauses ([the contract](../runtime/NVM.md#garbage-collection)): survivors become old after a counted amount, a write log gives the old-to-young edges, and old entries that die float until an incremental major collection, done in counted slices inside the soft collections, finds them. Three properties are kept:
+
+- **No clocks.** Every decision (when a collection is due, when survivors become old, how much a slice visits, when marks are cleared) is a count of cells or pages, so a run is repeatable and its peak is the same at every tier. The record of writes is coarser below tier 3; it decides only how long a collection takes.
+- **Exact limits.** A request that does not fit the limit abandons the major collection and runs today's whole collection, so traps do not move.
+- **A check.** `NEURA_GC_VERIFY_MINOR=1` traces the whole heap beside each generational collection and aborts on a reachable entry it would free or a visited entry that refers to an unmarked one.
+
+Measured on Linux x86-64, binary-trees 16 pauses fall from 396 / 2,775 µs (median / 99th percentile) to 32 / 96 µs, with the 99.9th percentile at 105 µs, against a guardrail of 100 µs and 1 ms. The cost is 25% of the wall time (315.8 to 393.5 ms) and 2.6 times the peak (2.87 to 7.47 million cells), against a guardrail of 2% throughput loss. It is therefore not the default. The cost is structural for this program: a small young generation makes every tree that outlives it old, each such cell is traced once when it survives and swept once as an old entry, and a dead tree is found only by the next major collection. What would change the trade is tracing off the mutator's thread (the concurrent policy with this write log as its barrier), not a different slice size: with windows from 16,384 to 131,072 cells and slices from 24,576 to 131,072 the wall time stayed between 372 and 417 ms and the peak between 4.6 and 15 million cells.
+
 ## Allocation latency
 
 The fast allocator already uses size-class free lists and bump ranges backed by 64 KiB chunks. Native Tier 3 serves eligible allocations inline; creating a chunk, growing the handle table, allocating a large buffer, or collecting can take a slow path. Moving every allocation across a thread or process would put a handoff in front of that fast path.

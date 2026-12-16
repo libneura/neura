@@ -1874,8 +1874,10 @@ private:
                 a_.mov(S8, Mem::at(scratch, 0), Imm32{1});
             }
             if (!load && step.ref_write) {
+                // Only the data pointer is here, so whether the sequence is
+                // old is not known.
                 a_.mov(S64, scratch, Mem::at(context, o3::old_gen_dirty));
-                a_.mov(S8, Mem::at(scratch, 0), Imm32{1});
+                a_.mov(S8, Mem::at(scratch, H::old_elements_offset()), Imm32{1});
             }
             const auto val_use = step.b_constant ? 2U : 3U;
             const auto access = [&](std::uint64_t bytes) {
@@ -1917,7 +1919,7 @@ private:
             const auto e = gpr(ia.uses[0]);
             store_heap_payload(inst.uses[1].vreg.cls, ia.uses[1], field(e, step.imm, step.index), 8);
             dirty_row(e);
-            if (step.ref_write) mark_old_dirty(e);
+            if (step.ref_write) mark_old_dirty(e, true);
             set_bit(Mem::at(e, displacement(H::initialized_offset() + 8 * (step.imm / 64))), static_cast<unsigned>(step.imm % 64));
             return;
         }
@@ -2238,16 +2240,39 @@ private:
             a_.alu(Alu::or_, S8, Mem::at(entry, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::gc_dirty_flag_mask()});
     }
 
-    void mark_old_dirty(Gpr entry) {
+    // A reference was written into `entry`. If it is an old entry
+    // (Heap::OldWrites): an object goes into the log, once, and loses the flag
+    // that brought it here; a sequence, or an object the log has no room for,
+    // sets the record's byte.
+    void mark_old_dirty(Gpr entry, bool object) {
         const auto dirty = a_.label();
         const auto back = a_.label();
-        a_.test(S8, Mem::at(entry, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::old_gen_flag_mask()});
+        const auto flags = Mem::at(entry, static_cast<std::int32_t>(H::flags_offset()));
+        a_.test(S8, flags, Imm32{H::old_gen_flag_mask()});
         a_.jcc(Cond::ne, dirty);
         a_.bind(back);
-        cold_.push_back([this, dirty, back] {
+        cold_.push_back([this, dirty, back, entry, flags, object] {
             a_.bind(dirty);
             a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::old_gen_dirty));
+            if (!object || entry == scratch) {
+                a_.mov(S8, Mem::at(scratch, object ? 0 : H::old_elements_offset()), Imm32{1});
+                a_.jmp(back);
+                return;
+            }
+            const auto full = a_.label();
+            const auto spare = entry == x64::rax ? x64::rcx : x64::rax;
+            a_.push(spare);
+            a_.mov(S64, spare, Mem::at(scratch, H::old_log_next_offset()));
+            a_.alu(Alu::cmp, S64, spare, Mem::at(scratch, H::old_log_end_offset()));
+            a_.jcc(Cond::e, full);
+            a_.mov(S64, Mem::at(spare, 0), entry);
+            a_.alu(Alu::add, S64, Mem::at(scratch, H::old_log_next_offset()), Imm32{8});
+            a_.alu(Alu::and_, S8, flags, Imm32{static_cast<std::int8_t>(~H::old_gen_flag_mask())});
+            a_.pop(spare);
+            a_.jmp(back);
+            a_.bind(full);
             a_.mov(S8, Mem::at(scratch, 0), Imm32{1});
+            a_.pop(spare);
             a_.jmp(back);
         });
     }
@@ -2330,7 +2355,7 @@ private:
         a_.mov(S64, Mem::at(e, static_cast<std::int32_t>(H::count_offset())), count);
         a_.alu(Alu::add, S64, Mem::at(e, static_cast<std::int32_t>(H::list_version_offset())), Imm32{1});
         dirty_row(e);
-        if (step.ref_write) mark_old_dirty(e);
+        if (step.ref_write) mark_old_dirty(e, false);
         count_cells(1, live);
         a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), Imm32{1});
         check_heap();

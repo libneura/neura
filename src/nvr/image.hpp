@@ -484,8 +484,22 @@ struct Image {
     // image has tens of thousands). It stands before `graphs`, which must go
     // first, and says nothing about what the image is: any two compare equal.
     // Graphs moved out of a loaded image must not outlive it; copies may.
+    //
+    // An image's members are assigned in order, so this one before the graphs
+    // whose lists are still in its block. Neither assignment may let that
+    // block go: a move hands it to the source, which is done with it only
+    // after the old graphs are gone, and a copy keeps it, since the lists
+    // assigned over stay where they are. A copy's own lists are on the heap.
     struct GraphStorage {
         std::shared_ptr<std::pmr::memory_resource> resource;
+        GraphStorage() noexcept = default;
+        GraphStorage(const GraphStorage&) noexcept {}
+        GraphStorage(GraphStorage&&) noexcept = default;
+        GraphStorage& operator=(const GraphStorage&) noexcept { return *this; }
+        GraphStorage& operator=(GraphStorage&& other) noexcept {
+            resource.swap(other.resource);
+            return *this;
+        }
         bool operator==(const GraphStorage&) const { return true; }
     };
     GraphStorage graph_storage;

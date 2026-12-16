@@ -305,6 +305,71 @@ NEURA_TEST(conversion, functions_agree_with_the_reference_evaluator) {
     check(total.trapped > 0, "some inputs reach an undefined result");
 }
 
+// A loaded image's edge lists are cut from one block that the image owns.
+// Assigning over a loaded image, by move or by copy, must not let that block
+// go while the graphs being replaced are still in it, and a copy of a graph or
+// a node may outlive the image it was copied from. (Run under the address
+// sanitizer, this is the check that no list frees into, grows in or reads
+// from a block that is gone.)
+NEURA_TEST(conversion, a_loaded_image_may_be_assigned_over_and_its_graphs_copied_out) {
+    const auto bytes = nvr::encode(build_program({backend_dir(environment) / "programs" / "computation.nra"}));
+    const auto reference = nvr::load(bytes);
+    // A graph whose last node has edges.
+    std::size_t g = 0;
+    while (g < reference.graphs.size() &&
+           (reference.graphs[g].nodes.empty() || reference.graphs[g].nodes.back().edges.empty())) {
+        ++g;
+    }
+    check(g < reference.graphs.size(), "the image has a graph with edges");
+    if (g == reference.graphs.size()) return;
+    const auto& edges = reference.graphs[g].nodes.back().edges;
+    // Move assignment over a loaded image, from a temporary and from a name.
+    auto image = nvr::load(bytes);
+    image = nvr::load(bytes);
+    auto other = nvr::load(bytes);
+    image = std::move(other);
+    other = nvr::load(bytes);
+    check(image.graphs == reference.graphs && other.graphs == reference.graphs, "an image moved over a loaded image");
+    // Copy assignment over a loaded image, twice, then growth of a list that
+    // stayed in the image's block, then a move over the result.
+    image = reference;
+    image = other;
+    check(image.graphs == reference.graphs, "an image copied over a loaded image");
+    for (int i = 0; i < 64; ++i) image.graphs[g].nodes.back().edges.push_back({0, i});
+    check_equal(image.graphs[g].nodes.back().edges.size(), edges.size() + 64, "a list grown after the copy");
+    image = nvr::load(bytes);
+    auto copy = reference;
+    copy = image;
+    copy = reference;
+    check(copy.graphs == reference.graphs, "an image copied over a copy");
+    // Copies of an image, a graph and a node that outlive the image.
+    nvr::Image whole;
+    nvr::Graph graph;
+    nvr::Node node;
+    std::vector<nvr::Graph> graphs;
+    {
+        auto loaded = nvr::load(bytes);
+        whole = loaded;
+        graph = loaded.graphs[g];
+        node = loaded.graphs[g].nodes.back();
+        graphs = loaded.graphs;
+        loaded = nvr::Image{};
+    }
+    check(whole.graphs == reference.graphs, "a copy that outlives its image");
+    check(graph == reference.graphs[g], "a graph copied out of its image");
+    check(node == reference.graphs[g].nodes.back(), "a node copied out of its image");
+    check(graphs == reference.graphs, "the graphs copied out of an image");
+    // A list given to another node, and a moved image that carries its block.
+    graph.nodes.front().edges.assign(edges.begin(), edges.end());
+    graph.nodes.front().edges.push_back({0, 1});
+    node.edges = std::move(graph.nodes.front().edges);
+    check_equal(node.edges.size(), edges.size() + 1, "a list moved to another node");
+    auto moved = std::move(image);
+    image = nvr::Image{};
+    check(moved.graphs == reference.graphs, "a moved image");
+    check(nvr::load(nvr::encode(moved)).graphs == reference.graphs, "the image encodes and loads as before");
+}
+
 NEURA_TEST(conversion, floats_agree_with_the_reference_evaluator) {
     // Float arithmetic, comparisons, and conversions in compiled functions,
     // including literal operands, a loop, and traps on out-of-range

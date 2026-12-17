@@ -5421,7 +5421,11 @@ private:
             !item_ && !fleet_heap_ && !shadow_role_ &&
             !concurrent_object_probe_ && !rolling_final_ &&
             !limits_.verify_background_mark && !mark_probe_ &&
-            !escrow_root_table_;
+            !escrow_root_table_ &&
+            // A minor collection frees what it drops on this thread; a run
+            // that asked for its blocks to be released on the helper keeps
+            // whole collections, whose sweep hands them over.
+            !limits_.background_heap_release;
         // A shadow execution compares its heap with this one's, entry by
         // entry, and has whole collections.
         const bool gen_capable = old_gen_capable && generations_enabled_ && !shadow_ && !limits_.tier_shadow &&
@@ -7883,7 +7887,8 @@ private:
             limits.block_observer = parent.block_observer;
         }
         limits.max_heap_cells = item.max_cells;
-        // The item's peak is part of the run's: it collects as the run does.
+        // The item's peak is part of the run's: it collects as the run does,
+        // within an eighth of its own cells (configured_soft_window).
         limits.soft_heap_window = parent.soft_heap_window;
         limits.max_stack_cells = parent.max_stack_cells;
         limits.max_frames = parent.max_frames;

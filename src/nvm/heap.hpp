@@ -41,6 +41,7 @@
 #endif
 #if defined(__linux__) && !defined(NEURA_WASM_RUNTIME) && !defined(NEURA_HEAP_ADDRESS_SANITIZER)
 #define NEURA_HEAP_FLAT_TABLE 1
+#include <mutex>
 #include <sys/mman.h>
 #endif
 
@@ -193,7 +194,7 @@ public:
         release_all();
         for (auto* page : free_pages_) delete page;
 #ifdef NEURA_HEAP_FLAT_TABLE
-        if (flat_) ::munmap(flat_, flat_capacity * sizeof(Entry*));
+        if (flat_) release_flat_table(flat_, flat_high_);
 #endif
     }
 
@@ -2415,16 +2416,9 @@ private:
         if (flat_tried_) return;
         flat_tried_ = true;
 #ifdef NEURA_HEAP_FLAT_TABLE
-        void* mapped = ::mmap(nullptr, flat_capacity * sizeof(Entry*), PROT_READ | PROT_WRITE,
-                              MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        void* mapped = acquire_flat_table();
         if (mapped != MAP_FAILED) {
             flat_ = static_cast<Entry**>(mapped);
-            // Where huge pages are always on, the first handle would fault
-            // and zero a whole huge page for every heap, most of which stay
-            // small. The start of the table takes small pages; a heap that
-            // grows past it takes whatever the system gives the rest.
-            constexpr std::size_t small_page_bytes = std::size_t{2} << 20;
-            (void)::madvise(mapped, std::min(small_page_bytes, flat_capacity * sizeof(Entry*)), MADV_NOHUGEPAGE);
             // The first page may already contain live entries and holes.
             // We map before reserving the second page or entering native code.
             if (!pages_.empty() && pages_[0])
@@ -2443,7 +2437,71 @@ private:
         handle_table_.flat = flat_;
         handle_table_.flat_limit =
             flat_ ? std::min<std::uint64_t>(static_cast<std::uint64_t>(pages_.size()) << page_bits, flat_capacity) : 0;
+#ifdef NEURA_HEAP_FLAT_TABLE
+        flat_high_ = std::max(flat_high_, handle_table_.flat_limit);
+#endif
     }
+
+#ifdef NEURA_HEAP_FLAT_TABLE
+    // Released flat tables kept for the next heap. A short-lived heap (one
+    // request of a server, one test) touches a few pages of its 2 GiB
+    // reservation; mapping and unmapping the reservation for each one costs
+    // page-table teardown and, in a threaded process, a TLB shootdown on
+    // every CPU that runs one of its threads. A table whose written prefix
+    // is small is zeroed and kept instead. The pool is bounded and shared by
+    // every heap of the process.
+    struct FlatTablePool {
+        std::mutex lock;
+        std::vector<void*> tables;
+    };
+    static constexpr std::size_t max_pooled_flat_tables = 64;
+    static constexpr std::uint64_t max_pooled_flat_bytes = std::uint64_t{4} << 20;
+    static FlatTablePool& flat_table_pool() noexcept {
+        static auto* pool = new FlatTablePool(); // Never destroyed: heaps may outlive static destruction.
+        return *pool;
+    }
+    static void* acquire_flat_table() noexcept {
+        {
+            auto& pool = flat_table_pool();
+            std::lock_guard guard(pool.lock);
+            if (!pool.tables.empty()) {
+                auto* table = pool.tables.back();
+                pool.tables.pop_back();
+                return table;
+            }
+        }
+        void* mapped = ::mmap(nullptr, flat_capacity * sizeof(Entry*), PROT_READ | PROT_WRITE,
+                              MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        if (mapped == MAP_FAILED) return mapped;
+        // Where huge pages are always on, the first handle would fault
+        // and zero a whole huge page for every heap, most of which stay
+        // small. The start of the table takes small pages; a heap that
+        // grows past it takes whatever the system gives the rest.
+        constexpr std::size_t small_page_bytes = std::size_t{2} << 20;
+        (void)::madvise(mapped, std::min(small_page_bytes, flat_capacity * sizeof(Entry*)), MADV_NOHUGEPAGE);
+        return mapped;
+    }
+    // `written` bounds the entries ever written: every store goes below the
+    // largest published flat_limit.
+    static void release_flat_table(Entry** table, std::uint64_t written) noexcept {
+        const auto bytes = written * sizeof(Entry*);
+        if (bytes <= max_pooled_flat_bytes) {
+            auto& pool = flat_table_pool();
+            std::unique_lock guard(pool.lock);
+            if (pool.tables.size() < max_pooled_flat_tables) {
+                guard.unlock();
+                // A pooled table is all null, as a fresh mapping is.
+                std::memset(table, 0, static_cast<std::size_t>(bytes));
+                guard.lock();
+                if (pool.tables.size() < max_pooled_flat_tables) {
+                    pool.tables.push_back(table);
+                    return;
+                }
+            }
+        }
+        ::munmap(table, flat_capacity * sizeof(Entry*));
+    }
+#endif
 
     Page* acquire_page() {
         if (!free_pages_.empty()) {
@@ -2744,6 +2802,8 @@ private:
     static constexpr std::size_t max_free_pages = 256;
     static constexpr std::uint64_t flat_capacity = std::uint64_t{1} << 28;
     Entry** flat_ = nullptr;
+    // The largest flat_limit ever published: no entry at or above it was written.
+    std::uint64_t flat_high_ = 0;
     bool flat_tried_ = false;
     // The published record of pages_ (handle_table()), rewritten whenever
     // pages_ is resized.

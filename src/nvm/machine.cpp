@@ -9851,18 +9851,15 @@ private:
     FrameTurn authority_frame_turn() noexcept { return {frames_, tier0_workspace_}; }
 
     BlockPlan& block_plan(std::uint32_t function, std::uint32_t block, Tier0Workspace& work) {
-        if (function_plans_.empty()) {
-            function_plans_.reserve(image_.functions.size() + 1);
-            std::size_t total = 0;
-            for (const auto& each : image_.functions) {
-                function_plans_.push_back(total);
-                total += each.blocks.size();
-            }
-            function_plans_.push_back(total);
-            block_plans_.resize(total);
-        }
-        auto& plan = block_plans_[function_plans_[function] + block];
+        // Each function's plans are made the first time one of its blocks
+        // runs: an image's library functions mostly never run, and a run
+        // that cleared every block's plan up front spent its start on it.
+        if (function_plans_.empty()) function_plans_.resize(image_.functions.size());
+        auto& plans = function_plans_[function];
+        if (!plans) plans = std::make_unique<BlockPlan[]>(image_.functions[function].blocks.size());
+        auto& plan = plans[block];
         if (!plan.decoded) {
+            decoded_plans_.push_back({function, block});
             const auto& decoded = image_.functions[function].blocks[block];
             plan.selector_lanes = decoded.exits.size() == 1 ? 0 : nvr::selector_lanes(decoded.exits.size());
             plan.first_input = input_lanes_.size();
@@ -22328,10 +22325,16 @@ private:
     std::string wait_text(std::uint64_t id, const Task& task) const;
     std::string cancellation_text(const Task& task) const;
     Tier0Workspace tier0_workspace_;
-    // Decoded blocks: the first plan of each function's blocks, the plans,
-    // and the input lane counts they index.
-    std::vector<std::size_t> function_plans_;
-    std::vector<BlockPlan> block_plans_;
+    // Decoded blocks: each function's block plans (made on first use),
+    // the blocks whose plans are decoded, in order, and the input lane
+    // counts they index. A plan does not move once made.
+    struct DecodedPlan {
+        std::uint32_t function;
+        std::uint32_t block;
+    };
+    std::vector<std::unique_ptr<BlockPlan[]>> function_plans_;
+    std::vector<DecodedPlan> decoded_plans_;
+    std::vector<TierCache::RegionEvents> region_events_;
     std::vector<std::uint8_t> input_lanes_;
     struct GraphKernel {
         std::uint32_t probes = 0;

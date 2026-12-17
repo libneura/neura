@@ -120,14 +120,10 @@
 
     // Tier 0 steps per block, for the statistics of --tier-stats.
     void flush_reference_steps() {
-        for (std::size_t f = 0; f + 1 < function_plans_.size(); ++f) {
-            for (auto b = function_plans_[f]; b < function_plans_[f + 1]; ++b) {
-                if (block_plans_[b].reference_steps != 0) {
-                    tier_->add_reference_steps(static_cast<std::uint32_t>(f),
-                                               static_cast<std::uint32_t>(b - function_plans_[f]),
-                                               block_plans_[b].reference_steps);
-                }
-            }
+        // Only a decoded block has run.
+        for (const auto [f, b] : decoded_plans_) {
+            const auto& plan = function_plans_[f][b];
+            if (plan.reference_steps != 0) tier_->add_reference_steps(f, b, plan.reference_steps);
         }
     }
 

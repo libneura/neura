@@ -467,10 +467,15 @@ public:
         return region_counts_[first_entry_[function] + block].fetch_add(1, std::memory_order_relaxed) + 1;
     }
     std::uint64_t region_threshold(std::uint32_t function, std::uint32_t block) const;
-    void add_region_events(const RegionCounts& counts,
-                           const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& steps,
-                           const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts,
-                           const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& leaves);
+    // One block's region steps, deoptimizations and leaves since the last
+    // report, for the statistics.
+    struct RegionEvents {
+        std::pair<std::uint32_t, std::uint32_t> block;
+        std::uint64_t steps = 0;
+        std::uint64_t deopts = 0;
+        std::uint64_t leaves = 0;
+    };
+    void add_region_events(const RegionCounts& counts, std::span<const RegionEvents> events);
 
     // The native code of a region (src/jit), compiled when first asked for,
     // or null when it could not be compiled (remembered, and the region

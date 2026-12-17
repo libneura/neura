@@ -119,7 +119,7 @@
             region_counts_.program_steps += count;
             native_counts_.steps += count;
             if (context.region) {
-                // The plan of the program last flushed to, kept: block_plans_
+                // The plan of the program last flushed to, kept: a block plan
                 // does not move once made.
                 if (context.region != tier3_plan_region_) {
                     tier3_plan_ = &block_plan(context.region->function, context.region->entry);

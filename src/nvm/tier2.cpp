@@ -1977,10 +1977,7 @@ TierCache::RegionResolution TierCache::region(std::uint32_t function, std::uint3
     return {found.region.get(), true, found.refresh_at};
 }
 
-void TierCache::add_region_events(const RegionCounts& counts,
-                                  const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& steps,
-                                  const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts,
-                                  const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& leaves) {
+void TierCache::add_region_events(const RegionCounts& counts, std::span<const RegionEvents> events) {
     const std::lock_guard lock(mutex_);
     auto& total = statistics_.region_counts;
     total.entries += counts.entries;
@@ -1998,9 +1995,11 @@ void TierCache::add_region_events(const RegionCounts& counts,
     total.helpers += counts.helpers;
     total.traps += counts.traps;
     total.program_steps += counts.program_steps;
-    for (const auto& [key, value] : steps) statistics_.region_steps[key] += value;
-    for (const auto& [key, value] : deopts) statistics_.region_deopts[key] += value;
-    for (const auto& [key, value] : leaves) statistics_.region_leaves[key] += value;
+    for (const auto& each : events) {
+        if (each.steps) statistics_.region_steps[each.block] += each.steps;
+        if (each.deopts) statistics_.region_deopts[each.block] += each.deopts;
+        if (each.leaves) statistics_.region_leaves[each.block] += each.leaves;
+    }
 }
 
 TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint64_t arrivals) {

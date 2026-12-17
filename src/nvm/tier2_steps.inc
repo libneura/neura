@@ -840,19 +840,18 @@
         flush_native_events();
 #endif
         if (region_counts_.entries == 0 && region_counts_.refused == 0 && region_counts_.budget == 0) return;
-        std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> steps;
-        std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> deopts;
-        std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> leaves;
-        for (std::size_t f = 0; f + 1 < function_plans_.size(); ++f) {
-            for (auto b = function_plans_[f]; b < function_plans_[f + 1]; ++b) {
-                auto& plan = block_plans_[b];
-                const std::pair key{static_cast<std::uint32_t>(f), static_cast<std::uint32_t>(b - function_plans_[f])};
-                if (plan.region_steps) steps[key] += std::exchange(plan.region_steps, 0);
-                if (plan.region_deopts) deopts[key] += std::exchange(plan.region_deopts, 0);
-                if (plan.region_leaves) leaves[key] += std::exchange(plan.region_leaves, 0);
-            }
+        // Only a decoded block has run.
+        auto& events = region_events_;
+        events.clear();
+        for (const auto [f, b] : decoded_plans_) {
+            auto& plan = function_plans_[f][b];
+            if (!plan.region_steps && !plan.region_deopts && !plan.region_leaves) continue;
+            events.push_back({{f, b},
+                              std::exchange(plan.region_steps, 0),
+                              std::exchange(plan.region_deopts, 0),
+                              std::exchange(plan.region_leaves, 0)});
         }
-        tier_->add_region_events(region_counts_, steps, deopts, leaves);
+        tier_->add_region_events(region_counts_, events);
         region_counts_ = {};
     }
 

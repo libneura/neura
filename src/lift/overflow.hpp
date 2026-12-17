@@ -3,6 +3,7 @@
 #include "circuit/circuit.hpp"
 #include "nvr/image.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -126,6 +127,8 @@ struct OverflowProof {
 // to AdviceUse::none. Every use establishes every fact itself. A resumed
 // analysis must use the same setting.
 //
+// A refined analysis with yield_at may also return exhausted between
+// nodes when that time arrives. Resume with the unused work budget.
 // Precondition: every node reads only earlier wires, its edges name
 // strictly ascending sources (so no wire twice), and the graph has fewer
 // than 2^31 wires, as the loader requires of a graph it accepts. For a graph
@@ -136,7 +139,8 @@ struct OverflowProof {
 using ProofAdvice = backend::GadgetAdvice;
 OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine = true, std::uint64_t* work = nullptr,
                                 const OverflowProof* resume = nullptr, const ProofAdvice* advice = nullptr,
-                                AdviceUse use = AdviceUse::none);
+                                AdviceUse use = AdviceUse::none,
+                                const std::chrono::steady_clock::time_point* yield_at = nullptr);
 
 // How lanes_are_bits established each lane.
 struct BitEvidence {

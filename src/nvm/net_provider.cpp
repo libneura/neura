@@ -2048,17 +2048,3 @@ void close_sockets(StandardServices::Tables& tables) {
 #endif
 
 } // namespace neura::nvm::provider
-
-namespace neura::nvm {
-
-void StandardServices::attach_post_fork_dns_pool([[maybe_unused]] std::shared_ptr<BlockingPool> pool) {
-#if defined(__linux__) && !defined(NEURA_NUMERIC_ADDRESSES_ONLY)
-    if (!pool || !pool->belongs_to_current_process() || tables_->dns_pool)
-        throw std::invalid_argument("provide exactly one DNS pool created after the last fork");
-    tables_->dns_pool = std::move(pool);
-#else
-    throw std::invalid_argument("asynchronous TCP DNS is not supported by this build");
-#endif
-}
-
-} // namespace neura::nvm

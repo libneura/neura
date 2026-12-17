@@ -749,7 +749,7 @@ struct PendingRequests::PersistentLinuxWait {
     };
     struct Candidate { std::uint64_t sequence; bool ready; };
 
-    int fd = ::epoll_create1(EPOLL_CLOEXEC);
+    int fd = -1;
     std::uint64_t last_token = 0;
     std::map<std::uint64_t, Watch> watches;
     std::map<std::uint64_t, std::uint64_t> token_to_sequence;
@@ -765,7 +765,6 @@ struct PendingRequests::PersistentLinuxWait {
     }
 
     bool insert(std::uint64_t sequence, const Entry& entry) {
-        if (fd < 0) return false;
         if (entry.answer) {
             answers.insert(sequence);
             return true;
@@ -779,6 +778,12 @@ struct PendingRequests::PersistentLinuxWait {
         if (!owner) return false;
         const auto socket = static_cast<int>(posix->interest.descriptor);
         if (descriptors.contains(socket)) return false;
+        // Queues of immediate answers, timers or external signals never
+        // need a kernel set. Open it only for the first eligible watch.
+        if (fd < 0) {
+            fd = ::epoll_create1(EPOLL_CLOEXEC);
+            if (fd < 0) return false;
+        }
         epoll_event event{};
         const auto mask = poll_events(posix->interest.events);
         event.events = (mask & POLLIN ? EPOLLIN : 0u) | (mask & POLLOUT ? EPOLLOUT : 0u);
@@ -828,7 +833,9 @@ struct PendingRequests::PersistentLinuxWait {
         for (int index = 0; index < ready; ++index) {
             const auto& event = events[index];
             if ((event.events & (EPOLLIN | EPOLLOUT | EPOLLERR | EPOLLHUP)) == 0) continue;
-            if (const auto found = token_to_sequence.find(event.data.u64); found != token_to_sequence.end())
+            // epoll_event can be packed. Give find an aligned key to bind to.
+            const auto token = event.data.u64;
+            if (const auto found = token_to_sequence.find(token); found != token_to_sequence.end())
                 candidates.push_back({found->second, true});
         }
         sort_from(candidates.begin());
@@ -851,7 +858,7 @@ IoBackend io_backend() {
     return IoBackend::WaitForMultipleObjects;
 #elif defined(__linux__)
     const char* text = std::getenv("NEURA_IO_BACKEND");
-    if (text && std::string_view(text) == "epoll") return IoBackend::Epoll;
+    if (!text || !*text || std::string_view(text) == "epoll") return IoBackend::Epoll;
     if (text && std::string_view(text) == "io_uring") return IoBackend::IoUring;
 #endif
     return IoBackend::Poll;

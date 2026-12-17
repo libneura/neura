@@ -815,6 +815,12 @@ struct RunLimits {
     bool reject_first_resident_peer_head = false;
     // Absolute steady-clock deadline for an embedded server request.
     std::int64_t request_deadline = PendingOperation::no_deadline;
+    // Optional interrupt word owned by the request until every worker
+    // joins. Unlike block_observer, this permits budgeted native execution.
+    const std::atomic<bool>* request_cancelled = nullptr;
+    bool interrupted() const noexcept {
+        return request_cancelled && request_cancelled->load(std::memory_order_acquire);
+    }
     // Low-level reference embeddings retain their scheduler. Ordinary
     // CLI runs and server hosts opt into automatic placement by default.
     SchedulerMode scheduler_mode = SchedulerMode::Reference;

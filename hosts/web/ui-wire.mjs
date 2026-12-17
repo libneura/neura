@@ -2,6 +2,10 @@
 // (docs/runtime/Providers.md, "UI commit encoding" and "UI event encoding").
 // The encoders are for tests and other hosts; the browser host decodes
 // commits and encodes events.
+
+// Only built-in UI hosts can consume decoded batches. A replacement
+// commit method still receives owned bytes.
+export const decodedCommitHandlers = new WeakMap();
 export const COMMIT_ENCODING = 1;
 export const EVENT_ENCODING = 1;
 

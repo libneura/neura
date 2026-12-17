@@ -225,12 +225,10 @@ public:
     // What the heap and native code record about writes that may put a
     // reference into an old entry (one that carries old_gen_flag). Native
     // code reaches it through old_gen_dirty_ptr(), by these offsets.
-    //   - `log`: the objects a reference field of which was written, once
-    //     each; an object in it has lost its flag, so that it is not entered
-    //     again, and the collector gives it back.
-    //   - `elements`: a reference element was stored or appended somewhere.
-    //     The heap sets it only for an old sequence; native code that has
-    //     only the data pointer sets it for any.
+    //   - `log`: written old objects and sequences, once each. A logged
+    //     entry loses its flag until the collector restores it.
+    //   - `elements`: a raw reference store without a known owner. Only
+    //     this fallback needs a scan of all old reference sequences.
     //   - `dirty`: anything else: a full log, a freed or published old entry.
     struct OldWrites {
         std::uint8_t dirty = 0;
@@ -968,8 +966,11 @@ public:
         if ((item->flags & old_gen_flag) != 0) {
             if (old_free_is_write_) old_writes_.dirty = 1;
         } else if (old_writes_.next != old_log_.get()) {
-            // A logged object has no flag: it must not stay in the log.
-            old_writes_.next = std::remove(old_log_.get(), old_writes_.next, item);
+            // Removing the last logged entry must not hide the free from
+            // a collector that requires an exact old generation.
+            const auto end = std::remove(old_log_.get(), old_writes_.next, item);
+            if (old_free_is_write_ && end != old_writes_.next) old_writes_.dirty = 1;
+            old_writes_.next = end;
         }
         if (track_gc_writes_) stored->forget(item);
         if (handle < handle_table_.flat_limit) flat_[handle] = nullptr;
@@ -1918,6 +1919,12 @@ public:
         Entry* const* flat;
         std::uint64_t flat_limit;
     };
+    // The mapping is initially zero, and every freed slot is cleared.
+    // It is never relocated or shrunk, even when the page list grows.
+    std::uint64_t mapped_handles() const noexcept { return flat_ ? flat_capacity : 0; }
+    // Small interpreter-only heaps use the first page directly. A native
+    // chain can benefit from a flat lookup even on a single hot object.
+    void prepare_native_handles() noexcept { ensure_flat(); }
     const HandleTable* handle_table() const { return &handle_table_; }
     static constexpr unsigned handle_page_bits() { return page_bits; }
     static constexpr std::uint64_t handle_page_mask() { return page_mask; }
@@ -2025,8 +2032,7 @@ private:
     void note_gc_write(Ref ref) noexcept {
         const auto f = ref.entry_->flags;
         if ((f & old_gen_flag) != 0) {
-            if (ref.entry_->kind != EntryKind::Object) old_writes_.elements = 1;
-            else if (old_writes_.next == old_writes_.end) old_writes_.dirty = 1;
+            if (old_writes_.next == old_writes_.end) old_writes_.dirty = 1;
             else {
                 *old_writes_.next++ = ref.entry_;
                 ref.entry_->flags = static_cast<std::uint8_t>(f & ~old_gen_flag);
@@ -2419,6 +2425,10 @@ private:
             // grows past it takes whatever the system gives the rest.
             constexpr std::size_t small_page_bytes = std::size_t{2} << 20;
             (void)::madvise(mapped, std::min(small_page_bytes, flat_capacity * sizeof(Entry*)), MADV_NOHUGEPAGE);
+            // The first page may already contain live entries and holes.
+            // We map before reserving the second page or entering native code.
+            if (!pages_.empty() && pages_[0])
+                std::copy(pages_[0]->entries.begin(), pages_[0]->entries.end(), flat_);
             // The record names the table from here on, whether or not the
             // caller's next allocation succeeds (a failed adoption keeps a
             // heap that check() accepts).
@@ -2514,8 +2524,8 @@ private:
     // Makes sure the page of handle last_handle() + 1 exists, before the
     // entry's blocks are allocated, so that store_new() cannot fail.
     void reserve_handle() {
-        ensure_flat();
         const auto page = (blocks_.native.last + 1) >> page_bits;
+        if (page != 0) ensure_flat();
         if (page >= pages_.size()) {
             if (page >= pages_.max_size()) throw std::bad_array_new_length();
             pages_.resize(static_cast<std::size_t>(page) + 1);

@@ -1709,8 +1709,14 @@ private:
             use(inst, 0);
             use(inst, 1);
             if (!fixed_storage) inst.uses.push_back(any(value(in.operands[2])));
-            if (in.op == Op::StoreElement) use(inst, 3);
-            else def(inst);
+            if (in.op == Op::StoreElement) {
+                use(inst, 3);
+                // Keep the owner live only for reference stores. A merged
+                // pointer without a unique LoadData retains the coarse barrier.
+                const auto& data = f_.insts[in.operands[0]];
+                if ((in.flags & t3::RefWrite) && data.op == Op::LoadData)
+                    inst.uses.push_back(reg(value(data.operands[0])));
+            } else def(inst);
             return;
         }
         case Op::LoadGlobal: {

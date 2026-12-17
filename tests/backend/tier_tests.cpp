@@ -100,6 +100,17 @@ lift::ExpressionPtr tampered(const lift::ExpressionPtr& e, std::map<const lift::
 
 } // namespace
 
+NEURA_TEST(tier, pause_histogram_preserves_the_latency_threshold) {
+    for (std::uint64_t us = 0; us < 128; ++us)
+        check_equal(nvm::pause_upper_us(nvm::pause_bucket(us)), us, "exact short pause");
+    for (unsigned shift = 7; shift < 64; ++shift) {
+        const auto low = std::uint64_t{1} << shift;
+        const auto high = low + (low - 1);
+        check_equal(nvm::pause_upper_us(nvm::pause_bucket(low)), high, "bucket start");
+        check_equal(nvm::pause_upper_us(nvm::pause_bucket(high)), high, "bucket end");
+    }
+}
+
 NEURA_TEST(tier, programs_match_the_reference_tier) {
     std::uint64_t lifted = 0;
     std::uint64_t hinted = 0;

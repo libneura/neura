@@ -1186,6 +1186,16 @@ public:
         if (auto* tape = writer_timeline(); tape && !finished_) tape->abandon();
         if (limits_.observable_stream && !finished_) limits_.observable_stream->abandon();
 #ifndef NEURA_WASM_RUNTIME
+        if (const auto* mode = std::getenv("NEURA_TIER3_COUNTS"); tier3_native_ && mode && std::string_view(mode) == "1") {
+            const auto& ops = tier3_context_.operations;
+            const auto& n = native_counts_;
+            const auto deopts = n.budget + n.checks + n.guards + n.selectors + n.references + n.state_traps + n.exits;
+            const auto count = [](std::uint64_t value) { return static_cast<unsigned long long>(value); };
+            std::fprintf(stderr, "tier3-counts Helper=%llu FastOp=%llu Lookup=%llu AllocObject=%llu "
+                                 "RefWrite=%llu Deopt=%llu Budget=%llu FastAlloc=%llu SlowAlloc=%llu\n",
+                         count(ops.helper), count(ops.fast_op), count(ops.lookup), count(ops.allocate),
+                         count(ops.barrier), count(deopts), count(n.budget), count(n.fast_allocations), count(n.slow_allocations));
+        }
         stop_resident_scope();
         stop_reference_native_workers();
         stop_exclusive_scalar_pool();
@@ -1478,7 +1488,7 @@ public:
                      worker_heap_read_evidence, scoped_app_request_steps, scoped_app_receive_import,
                      scoped_app_cleanup_steps, scoped_app_checkpoint_margin, reference_pair_reservation,
                      scoped_app_credit_lanes, prepared_spawn_evidence, scheduler_execution,
-                     reject_first_resident_peer_result, reject_first_resident_peer_head, request_deadline,
+                     reject_first_resident_peer_result, reject_first_resident_peer_head, request_deadline, request_cancelled,
                      scheduler_mode, parallel_config, parallel_trace_recorder, parallel_trace_replayer,
                      scheduler_metrics, resource_budget] = limits;
         // The debugger retains regions for inspection. Coverage uses a
@@ -1562,7 +1572,6 @@ public:
         } else if ((!mode || std::string_view(mode) != "0") && !tier_check_enabled() && !tier_shadow_enabled()) {
             heap_.prefetch_handle_pages(limits_.max_handles, 15);
         }
-#ifndef NEURA_WASM_RUNTIME
         // NEURA_EXPERIMENT_OLD_GEN=0 keeps every collection a full trace.
         // NEURA_GC_VERIFY_MINOR=1 traces the whole heap beside each minor
         // collection and aborts when the full trace reaches a young entry
@@ -1577,6 +1586,7 @@ public:
         if (const auto* mode = std::getenv("NEURA_EXPERIMENT_GENERATIONS"); mode && std::string_view(mode) == "1")
             generations_enabled_ = true;
 #endif
+        // Both native and browser collections enumerate the typed roots.
         ref_const_indices_.clear();
         for (std::size_t i = 0; i < image_.constants.size(); ++i) {
             if (nvr::is_reference(type(image_.constants[i].type).kind)) ref_const_indices_.push_back(i);
@@ -1585,6 +1595,7 @@ public:
         for (std::size_t i = 0; i < image_.globals.size(); ++i) {
             if (nvr::is_reference(type(image_.globals[i].type).kind)) ref_global_indices_.push_back(i);
         }
+#ifndef NEURA_WASM_RUNTIME
         if (!item_ && !limits_.tier_shadow) {
             if (const auto* mode = std::getenv("NEURA_EXPERIMENT_GC_JOURNAL");
                 mode && !tier_check_enabled() && !tier_shadow_enabled()) {
@@ -5072,11 +5083,9 @@ private:
     // last handle.
     //
     // Writes. An old entry can come to refer to a younger one only by a
-    // write, and the heap records those (Heap::OldWrites): the objects
-    // written, in a log; that some element was stored in an old sequence;
-    // and, when the log is full, only that something was written. A soft
-    // collection takes the younger referents of the logged objects; once an
-    // element was stored, also of every old sequence that holds references
+    // write. Heap::OldWrites logs the written objects and sequences.
+    // A soft collection takes the younger referents of the logged entries,
+    // and for raw stores without a known owner, of every old sequence that holds references
     // (old_sequences_); and once the record said no more than "something",
     // of every old entry. Each of these holds until the survivors next become
     // old, since until then the old entries still refer to younger ones.
@@ -5413,6 +5422,7 @@ private:
         const bool resources = scheduler_ && (!scheduler_->channels.empty() || !scheduler_->timers.empty() ||
                                              !scheduler_->guards.empty());
         bool installed_rooted_cut=false;
+        bool full_marked_from_minor = false;
 #ifndef NEURA_WASM_RUNTIME
         constexpr std::size_t max_old_gen_roots = 4096;
         const bool old_gen_capable = old_gen_enabled_ && limits_.gc != GCMode::Concurrent &&
@@ -5443,7 +5453,6 @@ private:
             }
         }
         bool gen_swept = false;
-        bool full_marked_from_minor = false;
         std::uint64_t arm_old_frontier = 0;
         const bool had_old_dirty = old_gen_armed_ && heap_.old_gen_dirty();
         if (old_gen_capable && old_gen_armed_ && !heap_.old_gen_dirty() &&
@@ -7882,6 +7891,7 @@ private:
     static void run_item(const nvr::Image& image, const RunLimits& parent, ParallelItem& item, bool shadowed) {
         RunLimits limits;
         limits.max_steps = item.max_steps;
+        limits.request_cancelled = parent.request_cancelled;
         if (parent.request_deadline != PendingOperation::no_deadline) {
             limits.request_deadline = parent.request_deadline;
             limits.block_observer = parent.block_observer;
@@ -10065,7 +10075,22 @@ private:
         }
     }
 
+    // Request cancellation is asynchronous. Bound the interval between
+    // clock reads using the existing region allowance. Check again before
+    // a host effect even if compilation consumed the remaining time.
+    void check_request(bool before_host = false) {
+        if (!limits_.request_cancelled) return;
+        if (limits_.interrupted()) throw std::runtime_error("request cancelled");
+        if (before_host || steps_ >= request_check_at_) {
+            const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+            if (now >= limits_.request_deadline) throw std::runtime_error("request deadline passed");
+            request_check_at_ = steps_ + std::min<std::uint64_t>(1024, UINT64_MAX - steps_);
+        }
+    }
+
     void prepare_step(FrameTurn turn, bool defer_inputs) {
+        check_request();
         if (&turn.frames != &frames_) std::terminate();
         if (steps_ >= limits_.max_steps) {
             if (resident_fifo_authority_) {
@@ -20859,6 +20884,7 @@ private:
             return std::nullopt;
         }
         case nvr::ExitKind::Host: {
+            check_request(true);
             reject_gc_journal_epoch();
             const auto& import = image_.imports[exit.target];
             if (scheduler_ && host_mode(exit.target) != 0 && pending_request_count() >= limits_.max_pending_requests) {
@@ -22396,6 +22422,7 @@ private:
     // overlap: complete() fills its record, not a frame.
     bool pending_started_ = false;
     std::uint64_t sequence_ = 0;
+    std::uint64_t request_check_at_ = 0;
     std::uint64_t steps_ = 0;
     // A parallel item that trips its own function's budget keeps its trap
     // location even when the parent also limited the item's total steps.

@@ -727,7 +727,10 @@
         }
         context.float_default = float_default;
         context.callee_cells = tier3_cells_.data();
+        heap_.prepare_native_handles();
         context.handle_table = heap_.handle_table();
+        context.flat_handles = heap_.handle_table()->flat;
+        context.flat_capacity = heap_.mapped_handles();
         context.allocator = heap_.native_allocator();
         context.globals = globals_.data();
         context.global_initialized = global_initialized_.data();

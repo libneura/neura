@@ -351,6 +351,9 @@ struct ParallelScheduler::Impl {
     };
 
     struct ChannelState {
+        // Explicit free can remove a channel between collections.
+        // Invalidate worker pins before dropping registry ownership.
+        std::atomic<bool> retired{false};
         std::uint64_t id = 0;
         std::uint64_t lock_id = 0;
         std::uint32_t elem_type = 0;
@@ -430,6 +433,7 @@ struct ParallelScheduler::Impl {
 
     struct alignas(64) WorkerScratch {
         std::array<PathSlot, 32> paths{};
+        std::array<std::shared_ptr<ChannelState>, 8> rendezvous_channels;
         std::vector<ChannelContinuation::Step> sample;
         std::array<LoopPlan, 64> loops{};
         std::vector<std::uint8_t> flags;
@@ -572,7 +576,7 @@ struct ParallelScheduler::Impl {
             }
         }
 
-        channel_paths_ = serial_commits_ && tier_cache_ && !limits_.profile &&
+        channel_paths_ = tier_cache_ && !limits_.profile &&
                          !limits_.block_observer && !tier_check_enabled();
         if (limits_.profile) {
             function_steps_.resize(image_.functions.size(), 0);
@@ -581,8 +585,15 @@ struct ParallelScheduler::Impl {
             config_.gc_min_trigger_cells,
             limits_.max_heap_cells > 0 ? std::min<std::uint64_t>(256, limits_.max_heap_cells) : 256);
 
-        initialize_globals_and_constants();
-        initialize_root_task();
+        try {
+            initialize_globals_and_constants();
+            initialize_root_task();
+        } catch (const InternalFault& fault) {
+            // Initial limits are program traps too. No root was admitted,
+            // but run() must still record or verify the terminal outcome.
+            record_fatal_trap({fault.kind, fault.reason, fault.function, fault.block, fault.detail, {}});
+        }
+        initial_text_counters_ = heap_.text_counters();
     }
 
     ~Impl() {
@@ -595,34 +606,44 @@ struct ParallelScheduler::Impl {
 
     void initialize_globals_and_constants() {
         std::lock_guard<std::mutex> hlock(heap_mutex_);
+        // Every entry built here remains rooted. Collection cannot make
+        // room, so reject before allocating or changing the peak.
+        const auto check_initial = [&](std::uint64_t heap_cells) {
+            if (heap_.last_handle() >= limits_.max_handles)
+                raise_fault(TrapKind::HandleLimit, "heap handle limit exceeded during initialization");
+            if (limits_.max_heap_cells && heap_cells > limits_.max_heap_cells - live_cells_)
+                raise_fault(TrapKind::HeapLimit, "heap limit exceeded during initialization");
+        };
         const_values_.resize(image_.constants.size(), 0);
         for (std::size_t i = 0; i < image_.constants.size(); ++i) {
             const auto& c = image_.constants[i];
             const auto& t = image_.types[c.type];
-            if (t.kind == nvr::TypeKind::Text) {
+            if (t.kind == nvr::TypeKind::Text || t.kind == nvr::TypeKind::Bytes) {
+                check_initial(Heap::text_cells(c.payload.size()));
+                const auto kind = t.kind == nvr::TypeKind::Text ? EntryKind::Text : EntryKind::Bytes;
                 std::string_view sv(reinterpret_cast<const char*>(c.payload.data()), c.payload.size());
-                const std::uint64_t h = heap_.create_text(EntryKind::Text, c.type, sv);
-                const_values_[i] = h;
-                const_handles_.push_back(h);
-                regions_.register_shared(h);
-                regions_.mark_external_ref(h, true);
-                add_heap_cells_locked(heap_.cells(heap_.find(h)));
-            } else if (t.kind == nvr::TypeKind::Bytes) {
-                std::string_view sv(reinterpret_cast<const char*>(c.payload.data()), c.payload.size());
-                const std::uint64_t h = heap_.create_text(EntryKind::Bytes, c.type, sv);
+                const std::uint64_t h = heap_.create_text(kind, c.type, sv);
                 const_values_[i] = h;
                 const_handles_.push_back(h);
                 regions_.register_shared(h);
                 regions_.mark_external_ref(h, true);
                 add_heap_cells_locked(heap_.cells(heap_.find(h)));
             } else if (nvr::is_static_object_constant(t, c)) {
-                const auto& layout = image_.layouts[t.reference];
-                const std::uint64_t h = heap_.create_object(t.reference, layout.fields.size());
+                // The loader requires a fieldless layout. As in the
+                // reference VM, this belongs to the static region.
+                check_initial(0);
+                const auto cells = Heap::object_cells(0);
+                if (cells > limits_.max_stack_cells || live_stack_cells_ > limits_.max_stack_cells - cells)
+                    raise_fault(TrapKind::StackLimit, "static object constant exceeds stack cell limit");
+                const auto h = heap_.create_object(t.reference, 0);
                 const_values_[i] = h;
-                const_handles_.push_back(h);
+                static_handles_.push_back(h);
+                heap_.set_region(heap_.find(h));
                 regions_.register_shared(h);
+                regions_.mark_nvr_region(h, true);
                 regions_.mark_external_ref(h, true);
-                add_heap_cells_locked(heap_.cells(heap_.find(h)));
+                live_stack_cells_ += cells;
+                peak_stack_cells_ = live_stack_cells_;
             } else {
                 std::uint64_t v = 0;
                 for (std::size_t b = 0; b < c.payload.size() && b < 8; ++b) {
@@ -649,20 +670,18 @@ struct ParallelScheduler::Impl {
         std::vector<std::uint64_t> arg_handles;
         arg_handles.reserve(arguments_.size());
         for (const auto& arg : arguments_) {
+            check_initial(Heap::text_cells(arg.size()));
             const std::uint64_t th = heap_.create_text(EntryKind::Text, text_type, arg);
             regions_.register_shared(th);
             add_heap_cells_locked(heap_.cells(heap_.find(th)));
             arg_handles.push_back(th);
         }
+        check_initial(Heap::collection_cells(arg_handles.size()));
         arg_array_handle_ = heap_.create_collection(
             EntryKind::Array, arg_arr_type, ElementWidth::W8, arg_handles);
         regions_.register_shared(arg_array_handle_);
         add_heap_cells_locked(heap_.cells(heap_.find(arg_array_handle_)));
 
-        if (limits_.max_heap_cells > 0 && live_cells_ > limits_.max_heap_cells) {
-            raise_fault(TrapKind::HeapLimit, "heap limit exceeded initializing arguments");
-        }
-        initial_text_counters_ = heap_.text_counters();
     }
 
     void initialize_root_task() {
@@ -683,6 +702,7 @@ struct ParallelScheduler::Impl {
         (*pin)->state = Lifecycle::Runnable;
         metrics_->inc_tasks_spawned();
         metrics_->add_live_tasks(1);
+        live_tasks_ = 1;
         peak_tasks_ = 1;
 
         pin->reset();
@@ -946,7 +966,7 @@ struct ParallelScheduler::Impl {
             ctx.done = 0;
             plan.native->run(ctx);
             done += ctx.done;
-            if (!ctx.done || ctx.next_block != b || ctx.outcome != static_cast<unsigned>(jit::Outcome::Budget) ||
+            if (limits_.interrupted() || !ctx.done || ctx.next_block != b || ctx.outcome != static_cast<unsigned>(jit::Outcome::Budget) ||
                 gc_requests_.load(std::memory_order_relaxed) || finished_run()) break;
         }
         if (!done) {
@@ -1118,6 +1138,7 @@ struct ParallelScheduler::Impl {
     void release_scheduler_record(std::uint64_t h) {
         if (auto it = channels_.find(h); it != channels_.end()) {
             queued_messages_.fetch_sub(it->second->buffer.size(), std::memory_order_relaxed);
+            it->second->retired.store(true, std::memory_order_release);
             channels_.erase(it);
             sub_heap_cells_locked(kChannelRecordHeapCells);
         }
@@ -1141,6 +1162,9 @@ struct ParallelScheduler::Impl {
                 // timer queues and scope cancellation during marking.
                 std::lock_guard slock(scheduler_mutex_);
                 std::lock_guard<std::mutex> hlock(heap_mutex_);
+                // No transfer can be in progress across this safepoint.
+                // Drop the worker pins before reclaiming dead channels.
+                for (auto& scratch : worker_scratches_) scratch.rendezvous_channels.fill(nullptr);
                 const std::uint64_t before_cells = live_cells_;
                 const auto mark_and_sweep = [&]() {
                     mark_all_roots_locked();
@@ -1635,8 +1659,17 @@ struct ParallelScheduler::Impl {
             }
             break;
         }
+        case nvr::StateOp::AppendRun:
         case nvr::StateOp::AppendElement: {
-            const std::uint64_t add_words = args.size() - 1;
+            // Like the reference scheduler, commit only the current
+            // element. The circuit owns the increment, test and polls.
+            // TextQuadRange has already appended the first three bytes
+            // of its group. Its index names the group, not the last byte.
+            const bool run = op == nvr::StateOp::AppendRun;
+            const auto first = run ? 3u : 1u;
+            const bool copy = run && exit.immediate != static_cast<std::uint32_t>(nvr::AppendRunKind::Repeat);
+            const auto element = std::span<const std::uint64_t>(args).subspan(first, copy ? 1 : std::dynamic_extent);
+            const auto add_words = element.size();
             bool in_reg = false;
             {
                 std::lock_guard<std::mutex> hlock(heap_mutex_);
@@ -1657,23 +1690,19 @@ struct ParallelScheduler::Impl {
             const auto ref = resolve_object_ref_locked(args[0], "append-element");
             const auto tid = heap_.type(ref);
             if (const auto* words = nvr::collection_components(image_, tid)) {
-                for (std::size_t i = 1; i < args.size(); ++i) {
-                    if (nvr::is_reference(image_.types[(*words)[i - 1]].kind)) {
-                        regions_.publish_if_container_shared(image_, heap_, args[0], args[i]);
+                for (std::size_t i = 0; i < element.size(); ++i) {
+                    if (nvr::is_reference(image_.types[(*words)[i]].kind)) {
+                        regions_.publish_if_container_shared(image_, heap_, args[0], element[i]);
                     }
                 }
-                heap_.append_words(ref, std::span<const std::uint64_t>(args.data() + 1, add_words));
+                heap_.append_words(ref, element);
             } else {
                 if (nvr::is_reference(image_.types[image_.types[tid].reference].kind)) {
-                    regions_.publish_if_container_shared(image_, heap_, args[0], args[1]);
+                    regions_.publish_if_container_shared(image_, heap_, args[0], element.front());
                 }
-                heap_.append(ref, args[1]);
+                heap_.append(ref, element.front());
             }
-            heap_.advance_version(ref);
-            break;
-        }
-        case nvr::StateOp::AppendRun: {
-            execute_append_run(worker_id, task, exit, args);
+            if (run) store_result(args[1]);
             break;
         }
         case nvr::StateOp::RemoveElement: {
@@ -1689,7 +1718,6 @@ struct ParallelScheduler::Impl {
             const std::uint64_t before = heap_.cells(ref);
             if (words) heap_.remove_words(ref, idx * stride, stride);
             else heap_.remove(ref, idx);
-            heap_.advance_version(ref);
             const std::uint64_t after = heap_.cells(ref);
             if (before > after) {
                 const std::uint64_t rel = before - after;
@@ -2028,65 +2056,6 @@ struct ParallelScheduler::Impl {
                 } else if (stack.owner_of(child) == source) todo.push_back(child);
             });
         }
-    }
-
-    void execute_append_run(std::size_t worker_id, ParallelTask& task,
-                            const nvr::Exit& exit, const std::vector<std::uint64_t>& args) {
-        const auto kind = static_cast<nvr::AppendRunKind>(exit.immediate);
-        const std::int32_t start_idx = static_cast<std::int32_t>(static_cast<std::uint32_t>(args[1]));
-        const std::int32_t end_idx = static_cast<std::int32_t>(static_cast<std::uint32_t>(args[2]));
-        if (start_idx >= end_idx) {
-            task.frame_stack.write_slot(exit.result_slot, static_cast<std::uint32_t>(start_idx));
-            return;
-        }
-        const std::uint64_t iterations = static_cast<std::uint64_t>(static_cast<std::int64_t>(end_idx) - start_idx);
-        const std::uint64_t step_per_iter = kind == nvr::AppendRunKind::Repeat ? 3
-            : kind == nvr::AppendRunKind::TextFieldRange ? 5
-            : kind == nvr::AppendRunKind::TextQuadRange ? 10 : 4;
-        const std::uint64_t extra_steps = (iterations > 0 ? iterations - 1 : 0) * step_per_iter;
-        charge_steps(worker_id, task, extra_steps);
-
-        const std::uint64_t add_words = kind == nvr::AppendRunKind::Repeat
-            ? iterations * (args.size() - 3)
-            : iterations;
-        bool in_reg = false;
-        {
-            std::lock_guard<std::mutex> hlock(heap_mutex_);
-            in_reg = heap_.in_region(resolve_object_ref_locked(args[0], "append-run"));
-        }
-        if (!in_reg) {
-            charge_meta_heap_cells_checked(worker_id, add_words, "append-run");
-        } else {
-            std::lock_guard<std::mutex> hlock(heap_mutex_);
-            if (limits_.max_stack_cells > 0 && live_stack_cells_ + add_words > limits_.max_stack_cells) {
-                raise_fault(TrapKind::StackLimit, "stack cell limit exceeded in append-run");
-            }
-            live_stack_cells_ += add_words;
-            peak_stack_cells_ = std::max(peak_stack_cells_, live_stack_cells_);
-        }
-
-        std::lock_guard<std::mutex> hlock(heap_mutex_);
-        const auto dst = resolve_object_ref_locked(args[0], "append-run");
-        if (kind == nvr::AppendRunKind::Repeat) {
-            std::span<const std::uint64_t> words(args.data() + 3, args.size() - 3);
-            const auto tid = heap_.type(dst);
-            if (const auto* comp = nvr::collection_components(image_, tid)) {
-                for (std::size_t i = 0; i < comp->size(); ++i) {
-                    if (nvr::is_reference(image_.types[(*comp)[i]].kind)) {
-                        regions_.publish_if_container_shared(image_, heap_, args[0], words[i]);
-                    }
-                }
-            } else if (nvr::is_reference(image_.types[image_.types[tid].reference].kind)) {
-                regions_.publish_if_container_shared(image_, heap_, args[0], words[0]);
-            }
-            heap_.append_repeated(dst, words, iterations);
-        } else {
-            const auto src = resolve_object_ref_locked(args[4], "append-run source");
-            heap_.append_byte_run(dst, src, static_cast<std::size_t>(start_idx),
-                                  static_cast<std::uint8_t>(args[3] & 0xFFU), iterations);
-        }
-        heap_.advance_version(dst);
-        task.frame_stack.write_slot(exit.result_slot, static_cast<std::uint32_t>(end_idx - 1));
     }
 
     void execute_kernel_op(std::size_t worker_id, ParallelTask& task,
@@ -2571,12 +2540,20 @@ struct ParallelScheduler::Impl {
     // Channel registries and wait queues are mutated by workers. With
     // a single writer, transfers cannot overlap removal, select or GC.
     // Cancellation from the coordinator still races at the task's mutex.
-    ChannelState* channel_for_transfer(std::uint64_t h, std::shared_ptr<ChannelState>& keep_alive) {
+    ChannelState* channel_for_transfer(std::size_t worker, std::uint64_t h, std::shared_ptr<ChannelState>& keep_alive) {
         if (serial_commits_) {
             auto it = channels_.find(h);
             return it == channels_.end() ? nullptr : it->second.get();
         }
+        // Send and receive cannot reenter this worker or safepoint.
+        // Keep a bounded set of rendezvous pins across transfers. Never
+        // retain a message buffer after its channel is explicitly freed.
+        auto& slots = worker_scratches_[worker].rendezvous_channels;
+        auto& cached = slots[h % slots.size()];
+        if (cached && cached->id == h && !cached->retired.load(std::memory_order_acquire))
+            return cached.get();
         keep_alive = find_channel(h);
+        if (keep_alive && !keep_alive->capacity) cached = keep_alive;
         return keep_alive.get();
     }
 
@@ -3152,7 +3129,7 @@ struct ParallelScheduler::Impl {
         case Op::ChannelTrySend: {
             const bool is_try = (op == Op::ChannelTrySend);
             std::shared_ptr<ChannelState> keep_alive;
-            auto* ch = channel_for_transfer(args[0], keep_alive);
+            auto* ch = channel_for_transfer(worker_id, args[0], keep_alive);
             if (!ch) raise_fault(TrapKind::InvalidTaskOperation, "channel send on non-channel");
             if (!assignable_type(image_, exit.arguments[1].type, ch->elem_type)) {
                 raise_fault(TrapKind::InvalidTaskOperation, "channel element type mismatch");
@@ -3238,7 +3215,7 @@ struct ParallelScheduler::Impl {
         case Op::ChannelTryReceive: {
             const bool is_try = (op == Op::ChannelTryReceive);
             std::shared_ptr<ChannelState> keep_alive;
-            auto* ch = channel_for_transfer(args[0], keep_alive);
+            auto* ch = channel_for_transfer(worker_id, args[0], keep_alive);
             if (!ch) raise_fault(TrapKind::InvalidTaskOperation, "channel receive on non-channel");
 
             const bool pre_cancelled = !is_try && task_context_cancelled(task);
@@ -4194,7 +4171,25 @@ struct ParallelScheduler::Impl {
         return true;
     }
 
+    // HostSubmit bit 0 denotes a started request. For resolve v1 the
+    // embedding can attach a DNS pool before binding the image. Bit 1
+    // records that choice. Older traces used synchronous resolution.
+    bool variable_resolution(std::uint32_t index) const {
+        const auto& service = image_.imports[index];
+        return service.interface_version == 1 && service.name == "neura.net.resolve";
+    }
+
+    std::uint64_t submit_flags(std::uint32_t index, bool started, bool overlaps) const {
+        return (started ? 1u : 0u) | (overlaps && variable_resolution(index) ? 2u : 0u);
+    }
+
     bool service_overlaps(std::uint32_t import_index) const {
+        if (replayer_ && variable_resolution(import_index)) {
+            // observe() still matches the entire submit, including its
+            // import, sequence, arguments, started bit and any unknown bits.
+            const auto next = replayer_->try_peek_current();
+            return next && next->kind == ParallelEventKind::HostSubmit && (next->value_u64 & 2u);
+        }
         if (limits_.host_modes && import_index < limits_.host_modes->size()) {
             return (*limits_.host_modes)[import_index] != 0;
         }
@@ -4291,6 +4286,7 @@ struct ParallelScheduler::Impl {
 
         BlockOutputs outs;
         while (task.frame_stack.depth() > target_depth) {
+            if (limits_.interrupted()) raise_fault(TrapKind::StepLimit, "request cancelled");
             charge_steps(worker_id, task, 1);
             rendezvous_.poll(worker_id);
             const auto& cur_f = task.frame_stack.current();
@@ -4412,15 +4408,16 @@ struct ParallelScheduler::Impl {
         host_requests_.fetch_add(1, std::memory_order_relaxed);
         metrics_->inc_host_requests_submitted();
 
+        const bool overlaps = service_overlaps(import_index);
         if (recorder_ || replayer_) {
             observe(ParallelTraceEvent{
                 0, ParallelEventKind::HostSubmit, task.logical_id.canonical, 0,
-                import_index, static_cast<std::int64_t>(seq), 0,
+                import_index, static_cast<std::int64_t>(seq), submit_flags(import_index, false, overlaps),
                 static_cast<std::uint32_t>(worker_id), encode_host_arguments(req.arguments)});
         }
 
         // Fast-path synchronous non-overlapping service!
-        if (!service_overlaps(import_index)) {
+        if (!overlaps) {
             HostCompletion comp = replayer_ ? recorded_answer(seq) : run_synchronous_host_call(worker_id, task, req);
             if (recorder_ || replayer_) {
                 observe(ParallelTraceEvent{
@@ -4507,7 +4504,7 @@ struct ParallelScheduler::Impl {
         if (recorder_ || replayer_) {
             observe(ParallelTraceEvent{
                 0, ParallelEventKind::HostSubmit, task.logical_id.canonical, 0,
-                exit.target, static_cast<std::int64_t>(seq), 1,
+                exit.target, static_cast<std::int64_t>(seq), submit_flags(exit.target, true, st->overlapping),
                 static_cast<std::uint32_t>(worker_id), encode_host_arguments(req.arguments)});
         }
 
@@ -4775,6 +4772,7 @@ struct ParallelScheduler::Impl {
             auto& scratch = worker_scratches_[worker_id];
             PathSlot* sampling = nullptr;
             while (!task.frame_stack.empty() && !finished_run()) {
+                if (limits_.interrupted()) raise_fault(TrapKind::StepLimit, "request cancelled");
                 if (slice_steps >= max_slice) {
                     if (!recorder_ && !replayer_ &&
                         !scratch.next_local && (!pool_.approx_queued() ||
@@ -4793,25 +4791,35 @@ struct ParallelScheduler::Impl {
                     else scratch.next_local = pool_.yield_local(worker_id, key, scratch.local_pop_streak);
                     return;
                 }
+                bool charged = false;
                 if (task.channel_resume) {
                     task.channel_resume = false;
                     auto& fs = task.frame_stack;
-                    if (fs.depth() >= 2 && fs.current().slot_count && !fs.has_step_ceiling() &&
+                    if (!task.continuation && fs.depth() >= 2 && fs.current().slot_count && !fs.has_step_ceiling() &&
                         task.step_scopes.empty() && !fs.has_region() && !fs.has_hook()) {
                         const auto key = ChannelContinuation::Entry::from(fs);
                         auto& slot = scratch.paths[(key.caller * 13 + key.function * 7 + key.resume) % scratch.paths.size()];
                         if (slot.key != key) slot = {key, nullptr, 0};
                         if (auto* path = slot.path.get()) {
-                            if (path->steps < max_slice - slice_steps && path->steps < limits_.max_steps - single_steps_ &&
+                            // Each worker owns its compiled path and scratch. The
+                            // task is pinned, and channel commits still take the
+                            // normal waiter, select and cancellation paths.
+                            std::unique_lock lock(heap_mutex_, std::defer_lock);
+                            if (!serial_commits_ && path->reads_heap) lock.lock();
+                            if (path->steps < max_slice - slice_steps &&
                                 fs.depth() + path->extra_depth <= limits_.max_frames &&
                                 (path->take_type == nvr::absent ||
                                  (task.has_take_value && task.take_type == path->take_type)) &&
-                                path->run(fs, heap_, globals_, global_initialized_, task.take_value)) {
+                                path->run(fs, heap_, globals_, global_initialized_, task.take_value,
+                                          [&](unsigned count) { return try_charge(worker_id, count + 1); })) {
+                                // The path ends just before the transfer block.
+                                // Reserve both together or fall back to single
+                                // steps, preserving the exact limit trap.
+                                charged = true;
                                 if (path->take_type != nvr::absent) {
                                     task.has_take_value = false;
                                     task.take_value = 0;
                                 }
-                                single_steps_ += path->steps;
                                 slice_steps += path->steps;
                                 scratch.pending_steps += path->steps;
                             }
@@ -4825,9 +4833,9 @@ struct ParallelScheduler::Impl {
                     if (!execute_scheduler_op(worker_id, task, *task.continuation, {})) return;
                     continue;
                 }
-                if (serial_commits_ && single_steps_ < limits_.max_steps && !limits_.profile &&
-                    !task.frame_stack.has_step_ceiling() && task.step_scopes.empty()) {
-                    ++single_steps_;
+                if (charged || (serial_commits_ && single_steps_ < limits_.max_steps && !limits_.profile &&
+                                !task.frame_stack.has_step_ceiling() && task.step_scopes.empty())) {
+                    if (!charged) ++single_steps_;
                     if (++scratch.pending_steps >= 1024) flush_step_metrics(worker_id);
                 } else {
                     charge_steps(worker_id, task, 1);
@@ -5525,6 +5533,10 @@ struct ParallelScheduler::Impl {
             const std::int64_t now_ns = clock_->now();
             auto earliest_timer = process_timers(now_ns);
             const auto end = limits_.request_deadline;
+            if (limits_.interrupted()) {
+                record_fatal_trap({TrapKind::StepLimit, 0, nvr::absent, nvr::absent, "request cancelled", {}});
+                break;
+            }
             if (end != PendingOperation::no_deadline) {
                 if (now_ns >= end) {
                     record_fatal_trap({TrapKind::StepLimit, 0, nvr::absent, nvr::absent, "request deadline passed", {}});
@@ -5655,7 +5667,9 @@ struct ParallelScheduler::Impl {
             // as a mutator. Cancel a collector waiting for it to poll.
             stop_all();
         };
-        if (replayer_) {
+        if (terminal_event_) {
+            // Initialization failed before the first dispatch.
+        } else if (replayer_) {
             replay_loop();
         } else {
             std::vector<std::thread> workers;
@@ -5857,7 +5871,7 @@ struct ParallelScheduler::Impl {
     TaskKey root_key_{};
     // Completed handles remain joinable until scope exit, but no longer
     // consume live task capacity. Mutated only under scheduler_mutex_.
-    std::uint64_t live_tasks_ = 1;
+    std::uint64_t live_tasks_ = 0;
     std::atomic<std::uint64_t> next_scope_id_{1};
     std::atomic<std::uint64_t> next_lock_id_{1};
     std::atomic<std::uint64_t> next_task_handle_{1};

@@ -295,6 +295,7 @@ public:
     void set_background(BackgroundWork* work) { background_ = work; }
 
 private:
+    friend class StandardServices; // Attach the resolver before binding an execution.
     HostSignature signature_;
     Handler handler_;
     Begin begin_;
@@ -363,6 +364,10 @@ class BlockingPool;
 class StandardServices {
 public:
     StandardServices(ConsoleSink& output, ConsoleSink& error, ConsoleSource& input, Capabilities capabilities);
+    // For an application host dedicated to one image. The application
+    // and SQL providers are registered separately by the runner.
+    StandardServices(ConsoleSink& output, ConsoleSink& error, ConsoleSource& input, Capabilities capabilities,
+                     const nvr::Image* application);
     ~StandardServices();
     StandardServices(const StandardServices&) = delete;
     StandardServices& operator=(const StandardServices&) = delete;

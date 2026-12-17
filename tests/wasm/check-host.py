@@ -42,7 +42,7 @@ def native_oracle(neura, image, *, options=(), arguments=(), requests=None):
 
 
 def make_fixtures(neura, wasm, work):
-    for source in (wasm / 'nvm.wasm', wasm / 'nvm.mjs', ROOT / 'hosts/web/nvm.js', HERE / 'host.mjs'):
+    for source in (wasm / 'nvm.wasm', wasm / 'nvm.mjs', ROOT / 'hosts/web/nvm.js', ROOT / 'hosts/web/ui-wire.mjs', HERE / 'host.mjs'):
         shutil.copy(source, work / source.name)
     (work / 'package.json').write_text('{"type":"module"}\n')
     (work / 'index.html').write_text('<!doctype html><meta charset="utf-8"><script type="module" src="/host.mjs"></script>')
@@ -50,6 +50,7 @@ def make_fixtures(neura, wasm, work):
         'hello': ROOT / 'examples/hello-world/hello-world.nra',
         'overflow': ROOT / 'tests/backend/traps/overflow.nra',
         'clock': HERE / 'clock.nra',
+        'roots': HERE / 'roots.nra',
         'regions': ROOT / 'tests/backend/programs/array-regions.nra',
         'sha256': ROOT / 'tests/benchmarks/sha256.nra',
         'sorting': ROOT / 'tests/benchmarks/sort.nra',

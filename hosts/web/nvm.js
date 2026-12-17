@@ -1,7 +1,10 @@
 // The browser adapter of nvm.wasm (docs/runtime/Providers.md, "Browser
 // adapter interface"). It loads and binds an image, runs it in slices,
 // serves its host requests, and drives its scheduler's waits and timers.
+import { decodeCommit, decodedCommitHandlers, WireError } from './ui-wire.mjs';
+
 export const ADAPTER_INTERFACE = 1;
+const driven = Symbol('driven execution');
 
 const signals = ['yield', 'completed', 'trapped', 'host', 'poll', 'waiting', 'cancel'];
 const maxI64 = (1n << 63n) - 1n;
@@ -256,7 +259,7 @@ function withArguments(module, args, use) {
 
 // Reads the report before anything else calls into the module: memory growth
 // detaches earlier views of HEAPU8.
-function readReport(module, pointer) {
+function readReport(module, pointer, applyCommit) {
     const memory = module.HEAPU8;
     const view = new DataView(memory.buffer, pointer >>> 0, reportSize);
     const kind = signals[view.getUint32(40, true)];
@@ -270,7 +273,9 @@ function readReport(module, pointer) {
     const bytes = offset => {
         const start = view.getUint32(offset, true);
         const length = view.getUint32(offset + 4, true);
-        return memory.slice(start, start + length);
+        // Decode directly from linear memory. decodeValues copies each
+        // payload before any callback can grow memory or retain its bytes.
+        return memory.subarray(start, start + length);
     };
     if (kind === 'completed' || kind === 'trapped') report.status = view.getInt32(56, true);
     if (kind === 'trapped') {
@@ -284,7 +289,21 @@ function readReport(module, pointer) {
         report.sequence = view.getBigUint64(24, true);
         report.overlapping = (flags & 1) !== 0;
         report.cancellable = (flags & 2) !== 0;
-        report.arguments = decodeValues(bytes(48));
+        if (flags & 8) {
+            if (!applyCommit || flags !== 8 || report.service !== 'neura.ui.commit/1') {
+                throw new Error('unexpected compact UI report');
+            }
+            // Decode before calling out. Only owned values leave the reader,
+            // including when DOM callbacks grow or re-enter the module.
+            const root = view.getBigInt64(32, true);
+            let operations;
+            try {
+                operations = decodeCommit(bytes(48));
+            } catch (error) {
+                if (!(error instanceof WireError)) throw error;
+            }
+            report.commit = () => applyCommit(root, operations);
+        } else report.arguments = decodeValues(bytes(48));
     }
     if (kind === 'poll' || kind === 'waiting') {
         report.timer = (flags & 4) !== 0;
@@ -587,6 +606,7 @@ export class NvmExecution {
     #ready = [];
     #wake = null;
     #failure = null;
+    #compactUi;
 
     // `regions: true` forms tier 2 regions instead of function programs; it
     // exists to measure the two (Apps030.md, "Execution in the browser").
@@ -611,6 +631,7 @@ export class NvmExecution {
             if (typeof provider !== 'function' && (typeof provider !== 'object' || provider === null)) {
                 throw new TypeError(`${adapter.group} must be a function or an object`);
             }
+            if (key === 'neura.ui.commit/1' && decodedCommitHandlers.has(provider)) this.#compactUi = provider;
             granted.push(key);
         }
         this.#handle = withArguments(module, args, (argv, argc) => withBytes(module, encoder.encode(granted.join('\n')),
@@ -666,13 +687,22 @@ export class NvmExecution {
         throw error;
     }
 
-    advanceSlice(budget = sliceSteps) {
+    advanceSlice(budget = sliceSteps, mode) {
         if (!Number.isInteger(budget) || budget < 1 || budget > sliceSteps) {
             throw new RangeError(`a slice requires 1 to ${sliceSteps} steps`);
         }
-        const output = this.#module._neura_wasm_advance(this.#liveHandle(), budget);
+        // Custom hosts, traces and manual stepping keep the public value
+        // wire. Never expose a view of the module's memory to user code.
+        let applyCommit;
+        const ui = this.#compactUi;
+        if (mode === driven && ui && !this.#trace && this.#module._neura_wasm_advance_ui && this.#host.ui === ui) {
+            const handler = decodedCommitHandlers.get(ui);
+            if (handler && ui.commit === handler.method) applyCommit = handler.apply;
+        }
+        const advance = applyCommit ? this.#module._neura_wasm_advance_ui : this.#module._neura_wasm_advance;
+        const output = advance(this.#liveHandle(), budget);
         if (!output) throw wasmError(this.#module);
-        this.#event = readReport(this.#module, output);
+        this.#event = readReport(this.#module, output, applyCommit);
         return this.#event;
     }
 
@@ -721,11 +751,15 @@ export class NvmExecution {
         let value;
         this.#serving = true;
         try {
-            const args = adapter.parameters.map((convert, index) => convert(request.arguments[index]));
-            if (this.#trace) {
-                context.markPrivate = () => this.#trace.markPrivate();
-                value = this.#trace.invoke(request.service, args, () => adapter.call(this.#host, args, context), context);
-            } else value = adapter.call(this.#host, args, context);
+            if (Object.hasOwn(request, 'commit')) {
+                value = request.commit();
+            } else {
+                const args = adapter.parameters.map((convert, index) => convert(request.arguments[index]));
+                if (this.#trace) {
+                    context.markPrivate = () => this.#trace.markPrivate();
+                    value = this.#trace.invoke(request.service, args, () => adapter.call(this.#host, args, context), context);
+                } else value = adapter.call(this.#host, args, context);
+            }
         } catch (error) {
             this.#serving = false;
             this.#fail(error);
@@ -905,7 +939,7 @@ export class NvmExecution {
             let started = now();
             for (;;) {
                 this.#checkFailure();
-                const event = this.advanceSlice();
+                const event = this.advanceSlice(sliceSteps, driven);
                 switch (event.kind) {
                 case 'completed':
                 case 'trapped':

@@ -31,7 +31,7 @@ struct Text {
 
 enum class Signal : std::uint32_t { Yield, Completed, Trapped, HostRequest, Poll, Waiting, Cancel };
 
-enum Flag : std::uint32_t { Overlapping = 1, Cancellable = 2, Timer = 4 };
+enum Flag : std::uint32_t { Overlapping = 1, Cancellable = 2, Timer = 4, UiCommit = 8 };
 
 struct Report {
     std::uint64_t steps = 0;
@@ -298,11 +298,11 @@ public:
 
     void resume(std::string_view bytes) { execution_->resume_ui(bytes); }
 
-    const Report* advance(std::uint32_t budget) {
+    const Report* advance(std::uint32_t budget, bool compact_ui = false) {
         if (is_host_request()) throw std::logic_error("the host request must be answered before advancing");
         event_ = execution_->advance_slice(budget);
         report_ = Report{};
-        if (event_) describe_event();
+        if (event_) describe_event(compact_ui);
         report_.steps = execution_->steps();
         report_.heap = execution_->peak_heap_cells();
         report_.stack = execution_->peak_stack_cells();
@@ -347,7 +347,7 @@ private:
         return event_ && (event_->kind == Event::Kind::Poll || event_->kind == Event::Kind::Waiting);
     }
 
-    void describe_event() {
+    void describe_event(bool compact_ui) {
         auto& event = *event_;
         switch (event.kind) {
         case Event::Kind::Completed:
@@ -372,11 +372,20 @@ private:
             report_.signal = Signal::HostRequest;
             report_.sequence = event.request.sequence;
             report_.flags = (event.overlapping ? Overlapping : 0) | (event.overlapping && service.cancellable() ? Cancellable : 0);
-            arguments_.clear();
-            for (const auto& argument : event.request.arguments) encode(arguments_, argument);
-            report_.text = borrow(arguments_);
             report_.service = borrow(service.signature().name);
             report_.version = service.signature().version;
+            if (compact_ui && !event.overlapping && service.signature().name == "neura.ui.commit" &&
+                report_.version == 1) {
+                // The request owns the flat byte list until respond(). This
+                // signal has no deadline, so that word carries the root.
+                report_.flags |= UiCommit;
+                report_.deadline = provider::as_int64(event.request.arguments.at(0));
+                report_.text = borrow(event.request.arguments.at(1).bytes);
+            } else {
+                arguments_.clear();
+                for (const auto& argument : event.request.arguments) encode(arguments_, argument);
+                report_.text = borrow(arguments_);
+            }
             break;
         }
         case Event::Kind::Poll:
@@ -467,6 +476,14 @@ extern "C" void neura_wasm_close(Runner* runner) { delete runner; }
 
 extern "C" const Report* neura_wasm_advance(Runner* runner, std::uint32_t budget) try {
     return runner->advance(budget);
+} catch (const std::exception& error) {
+    report_error(error);
+    return nullptr;
+}
+
+// Optional extension. Old adapters always receive the ordinary value wire.
+extern "C" const Report* neura_wasm_advance_ui(Runner* runner, std::uint32_t budget) try {
+    return runner->advance(budget, true);
 } catch (const std::exception& error) {
     report_error(error);
     return nullptr;

@@ -1,16 +1,15 @@
 /* Text kernels (neura_text.h). Lengths are below 2^63, so offsets are
  * computed in int64_t as Neura's int arithmetic computes them. */
 #include "neura_text.h"
+#include <string.h>
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 static int continuation(uint8_t b) { return (b & 192) == 128; }
 
 static int bytes_equal(const uint8_t* a, const uint8_t* b, uint64_t n) {
-    for (uint64_t i = 0; i < n; i++) {
-        if (a[i] != b[i]) {
-            return 0;
-        }
-    }
-    return 1;
+    return n == 0 || memcmp(a, b, (size_t)n) == 0;
 }
 
 /* Strings.matches_at. */
@@ -26,7 +25,7 @@ static int matches_at(neura_text s, neura_text needle, int64_t offset) {
     if (offset < length && continuation(s.data[offset])) {
         return 0;
     }
-    return bytes_equal(s.data + offset, needle.data, needle.len);
+    return needle.len == 0 || bytes_equal(s.data + offset, needle.data, needle.len);
 }
 
 /* Searches use the two-way algorithm of Crochemore and Perrin ("Two-way
@@ -245,24 +244,30 @@ static int64_t find_prepared(const two_way* w, neura_text s, int64_t from) {
 
 /* Strings.find for a needle of one byte: the first offset from `from` on
  * that holds the byte, or -1. FIND_RULE accepts every byte match of such a
- * needle, so this is the whole search, eight bytes at a step and without a
- * prepared needle. */
+ * needle. Only load complete vectors inside the charged window. */
 static int64_t find_byte(neura_text s, uint8_t byte, int64_t from) {
+    uint64_t i = (uint64_t)from;
+#if defined(__SSE2__)
+    const __m128i target = _mm_set1_epi8((char)byte);
+    for (; i + 16 <= s.len; i += 16) {
+        const __m128i data = _mm_loadu_si128((const __m128i*)(s.data + i));
+        const unsigned matches = (unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(data, target));
+        if (matches) return (int64_t)i + __builtin_ctz(matches);
+    }
+#else
     const uint64_t ones = 0x0101010101010101ULL;
     const uint64_t highs = 0x8080808080808080ULL;
     const uint64_t pattern = ones * byte;
-    uint64_t i = (uint64_t)from;
     for (; i + 8 <= s.len; i += 8) {
-        uint64_t word = 0;
-        for (unsigned k = 0; k < 8; k++) {
-            word |= (uint64_t)s.data[i + k] << (8 * k);
-        }
+        uint64_t word;
+        memcpy(&word, s.data + i, sizeof word);
         /* A zero byte of `word ^ pattern` is a match; the first one decides. */
         uint64_t x = word ^ pattern;
         if (((x - ones) & ~x & highs) != 0) {
             break;
         }
     }
+#endif
     for (; i < s.len; i++) {
         if (s.data[i] == byte) {
             return (int64_t)i;
@@ -382,7 +387,22 @@ static int64_t occurrences(neura_text s, neura_text target, int64_t limit, int64
     int64_t count = 0;
     if (n == 1) {
         /* A separator of one byte, the usual one: no needle to prepare. */
-        int64_t found = find_byte(s, target.data[0], 0);
+        uint64_t i = 0;
+#if defined(__SSE2__)
+        /* Enumerate all matches in the vector before loading the next
+         * one. Dense separators need only one load per sixteen bytes. */
+        const __m128i byte = _mm_set1_epi8((char)target.data[0]);
+        for (; i + 16 <= s.len; i += 16) {
+            const __m128i data = _mm_loadu_si128((const __m128i*)(s.data + i));
+            unsigned matches = (unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(data, byte));
+            while (matches) {
+                if (offsets && (uint64_t)count < capacity) offsets[count] = (int64_t)i + __builtin_ctz(matches);
+                if (++count == limit) return count;
+                matches &= matches - 1;
+            }
+        }
+#endif
+        int64_t found = find_byte(s, target.data[0], (int64_t)i);
         while (found >= 0 && count < limit) {
             if (offsets != 0 && (uint64_t)count < capacity) {
                 offsets[count] = found;
@@ -494,6 +514,12 @@ neura_status neura_k_text_replace(neura_text s, neura_text target, neura_text re
     if (needed > out->cap) {
         out->len = needed;
         return NEURA_NEED_CAPACITY;
+    }
+    /* Empty spans may have null data. Avoid even zero-offset pointer
+     * arithmetic when replacement removes the entire input. */
+    if (needed == 0) {
+        out->len = 0;
+        return NEURA_OK;
     }
     uint8_t* to = out->data;
     uint64_t k = 0;

@@ -1076,6 +1076,11 @@ int main() {
         background_service();
 #else
 #ifdef __linux__
+        const auto* setting = std::getenv("NEURA_IO_BACKEND");
+        const std::string_view name = setting ? setting : "";
+        const auto expected = name.empty() || name == "epoll" ? IoBackend::Epoll
+                              : name == "io_uring" ? IoBackend::IoUring : IoBackend::Poll;
+        check(backend == expected, "wrong Linux wait backend");
         if (backend == IoBackend::IoUring) {
             // Without io_uring the documented behaviour is the fallback to
             // poll(2) (docs/runtime/NVM.md), so the same waits must still hold.

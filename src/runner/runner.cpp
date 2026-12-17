@@ -218,7 +218,11 @@ TaskDumps::~TaskDumps() {
 
 Host::Host(const nvm::Capabilities& capabilities, nvm::ServerExchange* exchange, std::uint64_t response_bytes,
            nvm::SqlExchange* sql_exchange)
-    : services(output, error, input, capabilities),
+    : Host(capabilities, exchange, response_bytes, sql_exchange, nullptr) {}
+
+Host::Host(const nvm::Capabilities& capabilities, nvm::ServerExchange* exchange, std::uint64_t response_bytes,
+           nvm::SqlExchange* sql_exchange, const nvr::Image* application_image)
+    : services(output, error, input, capabilities, application_image),
       application(exchange, capabilities.http_server, capabilities.app, response_bytes),
       sql(sql_exchange, capabilities.sql),
       secrets(capabilities.entropy), modules(output, error, input, capabilities) {

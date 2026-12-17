@@ -2262,6 +2262,7 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
             auto generated = jit::native::generate(osr->ir, verify);
             if (generated.failure.empty()) osr->machine = jit::Program::load(generated.code.bytes, generated.failure);
             if (osr->machine) {
+                jit::native::profile(osr->ir, index, "osr", osr->machine->address(), generated.code);
                 osr->verify = verify;
                 osr->entry_code = std::move(generated.code.entries);
                 osr->trampoline = generated.code.trampoline;
@@ -2297,6 +2298,7 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
         return {this, nullptr, index};
     }
     const auto* address = code->address() + generated.code.entries.at(index);
+    jit::native::profile(ir, index, "lazy", code->address(), generated.code);
     lazy_code.push_back(std::move(code));
     bytes = generated.code.bytes.size();
     slot.program = this;
@@ -2495,6 +2497,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                 built.reason = generated.failure;
                 built.program.reset();
             } else {
+                jit::native::profile(entry ? entry->ir : native.ir, 0, "entry", native.machine->address(), generated.code);
                 native.trampoline = generated.code.trampoline;
                 native.verify = tier3::verify_enabled();
                 if (entry) {

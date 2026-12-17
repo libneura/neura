@@ -290,7 +290,7 @@ std::string TierTimes::describe(Clock::time_point end) const {
                 seen += collection_us_[bucket];
                 if (seen >= rank) break;
             }
-            const auto upper = bucket < 64 ? (std::uint64_t{1} << bucket) - 1 : max_collection_us_;
+            const auto upper = pause_upper_us(bucket);
             return std::to_string(std::min(upper, max_collection_us_));
         };
         report += "tier: collection pauses " + std::to_string(collection_intervals_) + ", p99 <= " +
@@ -680,6 +680,11 @@ TierCache::Resolution TierCache::resolve_now(std::uint32_t function, std::uint32
     std::chrono::steady_clock::duration time{};
     std::string hint_rejection;
     const auto start = std::chrono::steady_clock::now();
+#ifdef NEURA_WASM_RUNTIME
+    if (hint && !retry && options_.defer_proofs) {
+        result = graph_proofs_.idle_hint(image_, function, block, *hint, work);
+    } else
+#endif
     if (hint) {
         result = lift::lift_and_prove(image_, function, block, hint, std::chrono::steady_clock::time_point::max(),
                                       &graph_proofs_, work);
@@ -704,6 +709,17 @@ TierCache::Resolution TierCache::resolve_now(std::uint32_t function, std::uint32
         return resolution;
     };
     auto& found = entry(function, block);
+#ifdef NEURA_WASM_RUNTIME
+    if (graph_proofs_.idle_pending()) {
+        // Keep just one continuation, even when more work arrived while
+        // this block was being interpreted between idle turns.
+        found.state = Entry::State::Unknown;
+        found.queued = true;
+        proof_queue_.push_front({function, block, runs});
+        ++pending_proofs_[function];
+        return spent({nullptr, false, runs});
+    }
+#endif
     // A bounded attempt that ran out of work is resumed by the next one
     // where it stopped (GraphProofs keeps the partial analysis), so it is
     // tried again at the block's next visit while each attempt settles more

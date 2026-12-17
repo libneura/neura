@@ -32,8 +32,11 @@
 namespace neura::server::private_lookup {
 class OwnerProbe {
     static inline std::atomic<bool> read_, release_;
-    static inline std::atomic<unsigned> reads_;
+    static inline std::atomic<unsigned> reads_, exits_;
     static nvm::HostCompletion load(nvm::HostValue input) {
+        // One witness per executor thread, even when it serves many jobs.
+        struct OnExit { ~OnExit() { ++exits_; } };
+        static thread_local OnExit witness;
         auto actual = read_catalog(std::move(input));
         ++reads_;
         read_ = true;
@@ -51,6 +54,7 @@ public:
     }
     static bool read() { return read_; }
     static unsigned reads() { return reads_; }
+    static unsigned exits() { return exits_; }
     static void release() { release_ = true; }
     static ReviewedLookupHttp held_http(const worker::PreparedMuxImage& image,std::string catalog,std::string_view pin,
                                         reviewed_lookup_wire::Mode mode=reviewed_lookup_wire::Mode::Historical) {
@@ -68,7 +72,7 @@ public:
     static ReviewedLookupSupervisor supervised(worker::PreparedMuxImage image,std::string bytes,std::string pin,
                                                 ReviewedLookupSupervisor::Policy policy={}) {
         read_ = release_ = false;
-        reads_ = 0;
+        reads_ = exits_ = 0;
         return ReviewedLookupSupervisor(std::move(image),std::move(bytes),std::move(pin),
             [](std::uint64_t id,std::string data,std::string_view digest) {
                 return Owner(id,std::move(data),digest,load);
@@ -906,7 +910,7 @@ public:
                                   ReviewedLookupSupervisor::Policy{});
             struct Unblock { ~Unblock() { Probe::release(); } } unblock;
             reviewed_lookup_http_test::supervised_physical_debt(supervisor,Probe::read,Probe::release,Probe::reads,
-                                                                host_governance);
+                                                                Probe::exits,host_governance);
             std::cout << "supervised exact reap, retained native SQLite charge, real successor Busy then signed output\n";
             return;
         }

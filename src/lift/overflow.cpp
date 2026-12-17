@@ -1689,7 +1689,8 @@ bool one_hot_bit(const nvr::Graph& graph, const OverflowProof& proof, std::uint3
 } // namespace
 
 OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint64_t* work,
-                                const OverflowProof* resume, const ProofAdvice* advice, AdviceUse use) {
+                                const OverflowProof* resume, const ProofAdvice* advice, AdviceUse use,
+                                const std::chrono::steady_clock::time_point* yield_at) {
     const bool exact = refine;
     OverflowProof proof;
     // A refined analysis that ran out of work kept every node it settled:
@@ -1723,6 +1724,14 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
         wires.push_back({0, 1});
     }
     for (std::size_t n = first; n < graph.nodes.size(); ++n) {
+        // Yield only between complete nodes, retaining exactly the state
+        // used on work exhaustion. Always settle a prefix on resumption.
+        if (yield_at && refine && n != first && ((n - first) & 63) == 0 &&
+            std::chrono::steady_clock::now() >= *yield_at) {
+            proof.node = n;
+            proof.exhausted = true;
+            return proof;
+        }
         const auto& node = graph.nodes[n];
         // Groups this node adds, undone if its analysis runs out of work.
         const auto groups_before = proof.groups.size();

@@ -39,12 +39,11 @@ def measure(args, cpus, name, directory):
     image = directory / (name + ".nvr")
     subprocess.run([args.neura, "build", source, "-o", image], check=True)
     configs = [("reference", 1), ("default", min(8, len(cpus)))]
-    largest = max(n for n in (1, 2, 4, 8) if n <= len(cpus))
-    for n in (1, 2, 4, 8):
-        if n <= len(cpus):
-            configs.append(("parallel", n))
-            if n in (1, largest):
-                configs.append(("record", n))
+    counts = range(1, min(8, len(cpus)) + 1) if args.all_workers else [n for n in (1, 2, 4, 8) if n <= len(cpus)]
+    for n in counts:
+        configs.append(("parallel", n))
+        if args.all_workers or n in (1, counts[-1]):
+            configs.append(("record", n))
     if args.before and name != "compute":
         configs.append(("before", 1))
 
@@ -105,6 +104,8 @@ def main():
     parser.add_argument("--before", type=Path, help="pre-change CLI for the same channel images")
     parser.add_argument("--runs", type=int, default=7)
     parser.add_argument("--quantum", type=int, default=1024)
+    parser.add_argument("--all-workers", action="store_true",
+                        help="measure and replay every worker count from one through eight available cores")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
     if args.runs < 1 or args.quantum < 1:

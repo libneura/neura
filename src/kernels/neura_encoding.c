@@ -1,5 +1,8 @@
 /* Encoding kernels (neura_encoding.h). */
 #include "neura_encoding.h"
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 /* Strings.valid_length: the length of the well-formed sequence at i, or the
  * negated length of the maximal subpart of an ill-formed one (Unicode
@@ -50,6 +53,19 @@ static int64_t utf8_valid_length(const uint8_t* bytes, uint64_t length, uint64_t
 static int64_t utf8_first_error(const uint8_t* bytes, uint64_t length, uint64_t* offset) {
     uint64_t i = 0;
     while (i < length) {
+#if defined(__SSE2__)
+        /* Skip only complete ASCII spans starting at a character boundary.
+         * Keep the first non-ASCII sequence and all errors on the scalar path. */
+        if (length - i >= 16 && bytes[i] < 128) {
+            const __m128i chunk = _mm_loadu_si128((const __m128i*)(bytes + i));
+            const unsigned high = (unsigned)_mm_movemask_epi8(chunk);
+            if (!high) {
+                i += 16;
+                continue;
+            }
+            while (bytes[i] < 128) ++i;
+        }
+#endif
         int64_t size = utf8_valid_length(bytes, length, i);
         if (size <= 0) {
             *offset = i;

@@ -1,0 +1,20 @@
+// A collection between writing the global and reading both the global
+// and a string constant that no frame needed before the collection.
+import Std.Collections.Lists as lists;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let Main = module:program.Entry (
+    let saved: List<int> = new;
+
+    const save = func {
+        saved.append(42);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        save();
+        last large = lists.filled<bool>(40000, false);
+        console.println("retained {} {}", saved[0], large.length);
+        return program.ExitCode.Ok;
+    };
+);

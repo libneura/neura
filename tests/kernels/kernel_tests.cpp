@@ -166,6 +166,23 @@ int digest_suite() {
     const std::string whole = sha256_hex(message);
     std::vector<std::uint8_t> state(NEURA_SHA256_STATE_SIZE);
     neura_state st{state.data(), state.size()};
+    // Compare the bulk path to updates that only use the portable compressor.
+    // Include unaligned starts, both sides of dispatch and both padding sizes.
+    for (const auto n : {1023, 1024, 1025, 1079, 1080, 1088, 2113, 8191}) {
+        std::string input;
+        for (int i = 0; i < n; ++i) input += static_cast<char>(i * 73 + i / 17);
+        const auto expected = sha256_hex(input);
+        for (const auto chunk : {63, 127, 2049}) {
+            CHECK(neura_k_digest_sha256_init(&st) == NEURA_OK);
+            for (int at = 0; at < n; at += chunk)
+                CHECK(neura_k_digest_sha256_update(&st, bytes(input.substr(at, chunk))) == NEURA_OK);
+            Out out;
+            CHECK(with_output<neura_out_bytes>(out, 32, [&](neura_out_bytes* o) {
+                return neura_k_digest_sha256_finish(&st, o);
+            }) == NEURA_OK);
+            CHECK_EQ(hex_of(out.storage), expected);
+        }
+    }
     for (std::size_t cut = 0; cut <= message.size(); ++cut) {
         for (std::size_t cut2 : {cut, (cut + message.size()) / 2, message.size()}) {
             CHECK(neura_k_digest_sha256_init(&st) == NEURA_OK);
@@ -392,6 +409,16 @@ int encoding_suite() {
     CHECK_EQ(neura_k_encoding_utf8_validate(bytes("abc")), -1);
     CHECK_EQ(neura_k_encoding_utf8_validate(bytes("a\xc3\xa9\xed\xa0\x80")), 3);
     CHECK_EQ(neura_k_encoding_utf8_validate(bytes("\xc3\xa9\xc3")), 2);
+    // Cross each SIMD boundary with a legal scalar, an illegal
+    // continuation, a malformed start and a truncated scalar.
+    for (int n = 0; n <= 96; ++n) {
+        const std::string prefix = std::string(n, 'x') + "\xf0\x9f\x98\x80";
+        const std::string suffix(32, 'y');
+        CHECK_EQ(neura_k_encoding_utf8_validate(bytes(prefix + suffix)), -1);
+        EXPECT_DECODED(utf8(prefix + "\xed\xa0" + suffix), NEURA_ERR_INVALID_CONTINUATION_BYTE, "", n + 4);
+        EXPECT_DECODED(utf8(prefix + "\x80" + suffix), NEURA_ERR_INVALID_START_BYTE, "", n + 4);
+        EXPECT_DECODED(utf8(prefix + "\xf0\x90\x80"), NEURA_ERR_UNEXPECTED_END_OF_DATA, "", n + 4);
+    }
     // validate and check agree on every two-byte input and a sample of three-byte inputs.
     for (int a = 0; a < 256; ++a) {
         for (int b = 0; b < 256; ++b) {
@@ -650,6 +677,16 @@ int text_suite() {
     CHECK(split("a,b,c", ",", 9) == (std::vector<std::string>{"a", "b", "c"}));
     CHECK(split("aaa", "aa") == (std::vector<std::string>{"", "a"}));
     CHECK(split(euro + "x" + euro, euro) == (std::vector<std::string>{"", "x", ""}));
+    // Cross complete vector boundaries, including adjacent hits, a hit
+    // in the scalar tail and a limit reached partway through a vector.
+    for (const auto n : {15, 16, 17, 31, 32, 33, 65}) {
+        std::string dense(n, ',');
+        for (const auto limit : {0, 1, 2, 15, 16, 17, 33, 100})
+            CHECK(split(dense, ",", limit) == split_reference(dense, ",", limit));
+        std::string sparse(n, 'x');
+        sparse.back() = ',';
+        CHECK(split(sparse, ",") == split_reference(sparse, ","));
+    }
     {
         // The count stops at the limit; a short list receives the first offsets only.
         std::int64_t count = -1;
@@ -921,11 +958,23 @@ int hash_suite() {
     // String hash: 31 * h + byte, wrapping, bytes unsigned.
     std::uint32_t h = 0;
     std::string long_text;
-    for (int i = 0; i < 1000; ++i) {
+    for (int i = 0; i < 5000; ++i) {
         long_text += static_cast<char>(i * 37);
         h = h * 31u + static_cast<std::uint8_t>(long_text.back());
     }
     CHECK_EQ(neura_k_hash_string(text(long_text)), h);
+    for (unsigned offset = 0; offset < 32; ++offset) {
+        const auto* data = text(long_text).data + offset;
+        std::uint32_t from_zero = 0, from_one = 1;
+        for (unsigned n = 0; n <= 4128; ++n) {
+            if (n < 32 || n >= 4095) {
+                CHECK_EQ(neura_k_hash_string(neura_text{data, n}), from_zero);
+                CHECK_EQ(neura_k_hash_list_u8(neura_view_u8{data, n}), from_one);
+            }
+            from_zero = from_zero * 31u + data[n];
+            from_one = from_one * 31u + data[n];
+        }
+    }
     CHECK_EQ(neura_k_hash_combine(0xFFFFFFFFu, 0xFFFFFFFFu), static_cast<std::uint32_t>(0xFFFFFFFFull * 32));
     CHECK_EQ(neura_k_hash_combine(17u, 5u), 532u);
     CHECK_EQ(neura_k_hash_spread(0x12345678u), 0x12345678u ^ 0x1234u);

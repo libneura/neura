@@ -499,7 +499,16 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 const auto bytes = element_bytes(operand(2), in.imm);
                 store(operand(0) + operand(1) * bytes, bytes, operand(3));
                 if (concurrent_variant(fn.variant)) *context.gc_sequence_write = 1;
-                if ((in.flags & RefWrite) != 0 && context.old_gen_dirty != nullptr) Heap::note_old_elements(context.old_gen_dirty);
+                if ((in.flags & RefWrite) != 0 && context.old_gen_dirty != nullptr) {
+                    const auto& data = fn.insts[in.operands[0]];
+                    if (data.op != Op::LoadData) {
+                        Heap::note_old_elements(context.old_gen_dirty);
+                    } else {
+                        const auto owner = values[data.operands[0]];
+                        if (load(owner + Heap::flags_offset(), 1) & Heap::old_gen_flag_mask())
+                            Heap::log_old_write(context.old_gen_dirty, owner);
+                    }
+                }
                 break;
             }
             case Op::StoreGlobal:
@@ -529,7 +538,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                         dirty_row(operand(1));
                         if ((in.flags & RefWrite) != 0 && context.old_gen_dirty != nullptr &&
                             (load(operand(1) + Heap::flags_offset(), 1) & Heap::old_gen_flag_mask()) != 0) {
-                            Heap::note_old_elements(context.old_gen_dirty);
+                            Heap::log_old_write(context.old_gen_dirty, operand(1));
                         }
                         ++context.fast_appends;
                     }

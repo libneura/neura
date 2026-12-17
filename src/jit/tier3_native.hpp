@@ -53,6 +53,10 @@ struct Code {
     std::uint32_t frame_bytes = 0;
 };
 
+// Optional Linux perf map and jitdump for a successfully loaded unit.
+void profile(const nvm::tier3::Function& ir, std::uint32_t entry, const char* kind,
+             const std::uint8_t* address, const Code& code) noexcept;
+
 struct Generated {
     Code code;
     // Why there is no code: the lowering refused the IR, the allocator

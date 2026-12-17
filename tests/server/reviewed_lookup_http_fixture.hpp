@@ -864,7 +864,7 @@ inline bool no_owned_children() {
 }
 
 inline void supervised_physical_debt(ReviewedLookupSupervisor& supervisor,auto read_held,auto release,unsigned (*reads)(),
-                                     bool single_owner=false) {
+                                     unsigned (*exits)(),bool single_owner=false) {
     const auto baseline=single_owner ? parent_obligations() : ParentObligations{};
     const auto warm=[&] {
         const auto current=parent_obligations();
@@ -985,9 +985,23 @@ inline void supervised_physical_debt(ReviewedLookupSupervisor& supervisor,auto r
                 !supervisor.collect_retired(incarnation),
                 "old shared responder alias released the executor/FD permit after only job settlement");
         old.reset();
+        const auto repaid=[&](unsigned expected_exits) {
+            // Check thread-local destruction and descriptor repayment
+            // immediately. Linux can still list an exiting task in procfs
+            // after join returns. Only that final census may lag.
+            if (exits()!=expected_exits) return false;
+            const auto cutoff=Clock::now()+50ms;
+            for (;;) {
+                const auto current=parent_obligations();
+                if (current==baseline) return true;
+                if (current.eventfds!=baseline.eventfds || current.tasks<baseline.tasks ||
+                    Clock::now()>=cutoff) return false;
+                std::this_thread::sleep_for(1ms);
+            }
+        };
         require(!supervisor.collect_retired(incarnation) && !supervisor.snapshot().retired &&
                 !supervisor.snapshot().executor_slots && !supervisor.snapshot().wake_fd_slots &&
-                parent_obligations()==baseline && no_owned_children(),
+                no_owned_children() && repaid(1),
                 "host obligation reuse occurred before actual thread join and eventfd close");
         auto replacement=supervisor.start(Clock::now()+1s);
         require(replacement && replacement->incarnation()>incarnation && warm() &&
@@ -1057,7 +1071,7 @@ inline void supervised_physical_debt(ReviewedLookupSupervisor& supervisor,auto r
                 "graceful reap released actual host ownership before shared handle");
         replacement.reset();
         require(supervisor.finish_drained(replacement_id) && !supervisor.snapshot().active &&
-                !supervisor.snapshot().wake_fd_slots && parent_obligations()==baseline && no_owned_children(),
+                !supervisor.snapshot().wake_fd_slots && no_owned_children() && repaid(2),
                 "gracefully drained host generation did not repay its physical infrastructure");
         return;
     }

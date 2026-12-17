@@ -20,12 +20,14 @@ LiftResult rejected(std::string why) {
 // the selector) exactly 0 or 1. The unrefined analysis first: its intervals
 // are sound but wider, and it settles most graphs at a fraction of the cost.
 std::string prove_graph(const nvr::Graph& graph, std::uint64_t work, double* progress = nullptr,
-                        std::shared_ptr<const OverflowProof>* partial = nullptr, const ProofAdvice* advice = nullptr) {
+                        std::shared_ptr<const OverflowProof>* partial = nullptr, const ProofAdvice* advice = nullptr,
+                        const std::chrono::steady_clock::time_point* yield_at = nullptr,
+                        std::uint64_t* remaining = nullptr) {
     std::vector<std::uint32_t> lanes(graph.outputs.size());
     std::iota(lanes.begin(), lanes.end(), 0U);
-    if (const auto quick = prove_no_overflow(graph, false);
-        quick.safe && lanes_are_bits(quick, graph, lanes, nullptr, false)) {
-        return {};
+    if (!partial || !*partial) {
+        const auto quick = prove_no_overflow(graph, false);
+        if (quick.safe && lanes_are_bits(quick, graph, lanes, nullptr, false)) return {};
     }
     // With advice, the analysis first lets the cuts it names stand
     // (decisive); a graph not proven so is analysed again with the next
@@ -52,7 +54,7 @@ std::string prove_graph(const nvr::Graph& graph, std::uint64_t work, double* pro
         const auto* resume = earlier && earlier->advice_use == use ? earlier : nullptr;
         const auto* given = use == AdviceUse::none ? nullptr : advice;
         auto overflow =
-            resume && resume->safe ? *resume : prove_no_overflow(graph, true, &left, resume, given, use);
+            resume && resume->safe ? *resume : prove_no_overflow(graph, true, &left, resume, given, use, yield_at);
         std::string failure;
         if (overflow.exhausted) {
             failure = exhausted_work;
@@ -62,7 +64,8 @@ std::string prove_graph(const nvr::Graph& graph, std::uint64_t work, double* pro
             failure = left == 0 ? exhausted_work : "an output lane not proven 0 or 1";
         }
         work -= before - left;
-        if (failure == exhausted_work && limited) {
+        if (remaining) *remaining = work;
+        if (failure == exhausted_work && limited && !left) {
             // The use's allowance ran out, not the caller's work.
             failure = "the advice did not settle the graph";
         } else {
@@ -83,6 +86,52 @@ std::string prove_graph(const nvr::Graph& graph, std::uint64_t work, double* pro
 }
 
 } // namespace
+
+#ifdef __EMSCRIPTEN__
+LiftResult GraphProofs::idle_hint(const nvr::Image& image, std::uint32_t function, std::uint32_t index,
+                                  const LiftedForm& hint, std::uint64_t work) {
+    const auto stop = std::chrono::steady_clock::now() + std::chrono::milliseconds(1);
+    const auto& block = image.functions.at(function).blocks.at(index);
+    const auto& graph = image.graphs.at(block.graph);
+    if (idle_ && (idle_->block != &block || idle_->hint != &hint)) idle_.reset();
+    if (!idle_) {
+        auto lowered = lower(image, block, hint);
+        if (!lowered.block) return rejected("not lowered: " + lowered.failure);
+        ProofAdvice advice;
+        if (!prove_structure(image, block, graph, hint, nullptr, &advice)) return rejected("structural proof failed");
+        auto result = std::make_shared<const LoweredBlock>(std::move(*lowered.block));
+        if (const auto known = verdicts_.find(block.graph); known != verdicts_.end()) {
+            if (!known->second.empty()) return rejected(known->second);
+            LiftResult accepted;
+            accepted.block = std::move(result);
+            return accepted;
+        }
+        idle_.emplace(Idle{&block, &hint, std::move(result), std::move(advice), {}, work});
+        if (std::chrono::steady_clock::now() >= stop) return {};
+    }
+    auto& pending = *idle_;
+    double progress = 1;
+    auto failure = prove_graph(graph, pending.work, &progress, &pending.partial, &pending.advice, &stop, &pending.work);
+    if (failure == exhausted_work && pending.work) return {};
+    LiftResult result;
+    if (failure == exhausted_work) {
+        // A full work allowance ran out. Rejoin the usual bounded retry
+        // policy and retain graph progress for the next attempt.
+        result = rejected(failure);
+        result.exhausted = true;
+        result.progress = progress;
+        result.form = std::make_shared<const LiftedForm>(hint);
+        partials_[block.graph] = std::move(pending.partial);
+    } else {
+        verdicts_.emplace(block.graph, failure);
+        partials_.erase(block.graph);
+        if (failure.empty()) result.block = std::move(pending.lowered);
+        else result = rejected(std::move(failure));
+    }
+    idle_.reset();
+    return result;
+}
+#endif
 
 std::string GraphProofs::verdict(const nvr::Graph& graph, std::uint32_t index, std::uint64_t work, double* progress,
                                  const ProofAdvice* advice) {

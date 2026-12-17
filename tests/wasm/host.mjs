@@ -149,7 +149,7 @@ async function main() {
         ['hello', hello, {}], ['overflow', trap, {}], ['clock', clock, { args: ['héllo'] }],
         ['regions', regions, {}], ['stepLimit', regions, { maxSteps: 11n }],
         ['sha256', sha256, { args: ['6000'] }], ['sorting', sorting, { args: ['600'] }], ['kernelState', state, {}],
-        ['floats', floats, {}],
+        ['floats', floats, {}], ['roots', await read('roots.nvr'), {}],
     ]) {
         const kernelBoundaries = ['sha256', 'sorting', 'kernelState'].includes(name) ? new Map() : null;
         for (const [tier, budget, idle] of [[0, 1, false], [1, 17, true], [2, 1, false], [2, 17, true], [2, 4096, true]]) {

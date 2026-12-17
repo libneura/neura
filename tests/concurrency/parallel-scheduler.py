@@ -40,6 +40,36 @@ def verify(work):
                             image, status=status)
             assert replay.stdout == recorded.stdout, name
 
+    # A quad append has already written three bytes when it reaches the
+    # loop backedge. Check the remainder and version after append/remove.
+    image = work / "append-runs.nvr"
+    for opt in ([], ["--no-optimize"]):
+        invoke("build", *opt, source / "parallel-append-runs.nra", "-o", image)
+        ref = invoke("run", "--scheduler=reference", "--stats", image)
+        assert ref.stdout == b"5 12345678901234567890----12345678901234567890----abcdefghijklmnopq\n"
+        accounting = rb"stats: steps (\d+), peak heap cells (\d+), peak stack cells (\d+),"
+        expected = re.search(accounting, ref.stderr)
+        steps, _, stack = map(int, expected.groups())
+        # A fieldless constant occupies the static region. Also trap
+        # during initialization before any task can be dispatched.
+        for limits, status in ((["--max-stack-cells", str(stack - 1)], 139), (["--max-heap-cells", "1"], 137)):
+            trapped = invoke("run", "--scheduler=reference", "--stats", *limits, image, status=status)
+            for flags in (["--record", trace], ["--tier=0", "--replay", trace]):
+                result = invoke("run", *parallel, "--stats", *limits, *flags, image, status=status)
+                assert result.stdout == trapped.stdout == b""
+                assert re.search(accounting, trapped.stderr)[0] in result.stderr
+        for workers in ("1", "4"):
+            for limit, status in ((steps, 0), (steps // 2, 152)):
+                opts = [*parallel, "--scheduler-workers", workers, "--stats", "--max-steps", str(limit)]
+                for flags in ([], ["--record", trace], ["--tier=0", "--replay", trace]):
+                    result = invoke("run", *opts, *flags, image, status=status)
+                    assert result.stdout == (ref.stdout if status == 0 else b"")
+                    assert f"stats: steps {limit},".encode() in result.stderr
+                    if status:
+                        assert b"step limit exceeded" in result.stderr
+                    else:
+                        assert expected[0] in result.stderr
+
     scope = work / "scope.nvr"
     invoke("build", source / "parallel-scope.nra", "-o", scope)
     for workers in (1, 2, 8):
@@ -103,6 +133,14 @@ def verify(work):
         for tail in ([], ["--", "round"]):
             ref = invoke("run", "--scheduler=reference", "--stats", channel, *tail)
             steps = re.search(rb"stats: steps (\d+)", ref.stderr).group(1)
+            # Recording serializes commits. Run live workers as well, with
+            # exactly enough credits and with a limit inside a hot path.
+            for workers in ("2", "4"):
+                opts = [*parallel, "--scheduler-workers", workers, "--stats", "--max-steps"]
+                exact = invoke("run", *opts, steps.decode(), channel, *tail)
+                assert exact.stdout == ref.stdout and b"stats: steps " + steps + b"," in exact.stderr
+                limited = invoke("run", *opts, "16007", channel, *tail, status=152)
+                assert b"stats: steps 16007," in limited.stderr
             for quantum in ("17", "1024"):
                 opts = [*parallel, "--scheduler-workers", "1", "--task-quantum", quantum, "--stats"]
                 live = invoke("run", *opts, "--record", trace, channel, *tail)

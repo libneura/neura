@@ -90,7 +90,7 @@ def main():
     neura = args.neura.resolve()
     with TemporaryDirectory(prefix='neura-wasm-bench-') as path:
         work = Path(path)
-        for source in (args.wasm / 'nvm.wasm', args.wasm / 'nvm.mjs', ROOT / 'hosts/web/nvm.js', HERE / 'bench.mjs'):
+        for source in (args.wasm / 'nvm.wasm', args.wasm / 'nvm.mjs', ROOT / 'hosts/web/nvm.js', ROOT / 'hosts/web/ui-wire.mjs', HERE / 'bench.mjs'):
             shutil.copy(source, work / source.name)
         (work / 'package.json').write_text('{"type":"module"}\n')
         (work / 'index.html').write_text('<!doctype html><meta charset="utf-8"><title>Neura wasm bench</title>'

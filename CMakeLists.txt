@@ -243,7 +243,7 @@ if(NEURA_WASM_RUNTIME)
         target_link_libraries(neura_wasm PRIVATE neura_nvm)
         set(neura_wasm_exports
             _malloc _free _neura_wasm_interface _neura_wasm_open _neura_wasm_close _neura_wasm_error
-            _neura_wasm_advance _neura_wasm_resume _neura_wasm_respond _neura_wasm_deliver _neura_wasm_clock
+            _neura_wasm_advance _neura_wasm_advance_ui _neura_wasm_resume _neura_wasm_respond _neura_wasm_deliver _neura_wasm_clock
             _neura_wasm_reachable _neura_wasm_has_proof _neura_wasm_prove_idle _neura_wasm_last_proof _neura_wasm_tier_stats)
         list(JOIN neura_wasm_exports "','" neura_wasm_exports)
         target_link_options(neura_wasm PRIVATE
@@ -366,6 +366,7 @@ set(neura_nvm_common_sources
     src/jit/regalloc.cpp
     src/jit/tier3_emit.cpp
     src/jit/tier3_lower.cpp
+    src/jit/tier3_profile.cpp
     src/jit/x64.cpp
     src/jit/x86_64.cpp
 )
@@ -2351,7 +2352,9 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME nvm-wait-source COMMAND neura_wait_source_tests)
     set_tests_properties(nvm-wait-source PROPERTIES TIMEOUT 10)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        # The same waits through the epoll(7) backend (src/nvm/pending_requests.cpp).
+        # Exercise both explicit selections as well as the Linux default.
+        add_test(NAME nvm-wait-source-poll COMMAND neura_wait_source_tests)
+        set_tests_properties(nvm-wait-source-poll PROPERTIES TIMEOUT 10 ENVIRONMENT "NEURA_IO_BACKEND=poll")
         add_test(NAME nvm-wait-source-epoll COMMAND neura_wait_source_tests)
         set_tests_properties(nvm-wait-source-epoll PROPERTIES TIMEOUT 10 ENVIRONMENT "NEURA_IO_BACKEND=epoll")
         # Without io_uring the same waits check the documented fallback to poll(2).
@@ -4430,6 +4433,10 @@ if(BUILD_TESTING AND NEURA_SDK)
     set_tests_properties(backend-tier2-portable-fallback PROPERTIES TIMEOUT 120)
     # These fixtures require x86-64 native Tier 3.
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND neura_host_arch STREQUAL "x86_64")
+        add_test(NAME backend-tier3-native-profile COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/native-profile.py"
+            "$<TARGET_FILE:neura>" "$<TARGET_FILE:neura-run>")
+        set_tests_properties(backend-tier3-native-profile PROPERTIES TIMEOUT 120)
         add_test(NAME backend-tier3-nil-result COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-wall/check-tier-invariant.py"
             --candidate "$<TARGET_FILE:neura>" --fixture nil-result)

@@ -116,9 +116,9 @@ async function wire() {
 class CountingExecution extends NvmExecution {
     slices = 0;
 
-    advanceSlice(budget) {
+    advanceSlice(...args) {
         this.slices += 1;
-        return super.advanceSlice(budget);
+        return super.advanceSlice(...args);
     }
 }
 
@@ -248,12 +248,30 @@ async function queue() {
 }
 
 // The counter image: mounted by the NVM, clicked by injected events, re-rendered after each.
-async function counter(module, oracles) {
+async function counter(module, oracles, custom = false) {
     const element = document.createElement('div');
     element.id = 'app';
     document.body.append(element);
     history.replaceState(null, '', '#/');
     const ui = new UiHost();
+    let count = 0;
+    const original = ui.commit;
+    if (custom) ui.commit = function (root, bytes, context) {
+        if (!(bytes instanceof Uint8Array) || bytes.buffer === module.HEAPU8.buffer) {
+            throw new Error('custom commit must receive owned bytes');
+        }
+        ++count;
+        return original.call(this, root, bytes, context);
+    };
+    const advance = module._neura_wasm_advance_ui;
+    if (advance) module._neura_wasm_advance_ui = (...args) => {
+        const pointer = advance(...args);
+        if (pointer && (new DataView(module.HEAPU8.buffer).getUint32(pointer + 44, true) & 8)) {
+            if (custom) throw new Error('custom commit used the compact report');
+            ++count;
+        }
+        return pointer;
+    };
     const routes = new HistoryHost();
     const clicker = (async () => {
         for (let wanted = 1; wanted <= 3; ++wanted) {
@@ -270,11 +288,13 @@ async function counter(module, oracles) {
     try {
         const outcome = await runImage(module, await read('counter.nvr'), { ui, history: routes }, 'counter');
         await clicker;
+        if ((advance || custom) && count < 3) throw new Error('expected repeated UI commits');
         equal([outcome.kind, outcome.status, outcome.stdout], ['completed', 0, oracles.counter], 'counter');
         equal(location.hash, '#/parts/7', 'pushed path');
         equal(element.childNodes.length, 0, 'a closed root is empty');
         return outcome;
     } finally {
+        if (advance) module._neura_wasm_advance_ui = advance;
         routes.close();
         element.remove();
     }
@@ -288,6 +308,7 @@ async function main() {
         report.corpus = await corpus();
         await queue();
         report.counter = await counter(module, oracles);
+        await counter(module, oracles, true);
     }
     return report;
 }

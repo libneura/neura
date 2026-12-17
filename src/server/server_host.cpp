@@ -614,6 +614,14 @@ public:
                 inproc_tier_cache_ = std::make_shared<neura::nvm::TierCache>(*inproc_image_);
                 snapshot_init_active_ = true;
             }
+#ifdef __linux__
+            if (options_.capabilities.net && inproc_image_->transferable_layouts &&
+                std::ranges::any_of(inproc_image_->imports, [](const auto& import) {
+                    return import.name == "neura.net.resolve" || import.name == "neura.net.connect";
+                })) {
+                inproc_dns_pool_ = std::make_shared<neura::nvm::BlockingPool>(4, 256);
+            }
+#endif
             if (options_.capabilities.fs) {
                 inproc_fs_pool_ = std::make_shared<neura::nvm::BlockingPool>(4, 256);
             }
@@ -674,6 +682,7 @@ public:
             reaper_.join();
         }
         inproc_fs_pool_.reset();
+        inproc_dns_pool_.reset();
 #ifdef _WIN32
         // Closing the job ends the workers that remain (the ready ones the
         // reaper never had); the wake sockets go after the reaper.
@@ -2037,8 +2046,10 @@ private:
         caps.http_server = true;
         caps.app = true;
         caps.sql = sql_.enabled();
-        neura::runner::Host run_host(caps, &exchange, options_.limits.http.response_bytes, &sql_exchange);
+        neura::runner::Host run_host(caps, &exchange, options_.limits.http.response_bytes, &sql_exchange,
+                                     inproc_image_.get());
         run_host.services.hide_environment([this](std::string_view name) { return secret_variable(name); });
+        if (inproc_dns_pool_) run_host.services.attach_post_fork_dns_pool(inproc_dns_pool_);
         if (inproc_fs_pool_) run_host.services.attach_post_fork_fs_pool(inproc_fs_pool_);
         neura::runner::RunOptions run_options;
         neura::nvm::TaskDumpRequest local_dump;
@@ -2046,10 +2057,7 @@ private:
         run_options.limits.request_deadline = std::chrono::duration_cast<std::chrono::nanoseconds>(
             deadline.time_since_epoch()).count();
         run_host.services.set_request_deadline(run_options.limits.request_deadline);
-        run_options.limits.block_observer = [deadline, &cancelled](auto, auto) {
-            if (cancelled.load(std::memory_order_relaxed) || Clock::now() >= deadline)
-                throw std::runtime_error("request cancelled or deadline passed");
-        };
+        run_options.limits.request_cancelled = &cancelled;
         run_options.limits.scheduler_mode = options_.scheduler_mode;
         run_options.limits.parallel_config.workers = options_.scheduler_workers;
         run_options.limits.scheduler_metrics = scheduler_metrics_.get();
@@ -2490,6 +2498,7 @@ private:
     std::size_t inproc_image_bytes_ = 0;
     std::shared_ptr<neura::nvm::TierCache> inproc_tier_cache_;
     std::shared_ptr<neura::nvm::BlockingPool> inproc_fs_pool_;
+    std::shared_ptr<neura::nvm::BlockingPool> inproc_dns_pool_;
     std::shared_ptr<neura::nvm::SchedulerMetrics> scheduler_metrics_;
     bool snapshot_init_active_ = false;
 

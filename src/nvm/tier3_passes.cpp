@@ -909,8 +909,11 @@ std::uint64_t depends_on(const Inst& in) {
     case Op::Lookup:
     case Op::CheckKind:
     case Op::TestKind:
-    case Op::LoadTag: return Memory::identity;
-    case Op::CheckInit:
+    case Op::LoadTag:
+    // Initialization is monotone for a live object. A successful check
+    // (including the one implied by a store) survives allocation and
+    // append. Destruction, calls and unknown effects still kill identity.
+    case Op::CheckInit: return Memory::identity;
     case Op::CheckGlobalInit:
     case Op::LoadLength:
     case Op::LoadVersion:

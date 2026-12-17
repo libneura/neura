@@ -156,6 +156,9 @@ let TestServer = module:program.Entry (
             }
             return Result<app.Response>.Ok(new app.Response(200, new, content));
         }
+        if (request.path == "/spin-forever") {
+            while (true) {}
+        }
         if (request.path == "/spin") {
             last rounds = results.value_or<int32>(int32.parse(request.query), 0);
             let total = 0;

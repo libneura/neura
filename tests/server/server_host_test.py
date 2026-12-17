@@ -1346,6 +1346,46 @@ def test_windows_commands(args, image):
           f"the zygote on Windows: {result.returncode} {result.stderr!r}")
 
 
+def test_in_process_resolver(args, _image):
+    image = Path(args.work) / "resolve-server.nvr"
+    source = Path(args.source) / "tests/server/fixtures/resolve-server.nra"
+    subprocess.run([args.neura, "build", source, "-o", image], check=True, timeout=60)
+    for scheduler in ("reference", "parallel"):
+        with tempfile.TemporaryDirectory(dir=args.work) as directory:
+            host = Host(args, image, "--scheduler=" + scheduler, "--isolation=in-process", "--allow-net",
+                        "--record-dir", directory, "--request-timeout", "10", "--no-startup-check")
+            try:
+                for _ in range(2):
+                    status, _, body = request(host.port, "GET", "/resolve")
+                    check((status, body) == (200, b"2"), f"{scheduler} resolver: {status} {body!r}")
+            finally:
+                host.stop()
+            traces = list(Path(directory).glob("*.trace"))
+            check(len(traces) == 2, f"{scheduler} resolver traces: {traces}")
+            for trace in traces:
+                replay = subprocess.run([args.neura, "run", "--replay", trace, image],
+                                        capture_output=True, timeout=60)
+                check(replay.returncode == 0, f"{scheduler} resolver replay: {replay.stderr}")
+
+
+def test_in_process_deadline(args, image):
+    # A CPU-only loop cannot rely on a provider to observe the deadline.
+    # Its interrupted execution must leave the shared cache usable.
+    for scheduler in ("reference", "parallel"):
+        timeout = "4" if os.environ.get("NEURA_TEST_SANITIZERS") == "1" else "1"
+        host = Host(args, image, "--scheduler=" + scheduler, "--isolation=in-process",
+                    "--max-steps", "100000000000", "--request-timeout", timeout, "--no-startup-check")
+        try:
+            status, _, body = request(host.port, "GET", "/spin?10000")
+            check(status == 200 and body == b"spun 29994\n", f"{scheduler} spin: {status} {body!r}")
+            status, _, body = request(host.port, "GET", "/spin-forever")
+            check(status == 504, f"{scheduler} deadline: {status} {body!r}")
+            status, _, body = request(host.port, "GET", "/spin?10000")
+            check(status == 200 and body == b"spun 29994\n", f"{scheduler} after timeout: {status} {body!r}")
+        finally:
+            host.stop()
+
+
 def test_parallel_isolation(args, image):
     with tempfile.TemporaryDirectory(dir=args.work) as directory:
         host = Host(args, image, "--scheduler=parallel", "--scheduler-workers=2", "--isolation=in-process",
@@ -1699,7 +1739,8 @@ def main():
         return 1
     tests = [test_basic, test_worker_reset, test_limits, test_step_limit, test_streaming, test_streamed_request_body, test_http_body_adapters,
              test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_zygote_restart,
-             test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check, test_host_memory_failure, test_parallel_isolation, test_record_replay, test_without_host, test_tls,
+             test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check, test_host_memory_failure,
+             test_in_process_resolver, test_in_process_deadline, test_parallel_isolation, test_record_replay, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
              test_slow_bodies, test_out_of_descriptors, test_hostile_worker, test_worker_answers,
              test_confinement]
@@ -1709,7 +1750,7 @@ def main():
     # makes the host's send of the Assign fail on Linux only: on macOS the
     # send succeeds and the request waits for its deadline (504). The retry
     # it checks is the host's own code, the same on every system.
-    linux_only = {"test_dead_ready_worker", "test_zygote_restart", "test_process_bound", "test_refused_assignment",
+    linux_only = {"test_in_process_resolver", "test_dead_ready_worker", "test_zygote_restart", "test_process_bound", "test_refused_assignment",
                   "test_slow_bodies", "test_out_of_descriptors", "test_confinement"}
     # Windows finds the workers in a process snapshot instead of /proc.
     windows_too = {"test_dead_ready_worker", "test_process_bound"}

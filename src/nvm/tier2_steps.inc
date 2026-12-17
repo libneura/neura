@@ -163,6 +163,10 @@
     // the current block has no region, or a region deoptimized there, or
     // the allowance is spent: the next block runs at tier 1.
     std::uint64_t run_regions(std::uint64_t allowance) {
+        if (limits_.request_cancelled) {
+            check_request();
+            allowance = std::min(allowance, request_check_at_ - steps_);
+        }
         allowance = std::min(allowance, frames_.remaining_steps());
         std::uint64_t total = 0;
 #ifdef NEURA_WASM_RUNTIME

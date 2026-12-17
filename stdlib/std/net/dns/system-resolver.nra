@@ -5,8 +5,8 @@ import * from Std.Core.Result;
 /// @brief The operating system's resolver (getaddrinfo) through the host service `neura.net.resolve` version 1.
 ///
 /// The host call is a private binding with exactly the signature of `Std.Net.Internal.Sockets.resolve`; this
-/// module parses the address texts it returns and checks the family. The service blocks every task while it
-/// waits, which is why `StubResolver` exists.
+/// module parses the address texts it returns and checks the family. With the Linux DNS pool, sibling tasks can
+/// run during resolution. Without it, the service blocks every task while it waits.
 /// @see [Std.Net.Dns.SystemResolver](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-SystemResolver)
 .Since("0.3.0")
 export let SystemResolver = module (
@@ -52,6 +52,6 @@ export let SystemResolver = module (
     };
 
     /// @brief `neura.net.resolve` version 1, as `Std.Net.Internal.Sockets.resolve` binds it: the system resolver
-    /// (getaddrinfo), which blocks every task while it waits.
+    /// (getaddrinfo), which overlaps sibling tasks when the Linux host attaches a DNS pool.
     let host_resolve = func(host: string, family: int) -> AddressesOutcome host("neura.net.resolve", 1);
 );

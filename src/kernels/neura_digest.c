@@ -2,6 +2,12 @@
  * stdlib/std/digest/sha256.nra and crc32.nra. */
 #include "neura_digest.h"
 
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER)
+#include <cpuid.h>
+#include <immintrin.h>
+#define NEURA_SHA_X86 1
+#endif
+
 static const uint32_t sha256_round_constants[64] = {
     0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
     0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
@@ -81,6 +87,50 @@ static void sha256_compress(uint32_t h[8], const uint8_t* block) {
     h[6] += g;
     h[7] += hh;
 }
+
+#ifdef NEURA_SHA_X86
+/* Dispatch once for a long contiguous input. Short and partial blocks
+ * keep the portable compressor, including final padding. */
+static int sha256_accelerated(void) {
+    unsigned a, b, c, d;
+    return __get_cpuid(1, &a, &b, &c, &d) && (c & bit_SSSE3) &&
+           __get_cpuid_count(7, 0, &a, &b, &c, &d) && (b & bit_SHA);
+}
+
+__attribute__((target("sha,ssse3")))
+static void sha256_blocks(uint32_t h[8], const uint8_t* bytes, uint64_t blocks) {
+    const __m128i swap = _mm_setr_epi8(3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12);
+    const __m128i badc = _mm_shuffle_epi32(_mm_loadu_si128((const __m128i*)h), 0xb1);
+    const __m128i fehg = _mm_shuffle_epi32(_mm_loadu_si128((const __m128i*)(h + 4)), 0xb1);
+    /* SHA256RNDS2 expects ABEF and CDGH, most significant word first. */
+    __m128i abef = _mm_unpacklo_epi64(fehg, badc);
+    __m128i cdgh = _mm_unpackhi_epi64(fehg, badc);
+    for (; blocks; --blocks, bytes += 64) {
+        const __m128i initial_abef = abef, initial_cdgh = cdgh;
+        __m128i w[4];
+        for (unsigned t = 0; t < 16; ++t) {
+            const unsigned i = t & 3;
+            if (t < 4) {
+                w[i] = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i*)(bytes + 16 * i)), swap);
+            } else {
+                /* W[t-7] straddles the last two vectors. */
+                const __m128i last = w[(i + 3) & 3];
+                const __m128i middle = _mm_alignr_epi8(last, w[(i + 2) & 3], 4);
+                const __m128i first = _mm_sha256msg1_epu32(w[i], w[(i + 1) & 3]);
+                w[i] = _mm_sha256msg2_epu32(_mm_add_epi32(first, middle), last);
+            }
+            const __m128i k = _mm_loadu_si128((const __m128i*)(sha256_round_constants + 4 * t));
+            const __m128i wk = _mm_add_epi32(w[i], k);
+            cdgh = _mm_sha256rnds2_epu32(cdgh, abef, wk);
+            abef = _mm_sha256rnds2_epu32(abef, cdgh, _mm_shuffle_epi32(wk, 0xee));
+        }
+        abef = _mm_add_epi32(abef, initial_abef);
+        cdgh = _mm_add_epi32(cdgh, initial_cdgh);
+    }
+    _mm_storeu_si128((__m128i*)h, _mm_shuffle_epi32(_mm_unpackhi_epi64(abef, cdgh), 0xb1));
+    _mm_storeu_si128((__m128i*)(h + 4), _mm_shuffle_epi32(_mm_unpacklo_epi64(abef, cdgh), 0xb1));
+}
+#endif
 
 /* The unpacked form of the state bytes. */
 typedef struct sha256_context {
@@ -167,6 +217,13 @@ static void sha256_add(sha256_context* ctx, const uint8_t* bytes, uint64_t count
         sha256_compress(ctx->h, ctx->pending);
         ctx->pending_length = 0;
     }
+#ifdef NEURA_SHA_X86
+    if (count - i >= 1024 && sha256_accelerated()) {
+        const uint64_t blocks = (count - i) / 64;
+        sha256_blocks(ctx->h, bytes + i, blocks);
+        i += blocks * 64;
+    }
+#endif
     while (count - i >= 64) {
         sha256_compress(ctx->h, bytes + i);
         i += 64;

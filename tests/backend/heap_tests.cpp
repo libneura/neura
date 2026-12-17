@@ -63,6 +63,48 @@ NEURA_TEST(heap, handles_count_up_and_are_never_reused) {
     check_equal(heap.next_live(c), std::uint64_t{0}, "no live handle after the last");
 }
 
+NEURA_TEST(heap, delayed_mapping_preserves_first_page_and_holes) {
+    for (const bool enter_native : {false, true}) {
+        Heap heap;
+        const auto keep = heap.create_object(1, 1);
+        const auto ref = live(heap, keep);
+        const auto drop = heap.create_text(EntryKind::Text, 3, "drop");
+        heap.free(drop);
+        check(heap.mapped_handles() == 0, "small heap needs no flat mapping");
+        if (enter_native) heap.prepare_native_handles();
+        while (heap.last_handle() <= Heap::handle_page_mask()) heap.create_object(1, 0);
+        check(live(heap, keep) == ref && !heap.find(drop), "publish existing slots including holes");
+        check(!heap.find(0) && !heap.find(heap.last_handle() + 1), "reserved slots stay empty");
+        heap.free(keep);
+        check(!heap.find(keep), "free after publishing the mapping");
+        check(heap.check().empty(), "consistent after publishing the mapping");
+    }
+}
+
+NEURA_TEST(heap, sequence_barriers_remember_each_old_owner_until_promotion) {
+    Heap heap;
+    const auto list = heap.create_filled(EntryKind::List, 1, ElementWidth::W8, 1, 0);
+    const auto array = heap.create_filled(EntryKind::Array, 1, ElementWidth::W8, 1, 0);
+    heap.flag_old_through(array);
+    const auto young = heap.create_filled(EntryKind::List, 1, ElementWidth::W8, 1, 0);
+    heap.set_element(live(heap, young), 0, list);
+    check(!heap.old_gen_dirty(), "writing a young sequence needs no old scan");
+    heap.set_element(live(heap, list), 0, young);
+    heap.append(live(heap, list), young);
+    heap.set_element(live(heap, array), 0, young);
+    check(!heap.old_elements_written() && !heap.old_writes_dirty(), "known owners avoid both coarse scans");
+    std::vector<Heap::Ref> logged;
+    heap.visit_old_log([&](Heap::Ref ref) { logged.push_back(ref); });
+    check(logged == std::vector{live(heap, list), live(heap, array)}, "growth and overwrite share one entry");
+    heap.take_old_log([](Heap::Ref) {});
+    check(!heap.old_gen_dirty(), "promotion drains the log");
+    heap.append(live(heap, list), array);
+    check(heap.old_gen_dirty(), "after promotion the owner can be logged again");
+    heap.free(list);
+    heap.visit_old_log([](Heap::Ref) { check(false, "a freed owner stayed in the log"); });
+    check(heap.old_writes_dirty(), "an exact old generation must observe the free");
+}
+
 NEURA_TEST(heap, retained_cell_storage_has_independent_reachability) {
     Heap heap;
     const auto cell = heap.create_object(7, 1);

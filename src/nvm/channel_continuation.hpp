@@ -39,6 +39,7 @@ public:
     static constexpr unsigned max_steps = 48;
     unsigned steps = 0;
     unsigned extra_depth = 0;
+    bool reads_heap = false;
     std::uint32_t take_type = nvr::absent;
 
     // Build from a contiguous interpreter sample. Never infer a value
@@ -141,6 +142,7 @@ public:
             }
             case Kind::State: {
                 if (e.result_slot == nvr::absent) return false;
+                reads_heap = true;
                 Op op{nullptr, next, e.immediate};
                 if (e.operation == State::ReadGlobal && values.empty()) {
                     op.kind = Read::Global;
@@ -179,10 +181,12 @@ public:
         return true;
     }
 
-    // No allocation, safepoint or mutation until every guard has passed.
-    // The caller ensures serialized heap access and sufficient step budget.
+    // The caller serializes shared reads. Only charge after every guard
+    // passes, immediately before the nonthrowing frame commit. If another
+    // worker consumed the last credits the interpreter takes the exact trap.
+    template<class Charge>
     bool run(ParallelFrameStack& fs, const Heap& heap, const std::vector<std::uint64_t>& globals,
-             const std::vector<std::uint8_t>& initialized, std::uint64_t take) {
+             const std::vector<std::uint8_t>& initialized, std::uint64_t take, Charge charge) {
         auto& caller = fs.frames()[fs.depth() - 2];
         auto* slots = fs.current_slot_data() - caller.slot_count;
         auto* flags = fs.current_init_data() - caller.slot_count;
@@ -212,7 +216,7 @@ public:
             } else {
                 if (!words[op.input[0]]) return false;
                 const auto ref = heap.find(words[op.input[0]]);
-                if (!ref) return false;
+                if (!ref || heap.kind(ref) != EntryKind::Object) return false;
                 if (op.kind == Read::Tag) words[op.out] = heap.type(ref);
                 else {
                     if (op.arg >= heap.field_count(ref) || !heap.initialized(ref, op.arg)) return false;
@@ -220,6 +224,7 @@ public:
                 }
             }
         }
+        if (!charge(steps)) return false;
         caller.current_block = caller_block;
         target.base_slot = fs.current().base_slot;
         fs.current() = target;

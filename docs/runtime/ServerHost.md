@@ -208,6 +208,12 @@ polls its channel once: a worker whose channel is readable then (it sent somethi
 discarded. A frame a defective worker writes after that check would be read as the start of the next request's
 response; with one request per worker no such frame can reach another request.
 
+### In-process execution on Linux
+
+The experimental `--isolation=in-process` mode keeps a separate execution and service state for each request. It checks cancellation and elapsed time at execution checkpoints and before host effects. Process isolation remains the default.
+
+For network-enabled task images importing TCP connect or system resolution, the host attaches a shared DNS pool after forking. Four workers serve up to 256 admitted jobs. A waiting task yields to its siblings. Version 1 of `neura.net.resolve` retains its non-cancellable task contract. A resolver call can finish after a request ends, using its own copies of the inputs. See [host services](NVM.md#host-services) for limits and failures.
+
 ## Requests and failures
 
 The host rejects before any worker runs: a malformed request line or field, a folded field, a missing or repeated `Host`, both `Content-Length` and `Transfer-Encoding` (400); a transfer coding other than `chunked` or an unknown method (501); a head over S-5 (431); a `Content-Length` over S-6 (413). It answers `Expect: 100-continue` before it reads the body. Requests on one connection are served one at a time, in order, with keep-alive.

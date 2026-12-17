@@ -352,6 +352,34 @@ NEURA_TEST(tier, the_shadow_oracle_checks_programs_and_reports_a_difference_thre
     }
 }
 
+NEURA_TEST(tier, request_interrupts_keep_programs_and_do_not_leak_between_runs) {
+    const auto image = build_program({tier_program(environment, "program-calls")});
+    nvm::TierCache cache(image, eager_programs());
+    const std::vector<std::string> args{"calls", "20"};
+    const auto reference = run_captured(image, limits_at(0), std::nullopt, args);
+    std::atomic<bool> stop{false};
+    auto limits = limits_at(2, &cache);
+    limits.request_cancelled = &stop;
+    check_same(run_captured(image, limits, std::nullopt, args), reference, "interruptible execution");
+    if (programs_run()) check(cache.statistics().steps.region > 0, "interruptible runs enter regions");
+    for (const auto tier : {0, 1, 2}) {
+        limits.tier = static_cast<std::uint8_t>(tier);
+        for (const bool cancel : {true, false}) {
+            stop = cancel;
+            limits.request_deadline = cancel ? nvm::PendingOperation::no_deadline : 0;
+            bool stopped = false;
+            try {
+                run_captured(image, limits, std::nullopt, args);
+            } catch (const std::runtime_error& error) {
+                stopped = std::string_view(error.what()) == (cancel ? "request cancelled" : "request deadline passed");
+            }
+            check(stopped, "an interrupted request cannot execute its first block");
+        }
+    }
+    limits.request_deadline = nvm::PendingOperation::no_deadline;
+    check_same(run_captured(image, limits, std::nullopt, args), reference, "fresh request, shared cache");
+}
+
 NEURA_TEST(tier, a_block_observer_runs_below_tier_2) {
     // Regions and programs do not call the observer for their blocks.
     const auto image = build_program({tier_program(environment, "program-calls")});

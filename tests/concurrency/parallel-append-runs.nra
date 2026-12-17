@@ -1,0 +1,14 @@
+import Std.Collections.Lists as lists;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+
+let AppendRuns = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last parts = lists.filled<string>(3, "12345678901234567890");
+        parts.append("abcdefghijklmnopq");
+        parts.remove_at(1);
+        console.println("{} {}", parts.version, strings.join(parts, "----"));
+        return program.ExitCode.Ok;
+    };
+);

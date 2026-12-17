@@ -51,7 +51,7 @@ struct TierOptions {
         options.tier3 = Tier3::Off;
         options.defer_proofs = true;
         options.attempt_work = std::uint64_t{1} << 19;
-        options.attempt_search = std::chrono::milliseconds(8);
+        options.attempt_search = std::chrono::milliseconds(2);
         return options;
     }
 
@@ -620,6 +620,15 @@ private:
 // depend on thresholds, the time budget, and thread timing.
 std::string describe(const TierStatistics& statistics);
 
+// Single microseconds through 127 distinguish a 100 us pause from one
+// that missed the latency target. Retain logarithmic buckets above that.
+constexpr std::size_t pause_bucket(std::uint64_t us) {
+    return us < 128 ? static_cast<std::size_t>(us) : 120 + std::bit_width(us);
+}
+constexpr std::uint64_t pause_upper_us(std::size_t bucket) {
+    return bucket < 128 ? bucket : bucket < 184 ? (std::uint64_t{1} << (bucket - 120)) - 1 : UINT64_MAX;
+}
+
 // The wall time of a command's runs by what they were doing, for the last
 // line of `neura run --tier-stats` (docs/runtime/NVM.md, "Controls"). It is
 // one timeline: every moment from its start belongs to the category current
@@ -668,7 +677,7 @@ public:
             else collection_cpu_ns_ += static_cast<std::uint64_t>(stop - collection_cpu_start_);
             const auto us = static_cast<std::uint64_t>(std::chrono::ceil<std::chrono::microseconds>(elapsed).count());
             ++collection_intervals_;
-            ++collection_us_[std::bit_width(us)];
+            ++collection_us_[pause_bucket(us)];
             if (us > max_collection_us_) max_collection_us_ = us;
         }
         since_ = now;
@@ -730,7 +739,7 @@ private:
     Clock::duration searching_{};
     Clock::duration collection_mark_{};
     Clock::duration collection_sweep_{};
-    std::array<std::uint64_t, 65> collection_us_{};
+    std::array<std::uint64_t, pause_bucket(UINT64_MAX) + 1> collection_us_{};
     static std::int64_t thread_cpu_ns() noexcept;
     std::int64_t collection_cpu_start_ = 0;
     std::uint64_t collection_cpu_ns_ = 0;

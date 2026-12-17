@@ -52,6 +52,13 @@ inline constexpr const char* exhausted_work = "the overflow analysis ran out of 
 // once. Thread-safe.
 class GraphProofs {
 public:
+#ifdef __EMSCRIPTEN__
+    // Single-threaded browser driver. The next idle turn always resumes
+    // the same block before starting another. No partial lowering escapes.
+    LiftResult idle_hint(const nvr::Image& image, std::uint32_t function, std::uint32_t block,
+                         const LiftedForm& hint, std::uint64_t work);
+    bool idle_pending() const { return idle_.has_value(); }
+#endif
     // Empty when the graph's proofs hold, else the rejection. With `work`,
     // the case analysis is bounded (overflow.hpp); a verdict that ran out of
     // work is exhausted_work and is not remembered, but what the analysis
@@ -65,6 +72,17 @@ public:
 
 private:
     std::mutex mutex_;
+#ifdef __EMSCRIPTEN__
+    struct Idle {
+        const nvr::Block* block;
+        const LiftedForm* hint;
+        std::shared_ptr<const LoweredBlock> lowered;
+        ProofAdvice advice;
+        std::shared_ptr<const OverflowProof> partial;
+        std::uint64_t work;
+    };
+    std::optional<Idle> idle_;
+#endif
     std::map<std::uint32_t, std::string> verdicts_;
     // The furthest analysis of each graph that ran out of work, resumed by
     // the next attempt (overflow.hpp).

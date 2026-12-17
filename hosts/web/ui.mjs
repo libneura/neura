@@ -3,7 +3,7 @@
 // (nvm.js) calls these methods with converted arguments; a method returns its
 // result, { error } with a host error code, or a promise of either.
 import { DomRoot, InvalidBatch, RootFault, domMembers as dom, focusElement } from './dom.mjs';
-import { decodeCommit, encodeEvents, WireError } from './ui-wire.mjs';
+import { decodeCommit, decodedCommitHandlers, encodeEvents, WireError } from './ui-wire.mjs';
 
 const ERROR = Object.freeze({ notFound: 1, alreadyExists: 3, invalidInput: 4, cancelled: 15, other: 100 });
 const COALESCED = new Set(['pointermove', 'scroll']);
@@ -73,6 +73,14 @@ export class UiHost {
         this.#document = document;
         this.#limits = { ...UI_LIMITS, ...limits };
         this.#assetBase = assetBase;
+        decodedCommitHandlers.set(this, {
+            method: UiHost.#standardCommit,
+            apply: (handle, operations) => {
+                const entry = this.#root(handle);
+                if (!entry || !operations) return { error: ERROR.invalidInput };
+                return this.#applyCommit(entry, operations);
+            },
+        });
     }
 
     // Events queued across every root, for the adapter's hasPendingEvents.
@@ -132,6 +140,8 @@ export class UiHost {
         return template;
     }
 
+    static #standardCommit = UiHost.prototype.commit;
+
     commit(handle, bytes, { markPrivate } = {}) {
         const entry = this.#root(handle);
         if (!entry) return { error: ERROR.invalidInput };
@@ -142,6 +152,10 @@ export class UiHost {
             if (error instanceof WireError) return { error: ERROR.invalidInput };
             throw error;
         }
+        return this.#applyCommit(entry, operations, markPrivate);
+    }
+
+    #applyCommit(entry, operations, markPrivate) {
         // Protect the whole trace before any key, input or submit event can expose
         // credentials, including when a login is cancelled or never sent.
         if (markPrivate && operations.some(op => op.op === 'attribute' && (

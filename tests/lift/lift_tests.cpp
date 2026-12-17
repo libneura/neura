@@ -790,6 +790,22 @@ NEURA_TEST(overflow, unrefined_and_bounded_proofs_agree_with_the_full_proof) {
         check(bounded.wires[w].lo == full.wires[w].lo && bounded.wires[w].hi == full.wires[w].hi,
               "wire " + std::to_string(w) + " has the same interval");
     }
+    // Force each time check to yield. No timer precision assumption, and
+    // a suspended prefix cannot certify the output lanes.
+    const auto expired = std::chrono::steady_clock::time_point::min();
+    auto sliced = lift::prove_no_overflow(graph, true, nullptr, nullptr, nullptr, lift::AdviceUse::none, &expired);
+    check(sliced.exhausted && !lift::lanes_are_bits(sliced, graph, lanes), "a suspended proof is not accepted");
+    while (sliced.exhausted) {
+        const auto before = sliced.node;
+        sliced = lift::prove_no_overflow(graph, true, nullptr, &sliced, nullptr, lift::AdviceUse::none, &expired);
+        check(sliced.safe || sliced.node > before, "each slice settles more nodes");
+    }
+    check(sliced.safe && sliced.wires.size() == full.wires.size() && lift::lanes_are_bits(sliced, graph, lanes),
+          "time slicing proves the same graph");
+    for (std::size_t w = 0; w < full.wires.size(); ++w) {
+        check(sliced.wires[w].lo == full.wires[w].lo && sliced.wires[w].hi == full.wires[w].hi,
+              "the timed proof preserves every interval");
+    }
     // Resumed in small pieces, the analysis settles a few nodes at a time
     // and ends with the proof the unbounded analysis finds.
     // A node that needs more than a piece makes no progress until the

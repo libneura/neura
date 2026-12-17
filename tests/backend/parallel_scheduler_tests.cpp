@@ -1250,6 +1250,17 @@ void test_scheduler_limits_budget_and_invalid_options() {
         check(threw, "SchedulerMode::Parallel with ScheduleChooser must throw std::invalid_argument");
     }
 
+    // The entry argument array needs a handle before any worker starts.
+    {
+        StandardHostFixture host;
+        nvm::RunLimits limits;
+        limits.scheduler_mode = nvm::SchedulerMode::Parallel;
+        limits.max_handles = 0;
+        const auto res = nvm::run(img, host.bind(img), {}, limits);
+        check(!res.completed && res.trap.kind == nvm::TrapKind::HandleLimit && res.steps == 0 &&
+                  res.peak_tasks == 0, "handle limit during initialization must be a pre-dispatch trap");
+    }
+
     // max_tasks limit enforcement.
     {
         StandardHostFixture host;

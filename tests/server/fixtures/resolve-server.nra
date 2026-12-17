@@ -1,0 +1,28 @@
+import Std.App as app;
+import Std.Core.Result as result;
+import Std.Net.Dns.SystemResolver as resolver;
+import Std.Program as program;
+import * from Std.Core.Unit;
+
+const resolve = func() -> int {
+    return match (resolver.resolve("127.0.0.1", resolver.Ipv4Only)) {
+        result.Result.Ok(addresses) => addresses.length,
+        result.Result.Err(_) => -1,
+    };
+};
+
+const handle = func(request: app.Request) -> result.Result<app.Response> {
+    let count = 0;
+    scope {
+        last first = spawn resolve();
+        last second = spawn resolve();
+        count = first.join() + second.join();
+    }
+    return result.Result<app.Response>.Ok(app.text(200, count.to_string()));
+};
+
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode =>
+        app.run(new func(context: app.Context) -> result.Result<Unit> =>
+            context.serve(app.handler_of(handle)));
+);

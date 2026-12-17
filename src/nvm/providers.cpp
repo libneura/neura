@@ -1315,6 +1315,10 @@ bool sleep_precisely(std::int64_t nanos) {
 
 StandardServices::StandardServices(ConsoleSink& output, ConsoleSink& error, ConsoleSource& input,
                                    Capabilities capabilities)
+    : StandardServices(output, error, input, std::move(capabilities), nullptr) {}
+
+StandardServices::StandardServices(ConsoleSink& output, ConsoleSink& error, ConsoleSource& input,
+                                   Capabilities capabilities, const nvr::Image* application)
     : output_(output), error_(error), input_(input), capabilities_(std::move(capabilities)),
       tables_(std::make_unique<Tables>()) {
     for (const auto& prefix : capabilities_.fs_prefixes) {
@@ -1516,6 +1520,18 @@ StandardServices::StandardServices(ConsoleSink& output, ConsoleSink& error, Cons
         if (!fill_entropy(bytes.data(), bytes.size())) return fail(host_error::other);
         return HostCompletion::ok(bytes_value(std::move(bytes)));
     });
+
+    // A request still owns fresh service state. Skip building hundreds of
+    // unused handlers if its entire import table is covered by these
+    // services and the application host. bind() checks signatures as usual.
+    if (application && std::ranges::all_of(application->imports, [&](const auto& import) {
+            if (import.name.starts_with("neura.http.server.") || import.name.starts_with("neura.app.") ||
+                import.name.starts_with("neura.sql.") || import.name == "neura.console.write_line") return true;
+            return std::ranges::any_of(services_, [&](const auto& service) {
+                const auto& signature = service->signature();
+                return signature.name == import.name && signature.version == import.interface_version;
+            });
+        })) return;
 
     // The ui and history groups are served by a browser page (docs/runtime/Providers.md, "UI services"). A native
     // run binds them, so that an image that mounts a component loads, and answers every request with error 14.

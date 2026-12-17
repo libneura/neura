@@ -37,6 +37,8 @@ struct Host {
     explicit Host(const nvm::Capabilities& capabilities, nvm::ServerExchange* exchange = nullptr,
                   std::uint64_t response_bytes = nvm::default_response_bytes,
                   nvm::SqlExchange* sql_exchange = nullptr);
+    Host(const nvm::Capabilities& capabilities, nvm::ServerExchange* exchange, std::uint64_t response_bytes,
+         nvm::SqlExchange* sql_exchange, const nvr::Image* application_image);
 };
 
 struct RunOptions {

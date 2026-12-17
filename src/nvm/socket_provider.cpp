@@ -8,6 +8,9 @@
 // timeout.
 
 #include "provider_internal.hpp"
+#if defined(__linux__) && !defined(NEURA_NUMERIC_ADDRESSES_ONLY)
+#include "dns_blocking.hpp"
+#endif
 
 #include "platform/socket.hpp"
 #include "sigpipe_guard.hpp"
@@ -998,6 +1001,79 @@ int wait_for_events(int descriptor, short events, std::int64_t timeout_nanos) {
     }
 }
 
+#ifndef NEURA_NUMERIC_ADDRESSES_ONLY
+HostCompletion resolve_addresses(const std::string& host, std::int32_t family, std::size_t limit) {
+    HostValue list;
+    addrinfo hints{};
+    hints.ai_family = family == 4 ? AF_INET : family == 6 ? AF_INET6 : AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* found = nullptr;
+    if (const int code = ::getaddrinfo(host.c_str(), nullptr, &hints, &found); code != 0) {
+        return fail(code == EAI_NONAME ? host_error::not_found : host_error::other);
+    }
+    std::unique_ptr<addrinfo, decltype(&::freeaddrinfo)> guard(found, ::freeaddrinfo);
+    for (const auto* entry = found; entry != nullptr; entry = entry->ai_next) {
+        char text_form[NI_MAXHOST] = {};
+        if (::getnameinfo(entry->ai_addr, entry->ai_addrlen, text_form, sizeof text_form, nullptr, 0,
+                          NI_NUMERICHOST) != 0) {
+            continue;
+        }
+        const std::string address = text_form;
+        const bool seen = std::any_of(list.elements.begin(), list.elements.end(),
+                                      [&](const HostValue& value) { return value.bytes == address; });
+        if (!seen) {
+            if (list.elements.size() >= limit) return fail(host_error::other);
+            list.elements.push_back(bytes_value(address));
+        }
+    }
+    return HostCompletion::ok(std::move(list));
+}
+
+#ifdef __linux__
+// Workers own the input and the resolver list. The driver alone observes
+// the capability, the deadline and any logical retirement of the request.
+std::variant<HostCompletion, PendingOperation> begin_resolve(const HostRequest& request, BlockingPool& pool,
+                                                            bool granted, std::int64_t deadline) {
+    if (!granted) return denied();
+    if (!pool.belongs_to_current_process()) return fail(host_error::unsupported);
+    const auto& host = request.arguments.at(0).bytes;
+    const auto family = as_int32(request.arguments.at(1));
+    if (host.size() > max_tcp_dns_host_bytes || !usable_text(host) || (family != 0 && family != 4 && family != 6))
+        return fail(host_error::invalid_input);
+    if (numeric_shorthand(host)) return fail(host_error::not_found);
+    if (deadline != PendingOperation::no_deadline && request.now >= deadline) return fail(host_error::timed_out);
+    struct Lookup {
+        std::optional<BlockingPool::Ticket> ticket;
+        ~Lookup() { if (ticket) ticket->cancel(); }
+    };
+    auto lookup = std::make_shared<Lookup>();
+    auto submitted = pool.submit([](HostValue input) {
+        return resolve_addresses(input.bytes, as_int32(input), max_tcp_dns_addresses);
+    }, HostValue{static_cast<std::uint64_t>(family), host});
+    if (!submitted.ticket) return fail(host_error::busy);
+    lookup->ticket = std::move(submitted.ticket);
+    PendingOperation op;
+    op.wait_source = lookup->ticket->wait_source();
+    op.deadline = deadline;
+    op.expire = [lookup] {
+        lookup->ticket->cancel();
+        return fail(host_error::timed_out);
+    };
+    op.attempt = [lookup](bool cancelled) -> std::optional<HostCompletion> {
+        if (cancelled) lookup->ticket->cancel();
+        auto result = lookup->ticket->take();
+        if (!result) return std::nullopt;
+        if (result->outcome == BlockingPool::Outcome::Completed && result->answer)
+            return std::move(*result->answer);
+        if (result->outcome == BlockingPool::Outcome::Cancelled) return fail(host_error::cancelled);
+        if (result->outcome == BlockingPool::Outcome::Stopped) return fail(host_error::busy);
+        return fail(host_error::other);
+    };
+    return op;
+}
+#endif
+#endif
+
 } // namespace
 
 void add_socket_transport_services(const Adder& add, StandardServices::Tables& tables, const Capabilities& capabilities,
@@ -1227,9 +1303,9 @@ void add_socket_transport_services(const Adder& add, StandardServices::Tables& t
         const auto& host = request.arguments.at(0).bytes;
         const auto family = as_int32(request.arguments.at(1));
         if (!usable_text(host) || (family != 0 && family != 4 && family != 6)) return fail(host_error::invalid_input);
-        HostValue list;
         if (numeric_shorthand(host)) return fail(host_error::not_found);
 #ifdef NEURA_NUMERIC_ADDRESSES_ONLY
+        HostValue list;
         sockaddr_storage address{};
         socklen_t length = 0;
         if (!numeric_address(host, 0, address, length)) return fail(host_error::unsupported);
@@ -1237,28 +1313,10 @@ void add_socket_transport_services(const Adder& add, StandardServices::Tables& t
         ::getnameinfo(reinterpret_cast<sockaddr*>(&address), length, text_form, sizeof text_form, nullptr, 0,
                       NI_NUMERICHOST);
         list.elements.push_back(bytes_value(text_form));
-#else
-        addrinfo hints{};
-        hints.ai_family = family == 4 ? AF_INET : family == 6 ? AF_INET6 : AF_UNSPEC;
-        hints.ai_socktype = SOCK_STREAM;
-        addrinfo* found = nullptr;
-        if (const int code = ::getaddrinfo(host.c_str(), nullptr, &hints, &found); code != 0) {
-            return fail(code == EAI_NONAME ? host_error::not_found : host_error::other);
-        }
-        for (const auto* entry = found; entry != nullptr; entry = entry->ai_next) {
-            char text_form[NI_MAXHOST] = {};
-            if (::getnameinfo(entry->ai_addr, entry->ai_addrlen, text_form, sizeof text_form, nullptr, 0,
-                              NI_NUMERICHOST) != 0) {
-                continue;
-            }
-            const std::string address = text_form;
-            const bool seen = std::any_of(list.elements.begin(), list.elements.end(),
-                                          [&](const HostValue& value) { return value.bytes == address; });
-            if (!seen) list.elements.push_back(bytes_value(address));
-        }
-        ::freeaddrinfo(found);
-#endif
         return HostCompletion::ok(std::move(list));
+#else
+        return resolve_addresses(host, family, std::numeric_limits<std::size_t>::max());
+#endif
     });
 
     // A datagram, or with UDP_GRO (option 14) several coalesced datagrams of
@@ -2736,3 +2794,26 @@ void add_seqpacket_services(const Adder& add, const OverlapAdder& cancellable, S
 }
 
 } // namespace neura::nvm::provider
+
+namespace neura::nvm {
+
+void StandardServices::attach_post_fork_dns_pool([[maybe_unused]] std::shared_ptr<BlockingPool> pool) {
+#if defined(__linux__) && !defined(NEURA_NUMERIC_ADDRESSES_ONLY)
+    if (!pool || !pool->belongs_to_current_process() || tables_->dns_pool)
+        throw std::invalid_argument("provide exactly one DNS pool created after the last fork");
+    // The registry already holds service pointers. Install the asynchronous
+    // entry in place, retaining the v1 synchronous handler and cancel policy.
+    for (const auto& service : services_) {
+        if (service->signature().name != "neura.net.resolve" || service->signature().version != 1) continue;
+        service->begin_ = [this](const HostRequest& request) {
+            return provider::begin_resolve(request, *tables_->dns_pool, capabilities_.net, request_deadline_);
+        };
+        break;
+    }
+    tables_->dns_pool = std::move(pool);
+#else
+    throw std::invalid_argument("asynchronous TCP DNS is not supported by this build");
+#endif
+}
+
+} // namespace neura::nvm

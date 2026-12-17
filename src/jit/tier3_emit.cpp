@@ -43,6 +43,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace neura::jit::native {
@@ -109,6 +110,7 @@ x64::Label trampoline(Assembler& a) {
     for (const auto r : {x64::rbx, x64::rbp, x64::r12, x64::r13, x64::r14, x64::r15}) a.push(r);
     a.alu(Alu::sub, S64, x64::rsp, Imm32{8});
     a.mov(S64, context, x64::rdi);
+    a.mov(S64, Mem::at(context, off::object_limit), Imm32{0});
     a.mov(S64, counter, Mem::at(context, off::C));
     a.mov(S64, frame, Mem::at(context, off::slots));
     a.call(Rm(x64::rsi));
@@ -762,7 +764,15 @@ private:
 
     // ---- helper calls ---------------------------------------------------------
 
+    void discard_object_limit() {
+        a_.mov(S64, Mem::at(context, off::object_limit), Imm32{0});
+    }
+
     void call_helper(std::int32_t offset) {
+        // A helper can collect, recycle pages, or change the cell count.
+        // Direct native calls share the allowance with the caller.
+        if (offset != off::evaluate && offset != off::check_reference && offset != off::enter && offset != off::check_heap)
+            discard_object_limit();
         a_.call(Mem::at(context, offset));
         // A push or pop may have moved the frame arenas.
         a_.mov(S64, frame, Mem::at(context, off::slots));
@@ -834,8 +844,34 @@ private:
 
     // ---- instructions ---------------------------------------------------------
 
+    bool count_operations_ = [] {
+        const auto* mode = std::getenv("NEURA_TIER3_COUNTS");
+        return mode && std::string_view(mode) == "1";
+    }();
+
+    void count_operation(const Step& step) {
+        using Counts = t3::Context::Operations;
+        std::int32_t offset;
+        switch (step.kind) {
+        case Kind::Helper: offset = offsetof(Counts, helper); break;
+        case Kind::FastOp: offset = offsetof(Counts, fast_op); break;
+        case Kind::Lookup: offset = offsetof(Counts, lookup); break;
+        case Kind::AllocObject: offset = offsetof(Counts, allocate); break;
+        case Kind::Append:
+        case Kind::StoreField:
+        case Kind::StoreElement:
+            if (!step.ref_write) return;
+            offset = offsetof(Counts, barrier);
+            break;
+        default: return;
+        }
+        a_.alu(Alu::add, S64, Mem::at(context, static_cast<std::int32_t>(offsetof(t3::Context, operations)) + offset),
+               Imm32{1});
+    }
+
     void emit(const mir::Inst& inst, const mir::InstAllocation& ia) {
         const auto& step = l_.steps[inst.opcode];
+        if (count_operations_) count_operation(step);
         if (reads_counter(step.kind)) materialize();
         switch (step.kind) {
         case Kind::Const:
@@ -1758,10 +1794,9 @@ private:
                 a_.bind(handle);
             }
             const auto slow_lookup = a_.label();
-            a_.mov(S64, scratch, Mem::at(context, o3::handle_table));
-            a_.alu(Alu::cmp, S64, h, Mem::at(scratch, static_cast<std::int32_t>(offsetof(H::HandleTable, flat_limit))));
+            a_.alu(Alu::cmp, S64, h, Mem::at(context, o3::flat_capacity));
             a_.jcc(Cond::ae, slow_lookup);
-            a_.mov(S64, scratch, Mem::at(scratch, static_cast<std::int32_t>(offsetof(H::HandleTable, flat))));
+            a_.mov(S64, scratch, Mem::at(context, o3::flat_handles));
             if (d != h) {
                 a_.mov(S64, d, Mem::at(scratch, h, 8, 0));
                 a_.test(S64, d, d);
@@ -1906,13 +1941,15 @@ private:
                 a_.mov(S64, scratch, Mem::at(context, o3::gc_sequence_write));
                 a_.mov(S8, Mem::at(scratch, 0), Imm32{1});
             }
-            if (!load && step.ref_write) {
-                // Only the data pointer is here, so whether the sequence is
-                // old is not known.
-                a_.mov(S64, scratch, Mem::at(context, o3::old_gen_dirty));
-                a_.mov(S8, Mem::at(scratch, H::old_elements_offset()), Imm32{1});
-            }
             const auto val_use = step.b_constant ? 2U : 3U;
+            if (!load && step.ref_write) {
+                if (ia.uses.size() > val_use + 1) {
+                    mark_old_dirty(gpr(ia.uses[val_use + 1]));
+                } else {
+                    a_.mov(S64, scratch, Mem::at(context, o3::old_gen_dirty));
+                    a_.mov(S8, Mem::at(scratch, H::old_elements_offset()), Imm32{1});
+                }
+            }
             const auto access = [&](std::uint64_t bytes) {
                 const auto at = Mem::at(p, i, static_cast<unsigned>(bytes), 0);
                 if (load) load_heap_payload(inst.defs[0].vreg.cls, ia.defs[0], at, bytes);
@@ -1952,7 +1989,7 @@ private:
             const auto e = gpr(ia.uses[0]);
             store_heap_payload(inst.uses[1].vreg.cls, ia.uses[1], field(e, step.imm, step.index), 8);
             dirty_row(e);
-            if (step.ref_write) mark_old_dirty(e, true);
+            if (step.ref_write) mark_old_dirty(e);
             set_bit(Mem::at(e, displacement(H::initialized_offset() + 8 * (step.imm / 64))), static_cast<unsigned>(step.imm % 64));
             return;
         }
@@ -1978,7 +2015,9 @@ private:
             check_status(Label{}, false);
             return;
         case Kind::AllocObject: return allocate(inst, ia, step);
-        case Kind::Append: return append(inst, ia, step);
+        case Kind::Append:
+            discard_object_limit();
+            return append(inst, ia, step);
         case Kind::FastOp: return fast_op(inst, ia, step);
         case Kind::TextEqual: return text_equal(ia);
         case Kind::TextKernel: return text_kernel(inst, ia, step);
@@ -2165,6 +2204,46 @@ private:
         a_.bind(done);
     }
 
+    // h is the last assigned handle on entry. On success it names the
+    // new slot and page points to its owner. Small objects can share a
+    // conservative allowance until the page, handle or cell limit.
+    void check_allocation(Gpr h, Gpr page, Gpr t, Label slow, std::uint64_t fields, bool small) {
+        namespace o3 = nvm::tier3::offsets;
+        a_.alu(Alu::cmp, S64, h, Mem::at(context, o3::max_handles));
+        a_.jcc(Cond::ae, slow);
+        cells_fit(1 + fields, t, slow);
+        if (small) {
+            // scratch holds next_collection - live. Reserve conservatively
+            // for four cells per handle, including mixed object layouts.
+            // Clamp before adding to avoid wrapping near the handle limit.
+            a_.shift(Shift::shr, S64, scratch, Imm8{2});
+            a_.mov(S64, t, Mem::at(context, o3::max_handles));
+            a_.alu(Alu::sub, S64, t, h);
+            a_.alu(Alu::cmp, S64, t, scratch);
+            a_.cmov(Cond::a, S64, t, scratch);
+            a_.alu(Alu::add, S64, t, h);
+        }
+        // The page of the handle exists.
+        a_.alu(Alu::add, S64, h, Imm32{1});
+        a_.mov(S64, page, h);
+        a_.shift(Shift::shr, S64, page, Imm8{static_cast<std::uint8_t>(H::handle_page_bits())});
+        a_.mov(S64, scratch, Mem::at(context, o3::handle_table));
+        a_.alu(Alu::cmp, S64, page, Mem::at(scratch, static_cast<std::int32_t>(offsetof(H::HandleTable, count))));
+        a_.jcc(Cond::ae, slow);
+        a_.mov(S64, scratch, Mem::at(scratch, static_cast<std::int32_t>(offsetof(H::HandleTable, pages))));
+        a_.mov(S64, page, Mem::at(scratch, page, 8, 0));
+        a_.test(S64, page, page);
+        a_.jcc(Cond::e, slow);
+        if (small) {
+            a_.mov(S64, scratch, h);
+            a_.alu(Alu::or_, S64, scratch, imm32(H::handle_page_mask()));
+            a_.alu(Alu::cmp, S64, t, scratch);
+            a_.cmov(Cond::a, S64, t, scratch);
+            a_.mov(S64, Mem::at(context, o3::object_page), page);
+            a_.mov(S64, Mem::at(context, o3::object_limit), t);
+        }
+    }
+
     // AllocObject (design 6.7): inline when the pool is in use and the
     // reference would allocate without a collection, a limit, a new window,
     // a new page or a new chunk; every condition is decided before the first
@@ -2195,20 +2274,24 @@ private:
         a_.jcc(Cond::e, slow);
         a_.mov(S64, words, Mem::at(context, o3::allocator));
         a_.mov(S64, h, last_at);
-        a_.alu(Alu::cmp, S64, h, Mem::at(context, o3::max_handles));
-        a_.jcc(Cond::ae, slow);
-        cells_fit(1 + fields, t, slow);
-        // The page of the handle exists.
-        a_.alu(Alu::add, S64, h, Imm32{1});
-        a_.mov(S64, page, h);
-        a_.shift(Shift::shr, S64, page, Imm8{static_cast<std::uint8_t>(H::handle_page_bits())});
-        a_.mov(S64, scratch, Mem::at(context, o3::handle_table));
-        a_.alu(Alu::cmp, S64, page, Mem::at(scratch, static_cast<std::int32_t>(offsetof(H::HandleTable, count))));
-        a_.jcc(Cond::ae, slow);
-        a_.mov(S64, scratch, Mem::at(scratch, static_cast<std::int32_t>(offsetof(H::HandleTable, pages))));
-        a_.mov(S64, page, Mem::at(scratch, page, 8, 0));
-        a_.test(S64, page, page);
-        a_.jcc(Cond::e, slow);
+        const bool small = fields <= 3 && !t3::concurrent_variant(f_.variant);
+        if (small) {
+            const auto checked = a_.label();
+            const auto refill = a_.label();
+            a_.alu(Alu::cmp, S64, h, Mem::at(context, o3::object_limit));
+            a_.jcc(Cond::ae, refill);
+            a_.mov(S64, page, Mem::at(context, o3::object_page));
+            a_.alu(Alu::add, S64, h, Imm32{1});
+            a_.bind(checked);
+            cold_.push_back([this, refill, checked, h, page, t, slow, fields] {
+                a_.bind(refill);
+                check_allocation(h, page, t, slow, fields, true);
+                a_.jmp(checked);
+            });
+        } else {
+            discard_object_limit();
+            check_allocation(h, page, t, slow, fields, false);
+        }
         // A free block of the class, or room in its chunk.
         const auto pop = a_.label();
         const auto have = a_.label();
@@ -2274,21 +2357,19 @@ private:
     }
 
     // A reference was written into `entry`. If it is an old entry
-    // (Heap::OldWrites): an object goes into the log, once, and loses the flag
-    // that brought it here; a sequence, or an object the log has no room for,
-    // sets the record's byte.
-    void mark_old_dirty(Gpr entry, bool object) {
+    // (Heap::OldWrites), log its owner once and clear the flag.
+    void mark_old_dirty(Gpr entry) {
         const auto dirty = a_.label();
         const auto back = a_.label();
         const auto flags = Mem::at(entry, static_cast<std::int32_t>(H::flags_offset()));
         a_.test(S8, flags, Imm32{H::old_gen_flag_mask()});
         a_.jcc(Cond::ne, dirty);
         a_.bind(back);
-        cold_.push_back([this, dirty, back, entry, flags, object] {
+        cold_.push_back([this, dirty, back, entry, flags] {
             a_.bind(dirty);
             a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::old_gen_dirty));
-            if (!object || entry == scratch) {
-                a_.mov(S8, Mem::at(scratch, object ? 0 : H::old_elements_offset()), Imm32{1});
+            if (entry == scratch) {
+                a_.mov(S8, Mem::at(scratch, 0), Imm32{1});
                 a_.jmp(back);
                 return;
             }
@@ -2388,7 +2469,7 @@ private:
         a_.mov(S64, Mem::at(e, static_cast<std::int32_t>(H::count_offset())), count);
         a_.alu(Alu::add, S64, Mem::at(e, static_cast<std::int32_t>(H::list_version_offset())), Imm32{1});
         dirty_row(e);
-        if (step.ref_write) mark_old_dirty(e, false);
+        if (step.ref_write) mark_old_dirty(e);
         count_cells(1, live);
         a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), Imm32{1});
         check_heap();

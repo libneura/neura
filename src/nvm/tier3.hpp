@@ -943,6 +943,10 @@ struct Context {
     // code allocates inline only when `fast_allocation` is set (the pool is
     // in use, no fleet shares the cells, no heap log records writes).
     const void* handle_table = nullptr;
+    // Stable mapping for the entire activation. Zero capacity selects
+    // the checked page walk, including when no mapping was available.
+    const void* flat_handles = nullptr;
+    std::uint64_t flat_capacity = 0;
     void* allocator = nullptr;
     std::uint64_t* globals = nullptr;
     std::uint8_t* global_initialized = nullptr;
@@ -951,6 +955,11 @@ struct Context {
     std::uint64_t* peak_cells = nullptr;
     std::uint64_t max_handles = 0;
     std::uint64_t fast_allocation = 0;
+    // Within a native chain, through object_limit inclusive the handle
+    // page exists and every remaining handle can charge four cells. No
+    // allocation or charge happens until the inline store commits.
+    std::uint64_t object_limit = 0;
+    void* object_page = nullptr;
     // Inline allocations and appends made, for the statistics.
     std::uint64_t fast_allocations = 0;
     std::uint64_t fast_appends = 0;
@@ -983,6 +992,11 @@ struct Context {
         // success, or 0 without modifying the heap to fall back to slow_path.
         std::uint64_t (*fast_op)(Context*, std::uint64_t spec, const std::uint64_t* arguments, std::uint32_t count);
     } heap_functions{};
+
+    // Execution-local counts. Only instrumented machine code writes them.
+    struct Operations {
+        std::uint64_t helper, fast_op, lookup, allocate, barrier;
+    } operations{};
 };
 
 // The offsets native code uses.
@@ -1058,6 +1072,8 @@ inline constexpr std::int32_t size = static_cast<std::int32_t>(sizeof(CalleeCell
 namespace offsets {
 inline constexpr std::int32_t region = static_cast<std::int32_t>(offsetof(Context, region));
 inline constexpr std::int32_t handle_table = static_cast<std::int32_t>(offsetof(Context, handle_table));
+inline constexpr std::int32_t flat_handles = static_cast<std::int32_t>(offsetof(Context, flat_handles));
+inline constexpr std::int32_t flat_capacity = static_cast<std::int32_t>(offsetof(Context, flat_capacity));
 inline constexpr std::int32_t allocator = static_cast<std::int32_t>(offsetof(Context, allocator));
 inline constexpr std::int32_t globals = static_cast<std::int32_t>(offsetof(Context, globals));
 inline constexpr std::int32_t global_initialized = static_cast<std::int32_t>(offsetof(Context, global_initialized));
@@ -1065,6 +1081,8 @@ inline constexpr std::int32_t live_cells = static_cast<std::int32_t>(offsetof(Co
 inline constexpr std::int32_t next_collection = static_cast<std::int32_t>(offsetof(Context, next_collection));
 inline constexpr std::int32_t peak_cells = static_cast<std::int32_t>(offsetof(Context, peak_cells));
 inline constexpr std::int32_t max_handles = static_cast<std::int32_t>(offsetof(Context, max_handles));
+inline constexpr std::int32_t object_limit = static_cast<std::int32_t>(offsetof(Context, object_limit));
+inline constexpr std::int32_t object_page = static_cast<std::int32_t>(offsetof(Context, object_page));
 inline constexpr std::int32_t fast_allocation = static_cast<std::int32_t>(offsetof(Context, fast_allocation));
 inline constexpr std::int32_t fast_allocations = static_cast<std::int32_t>(offsetof(Context, fast_allocations));
 inline constexpr std::int32_t gc_sequence_write = static_cast<std::int32_t>(offsetof(Context, gc_sequence_write));

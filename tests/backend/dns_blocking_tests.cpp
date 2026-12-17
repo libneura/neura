@@ -113,6 +113,69 @@ public:
     std::int64_t time = 0;
 };
 
+void resolve_integration() {
+    const auto pool = std::make_shared<BlockingPool>(1, 1);
+    StringSink output, error;
+    StringSource input("");
+    Capabilities cap;
+    cap.net = true;
+    StandardServices enabled(output, error, input, cap), denied(output, error, input, {});
+    HostRegistry live, restricted;
+    enabled.register_all(live);
+    denied.register_all(restricted);
+    auto* resolve = live.find("neura.net.resolve", 1);
+    check(resolve && !resolve->overlapping(), "unconfigured resolver changed");
+    enabled.attach_post_fork_dns_pool(pool);
+    denied.attach_post_fork_dns_pool(pool);
+    check(resolve->overlapping() && !resolve->cancellable(), "expected v1 overlap without cancellation");
+    const auto request = [](std::string name, std::uint64_t family) {
+        HostRequest req;
+        req.arguments = {{0, std::move(name)}, {family, {}}};
+        return req;
+    };
+    const auto reject = [&](HostRequest req, std::uint32_t code) {
+        const auto result = std::get<HostCompletion>(resolve->begin(req));
+        check(!result.success && result.value.bits == code, "wrong resolver rejection");
+    };
+    auto local = request("localhost", 0);
+    auto refused = restricted.find("neura.net.resolve", 1)->begin(local);
+    check(std::get<HostCompletion>(refused).value.bits == host_error::capability_denied, "resolver bypassed grant");
+    reject(request("127.1", 0), host_error::not_found);
+    reject(request("localhost", 1), host_error::invalid_input);
+    reject(request(std::string("a\0b", 3), 4), host_error::invalid_input);
+    reject(request(std::string(max_tcp_dns_host_bytes + 1, 'x'), 0), host_error::invalid_input);
+    Clock clock;
+    PendingRequests pending(clock);
+    for (auto req : {local, request("127.0.0.1", 4), request("::1", 6), request("::1", 4)}) {
+        auto reference = resolve->invoke(req);
+        auto started = resolve->begin(req);
+        check(std::holds_alternative<PendingOperation>(started), "resolver blocked the driver");
+        pending.add(10, std::move(started), false);
+        std::vector<PendingRequests::Done> done;
+        until([&] { done = pending.poll(); return !done.empty(); });
+        check(done.size() == 1 && done.front().completion.success == reference.success &&
+              done.front().completion.value == reference.value, "resolution changed address order or error");
+    }
+    enabled.set_request_deadline(10);
+    park_lookup = true;
+    pending.add(11, resolve->begin(local), false);
+    check(entered.try_acquire_for(2s), "system resolver never started");
+    auto queued = begin(*pool, "localhost", 80, false);
+    reject(local, host_error::busy);
+    pending.add(12, HostCompletion::ok(), false);
+    auto sibling = pending.poll();
+    check(sibling.size() == 1 && sibling.front().sequence == 12, "stalled lookup blocked a sibling");
+    clock.time = 10;
+    auto expired = pending.poll();
+    check(expired.size() == 1 && expired.front().sequence == 11 &&
+          expired.front().completion.value.bits == host_error::timed_out, "driver deadline lost");
+    release_lookup.release();
+    until([&] { return queued.physically_finished(); });
+    check(pending.poll().empty(), "late resolution escaped into another request");
+    local.now = 10;
+    reject(local, host_error::timed_out);
+}
+
 void provider_integration() {
     struct Listener {
         int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
@@ -260,6 +323,7 @@ int main() {
         check(std::holds_alternative<DnsUnsupported>(submit_tcp_dns(pool, "localhost", 80, false)),
               "numeric-only build accepted threaded DNS");
 #else
+        resolve_integration();
         provider_integration();
         compare(pool, "localhost", 8080, false);
         compare(pool, "127.0.0.1", 65535, false);

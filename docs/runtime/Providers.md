@@ -27,6 +27,7 @@ Version 1 of `neura.modules.lookup` takes the selector, an operation name and a 
 | `neura_wasm_interface` | none | `uint32` version |
 | `neura_wasm_open` | image pointer and size, argument table and count, grant text pointer and size, tier 0 to 2 (plus `0x100` to form tier 2 regions instead of function programs, for measurements only), step limit (`uint64`, 0 for the default) | A run handle, or 0 with the reason in `neura_wasm_error` |
 | `neura_wasm_advance` | run, step budget 1 to 4,096 | A pointer to the 88-byte report below |
+| `neura_wasm_advance_ui` (optional) | same as `neura_wasm_advance` | Same report, allowing compact UI commits |
 | `neura_wasm_respond` | run, completion pointer and size | Success; answers the request the last report named |
 | `neura_wasm_deliver` | run, sequence (`uint64`), completion pointer and size | Success; valid only after a `poll` or `waiting` report |
 | `neura_wasm_clock` | run, task clock reading in nanoseconds (`int64`) | The number of timers and deadlines that expired, or -1 |
@@ -48,13 +49,15 @@ The report:
 | 24 | `uint64` sequence | `host`: the request; `cancel`: the request to cancel |
 | 32 | `int64` deadline | `poll` and `waiting` with a timer: when the earliest timer is due |
 | 40 | `uint32` signal | 0 `yield`, 1 `completed`, 2 `trapped`, 3 `host`, 4 `poll`, 5 `waiting`, 6 `cancel` |
-| 44 | `uint32` flags | 1: the request overlaps; 2: it can be cancelled; 4: a timer is armed |
+| 44 | `uint32` flags | 1: the request overlaps; 2: it can be cancelled; 4: a timer is armed, 8: compact UI commit |
 | 48 | `{ pointer, size }` | `trapped`: the diagnostic; `host`: the encoded arguments |
 | 56, 60, 64, 68 | `int32` status, `uint32` reason, function, block | `completed` and `trapped` |
 | 72 | `{ pointer, size }` | `host`: the service name |
 | 80 | `uint32` version | `host`: the service's interface version |
 
 The pointers in a report stay valid until the next call into the run. The adapter copies what it needs at once, because a call that grows memory detaches earlier views of it.
+
+The optional `neura_wasm_advance_ui` export can report a synchronous `neura.ui.commit/1` with flags equal to 8. The signed word at offset 32 then holds the root handle. The pointer and size at 48 describe the original version 1 operation bytes in linear memory. The adapter imports `ui-wire.mjs` alongside `nvm.js` and decodes those bytes before any callback can invalidate the view. Only the built-in UI handler in a driven run uses this form. Tracing, manual stepping, replacement handlers and modules without that export keep the ordinary argument encoding. Custom handlers receive owned bytes.
 
 ### Value wire
 
@@ -110,7 +113,9 @@ The slice and proof rules of the [browser runtime](../design/Apps030.md#executio
 
 ### Idle proofs
 
-A browser run proves blocks only on idle callbacks, one attempt at a time, and each attempt is bounded so that it stays a short task on the page's main thread (budget B-W7). The overflow analysis of one attempt gets at most 2^19 work units, about 8 ms of native work, and a search at most 8 ms of wall time. An attempt that runs out keeps what the analysis settled, and the block is queued again at its next visit; the next attempt resumes there, so a graph that needs more work than one attempt allows is proven over several idle callbacks. A block stays on tier 0 for the rest of the run only when an attempt settles nothing more than the one before it. A search cut short is tried again while the image's search budget of 250 ms lasts. These bounds change which blocks are lifted, never what a run does. Native hosts keep their unbounded attempts.
+A browser run proves blocks on idle callbacks. The overflow analysis has at most 2^19 work units per attempt. Search has a 2 ms time target per attempt and a 250 ms budget per image. A search that runs out of time can retry while that budget lasts.
+
+While proving a new hint, the runtime keeps the lowered form and structural advice across idle turns. Refined overflow analysis checks for a yield every 64 complete nodes with a 1 ms target. A yield retains the wire intervals, groups and remaining work and puts the block first in the idle queue. Only a completed proof can publish a lowering. Regeneration, the initial interval scan and output checks can still exceed 5 ms. If the whole work allowance runs out, the next visit can retry while the analysis makes progress. Until then the block runs on tier 0. Native hosts retain their usual proof policy.
 
 The default browser adapter can start several consecutive attempts within one idle callback. It checks for pending work and the remaining idle time between attempts, and starts no further attempt after 2 ms of work. An individual attempt can exceed that interval. Custom schedulers retain one attempt per callback. The default yield uses the browser scheduler or a message port to avoid nested timer delays.
 

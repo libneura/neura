@@ -2419,6 +2419,10 @@ private:
             // grows past it takes whatever the system gives the rest.
             constexpr std::size_t small_page_bytes = std::size_t{2} << 20;
             (void)::madvise(mapped, std::min(small_page_bytes, flat_capacity * sizeof(Entry*)), MADV_NOHUGEPAGE);
+            // The record names the table from here on, whether or not the
+            // caller's next allocation succeeds (a failed adoption keeps a
+            // heap that check() accepts).
+            publish_handle_table();
         }
 #endif
     }

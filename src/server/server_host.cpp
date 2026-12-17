@@ -41,6 +41,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <list>
 #include <fstream>
 #include <future>
 #include <iostream>
@@ -938,11 +939,9 @@ public:
     // Serialize the drain boundary with both paths to S-1. A waiter must
     // not need a running worker to exit before it can send its 503.
     void begin_drain() {
-        {
-            std::lock_guard lock(admission_mutex_);
-            draining = true;
-        }
-        slot_free_.notify_all();
+        std::lock_guard lock(admission_mutex_);
+        draining = true;
+        for (auto* waiter : slot_waiters_) waiter->wake.notify_one();
     }
 
     void log(std::uint32_t level, std::string_view id, std::string_view message,
@@ -1099,19 +1098,41 @@ private:
     // by one client address. A request from an address at S-16 waits in S-3
     // as one that finds S-1 full does, so one client cannot take every slot:
     // others are served while its requests wait or time out.
+    // Whether `peer` could take a slot now. Called with admission_mutex_ held.
+    bool slot_fits(const std::string& peer) const {
+        if (running_ >= options_.max_workers) return false;
+        const auto found = held_by_client_.find(peer);
+        return found == held_by_client_.end() || found->second < client_workers_;
+    }
+
     bool admit(Clock::time_point deadline, const std::string& peer) {
         std::unique_lock lock(admission_mutex_);
-        const auto fits = [&] {
-            if (running_ >= options_.max_workers) return false;
-            const auto found = held_by_client_.find(peer);
-            return found == held_by_client_.end() || found->second < client_workers_;
-        };
-        if (!fits()) {
+        if (!slot_fits(peer)) {
             if (draining.load() || waiting_ >= options_.max_queue) return false;
             ++waiting_;
-            const bool got = slot_free_.wait_until(lock, deadline, [&] { return fits() || draining.load(); });
+            SlotWaiter self(peer);
+            const auto place = slot_waiters_.insert(slot_waiters_.end(), &self);
+            bool got = false;
+            for (;;) {
+                if (slot_fits(peer) || draining.load()) {
+                    got = true;
+                    break;
+                }
+                if (self.wake.wait_until(lock, deadline) == std::cv_status::timeout) {
+                    got = slot_fits(peer) || draining.load();
+                    break;
+                }
+                // Woken for a slot another request took first: wait again,
+                // as eligible as before.
+                self.signalled = false;
+            }
+            slot_waiters_.erase(place);
             --waiting_;
-            if (!got) return false;
+            if (!got || draining.load() || Clock::now() >= deadline) {
+                // A slot this waiter was woken for goes to the next one.
+                if (self.signalled) wake_slot_waiter();
+                return false;
+            }
         }
         // The slot can become free during drain or after the deadline
         // while the waiter is still reacquiring the mutex.
@@ -1121,16 +1142,26 @@ private:
         return true;
     }
 
-    void release(const std::string& peer) {
-        {
-            std::lock_guard lock(admission_mutex_);
-            --running_;
-            if (const auto found = held_by_client_.find(peer); found != held_by_client_.end() && --found->second == 0) {
-                held_by_client_.erase(found);
-            }
+    // Wakes the first waiter, in arrival order, that the free slot fits:
+    // waiters differ in which slot they can take (S-16). Waking one rather
+    // than all keeps each release from waking every queued connection.
+    // Called with admission_mutex_ held.
+    void wake_slot_waiter() {
+        for (auto* waiter : slot_waiters_) {
+            if (waiter->signalled || !slot_fits(waiter->peer)) continue;
+            waiter->signalled = true;
+            waiter->wake.notify_one();
+            return;
         }
-        // Waiters differ in which slot they can take (S-16), so all are woken.
-        slot_free_.notify_all();
+    }
+
+    void release(const std::string& peer) {
+        std::lock_guard lock(admission_mutex_);
+        --running_;
+        if (const auto found = held_by_client_.find(peer); found != held_by_client_.end() && --found->second == 0) {
+            held_by_client_.erase(found);
+        }
+        wake_slot_waiter();
     }
 
     // The worker's options after --worker or --zygote, without the image.
@@ -2435,7 +2466,14 @@ private:
     std::atomic<std::uint64_t> sequence_{0};
 
     std::mutex admission_mutex_;
-    std::condition_variable slot_free_;
+    // A request waiting for an S-1 slot, in slot_waiters_ while it waits.
+    struct SlotWaiter {
+        explicit SlotWaiter(const std::string& waiting) : peer(waiting) {}
+        const std::string& peer;
+        std::condition_variable wake;
+        bool signalled = false; // Woken for a free slot it has not yet taken.
+    };
+    std::list<SlotWaiter*> slot_waiters_;
     std::size_t running_ = 0;
     std::size_t waiting_ = 0;
     std::size_t client_workers_ = 1;

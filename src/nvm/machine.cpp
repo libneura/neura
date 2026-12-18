@@ -2719,6 +2719,22 @@ private:
             record_.slot_size = slots;
         }
 
+        // Writes the header of a native frame (tier3::Context::native_frame)
+        // whose slots and flags are already at `base` in the arenas, which
+        // hold them: the header array grows if it must, the arenas do not.
+        void push_native(std::uint32_t function, std::size_t base, std::size_t slot_count, std::uint32_t return_slot,
+                         std::uint32_t return_block, const void* called_from,
+                         std::size_t frame_limit = detail::addressable_bytes / sizeof(FrameHeader)) {
+            const auto frames = detail::add_elements(record_.size, 1, frame_limit);
+            const auto slots = base + slot_count;
+            if (base < record_.slot_size || slots > record_.slot_capacity)
+                throw std::logic_error("tier 3: a native frame outside the slot arena");
+            reserve(frames, record_.slot_size, frame_limit);
+            headers_[record_.size] = FrameHeader{function, 0, return_slot, return_block, base, false, called_from};
+            record_.size = frames;
+            record_.slot_size = slots;
+        }
+
         void pop_back() {
             if (!budgets.empty() && budgets.back().depth == record_.size) budgets.pop_back();
             --record_.size;
@@ -22383,6 +22399,8 @@ private:
     // the values a deoptimization stub stores, by SSA value.
     bool tier3_native_ = false;
     std::vector<std::uint64_t> tier3_values_;
+    // The native frames tier3_native_sync writes, innermost first.
+    std::vector<std::uint64_t*> tier3_native_chain_;
     // The native callee cells (tier3::CalleeCell), by function, sized when a
     // native activation starts (tier3_publish).
     std::vector<tier3::CalleeCell> tier3_cells_;

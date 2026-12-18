@@ -370,7 +370,8 @@ NEURA_TEST(tier3, the_affine_heap_guard_runs_at_the_int16_limit_and_replays_widt
 
         const auto stats = cache.statistics();
         // Grid is the only callee the driver calls in its 100-iteration loop.
-        check(stats.native.cell_entries >= 90, "the driver repeatedly enters native callees directly");
+        check(stats.native.cell_entries + stats.native.native_calls >= 90,
+              "the driver repeatedly enters native callees directly");
         check_equal(stats.native.guards, mode == "ok" ? std::uint64_t{0} : std::uint64_t{1},
                     "affine guard failures for " + mode);
         if (mode != "ok") {

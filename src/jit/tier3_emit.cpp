@@ -178,9 +178,11 @@ public:
 
         // Cold code.
         for (std::size_t i = 0; i < cold_.size(); ++i) cold_[i]();
+        cold_emitted_ = true;
         if (have_decoder_) stub_decoder();
         for (const auto& [key, label] : tails_) {
             a_.bind(label);
+            sync_frames();
             a_.mov(S64, x64::rdi, context);
             a_.mov(S32, x64::rsi, imm32(key.first));
             a_.mov(S32, x64::rdx, imm32(key.second));
@@ -240,6 +242,9 @@ private:
     std::uint64_t pending_ = 0;
     Label ret_outcome_, exception_exit_, trapped_exit_, left_exit_;
     std::vector<std::function<void()>> cold_;
+    bool cold_emitted_ = false;
+    // Calls between machine code with native frames (t3::Context::native_frame).
+    const bool native_frames_ = t3::native_frames_enabled() && t3::fast_calls(f_.variant);
     // The target of an unchecked operation's failure branch (cold: ud2).
     Label unreachable_;
     bool have_unreachable_ = false;
@@ -709,6 +714,7 @@ private:
         a_.bind(constants_done);
         a_.movzx(S32, x64::rdx, S8, Rm(Mem::at(x64::rsp, 8 * saved_words)));
         a_.alu(Alu::add, S64, x64::rsp, Imm32{8 * (saved_words + 1)});
+        sync_frames();
         a_.mov(S64, x64::rdi, context);
         a_.mov(S32, x64::rsi, header(0));
         a_.call(Mem::at(context, off::deoptimize));
@@ -768,11 +774,63 @@ private:
         a_.mov(S64, Mem::at(context, off::object_limit), Imm32{0});
     }
 
+    // With native frames: the frames past the stack's innermost one written
+    // to it (t3::Context::sync_frames) when the frame register is past it,
+    // keeping every register a helper's arguments use. rsp is aligned.
+    void sync_frames() {
+        if (!native_frames_) return;
+        const auto cold = a_.label();
+        const auto back = a_.label();
+        // Every caller-saved register (a helper's arguments, the stub
+        // decoder's table), on a stack aligned for the call: the deoptimize
+        // paths run with words pushed.
+        const auto body = [this] {
+            static constexpr Gpr kept[] = {x64::rdi, x64::rsi, x64::rdx, x64::rcx, x64::r8,
+                                           x64::r9,  x64::rax, x64::r10, x64::r11, x64::r11};
+            a_.push(x64::rbp);
+            a_.mov(S64, x64::rbp, x64::rsp);
+            a_.alu(Alu::and_, S64, x64::rsp, Imm32{-16});
+            for (const auto r : kept) a_.push(r);
+            a_.mov(S64, Mem::at(context, off::native_frame), frame);
+            a_.mov(S64, x64::rdi, context);
+            a_.call(Mem::at(context, off::sync_frames));
+            for (auto i = std::size(kept); i-- > 0;) a_.pop(kept[i]);
+            a_.mov(S64, x64::rsp, x64::rbp);
+            a_.pop(x64::rbp);
+        };
+        a_.alu(Alu::cmp, S64, frame, Mem::at(context, off::slots));
+        if (cold_emitted_) {
+            // Already in the cold code (a deoptimization tail): in line.
+            a_.jcc(Cond::e, back);
+            body();
+            a_.bind(back);
+            return;
+        }
+        a_.jcc(Cond::ne, cold);
+        a_.bind(back);
+        cold_.push_back([this, cold, back, body] {
+            a_.bind(cold);
+            body();
+            a_.jmp(back);
+        });
+    }
+
+    // The address of the initialized flag of the slot at `at` bytes from the
+    // frame register, in `d`.
+    void native_flags(Gpr d) {
+        a_.mov(S64, d, frame);
+        a_.shift(Shift::shr, S64, d, Imm8{3});
+        a_.alu(Alu::add, S64, d, Mem::at(context, off::flag_bias));
+    }
+
     void call_helper(std::int32_t offset) {
         // A helper can collect, recycle pages, or change the cell count.
         // Direct native calls share the allowance with the caller.
         if (offset != off::evaluate && offset != off::check_reference && offset != off::enter && offset != off::check_heap)
             discard_object_limit();
+        // The enter helper runs with the callee's frame pushed (and the
+        // native frames written before the push).
+        if (offset != off::evaluate && offset != off::enter) sync_frames();
         a_.call(Mem::at(context, offset));
         // A push or pop may have moved the frame arenas.
         a_.mov(S64, frame, Mem::at(context, off::slots));
@@ -936,7 +994,8 @@ private:
         }
         case Kind::EntryFlag: {
             const auto d = gpr(ia.defs[0]);
-            a_.mov(S64, d, Mem::at(context, off::flags));
+            if (native_frames_) native_flags(d);
+            else a_.mov(S64, d, Mem::at(context, off::flags));
             a_.movzx(S32, d, S8, Mem::at(d, displacement(step.index)));
             return;
         }
@@ -1275,7 +1334,8 @@ private:
         }
         bool flags = false;
         const auto flags_base = [&] {
-            if (!flags) a_.mov(S64, scratch, Mem::at(context, off::flags));
+            if (!flags && native_frames_) native_flags(scratch);
+            else if (!flags) a_.mov(S64, scratch, Mem::at(context, off::flags));
             flags = true;
         };
         // Known flags of slots in a row go in one store (store_bytes); a
@@ -1401,8 +1461,28 @@ private:
         const auto slow = a_.label();
         const auto record = x64::rax, size = x64::rcx, t = x64::rdx, header = x64::rdi, caller = x64::r8,
                    at = x64::r9, arena = x64::r10;
-        a_.alu(Alu::cmp, S32, Mem::at(context, off::native_depth), Imm32{1});
-        a_.jcc(Cond::be, slow);
+        if (native_frames_) {
+            // A native frame (past the stack's innermost one) returns to its
+            // caller's code, which writes the result: the frame register
+            // goes back to the caller's slots from the link.
+            const auto stacked = a_.label();
+            a_.alu(Alu::cmp, S64, frame, Mem::at(context, off::slots));
+            a_.jcc(Cond::e, stacked);
+            a_.alu(Alu::add, S64, counter, Imm32{1});
+            a_.mov(S64, x64::rax, x64::rsi);
+            a_.mov(S64, frame, Mem::at(frame, -16));
+            a_.mov(S32, x64::rcx, imm32(static_cast<std::uint32_t>(t3::Outcome::Return)));
+            a_.jmp(ret_outcome_);
+            a_.bind(stacked);
+            // A written native frame returns to native code too.
+            a_.mov(S32, x64::rcx, Mem::at(context, off::native_depth));
+            a_.alu(Alu::add, S64, x64::rcx, Mem::at(context, off::native_frames));
+            a_.alu(Alu::cmp, S64, x64::rcx, Imm32{1});
+            a_.jcc(Cond::be, slow);
+        } else {
+            a_.alu(Alu::cmp, S32, Mem::at(context, off::native_depth), Imm32{1});
+            a_.jcc(Cond::be, slow);
+        }
         a_.mov(S64, record, Mem::at(context, off::frames));
         a_.mov(S64, size, Mem::at(record, frame_off::size));
         a_.alu(Alu::cmp, S64, size, Imm32{2});
@@ -1508,8 +1588,19 @@ private:
                               count <= frame_size->second;
         const auto pushed = a_.label();
         const auto entered = a_.label();
+        const auto widths = f_.call_widths.find(static_cast<std::uint32_t>(step.imm));
+        auto fallback = a_.label();
+        auto done = a_.label();
+        const bool native = in_place && native_frames_ && frame_size->second + link_words <= max_unrolled_frame &&
+                            widths != f_.call_widths.end() && widths->second.size() == count;
+        if (native) {
+            native_call(step, count, frame_size->second, widths->second, fallback);
+            a_.jmp(done);
+            a_.bind(fallback);
+        }
         if (in_place) {
             const auto slow = a_.label();
+            sync_frames();
             inline_push(step, count, frame_size->second, slow);
             const auto helper_path = a_.label();
             enter_from_cell(step, count, helper_path, entered);
@@ -1538,6 +1629,114 @@ private:
         a_.mov(S64, frame, Mem::at(context, off::slots));
         a_.test(S32, x64::rcx, x64::rcx);
         a_.jcc(Cond::ne, ret_outcome_);
+        if (native) a_.bind(done);
+    }
+
+    // A call with a native frame (t3::Context::native_frame): the callee's
+    // slots after the caller's and three link words (the caller's block,
+    // which the callee's code overwrites through the context's block; the
+    // caller's slots; the call's t3::NativeLink), with the flags
+    // FrameStack::push gives them, and no header. The checks of
+    // enter_from_cell and inline_push, with the native frames counted in the
+    // frame stack, the native depth and the arena; `fallback` when one fails.
+    // The callee returns with the frame register at the caller's slots
+    // (inline_pop); the caller writes the result and the return block, as a
+    // pop does.
+    static constexpr std::uint32_t link_words = 3;
+    void native_call(const Step& step, std::uint32_t count, std::uint32_t slots, const std::vector<std::uint8_t>& widths,
+                     Label fallback) {
+        const auto& exit = *f_.exits[step.index];
+        const auto callee = static_cast<std::uint32_t>(step.imm);
+        const auto cell = [&](std::int32_t field) {
+            return Mem::at(x64::rdx, displacement(std::uint64_t{callee} * static_cast<std::uint32_t>(t3::cell_offsets::size) +
+                                                  static_cast<std::uint32_t>(field)));
+        };
+        for (std::uint32_t i = 0; i < count; ++i) {
+            if (widths[i] >= 64) continue;
+            a_.mov(S64, x64::rcx, Mem::at(x64::rsp, static_cast<std::int32_t>(8 * i)));
+            a_.shift(Shift::shr, S64, x64::rcx, Imm8{widths[i]});
+            a_.jcc(Cond::ne, fallback);
+        }
+        a_.mov(S64, x64::rdx, Mem::at(context, off::callee_cells));
+        a_.mov(S64, x64::rax, cell(t3::cell_offsets::entry));
+        a_.test(S64, x64::rax, x64::rax);
+        a_.jcc(Cond::e, fallback);
+        // The machine stack: the native depth and the native frames.
+        a_.mov(S64, x64::rcx, Mem::at(context, off::native_frames));
+        a_.mov(S32, x64::r8, Mem::at(context, off::native_depth));
+        a_.alu(Alu::add, S64, x64::r8, x64::rcx);
+        a_.alu(Alu::cmp, S64, x64::r8, imm32(t3::max_native_depth));
+        a_.jcc(Cond::ae, fallback);
+        // The frame limit: the stack's frames, the native frames (written or
+        // not, at most that many), this one, and the callee's inlined ones.
+        a_.mov(S64, x64::r9, Mem::at(context, off::frames));
+        a_.mov(S64, x64::r9, Mem::at(x64::r9, frame_off::size));
+        a_.alu(Alu::add, S64, x64::r9, cell(t3::cell_offsets::frames));
+        a_.lea(S64, x64::r9, Mem::at(x64::r9, x64::rcx, 1, 1));
+        a_.alu(Alu::cmp, S64, x64::r9, Mem::at(context, off::max_frames));
+        a_.jcc(Cond::a, fallback);
+        // The arena.
+        const auto callee_at = static_cast<std::int32_t>(8 * (f_.slot_count + link_words));
+        a_.lea(S64, x64::rsi, Mem::at(frame, callee_at));
+        a_.lea(S64, x64::r9, Mem::at(x64::rsi, static_cast<std::int32_t>(8 * slots)));
+        a_.alu(Alu::cmp, S64, x64::r9, Mem::at(context, off::slot_end));
+        a_.jcc(Cond::a, fallback);
+        a_.alu(Alu::add, S64, x64::rcx, Imm32{1});
+        a_.mov(S64, Mem::at(context, off::native_frames), x64::rcx);
+        // The links.
+        a_.mov(S64, x64::r10, Mem::at(context, off::block));
+        a_.mov(S32, x64::r9, Mem::at(x64::r10));
+        a_.mov(S64, Mem::at(x64::rsi, -24), x64::r9);
+        a_.mov(S32, Mem::at(x64::r10), Imm32{0});
+        a_.mov(S64, Mem::at(x64::rsi, -16), frame);
+        const auto link = a_.label();
+        a_.lea(S64, x64::r9, Mem::rip_relative(link));
+        a_.mov(S64, Mem::at(x64::rsi, -8), x64::r9);
+        data_.push_back([this, link, callee, slots, result_slot = exit.result_slot, resume = exit.resume] {
+            a_.align(8);
+            a_.bind(link);
+            a_.data32(callee);
+            a_.data32(slots);
+            a_.data32(result_slot);
+            a_.data32(resume);
+            a_.data32(0);
+            a_.data32(0);
+            a_.data64(reinterpret_cast<std::uint64_t>(f_.programs.front()));
+        });
+        // The arguments and the flags.
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const auto at = static_cast<std::int32_t>(8 * i);
+            a_.mov(S64, x64::r9, Mem::at(x64::rsp, at));
+            a_.mov(S64, Mem::at(x64::rsi, at), x64::r9);
+        }
+        std::vector<std::uint8_t> flags(link_words + slots, 0);
+        std::fill_n(flags.begin() + link_words, std::min(count, slots), std::uint8_t{1});
+        a_.mov(S64, x64::r9, x64::rsi);
+        a_.shift(Shift::shr, S64, x64::r9, Imm8{3});
+        a_.alu(Alu::add, S64, x64::r9, Mem::at(context, off::flag_bias));
+        a_.alu(Alu::sub, S64, x64::r9, Imm32{static_cast<std::int32_t>(link_words)});
+        store_bytes(x64::r9, 0, flags, x64::r10);
+        a_.mov(S64, x64::r10, cell(t3::cell_offsets::program));
+        a_.mov(S64, Mem::at(context, off::program), x64::r10);
+        a_.mov(S64, x64::r10, cell(t3::cell_offsets::region));
+        a_.mov(S64, Mem::at(context, off::region), x64::r10);
+        a_.alu(Alu::add, S64, Mem::at(context, off::native_calls), Imm32{1});
+        a_.mov(S64, frame, x64::rsi);
+        a_.call(Rm(x64::rax));
+        // The callee's activation is over: the frame register is ours again.
+        a_.mov(S64, scratch, Mem::at(x64::rsp, static_cast<std::int32_t>(saved_program_)));
+        a_.mov(S64, Mem::at(context, off::program), scratch);
+        a_.alu(Alu::sub, S64, Mem::at(context, off::native_frames), Imm32{1});
+        a_.test(S32, x64::rcx, x64::rcx);
+        a_.jcc(Cond::ne, ret_outcome_);
+        if (exit.result_slot != nvr::absent) {
+            a_.mov(S64, Mem::at(frame, displacement(8ULL * exit.result_slot)), x64::rax);
+            native_flags(x64::rdx);
+            a_.mov(S8, Mem::at(x64::rdx, displacement(exit.result_slot)), Imm32{1});
+        }
+        a_.mov(S64, x64::rdx, Mem::at(context, off::block));
+        a_.mov(S32, Mem::at(x64::rdx), imm32(exit.resume));
+        a_.mov(S32, Mem::at(context, off::next_block), imm32(exit.resume));
     }
 
     // ---- heap access ------------------------------------------------------------

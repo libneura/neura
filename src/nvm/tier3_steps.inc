@@ -744,6 +744,7 @@
         context.fast_allocations = 0;
         context.fast_appends = 0;
         context.cell_entries = 0;
+        context.native_calls = 0;
         context.heap_functions = {&State::tier3_native_set_element, &State::tier3_native_check_heap,
                                   &State::tier3_native_inlined_helper, &State::tier3_native_grow_list,
                                   &State::tier3_native_fast_op};
@@ -754,6 +755,7 @@
         native_counts_.fast_allocations += context.fast_allocations;
         native_counts_.fast_appends += context.fast_appends;
         native_counts_.cell_entries += context.cell_entries;
+        native_counts_.native_calls += context.native_calls;
     }
 
     // commit_exit's Return for a frame that is neither the last nor a
@@ -801,10 +803,48 @@
     // through native code: one other than a Fault is kept for the executor.
 
     static void tier3_native_frame(tier3::Context* context) {
-        auto frame = tier3_self(context).frames_.back();
+        auto& frames = tier3_self(context).frames_;
+        auto frame = frames.back();
         context->slots = frame.slots;
         context->flags = frame.initialized;
         context->block = &frame.block;
+        const auto* record = frames.record();
+        context->flag_bias = reinterpret_cast<std::intptr_t>(record->initialized) -
+                             static_cast<std::intptr_t>(reinterpret_cast<std::uintptr_t>(record->slots) >> 3);
+        context->slot_end = record->slots + record->slot_capacity;
+    }
+
+    // Writes the native frames past the innermost frame of the stack
+    // (tier3::Context::native_frame) to it, outermost first: each one's
+    // header from its link, and the block of the frame that called it as it
+    // was at the call. The innermost one's block is the one its code last
+    // wrote, through the context's block, which is the stack's innermost
+    // header's. A failure here is the machine's, not the program's.
+    static void tier3_native_sync(tier3::Context* context) noexcept {
+        auto* top = context->native_frame;
+        if (top == context->slots) return;
+        auto& self = tier3_self(context);
+        auto& chain = self.tier3_native_chain_;
+        chain.clear();
+        for (auto* f = top; f != context->slots; f = reinterpret_cast<std::uint64_t*>(f[-2])) {
+            if (f == nullptr || chain.size() > tier3::max_native_depth) {
+                std::fprintf(stderr, "neura: internal error: tier 3: a broken native frame link\n");
+                std::abort();
+            }
+            chain.push_back(f);
+        }
+        auto& frames = self.frames_;
+        const auto innermost_block = *context->block;
+        const auto* record = frames.record();
+        for (auto i = chain.size(); i-- > 0;) {
+            auto* f = chain[i];
+            const auto& link = *reinterpret_cast<const tier3::NativeLink*>(f[-1]);
+            frames.back().block = static_cast<std::uint32_t>(f[-3]);
+            frames.push_native(link.callee, static_cast<std::size_t>(f - record->slots), link.slots, link.return_slot,
+                               link.return_block, link.called_from);
+        }
+        frames.back().block = innermost_block;
+        tier3_native_frame(context);
     }
 
     static void tier3_native_status(tier3::Context* context, tier3::NativeStatus status) {
@@ -905,7 +945,7 @@
     // activation leaves at the callee's block 0.
     static std::uint64_t tier3_native_entry(tier3::Context* context, std::uint32_t callee) {
         const auto* code = tier3_callee_code(context, callee);
-        if (code == nullptr || !code->machine || context->native_depth >= tier3::max_native_depth) {
+        if (code == nullptr || !code->machine || context->native_depth + context->native_frames >= tier3::max_native_depth) {
             tier3_leave(context, 0);
             tier3_native_status(context, tier3::NativeStatus::Left);
             return 0;
@@ -1125,6 +1165,8 @@
             context.max_frames = limits_.max_frames;
             context.inline_calls = 0;
             context.inline_returns = 0;
+            context.native_frames = 0;
+            context.sync_frames = &State::tier3_native_sync;
             tier3_values(context, code);
             tier3_native_frame(&context);
             code.enter(context, address);

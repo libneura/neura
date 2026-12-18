@@ -360,7 +360,9 @@ NEURA_TEST(tier3, native_calls_enter_their_callee_from_its_cell_and_a_program_fo
         const auto statistics = cache.statistics();
         check(statistics.refreshed > 0, "refresh: a program was formed again");
         if (cache.machine_code()) {
-            check(statistics.native.cell_entries > 0, "refresh: native calls entered from cells");
+            // A call with a native frame enters from the cell too.
+            check(statistics.native.cell_entries + statistics.native.native_calls > 0,
+                  "refresh: native calls entered from cells");
             check(statistics.native.helper_entries >= 2, "refresh: the helper entered the callee again after its program changed");
         }
     }

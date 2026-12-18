@@ -173,6 +173,12 @@ Fake run_with_context(t3::Context& c, const t3::Program& program, const std::vec
     c.result_words[0] = extra_result;
     c.slots = fake.slots.data();
     c.flags = fake.flags.data();
+    // The flags and the arena's end as native frames reach them
+    // (t3::Context::flag_bias).
+    c.flag_bias = reinterpret_cast<std::intptr_t>(c.flags) - static_cast<std::intptr_t>(
+                      reinterpret_cast<std::uintptr_t>(c.slots) >> 3);
+    c.slot_end = c.slots + fake.slots.size();
+    c.native_frames = 0;
     c.block = &fake.block;
     c.program = &program;
     c.values = fake.values.data();

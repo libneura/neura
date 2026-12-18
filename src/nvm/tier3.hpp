@@ -997,7 +997,43 @@ struct Context {
     struct Operations {
         std::uint64_t helper, fast_op, lookup, allocate, barrier;
     } operations{};
+
+    // Native frames (native_frames_enabled): a call between machine code
+    // places the callee's slots in the slot arena past the caller's, after
+    // three link words (NativeLink), and
+    // writes no frame header. The frames past the innermost one the frame
+    // stack holds (`slots`) are written to it by `sync_frames` before any
+    // helper runs, from the innermost one (`native_frame`, which the code
+    // stores first) through the links.
+    std::uint64_t* native_frame = nullptr;
+    // The initialized flag of the slot at address a is at flag_bias + a / 8.
+    std::intptr_t flag_bias = 0;
+    // The end of the slot arena.
+    std::uint64_t* slot_end = nullptr;
+    // Native-frame calls in progress (whether or not their frames have been
+    // written since): they hold machine stack as native_depth does, and
+    // count toward the frame limit until they return.
+    std::uint64_t native_frames = 0;
+    // Calls made with native frames, for the statistics.
+    std::uint64_t native_calls = 0;
+    void (*sync_frames)(Context*) = nullptr;
 };
+
+// The call a native frame came from: its last link word points at one, in
+// the caller's machine code. The two before it hold the caller's slots and
+// the caller's block as it was at the call.
+struct NativeLink {
+    std::uint32_t callee;
+    std::uint32_t slots;
+    std::uint32_t return_slot;
+    std::uint32_t return_block;
+    std::uint32_t reserved[2];
+    const void* called_from;
+};
+static_assert(sizeof(NativeLink) == 32);
+
+// NEURA_TIER3_NATIVE_FRAMES=1: machine code calls with native frames.
+bool native_frames_enabled();
 
 // The offsets native code uses.
 namespace offsets {
@@ -1098,6 +1134,12 @@ inline constexpr std::int32_t inlined_helper =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, inlined_helper));
 inline constexpr std::int32_t fast_op =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, fast_op));
+inline constexpr std::int32_t native_frame = static_cast<std::int32_t>(offsetof(Context, native_frame));
+inline constexpr std::int32_t flag_bias = static_cast<std::int32_t>(offsetof(Context, flag_bias));
+inline constexpr std::int32_t slot_end = static_cast<std::int32_t>(offsetof(Context, slot_end));
+inline constexpr std::int32_t native_frames = static_cast<std::int32_t>(offsetof(Context, native_frames));
+inline constexpr std::int32_t native_calls = static_cast<std::int32_t>(offsetof(Context, native_calls));
+inline constexpr std::int32_t sync_frames = static_cast<std::int32_t>(offsetof(Context, sync_frames));
 } // namespace offsets
 
 inline constexpr std::uint32_t max_native_depth = 256;

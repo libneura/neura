@@ -2319,6 +2319,15 @@ void Program::enter(Context& context, const std::uint8_t* address) const {
     trampoline_code(&context, address);
 }
 
+bool native_frames_enabled() {
+    static const bool enabled = [] {
+        require_bound_environment("NEURA_TIER3_NATIVE_FRAMES");
+        const char* text = std::getenv("NEURA_TIER3_NATIVE_FRAMES");
+        return text && std::strcmp(text, "1") == 0;
+    }();
+    return enabled;
+}
+
 bool verify_enabled() {
     static const bool enabled = [] {
 #ifndef NDEBUG
@@ -2640,6 +2649,7 @@ void TierCache::add_native_events(const NativeCounts& counts,
     total.slow_appends += counts.slow_appends;
     total.helper_entries += counts.helper_entries;
     total.cell_entries += counts.cell_entries;
+    total.native_calls += counts.native_calls;
     for (const auto& [key, value] : deopts) statistics_.native_deopts[key] += value;
 }
 

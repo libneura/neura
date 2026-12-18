@@ -1228,6 +1228,9 @@ public:
     // Each survivor is left with the flags of `promote`: with
     // promoted_flags(), an old entry, and the caller moves its frontier to the
     // last handle.
+    // How many slots ahead sweep_young starts reading an entry.
+    static constexpr std::size_t sweep_prefetch = 24;
+
     template <typename Dropped>
     void sweep_young(std::uint64_t frontier, Dropped&& dropped, std::uint8_t promote = 0) {
         const auto first_page = static_cast<std::size_t>(frontier >> page_bits);
@@ -1256,6 +1259,9 @@ public:
                     index += 7;
                     continue;
                 }
+                // The entries are scattered, and reading each one's flags
+                // is most of a sweep: start reading one a few slots ahead.
+                if (index + sweep_prefetch < page_size) __builtin_prefetch(entries[index + sweep_prefetch], 1);
                 auto* item = entries[index];
                 if (!item) continue;
                 const auto f = item->flags;
@@ -1268,7 +1274,13 @@ public:
                 if (track_gc_writes_) stored->forget(item);
                 entries[index] = nullptr;
                 if (flat_page) flat_page[index] = nullptr;
-                release(item, nullptr);
+                // An object owns no buffer: its block goes straight back,
+                // as release() would free it.
+                if (item->kind == EntryKind::Object) {
+                    blocks_.deallocate(item, object_bytes(static_cast<std::size_t>(item->count)));
+                } else {
+                    release(item, nullptr);
+                }
                 --stored->live;
             }
             if (stored->live == 0 && page < seal_page) {

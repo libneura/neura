@@ -785,8 +785,63 @@ private:
         // decoder's table), on a stack aligned for the call: the deoptimize
         // paths run with words pushed.
         const auto body = [this] {
+            // One native frame (the usual case): its header written here, as
+            // FrameStack::push_native writes it, when the stack has room
+            // for it. The call's checks have counted it against the frame
+            // limit and the arena.
+            const auto full = a_.label(), written = a_.label();
+            const auto record = x64::rax, size = x64::rcx, base = x64::rdx, header = x64::rdi, t = x64::rsi,
+                       link = x64::r8, at = x64::r9;
+            static constexpr Gpr used[] = {x64::rax, x64::rcx, x64::rdx, x64::rdi, x64::rsi, x64::r8, x64::r9};
+            for (const auto r : used) a_.push(r);
+            a_.mov(S64, t, Mem::at(frame, -16));
+            a_.alu(Alu::cmp, S64, t, Mem::at(context, off::slots));
+            a_.jcc(Cond::ne, full);
+            a_.mov(S64, record, Mem::at(context, off::frames));
+            a_.mov(S64, size, Mem::at(record, frame_off::size));
+            a_.alu(Alu::cmp, S64, size, Mem::at(record, frame_off::capacity));
+            a_.jcc(Cond::ae, full);
+            a_.mov(S64, base, frame);
+            a_.alu(Alu::sub, S64, base, Mem::at(record, frame_off::slots));
+            a_.shift(Shift::shr, S64, base, Imm8{3});
+            a_.lea(S64, header, Mem::at(size, size, 4));
+            a_.shift(Shift::shl, S64, header, Imm8{3});
+            a_.alu(Alu::add, S64, header, Mem::at(record, frame_off::headers));
+            a_.mov(S64, link, Mem::at(frame, -8));
+            a_.mov(S32, t, Mem::at(link, 0));
+            a_.mov(S32, Mem::at(header, frame_off::function), t);
+            // The innermost block is in the caller's header, where the
+            // context's block points; the caller's own is in the link words.
+            a_.mov(S64, at, Mem::at(context, off::block));
+            a_.mov(S32, t, Mem::at(at));
+            a_.mov(S32, Mem::at(header, frame_off::block), t);
+            a_.mov(S32, t, Mem::at(frame, -24));
+            a_.mov(S32, Mem::at(at), t);
+            a_.mov(S32, t, Mem::at(link, 8));
+            a_.mov(S32, Mem::at(header, frame_off::return_slot), t);
+            a_.mov(S32, t, Mem::at(link, 12));
+            a_.mov(S32, Mem::at(header, frame_off::return_block), t);
+            a_.mov(S64, Mem::at(header, frame_off::base), base);
+            a_.mov(S8, Mem::at(header, frame_off::boundary), Imm32{0});
+            a_.mov(S64, t, Mem::at(link, 24));
+            a_.mov(S64, Mem::at(header, frame_off::called_from), t);
+            a_.alu(Alu::add, S64, size, Imm32{1});
+            a_.mov(S64, Mem::at(record, frame_off::size), size);
+            a_.mov(S32, t, Mem::at(link, 4));
+            a_.alu(Alu::add, S64, t, base);
+            a_.mov(S64, Mem::at(record, frame_off::slot_size), t);
+            a_.mov(S64, Mem::at(context, off::slots), frame);
+            a_.mov(S64, t, Mem::at(record, frame_off::initialized));
+            a_.alu(Alu::add, S64, t, base);
+            a_.mov(S64, Mem::at(context, off::flags), t);
+            a_.lea(S64, t, Mem::at(header, frame_off::block));
+            a_.mov(S64, Mem::at(context, off::block), t);
+            a_.jmp(written);
+            a_.bind(full);
+            for (auto i = std::size(used); i-- > 0;) a_.pop(used[i]);
             static constexpr Gpr kept[] = {x64::rdi, x64::rsi, x64::rdx, x64::rcx, x64::r8,
                                            x64::r9,  x64::rax, x64::r10, x64::r11, x64::r11};
+            const auto done = a_.label();
             a_.push(x64::rbp);
             a_.mov(S64, x64::rbp, x64::rsp);
             a_.alu(Alu::and_, S64, x64::rsp, Imm32{-16});
@@ -797,6 +852,10 @@ private:
             for (auto i = std::size(kept); i-- > 0;) a_.pop(kept[i]);
             a_.mov(S64, x64::rsp, x64::rbp);
             a_.pop(x64::rbp);
+            a_.jmp(done);
+            a_.bind(written);
+            for (auto i = std::size(used); i-- > 0;) a_.pop(used[i]);
+            a_.bind(done);
         };
         a_.alu(Alu::cmp, S64, frame, Mem::at(context, off::slots));
         if (cold_emitted_) {

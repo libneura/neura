@@ -888,11 +888,14 @@ private:
         if (offset != off::evaluate && offset != off::check_reference && offset != off::enter && offset != off::check_heap)
             discard_object_limit();
         // The enter helper runs with the callee's frame pushed (and the
-        // native frames written before the push).
-        if (offset != off::evaluate && offset != off::enter) sync_frames();
+        // native frames written before the push). The fast-op helper reads
+        // no frame and leaves the context's frame fields, collects nothing,
+        // and fails only by returning 0: native frames stay as they are.
+        const bool frameless = native_frames_ && offset == off::fast_op;
+        if (offset != off::enter && !frameless) sync_frames();
         a_.call(Mem::at(context, offset));
         // A push or pop may have moved the frame arenas.
-        a_.mov(S64, frame, Mem::at(context, off::slots));
+        if (!frameless) a_.mov(S64, frame, Mem::at(context, off::slots));
     }
 
     void store_arguments(const mir::Inst& inst, const mir::InstAllocation& ia, std::size_t first, std::size_t count) {

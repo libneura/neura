@@ -885,7 +885,9 @@ struct Context {
     // the executor recomputes it after every flush, and machine code takes
     // off the kernel steps it charged where it stores K without one.
     std::uint64_t room = 0;
-    // The innermost frame: its slots, initialized flags and block.
+    // The innermost frame: its slots, initialized flags and block. With
+    // native frames (native_frame), the flags are those of the frame the
+    // running code's frame register holds, which may be past `slots`.
     std::uint64_t* slots = nullptr;
     std::uint8_t* flags = nullptr;
     std::uint32_t* block = nullptr;

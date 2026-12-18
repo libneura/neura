@@ -1053,8 +1053,7 @@ private:
         }
         case Kind::EntryFlag: {
             const auto d = gpr(ia.defs[0]);
-            if (native_frames_) native_flags(d);
-            else a_.mov(S64, d, Mem::at(context, off::flags));
+            a_.mov(S64, d, Mem::at(context, off::flags));
             a_.movzx(S32, d, S8, Mem::at(d, displacement(step.index)));
             return;
         }
@@ -1393,8 +1392,7 @@ private:
         }
         bool flags = false;
         const auto flags_base = [&] {
-            if (!flags && native_frames_) native_flags(scratch);
-            else if (!flags) a_.mov(S64, scratch, Mem::at(context, off::flags));
+            if (!flags) a_.mov(S64, scratch, Mem::at(context, off::flags));
             flags = true;
         };
         // Known flags of slots in a row go in one store (store_bytes); a
@@ -1773,6 +1771,7 @@ private:
         a_.mov(S64, x64::r9, x64::rsi);
         a_.shift(Shift::shr, S64, x64::r9, Imm8{3});
         a_.alu(Alu::add, S64, x64::r9, Mem::at(context, off::flag_bias));
+        a_.mov(S64, Mem::at(context, off::flags), x64::r9);
         a_.alu(Alu::sub, S64, x64::r9, Imm32{static_cast<std::int32_t>(link_words)});
         store_bytes(x64::r9, 0, flags, x64::r10);
         a_.mov(S64, x64::r10, cell(t3::cell_offsets::program));
@@ -1788,9 +1787,11 @@ private:
         a_.alu(Alu::sub, S64, Mem::at(context, off::native_frames), Imm32{1});
         a_.test(S32, x64::rcx, x64::rcx);
         a_.jcc(Cond::ne, ret_outcome_);
+        // The context's flags are the frame register's again.
+        native_flags(x64::rdx);
+        a_.mov(S64, Mem::at(context, off::flags), x64::rdx);
         if (exit.result_slot != nvr::absent) {
             a_.mov(S64, Mem::at(frame, displacement(8ULL * exit.result_slot)), x64::rax);
-            native_flags(x64::rdx);
             a_.mov(S8, Mem::at(x64::rdx, displacement(exit.result_slot)), Imm32{1});
         }
         a_.mov(S64, x64::rdx, Mem::at(context, off::block));

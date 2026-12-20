@@ -2389,7 +2389,7 @@ bool native_frames_enabled() {
     static const bool enabled = [] {
         require_bound_environment("NEURA_TIER3_NATIVE_FRAMES");
         const char* text = std::getenv("NEURA_TIER3_NATIVE_FRAMES");
-        return text && std::strcmp(text, "1") == 0;
+        return !text || std::strcmp(text, "0") != 0;
     }();
     return enabled;
 }

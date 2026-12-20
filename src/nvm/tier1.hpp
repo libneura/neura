@@ -237,7 +237,7 @@ struct NativeCounts {
     std::uint64_t helper_entries = 0;
     std::uint64_t cell_entries = 0;
     // Of the calls from cells, those made with native frames
-    // (NEURA_TIER3_NATIVE_FRAMES=1).
+    // (on unless NEURA_TIER3_NATIVE_FRAMES=0).
     std::uint64_t native_calls = 0;
 };
 

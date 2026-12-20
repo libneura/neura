@@ -1047,7 +1047,8 @@ struct NativeLink {
     const void* called_from;
 };
 
-// NEURA_TIER3_NATIVE_FRAMES=1: machine code calls with native frames.
+// Machine code calls with native frames unless NEURA_TIER3_NATIVE_FRAMES=0.
+// With it off, only eligible self calls use native frame links.
 bool native_frames_enabled();
 
 // The offsets native code uses.

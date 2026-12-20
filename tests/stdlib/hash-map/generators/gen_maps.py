@@ -24,8 +24,8 @@ body = src[:start] + '@@FACTORIES@@' + src[end:]
 def variant(name, key_type, header, factories, reflowed=()):
     s = body
     s = re.sub(r'(?m)(?:^        ///[^\n]*\n)*^        (?:let|last) (?:hash_of|same):[^\n]*\n', '', s)
-    s = s.replace('export let init = func(seal: Seal, table: hash_core.HashCore, hash: func(K) -> uint32, equal: func(K, K) -> bool) {\n            core = table;\n            hash_of = hash;\n            same = equal;\n        };',
-                  'export let init = func(seal: Seal, table: hash_core.HashCore) {\n            core = table;\n        };')
+    s = s.replace('export let init = func(seal: Seal, hash_table: hash_core.HashCore, hash: func(K) -> uint32, equal: func(K, K) -> bool) {\n            core = hash_table;\n            hash_of = hash;\n            same = equal;\n        };',
+                  'export let init = func(seal: Seal, hash_table: hash_core.HashCore) {\n            core = hash_table;\n        };')
     s = s.replace('MapIterator<K, V>', name + 'Iterator<V>')
     s = re.sub(r'\bMapIterator\b', name + 'Iterator', s)
     s = re.sub(r'\bMap<K, V>', name + '<V>', s)

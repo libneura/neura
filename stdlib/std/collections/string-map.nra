@@ -458,6 +458,12 @@ export let StringMap = module (
 
         /// @brief Rebuilds the index and owner storage in the current live entry order using cached hashes.
         let compact = func(table_size: int) {
+            // Growth preserves dense entry numbers. An explicit trim
+            // still rebuilds the lists to release unused capacity.
+            if (core.count == core.used() && table_size > core.table_size()) {
+                core.reindex(table_size);
+                return;
+            }
             last order = core.live_entries();
             stored_keys = reordered<string>(stored_keys, order);
             stored_values = reordered<V>(stored_values, order);

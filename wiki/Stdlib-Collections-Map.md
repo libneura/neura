@@ -75,13 +75,13 @@ The following public declarations are taken from the module source; each links t
   The wrapping sum over entries of the key hash exclusive-or the value hash.
 - **Map.Map** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L387)
   Formats entries as `{k: v, k2: v2}` in iteration order. The map prints "(this collection)" where its own text reaches it again.
-- **Map** · [`export let create = func<K, V> -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L521)
+- **Map** · [`export let create = func<K, V> -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L527)
   Creates an empty map using `equals` and `hash_code` for its keys.
-- **Map** · [`export let with_capacity = func<K, V>(capacity: int) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L526)
+- **Map** · [`export let with_capacity = func<K, V>(capacity: int) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L532)
   Creates an empty table sized for `capacity` entries. Traps with `invalid argument: capacity` outside 0 through 2^29.
-- **Map** · [`export let with_keys = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L531)
+- **Map** · [`export let with_keys = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L537)
   Creates an empty collection using the supplied hash and equality functions. Equality is an equivalence relation. Equal keys have equal hashes, and both results remain stable while stored.
-- **Map** · [`export let with_keys_and_capacity = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool, capacity: int) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L539)
+- **Map** · [`export let with_keys_and_capacity = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool, capacity: int) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L545)
   Creates an empty collection sized for `capacity` entries using the supplied key operations. Traps with `invalid argument: capacity` outside 0 through 2^29. Equal keys have equal hashes.
 <!-- END SOURCE API -->
 

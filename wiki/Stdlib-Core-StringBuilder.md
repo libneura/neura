@@ -29,31 +29,31 @@ The following public declarations are taken from the module source; each links t
   Appends `s` and one LF.
 - **StringBuilder.StringBuilder** · [`export const append_repeated = func(s: string, count: int) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L69)
   Appends `count` copies of `s`. A negative count traps.
-- **StringBuilder.StringBuilder** · [`export const append_int = func(v: int64) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L80)
-  The scalar appends use the built-in decimal and float text (Stdlib.md sections 5.2 and 7.5).
-- **StringBuilder.StringBuilder** · [`export const append_uint = func(v: uint64) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L83)
+- **StringBuilder.StringBuilder** · [`export const append_int = func(v: int64) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L83)
+  A decimal integer takes at most 20 bytes. Keep each short copy in the formatting method so it needs one read of the backing list and no call into the general string append loop. Appends the decimal text of a signed integer.
+- **StringBuilder.StringBuilder** · [`export const append_uint = func(v: uint64) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L94)
   Appends the decimal text of an unsigned integer.
-- **StringBuilder.StringBuilder** · [`export const append_float = func(v: float64) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L86)
+- **StringBuilder.StringBuilder** · [`export const append_float = func(v: float64) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L105)
   Appends the primitive text representation of a floating-point value.
-- **StringBuilder.StringBuilder** · [`export const append_bool = func(v: bool) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L89)
+- **StringBuilder.StringBuilder** · [`export const append_bool = func(v: bool) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L108)
   Appends lowercase Boolean text.
-- **StringBuilder.StringBuilder** · [`export const append_value = func<T>(value: T) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L94)
+- **StringBuilder.StringBuilder** · [`export const append_value = func<T>(value: T) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L113)
   Appends `value.to_string()`.
-- **StringBuilder.StringBuilder** · [`export let byte_length: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L99)
+- **StringBuilder.StringBuilder** · [`export let byte_length: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L118)
   The number of accumulated UTF-8 bytes. The getter reads the byte list, so the field itself holds nothing. Since 0.2.0.
-- **StringBuilder.StringBuilder** · [`export const is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L104)
+- **StringBuilder.StringBuilder** · [`export const is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L123)
   Reports whether there are any accumulated bytes. Tagged `.Pure`.
-- **StringBuilder.StringBuilder** · [`export const truncate = func(new_length: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L108)
+- **StringBuilder.StringBuilder** · [`export const truncate = func(new_length: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L127)
   Keeps the first `new_length` bytes. The length must be between 0 and the current byte length and fall on a character boundary.
-- **StringBuilder.StringBuilder** · [`export const clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L129)
+- **StringBuilder.StringBuilder** · [`export const clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L148)
   Removes all accumulated bytes.
-- **StringBuilder.StringBuilder** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L135)
+- **StringBuilder.StringBuilder** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L154)
   The current UTF-8 bytes determine equality and hashing. Reading the argument can run its class hook.
-- **StringBuilder.StringBuilder** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L144)
+- **StringBuilder.StringBuilder** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L163)
   Hashes the current text contents. Tagged `.Pure`.
-- **StringBuilder.StringBuilder** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L148)
+- **StringBuilder.StringBuilder** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L167)
   The accumulated text. The builder stays usable. Tagged `.Pure`.
-- **StringBuilder** · [`export let create = func -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L168)
+- **StringBuilder** · [`export let create = func -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L187)
   A new, empty builder. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`. Since 0.1.0.
 <!-- END SOURCE API -->
 

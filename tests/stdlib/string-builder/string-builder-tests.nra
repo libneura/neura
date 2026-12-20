@@ -121,6 +121,17 @@ let StringBuilderTests = module (
         test.assert_equal_string("true,false", b.to_string());
     };
 
+    export let test_integer_appends_after_truncate = func {
+        last builder = builders.create();
+        builder.append("é").append_int(-1000);
+        last snapshot = builder.to_string();
+        builder.truncate(2);
+        builder.append_uint(18446744073709551615).append_int(-9223372036854775808);
+        test.assert_equal_string("é-1000", snapshot);
+        test.assert_equal_int32(42, builder.byte_length);
+        test.assert_equal_string("é18446744073709551615-9223372036854775808", builder.to_string());
+    };
+
     export let test_append_value = func() -> void {
         let b = builders.create();
         b.append_value<int>(-12).append_value<string>("|").append_value<(int, bool)>((1, true));

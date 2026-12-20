@@ -76,11 +76,30 @@ export let StringBuilder = module (
             return instance;
         };
 
-        /// @brief The scalar appends use the built-in decimal and float text (Stdlib.md sections 5.2 and 7.5).
-        export const append_int = func(v: int64) -> StringBuilder => append(v.to_string());
+        // A decimal integer takes at most 20 bytes. Keep each short copy in
+        // the formatting method so it needs one read of the backing list
+        // and no call into the general string append loop.
+        /// @brief Appends the decimal text of a signed integer.
+        export const append_int = func(v: int64) -> StringBuilder {
+            last text = v.to_string();
+            last count = text.byte_length;
+            last out = bytes;
+            for (let i = 0; i < count; i++) {
+                out.append(text.byte_at(i));
+            }
+            return instance;
+        };
 
         /// @brief Appends the decimal text of an unsigned integer.
-        export const append_uint = func(v: uint64) -> StringBuilder => append(v.to_string());
+        export const append_uint = func(v: uint64) -> StringBuilder {
+            last text = v.to_string();
+            last count = text.byte_length;
+            last out = bytes;
+            for (let i = 0; i < count; i++) {
+                out.append(text.byte_at(i));
+            }
+            return instance;
+        };
 
         /// @brief Appends the primitive text representation of a floating-point value.
         export const append_float = func(v: float64) -> StringBuilder => append(v.to_string());

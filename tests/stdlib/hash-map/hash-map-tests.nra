@@ -342,6 +342,43 @@ let HashMapTests = module (
         test.assert_equal_int32(4, view.size());
     };
 
+    export let test_growth_with_collisions_and_trailing_tombstone = func {
+        last hashes = cell.of<int>(0);
+        last comparisons = cell.of<int>(0);
+        last map = hash_map.with_keys<int, int>(new func(key: int) -> uint32 {
+            hashes.value += 1;
+            return 7;
+        }, new func(a: int, b: int) -> bool {
+            comparisons.value += 1;
+            return a == b;
+        });
+        // Fill the table with one probe chain that wraps around the end.
+        for (let i = 0; i < 4; i++) {
+            map.set(i, 10 + i);
+        }
+        // The index has a tombstone, but all dense entries are live. Growth
+        // must reindex them without calling either of the key operations.
+        test.assert(map.delete(3));
+        hashes.value = 0;
+        comparisons.value = 0;
+        map.set(4, 14);
+        test.assert_equal_int32(1, hashes.value);
+        test.assert_equal_int32(3, comparisons.value);
+        test.assert_equal_string("[0, 1, 2, 4]", map.keys().to_string());
+        test.assert_equal_string("[10, 11, 12, 14]", map.values().to_string());
+        map.validate();
+
+        // A hole in the middle still requires compaction on the next growth.
+        for (let i = 5; i < 9; i++) {
+            map.set(i, 10 + i);
+        }
+        test.assert(map.delete(1));
+        map.set(1, 99);
+        test.assert_equal_string("[0, 2, 4, 5, 6, 7, 8, 1]", map.keys().to_string());
+        test.assert_equal_int32(99, map.require(1));
+        map.validate();
+    };
+
     // Many insertions and removals keep the table valid through growth and
     // both compaction rules.
     export let test_growth_and_compaction = func() -> void {

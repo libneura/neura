@@ -1,3 +1,5 @@
+import Std.Collections.Lists as lists;
+
 /// @brief The open-addressing core shared by every hash collection (Stdlib.md
 /// section 9.6). It knows spread hashes and entry numbers and never sees a
 /// key: the owning collection keeps keys and values in its own dense lists,
@@ -19,6 +21,8 @@
 /// - For removal, `release(slot)` returns the new `used` and the owner removes its
 ///   own entries above it from the end. Then, if needs_compaction(), the
 ///   owner compacts at table_size().
+/// - Growth with no dead entries keeps the dense lists. reindex(size)
+///   rebuilds just the probe table, using the same cached hashes.
 /// - Compaction: live_entries() gives the old entry numbers of the live
 ///   entries in order. The owner rebuilds its lists in that order (in a
 ///   helper that returns them) and then calls rebuild(order, size). No hash
@@ -63,7 +67,7 @@ export let HashCore = module (
         /// @brief Builds an empty index with the supplied power-of-two table size.
         export let init = func(table_size: int) {
             initial_size = table_size;
-            index = empty_index(table_size);
+            index = lists.filled<int>(table_size, Empty);
             mask = table_size - 1;
         };
 
@@ -184,7 +188,12 @@ export let HashCore = module (
         /// each cached hash for the first Empty slot.
         export let rebuild = func(order: List<int>, table_size: int) {
             hashes = reordered_hashes(hashes, order);
-            live = all_live(order.length);
+            live = lists.filled<bool>(order.length, true);
+            reindex(table_size);
+        };
+
+        /// @brief Rebuilds only the index when every dense entry is live.
+        export let reindex = func(table_size: int) {
             index = filled_index(hashes, table_size);
             mask = table_size - 1;
             tombstones = 0;
@@ -193,7 +202,7 @@ export let HashCore = module (
 
         /// @brief Empties the core at its initial table size.
         export let reset = func {
-            index = empty_index(initial_size);
+            index = lists.filled<int>(initial_size, Empty);
             hashes = new;
             live = new;
             count = 0;
@@ -294,17 +303,6 @@ export let HashCore = module (
     .Pure
     export let with_capacity = func(capacity: int) -> HashCore => new(table_size_for(capacity));
 
-    /// @brief Allocates `size` index slots initialized to `Empty`.
-    let empty_index = func(size: int) -> List<int> {
-        last slots: List<int> = new;
-        let i = 0;
-        while (i < size) {
-            slots.append(Empty);
-            i += 1;
-        }
-        return slots;
-    };
-
     /// @brief Copies cached hashes at the old entry numbers in `order`.
     let reordered_hashes = func(old: List<uint32>, order: List<int>) -> List<uint32> {
         last result: List<uint32> = new;
@@ -317,20 +315,9 @@ export let HashCore = module (
         return result;
     };
 
-    /// @brief Builds a list of `count` true flags for compacted entries.
-    let all_live = func(count: int) -> List<bool> {
-        last result: List<bool> = new;
-        let i = 0;
-        while (i < count) {
-            result.append(true);
-            i += 1;
-        }
-        return result;
-    };
-
     /// @brief Reinserts every cached spread hash by linear probing into a fresh index.
     let filled_index = func(spread_hashes: List<uint32>, size: int) -> List<int> {
-        last slots = empty_index(size);
+        last slots = lists.filled<int>(size, Empty);
         last mask = size - 1;
         last count = spread_hashes.length;
         let entry = 0;

@@ -1438,8 +1438,8 @@ public:
     // The concurrent collector supplies its own bounded staging batch.
     // This never starts a second worker or delegates logical reclamation.
     template<typename Dropped>
-    void sweep_detached(Dropped&& dropped, detail::RetiredBlocks& retired) {
-        sweep_entries(dropped, &retired, false, 0);
+    void sweep_detached(Dropped&& dropped, detail::RetiredBlocks& retired, std::uint64_t arm_old_frontier = 0) {
+        sweep_entries(dropped, &retired, false, arm_old_frontier);
     }
 
     // Still the owner sweep; only independently allocated immutable leaf

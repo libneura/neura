@@ -5774,7 +5774,10 @@ private:
             remove_live_cells(concurrent_gc_->sweep(heap_));
             retired = 0;
         } else if (concurrent_gc_ && concurrent_gc_->running()) {
-            heap_.sweep_detached(dropped, concurrent_gc_->staging());
+            // Auto can close an exact old generation during a serial
+            // fallback. Its survivors need the same write barrier even
+            // when the worker releases the dead blocks.
+            heap_.sweep_detached(dropped, concurrent_gc_->staging(), arm_old_frontier);
             retired = concurrent_gc_->flush();
         } else if (detach_immutable) {
             retired=heap_.sweep_detached_immutable(dropped);
@@ -5787,13 +5790,14 @@ private:
             gen_swept = true;
             retired=heap_.sweep_arm_old(dropped,gen_active_ ? heap_.last_handle() : arm_old_frontier,
                                         background_release);
-            heap_.drop_old_log();
         }
 #else
             retired=heap_.sweep(dropped,background_release);
 #endif
         if (times_) times_->collection_sweep(TierTimes::Clock::now() - phase_start);
 #ifndef NEURA_WASM_RUNTIME
+        // Any whole sweep can have retired an entry from the write log.
+        heap_.drop_old_log();
         if (arm_old_frontier != 0 && live_cells_ >= 256) {
             old_gen_armed_ = true;
             old_gen_frontier_ = arm_old_frontier;

@@ -173,6 +173,9 @@ def main(compiler, runner, sdk):
             # Cover activation during a live native chain and a later trap.
             automatic(retained, tight, False)
             automatic(retained, 7500, True)
+            # Write the only reference to a young node after automatic
+            # promotion and a fallback with detached reclamation.
+            automatic("backend/concurrent-gc/auto-aged", 80000, True)
             automatic(sweep, 11556, True)
             automatic(sweep, 11555, True, trap=b"heap limit exceeded")
             if tier:

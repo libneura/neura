@@ -105,6 +105,23 @@ void reserve() {
           "serial counters");
 }
 
+void detached_old_generation() {
+    Heap heap;
+    heap.track_gc_writes();
+    const auto frontier = heap.create_object(0, 1);
+    const auto old = heap.find(frontier);
+    const auto young = heap.find(heap.create_object(0, 1));
+    heap.mark(old);
+    heap.mark(young);
+    detail::RetiredBlocks retired;
+    heap.sweep_detached([](auto, auto) { check(false, "both objects survived"); }, retired, frontier);
+    heap.clear_old_gen_dirty();
+    heap.set_field(young, 0, frontier);
+    check(!heap.old_gen_dirty(), "detached sweep promoted a young entry");
+    heap.set_field(old, 0, heap.create_object(0, 0));
+    check(heap.old_gen_dirty(), "detached sweep lost the old-to-young write barrier");
+}
+
 void aliases_and_sweep() {
     Heap heap;
     heap.track_gc_writes();
@@ -285,6 +302,7 @@ void page_boundaries() {
 int main() {
     mutations();
     reserve();
+    detached_old_generation();
     aliases_and_sweep();
     page_sweep();
     live_cursor();

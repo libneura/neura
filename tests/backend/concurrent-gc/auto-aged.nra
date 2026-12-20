@@ -1,0 +1,37 @@
+// Keep a ring across automatic promotion. Only a field in the ring keeps
+// the child alive when install returns. Between writes, overwrite all the
+// allocation temporaries and cross multiple collection windows.
+import Std.Program as program;
+
+let Node = class (export id: int) (
+    export let next: Node? = nil;
+    export let extra: Node? = nil;
+);
+
+.NoInline
+const install = func(owner: Node, id: int) {
+    owner.extra = new Node(id);
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last head = new Node(0);
+        let tail = head;
+        for (let i = 1; i < 768; i += 1) {
+            last node = new Node(i);
+            tail.next = node;
+            tail = node;
+        }
+        tail.next = head;
+        let sum = 0;
+        for (let i = 0; i < 65536; i += 1) {
+            last garbage = new Node(i & 1);
+            sum += garbage.id;
+            if (i == 8192 || i == 32768) {
+                install(head, i);
+            }
+        }
+        return if (sum == 32768 && (head.extra as Node).id == 32768)
+            program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

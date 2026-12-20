@@ -337,6 +337,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Fixed
 
+- Automatic garbage collection keeps newly stored references alive when a background worker releases dead blocks and a later collection scans only young objects.
 - The address services refuse a dotted IPv4 address with a padded octet, such as `127.000.0.1` or the dotted suffix of `::ffff:127.0.0.01`, as a host that no name service answers (NotFound), as `Std.Net.Core.Ipv4Addr` refuses it. Darwin's `inet_pton` accepted such text as decimal, so on macOS a connect, a listen or a lookup could reach an address that the library's parser rejects. An IPv6 address with a zone keeps working. [Providers](docs/runtime/Providers.md)
 - `neura fmt` keeps a guard on the line of a braced pattern: `P { x, y } if x > y => x,` and `record { x: 0, y } if y > 1 => y,` were broken before `if`, because the `}` that closes a pattern was treated as the end of a block.
 - A C import of a header with a `static inline` function whose wrapper name, `neura_inline_` and the function's name, is also a name the header declares no longer fails to link: the wrapper takes underscores until its name is free.

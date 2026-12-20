@@ -1,5 +1,7 @@
 # Runtime optimization measurements
 
+The [20 December follow-up](runtime-optimization-2026-12-20.md) compares the next runtime changes with `9b87e419f`, including all 17 programs and the W1 diagnostics.
+
 These are exploratory Linux x86-64 results for changes based on `77ad29166`.
 The machine was a shared Ryzen 7 9800X3D with eight physical cores. Other
 tests ran on separate CPUs during the single-core measurements. Frequency,

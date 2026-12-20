@@ -31,6 +31,16 @@ std::size_t server_value_bytes(const sql::PoolConfig& pool) {
                      sql::max_max_value_bytes});
 }
 
+nvm::SqlAnswer no_pools() {
+    return {nvm::HostCompletion::failed(nvm::HostValue{nvm::host_error::capability_denied, {}, {}}),
+            "the host has no SQL pools"};
+}
+
+nvm::SqlAnswer answer_too_large() {
+    return {nvm::HostCompletion::failed(nvm::HostValue{nvm::host_error::too_large, {}, {}}),
+            "the answer exceeds the channel's 1 MiB frame; read fewer rows at a time"};
+}
+
 } // namespace
 
 SqlHost::SqlHost(const std::vector<std::string>& pool_options, std::map<std::string, std::string, std::less<>>& config,
@@ -135,6 +145,14 @@ std::shared_ptr<sql::Session> SqlHost::session(std::chrono::steady_clock::time_p
     return std::make_shared<sql::Session>(*engine_, deadline, read_only);
 }
 
+nvm::SqlAnswer SqlHost::call(sql::Session* session, nvm::SqlOperation operation,
+                             const std::vector<nvm::HostValue>& arguments) {
+    if (!session) return no_pools();
+    auto answer = session->call(operation, arguments);
+    if (!worker::sql_return_fits(answer)) return answer_too_large();
+    return answer;
+}
+
 std::vector<std::uint8_t> SqlHost::answer(sql::Session* session, std::span<const std::uint8_t> body) {
     const auto call = worker::decode_sql_call(body);
     std::uint32_t number = 0;
@@ -144,16 +162,13 @@ std::vector<std::uint8_t> SqlHost::answer(sql::Session* session, std::span<const
         answer = {nvm::HostCompletion::failed(nvm::HostValue{nvm::host_error::invalid_input, {}, {}}),
                   "malformed SQL call"};
     } else if (!session) {
-        answer = {nvm::HostCompletion::failed(nvm::HostValue{nvm::host_error::capability_denied, {}, {}}),
-                  "the host has no SQL pools"};
+        answer = no_pools();
     } else {
         answer = session->call(call->operation, call->arguments);
     }
     auto encoded = worker::encode_sql_return(number, answer);
     if (encoded.size() + worker::frame_header_bytes > worker::default_frame_bytes) {
-        answer = {nvm::HostCompletion::failed(nvm::HostValue{nvm::host_error::too_large, {}, {}}),
-                  "the answer exceeds the channel's 1 MiB frame; read fewer rows at a time"};
-        encoded = worker::encode_sql_return(number, answer);
+        encoded = worker::encode_sql_return(number, answer_too_large());
     }
     return encoded;
 }
@@ -187,6 +202,11 @@ SqlHost::~SqlHost() = default;
 bool SqlHost::enabled() const { return false; }
 std::optional<std::string> SqlHost::prepare(bool, std::vector<std::string>&) { return std::nullopt; }
 std::shared_ptr<sql::Session> SqlHost::session(std::chrono::steady_clock::time_point, bool) { return nullptr; }
+
+nvm::SqlAnswer SqlHost::call(sql::Session*, nvm::SqlOperation, const std::vector<nvm::HostValue>&) {
+    return {nvm::HostCompletion::failed(nvm::HostValue{nvm::host_error::capability_denied, {}, {}}),
+            "the host has no SQL pools"};
+}
 
 std::vector<std::uint8_t> SqlHost::answer(sql::Session*, std::span<const std::uint8_t> body) {
     std::uint32_t number = 0;

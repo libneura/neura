@@ -343,6 +343,9 @@ struct CompileActivity {
 class TierCache {
 public:
     explicit TierCache(const nvr::Image& image, TierOptions options = {});
+    // A fresh cache for the same image. Seed only the decoded hints and
+    // immutable proven blocks, never counters, regions or dispatch records.
+    TierCache(const TierCache& proofs, TierOptions options);
     ~TierCache();
     TierCache(const TierCache&) = delete;
     TierCache& operator=(const TierCache&) = delete;
@@ -496,6 +499,7 @@ public:
     void observe_compilation(CompileObserver* observer) { compile_observer_ = observer; }
 
 private:
+    TierCache(const nvr::Image& image, TierOptions options, lift::HintTable hints);
     struct Entry {
         enum class State : std::uint8_t { Unknown, Lifting, Settled };
         State state = State::Unknown;

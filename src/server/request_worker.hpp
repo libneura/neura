@@ -61,8 +61,8 @@ struct PreparedImage {
 PreparedImage prepare_image(const WorkerOptions& options);
 
 // Greets the host and runs the image once per assignment. An opted-in
-// worker can take a second assignment after successful teardown. Only a
-// single-use child can consume its own forked copy of initial_tiers.
+// worker can take a second assignment after successful teardown. It
+// reads only image proofs from initial_tiers. A one-shot worker owns it.
 int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared,
                      nvm::TierCache* initial_tiers = nullptr);
 

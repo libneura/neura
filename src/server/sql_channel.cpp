@@ -125,6 +125,23 @@ std::vector<std::uint8_t> encode_sql_return(std::uint32_t call, const nvm::SqlAn
     return std::move(writer.out);
 }
 
+bool sql_return_fits(const nvm::SqlAnswer& answer) {
+    // Identifier, transport error, success flag and detail length.
+    std::size_t left = default_frame_bytes - frame_header_bytes - (4 + 4 + 1 + 4);
+    if (answer.detail.size() > left) return false;
+    left -= answer.detail.size();
+    const auto fits = [&](auto& self, const nvm::HostValue& value, unsigned depth) -> bool {
+        // Each value carries bits and the byte and element counts.
+        if (depth > max_depth || left < 16 || value.bytes.size() > left - 16) return false;
+        left -= 16 + value.bytes.size();
+        for (const auto& child : value.elements) {
+            if (!self(self, child, depth + 1)) return false;
+        }
+        return true;
+    };
+    return fits(fits, answer.completion.value, 0);
+}
+
 std::optional<nvm::SqlAnswer> decode_sql_answer(std::span<const std::uint8_t> payload) {
     Reader reader(payload);
     std::uint8_t success = 0;

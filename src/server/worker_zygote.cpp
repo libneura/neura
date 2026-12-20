@@ -265,7 +265,7 @@ int run_worker_zygote(const WorkerOptions& options) {
     try {
         prepared.emplace(prepare_image(options));
         // Decode hints and allocate the tables once, and prove the image's
-        // hinted blocks here, so that a single-use child inherits the
+        // hinted blocks here, so that each child inherits the
         // proofs through fork's copy-on-write mapping and does not make
         // them again on every request. Proving reads the image and runs
         // none of its code; what a child proves or compiles beyond this
@@ -273,7 +273,7 @@ int run_worker_zygote(const WorkerOptions& options) {
         // reached is proved by the workers that run it, as before.
         // Construct only after the image has reached its final address,
         // which the cache retains.
-        if (!options.reuse && options.tier.value_or(2) >= 1 && nvm::tier_ceiling() >= 1) {
+        if (options.tier.value_or(2) >= 1 && nvm::tier_ceiling() >= 1) {
             tiers.emplace(prepared->image);
             tiers->prove_hints(std::chrono::steady_clock::now() + zygote_proof_time);
         }

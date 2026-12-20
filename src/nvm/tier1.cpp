@@ -371,7 +371,21 @@ std::uint32_t tier3_after() {
 #endif
 
 TierCache::TierCache(const nvr::Image& image, TierOptions options)
-    : image_(image), options_(options), hints_(lift::decode_hints(image)) {
+    : TierCache(image, options, lift::decode_hints(image)) {}
+
+TierCache::TierCache(const TierCache& proofs, TierOptions options)
+    : TierCache(proofs.image_, options, proofs.hints_) {
+    const std::lock_guard lock(proofs.mutex_);
+    for (std::size_t i = 0; i < entries_.size(); ++i) {
+        const auto& source = proofs.entries_[i];
+        if (source.state != Entry::State::Settled || !source.lowered) continue;
+        entries_[i].lowered = source.lowered;
+        entries_[i].state = Entry::State::Settled;
+    }
+}
+
+TierCache::TierCache(const nvr::Image& image, TierOptions options, lift::HintTable hints)
+    : image_(image), options_(options), hints_(std::move(hints)) {
 #ifdef NEURA_WASM_RUNTIME
     if (options_.tier3 != TierOptions::Tier3::Environment && options_.tier3 != TierOptions::Tier3::Off) {
         throw std::invalid_argument("the browser runtime has no tier 3");
@@ -653,7 +667,13 @@ TierCache::Resolution TierCache::resolve_now(std::uint32_t function, std::uint32
         // A search's time, unlike the proof's work, is wall time: whether a
         // search finishes can differ between runs. That changes only which
         // blocks run lifted, never what a run does.
-        const auto allowed = std::chrono::nanoseconds(runs * edges * options_.search_picoseconds / 1000);
+        // An unhinted graph's search starts over after a timeout. Once a
+        // block is hot, allow one useful attempt before backing off. Keep
+        // the per-image and per-attempt caps (including browser slices).
+        auto allowed = std::chrono::nanoseconds(runs * edges * options_.search_picoseconds / 1000);
+        if (search && !hint && options_.search_picoseconds && runs >= 2000) {
+            allowed = std::max(allowed, std::chrono::nanoseconds{12'000'000});
+        }
         auto limit = std::min(budget - search_spent_,
                               std::chrono::duration_cast<std::chrono::steady_clock::duration>(allowed));
         if (options_.attempt_search.count() > 0) {

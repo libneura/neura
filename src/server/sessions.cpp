@@ -483,22 +483,32 @@ std::vector<std::uint8_t> SessionHost::Request::answer(std::span<const std::uint
     if (call.size() >= 4) std::copy_n(call.begin(), 4, out.begin());
     std::uint32_t code = error::invalid_input;
     std::string principal;
-    if (!finished_ && request_.kind == nvm::ServerRequest::request && call.size() >= 16) {
+    if (call.size() >= 16) {
         const auto operation = static_cast<Operation>(read32(call.subspan(8)));
         const auto size = read32(call.subspan(12));
         call = call.subspan(16);
-        if (size <= nvm::max_session_text && size <= call.size() && call.size() - size <= nvm::max_session_text) {
+        if (size <= call.size()) {
             const std::string_view args(reinterpret_cast<const char*>(call.data()), call.size());
-            try {
-                code = apply(operation, args.substr(0, size), args.substr(size), principal);
-            } catch (const std::runtime_error&) {
-                code = error::other;
-            }
+            code = answer(operation, args.substr(0, size), args.substr(size), principal);
         }
     }
     for (unsigned i = 0; i < 4; ++i) out.push_back(static_cast<std::uint8_t>(code >> (8 * i)));
     if (code == 0) out.insert(out.end(), principal.begin(), principal.end());
     return out;
+}
+
+std::uint32_t SessionHost::Request::answer(Operation op, std::string_view policy, std::string_view identity,
+                                           std::string& principal) {
+    if (finished_ || request_.kind != nvm::ServerRequest::request || policy.size() > nvm::max_session_text ||
+        identity.size() > nvm::max_session_text) return error::invalid_input;
+    try {
+        std::string result;
+        const auto code = apply(op, policy, identity, result);
+        if (code == 0) principal = std::move(result);
+        return code;
+    } catch (const std::runtime_error&) {
+        return error::other;
+    }
 }
 
 std::uint32_t SessionHost::Request::apply(Operation op, std::string_view policy, std::string_view identity,

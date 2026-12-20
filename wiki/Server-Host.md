@@ -190,7 +190,7 @@ A worker holds its S-1 slot until it is reaped or safely returned to S-2, so the
 
 ### Reusing worker processes
 
-With `--worker-requests N` above one the host prewarms S-2 workers once and starts replacements on demand. The worker shares the immutable verified image. Each assignment gets its own NVM, tier cache, bindings, service providers, request buffers and SQL leases. Each stream holds its worker until it finishes or reaches the request deadline. The startup check always uses a dedicated process.
+With `--worker-requests N` above one the host prewarms S-2 workers once and starts replacements on demand. The worker shares the immutable verified image. Each assignment gets its own NVM, tier cache, bindings, service providers, request buffers and SQL leases. A Linux zygote worker initializes the new cache with the image's decoded hints and the immutable blocks proved before the fork. Compilation counters, dispatch choices and generated programs start fresh for every assignment. Each stream holds its worker until it finishes or reaches the request deadline. The startup check always uses a dedicated process.
 
 Reuse trades away per-request process isolation. No proof covers the reset: the guarantee is that the runtime
 creates all of that state per assignment and destroys it before the worker acknowledges the next `Hello`, and the

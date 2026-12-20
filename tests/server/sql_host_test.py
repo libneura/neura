@@ -321,6 +321,16 @@ def test_sqlite_probes(args):
               f"an acquire on an exhausted pool times out after S-10: {status} {body!r} {elapsed:.1f}s")
     finally:
         host.stop()
+    if sys.platform.startswith("linux"):
+        host = Host(args, image, "--isolation=in-process", "--sql-pool", f"main=sqlite:{database}",
+                    "--config", "sql.main.max_connections=1")
+        try:
+            for path, expected in (("/count", b"1"), ("/blob?1000000", b"1000000"),
+                                   ("/blob?1000001", b"sql.too_large"), ("/count", b"1")):
+                status, body = call(args, host.port, "GET", path)
+                check(status == 200 and body == expected, f"in-process {path}: {status} {body!r}")
+        finally:
+            host.stop()
     host = Host(args, image, "--sql-pool", f"main=sqlite:{database}", "--config", "sql.main.max_connections=1",
                 "--config", "sql.main.max_waiting=0")
     try:

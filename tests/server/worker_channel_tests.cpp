@@ -5,6 +5,7 @@
 // AF_UNIX pair, which the host makes for each worker there (W27).
 
 #include "server/worker_messages.hpp"
+#include "server/sql_channel.hpp"
 
 #include <chrono>
 #include <future>
@@ -29,6 +30,23 @@ using namespace std::chrono_literals;
 
 void check(bool condition, std::string_view message) {
     if (!condition) throw std::runtime_error(std::string(message));
+}
+
+// The in-process SQL answer must have the same byte limit as its wire
+// encoding, including the nested tuple/list headers and failure detail.
+void sql_answer_limit() {
+    neura::nvm::SqlAnswer answer;
+    answer.detail = "detail";
+    auto& tuple = answer.completion.value.elements;
+    tuple.resize(3);
+    tuple[1].elements.resize(4);
+    auto& blob = tuple[1].elements[2].bytes;
+    const auto room = default_frame_bytes - frame_header_bytes - encode_sql_return(1, answer).size();
+    for (const auto length : {room - 1, room, room + 1}) {
+        blob.resize(length, 'x');
+        const auto fits = encode_sql_return(1, answer).size() + frame_header_bytes <= default_frame_bytes;
+        check(sql_return_fits(answer) == fits, "in-process SQL reply size differed from the channel");
+    }
 }
 
 // A blocking socket pair, like the one the host makes for each worker.
@@ -204,6 +222,7 @@ void send_ends_at_deadline() {
 
 int main() {
     try {
+        sql_answer_limit();
         descriptor_is_nonblocking();
         both_send_at_once();
         send_ends_at_deadline();

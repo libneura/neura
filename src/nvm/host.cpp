@@ -58,12 +58,16 @@ bool same_host_type(const nvr::Image& image, std::uint32_t index, const HostType
 
 Bindings bind(const nvr::Image& image, const HostRegistry& registry) {
     Bindings result;
+    result.services.reserve(image.imports.size());
     for (std::size_t i = 0; i < image.imports.size(); ++i) {
         const auto& import = image.imports[i];
-        const auto label = import.name + " version " + std::to_string(import.interface_version);
+        const auto label = [&] {
+            return "import " + std::to_string(i) + " (" + import.name + " version " +
+                   std::to_string(import.interface_version) + ")";
+        };
         auto* service = registry.find(import.name, import.interface_version);
         if (service == nullptr) {
-            throw BindError("import " + std::to_string(i) + " (" + label + ") is not available");
+            throw BindError(label() + " is not available");
         }
         const auto& signature = service->signature();
         bool matches = import.parameter_types.size() == signature.parameters.size() &&
@@ -73,8 +77,7 @@ Bindings bind(const nvr::Image& image, const HostRegistry& registry) {
             matches = same_host_type(image, import.parameter_types[p], signature.parameters[p]);
         }
         if (!matches) {
-            throw BindError("import " + std::to_string(i) + " (" + label +
-                            ") does not match the signature of the registered service");
+            throw BindError(label() + " does not match the signature of the registered service");
         }
         result.services.push_back(service);
     }

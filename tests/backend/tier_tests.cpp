@@ -196,12 +196,26 @@ NEURA_TEST(tier, hinted_blocks_proved_ahead_are_the_proofs_a_run_would_make) {
         check_equal(settled, static_cast<std::size_t>(before.hinted), std::string(name) + ": every hinted block settled");
         check(before.lifted_by_hint >= lazy.statistics().lifted_by_hint,
               std::string(name) + ": no fewer blocks lifted ahead than a run lifts by hint");
+        // A reusable worker seeds each assignment from the untouched
+        // zygote cache. Neither hotness nor run events may cross requests.
+        for (int request = 0; request < 2; ++request) {
+            nvm::TierCache fresh(ahead, eager());
+            check_equal(fresh.count_region(image.entry, 0), std::uint64_t{1}, "fresh region counter");
+            check_same_capture(run_captured(image, tier_limits(1, &fresh)), reference, std::string(name) + " seeded");
+            const auto stats = fresh.statistics();
+            check(stats.steps.lifted > 0 && stats.lifted_by_hint == 0, "worker used existing proofs");
+        }
+        check(ahead.statistics().steps.lifted == 0, "worker left the zygote cache untouched");
         check_same_capture(run_captured(image, tier_limits(1, &ahead)), reference, std::string(name) + " proved ahead");
         check_equal(ahead.statistics().lifted_by_hint, before.lifted_by_hint, std::string(name) + ": the run proved no hint");
         // No time: nothing is proved, and the run is the same.
         nvm::TierCache none(image, eager());
         check_equal(none.prove_hints(std::chrono::steady_clock::time_point::min()), std::size_t{0},
                     std::string(name) + ": nothing proved without time");
+        nvm::TierCache unproved(none, eager());
+        check_same_capture(run_captured(image, tier_limits(1, &unproved)), reference, std::string(name) + " unproved");
+        check(unproved.statistics().lifted_by_hint > 0 && none.statistics().lifted_by_hint == 0,
+              "worker proved missing hints privately");
         check_same_capture(run_captured(image, tier_limits(1, &none)), reference, std::string(name) + " with no time");
     }
 }

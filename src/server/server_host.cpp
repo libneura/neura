@@ -12,7 +12,6 @@
 #include "platform/text.hpp"
 #include "runner/runner.hpp"
 #include "nvm/credential_headers.hpp"
-#include "server/sql_channel.hpp"
 #include "server/http_listener.hpp"
 #include "server/page_render.hpp"
 #include "server/process_confinement.hpp"
@@ -1772,7 +1771,8 @@ private:
               deadline_(deadline), route_(route), session_req_(session_req), outcome_(outcome),
               cancelled_(cancelled) {}
 
-        std::optional<neura::nvm::ServerRequest> next() override { return assigned_; }
+        // ApplicationServices accepts just one next() per assignment.
+        std::optional<neura::nvm::ServerRequest> next() override { return std::move(assigned_); }
 
         std::uint32_t read_body(std::size_t max, std::string& out) override {
             std::lock_guard lock(mutex_);
@@ -1913,19 +1913,7 @@ private:
                 return neura::nvm::host_error::timed_out;
             }
             if (op != neura::nvm::SessionOperation::Validate) sensitive_ = true;
-            std::vector<std::uint8_t> call;
-            put32(call, 1);
-            put32(call, worker::session_call_operation);
-            put32(call, static_cast<std::uint32_t>(op));
-            put32(call, static_cast<std::uint32_t>(policy.size()));
-            call.insert(call.end(), policy.begin(), policy.end());
-            call.insert(call.end(), identity.begin(), identity.end());
-            const auto reply = session_req_.answer(call);
-            if (reply.size() < 8) return neura::nvm::host_error::other;
-            const std::uint32_t code = get32(reply, 4);
-            if (code != 0) return code;
-            principal.assign(reinterpret_cast<const char*>(reply.data()) + 8, reply.size() - 8);
-            return 0;
+            return session_req_.answer(op, policy, identity, principal);
         }
 
         void log(std::uint32_t level, std::string_view message, const neura::nvm::HeaderPairs& fields) override {
@@ -1973,27 +1961,10 @@ private:
         }
 
         std::uint32_t metric(std::string_view name, std::uint32_t kind, std::int64_t value) override {
-            const auto args = worker::metric_call_arguments(kind, value, name);
-            std::vector<std::uint8_t> call;
-            put32(call, 1);
-            put32(call, worker::metric_call_operation);
-            call.insert(call.end(), args.begin(), args.end());
-            const auto reply = worker::answer_call(call, {}, host_.application_metrics_, host_.metrics_mutex_);
-            if (reply.size() < 8) return neura::nvm::host_error::other;
-            return get32(reply, 4);
+            return worker::apply_metric(name, kind, value, host_.application_metrics_, host_.metrics_mutex_);
         }
 
     private:
-        static void put32(std::vector<std::uint8_t>& out, std::uint32_t value) {
-            for (int i = 0; i < 4; ++i) out.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
-        }
-
-        static std::uint32_t get32(std::span<const std::uint8_t> in, std::size_t at) {
-            std::uint32_t value = 0;
-            for (int i = 0; i < 4; ++i) value |= static_cast<std::uint32_t>(in[at + i]) << (8 * i);
-            return value;
-        }
-
         std::uint32_t close_body_unlocked() {
             if (closed_) return 0;
             closed_ = true;
@@ -2044,18 +2015,12 @@ private:
         neura::nvm::SqlAnswer call(neura::nvm::SqlOperation operation,
                                    const std::vector<neura::nvm::HostValue>& arguments) override {
             std::lock_guard lock(session_mutex_);
-            const std::uint32_t id = next_id_++;
-            const auto raw_call = worker::encode_sql_call({id, operation, arguments});
-            const auto raw_return = SqlHost::answer(session_.get(), raw_call);
-            if (auto decoded = worker::decode_sql_return(id, raw_return)) return *decoded;
-            return {neura::nvm::HostCompletion::failed(neura::nvm::HostValue{neura::nvm::host_error::other, {}, {}}),
-                    {}};
+            return SqlHost::call(session_.get(), operation, arguments);
         }
 
     private:
         std::shared_ptr<neura::sql::Session> session_;
         std::mutex session_mutex_;
-        std::uint32_t next_id_ = 1;
     };
 
     Outcome serve_in_process(const neura::nvm::ServerRequest& request, http::RequestBody* body,
@@ -2065,10 +2030,9 @@ private:
                            (request.method == "GET" || request.method == "HEAD");
         const auto sql_session = sql_.session(deadline, reads);
         SessionHost::Request session(sessions_, request);
-        const auto assigned = sessions_.assignment(request);
         Outcome outcome;
-        InProcessServerExchange exchange(*this, request, assigned, body, writer, deadline, route, session, outcome,
-                                         cancelled);
+        InProcessServerExchange exchange(*this, request, sessions_.assignment(request), body, writer, deadline,
+                                         route, session, outcome, cancelled);
         InProcessSqlExchange sql_exchange(sql_session);
         neura::nvm::Capabilities caps = options_.capabilities;
         caps.clock = true;

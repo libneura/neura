@@ -3,6 +3,7 @@
 #include "jit/jit.hpp"
 #include "nvm/app_services.hpp"
 #include "nvm/credential_headers.hpp"
+#include "nvm/tier1.hpp"
 #include "nvr/format.hpp"
 #include "runner/runner.hpp"
 #include "server/json_line.hpp"
@@ -13,6 +14,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <span>
 #include <stdexcept>
 #include <thread>
 #include "platform/environment.hpp"
@@ -32,19 +34,14 @@ using worker::Channel;
 using worker::Clock;
 using worker::FrameKind;
 
-
-std::vector<std::uint8_t> bytes_of(std::string_view text) {
-    return {text.begin(), text.end()};
-}
-
 // The worker's side of its one request. The request body arrives as
 // BodyChunk frames while the image runs: reads wait for the next chunk, and
 // chunks that arrive while the worker waits for a Return, or while a send
 // waits for the host, are queued.
 class ChannelExchange final : public nvm::ServerExchange {
 public:
-    ChannelExchange(Channel& channel, nvm::ServerRequest request, Clock::time_point deadline)
-        : channel_(channel), request_(std::move(request)), deadline_(deadline) {
+    ChannelExchange(Channel& channel, const nvm::ServerRequest& request, Clock::time_point deadline)
+        : channel_(channel), request_(request), deadline_(deadline) {
         // A client's Neura-Sensitive header suppresses trace recording
         // (runner.cpp) but never switches the log off: client input must
         // not be able to blank the request's log records. The credentials
@@ -80,7 +77,7 @@ public:
     std::uint32_t write_body(std::string_view bytes) override {
         while (!bytes.empty()) {
             const auto size = std::min(bytes.size(), worker::max_body_chunk_bytes);
-            const auto chunk = bytes_of(bytes.substr(0, size));
+            const std::span chunk(reinterpret_cast<const std::uint8_t*>(bytes.data()), size);
             if (channel_.send(FrameKind::BodyChunk, chunk, deadline_) != Channel::Status::Ok) return failure();
             bytes.remove_prefix(size);
         }
@@ -269,7 +266,7 @@ private:
     }
 
     Channel& channel_;
-    nvm::ServerRequest request_;
+    const nvm::ServerRequest& request_;
     std::string pending_;
     std::size_t offset_ = 0;
     bool body_ended_ = false;
@@ -478,10 +475,10 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
         return 0;
     }
 
-    // Every assignment gets a fresh NVM and tier cache. Reusable workers
-    // always construct the cache inside runner::run. No request state
-    // crosses a renewal, including compilation counters and dispatch data.
-    const auto execute = [&](neura::nvm::ServerRequest request, Clock::time_point deadline) -> int {
+    // A one-shot worker owns the forked cache. A reusable worker keeps
+    // that cache pristine and seeds a new cache per assignment with the
+    // image's proofs. Neither speculation nor counters cross a renewal.
+    const auto execute = [&](const nvm::ServerRequest& request, Clock::time_point deadline) -> int {
         // The image runs at once; the request body follows as it reads it.
         channel.read_while_sending(true);
         ChannelExchange exchange(channel, request, deadline);
@@ -490,9 +487,11 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
         worker::ChannelSql sql([&exchange](const std::vector<std::uint8_t>& arguments, std::uint32_t& code) {
             return exchange.sql_call(arguments, code);
         });
-        runner::Host host(capabilities, &exchange, options.response_bytes, &sql);
+        runner::Host host(capabilities, &exchange, options.response_bytes, &sql, &image);
         runner::RunOptions run_options;
-        if (!options.reuse) run_options.limits.tier_cache = initial_tiers;
+        std::optional<nvm::TierCache> tiers;
+        if (initial_tiers && options.reuse) tiers.emplace(*initial_tiers, nvm::TierOptions{});
+        run_options.limits.tier_cache = tiers ? &*tiers : initial_tiers;
         run_options.limits.scheduler_mode = options.scheduler_mode;
         run_options.limits.parallel_config.workers = options.scheduler_workers;
         if (options.max_steps) run_options.limits.max_steps = *options.max_steps;
@@ -524,7 +523,7 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
             const auto deadline = local_deadline(request->deadline);
             if (hostile_worker(channel, *request, deadline)) return 0;
             const bool reuse = options.reuse && request->kind != nvm::ServerRequest::startup_check;
-            const int status = execute(std::move(*request), deadline);
+            const int status = execute(*request, deadline);
             if (!reuse || status != 0) return status;
         }
         if (channel.renew(hello, forever) != Channel::Status::Ok)

@@ -47,6 +47,10 @@ struct ApplicationMetric {
 };
 using MetricTable = std::map<std::string, ApplicationMetric, std::less<>>;
 
+// The same validation and bounded update for worker and in-process calls.
+std::uint32_t apply_metric(std::string_view name, std::uint32_t kind, std::int64_t value,
+                           MetricTable& metrics, std::mutex& metrics_mutex);
+
 // The host's value for a configuration key, or nothing. Never asked for a
 // key that starts with "sql.", "auth." or "sessions.". Host secrets stay there.
 using ConfigLookup = std::function<std::optional<std::string>(const std::string& key)>;

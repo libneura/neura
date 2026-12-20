@@ -1004,7 +1004,13 @@ def test_worker_reset(args, image):
 
 
 def test_admin(args, image):
-    host = Host(args, image, "--admin-listen", "127.0.0.1:0")
+    check_admin(args, image)
+    if LINUX:
+        check_admin(args, image, "--isolation=in-process")
+
+
+def check_admin(args, image, *options):
+    host = Host(args, image, "--admin-listen", "127.0.0.1:0", *options)
     try:
         admin = host.ports.get("admin")
         check(admin is not None, f"admin listener: {host.ports}")

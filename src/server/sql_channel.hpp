@@ -38,6 +38,7 @@ std::vector<std::uint8_t> encode_sql_call(const SqlCall& call);
 std::optional<SqlCall> decode_sql_call(std::span<const std::uint8_t> body);
 
 std::vector<std::uint8_t> encode_sql_return(std::uint32_t call, const nvm::SqlAnswer& answer);
+bool sql_return_fits(const nvm::SqlAnswer& answer);
 std::optional<nvm::SqlAnswer> decode_sql_return(std::uint32_t call, std::span<const std::uint8_t> body);
 
 // The arguments of an SQL Call after its identifier and operation: the SQL

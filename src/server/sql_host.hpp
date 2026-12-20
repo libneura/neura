@@ -42,6 +42,10 @@ public:
     // With `read_only` (a GET or HEAD request), every connection the
     // session leases rejects writes at the database.
     std::shared_ptr<sql::Session> session(std::chrono::steady_clock::time_point deadline, bool read_only = false);
+    // The in-process path receives values already checked against the
+    // service signature. Keep the same reply limit without a wire copy.
+    static nvm::SqlAnswer call(sql::Session* session, nvm::SqlOperation operation,
+                               const std::vector<nvm::HostValue>& arguments);
     // Answers a Call body of operation 2 with a Return body.
     static std::vector<std::uint8_t> answer(sql::Session* session, std::span<const std::uint8_t> body);
 

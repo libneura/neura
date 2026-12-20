@@ -266,8 +266,14 @@ Channel::Status Channel::send(FrameKind kind, std::span<const std::uint8_t> body
     }
     const auto encoded = encode_header(outbound(role_), header);
     if (encoded.error != FrameError::None) return status_ = Status::Failed;
-    std::vector<std::uint8_t> wire(encoded.bytes.begin(), encoded.bytes.end());
-    wire.insert(wire.end(), body.begin(), body.end());
+    std::span<const std::uint8_t> wire = encoded.bytes;
+    std::vector<std::uint8_t> frame;
+    if (!body.empty()) {
+        frame.reserve(encoded.bytes.size() + body.size());
+        frame.insert(frame.end(), encoded.bytes.begin(), encoded.bytes.end());
+        frame.insert(frame.end(), body.begin(), body.end());
+        wire = frame;
+    }
     std::size_t offset = 0;
     while (offset < wire.size()) {
         // Never block inside send(2): a full socket waits in poll below, with

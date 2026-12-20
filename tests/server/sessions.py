@@ -404,6 +404,12 @@ def main(neura, host, openssl):
         for options in ([], ["--no-optimize"]):
             run(neura, "build", "--app-target=server", *options, source, "-o", image)
             check(args, image, openssl if options else None)
+        if sys.platform.startswith("linux"):
+            with serve(args, image, options=["--isolation=in-process"]) as send:
+                send("who", 401)
+                alice = login(send, "a")
+                assert send("who", cookie=alice)[1] == "alice"
+                send("who", 401)
         storage(args, image)
         hosts(args, image)
         large_logs(args, image)

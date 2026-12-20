@@ -30,6 +30,8 @@ public:
     public:
         Request(SessionHost& host, const nvm::ServerRequest& request);
         std::vector<std::uint8_t> answer(std::span<const std::uint8_t> call);
+        std::uint32_t answer(nvm::SessionOperation op, std::string_view policy, std::string_view identity,
+                             std::string& principal);
         // Called once before the response head goes on the wire. A nonzero
         // result replaces that response with a failure of the given status.
         int finish(std::uint32_t status, nvm::HeaderPairs& headers);

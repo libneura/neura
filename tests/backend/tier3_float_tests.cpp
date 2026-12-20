@@ -177,6 +177,24 @@ NEURA_TEST(tier3, an_entry_whose_float_slot_holds_a_nan_payload_that_code_takes_
     }
 }
 
+NEURA_TEST(tier3, string_hash_preserves_float_registers_and_kernel_steps) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "hash-string.nra"});
+    check(std::count_if(image.kernels.begin(), image.kernels.end(), [](const auto& kernel) {
+        return kernel.name == "neura.hash.string" && kernel.abi_version == 1;
+    }) == 1, "string.hash_code selects one hash kernel");
+    for (const auto back : {Back::Native, Back::Interp}) {
+        nvm::TierCache cache(image, float_options(back));
+        const std::string label = std::string("string hash on ") + name_of(back);
+        compare(image, cache, label, {"", std::string(63, 'a')});
+        compare(image, cache, label, {"a", "bc"});
+        compare(image, cache, label, {"é", "😀a"});
+        compare(image, cache, label, {std::string(64, 'b'), std::string(4095, 'c')});
+        step_sweep(image, cache, label, {"short", std::string(4096, 'd')});
+        compare(image, cache, label, {std::string(4097, 'e'), std::string(8192, 'f')});
+        if (runs(back)) check(cache.statistics().native.steps > 0, label + " ran native code");
+    }
+}
+
 NEURA_TEST(tier3, square_roots_of_special_values_and_their_steps_match_tier_0_at_every_limit) {
     const auto image = floats_image(environment);
     for (const auto back : {Back::Native, Back::Interp}) {

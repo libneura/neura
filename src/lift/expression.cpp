@@ -182,7 +182,7 @@ public:
                 // Handles compare lane by lane, as the converter compares
                 // object references.
                 if ((op != "==" && op != "!=") || !boolean_result) return "an operation on references";
-            } else if (is_comparison(op)) {
+            } else if (is_comparison(op) || (is_floating(a) && op == "equals")) {
                 if (!boolean_result) return "a comparison with a non-Boolean result";
             } else if (is_floating(a)) {
                 if (op != "+" && op != "-" && op != "*" && op != "/") return "an unknown float operation";

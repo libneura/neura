@@ -22,6 +22,10 @@ Word float_divide(Circuit& circuit, const Word& a, const Word& b, FloatFormat fo
 // Flips the sign lane, including a NaN's. Needs no neuron.
 Word float_negate(const Word& a);
 
+// Value equality and hashing compare the encoding with every NaN
+// replaced by the format's canonical quiet NaN. Preserve signed zeros.
+Word float_canonical_bits(Circuit& circuit, const Word& a, FloatFormat format);
+
 enum class FloatComparison { Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual };
 
 // IEEE comparison: a NaN operand is unordered, so only != holds, and -0

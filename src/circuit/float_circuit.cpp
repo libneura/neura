@@ -287,6 +287,13 @@ Word float_add(Circuit& circuit, const Word& a, const Word& b, FloatFormat forma
     return select_special(circuit, format, nan, infinite, infinity_sign, rounded);
 }
 
+Word float_canonical_bits(Circuit& circuit, const Word& a, FloatFormat format) {
+    const auto first_exponent = a.begin() + format.fraction_bits;
+    const auto fraction = circuit.any({a.begin(), first_exponent});
+    const auto nan = circuit.logical_and(circuit.all({first_exponent, a.end() - 1}), fraction);
+    return choose_word(circuit, nan, constant_float(format.canonical_nan(), format), a);
+}
+
 Word float_negate(const Word& a) {
     auto result = a;
     result.back() = Circuit::logical_not(result.back());

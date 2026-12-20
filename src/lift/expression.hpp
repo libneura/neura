@@ -35,6 +35,7 @@ struct Expression {
     // sign), as docs/lang/Numbers.md defines them. "hash" is the value hash
     // of a Boolean, integer, or float operand as a uint32, as the converter
     // builds it for hash_code (lift::value_hash in evaluate.hpp).
+    // "equals" compares float encodings with all NaNs canonicalized.
     // Select has three operands, a Boolean condition and the values when it
     // holds and when it does not, and is built lane by lane with the circuit
     // library's choice, as the converter computes a select in a graph (such

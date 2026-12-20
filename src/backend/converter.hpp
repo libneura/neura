@@ -55,8 +55,6 @@ struct FunctionOrigin {
         Destructor,
         // Text concatenation for string `+`.
         Concatenate,
-        // Bytewise polynomial hash of a text value.
-        HashText,
         // The UTF-8 text of one character, a Unicode scalar value.
         CharText,
         ValueEquals, ValueHash, ValueText,

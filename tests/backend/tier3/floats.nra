@@ -102,7 +102,8 @@ let Tier3Floats = module:program.Entry (
                                     pass_on(-quotient, 1).to_bits(), sum_of(a, b, 1).to_bits());
                     let compared = flag(sum == b) * 1 + flag(sum != b) * 2 + flag(sum < b) * 4 +
                                    flag(sum <= b) * 8 + flag(sum > b) * 16 + flag(sum >= b) * 32 +
-                                   flag(a == b) * 64 + flag(a != b) * 128 + flag(a < b) * 256;
+                                   flag(a == b) * 64 + flag(a != b) * 128 + flag(a < b) * 256 +
+                                   flag(a.equals(b)) * 512 + flag(sum.equals(b)) * 1024;
                     let branches = 0;
                     if (sum == b) {
                         branches = branches + 1;
@@ -166,7 +167,8 @@ let Tier3Floats = module:program.Entry (
                                     pass_on_single(-quotient, 1).to_bits(), product_of_singles(a, b, 1).to_bits());
                     let compared = flag(sum == b) * 1 + flag(sum != b) * 2 + flag(sum < b) * 4 +
                                    flag(sum <= b) * 8 + flag(sum > b) * 16 + flag(sum >= b) * 32 +
-                                   flag(a == b) * 64 + flag(a != b) * 128 + flag(a < b) * 256;
+                                   flag(a == b) * 64 + flag(a != b) * 128 + flag(a < b) * 256 +
+                                   flag(a.equals(b)) * 512 + flag(sum.equals(b)) * 1024;
                     let widened = sum as float64;
                     console.println("{} {} other {} {:x} {:x} {:x} {:x}", i, j, compared, sum.hash_code(),
                                     a.hash_code(), widened.to_bits(), (widened as float32).to_bits());

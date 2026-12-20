@@ -70,10 +70,27 @@ let StringsKernelOracle = module (
         return bytes;
     };
 
+    // ReferenceStrings.hash delegates to string.hash_code, which now
+    // shares a kernel with Strings.hash. Compute the polynomial separately.
+    let agree_hash = func(s: string) {
+        let expected: uint64 = 0;
+        for (let i = 0; i < s.byte_length; i++) {
+            expected = (expected * 31 + (s.byte_at(i) as uint64)) & 4294967295;
+        }
+        test.assert_equal_uint64(expected, s.hash_code() as uint64);
+        test.assert_equal_uint64(expected, strings.hash(s) as uint64);
+    };
+
+    export let test_hash_boundaries = func {
+        for (let size in [63, 64, 65, 4095, 4096, 4097]) {
+            agree_hash(reference.repeat("a", size - 4) + "🙂");
+        }
+    };
+
     // Every member that runs a kernel agrees with the reference on s.
     let agree_one = func(s: string) {
         test.assert_equal_int32(reference.scalar_count(s), strings.scalar_count(s));
-        test.assert_equal_uint64(reference.hash(s) as uint64, strings.hash(s) as uint64);
+        agree_hash(s);
         test.assert_equal_string(reference.trim(s), strings.trim(s));
         test.assert_equal_string(show_list(reference.lines(s)), show_list(strings.lines(s)));
         test.assert_equal_string(reference.trim_start(s), strings.trim_start(s));

@@ -1,0 +1,17 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// Keep both a float and an integer live across short and long hashes.
+let HashString = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let weight = 0.5;
+        let total: uint64 = 0;
+        for (let i = 0; i < 8; i++) {
+            last hash = args[i & 1].hash_code();
+            total += hash as uint64;
+            weight += (hash as float64) * 0.25;
+        }
+        console.print_line((total ^ weight.to_bits()).to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -180,9 +180,8 @@ private:
     lift::ExpressionPtr unary_form(std::string op, std::uint32_t type, const Operand& operand);
     lift::ExpressionPtr binary_form(std::string op, std::uint32_t type, const Operand& left, const Operand& right);
     lift::ExpressionPtr convert_form(std::uint32_t type, const Operand& operand);
-    // The form of a hash step, (hash << 5) -~ hash +~ value, on uint32 words,
-    // with `value` first widened to uint32 when `widen` is set.
-    lift::ExpressionPtr hash_step_form(const Operand& hash, const Operand& value, bool widen);
+    // The form of an aggregate hash step, (hash << 5) -~ hash +~ value, on uint32 words.
+    lift::ExpressionPtr hash_step_form(const Operand& hash, const Operand& value);
 
     // Effects that end a block.
     Operand state(nvr::StateOp operation, std::uint32_t immediate, std::vector<Operand> arguments,
@@ -337,7 +336,6 @@ private:
     void compile_constructor();
     void compile_destructor();
     void compile_concatenate();
-    void compile_hash_text();
     void compile_char_text();
     void compile_value_member(IrOp op, bool compare = false);
     void compile_boundary();
@@ -472,6 +470,7 @@ public:
     std::optional<std::uint32_t> external_import(SymbolId function, const Span& where);
     // The KERN entry of a kernel-bound function (NVR 1.6).
     std::uint32_t kernel_entry(SymbolId function, const Span& where);
+    std::uint32_t kernel_entry(nvr::KernelEntry entry, const Span& where);
     std::uint32_t function(const FunctionOrigin& origin);
     FunctionOrigin constructor(SymbolId cls, SymbolId selected = no_symbol) const;
     FunctionOrigin value_function(IrOp op, const IrType& type, const Span& span, bool compare = false);
@@ -1286,6 +1285,10 @@ std::uint32_t Converter::kernel_entry(SymbolId function, const Span& where) {
         entry.parameter_types.push_back(wire_type(symbol(parameter).type, where));
     }
     entry.result_type = wire_type(item.type, where);
+    return kernel_entry(std::move(entry), where);
+}
+
+std::uint32_t Converter::kernel_entry(nvr::KernelEntry entry, const Span& where) {
     const auto key = std::pair{entry.name, entry.abi_version};
     if (const auto found = kernels_.find(key); found != kernels_.end()) {
         if (image_.kernels[found->second] != entry)
@@ -2182,7 +2185,6 @@ std::string Converter::function_name(const FunctionOrigin& origin) const {
     }
     case Role::Destructor: return qualified(origin.symbol) + ".deinit";
     case Role::Concatenate: return "string +";
-    case Role::HashText: return "string hash_code";
     case Role::CharText: return "char to_string";
     case Role::ValueEquals: return "aggregate equals";
     case Role::ValueCompare: return "record ==";
@@ -2541,12 +2543,11 @@ lift::ExpressionPtr FunctionCompiler::convert_form(std::uint32_t type, const Ope
     return a ? lift::convert(type, std::move(a)) : nullptr;
 }
 
-lift::ExpressionPtr FunctionCompiler::hash_step_form(const Operand& hash, const Operand& value, bool widen) {
+lift::ExpressionPtr FunctionCompiler::hash_step_form(const Operand& hash, const Operand& value) {
     auto h = form_of(hash);
     auto v = form_of(value);
     if (!h || !v) return nullptr;
     const auto u32 = c_.scalar(nvr::TypeKind::Unsigned, 32);
-    if (widen) v = lift::convert(u32, std::move(v));
     // The shift by a constant count only moves lanes; the subtraction and
     // the addition keep the low word.
     auto shifted = lift::binary("<<", u32, h, lift::immediate(u32, 5));
@@ -4246,7 +4247,10 @@ Operand FunctionCompiler::scalar_member(IrOp op, const IrType& type, std::vector
         if (op == IrOp::ValueText) return operands.front();
         if (op == IrOp::ValueEquals)
             return state(nvr::StateOp::TextEqual, 0, std::move(operands), boolean, span);
-        return invoke({Role::HashText, no_symbol, no_symbol}, std::move(operands), hash_type, span);
+        // String.hash_code and Std.Text.Strings.hash share the wrapping
+        // polynomial over UTF-8 bytes and the same KERN entry.
+        const auto entry = c_.kernel_entry({"neura.hash.string", 1, {operands.front().type}, hash_type}, span);
+        return state(nvr::StateOp::Kernel, entry, std::move(operands), hash_type, span);
     }
     if (op == IrOp::ValueText) {
         const auto text = c_.scalar(nvr::TypeKind::Text);
@@ -4267,25 +4271,14 @@ Operand FunctionCompiler::scalar_member(IrOp op, const IrType& type, std::vector
 
     auto& circuit = current().synth.circuit();
     const auto normalized = [&](const Operand& operand) {
-        auto word = lanes(operand);
-        if (type.kind != TypeKind::Float) return word;
-        const auto format = float_of(type);
-        const auto first_exponent = word.begin() + format.fraction_bits;
-        // Fraction first, then exponent: the order of src/lift/proof.cpp.
-        const auto fraction = circuit.any({word.begin(), first_exponent});
-        const auto nan = circuit.logical_and(circuit.all({first_exponent, word.end() - 1}), fraction);
-        const auto canonical = constant_word(format.canonical_nan(), format.width());
-        for (std::size_t bit = 0; bit < word.size(); ++bit) {
-            word[bit] = circuit.choose(nan, canonical[bit], word[bit]);
-        }
-        return word;
+        if (type.kind == TypeKind::Float) return float_canonical_bits(circuit, lanes(operand), float_of(type));
+        return lanes(operand);
     };
     auto first = normalized(operands.front());
     if (op == IrOp::ValueEquals) {
         auto result = bits(boolean, {equal(circuit, first, normalized(operands[1]))});
-        // Without the float normalization, value equality is lane equality.
-        if (type.kind == TypeKind::Float) return result;
-        return described(std::move(result), binary_form("==", boolean, operands[0], operands[1]));
+        const auto name = type.kind == TypeKind::Float ? "equals" : "==";
+        return described(std::move(result), binary_form(name, boolean, operands[0], operands[1]));
     }
 
     if (type.kind == TypeKind::Bool) {
@@ -5215,7 +5208,7 @@ void FunctionCompiler::compile_value_member(IrOp op, bool compare) {
             auto& circuit = current().synth.circuit();
             const auto product = subtract(circuit, times_32, word, false).value;
             auto next = bits(hash_type, add(circuit, product, lanes(value), false).value);
-            assign(hash, described(std::move(next), hash_step_form(slot_operand(hash), value, false)));
+            assign(hash, described(std::move(next), hash_step_form(slot_operand(hash), value)));
         } else {
             append_text_bytes(buffer, value, span);
         }
@@ -5655,55 +5648,6 @@ void FunctionCompiler::compile_unbox_collection() {
     finish();
 }
 
-void FunctionCompiler::compile_hash_text() {
-    const auto text = c_.scalar(nvr::TypeKind::Text);
-    const auto u8 = c_.scalar(nvr::TypeKind::Unsigned, 8);
-    const auto u32 = c_.scalar(nvr::TypeKind::Unsigned, 32);
-    const auto u64 = c_.scalar(nvr::TypeKind::Unsigned, 64);
-    const auto boolean = c_.scalar(nvr::TypeKind::Bool);
-    const auto source = new_slot(text);
-    const auto position = new_slot(u64);
-    const auto hash = new_slot(u32);
-    function_.parameter_count = 1;
-    function_.result_type = u32;
-    const Span none;
-    begin(new_block(), none);
-    const auto length = state(nvr::StateOp::ReadLength, 0, {slot_operand(source)}, u64, none);
-    assign(position, immediate(u64, 0));
-    assign(hash, immediate(u32, 0));
-    const auto head = new_block();
-    jump(head);
-    begin(head, none);
-    // The length lanes first: lanes() may add input lanes, and arguments of
-    // one call are unsequenced, so each is taken in a fixed order.
-    const auto limit = lanes(length);
-    const auto more = less(current().synth.circuit(), lanes(slot_operand(position)), limit, false);
-    const auto body = new_block();
-    const auto done = new_block();
-    branch(described(bits(boolean, {more}), binary_form("<", boolean, slot_operand(position), length)), body, done);
-    begin(body, none);
-    const auto byte = state(nvr::StateOp::ReadElement, 0, {slot_operand(source), slot_operand(position)}, u8, none);
-    auto& circuit = current().synth.circuit();
-    const auto previous = lanes(slot_operand(hash));
-    Word shifted(5, Signal::of(0));
-    shifted.insert(shifted.end(), previous.begin(), previous.end() - 5);
-    auto padded = lanes(byte);
-    padded.resize(32, Signal::of(0));
-    // Only the low word is retained. (previous << 5) - previous is 31 * previous.
-    auto next = add(circuit, subtract(circuit, shifted, previous, false).value, padded, false);
-    assign(hash, described(bits(u32, std::move(next.value)), hash_step_form(slot_operand(hash), byte, true)));
-    auto advance = add(circuit, lanes(slot_operand(position)), constant_word(1, 64), false);
-    assign(position, described(bits(u64, std::move(advance.value)),
-                               binary_form("+~", u64, slot_operand(position), immediate(u64, 1))));
-    jump(head);
-    begin(done, none);
-    ExitSpec exit;
-    exit.kind = nvr::ExitKind::Return;
-    exit.arguments = {slot_operand(hash)};
-    close({exit});
-    finish();
-}
-
 // The UTF-8 text of a character: one to four bytes by its code point, which
 // is a Unicode scalar value (lowering lets no other value be a `char`).
 void FunctionCompiler::compile_char_text() {
@@ -5872,7 +5816,6 @@ void FunctionCompiler::compile() {
     case Role::Constructor: compile_constructor(); break;
     case Role::Destructor: compile_destructor(); break;
     case Role::Concatenate: compile_concatenate(); break;
-    case Role::HashText: compile_hash_text(); break;
     case Role::CharText: compile_char_text(); break;
     case Role::ValueEquals: compile_value_member(IrOp::ValueEquals); break;
     case Role::ValueCompare: compile_value_member(IrOp::ValueEquals, true); break;

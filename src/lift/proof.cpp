@@ -162,6 +162,11 @@ private:
         }
         if (is_floating(t)) {
             const auto format = float_of(t);
+            if (op == "equals") {
+                const auto left = backend::float_canonical_bits(circuit_, a, format);
+                const auto right = backend::float_canonical_bits(circuit_, b, format);
+                return {backend::equal(circuit_, left, right)};
+            }
             if (is_comparison(op)) {
                 using backend::FloatComparison;
                 const auto kind = op == "==" ? FloatComparison::Equal
@@ -227,17 +232,7 @@ private:
     // a narrower one is extended to 32 lanes, with its sign for a signed
     // integer.
     Word value_hash(const nvr::Type& type, Word word) {
-        if (is_floating(type)) {
-            const auto format = float_of(type);
-            const auto first_exponent = word.begin() + format.fraction_bits;
-            // Fraction first, then exponent: the order of src/backend/converter.cpp.
-            const auto fraction = circuit_.any({word.begin(), first_exponent});
-            const auto nan = circuit_.logical_and(circuit_.all({first_exponent, word.end() - 1}), fraction);
-            const auto canonical = backend::constant_word(format.canonical_nan(), format.width());
-            for (std::size_t bit = 0; bit < word.size(); ++bit) {
-                word[bit] = circuit_.choose(nan, canonical[bit], word[bit]);
-            }
-        }
+        if (is_floating(type)) word = backend::float_canonical_bits(circuit_, word, float_of(type));
         if (type.kind == nvr::TypeKind::Bool) {
             const auto true_hash = backend::constant_word(1231, 32);
             const auto false_hash = backend::constant_word(1237, 32);

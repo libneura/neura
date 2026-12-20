@@ -1,6 +1,7 @@
 #include "lowered_block.hpp"
 
 #include "checked.hpp"
+#include "circuit/float_format.hpp"
 #include "evaluate.hpp"
 
 #include <algorithm>
@@ -178,6 +179,25 @@ private:
         return static_cast<std::uint32_t>(out_.input_widths.size() + out_.code.size() - 1);
     }
 
+    // Float.equals compares bits except that all NaNs match. A magnitude
+    // above positive infinity identifies either sign of NaN in all four
+    // formats. Use only integer operations, even for signaling NaNs.
+    std::uint32_t float_equals(const nvr::Type& type, std::uint32_t a, std::uint32_t b) {
+        const auto format = type.kind == nvr::TypeKind::BFloat ? bfloat16
+                          : type.width == 16 ? binary16 : type.width == 32 ? binary32 : binary64;
+        const auto width = static_cast<std::uint8_t>(format.width());
+        const auto magnitude = push({.op = Opcode::Constant, .immediate = width_mask(width - 1)});
+        const auto infinity = push({.op = Opcode::Constant,
+                                    .immediate = width_mask(format.exponent_bits) << format.fraction_bits});
+        const auto nan = [&](std::uint32_t x) {
+            const auto bits = push({.op = Opcode::BitAnd, .width = width, .a = x, .b = magnitude});
+            return push({.op = Opcode::Greater, .width = width, .a = bits, .b = infinity});
+        };
+        const auto same = push({.op = Opcode::Equal, .width = width, .a = a, .b = b});
+        const auto both_nan = push({.op = Opcode::And, .width = 1, .a = nan(a), .b = nan(b)});
+        return push({.op = Opcode::Or, .width = 1, .a = same, .b = both_nan});
+    }
+
     std::optional<std::uint32_t> compile(const Expression& e) {
         const auto& type = image_.types.at(e.type);
         switch (e.kind) {
@@ -281,6 +301,7 @@ private:
                 return push(instruction);
             }
             if (is_floating(t)) {
+                if (op == "equals") return float_equals(t, *a, *b);
                 instruction.format = float_type(t);
                 out_.uses_float = true;
                 if (is_comparison(op)) {

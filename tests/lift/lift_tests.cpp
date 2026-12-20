@@ -955,9 +955,10 @@ NEURA_TEST(proof, hint_sections_round_trip_and_malformed_ones_are_ignored) {
 
 NEURA_TEST(proof, recorded_constructions_prove_and_mutated_hints_do_not) {
     // Blocks of compiled programs whose LIFT hints describe the length
-    // narrowing, the loops of generated functions (concatenation, text and
-    // value members), the nil tests of value members, the hash steps, and
-    // float negation. Each genuine hint is accepted; a hint with a wrong operand, a
+    // narrowing, the loops of generated functions (concatenation and
+    // value members), the nil tests of value members, the hash steps,
+    // float negation and float value equality. Each genuine hint is
+    // accepted; a hint with a wrong operand, a
     // wrong constant, a wrong width or signedness, another operation, or the
     // exits swapped is rejected.
     const auto root = environment.source_dir;
@@ -966,6 +967,7 @@ NEURA_TEST(proof, recorded_constructions_prove_and_mutated_hints_do_not) {
         root / "tests" / "backend" / "programs" / "ranges-and-variadics.nra",
         root / "tests" / "backend" / "programs" / "class-nil.nra",
         root / "tests" / "backend" / "programs" / "stdlib-primitives.nra",
+        root / "tests" / "backend" / "tier3" / "floats.nra",
         root / "tests" / "bench-wall" / "neura" / "nbody.nra",
         root / "tests" / "bench-wall" / "neura" / "hash-map.nra",
     };
@@ -1087,6 +1089,10 @@ NEURA_TEST(proof, recorded_constructions_prove_and_mutated_hints_do_not) {
                     if (is_input(ops[0], nvr::TypeKind::Bool, 0)) {
                         replace(label + ": negated operand", e, lift::unary("hash", e->type, lift::unary("!", ops[0]->type, ops[0])));
                     }
+                } else if (e->kind == Expression::Kind::Binary && e->op == "equals" &&
+                           is_input(ops[0], nvr::TypeKind::Float, 0) && is_input(ops[1], nvr::TypeKind::Float, 0)) {
+                    label = "float value equality";
+                    replace(label + ": IEEE comparison", e, lift::binary("==", e->type, ops[0], ops[1]));
                 } else if (e->kind == Expression::Kind::Unary && e->op == "neg" && is_input(ops[0], nvr::TypeKind::Float, 0)) {
                     label = "float negation";
                     replace(label + ": the operand itself", e, ops[0]);
@@ -1110,7 +1116,7 @@ NEURA_TEST(proof, recorded_constructions_prove_and_mutated_hints_do_not) {
         }
     }
     for (const auto* label : {"length narrowing", "index loop test", "index advance", "length equality",
-                              "nonzero index", "float negation",
+                              "nonzero index", "float negation", "float value equality",
                               "nil test", "hash step", "value hash"}) {
         check(found[label] > 0, std::string("no hinted block of the construction: ") + label);
         std::cout << "  " << label << ": " << found[label] << " blocks\n";
@@ -1280,6 +1286,23 @@ NEURA_TEST(execute, wrapping_subtraction_matches_the_reference) {
               type_name(t) + ": a wrapping subtraction does not prove the checked block");
     }
     std::cout << "  " << vectors << " input vectors matched\n";
+}
+
+NEURA_TEST(execute, float_value_equality_matches_the_reference) {
+    for (const auto t : {F16, BF16, F32, F64}) {
+        auto image = op_image();
+        LiftedForm form;
+        const auto value = lift::binary("equals", Bool, lift::input(t, 0), lift::input(t, 1));
+        check(construct(image, {t, t}, value, nullptr, form), type_name(t) + " equals: the block assembles");
+        const auto result = lift::lift_and_prove(image, 0, 0, &form);
+        check(result.block != nullptr && !result.block->uses_float,
+              type_name(t) + " equals: expected an integer lowering: " + result.rejection);
+        // Cross both signs of zero, infinity, the subnormal boundary and
+        // several NaN payloads. The same NaN and distinct NaNs all match.
+        const auto inputs = input_vectors(image, {t, t}, 4096, 0x4e41 + t);
+        const auto comparison = compare(image, image.functions[0].blocks[0], *result.block, inputs);
+        check(comparison.mismatch.empty(), type_name(t) + " equals: " + comparison.mismatch);
+    }
 }
 
 NEURA_TEST(execute, value_hash_matches_the_reference) {

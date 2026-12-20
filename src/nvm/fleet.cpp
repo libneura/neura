@@ -69,9 +69,31 @@ public:
                 ? std::min<std::size_t>(options_.window, std::max<std::size_t>(1, options_.device->batch_hint()))
                 : options_.window;
             admit(width);
-            if (!options_.device && next_waiting_ == members_.size()) {
+            // A full window with only the head runnable cannot admit
+            // anyone before its next event. This includes window == 1.
+            // Otherwise a peer might finish earlier and open a slot.
+            if (!options_.device && (next_waiting_ == members_.size() ||
+                                     (active_members().size() == width && runnable_count_ == 1))) {
                 reference_rounds();
             } else {
+                // Forming short regions around frequent allocations can
+                // cost more than stepping. Wait for 512 rounds with a
+                // stable heap charge before looking for a hot loop.
+                if (heap_cells_.low != last_cells_.low || heap_cells_.high != last_cells_.high) {
+                    last_cells_ = heap_cells_;
+                    stable_since_ = rounds_;
+                }
+                // Only single-frame, nonallocating regions commute while
+                // members wait. A scheduler, observer or external interrupt
+                // can make the ordering of ordinary steps visible.
+                const auto& limits = options_.limits;
+                if (!options_.device && rounds_ - stable_since_ >= 512 &&
+                    limits.tier >= 2 && !image_.transferable_layouts &&
+                    image_.callbacks.empty() && !limits.block_observer && !limits.observer &&
+                    !limits.request_cancelled && !limits.observable_stream && !limits.tier_shadow &&
+                    !(limits.task_dump && limits.task_dump->on_trap)) {
+                    admission_regions(width);
+                }
                 round(std::min(width, active_members().size()));
                 ++rounds_;
             }
@@ -99,6 +121,7 @@ private:
         std::size_t member;
         std::unique_ptr<Execution> execution;
         std::unique_ptr<Event> request;
+        std::uint64_t ahead = 0;
     };
 
     using Finished = std::unique_ptr<FleetEvent>;
@@ -247,6 +270,38 @@ private:
         return finished;
     }
 
+    // A single-frame region can change only private words and counters.
+    // It leaves the next event, trap or heap-size change for step(), so
+    // the head's completed blocks are an interval with no host response.
+    // Peers can finish sooner. Run their boundary steps in order, admitting
+    // replacements at the next round with the actual live heap count.
+    // Every member is back in step before the head's next ordinary step.
+    void admission_regions(std::size_t width) {
+        auto remaining = active_members().front().execution->advance_fleet_regions(
+            std::numeric_limits<std::uint64_t>::max());
+        active_members().front().ahead = remaining;
+        while (remaining) {
+            auto common = remaining;
+            for (auto& live : active_members()) {
+                if (live.request) continue;
+                if (!live.ahead) live.ahead = live.execution->advance_fleet_regions(remaining);
+                common = std::min(common, live.ahead);
+            }
+            if (common) {
+                for (auto& live : active_members()) {
+                    if (!live.request) live.ahead -= common;
+                }
+                rounds_ += common;
+                remaining -= common;
+            } else {
+                round(active_members().size());
+                ++rounds_;
+                --remaining;
+                admit(width);
+            }
+        }
+    }
+
     void reference_rounds() {
         // With no device or admissions, consecutive rounds commute across
         // members. Run the head to its next event and give every other
@@ -290,6 +345,10 @@ private:
         const auto runnable_span = active_members().first(runnable_count_ == 1 ? 1 : width);
         for (auto& live : runnable_span) {
             if (live.request) continue;
+            if (live.ahead) {
+                --live.ahead;
+                continue;
+            }
             if (!options_.device) {
                 // Use the same step driver as Execution with the fleet's
                 // scratch and write directly to the member's output lanes.
@@ -315,7 +374,8 @@ private:
     SteadyTaskClock steady_clock_;
     std::vector<Member> members_;
     // Must outlive every admitted execution that reports heap mutations.
-    Execution::FleetHeapCells heap_cells_;
+    Execution::FleetHeapCells heap_cells_, last_cells_;
+    std::uint64_t stable_since_ = 0;
     // Started, unfinished members, in index order. Keep them separate from
     // stored final results so later rounds can skip those in constant time.
     std::vector<Active> active_;

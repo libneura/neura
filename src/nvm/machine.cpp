@@ -1646,12 +1646,8 @@ public:
         }
         tier_ = limits_.tier_cache;
         tier_check_ = tier_check_enabled();
-        // A region stays in one frame and honors the remaining call budget
-        // through its allowance. A function program can push/pop frames
-        // natively, so keep calls and returns on the dispatcher for STEP.
         tier2_ = std::min(limits_.tier, tier_ceiling()) >= 2 && !limits_.block_observer;
-        programs_ = tier_->programs() &&
-                    std::ranges::none_of(image_.functions, [](const auto& f) { return f.max_steps != 0; });
+        programs_ = tier_->programs();
 #ifdef NEURA_WASM_RUNTIME
         if (tier2_ && limits_.jit == jit::Mode::On) throw std::invalid_argument("the browser runtime has no native code");
 #else
@@ -1681,7 +1677,10 @@ public:
         }
         // The default tier 3 (NEURA_TIER3 unset) is native code or nothing:
         // a run with native code off runs as it did before tier 3.
-        if (tier3_ && tier_->tier3_implicit() && !jit_) {
+        // start() also creates the reference scheduler for a task image.
+        // It cannot enter Tier 3. Keep native single-frame regions available
+        // there, unless the caller explicitly requested function programs.
+        if (tier3_ && tier_->tier3_implicit() && (!jit_ || (image_.transferable_layouts && !item_))) {
             tier3_ = false;
             programs_ = tier_->programs_without_tier3();
         }
@@ -2350,6 +2349,17 @@ public:
 #endif
         serve_dump_request();
         const auto initial_steps = steps_;
+#ifdef NEURA_WASM_RUNTIME
+        // A list run is optional. Keep its extra iterations inside this
+        // slice even when a portable program calls the state helper.
+        const auto previous = std::exchange(append_slice_end_, initial_steps +
+            std::min(budget, std::numeric_limits<std::uint64_t>::max() - initial_steps));
+        struct RestoreSlice {
+            std::uint64_t& end;
+            std::uint64_t saved;
+            ~RestoreSlice() { end = saved; }
+        } restore_slice{append_slice_end_, previous};
+#endif
         while (steps_ - initial_steps < budget) {
             if (tier2_) {
                 run_regions(budget - (steps_ - initial_steps));
@@ -5016,7 +5026,11 @@ private:
         // only lowers the inline fast-path limit, never the GC threshold.
         if (concurrent_gc_->copying()) {
             gc_trace_due_ = true;
-            gc_native_limit_ = 0;
+            // Spread capture across the remaining window. Leave enough
+            // chances to capture a full forest, and never move the cut.
+            constexpr auto slices = detail::TraceForest::max_rows / detail::TraceForest::slice_rows;
+            const auto room = next_collection_ - live_cells_ - cells;
+            gc_native_limit_ = live_cells_ + cells + std::min<std::uint64_t>(32, room / (2 * slices));
         }
     }
 
@@ -9837,6 +9851,7 @@ private:
         // until then, arrivals are counted toward `region_threshold`.
         enum class RegionState : std::uint8_t { Unknown, Counting, Settled };
         RegionState region_state = RegionState::Unknown;
+        bool single_frame = false;
         std::uint64_t region_threshold = 0;
         const tier2::Region* region = nullptr;
         // For a function program (region->program): the entry at this block.
@@ -21370,10 +21385,6 @@ private:
             append_element(item, args[0], list_type, words);
             return args[1];
         };
-#ifdef NEURA_WASM_RUNTIME
-        // Leave every iteration visible to the browser's cooperative slices.
-        return single();
-#else
         const auto index = std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(args[1]));
         const auto end = std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(args[2]));
         if (index < 0 || index >= end || scheduler_ || fleet_heap_ || limits_.block_observer || heap_.in_region(item)) {
@@ -21388,12 +21399,16 @@ private:
         const std::uint64_t group = kind == nvr::AppendRunKind::TextQuadRange ? 4 : 1;
         const auto start = static_cast<std::uint64_t>(index) + group - 1;
         if (start >= static_cast<std::uint64_t>(end)) return single();
-        const auto remaining_steps = std::min(frames_.remaining_steps(),
-                                              limits_.max_steps - std::min(steps_, limits_.max_steps));
+        auto remaining_steps = std::min(frames_.remaining_steps(),
+                                        limits_.max_steps - std::min(steps_, limits_.max_steps));
         const auto threshold = std::min(next_collection_, limits_.max_heap_cells);
         const auto heap_room = threshold - std::min(live_cells_, threshold);
         const auto storage_limit = Heap::max_elements();
-        const auto storage_room = storage_limit - std::min(length(item), storage_limit);
+        auto storage_room = storage_limit - std::min(heap_.length(item), storage_limit);
+#ifdef NEURA_WASM_RUNTIME
+        remaining_steps = std::min(remaining_steps, append_slice_end_ - std::min(append_slice_end_, steps_));
+        storage_room = std::min(storage_room, heap_.spare_list_words(item));
+#endif
         auto count = std::min({static_cast<std::uint64_t>(end) - start, remaining_steps / iteration_steps * group + 1,
                                heap_room / words.size(), static_cast<std::uint64_t>(storage_room / words.size())});
         if (count <= group) return single();
@@ -21421,7 +21436,6 @@ private:
         charge_auxiliary_steps(cost);
         tier_steps_.list_run += cost;
         return static_cast<std::uint64_t>(index) + count - 1;
-#endif
     }
 
     WriterProvenanceProbe* writer_timeline() const noexcept {
@@ -22449,6 +22463,9 @@ private:
     std::uint64_t sequence_ = 0;
     std::uint64_t request_check_at_ = 0;
     std::uint64_t steps_ = 0;
+#ifdef NEURA_WASM_RUNTIME
+    std::uint64_t append_slice_end_ = 0;
+#endif
     // A parallel item that trips its own function's budget keeps its trap
     // location even when the parent also limited the item's total steps.
     bool call_limit_trap_ = false;
@@ -23152,6 +23169,10 @@ std::optional<Event> Execution::finish_prepared_reference_step(std::vector<std::
 
 std::span<const std::int64_t> Execution::prepared_inputs() {
     return state_->materialize_inputs();
+}
+
+std::uint64_t Execution::advance_fleet_regions(std::uint64_t limit) {
+    return state_->tier2_ ? state_->run_regions(limit, true) : 0;
 }
 
 Execution::ReferenceRounds Execution::advance_reference_rounds(std::vector<std::int64_t>& scratch,

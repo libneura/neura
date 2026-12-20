@@ -460,6 +460,11 @@ public:
 
     // Elements of an array or list; bytes of a text or bytes entry.
     std::size_t length(Ref ref) const { return static_cast<std::size_t>(ref.entry_->count); }
+#ifdef NEURA_WASM_RUNTIME
+    // Bulk appends in a cooperative slice must leave a potentially
+    // failing allocation to the individual append which requested it.
+    std::size_t spare_list_words(Ref ref) const { return list(ref).capacity - length(ref); }
+#endif
 
     // Element `index` (below length()): an array or list element's bits, or
     // a text or bytes entry's byte zero-extended.
@@ -833,6 +838,28 @@ public:
         ++text_counters_.allocations;
         text_counters_.bytes_copied += length;
         return h;
+    }
+
+    // TextFromUtf8 allocates the text before its two-field result. Check
+    // that the result will still fit before taking the text block, so a
+    // miss leaves even the free lists and bump ranges unchanged. The owner
+    // checked both cell and handle limits before calling.
+    std::uint64_t try_fast_utf8_result(std::uint32_t layout, std::uint32_t type, std::string_view bytes,
+                                       bool valid) noexcept {
+        const auto page = (blocks_.native.last + 2) >> page_bits;
+        if (page >= pages_.size() || !pages_[page] || bytes.size() > Blocks::largest - sizeof(ArrayEntry)) return 0;
+        const auto result_size = object_bytes(2);
+        if (!blocks_.can_allocate_fast_after(sizeof(ArrayEntry) + bytes.size(), result_size)) return 0;
+        unsigned char* out = nullptr;
+        const auto text = try_fast_create_text(EntryKind::Text, type, bytes.size(), out);
+        if (!text) return 0;
+        if (!bytes.empty()) std::memcpy(out, bytes.data(), bytes.size());
+        auto* item = new (blocks_.try_allocate_fast(result_size)) ObjectEntry{};
+        item->head = {EntryKind::Object, 0, ElementWidth::W8, ElementWidth::W8, layout, 2};
+        flag_words(*item)[0] = 3;
+        field_words(*item)[0] = valid;
+        field_words(*item)[1] = text;
+        return store_new(&item->head);
     }
 
     // Fast non-throwing inline-pool allocation of an empty array or list.
@@ -2208,6 +2235,17 @@ private:
             std::memcpy(block, &native.free[c], sizeof(void*));
             native.free[c] = block;
             poison(block, sizes[c]);
+        }
+
+        // Can the second request succeed if the first one does? In a
+        // shared class the two blocks may come from either source.
+        bool can_allocate_fast_after(std::size_t first, std::size_t second) const noexcept {
+            if (!native_pool || first > largest || !second || second > largest) return false;
+            const auto c = class_of(second);
+            const bool shared = c == class_of(first);
+            const auto room = native.next[c] ? static_cast<std::size_t>(native.end[c] - native.next[c]) : 0;
+            if (native.free[c]) return !shared || room >= sizes[c] || free_successor(native.free[c]);
+            return room >= (shared ? 2U : 1U) * sizes[c];
         }
 
         void* try_allocate_fast(std::size_t bytes) noexcept {

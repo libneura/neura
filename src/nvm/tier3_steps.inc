@@ -661,6 +661,23 @@
             const auto h = self.heap_.try_fast_create_empty_collection(entry_kind, result_type, width);
             return finish(h, 1);
         }
+        case tier3::FastOpKind::TextFromUtf8: {
+            if (count != 1 || context->max_handles - self.heap_.last_handle() < 2) return 0;
+            const auto ref = self.heap_.find(arguments[0]);
+            if (!ref || self.heap_.type(ref) != extra ||
+                (self.heap_.kind(ref) != EntryKind::Array && self.heap_.kind(ref) != EntryKind::List)) return 0;
+            const auto view = self.heap_.elements(ref);
+            if (view.width != ElementWidth::W1 || view.length > Heap::allocator_largest()) return 0;
+            std::string_view bytes(static_cast<const char*>(view.data), view.length);
+            const bool valid = nvr::valid_utf8(bytes);
+            if (!valid) bytes = {};
+            const auto cells = Heap::text_cells(bytes.size()) + Heap::object_cells(2);
+            if (cells > room) return 0;
+            const auto text_type = self.image_.layouts[result_type].fields[1];
+            const auto h = self.heap_.try_fast_utf8_result(result_type, text_type, bytes, valid);
+            if (h) ++context->fast_allocations; // finish counts the other handle.
+            return finish(h, cells);
+        }
         case tier3::FastOpKind::ConstructText: {
             if (count != 1) return 0;
             const auto ref = self.heap_.find(arguments[0]);

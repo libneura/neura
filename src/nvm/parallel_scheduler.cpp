@@ -423,6 +423,7 @@ struct ParallelScheduler::Impl {
         const tier2::Region* region = nullptr;
         const jit::Program* native = nullptr;
         std::uint64_t threshold = 0;
+        std::uint32_t retry = 0;
     };
 
     struct PathSlot {
@@ -434,6 +435,9 @@ struct ParallelScheduler::Impl {
     struct alignas(64) WorkerScratch {
         std::array<PathSlot, 32> paths{};
         std::array<std::shared_ptr<ChannelState>, 8> rendezvous_channels;
+        // Buffered channels can own large queues. A cache hit only pins
+        // their storage for the duration of the transfer.
+        std::array<std::weak_ptr<ChannelState>, 8> buffered_channels;
         std::vector<ChannelContinuation::Step> sample;
         std::array<LoopPlan, 64> loops{};
         std::vector<std::uint8_t> flags;
@@ -908,12 +912,17 @@ struct ParallelScheduler::Impl {
                 plan.threshold = result.retry_after;
                 plan.region = result.region;
                 plan.native = nullptr;
+                plan.retry = 0;
                 if (plan.region && !plan.region->program) {
                     plan.native = tier_cache_->native(*plan.region);
                 }
             }
         }
         if (!plan.native) return {};
+        if (plan.retry) {
+            --plan.retry;
+            return {};
+        }
         const auto& region = *plan.region;
         if (region.uses_float && !lift::float_environment_is_default()) return {};
         auto& regs = scratch.registers;
@@ -972,7 +981,9 @@ struct ParallelScheduler::Impl {
         if (!done) {
             if (ctx.outcome == static_cast<std::uint32_t>(jit::Outcome::StateTraps) ||
                 ctx.outcome == static_cast<std::uint32_t>(jit::Outcome::References))
-                plan.native = nullptr;
+                // A heap-dependent branch can later take the all-scalar
+                // path again. Avoid probing it on every visit.
+                plan.retry = 63;
             return {};
         }
         return {&region, done, ctx.next_block};
@@ -1164,7 +1175,10 @@ struct ParallelScheduler::Impl {
                 std::lock_guard<std::mutex> hlock(heap_mutex_);
                 // No transfer can be in progress across this safepoint.
                 // Drop the worker pins before reclaiming dead channels.
-                for (auto& scratch : worker_scratches_) scratch.rendezvous_channels.fill(nullptr);
+                for (auto& scratch : worker_scratches_) {
+                    scratch.rendezvous_channels.fill(nullptr);
+                    scratch.buffered_channels.fill({});
+                }
                 const std::uint64_t before_cells = live_cells_;
                 const auto mark_and_sweep = [&]() {
                     mark_all_roots_locked();
@@ -2552,8 +2566,14 @@ struct ParallelScheduler::Impl {
         auto& cached = slots[h % slots.size()];
         if (cached && cached->id == h && !cached->retired.load(std::memory_order_acquire))
             return cached.get();
+        auto& buffers = worker_scratches_[worker].buffered_channels;
+        auto& buffered = buffers[h % buffers.size()];
+        keep_alive = buffered.lock();
+        if (keep_alive && keep_alive->id == h && !keep_alive->retired.load(std::memory_order_acquire))
+            return keep_alive.get();
         keep_alive = find_channel(h);
         if (keep_alive && !keep_alive->capacity) cached = keep_alive;
+        if (keep_alive && keep_alive->capacity) buffered = keep_alive;
         return keep_alive.get();
     }
 

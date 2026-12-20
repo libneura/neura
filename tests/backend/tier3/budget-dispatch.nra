@@ -1,0 +1,35 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Counter = interface (
+    let total = func(n: int) -> int;
+);
+
+let Open = class implements Counter (
+    export let total = func(n: int) -> int => n + 1;
+);
+
+let Limited = class implements Counter (
+    .MaxSteps(steps: 20)
+    export let total = func(n: int) -> int {
+        let answer = 0;
+        for (let i = 0; i < n; i++) {
+            answer += 1;
+        }
+        return answer;
+    };
+);
+
+let DispatchTest = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last a: Open = new;
+        last b: Limited = new;
+        let value = 0;
+        for (let i = 0; i < 6000; i++) {
+            last obj: Counter = if (i == 5999) b as Counter else a as Counter;
+            value += obj.total(if (args.length == 0) 1 else 30);
+        }
+        console.print_line(value.to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -62,6 +62,7 @@ backend-tier-off
 backend-tier2-portable-fallback
 backend-tier3
 backend-tier3-check
+backend-tier3-fast-paths
 backend-tier3-frame-recovery
 backend-tier3-guarded-preheader
 backend-tier3-nil-result

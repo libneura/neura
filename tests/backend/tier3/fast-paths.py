@@ -1,0 +1,79 @@
+"""Compare the native shortcuts with the original image at Tier 0."""
+
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+NEURA = Path(sys.argv[1]).resolve()
+ENV = {k: v for k, v in os.environ.items() if not k.startswith("NEURA_")}
+ENV.update(NEURA_GPU="off", LC_ALL="C.UTF-8")
+TIMEOUT = 90 * int(os.getenv("NEURA_TEST_TIMEOUT_SCALE", "1"))
+
+
+def run(image, args, tier, options=(), **env):
+    command = [NEURA, "run", "--runtime=off", "--stats", f"--tier={tier}", *options, image, "--", *args]
+    result = subprocess.run(command, env={**ENV, **env}, capture_output=True, timeout=TIMEOUT)
+    if b"stats: steps" not in result.stderr or (result.returncode and b"trap:" not in result.stderr):
+        raise RuntimeError((command, result))
+    return result.returncode, result.stdout, result.stderr
+
+
+def compare(image, args, options=(), trap=None):
+    expected = run(image, args, 0, options)
+    if trap is not None and (not expected[0] or trap not in expected[2]):
+        raise AssertionError((image, args, trap, expected))
+    if not options and trap is None and expected[0]:
+        raise AssertionError((image, args, expected))
+    for settings in ({}, {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "1"}):
+        observed = run(image, args, 2, options, **settings)
+        if observed != expected:
+            raise AssertionError((image, args, options, settings, expected, observed))
+    return int(re.search(rb"stats: steps (\d+)", expected[2])[1])
+
+
+with tempfile.TemporaryDirectory() as directory:
+    def build(name):
+        image = Path(directory) / (Path(name).name + ".nvr")
+        subprocess.run([NEURA, "build", HERE / (name + ".nra"), "-o", image],
+                       check=True, env=ENV, timeout=TIMEOUT)
+        return image
+
+    for name in ("budget-dispatch", "budget-reentry"):
+        image = build(name)
+        compare(image, [])
+        compare(image, ["trap"], trap=b"steps per call")
+        if not re.search(rb"steps in native code [1-9]", run(image, [], 2, ["--tier-stats"])[2]):
+            raise AssertionError(f"{name} did not execute outside the call budget in native code")
+
+    for name, args, feature in (
+        ("recurrence", ["0"], b"scalar suffix table"),
+        ("recurrence-dependent", ["0"], None),
+        ("recursive-read", ["300"], b"read-only recursion"),
+        ("recursive-write", [], None),
+    ):
+        image = build(name)
+        steps = compare(image, args)
+        for limit in (steps // 2, steps - 1, steps):
+            compare(image, args, ["--max-steps", str(limit)])
+        if "--check-paths" in sys.argv:
+            dump = run(image, args, 2, NEURA_TIER_DUMP="1")[2]
+            for marker in (b"scalar suffix table", b"read-only recursion"):
+                if (marker in dump) != (feature == marker):
+                    raise AssertionError((name, marker, feature))
+        if name == "recurrence":
+            compare(image, ["1"], trap=b"arithmetic")
+        if name == "recursive-read":
+            compare(image, ["-1"], trap=b"arithmetic")
+            for frames in (25, 255, 256, 257):
+                compare(image, args, ["--max-frames", str(frames)])
+
+    # Alternate valid and invalid bytes. Check the slow fallback when
+    # either the text or the two-field result is the last allocation.
+    image = build("../tier/program-helpers")
+    compare(image, ["utf8", "1200"])
+    for cells in (304, 307, 308, 309, 311, 312, 400, 4095, 4096):
+        compare(image, ["utf8", "1200"], ["--max-heap-cells", str(cells)])

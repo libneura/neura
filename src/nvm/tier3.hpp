@@ -1,6 +1,7 @@
 #pragma once
 
 #include "jit/jit.hpp"
+#include "kernels/neura_hash.h"
 #include "lift/lowered_block.hpp"
 #include "nvr/image.hpp"
 #include "tier2.hpp"
@@ -228,6 +229,7 @@ enum class FastOpKind : std::uint8_t {
     ConcatText = 3,
     AllocEmptyCollection = 4,
     ConstructText = 5,
+    TextFromUtf8 = 6,
 };
 
 enum class TextKernelKind : std::uint8_t {
@@ -1019,6 +1021,18 @@ struct Context {
     // Calls made with native frames, for the statistics.
     std::uint64_t native_calls = 0;
     void (*sync_frames)(Context*) = nullptr;
+
+    // At most one temporary table for a native activation chain. It is
+    // neither persisted with the code nor shared with another execution.
+    static constexpr std::uint32_t trip_capacity = 1u << 22;
+    std::uint16_t* trips = nullptr;
+    std::uint16_t* (*reserve_trips)(Context*) = nullptr;
+
+    // Large text hashes use the runtime's vectorized implementation.
+    // Keep its address out of the generated machine code.
+    decltype(&neura_k_hash_string) hash_string = &neura_k_hash_string;
+    // A failed speculation can otherwise repeat in materialized callees.
+    std::uint8_t probe_failed = 0;
 };
 
 // The call a native frame came from: its last link word points at one, in
@@ -1032,7 +1046,6 @@ struct NativeLink {
     std::uint32_t reserved[2];
     const void* called_from;
 };
-static_assert(sizeof(NativeLink) == 32);
 
 // NEURA_TIER3_NATIVE_FRAMES=1: machine code calls with native frames.
 bool native_frames_enabled();
@@ -1072,6 +1085,7 @@ inline constexpr std::int32_t result_words = 208;
 
 static_assert(std::is_standard_layout_v<Context>);
 #ifndef NEURA_WASM_RUNTIME
+static_assert(sizeof(NativeLink) == 32);
 static_assert(offsetof(Context, C) == offsets::C && offsetof(Context, K) == offsets::K &&
               offsetof(Context, room) == offsets::room && offsetof(Context, slots) == offsets::slots &&
               offsetof(Context, flags) == offsets::flags && offsetof(Context, block) == offsets::block &&

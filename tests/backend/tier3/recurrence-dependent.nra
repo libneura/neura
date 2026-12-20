@@ -1,0 +1,25 @@
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let Digits = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last mode = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let fingerprint: int64 = 0;
+        for (let i = 1; i <= 5000; i++) {
+            let number = (i % 500) as int64;
+            let digits: int64 = 0;
+            if (i == 4999 && mode == 1) {
+                digits = 9223372036854775806;
+            }
+            while (number != 0) {
+                number = number / (2 + (i as int64) % 3);
+                digits = digits + 1;
+            }
+            fingerprint = (fingerprint * 33 + digits) & 1073741823;
+        }
+        console.println("{}", fingerprint);
+        return program.ExitCode.Ok;
+    };
+);

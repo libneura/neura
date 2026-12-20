@@ -1426,6 +1426,9 @@ private:
         std::optional<Event> event;
         std::uint64_t count = 0;
     };
+    // Complete only single-frame regions. Stop before any event, trap,
+    // call, allocation or change to the fleet's live heap cell count.
+    std::uint64_t advance_fleet_regions(std::uint64_t limit);
     ReferenceRounds advance_reference_rounds(std::vector<std::int64_t>& scratch, std::uint64_t limit);
 
     class State;

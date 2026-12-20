@@ -826,7 +826,7 @@ NEURA_TEST(jit, tier_3_packed_float_stores_require_a_narrow_producer) {
 NEURA_TEST(jit, tier_3_inline_gc_barriers) {
     if (!native_runs()) return;
     using H = nvm::Heap;
-    for (const auto variant : {t3::Variant::Standard, t3::Variant::Concurrent, t3::Variant::ConcurrentSparse}) {
+    const auto exercise = [&](t3::Variant variant, bool reference) {
         Builder b(4);
         b.f.variant = variant;
         const auto pointer = [&](unsigned slot) {
@@ -844,14 +844,14 @@ NEURA_TEST(jit, tier_3_inline_gc_barriers) {
         b.add(0, jump);
         t3::Inst field;
         field.op = t3::Op::StoreField;
-        field.flags = t3::Effect;
+        field.flags = reference ? t3::Effect | t3::RefWrite : t3::Effect;
         field.aux = 1;
         field.operands[0] = object;
         field.operands[1] = value;
         b.add(1, field);
         t3::Inst element;
         element.op = t3::Op::StoreElement;
-        element.flags = t3::Effect;
+        element.flags = field.flags;
         element.imm = 8;
         element.operands[0] = data;
         element.operands[1] = b.value(1, t3::Op::Const, 1, 0);
@@ -898,6 +898,7 @@ NEURA_TEST(jit, tier_3_inline_gc_barriers) {
         std::uint8_t changed = 0;
         t3::Context context;
         context.gc_sequence_write = &changed;
+        context.old_gen_dirty = heap.old_gen_dirty_ptr();
         context.fast_allocation = 1;
         context.live_cells = &live;
         context.peak_cells = &peak;
@@ -908,9 +909,13 @@ NEURA_TEST(jit, tier_3_inline_gc_barriers) {
         check(heap.field(heap.find(receiver), 0) == fresh && slot == fresh &&
               heap.length(heap.find(bag)) == 1 && heap.element(heap.find(bag), 0) == fresh, "all three stores committed");
         const bool tracked = t3::concurrent_variant(variant);
-        check(heap.gc_dirty(heap.find(receiver)) == tracked, "native field barrier");
-        check(changed == tracked, "native element barrier");
+        check(heap.gc_dirty(heap.find(receiver)) == (tracked && reference), "native field barrier");
+        check(changed == (tracked && reference), "native element barrier");
         check(heap.gc_dirty(heap.find(bag)) == tracked, "native append barrier");
+    };
+    for (const auto variant : {t3::Variant::Standard, t3::Variant::Concurrent, t3::Variant::ConcurrentSparse}) {
+        exercise(variant, false);
+        exercise(variant, true);
     }
 }
 

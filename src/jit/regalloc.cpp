@@ -1663,15 +1663,38 @@ std::vector<Move> sequentialize(const std::vector<Move>& moves, std::uint32_t sp
     for (const auto& m : moves) {
         if (!same_place(m.from, m.cls, m.to, m.cls)) pending.push_back(m);
     }
+    // Several loop-header phis can copy one spill slot into separate
+    // frame slots. Group longer runs by source before resolving dependencies.
+    // The normal read-before-write and cycle checks still cover every move.
+    const auto to_frame = [](const Move& m) {
+        return m.from.kind == LocKind::Stack && m.to.kind == LocKind::FrameSlot;
+    };
+    for (auto begin = pending.begin(); begin != pending.end();) {
+        if (!to_frame(*begin)) {
+            ++begin;
+            continue;
+        }
+        const auto end = std::find_if_not(begin, pending.end(), to_frame);
+        if (end - begin >= 4) {
+            std::stable_sort(begin, end, [](const Move& a, const Move& b) { return a.from.index < b.from.index; });
+        }
+        begin = end;
+    }
+    bool cached = false;
+    Move last{};
     std::vector<Move> out;
     const auto emit = [&](const Move& m) {
         if (is_memory(m.from) && is_memory(m.to)) {
             const Location s{LocKind::Reg, scratch(m.cls)};
-            out.push_back({m.from, s, m.cls});
+            // A frame store leaves both the spill slot and scratch intact.
+            // Keep each store's own vreg for any float canonicalization.
+            if (!cached || last.from != m.from || last.cls != m.cls) out.push_back({m.from, s, m.cls});
             out.push_back({s, m.to, m.cls, m.vreg});
         } else {
             out.push_back(m);
         }
+        cached = to_frame(m);
+        last = m;
     };
     // Whether a pending move other than `except` reads `where`.
     const auto read_by_other = [&](const Location& where, RegClass cls, std::size_t except) {
@@ -1742,6 +1765,7 @@ std::vector<Move> sequentialize(const std::vector<Move>& moves, std::uint32_t sp
         } else {
             out.push_back({source, save, cls});
         }
+        cached = false;  // The cycle save bypasses emit and may use scratch.
         pending[breaking].from = save;
     }
     return out;

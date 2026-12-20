@@ -11,6 +11,10 @@
 #include "jit/tier3_native.hpp"
 #include "kernels/kernel_binding.hpp"
 
+#if defined(__linux__) && defined(__x86_64__)
+#include <sys/mman.h>
+#endif
+
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -334,6 +338,7 @@ public:
         if (!error_.empty()) return refuse(error_);
         analyse();
         if (!error_.empty()) return refuse(error_);
+        find_loop_headers();
         for (std::uint32_t b = 0; b < f_->blocks.size() && error_.empty(); ++b) {
             if (f_->blocks[b].entry == none) fill(b);
         }
@@ -927,11 +932,50 @@ private:
         emit(std::move(in));
     }
 
+    // Tier 2 ends a path at a call, and starts another at the resume.
+    // Follow those edges here as well, before inlining. A loop containing
+    // a call then has a reconstructible checkpoint at its natural header
+    // without adding an OSR entry or changing the warmup counts.
+    void find_loop_headers() {
+        const auto& blocks = f_->blocks;
+        loop_headers_.resize(blocks.size());
+        if (std::none_of(region_.code.begin(), region_.code.end(),
+                         [](const auto& op) { return op.code == Code::Call; })) return;
+        std::vector<std::uint8_t> seen(blocks.size());
+        std::vector<std::pair<std::uint32_t, std::size_t>> stack;
+        for (const auto& entry : f_->entries) {
+            stack.emplace_back(entry.ir_block, 0);
+            while (!stack.empty()) {
+                auto& [b, next] = stack.back();
+                seen[b] = 1;
+                if (next == blocks[b].succs.size()) {
+                    seen[b] = 2;
+                    stack.pop_back();
+                    continue;
+                }
+                const auto target = blocks[b].succs[next++];
+                if (!seen[target]) stack.emplace_back(target, 0);
+                else if (seen[target] == 1 && blocks[target].image_start) loop_headers_[target] = true;
+            }
+        }
+    }
+
+    void budget(std::uint32_t block) {
+        Inst in;
+        in.op = Op::Budget;
+        in.operands[0] = read(c_var(), cur_);
+        in.operands[1] = kernel_steps();
+        in.flags = Checked;
+        in.state = entry_state(block);
+        emit(std::move(in));
+    }
+
     // Fills IR block `b` from its ops.
     void fill(std::uint32_t b) {
         cur_ = b;
         image_block_ = f_->blocks[b].origin_block;
         const auto first = first_pc_[b - region_.entries.size()];
+        if (loop_headers_[b] && region_.code[first].code != Code::Budget) budget(image_block_);
         bool terminated = false;
         for (std::uint32_t pc = first; pc < block_end_[b] && error_.empty(); ++pc) {
             terminated = translate(pc);
@@ -1320,6 +1364,10 @@ private:
                     const std::uint64_t w = static_cast<std::uint64_t>(declared_bytes(exit.immediate));
                     fast_spec = pack(FastOpKind::AllocEmptyCollection, exit.immediate, is_list | (w << 1));
                 }
+            } else if (exit.operation == nvr::StateOp::TextFromUtf8 && arguments.size() == 1 &&
+                       exit.arguments.size() == 1 && exit.arguments[0].type < (1U << 24) &&
+                       exit.immediate < image_.layouts.size() && image_.layouts[exit.immediate].fields.size() == 2) {
+                fast_spec = pack(FastOpKind::TextFromUtf8, exit.immediate, exit.arguments[0].type);
             } else if (exit.operation == nvr::StateOp::ConstructText && arguments.size() == 1 &&
                        !exit.arguments.empty() && exit.immediate < image_.types.size() &&
                        exit.arguments[0].type < (std::uint32_t{1} << 20)) {
@@ -1372,16 +1420,9 @@ private:
     bool translate(std::uint32_t pc) {
         const auto& op = region_.code[pc];
         switch (op.code) {
-        case Code::Budget: {
-            Inst in;
-            in.op = Op::Budget;
-            in.operands[0] = read(c_var(), cur_);
-            in.operands[1] = kernel_steps();
-            in.flags = Checked;
-            in.state = entry_state(op.block);
-            emit(std::move(in));
+        case Code::Budget:
+            budget(op.block);
             return false;
-        }
         case Code::Lift: {
             const auto& lifted = region_.instructions[op.index];
             Inst in;
@@ -2123,6 +2164,7 @@ private:
     std::vector<std::uint8_t> assigned_;
     std::vector<std::uint32_t> pc_block_;
     std::vector<std::uint32_t> first_pc_;
+    std::vector<bool> loop_headers_;
     std::vector<std::uint32_t> block_end_;
     std::map<std::uint32_t, std::uint32_t> label_of_;
     std::map<std::uint32_t, std::uint32_t> entry_states_;
@@ -2316,7 +2358,31 @@ void Program::enter(Context& context, const std::uint8_t* address) const {
     using Trampoline = void (*)(Context*, const void*);
     const auto* base = machine->address();
     const auto trampoline_code = reinterpret_cast<Trampoline>(const_cast<std::uint8_t*>(base + trampoline));
+#if defined(__linux__) && defined(__x86_64__)
+    // Reserve address space only if an eligible activation asks for it.
+    // Anonymous pages are zero on first touch. A narrow working set need
+    // touch only its own pages. A failed reservation disables this fast path.
+    constexpr auto bytes = Context::trip_capacity * sizeof(std::uint16_t);
+    context.reserve_trips = [](Context* c) -> std::uint16_t* {
+        if (c->trips || c->native_depth > 1 || c->native_frames) return nullptr;
+        void* data = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
+        if (data == MAP_FAILED) return nullptr;
+        if (!data) {
+            munmap(data, bytes);
+            return nullptr;
+        }
+        c->trips = static_cast<std::uint16_t*>(data);
+        return c->trips;
+    };
+#endif
+    context.probe_failed = 0;
     trampoline_code(&context, address);
+#if defined(__linux__) && defined(__x86_64__)
+    if (context.trips) {
+        munmap(context.trips, bytes);
+        context.trips = nullptr;
+    }
+#endif
 }
 
 bool native_frames_enabled() {

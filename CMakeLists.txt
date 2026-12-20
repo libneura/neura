@@ -4451,6 +4451,14 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME backend-tier3-guarded-preheader COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/guarded-preheader.py" "$<TARGET_FILE:neura>")
         set_tests_properties(backend-tier3-guarded-preheader PROPERTIES TIMEOUT 300)
+        set(neura_path_check)
+        if(NOT NEURA_TEST_FRAME_HOOKS)
+            set(neura_path_check "$<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:--check-paths>")
+        endif()
+        add_test(NAME backend-tier3-fast-paths COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
+            ${neura_path_check})
+        set_tests_properties(backend-tier3-fast-paths PROPERTIES TIMEOUT 300)
         if(NEURA_TEST_FRAME_HOOKS)
             # With assertions enabled, Tier 3 verification requires full frames.
             get_property(neura_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)

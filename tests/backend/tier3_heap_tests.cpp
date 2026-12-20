@@ -602,6 +602,59 @@ NEURA_TEST(tier3, the_fast_paths_change_a_heap_word_for_word_as_its_own_operatio
     check(!t3::append_inline(fast.context, fast.entry(fast_list), 300), "a wide value takes the slow path");
 }
 
+NEURA_TEST(tier3, utf8_result_preserves_allocation_order_and_leaves_no_changes_on_a_miss) {
+    using H = nvm::Heap;
+    if (!H::native_allocation()) return;
+    H fast, reference;
+    const auto same = [&] {
+        check(fast.snapshot() == reference.snapshot(), "UTF-8 handles, block positions, free lists and bump ranges");
+        check_equal(fast.text_counters().allocations, reference.text_counters().allocations, "text allocations");
+        check_equal(fast.text_counters().bytes_copied, reference.text_counters().bytes_copied, "bytes copied");
+    };
+    const auto miss = [&](std::string_view bytes) {
+        check(!fast.try_fast_utf8_result(1, 2, bytes, true), "UTF-8 pair needs the ordinary path");
+        same();
+    };
+    const auto hit = [&](std::string_view bytes, bool valid) {
+        const auto text = reference.create_text(nvm::EntryKind::Text, 2, bytes);
+        const auto result = reference.create_object(1, 2);
+        reference.set_field(reference.find(result), 0, valid);
+        reference.set_field(reference.find(result), 1, text);
+        check_equal(fast.try_fast_utf8_result(1, 2, bytes, valid), result, "UTF-8 result handle");
+        same();
+    };
+    const auto object = [&] {
+        check_equal(fast.create_object(1, 2), reference.create_object(1, 2), "two-field object handle");
+    };
+    const auto release = [&](std::uint64_t handle) {
+        fast.free(handle);
+        reference.free(handle);
+    };
+
+    object();
+    miss("x"); // The text class is empty. Do not consume a result block.
+    // A text of 17 to 24 bytes shares the 48-byte result class.
+    constexpr std::string_view shared = "abcdefghijklmnopqrst";
+    hit(shared, true);
+    const auto c = H::allocator_class_of(H::object_block_bytes(2));
+    const auto size = H::allocator_class_size(c);
+    const auto* pool = fast.native_allocator();
+    while (static_cast<std::size_t>(pool->end[c] - pool->next[c]) >= 2 * size) object();
+    const auto last = fast.last_handle();
+    miss(shared); // Only one full block remains in the bump range.
+    release(last);
+    hit(shared, true); // One free block and the last bump block.
+    release(last - 1);
+    miss(shared); // Only one free block.
+    release(last - 2);
+    hit(shared, true); // Two free blocks.
+
+    for (auto* heap : {&fast, &reference}) heap->create_text(nvm::EntryKind::Text, 2, {});
+    miss(""); // The text fits but the result does not.
+    release(last - 3);
+    hit("", false);
+}
+
 // A list that is full grows inside native code, in inlined code too: the
 // capacity check runs again after Heap::grow, no frame is materialized and
 // the activation is not left, so no append is a slow one while the cells

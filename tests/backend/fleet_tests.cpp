@@ -4,6 +4,7 @@
 #include "backend/converter.hpp"
 #include "ir-optimization/optimizer.hpp"
 #include "nvm/fleet.hpp"
+#include "nvm/tier1.hpp"
 #include "nvm/layered.hpp"
 
 #include <algorithm>
@@ -291,6 +292,65 @@ NEURA_TEST(fleet, early_host_requests_park_in_member_order) {
     const auto other_image = image;
     rejects<std::invalid_argument>([&] { nvm::Fleet invalid(other_image, {{}, &device, 2}); },
                                    "a fleet accepted a device belonging to a different image object");
+}
+
+NEURA_TEST(fleet, region_steps_preserve_admissions_and_event_rounds) {
+    auto image = hello_model();
+    const auto original = image.functions.front();
+    auto& slow = image.functions.front();
+    // Reach the stable-heap threshold with a peer that exits in the
+    // middle of the head's next region, making room for a replacement.
+    slow.blocks.clear();
+    for (std::uint32_t i = 0; i < 600; ++i) slow.blocks.push_back(continuation(i + 1));
+    slow.blocks.insert(slow.blocks.end(), original.blocks.begin(), original.blocks.end());
+    slow.blocks[600].exits[0].resume = 601;
+    slow.blocks[600].exits[0].error_resume = 602;
+    auto fast = original;
+    fast.blocks.assign(slow.blocks.begin(), slow.blocks.begin() + 520);
+    fast.blocks.push_back(original.blocks[1]);
+    image.functions.push_back(fast);
+    fast.blocks.back() = original.blocks[2];
+    image.functions.push_back(fast);
+    image = nvr::load(nvr::encode(image));
+
+    for (const auto cap : {5U, 9U, 100U}) {
+        for (const auto steps : {5U, 540U, 1000U}) {
+            nvm::TierOptions options;
+            options.region_after = 1;
+            nvm::TierCache cache(image, options);
+            nvm::RunLimits limits;
+            limits.max_steps = steps;
+            limits.max_heap_cells = cap;
+            limits.profile = true;
+            limits.tier_cache = &cache;
+            nvm::Fleet cpu(image, {limits, nullptr, 2});
+            nvm::ModelDevice device(image);
+            limits.tier_cache = nullptr;
+            nvm::Fleet oracle(image, {limits, &device, 2});
+            for (const auto entry : {0U, 1U, 2U, 0U, 0U, 1U}) {
+                cpu.add(entry, {});
+                oracle.add(entry, {});
+            }
+            while (!oracle.done()) {
+                const auto expected = oracle.advance();
+                const auto actual = cpu.advance();
+                check_equal(cpu.rounds(), oracle.rounds(), "rounds at the next visible event");
+                check_equal(actual.member, expected.member, "member at event");
+                check(actual.event.kind == expected.event.kind, "event kind");
+                if (actual.event.kind == nvm::Event::Kind::HostRequest) {
+                    check_same_request(actual.event.request, expected.event.request, "windowed host request");
+                    cpu.complete(nvm::HostCompletion::ok());
+                    oracle.complete(nvm::HostCompletion::ok());
+                } else {
+                    check_same_run(actual.result, expected.result, "windowed member");
+                }
+                if (actual.member == 0 && cap == 100 && steps == 1000 && nvm::tier_ceiling() >= 2) {
+                    check(cache.statistics().regions > 0, "a region ran while admission was pending");
+                }
+            }
+            check(cpu.done(), "windowed fleet drained");
+        }
+    }
 }
 
 NEURA_TEST(fleet, traps_limits_and_terminal_host_completions) {

@@ -781,6 +781,23 @@ void sequencer_test() {
         const auto mixed = mir::sequentialize({{in_reg(1), in_reg(2), X}, {in_reg(1), in_reg(2), G}}, 9, used);
         expect(mixed.size() == 2, "a GPR and an XMM register of the same number are different places");
     }
+    for (const auto cls : {G, X}) {
+        std::vector<Move> copies{{in_stack(1), in_frame(0), cls, 10}, {in_stack(0), in_frame(1), cls, 11},
+                                 {in_stack(1), in_frame(2), cls, 12}, {in_stack(0), in_frame(3), cls, 13}};
+        sequencer_case(copies, "repeated spill slots on a loop edge", 9, false);
+        bool used = false;
+        const auto moves = mir::sequentialize(copies, 9, used);
+        expect(moves.size() == 6 && !used, "two loads serve four frame stores");
+        for (const auto& move : moves) {
+            if (move.to.kind == LocKind::FrameSlot)
+                expect(move.vreg == 10 + move.to.index, "each frame store keeps its own value for canonicalization");
+        }
+        // Both overwritten frame slots are also sources. The two cycles
+        // need the old contents even though the other copies can go first.
+        copies.push_back({in_frame(0), in_stack(1), cls});
+        copies.push_back({in_frame(1), in_stack(0), cls});
+        sequencer_case(copies, "repeated spill slots with two memory cycles", 9, true);
+    }
     sequencer_case({{in_stack(0), in_stack(1), G}, {in_stack(1), in_stack(0), G}}, "stack swap", 9, true);
     sequencer_case({{in_stack(0), in_stack(1), G}, {in_stack(1), in_stack(0), X}}, "mixed stack swap", 9, false);
     sequencer_case({{in_stack(0), in_stack(1), G}, {in_stack(1), in_reg(rax), G}, {in_reg(rax), in_stack(0), G}},

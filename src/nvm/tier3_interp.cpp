@@ -486,7 +486,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
             case Op::StoreField: {
                 const auto entry = operand(0);
                 store(field_address(entry, in.imm, in.aux), 8, operand(1));
-                dirty_row(entry);
+                if ((in.flags & RefWrite) != 0) dirty_row(entry);
                 if ((in.flags & RefWrite) != 0 && context.old_gen_dirty != nullptr &&
                     (load(entry + Heap::flags_offset(), 1) & Heap::old_gen_flag_mask()) != 0) {
                     Heap::log_old_write(context.old_gen_dirty, entry);
@@ -498,7 +498,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
             case Op::StoreElement: {
                 const auto bytes = element_bytes(operand(2), in.imm);
                 store(operand(0) + operand(1) * bytes, bytes, operand(3));
-                if (concurrent_variant(fn.variant)) *context.gc_sequence_write = 1;
+                if ((in.flags & RefWrite) != 0 && concurrent_variant(fn.variant)) *context.gc_sequence_write = 1;
                 if ((in.flags & RefWrite) != 0 && context.old_gen_dirty != nullptr) {
                     const auto& data = fn.insts[in.operands[0]];
                     if (data.op != Op::LoadData) {

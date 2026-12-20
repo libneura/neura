@@ -801,6 +801,9 @@ private:
         // frame left open (tier2_steps.inc, run_program).
         if (internal_exit(exit)) return true;
         if (!program_ || checkable_) return false;
+        // Deopt before the caller commits. The dispatcher charges the call
+        // and starts its budget, even for a target chosen by dispatch.
+        if (exit.kind == nvr::ExitKind::Call && image_.functions[exit.target].max_steps) return false;
         return exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::Return ||
                exit.kind == nvr::ExitKind::State;
     }

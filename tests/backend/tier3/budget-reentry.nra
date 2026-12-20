@@ -1,0 +1,26 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+.NoInline
+const sum = func(n: int) -> int {
+    let value = 0;
+    for (let i = 0; i < n; i++) {
+        value += i;
+    }
+    return value;
+};
+
+.MaxSteps(steps: 30000)
+const bounded = func(n: int) -> int => sum(n);
+
+let Reentry = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(sum(5000).to_string());
+        console.print_line(bounded(4000).to_string());
+        console.print_line(sum(6000).to_string());
+        if (args.length > 0) {
+            console.print_line(bounded(20000).to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

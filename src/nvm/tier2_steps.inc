@@ -51,7 +51,17 @@
     // The region entered at the current block, or null. Counts arrivals at
     // a lifted, wired, or empty block until the image's threshold, then
     // asks the cache to form the region.
-    const tier2::Region* region_for(std::uint32_t function, std::uint32_t block, BlockPlan& plan) {
+    const tier2::Region* region_for(std::uint32_t function, std::uint32_t block, BlockPlan& plan, bool single_frame) {
+        // STEP budgets and fleet admission both require single-frame
+        // regions. Drop the local entry choice on transitions, retaining
+        // both caches in TierCache.
+        if (plan.single_frame != single_frame) {
+            plan.single_frame = single_frame;
+            plan.region_state = BlockPlan::RegionState::Unknown;
+            plan.region = nullptr;
+            plan.region_threshold = 0;
+            plan.program_entry = 0;
+        }
         switch (plan.region_state) {
         case BlockPlan::RegionState::Settled:
             if (plan.region_threshold != 0 && tier_->count_region(function, block) >= plan.region_threshold) {
@@ -67,7 +77,10 @@
                     plan.region = entry ? program.region : nullptr;
                     plan.program_entry =
                         entry ? static_cast<std::uint32_t>(entry - program.region->entries.data()) : 0;
-                    plan.region_threshold = entry ? program.retry_after : 0;
+                    // A later proof can close a loop, making this block an
+                    // entry even though the current program cannot enter it.
+                    plan.region_threshold = program.retry_after;
+                    if (!entry && program.retry_after) plan.region_state = BlockPlan::RegionState::Counting;
                     return plan.region;
                 }
                 const auto resolved = tier_->region(function, block, plan.region_threshold);
@@ -90,7 +103,7 @@
             if (arrivals < plan.region_threshold) return nullptr;
             // Forming a region is timed as tier 1 (--tier-stats).
             const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
-            if (programs_) {
+            if (programs_ && !single_frame) {
                 // The function's program, when it has one, replaces its
                 // regions: the block enters it when it is one of its entries.
                 const auto program = tier_->program(function, arrivals);
@@ -102,7 +115,10 @@
                     use_program(function, *program.region);
                     const auto* entry = program.region->entry_at(block);
                     plan.region_state = BlockPlan::RegionState::Settled;
-                    plan.region_threshold = entry ? program.retry_after : 0;
+                    // A later proof can close a loop, making this block an
+                    // entry even though the current program cannot enter it.
+                    plan.region_threshold = program.retry_after;
+                    if (!entry && program.retry_after) plan.region_state = BlockPlan::RegionState::Counting;
                     plan.region = entry ? program.region : nullptr;
                     plan.program_entry =
                         entry ? static_cast<std::uint32_t>(entry - program.region->entries.data()) : 0;
@@ -162,7 +178,7 @@
     // `allowance` blocks in all. Returns the blocks run. When it returns,
     // the current block has no region, or a region deoptimized there, or
     // the allowance is spent: the next block runs at tier 1.
-    std::uint64_t run_regions(std::uint64_t allowance) {
+    std::uint64_t run_regions(std::uint64_t allowance, bool fleet_admission = false) {
         if (limits_.request_cancelled) {
             check_request();
             allowance = std::min(allowance, request_check_at_ - steps_);
@@ -180,7 +196,7 @@
             if (scheduler_ && scheduler_->deciding) break;
             auto frame = frames_.back();
             auto& plan = block_plan(frame.function, frame.block);
-            const auto* region = region_for(frame.function, frame.block, plan);
+            const auto* region = region_for(frame.function, frame.block, plan, fleet_admission || !frames_.budgets.empty());
             if (!region) break;
 #ifdef NEURA_WASM_RUNTIME
             time_as(TierTimes::Category::Regions);

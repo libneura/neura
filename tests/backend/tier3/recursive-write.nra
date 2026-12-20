@@ -1,0 +1,28 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let Writes = module:program.Entry (
+    let Box = class (
+        export let value: int = 0;
+        export let other: int = 0;
+    );
+
+    let bump = func(box: Box, depth: int) -> int {
+        box.value += 1;
+        if (depth <= 0) {
+            return box.value;
+        }
+        return depth + bump(box, depth - 1);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let total: int64 = 0;
+        for (let i = 0; i < 1000; i += 1) {
+            last box: Box = new;
+            total += bump(box, 15) as int64;
+            total += (box.value + box.other) as int64;
+        }
+        console.println("{}", total);
+        return program.ExitCode.Ok;
+    };
+);

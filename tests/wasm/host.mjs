@@ -48,6 +48,9 @@ function collect(module, image, oracle, options, budget, doIdle, kernelBoundarie
     try {
         for (;;) {
             const event = run.advanceSlice(budget);
+            if (options.checkAppends && event.steps - previous > BigInt(budget)) {
+                throw new Error(`append run passed its slice at ${previous}–${event.steps}`);
+            }
             if (kernelBoundaries && event.steps - previous > BigInt(budget)) {
                 if (options.tier === 0) {
                     kernelBoundaries.set(event.steps, previous);
@@ -145,9 +148,12 @@ async function main() {
     rejects(() => new NvmExecution({ ...module, _neura_wasm_interface: () => 2 }, hello), /adapter interface 1/);
     rejects(() => new NvmExecution(module, hello.subarray(0, 5)), /magic|header|truncated|short/i);
     const outcomes = [];
+    const appends = await read('appendRuns.nvr');
     for (const [name, image, options] of [
         ['hello', hello, {}], ['overflow', trap, {}], ['clock', clock, { args: ['héllo'] }],
         ['regions', regions, {}], ['stepLimit', regions, { maxSteps: 11n }],
+        ['appendRuns', appends, { checkAppends: true }],
+        ['appendLimit', appends, { checkAppends: true, maxSteps: 119n }],
         ['sha256', sha256, { args: ['6000'] }], ['sorting', sorting, { args: ['600'] }], ['kernelState', state, {}],
         ['floats', floats, {}], ['roots', await read('roots.nvr'), {}],
     ]) {

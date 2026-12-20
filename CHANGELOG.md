@@ -129,6 +129,10 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Changed
 
+- The runtime can compile unbudgeted code in images that use `.MaxSteps`. Task images can use native Tier 2 regions on the reference scheduler. Native execution also speeds up eligible recursive calls, repeated integer loops and UTF-8 decoding.
+- Rebuilt programs use the existing UTF-8 hash kernel for `string.hash_code()` and can carry optional lift hints for floating-point `equals`. String hashes and collection growth can take fewer VM steps. Dense hash collections retain their entries on growth.
+- Linux server workers can inherit proven image blocks on reuse. Each request keeps its own execution state, counters and dispatch information.
+
 - Supply a module requirement with a plain declaration, including `Std.Program.Entry.main`. Reserve `override` for replacing a default. `neura check --fix` migrates redundant occurrences. A closed module lists missing members at its declaration. The reserved word `table` can still name a member.
 
 - A use of a C declaration that a C import does not map names the reason for a union (a type, a typedef, a function's parameter or result, a struct's field or anonymous member, a global), a typedef of a type other than a struct, the tag of an enumeration, a struct that has no definition, a macro with no value, and a thread-local or `static` global. A `static` function that is not `inline` (formerly imported, and a trap at its first call, for it has no symbol) is not imported and says so. A function declared without a prototype (`int f();`) is imported as a function of no parameters, as C23 reads it; it was imported as a variadic function. [Foreign interop](docs/lang/ForeignInterop.md#what-is-not-imported)

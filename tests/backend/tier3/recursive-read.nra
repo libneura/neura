@@ -1,0 +1,25 @@
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let ReadOnly = module:program.Entry (
+    let accumulate = func(n: int, term: int64) -> int64 {
+        if (n <= 0) {
+            return term;
+        }
+        return (n as int64) + accumulate(n - 1, term);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last depth = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let sum: int64 = 0;
+        for (let i = 0; i < 300; i += 1) {
+            sum += accumulate(25, i as int64);
+        }
+        console.println("{}", sum);
+        last term: int64 = if (depth < 0) 9223372036854775797 else 7;
+        console.println("{}", accumulate(if (depth < 0) 25 else depth, term));
+        return program.ExitCode.Ok;
+    };
+);

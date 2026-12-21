@@ -2786,10 +2786,15 @@ private:
         if (mapped == MAP_FAILED) return mapped;
         // Where huge pages are always on, the first handle would fault
         // and zero a whole huge page for every heap, most of which stay
-        // small. The start of the table takes small pages; a heap that
-        // grows past it takes whatever the system gives the rest.
+        // small. The start of the table takes small pages. Past it, handles
+        // are never reused, so a growing heap writes a fresh stretch of the
+        // table every 512 handles: ask for huge pages there, one fault per
+        // 262,144 handles where the system grants them on request.
         constexpr std::size_t small_page_bytes = std::size_t{2} << 20;
         (void)::madvise(mapped, std::min(small_page_bytes, flat_capacity * sizeof(Entry*)), MADV_NOHUGEPAGE);
+        if (flat_capacity * sizeof(Entry*) > small_page_bytes)
+            (void)::madvise(static_cast<char*>(mapped) + small_page_bytes,
+                            flat_capacity * sizeof(Entry*) - small_page_bytes, MADV_HUGEPAGE);
         return mapped;
     }
     // `written` bounds the entries ever written: every store goes below the

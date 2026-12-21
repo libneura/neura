@@ -780,6 +780,7 @@
         context.max_handles = limits_.max_handles;
         context.fast_allocation = Heap::native_allocation() && fleet_heap_ == nullptr && heap_log_ == nullptr;
         context.fast_allocations = 0;
+        context.text_counters = heap_.native_text_counters();
         context.fast_appends = 0;
         context.cell_entries = 0;
         context.native_calls = 0;

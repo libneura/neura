@@ -1886,7 +1886,10 @@ private:
             made.arguments = in.count;
             out_.argument_words = std::max(out_.argument_words, in.count);
             const auto has_def = in.op == Op::AllocObject || in.op == Op::FastOp;
-            const auto temps = in.op == Op::AllocObject ? 4U : in.op == Op::Append ? 3U : 1U;
+            // An inline text slice (tier3_emit's text_slice) takes six.
+            const bool slice = in.op == Op::FastOp && (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::TextSlice) &&
+                               in.count == 3;
+            const auto temps = in.op == Op::AllocObject ? 4U : in.op == Op::Append ? 3U : slice ? 6U : 1U;
             if (f_.states[in.state].caller != t3::none) {
                 // Inside inlined code the slow path materializes every frame
                 // of the state from its values, as a deoptimization stub does.

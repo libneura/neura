@@ -967,6 +967,9 @@ struct Context {
     // Inline allocations and appends made, for the statistics.
     std::uint64_t fast_allocations = 0;
     std::uint64_t fast_appends = 0;
+    // The heap's test-only text counters (Heap::TextCounters: entries made,
+    // then payload bytes copied), which inline text allocation adds to.
+    std::uint64_t* text_counters = nullptr;
     // Required for Concurrent. The owner resets this byte at capture start.
     std::uint8_t* gc_sequence_write = nullptr;
     // Set when a reference field/element of an old-gen entry is mutated.
@@ -1141,6 +1144,7 @@ inline constexpr std::int32_t fast_allocations = static_cast<std::int32_t>(offse
 inline constexpr std::int32_t gc_sequence_write = static_cast<std::int32_t>(offsetof(Context, gc_sequence_write));
 inline constexpr std::int32_t old_gen_dirty = static_cast<std::int32_t>(offsetof(Context, old_gen_dirty));
 inline constexpr std::int32_t fast_appends = static_cast<std::int32_t>(offsetof(Context, fast_appends));
+inline constexpr std::int32_t text_counters = static_cast<std::int32_t>(offsetof(Context, text_counters));
 inline constexpr std::int32_t set_element =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, set_element));
 inline constexpr std::int32_t check_heap =

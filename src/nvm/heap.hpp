@@ -915,7 +915,10 @@ public:
         std::uint64_t allocations = 0;
         std::uint64_t bytes_copied = 0;
     };
+    static_assert(offsetof(TextCounters, bytes_copied) == 8);
     const TextCounters& text_counters() const { return text_counters_; }
+    // Where native code adds to the counters: entries, then bytes.
+    std::uint64_t* native_text_counters() noexcept { return &text_counters_.allocations; }
 
     // Releases every handle above `keep_through` and restores the watermark
     // to `keep_through`. Caller must ensure no aliases, identities, or

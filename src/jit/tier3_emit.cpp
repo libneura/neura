@@ -3038,17 +3038,206 @@ private:
         const auto slow = a_.label();
         const auto done = a_.label();
         slow_path(inst, ia, step, 0, slow, done, &d, t);
-        store_arguments(inst, ia, 0, step.arguments);
-        call_saving(o3::fast_op, [&] {
-            a_.mov_constant(x64::rsi, step.imm);
-            a_.lea(S64, x64::rdx, Mem::at(x64::rsp, 64));
-            a_.mov(S32, x64::rcx, imm32(step.arguments));
-        });
-        a_.test(S64, scratch, scratch);
-        a_.jcc(Cond::e, slow);
-        a_.mov(S64, d, scratch);
-        check_heap();
+        const auto call = [this, inst, ia, step, slow, d] {
+            store_arguments(inst, ia, 0, step.arguments);
+            call_saving(o3::fast_op, [&] {
+                a_.mov_constant(x64::rsi, step.imm);
+                a_.lea(S64, x64::rdx, Mem::at(x64::rsp, 64));
+                a_.mov(S32, x64::rcx, imm32(step.arguments));
+            });
+            a_.test(S64, scratch, scratch);
+            a_.jcc(Cond::e, slow);
+            a_.mov(S64, d, scratch);
+            check_heap();
+        };
+        if (inline_text_slice(ia, step)) {
+            // The common case in machine code; anything else is the call.
+            const auto helper = a_.label();
+            text_slice(ia, step, d, helper);
+            check_heap();
+            a_.bind(done);
+            cold_.push_back([this, helper, done, call] {
+                a_.bind(helper);
+                call();
+                a_.jmp(done);
+            });
+            return;
+        }
+        call();
         a_.bind(done);
+    }
+
+    // TextSlice (FastOpKind) inline: the fast op's work, done when the
+    // source is a text in the flat handle table, the range is in bounds
+    // on code point boundaries, the slice's block (at most 128 bytes) comes
+    // off its class's free list, and the handle's page exists. Otherwise
+    // `miss` before anything is written, and the call decides. A concurrent
+    // variant's allocations need the dirty flag and page charge: those
+    // keep the call.
+    bool inline_text_slice(const mir::InstAllocation& ia, const Step& step) const {
+        return (step.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::TextSlice) && step.arguments == 3 &&
+               ia.temps_gpr.size() >= 6 && !t3::concurrent_variant(f_.variant) && H::allocator_largest() >= 128;
+    }
+
+    void text_slice(const mir::InstAllocation& ia, const Step& step, Gpr d, Label miss) {
+        namespace o3 = nvm::tier3::offsets;
+        // The largest payload inline: a 24-byte header plus 104 bytes is the
+        // 128-byte class, below which the classes are 8 bytes apart.
+        constexpr std::uint64_t max_inline = 128 - H::inline_data_offset();
+        static_assert(H::inline_data_offset() == 24);
+        const Gpr e{ia.temps_gpr.at(0)}, s{ia.temps_gpr.at(1)}, n{ia.temps_gpr.at(2)};
+        const Gpr h{ia.temps_gpr.at(3)}, page{ia.temps_gpr.at(4)}, w{ia.temps_gpr.at(5)};
+        const auto type = static_cast<std::uint32_t>((step.imm >> 8) & 0xFFFFFFFFU);
+        load(e, ia.uses[0]);
+        load(s, ia.uses[1]);
+        load(n, ia.uses[2]);
+        a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
+        a_.jcc(Cond::e, miss);
+        // The source: a text entry through the flat table.
+        a_.alu(Alu::cmp, S64, e, Mem::at(context, o3::flat_capacity));
+        a_.jcc(Cond::ae, miss);
+        a_.mov(S64, scratch, Mem::at(context, o3::flat_handles));
+        a_.mov(S64, e, Mem::at(scratch, e, 8, 0));
+        a_.test(S64, e, e);
+        a_.jcc(Cond::e, miss);
+        a_.alu(Alu::cmp, S8, Mem::at(e, static_cast<std::int32_t>(H::kind_offset())),
+               imm32(static_cast<std::uint8_t>(nvm::EntryKind::Text)));
+        a_.jcc(Cond::ne, miss);
+        // start <= end <= length, both on code point boundaries.
+        a_.alu(Alu::cmp, S64, s, n);
+        a_.jcc(Cond::a, miss);
+        a_.mov(S64, w, Mem::at(e, static_cast<std::int32_t>(H::length_offset())));
+        a_.alu(Alu::cmp, S64, n, w);
+        a_.jcc(Cond::a, miss);
+        a_.mov(S64, scratch, Mem::at(e, static_cast<std::int32_t>(H::data_offset())));
+        for (const auto at : {s, n}) {
+            const auto inside = a_.label();
+            a_.alu(Alu::cmp, S64, at, w);
+            a_.jcc(Cond::ae, inside);
+            a_.movzx(S32, h, S8, Mem::at(scratch, at, 1, 0));
+            a_.alu(Alu::and_, S32, h, Imm32{0xC0});
+            a_.alu(Alu::cmp, S32, h, Imm32{0x80});
+            a_.jcc(Cond::e, miss);
+            a_.bind(inside);
+        }
+        a_.alu(Alu::sub, S64, n, s);  // n: the slice's length
+        a_.alu(Alu::add, S64, s, scratch);  // s: its first byte
+        a_.alu(Alu::cmp, S64, n, imm32(max_inline));
+        a_.jcc(Cond::a, miss);
+        // 1 + n cells fit before the next collection.
+        a_.mov(S64, scratch, Mem::at(context, o3::live_cells));
+        a_.mov(S64, w, Mem::at(scratch));
+        a_.mov(S64, scratch, Mem::at(context, o3::next_collection));
+        a_.mov(S64, scratch, Mem::at(scratch));
+        a_.alu(Alu::sub, S64, scratch, w);
+        a_.jcc(Cond::b, miss);
+        a_.lea(S64, h, Mem::at(n, 1));
+        a_.alu(Alu::cmp, S64, scratch, h);
+        a_.jcc(Cond::b, miss);
+        // The next handle, under the limit, on a page that exists.
+        a_.mov(S64, e, Mem::at(context, o3::allocator));
+        const auto last_at = Mem::at(e, static_cast<std::int32_t>(offsetof(H::NativeAllocator, last)));
+        a_.mov(S64, h, last_at);
+        a_.alu(Alu::cmp, S64, h, Mem::at(context, o3::max_handles));
+        a_.jcc(Cond::ae, miss);
+        a_.alu(Alu::add, S64, h, Imm32{1});
+        a_.mov(S64, page, h);
+        a_.shift(Shift::shr, S64, page, Imm8{static_cast<std::uint8_t>(H::handle_page_bits())});
+        a_.mov(S64, scratch, Mem::at(context, o3::handle_table));
+        a_.alu(Alu::cmp, S64, page, Mem::at(scratch, static_cast<std::int32_t>(offsetof(H::HandleTable, count))));
+        a_.jcc(Cond::ae, miss);
+        a_.mov(S64, scratch, Mem::at(scratch, static_cast<std::int32_t>(offsetof(H::HandleTable, pages))));
+        a_.mov(S64, page, Mem::at(scratch, page, 8, 0));
+        a_.test(S64, page, page);
+        a_.jcc(Cond::e, miss);
+        // A free block of the class of 24 + n bytes: class (n + 23) / 8.
+        static_assert(H::allocator_class_size(15) == 128 && H::allocator_class_of(24) == 2 &&
+                      H::allocator_class_of(128) == 15 && H::allocator_class_of(25) == 3);
+        a_.lea(S64, w, Mem::at(n, 23));
+        a_.shift(Shift::shr, S64, w, Imm8{3});
+        a_.lea(S64, w, Mem::at(e, w, 8, static_cast<std::int32_t>(offsetof(H::NativeAllocator, free))));
+        a_.mov(S64, scratch, Mem::at(w));
+        a_.test(S64, scratch, scratch);
+        a_.jcc(Cond::e, miss);
+        // Every condition holds: what Blocks::try_allocate_fast,
+        // Heap::try_fast_create_text and the fast op's count write.
+        a_.mov(S64, last_at, h);
+        a_.mov(S64, e, Mem::at(scratch));
+        a_.mov(S64, Mem::at(w), e);
+        a_.prefetch(Mem::at(scratch, H::allocator_prefetch_distance()));
+        a_.mov_constant(e, std::uint64_t{static_cast<std::uint8_t>(nvm::EntryKind::Text)} |
+                               (std::uint64_t{H::inline_flag_mask()} << 8) |
+                               (std::uint64_t{static_cast<std::uint8_t>(nvm::ElementWidth::W1)} << 16) |
+                               (std::uint64_t{static_cast<std::uint8_t>(nvm::ElementWidth::W1)} << 24) |
+                               (std::uint64_t{type} << 32));
+        a_.mov(S64, Mem::at(scratch, 0), e);
+        a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::length_offset())), n);
+        a_.lea(S64, e, Mem::at(scratch, static_cast<std::int32_t>(H::inline_data_offset())));
+        a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::data_offset())), e);
+        // Its handle: the page's entry, the flat table, the page's count.
+        a_.mov(S32, w, h);
+        a_.alu(Alu::and_, S32, w, imm32(H::handle_page_mask()));
+        a_.mov(S64, Mem::at(page, w, 8, static_cast<std::int32_t>(H::page_entries_offset())), scratch);
+        {
+            const auto flat_done = a_.label();
+            a_.mov(S64, w, Mem::at(context, o3::handle_table));
+            a_.alu(Alu::cmp, S64, h, Mem::at(w, static_cast<std::int32_t>(offsetof(H::HandleTable, flat_limit))));
+            a_.jcc(Cond::ae, flat_done);
+            a_.mov(S64, w, Mem::at(w, static_cast<std::int32_t>(offsetof(H::HandleTable, flat))));
+            a_.mov(S64, Mem::at(w, h, 8, 0), scratch);
+            a_.bind(flat_done);
+        }
+        a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_live_offset())), Imm32{1});
+        // The bytes: e is the slice's data. Whole words, then the last
+        // word again (overlapping) or, below eight bytes, single bytes, so
+        // nothing outside either range is read or written.
+        {
+            const auto small = a_.label();
+            const auto words = a_.label();
+            const auto copied = a_.label();
+            a_.alu(Alu::cmp, S64, n, Imm32{8});
+            a_.jcc(Cond::b, small);
+            a_.alu(Alu::xor_, S32, page, page);
+            a_.bind(words);
+            a_.mov(S64, w, Mem::at(s, page, 1, 0));
+            a_.mov(S64, Mem::at(e, page, 1, 0), w);
+            a_.alu(Alu::add, S64, page, Imm32{8});
+            a_.lea(S64, w, Mem::at(page, 8));
+            a_.alu(Alu::cmp, S64, w, n);
+            a_.jcc(Cond::be, words);
+            a_.mov(S64, w, Mem::at(s, n, 1, -8));
+            a_.mov(S64, Mem::at(e, n, 1, -8), w);
+            a_.jmp(copied);
+            a_.bind(small);
+            a_.alu(Alu::xor_, S32, page, page);
+            const auto bytes = a_.label();
+            a_.bind(bytes);
+            a_.alu(Alu::cmp, S64, page, n);
+            a_.jcc(Cond::ae, copied);
+            a_.movzx(S32, w, S8, Mem::at(s, page, 1, 0));
+            a_.mov(S8, Mem::at(e, page, 1, 0), w);
+            a_.alu(Alu::add, S64, page, Imm32{1});
+            a_.jmp(bytes);
+            a_.bind(copied);
+        }
+        // The cells and their peak, then the statistics.
+        a_.mov(S64, page, Mem::at(context, o3::live_cells));
+        a_.mov(S64, w, Mem::at(page));
+        a_.lea(S64, w, Mem::at(w, n, 1, 1));
+        a_.mov(S64, Mem::at(page), w);
+        {
+            const auto kept = a_.label();
+            a_.mov(S64, page, Mem::at(context, o3::peak_cells));
+            a_.alu(Alu::cmp, S64, Mem::at(page), w);
+            a_.jcc(Cond::ae, kept);
+            a_.mov(S64, Mem::at(page), w);
+            a_.bind(kept);
+        }
+        a_.alu(Alu::add, S64, Mem::at(context, o3::fast_allocations), Imm32{1});
+        a_.mov(S64, page, Mem::at(context, o3::text_counters));
+        a_.alu(Alu::add, S64, Mem::at(page, 0), Imm32{1});
+        a_.alu(Alu::add, S64, Mem::at(page, 8), n);
+        a_.mov(S64, d, h);
     }
 
     // h is the last assigned handle on entry. On success it names the

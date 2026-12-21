@@ -250,6 +250,9 @@ private:
     std::vector<std::uint32_t> block_of_;
 
     std::vector<std::uint32_t> order_;   // IR blocks in layout order
+    // Per IR block and successor: the position in order_ behind which the
+    // edge's own block goes, if it needs one.
+    std::vector<std::vector<std::uint32_t>> edge_place_;
     std::vector<std::uint32_t> mir_of_;  // IR block -> machine block
     // By IR block and successor index: the machine block the edge enters.
     std::vector<std::vector<std::uint32_t>> edge_target_;
@@ -555,6 +558,31 @@ private:
                 }
             };
         place(nullptr, t3::none);
+
+        // A block for an edge that leaves loops goes behind the largest of
+        // them: it runs once, and inside it would sit in the loop's path.
+        std::vector<std::uint32_t> position(nb, 0);
+        for (std::uint32_t i = 0; i < order_.size(); ++i) position[order_[i]] = i;
+        edge_place_.assign(nb, {});
+        for (const auto b : order_) {
+            for (const auto s : f_.blocks[b].succs) {
+                const std::vector<std::uint8_t>* left = nullptr;
+                std::ptrdiff_t size = 0;
+                for (const auto& [header, body] : cfg.loops) {
+                    if (body[b] == 0 || body[s] != 0) continue;
+                    const auto count = std::count(body.begin(), body.end(), 1);
+                    if (count > size) {
+                        left = &body;
+                        size = count;
+                    }
+                }
+                auto at = position[b];
+                for (std::uint32_t v = 0; left != nullptr && v < nb; ++v) {
+                    if ((*left)[v] != 0) at = std::max(at, position[v]);
+                }
+                edge_place_[b].push_back(at);
+            }
+        }
     }
 
     // ---- phis of one value ---------------------------------------------------
@@ -1060,24 +1088,30 @@ private:
         mir_of_.assign(nb, t3::none);
         edge_target_.assign(nb, {});
         // Machine blocks in layout order: each IR block, then the blocks of
-        // its edges that need one.
+        // the edges that need one and go behind it (layout()).
         std::vector<std::pair<std::uint32_t, std::uint32_t>> split_of;  // per machine block: (IR block, succ) or none
+        std::vector<std::vector<std::pair<std::uint32_t, std::uint32_t>>> behind(order_.size());
         for (const auto b : order_) {
-            mir_of_[b] = static_cast<std::uint32_t>(blocks.size());
-            blocks.emplace_back();
-            out_.loop_head.push_back(loop_head_[b] != 0);
-            split_of.emplace_back(t3::none, 0);
             const auto& succs = f_.blocks[b].succs;
             edge_target_[b].assign(succs.size(), t3::none);
             for (std::uint32_t k = 0; k < succs.size(); ++k) {
                 const auto s = succs[k];
                 const bool repeated = std::count(succs.begin(), succs.end(), s) > 1;
                 const bool critical = succs.size() > 1 && unit_preds_[s].size() > 1;
-                if (!repeated && !critical) continue;
-                edge_target_[b][k] = static_cast<std::uint32_t>(blocks.size());
+                if (repeated || critical) behind[edge_place_[b][k]].emplace_back(b, k);
+            }
+        }
+        for (std::uint32_t i = 0; i < order_.size(); ++i) {
+            const auto b = order_[i];
+            mir_of_[b] = static_cast<std::uint32_t>(blocks.size());
+            blocks.emplace_back();
+            out_.loop_head.push_back(loop_head_[b] != 0);
+            split_of.emplace_back(t3::none, 0);
+            for (const auto& [from, k] : behind[i]) {
+                edge_target_[from][k] = static_cast<std::uint32_t>(blocks.size());
                 blocks.emplace_back();
                 out_.loop_head.push_back(false);
-                split_of.emplace_back(b, k);
+                split_of.emplace_back(from, k);
             }
         }
         for (const auto b : order_) {

@@ -26,7 +26,7 @@
 #include <vector>
 
 // Whether this translation unit is built with AddressSanitizer. The heap then
-// takes every block from operator new and returns it to operator delete, so
+// takes every block from malloc and returns it to free, so
 // that the sanitizer sees each entry's bounds and lifetime, unless
 // NEURA_HEAP_POOL_UNDER_SANITIZERS is defined (the CMake option of that
 // name): then the size-class pool is used and poisons the blocks it holds.
@@ -2300,11 +2300,12 @@ private:
     // from chunks of `chunk_bytes`, each carved, as it is first needed, into
     // blocks of one size class; a freed block goes on its class's free list
     // and is the next one that class hands out. Larger blocks come from
-    // operator new and go back to operator delete when freed. Chunks are
+    // malloc and go back to free; one that grows is reallocated, which can
+    // move its pages rather than copy them. Chunks are
     // kept until the heap is destroyed: a chunk is returned to the system
     // only then, when all of its blocks are free, so freeing never walks a
     // chunk and no block of a live entry is ever moved. Under
-    // AddressSanitizer every block comes from operator new instead, unless
+    // AddressSanitizer every block comes from malloc instead, unless
     // NEURA_HEAP_POOL_UNDER_SANITIZERS is defined; the pool then poisons the
     // blocks it holds.
     class Blocks {
@@ -2343,7 +2344,7 @@ private:
         void* allocate(std::size_t bytes) {
             if (bytes == 0) return empty_;
             if (!pooled || bytes > largest) {
-                auto* block = ::operator new(bytes);
+                auto* block = detail::allocate_unpooled(bytes);
                 if (reserve_enabled_ && bytes > largest) ++stats_.large_blocks;
                 return block;
             }
@@ -2388,11 +2389,27 @@ private:
             return block;
         }
 
+        // A block of at least `new_bytes` bytes holding the first `keep`
+        // bytes of `block`, which allocate(`old_bytes`) returned, and which
+        // is freed. Two blocks outside the size classes are reallocated: a
+        // large one moves by remapping its pages rather than by a copy.
+        void* reallocate(void* block, std::size_t old_bytes, std::size_t new_bytes, std::size_t keep) {
+            if (old_bytes != 0 && new_bytes != 0 && (!pooled || (old_bytes > largest && new_bytes > largest))) {
+                auto* moved = detail::reallocate_unpooled(block, new_bytes);
+                if (reserve_enabled_ && new_bytes > largest) ++stats_.large_blocks;
+                return moved;
+            }
+            auto* moved = allocate(new_bytes);
+            if (keep != 0) std::memcpy(moved, block, keep);
+            deallocate(block, old_bytes);
+            return moved;
+        }
+
         // Frees a block that allocate(`bytes`) returned.
         void deallocate(void* block, std::size_t bytes, detail::RetiredBlocks* retired = nullptr) {
             if (bytes == 0) return;
             if (!pooled || bytes > largest) {
-                if (!retired || !retired->add(block, bytes)) ::operator delete(block);
+                if (!retired || !retired->add(block, bytes)) std::free(block);
                 return;
             }
             const auto c = class_of(bytes);
@@ -2692,11 +2709,9 @@ private:
         note_gc_write(Ref{&item.array.head});
         const auto grown = detail::grow_capacity(capacity, requested, 4, detail::addressable_bytes / w);
         const auto bytes = Blocks::usable(detail::allocation_bytes(grown, w));
-        auto* data = static_cast<unsigned char*>(blocks_.allocate(bytes));
         const auto length = static_cast<std::size_t>(item.array.head.count);
-        if (length != 0) std::memcpy(data, item.array.data, length * w);
         annotate_list(item.array.data, capacity, w, length, capacity);
-        blocks_.deallocate(item.array.data, capacity * w);
+        auto* data = static_cast<unsigned char*>(blocks_.reallocate(item.array.data, capacity * w, bytes, length * w));
         item.array.data = data;
         item.capacity = bytes / w;
         annotate_list(item, item.capacity, length);
@@ -3209,7 +3224,7 @@ public:
         const auto recycle = [&](void* block, std::size_t bytes) {
             if (!bytes) return;
             if (!Blocks::pooled || bytes > Blocks::largest) {
-                ::operator delete(block);
+                std::free(block);
                 return;
             }
             const auto slot = Blocks::class_of(bytes);

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdlib>
 #include <new>
 #include <utility>
 
@@ -13,6 +14,30 @@
 #endif
 
 namespace neura::nvm::detail {
+
+// A heap block that does not come from a size class: from malloc, so that
+// one that grows can be reallocated, and back to free. A failure is
+// handled as operator new handles it: the new-handler runs (the host's
+// exits for want of memory), and with none set std::bad_alloc is thrown.
+inline void* allocate_unpooled(std::size_t bytes) {
+    for (;;) {
+        if (void* block = std::malloc(bytes)) return block;
+        auto handler = std::get_new_handler();
+        if (!handler) throw std::bad_alloc();
+        handler();
+    }
+}
+
+// Grows or shrinks a block from allocate_unpooled() to `bytes`, keeping
+// its contents up to the smaller size. On failure the block is unchanged.
+inline void* reallocate_unpooled(void* block, std::size_t bytes) {
+    for (;;) {
+        if (void* moved = std::realloc(block, bytes)) return moved;
+        auto handler = std::get_new_handler();
+        if (!handler) throw std::bad_alloc();
+        handler();
+    }
+}
 
 // A batch owns only detached, individually allocated blocks. It never
 // contains entries from a pool, references into a live heap, or cleanup
@@ -46,7 +71,7 @@ public:
     }
 
     void release() noexcept {
-        while (count_ != 0) ::operator delete(std::exchange(blocks_[--count_], nullptr));
+        while (count_ != 0) std::free(std::exchange(blocks_[--count_], nullptr));
         bytes_ = 0;
     }
 

@@ -4,6 +4,7 @@
 #include "server/http_wire.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -222,6 +223,58 @@ enum class ConnectionEnd {
     RejectedRequest,
     ResponseClosed,
     StreamFailure,
+};
+
+// One HTTP/1.1 connection between waits: the head being received, the bytes
+// read past the last request, and the deadline of the next head. The caller
+// does the reading while a head is incomplete, so it can wait for many
+// connections at once; serve_request() reads and writes its stream itself.
+// serve_connection() is the blocking loop over a session.
+class ConnectionSession {
+public:
+    enum class HeadStep {
+        NeedInput, // Read into input_space(), then received(), and advance again.
+        Ready,     // A complete head: call serve_request().
+        Rejected,  // The head broke a rule: call reject(), then close.
+        Failed,    // Close without an answer.
+    };
+
+    // `limits` outlives the session. The first head's deadline runs from `now`.
+    ConnectionSession(const ConnectionLimits& limits, ConnectionClock::time_point now);
+    ConnectionSession(const ConnectionSession&) = delete;
+    ConnectionSession& operator=(const ConnectionSession&) = delete;
+
+    // Decodes the bytes received so far; never reads or waits. The caller
+    // closes the connection (HeadTimeout) once head_deadline() has passed
+    // without a Ready or Rejected head.
+    HeadStep advance_head();
+    std::span<char> input_space() { return buffer_; } // Only after NeedInput: overwrites what was received.
+    void received(std::size_t size);                  // 1 to input_space().size() bytes now stored there.
+    ConnectionEnd end_of_input();                     // The client closed while a head was awaited.
+    ConnectionClock::time_point head_deadline() const { return head_deadline_; }
+    ConnectionClock::time_point head_started() const { return head_deadline_ - limits_.head_timeout; }
+    // Whether a response has been written and no byte of the next head received.
+    bool after_response() const { return after_response_; }
+
+    ConnectionEnd reject(ConnectionStream& stream);
+    // Serves the request whose head is Ready, whose S-8 deadline runs from
+    // `now`. Returns how the connection ended, or nothing when it stays open:
+    // the next head has begun, possibly with bytes already received, so
+    // advance_head() comes next, not a read.
+    std::optional<ConnectionEnd> serve_request(ConnectionStream& stream, const Responder& respond,
+                                               ConnectionClock::time_point now);
+
+private:
+    void begin_head(ConnectionClock::time_point now);
+
+    const ConnectionLimits& limits_;
+    RequestDecoder decoder_;
+    ConnectionClock::time_point head_deadline_;
+    std::string_view unread_; // Within buffer_.
+    std::string pending_;     // The writer's, kept for its capacity.
+    int rejection_ = 0;
+    bool after_response_ = false;
+    std::array<char, 16 * 1024> buffer_;
 };
 
 // Runs the exchange on one stream. The caller owns the transport. The next

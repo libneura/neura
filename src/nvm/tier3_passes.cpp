@@ -1442,6 +1442,13 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
         run("fold and propagate", [&] { simplify(f, counts); });
     }
     run("guarded storage widths", [&] { guard_storage_widths(f, counts, checked_loops); });
+    bool peeled = false;
+    run("loop peeling", [&] { peeled = peel_loops(f, counts); });
+    if (peeled) {
+        run("fold and propagate", [&] { simplify(f, counts); });
+        run("value numbering", [&] { number_values(f, counts, has_soft_cells); });
+        run("fold and propagate", [&] { simplify(f, counts); });
+    }
     run("dead code removal", [&] { remove_dead(f, counts); });
     run("fresh write barriers", [&] { elide_fresh_ref_writes(f, counts); });
     run("counted loops", [&] { chunk_counted_loops(f, counts); });

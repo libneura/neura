@@ -180,6 +180,10 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
 // Storage-width guards in loop preheaders for invariant narrow collections.
 bool guard_storage_widths(Function& f, Counts& counts, std::span<const LoopSite> checked_loops = {});
 
+// The first turn of an inner loop as its own copy in front of the loop
+// (tier3_peel.cpp), where phis of the head settle after one turn.
+bool peel_loops(Function& f, Counts& counts);
+
 // A natural loop with a single header that dominates it.
 struct Loop {
     std::uint32_t header = 0;

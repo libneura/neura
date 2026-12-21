@@ -18,10 +18,11 @@ int run_worker_zygote(const WorkerOptions& options) {
 
 std::unique_ptr<ZygoteClient> ZygoteClient::start(const std::filesystem::path& executable,
                                                   const std::vector<std::string>& arguments, char* const* environment,
-                                                  std::string& problem) {
+                                                  std::span<const std::uint8_t> config, std::string& problem) {
     (void)executable;
     (void)arguments;
     (void)environment;
+    (void)config;
     problem = "the worker zygote needs Linux";
     return nullptr;
 }
@@ -81,6 +82,10 @@ namespace neura::server {
 namespace {
 
 #ifdef __linux__
+// The most the configuration snapshot may take, and the most in one message.
+constexpr std::size_t max_config_bytes = 4 << 20;
+constexpr std::size_t config_piece_bytes = 16 << 10;
+
 void flush_output() {
     std::cout.flush();
     std::cerr.flush();
@@ -221,6 +226,24 @@ void map_code_in_huge_pages() {
     // Read the whole list before changing a mapping the list describes.
     for (const auto& [start, end] : ranges) copy_to_huge_pages(start, end);
 }
+// The configuration the host sends after the zygote's 'R'
+// (ZygoteClient::start).
+std::optional<worker::ConfigSnapshot> receive_config(int control) {
+    const auto receive = [control](void* data, std::size_t size) {
+        for (;;) {
+            const auto got = ::recv(control, data, size, 0);
+            if (got < 0 && errno == EINTR) continue;
+            return got == static_cast<ssize_t>(size);
+        }
+    };
+    std::uint32_t size = 0;
+    if (!receive(&size, sizeof size) || size > max_config_bytes) return std::nullopt;
+    std::vector<std::uint8_t> bytes(size);
+    for (std::size_t at = 0; at < size; at += config_piece_bytes) {
+        if (!receive(bytes.data() + at, std::min<std::size_t>(config_piece_bytes, size - at))) return std::nullopt;
+    }
+    return worker::decode_config_snapshot(bytes);
+}
 #endif // The helpers serve the Linux zygote only.
 
 // Waits up to `timeout` for `size` bytes, one message of the control channel.
@@ -289,6 +312,8 @@ int run_worker_zygote(const WorkerOptions& options) {
     release_free_memory();
     const unsigned char loaded = 'R';
     if (!send_all(control, &loaded, 1)) return 70;
+    const auto config = receive_config(control);
+    if (!config) return 70;
     for (;;) {
         unsigned char flags = 0;
         iovec io{&flags, 1};
@@ -323,6 +348,7 @@ int run_worker_zygote(const WorkerOptions& options) {
                 auto worker_options = options;
                 // The host's socketpair is SOCK_NONBLOCK on both ends.
                 worker_options.channel_nonblocking = true;
+                worker_options.config = &*config;
                 worker_options.refuse_assign = (flags & ZygoteClient::refuse_assign_flag) != 0;
                 int status = 1;
                 try {
@@ -349,7 +375,7 @@ int run_worker_zygote(const WorkerOptions& options) {
 
 std::unique_ptr<ZygoteClient> ZygoteClient::start(const std::filesystem::path& executable,
                                                   const std::vector<std::string>& arguments, char* const* environment,
-                                                  std::string& problem) {
+                                                  std::span<const std::uint8_t> config, std::string& problem) {
 #ifdef __linux__
     int pair[2];
     if (::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) != 0) {
@@ -407,11 +433,24 @@ std::unique_ptr<ZygoteClient> ZygoteClient::start(const std::filesystem::path& e
         client->stop();
         return nullptr;
     }
+    // Over the control channel, not the environment or the arguments, which
+    // other processes can read: its size, then its bytes in pieces.
+    std::uint32_t size = static_cast<std::uint32_t>(config.size());
+    bool sent = config.size() <= max_config_bytes && send_all(pair[0], &size, sizeof size);
+    for (std::size_t at = 0; sent && at < config.size(); at += config_piece_bytes) {
+        sent = send_all(pair[0], config.data() + at, std::min(config_piece_bytes, config.size() - at));
+    }
+    if (!sent) {
+        problem = "the zygote did not take the configuration";
+        client->stop();
+        return nullptr;
+    }
     return client;
 #else
     (void)executable;
     (void)arguments;
     (void)environment;
+    (void)config;
     problem = "the worker zygote needs Linux";
     return nullptr;
 #endif

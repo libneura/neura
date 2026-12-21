@@ -40,8 +40,9 @@ using worker::FrameKind;
 // waits for the host, are queued.
 class ChannelExchange final : public nvm::ServerExchange {
 public:
-    ChannelExchange(Channel& channel, const nvm::ServerRequest& request, Clock::time_point deadline)
-        : channel_(channel), request_(request), deadline_(deadline) {
+    ChannelExchange(Channel& channel, const nvm::ServerRequest& request, Clock::time_point deadline,
+                    const worker::ConfigSnapshot* config)
+        : channel_(channel), request_(request), config_(config), deadline_(deadline) {
         // A client's Neura-Sensitive header suppresses trace recording
         // (runner.cpp) but never switches the log off: client input must
         // not be able to blank the request's log records. The credentials
@@ -100,6 +101,9 @@ public:
     // A configuration lookup (worker_calls.hpp). Return body after the
     // identifier and error code: uint8 found, text value.
     std::optional<std::string> config(std::string_view key) override {
+        if (config_) {
+            if (const auto found = config_->find(key); found != config_->end()) return found->second;
+        }
         const auto in = call(worker::config_call_operation, worker::config_call_arguments(key));
         if (!in || in->size() < 5) return std::nullopt;
         const auto size = get(*in, 1);
@@ -272,6 +276,7 @@ private:
 
     Channel& channel_;
     const nvm::ServerRequest& request_;
+    const worker::ConfigSnapshot* config_;
     std::string pending_;
     std::size_t offset_ = 0;
     bool body_ended_ = false;
@@ -492,7 +497,7 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
     const auto execute = [&](const nvm::ServerRequest& request, Clock::time_point deadline) -> int {
         // The image runs at once; the request body follows as it reads it.
         channel.read_while_sending(true);
-        ChannelExchange exchange(channel, request, deadline);
+        ChannelExchange exchange(channel, request, deadline, options.config);
         // SQL calls go to the host's pools (granted with --allow-sql), through
         // the exchange, which keeps the request body frames that arrive meanwhile.
         worker::ChannelSql sql([&exchange](const std::vector<std::uint8_t>& arguments, std::uint32_t& code) {

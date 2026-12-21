@@ -30,6 +30,10 @@
 #include <string_view>
 #include <vector>
 
+namespace neura::nvr {
+struct Image;
+}
+
 namespace neura::server::worker {
 
 inline constexpr std::uint32_t config_call_operation = 1;
@@ -54,6 +58,21 @@ std::uint32_t apply_metric(std::string_view name, std::uint32_t kind, std::int64
 // The host's value for a configuration key, or nothing. Never asked for a
 // key that starts with "sql.", "auth." or "sessions.". Host secrets stay there.
 using ConfigLookup = std::function<std::optional<std::string>(const std::string& key)>;
+
+// The answers to configuration lookups that a worker is given in advance, so
+// that it need not ask over its channel: a value, or nothing for a key that
+// has none. A key not in it is asked for as before. Configuration does not
+// change while the host runs.
+using ConfigSnapshot = std::map<std::string, std::optional<std::string>, std::less<>>;
+
+// The answers for the keys the image names: its text constants, and the key
+// the worker itself reads. Each is what a Call for it would answer, and no
+// other setting is in it, so a worker still never receives the configuration.
+ConfigSnapshot config_snapshot(const nvr::Image& image, const ConfigLookup& lookup);
+
+// The snapshot as bytes, and back; nothing for bytes that are not one.
+std::vector<std::uint8_t> encode_config_snapshot(const ConfigSnapshot& snapshot);
+std::optional<ConfigSnapshot> decode_config_snapshot(std::span<const std::uint8_t> bytes);
 
 // The Return body for a Call body that is not an SQL call. A metric updates
 // `metrics` under `metrics_mutex`; the table never holds more than

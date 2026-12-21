@@ -2,6 +2,7 @@
 
 #include "nvm/app_services.hpp"
 #include "nvm/providers.hpp"
+#include "nvr/image.hpp"
 
 #include <limits>
 
@@ -34,7 +35,83 @@ std::uint32_t decode_metric(std::span<const std::uint8_t> body, MetricTable& met
     return apply_metric(name, kind, value, metrics, metrics_mutex);
 }
 
+// The host's answer to a Call for `key`.
+std::optional<std::string> answer_config(const std::string& key, const ConfigLookup& lookup) {
+    // SQL and authentication settings stay in the host. Never let a NUL
+    // truncate the key when it reaches an environment lookup.
+    if (key.starts_with("sql.") || key.starts_with("auth.") || key.starts_with("sessions.") ||
+        key.find('\0') != key.npos)
+        return std::nullopt;
+    return lookup(key);
+}
+
 } // namespace
+
+ConfigSnapshot config_snapshot(const nvr::Image& image, const ConfigLookup& lookup) {
+    // Bounds on what a zygote is sent; a key past them is asked for by Call.
+    constexpr std::size_t max_key = 128, max_keys = 4096, max_value_bytes = 1 << 20;
+    ConfigSnapshot snapshot;
+    std::size_t value_bytes = 0;
+    const auto add = [&](std::string key) {
+        // An environment lookup reads a name only up to "=".
+        if (key.empty() || key.size() > max_key || key.find('=') != key.npos || snapshot.size() >= max_keys ||
+            key.find('\0') != key.npos)
+            return;
+        auto value = answer_config(key, lookup);
+        if (value) {
+            if (value->size() > max_value_bytes - value_bytes) return;
+            value_bytes += value->size();
+        }
+        snapshot.emplace(std::move(key), std::move(value));
+    };
+    add("log.credential_cookies");
+    for (const auto& constant : image.constants) {
+        if (constant.type < image.types.size() && image.types[constant.type].kind == nvr::TypeKind::Text)
+            add(std::string(constant.payload.begin(), constant.payload.end()));
+    }
+    return snapshot;
+}
+
+// Each entry: uint32 key length, key, uint8 found, and when found uint32
+// value length, value.
+std::vector<std::uint8_t> encode_config_snapshot(const ConfigSnapshot& snapshot) {
+    std::vector<std::uint8_t> out;
+    for (const auto& [key, value] : snapshot) {
+        put32(out, static_cast<std::uint32_t>(key.size()));
+        out.insert(out.end(), key.begin(), key.end());
+        out.push_back(value ? 1 : 0);
+        if (value) {
+            put32(out, static_cast<std::uint32_t>(value->size()));
+            out.insert(out.end(), value->begin(), value->end());
+        }
+    }
+    return out;
+}
+
+std::optional<ConfigSnapshot> decode_config_snapshot(std::span<const std::uint8_t> bytes) {
+    ConfigSnapshot snapshot;
+    std::size_t at = 0;
+    const auto text = [&]() -> std::optional<std::string> {
+        if (bytes.size() - at < 4) return std::nullopt;
+        const auto size = get32(bytes, at);
+        at += 4;
+        if (bytes.size() - at < size) return std::nullopt;
+        std::string out(reinterpret_cast<const char*>(bytes.data()) + at, size);
+        at += size;
+        return out;
+    };
+    while (at < bytes.size()) {
+        auto key = text();
+        if (!key || at == bytes.size()) return std::nullopt;
+        std::optional<std::string> value;
+        if (bytes[at++] != 0) {
+            value = text();
+            if (!value) return std::nullopt;
+        }
+        snapshot.emplace(std::move(*key), std::move(value));
+    }
+    return snapshot;
+}
 
 std::uint32_t apply_metric(std::string_view name, std::uint32_t kind, std::int64_t value,
                            MetricTable& metrics, std::mutex& metrics_mutex) {
@@ -92,10 +169,7 @@ std::vector<std::uint8_t> answer_call(std::span<const std::uint8_t> body, const 
         return out;
     }
     const auto key = text_at(body, 12);
-    // SQL and authentication settings stay in the host. Never let a NUL
-    // truncate the key when it reaches an environment lookup.
-    const auto value = key.starts_with("sql.") || key.starts_with("auth.") || key.starts_with("sessions.") ||
-                       key.find('\0') != key.npos ? std::nullopt : lookup(key);
+    const auto value = answer_config(key, lookup);
     put32(out, 0);
     out.push_back(value ? 1 : 0);
     put32(out, value ? static_cast<std::uint32_t>(value->size()) : 0);

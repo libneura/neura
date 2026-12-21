@@ -436,6 +436,57 @@ def test_basic(args, image):
         host.stop()
 
 
+def process_memory(pid):
+    """Every readable byte of a process's memory, on Linux."""
+    with open(f"/proc/{pid}/maps") as maps, open(f"/proc/{pid}/mem", "rb", buffering=0) as memory:
+        for line in maps:
+            span, permissions = line.split()[:2]
+            if not permissions.startswith("r"):
+                continue
+            start, end = (int(part, 16) for part in span.split("-"))
+            try:
+                memory.seek(start)
+                yield memory.read(end - start)
+            except (OSError, OverflowError, ValueError):
+                continue  # [vvar] and [vsyscall] cannot be read.
+
+
+def test_config_snapshot(args, image):
+    # A zygote's workers answer the keys the image names without asking the
+    # host. What they hold must be what a lookup would answer: no setting of
+    # the host alone, no secret variable, by any path.
+    secrets = [b"secret-auth-option-7f31", b"secret-auth-variable-9c02", b"secret-password-variable-51ad",
+               b"secret-session-option-2b77"]
+    host = Host(args, image, "--config", "auth.test.secret=" + secrets[0].decode(),
+                "--config", "sessions.test.key=" + secrets[3].decode(),
+                "--config", "sql.main.url=sqlite::memory:",
+                "--config", "sql.main.password_env=NEURA_TEST_db_password",
+                "--config", "named_setting=visible-setting-e4d8",
+                "--config-env-prefix", "NEURA_TEST_", "--ready-workers", "1",
+                env={**os.environ, "NEURA_TEST_auth.test.token": secrets[1].decode(),
+                     "NEURA_TEST_db_password": secrets[2].decode()})
+    try:
+        for _ in range(3):
+            status, _, body = request(host.port, "GET", "/config-named")
+            check(status == 200 and body == b"unset|unset|visible-setting-e4d8|unset",
+                  f"named config: {status} {body!r}")
+        for key in ("auth.test.secret", "auth.test.token", "sessions.test.key", "sql.main.url", "db_password"):
+            status, _, _ = request(host.port, "GET", "/config?" + key)
+            check(status == 404, f"hidden config {key}: {status}")
+        if LINUX:
+            time.sleep(0.5)  # The ready worker has been started.
+            pids = host.children(zygote=True) + host.children(running=True)
+            check(len(pids) >= 2, f"a zygote and a ready worker: {pids}")
+            for pid in pids:
+                found = set()
+                for region in process_memory(pid):
+                    found.update(text for text in [*secrets, b"visible-setting-e4d8"] if text in region)
+                # The visible setting shows the search sees what was sent.
+                check(found == {b"visible-setting-e4d8"}, f"process {pid} holds {sorted(found)}")
+    finally:
+        host.stop()
+
+
 def test_limits(args, image):
     # One slot and one place in the queue: a worker holds its slot until it
     # has been reaped, so a request that follows a response at once waits
@@ -1749,7 +1800,7 @@ def main():
              test_in_process_resolver, test_in_process_deadline, test_parallel_isolation, test_record_replay, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
              test_slow_bodies, test_out_of_descriptors, test_hostile_worker, test_worker_answers,
-             test_confinement]
+             test_confinement, test_config_snapshot]
     # These read /proc or need the worker zygote, which exists on Linux only
     # (docs/runtime/ServerHost.md, "Worker start").
     # test_refused_assignment's hook refuses with shutdown(SHUT_RD), which

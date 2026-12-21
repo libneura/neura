@@ -1374,11 +1374,12 @@ private:
     // The scan sends a value to memory without knowing which registers the
     // rest of its loop leaves free: one that only frame states read goes
     // there at once (used_in_loop), and would be stored on every iteration.
-    // After the scan, each part in memory that starts inside a loop takes a
-    // register that nothing else uses where the part lives in that loop. The
-    // part of its life after the loop stays in memory, so the value is stored
-    // where the loop is left. Inner loops choose first. No value that has a
-    // register loses it.
+    // After the scan, each part in memory that starts inside a loop, and is
+    // all of the vreg that the loop keeps in memory, takes a register that
+    // nothing else uses where the part lives in that loop. The part of its
+    // life after the loop stays in memory, so the value is stored where the
+    // loop is left. Inner loops choose first. No value that has a register
+    // loses it.
     void fill_loops(RegClass cls) {
         struct Want {
             std::uint32_t depth;
@@ -1417,6 +1418,7 @@ private:
         for (const auto& want : wanted) {
             const Pos start = want.start;
             const Pos loop_end = innermost_loop_end(start);
+            if (other_part_in_memory(want.id)) continue;
             std::vector<Range> ranges;
             for (const auto& range : intervals_[want.id].ranges) {
                 if (range.from >= loop_end) break;
@@ -1441,6 +1443,20 @@ private:
             own.insert(own.end(), ranges.begin(), ranges.end());
             std::sort(own.begin(), own.end(), by_start);
         }
+    }
+
+    // Whether the vreg of part `id` is in memory elsewhere in the innermost
+    // loop around the part's start, or right before it (a call that destroys
+    // the registers makes such parts): a register for this part alone would
+    // cost a load or a store in the loop and save none.
+    bool other_part_in_memory(std::uint32_t id) const {
+        const auto& it = intervals_[id];
+        const Loop& loop = *innermost_loop(it.start());
+        const Pos begin = start_[loop.body.front()], end = start_[loop.body.back() + 1];
+        return std::any_of(parts_[it.vreg].begin(), parts_[it.vreg].end(), [&](std::uint32_t p) {
+            const auto& other = intervals_[p];
+            return p != id && other.spilled && ((other.start() < end && other.end() > begin) || other.end() == it.start());
+        });
     }
 
     std::vector<std::uint8_t> regs_mask(RegClass cls) const {

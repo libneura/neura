@@ -1257,6 +1257,38 @@ NEURA_TEST(tier3, subtract_multiply_and_negate_checks_go_exactly_when_the_interv
     check(!ir.checked(neg_zero), "negating 0 unsigned goes");
 }
 
+NEURA_TEST(tier3, a_low_word_mask_of_a_wrapping_sum_of_two_words_becomes_the_32_bit_sum) {
+    Straight s(2, 64);
+    auto& ir = s.ir;
+    const auto x = s.entry.slot[0];
+    const auto y = s.entry.slot[1];
+    const auto a = masked(ir, s.body, x, 0xffffffffULL);
+    const auto b = masked(ir, s.body, y, 0xffffffffULL);
+    const auto sum = ir.lift(s.body, Opcode::AddWrapping, false, a, b);
+    const auto low_sum = masked(ir, s.body, sum, 0xffffffffULL);
+    const auto difference = ir.lift(s.body, Opcode::SubtractWrapping, false, a, b);
+    const auto low_difference = masked(ir, s.body, difference, 0xffffffffULL);
+    // A full register on one side: its high bits can carry into nothing the
+    // mask keeps, but its range is not a word, so the fold does not apply.
+    const auto wide = ir.lift(s.body, Opcode::AddWrapping, false, x, b);
+    const auto low_wide = masked(ir, s.body, wide, 0xffffffffULL);
+    // A narrower mask is not the low word.
+    const auto low_byte = masked(ir, s.body, sum, 0xffULL);
+    end_straight(s);
+    ir.expect_valid("before");
+    run_elimination(ir);
+    const auto& folded_sum = ir.f.insts[low_sum].lifted;
+    check(folded_sum.op == Opcode::AddWrapping && folded_sum.width == 32 && !folded_sum.is_signed,
+          "the masked sum is the unsigned 32-bit wrapping sum");
+    check(ir.f.insts[low_sum].operands[0] == a && ir.f.insts[low_sum].operands[1] == b, "of the same operands");
+    const auto& folded_difference = ir.f.insts[low_difference].lifted;
+    check(folded_difference.op == Opcode::SubtractWrapping && folded_difference.width == 32,
+          "the masked difference is the 32-bit wrapping difference");
+    check(ir.f.insts[low_wide].lifted.op == Opcode::BitAnd, "a sum with a full register keeps its mask");
+    check(ir.f.insts[low_byte].lifted.op == Opcode::BitAnd, "a byte mask stays a mask");
+    check_equal(ir.count_of("narrow.wrapping"), std::uint64_t{2}, "two folds are counted");
+}
+
 NEURA_TEST(tier3, a_division_by_a_variable_keeps_both_checks_and_one_by_a_value_that_excludes_them_loses_them) {
     Straight s(2, 32);
     auto& ir = s.ir;

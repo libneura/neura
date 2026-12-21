@@ -912,6 +912,50 @@ struct Round {
     std::vector<std::uint32_t> constants;
 };
 
+// Rewrites `id`, an unchecked 64-bit BitAnd of a 64-bit wrapping sum or
+// difference with 2^32 - 1, into the 32-bit wrapping sum or difference of
+// the same operands when both are below 2^32: the low 32 bits of a sum or
+// difference depend only on the operands' low 32 bits, and a 32-bit result
+// is held zero-extended, so every bit of the word is the same. The 64-bit
+// operation stays for any other user (dead-code removal drops it if none).
+bool narrow_wrapping(Function& f, const Analysis& analysis, std::uint32_t node, std::uint32_t id) {
+    const auto& in = f.insts[id];
+    if (in.op != Op::Lift || (in.flags & Checked) != 0 || in.lifted.op != lift::Opcode::BitAnd ||
+        in.lifted.width != 64 || in.operands[0] == none || in.operands[1] == none)
+        return false;
+    for (unsigned side = 0; side < 2; ++side) {
+        const auto mask = in.operands[side];
+        const auto value = in.operands[1 - side];
+        if (f.insts[mask].op != Op::Const || f.insts[mask].imm != 0xFFFF'FFFFULL) continue;
+        const auto& v = f.insts[value];
+        if (v.op != Op::Lift || (v.flags & Checked) != 0 || v.lifted.width != 64 ||
+            (v.lifted.op != lift::Opcode::AddWrapping && v.lifted.op != lift::Opcode::SubtractWrapping) ||
+            v.operands[0] == none || v.operands[1] == none)
+            continue;
+        const auto x = v.operands[0];
+        const auto y = v.operands[1];
+        bool narrow = true;
+        for (const auto operand : {x, y}) {
+            if (f.insts[operand].type.type != Type::Int) {
+                narrow = false;
+                break;
+            }
+            const auto r = analysis.refined(operand, node);
+            if (r.bottom || r.u.lo < 0 || r.u.hi > umax(32)) narrow = false;
+        }
+        if (!narrow) continue;
+        const auto op = v.lifted.op;
+        auto& out = f.insts[id];
+        out.lifted.op = op;
+        out.lifted.width = 32;
+        out.lifted.is_signed = false;
+        out.operands[0] = x;
+        out.operands[1] = y;
+        return true;
+    }
+    return false;
+}
+
 // Applies what `analysis` proves: removes the checks that cannot fail, the
 // masks that do nothing, and folds what has one value. `guards` are the
 // guards of this round (instructions that rely on one name it).
@@ -1025,6 +1069,14 @@ Round eliminate(Function& f, const Cfg& cfg, const Analysis& analysis, Counts& c
                     repl.set(id, same);
                     gone[id] = 1;
                     ++counts[in.lifted.op == lift::Opcode::BitAnd ? "copy.and" : "copy.convert"];
+                    round.changed = true;
+                    continue;
+                }
+                // (x + y) & (2^32 - 1), or (x - y), wrapping in 64 bits on
+                // operands below 2^32: the same bits as the 32-bit wrapping
+                // sum or difference, which is one 32-bit instruction.
+                if (in.lifted.op == lift::Opcode::BitAnd && narrow_wrapping(f, analysis, node, id)) {
+                    ++counts["narrow.wrapping"];
                     round.changed = true;
                     continue;
                 }

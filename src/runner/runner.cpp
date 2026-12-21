@@ -632,6 +632,9 @@ int run(const nvr::Image& image, Host& host, std::span<const std::string> argume
     if (!limits.graph_device && !limits.tier_cache && std::min(limits.tier, nvm::tier_ceiling()) >= 1) {
         nvm::TierOptions tier_options;
         tier_options.proof_helpers = proof_helpers(options);
+        // Only --tier-stats reads the cache's statistics; without it, native
+        // code leaves its statistics counters out and nothing is tallied.
+        tier_options.record_statistics = options.tier_stats;
         tiers.emplace(image, tier_options);
         limits.tier_cache = &*tiers;
     }

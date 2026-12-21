@@ -2609,6 +2609,8 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             auto& native = *built.program;
             native.compile_observer = compile_observer_;
             auto* entry = native.function_entry.get();
+            native.ir.count_native = options_.record_statistics;
+            if (entry) entry->ir.count_native = options_.record_statistics;
             auto generated = jit::native::generate(entry ? entry->ir : native.ir, tier3::verify_enabled());
             if (entry && !generated.failure.empty()) {
                 CompileScope fallback(compile_observer_, program, variant, "entry_zero_fallback", 0);

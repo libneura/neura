@@ -477,10 +477,12 @@ private:
         a_.mov(S64, counter, Mem::at(context, off::C));
         a_.jmp(fallback);
         a_.bind(success);
-        a_.mov(S64, x64::rdx, Mem::at(context, off::cell_entries));
-        a_.alu(Alu::sub, S64, x64::rdx, scratch);
-        a_.alu(Alu::add, S64, Mem::at(context, off::inline_calls), x64::rdx);
-        a_.alu(Alu::add, S64, Mem::at(context, off::inline_returns), x64::rdx);
+        if (counting()) {
+            a_.mov(S64, x64::rdx, Mem::at(context, off::cell_entries));
+            a_.alu(Alu::sub, S64, x64::rdx, scratch);
+            a_.alu(Alu::add, S64, Mem::at(context, off::inline_calls), x64::rdx);
+            a_.alu(Alu::add, S64, Mem::at(context, off::inline_returns), x64::rdx);
+        }
         const auto& exit = *f_.exits[step.index];
         if (exit.result_slot != nvr::absent) {
             a_.mov(S64, slot(exit.result_slot), x64::rax);
@@ -841,7 +843,7 @@ private:
     void prologue() {
         a_.alu(Alu::sub, S64, x64::rsp, Imm32{static_cast<std::int32_t>(frame_bytes_)});
         if (probe_) {
-            a_.alu(Alu::add, S64, Mem::at(context, off::cell_entries), Imm32{1});
+            if (counting()) a_.alu(Alu::add, S64, Mem::at(context, off::cell_entries), Imm32{1});
             for (std::uint32_t i = 0; i < f_.parameter_count; ++i) {
                 a_.mov(S64, scratch, Mem::at(x64::rsp, displacement(frame_bytes_ + 8 + 8ULL * i)));
                 a_.mov(S64, slot(i), scratch);
@@ -1433,6 +1435,10 @@ private:
         return mode && std::string_view(mode) == "1";
     }();
 
+    // Whether to add to the statistics-only counters: when the cache
+    // records statistics, and for NEURA_TIER3_COUNTS, which prints them.
+    bool counting() const { return f_.count_native || count_operations_; }
+
     void count_operation(const Step& step) {
         using Counts = t3::Context::Operations;
         std::int32_t offset;
@@ -1982,7 +1988,7 @@ private:
             a_.mov(S32, x64::rcx, imm32(slots - prefix));
             a_.rep_stos(S8);
         }
-        a_.alu(Alu::add, S64, Mem::at(context, off::inline_calls), Imm32{1});
+        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, off::inline_calls), Imm32{1});
     }
 
     // A return to a native caller with the innermost frame popped in place,
@@ -2057,7 +2063,7 @@ private:
         a_.mov(S64, Mem::at(context, off::flags), arena);
         a_.lea(S64, arena, Mem::at(caller, frame_off::block));
         a_.mov(S64, Mem::at(context, off::block), arena);
-        a_.alu(Alu::add, S64, Mem::at(context, off::inline_returns), Imm32{1});
+        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, off::inline_returns), Imm32{1});
         a_.alu(Alu::add, S64, counter, Imm32{1});
         a_.mov(S64, x64::rax, x64::rsi);
         a_.mov(S32, x64::rcx, imm32(static_cast<std::uint32_t>(t3::Outcome::Return)));
@@ -2112,7 +2118,7 @@ private:
         a_.mov(S64, x64::rcx, cell(t3::cell_offsets::region));
         a_.mov(S64, Mem::at(context, off::region), x64::rcx);
         a_.alu(Alu::add, S32, Mem::at(context, off::native_depth), Imm32{1});
-        a_.alu(Alu::add, S64, Mem::at(context, off::cell_entries), Imm32{1});
+        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, off::cell_entries), Imm32{1});
         a_.mov(S64, frame, Mem::at(context, off::slots));
         a_.jmp(entered);
     }
@@ -2286,7 +2292,7 @@ private:
         a_.mov(S64, Mem::at(context, off::program), x64::r10);
         a_.mov(S64, x64::r10, cell(t3::cell_offsets::region));
         a_.mov(S64, Mem::at(context, off::region), x64::r10);
-        a_.alu(Alu::add, S64, Mem::at(context, off::native_calls), Imm32{1});
+        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, off::native_calls), Imm32{1});
         a_.mov(S64, frame, x64::rsi);
         a_.call(Rm(x64::rax));
         // The callee's activation is over: the frame register is ours again.
@@ -3233,7 +3239,7 @@ private:
             a_.mov(S64, Mem::at(page), w);
             a_.bind(kept);
         }
-        a_.alu(Alu::add, S64, Mem::at(context, o3::fast_allocations), Imm32{1});
+        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_allocations), Imm32{1});
         a_.mov(S64, page, Mem::at(context, o3::text_counters));
         a_.alu(Alu::add, S64, Mem::at(page, 0), Imm32{1});
         a_.alu(Alu::add, S64, Mem::at(page, 8), n);
@@ -3405,7 +3411,7 @@ private:
         a_.mov(S64, page, Mem::at(context, o3::live_cells));
         a_.mov(S64, t, Mem::at(page));
         count_cells(1 + fields, t, page);
-        a_.alu(Alu::add, S64, Mem::at(context, o3::fast_allocations), Imm32{1});
+        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_allocations), Imm32{1});
         check_heap();
         a_.mov(S64, d, h);
         a_.bind(done);
@@ -3532,7 +3538,7 @@ private:
         dirty_row(e);
         if (step.ref_write) mark_old_dirty(e);
         count_cells(1, live, keep_live_ptr ? storage : scratch);
-        a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), Imm32{1});
+        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), Imm32{1});
         check_heap();
         a_.bind(done);
     }

@@ -453,6 +453,10 @@ struct Function {
     // NEURA_TIER3_VERIFY=1: after every inline allocation and append the
     // code asks the executor to check the heap's consistency.
     bool check_heap = false;
+    // Whether native code adds to the statistics-only counters in the
+    // context (native calls, cell entries, inline calls and returns, fast
+    // allocations and appends). Off when the cache records no statistics.
+    bool count_native = true;
     // The counted loops get a bound in place of their head's Budget
     // (tier3_chunk.cpp): TierOptions::loop_bounds, set before the passes run.
     bool loop_bounds = false;

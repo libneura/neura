@@ -51,7 +51,11 @@ int main(int argc, char** argv) try {
     registry.add(console);
     services.register_all(registry);
     const auto bindings = neura::nvm::bind(image, registry);
-    neura::nvm::TierCache tiers(image);
+    // Nothing here reads the cache's tier statistics, as in a deployed
+    // service (the server host turns them off): leave them unrecorded.
+    neura::nvm::TierOptions tier_options;
+    tier_options.record_statistics = false;
+    neura::nvm::TierCache tiers(image, tier_options);
     neura::nvm::RunLimits limits;
     limits.tier_cache = &tiers;
     limits.max_steps = std::stoull(argv[5]);

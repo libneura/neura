@@ -274,7 +274,11 @@ int run_worker_zygote(const WorkerOptions& options) {
         // Construct only after the image has reached its final address,
         // which the cache retains.
         if (options.tier.value_or(2) >= 1 && nvm::tier_ceiling() >= 1) {
-            tiers.emplace(prepared->image);
+            // Workers report no tier statistics: native code leaves its
+            // statistics counters out, and runs tally nothing.
+            nvm::TierOptions tier_options;
+            tier_options.record_statistics = false;
+            tiers.emplace(prepared->image, tier_options);
             tiers->prove_hints(std::chrono::steady_clock::now() + zygote_proof_time);
         }
     } catch (const std::exception& error) {

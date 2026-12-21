@@ -258,10 +258,11 @@ TlsContextHandle load_tls_context(const std::filesystem::path& certificate_chain
 }
 
 TlsConnectionEnd serve_tls_connection(platform::native_socket descriptor, TlsContextHandle context, const Responder& respond,
-                                     const ConnectionLimits& limits, std::chrono::milliseconds handshake_timeout) {
+                                     const ConnectionLimits& limits, std::chrono::milliseconds handshake_timeout,
+                                     SocketSetup setup) {
     Socket socket(descriptor);
     const auto deadline = ConnectionClock::now() + handshake_timeout;
-    if (!context || !socket_io::configure(descriptor)) return {TlsHandshake::Failed};
+    if (!context || !socket_io::configure(descriptor, setup)) return {TlsHandshake::Failed};
 
     ERR_clear_error();
     Ssl ssl(SSL_new(context->native.get()), SSL_free);

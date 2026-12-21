@@ -30,7 +30,8 @@ struct TlsConnectionEnd {
 // the bounded TLS handshake is complete.
 TlsConnectionEnd serve_tls_connection(platform::native_socket descriptor, TlsContextHandle context,
                                      const Responder& respond, const ConnectionLimits& limits = {},
-                                     std::chrono::milliseconds handshake_timeout = std::chrono::seconds{10});
+                                     std::chrono::milliseconds handshake_timeout = std::chrono::seconds{10},
+                                     SocketSetup setup = SocketSetup::Full);
 inline TlsConnectionEnd serve_tls_connection(platform::native_socket descriptor, TlsContextHandle context,
                                             const BufferedResponder& respond, const ConnectionLimits& limits = {},
                                             std::chrono::milliseconds handshake_timeout = std::chrono::seconds{10}) {

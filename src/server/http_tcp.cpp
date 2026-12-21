@@ -55,6 +55,15 @@ public:
         return {StreamStatus::TimedOut};
     }
 
+    // The client sends its next request only once it has this response, so
+    // a recv now would find nothing (EAGAIN) and wait anyway: wait first. The
+    // wait answers as read()'s own does, TimedOut past `deadline` included.
+    StreamRead read_after_response(std::span<char> output, ConnectionClock::time_point deadline) override {
+        const auto status = socket_io::wait_for(descriptor_, POLLIN, deadline);
+        if (status != StreamStatus::Ready) return {status};
+        return read(output, deadline, no_wake);
+    }
+
     StreamStatus write_all(std::string_view input, ConnectionClock::time_point deadline) override {
         while (!input.empty()) {
             if (ConnectionClock::now() >= deadline) return StreamStatus::TimedOut;
@@ -93,9 +102,9 @@ private:
 } // namespace
 
 ConnectionEnd serve_tcp_connection(platform::native_socket descriptor, const Responder& respond,
-                                   const ConnectionLimits& limits) {
+                                   const ConnectionLimits& limits, SocketSetup setup) {
     TcpStream stream(descriptor);
-    if (!socket_io::configure(descriptor)) return ConnectionEnd::StreamFailure;
+    if (!socket_io::configure(descriptor, setup)) return ConnectionEnd::StreamFailure;
 #ifdef NEURA_SERVER_HTTP2_ENABLED
     if (limits.http2.cleartext) return serve_cleartext_connection(stream, respond, limits);
 #endif
@@ -104,9 +113,10 @@ ConnectionEnd serve_tcp_connection(platform::native_socket descriptor, const Res
 
 #ifdef __linux__
 ConnectionEnd serve_observed_tcp_connection(platform::native_socket descriptor, const ObservedTcpResponder& respond,
-                                            const ConnectionLimits& limits, std::stop_token close) {
+                                            const ConnectionLimits& limits, std::stop_token close,
+                                            SocketSetup setup) {
     TcpStream stream(descriptor);
-    if (limits.http2.cleartext || !socket_io::configure(descriptor)) return ConnectionEnd::StreamFailure;
+    if (limits.http2.cleartext || !socket_io::configure(descriptor, setup)) return ConnectionEnd::StreamFailure;
     // Callback teardown happens before the socket owner closes the fd;
     // therefore shutdown cannot affect a subsequently reused descriptor.
     std::stop_callback stop(close, [descriptor] { (void)::shutdown(descriptor, SHUT_RDWR); });

@@ -272,11 +272,13 @@ ServeResult AcceptedConnection::serve(const Responder& respond) && {
 #ifdef NEURA_SERVER_TLS_ENABLED
     if (state->tls) {
         const auto end = serve_tls_connection(state->socket.release(), std::move(state->tls), respond,
-                                              state->limits.http, state->limits.handshake_timeout);
+                                              state->limits.http, state->limits.handshake_timeout,
+                                              SocketSetup::Options);
         return {end.http, end.handshake};
     }
 #endif
-    return {serve_tcp_connection(state->socket.release(), respond, state->limits.http), std::nullopt};
+    return {serve_tcp_connection(state->socket.release(), respond, state->limits.http, SocketSetup::Options),
+            std::nullopt};
 }
 
 #ifdef __linux__
@@ -284,7 +286,8 @@ ServeResult AcceptedConnection::serve_observed(const ObservedTcpResponder& respo
     auto state = std::move(state_);
     if (!state || state->tls || state->limits.http.http2.cleartext)
         throw std::logic_error("observed responder requires an unused plain HTTP/1 TCP connection");
-    return {serve_observed_tcp_connection(state->socket.release(), respond, state->limits.http, close), std::nullopt};
+    return {serve_observed_tcp_connection(state->socket.release(), respond, state->limits.http, close,
+                                          SocketSetup::Options), std::nullopt};
 }
 #endif
 
@@ -371,7 +374,10 @@ AcceptResult ListenerSet::accept_until(ConnectionClock::time_point deadline) {
             if (state.slots->used.load(std::memory_order_relaxed) >= state.limits.connections) {
                 return {AcceptStatus::Refused, std::nullopt};
             }
-#ifndef __linux__
+            // Every accepted socket is non-blocking and close-on-exec from
+            // here on (accept4 on Linux), so it is served with
+            // SocketSetup::Options.
+#if !defined(__linux__) || !defined(SOCK_CLOEXEC) || !defined(SOCK_NONBLOCK)
             if (!socket_io::configure(accepted.get())) system_failure("configure accepted HTTP socket");
 #endif
             auto client = std::make_unique<AcceptedConnection::State>(std::move(accepted), state.slots,

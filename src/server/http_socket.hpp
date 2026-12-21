@@ -24,16 +24,21 @@
 namespace neura::server::http::socket_io {
 
 #ifdef _WIN32
-// Non-blocking and not inherited by the workers the host starts. Windows has
-// no SIGPIPE: a send to a closed connection fails with WSAECONNRESET.
-inline bool configure(platform::native_socket descriptor) {
-    if (!platform::set_nonblocking(descriptor) || !platform::set_no_inherit(descriptor)) return false;
+// The options configure() sets past the descriptor's flags. Windows has no
+// SIGPIPE: a send to a closed connection fails with WSAECONNRESET.
+inline bool configure_options(platform::native_socket descriptor) {
     // As on POSIX: a response is written as whole pieces, which Nagle's
     // algorithm would hold back for the client's delayed acknowledgement.
     const BOOL no_delay = TRUE;
     (void)::setsockopt(descriptor, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&no_delay),
                        sizeof no_delay);
     return true;
+}
+
+// Non-blocking and not inherited by the workers the host starts.
+inline bool configure(platform::native_socket descriptor) {
+    if (!platform::set_nonblocking(descriptor) || !platform::set_no_inherit(descriptor)) return false;
+    return configure_options(descriptor);
 }
 
 // At most INT_MAX bytes, the most one Winsock call takes.
@@ -60,11 +65,9 @@ inline int poll_until(std::span<pollfd> entries, ConnectionClock::time_point dea
     }
 }
 #else
-inline bool configure(int descriptor) {
-    const int status = ::fcntl(descriptor, F_GETFL);
-    const int flags = ::fcntl(descriptor, F_GETFD);
-    if (status < 0 || flags < 0 || ::fcntl(descriptor, F_SETFL, status | O_NONBLOCK) < 0 ||
-        ::fcntl(descriptor, F_SETFD, flags | FD_CLOEXEC) < 0) return false;
+// The options configure() sets past the descriptor's flags, for a socket
+// that already has them (one a ListenerSet accepted).
+inline bool configure_options(int descriptor) {
 #ifdef SO_NOSIGPIPE
     const int enabled = 1;
     if (::setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof enabled) < 0) return false;
@@ -76,6 +79,15 @@ inline bool configure(int descriptor) {
     const int no_delay = 1;
     (void)::setsockopt(descriptor, IPPROTO_TCP, TCP_NODELAY, &no_delay, sizeof no_delay);
     return true;
+}
+
+// Non-blocking, close-on-exec, and configure_options().
+inline bool configure(int descriptor) {
+    const int status = ::fcntl(descriptor, F_GETFL);
+    const int flags = ::fcntl(descriptor, F_GETFD);
+    if (status < 0 || flags < 0 || ::fcntl(descriptor, F_SETFL, status | O_NONBLOCK) < 0 ||
+        ::fcntl(descriptor, F_SETFD, flags | FD_CLOEXEC) < 0) return false;
+    return configure_options(descriptor);
 }
 
 inline ssize_t send(int descriptor, const void* data, std::size_t size) {
@@ -98,6 +110,10 @@ inline int poll_until(std::span<pollfd> entries, ConnectionClock::time_point dea
     }
 }
 #endif
+
+inline bool configure(platform::native_socket descriptor, SocketSetup setup) {
+    return setup == SocketSetup::Options ? configure_options(descriptor) : configure(descriptor);
+}
 
 // Waits for `events` on `descriptor`, or for `wake` (when not no_wake) to
 // become readable first, which answers Woken.

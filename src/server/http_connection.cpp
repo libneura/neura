@@ -380,6 +380,10 @@ ConnectionEnd serve_connection(ConnectionStream& stream, const Responder& respon
     std::string_view unread;
     std::string pending_buf;
     RequestDecoder decoder(limits.request);
+    // Set after a complete response until the next head's first byte: the
+    // read for that head then waits before it tries the stream. The first
+    // request of a connection, and a head begun by pipelined bytes, read at once.
+    bool after_response = false;
     for (;;) {
         decoder.reset();
         auto deadline = ConnectionClock::now() + limits.head_timeout;
@@ -389,12 +393,15 @@ ConnectionEnd serve_connection(ConnectionStream& stream, const Responder& respon
             if (ConnectionClock::now() >= deadline) return ConnectionEnd::HeadTimeout;
             const auto result = decoder.consume(unread);
             unread.remove_prefix(result.consumed);
+            if (result.consumed != 0) after_response = false;
             switch (result.event) {
             case ReadEvent::HeadReady:
                 head_ready = true;
                 break;
             case ReadEvent::NeedInput: {
-                const auto read = stream.read(buffer, deadline);
+                const auto read = after_response ? stream.read_after_response(buffer, deadline)
+                                                 : stream.read(buffer, deadline);
+                after_response = false;
                 switch (read.status) {
                 case StreamStatus::Ready:
                     if (read.size == 0 || read.size > buffer.size()) return ConnectionEnd::StreamFailure;
@@ -479,6 +486,7 @@ ConnectionEnd serve_connection(ConnectionStream& stream, const Responder& respon
             stream.close_after_response();
             return ConnectionEnd::ResponseClosed;
         }
+        after_response = true;
     }
 }
 

@@ -1,5 +1,6 @@
 #include "server/http_tcp.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <optional>
@@ -244,6 +245,55 @@ void pipeline() {
     check(client.end() == ConnectionEnd::ResponseClosed, "Connection: close did not end the exchange");
     check(requests == std::vector<string>{"POST /parts", "GET /parts?q=bolt", "HEAD /parts/7", "GET /last"},
           "pipelined requests were dispatched out of order or after close");
+}
+
+// The first read of a connection, and a read for the rest of a head that
+// pipelined bytes began, try the stream at once; the first read after a
+// complete response uses read_after_response().
+// A pipelined request already received is served without any read.
+void read_after_response() {
+    class Scripted final : public ConnectionStream {
+    public:
+        explicit Scripted(std::vector<string> inputs) : inputs_(std::move(inputs)) {}
+        StreamRead read(std::span<char> output, ConnectionClock::time_point deadline) override {
+            return next('r', output, deadline);
+        }
+        StreamRead read_after_response(std::span<char> output, ConnectionClock::time_point deadline) override {
+            return next('w', output, deadline);
+        }
+        StreamStatus write_all(string_view input, ConnectionClock::time_point) override {
+            written += input;
+            return StreamStatus::Ready;
+        }
+        void close_after_response() override {}
+        string reads;
+        string written;
+
+    private:
+        StreamRead next(char kind, std::span<char> output, ConnectionClock::time_point) {
+            reads += kind;
+            if (inputs_.empty()) return {StreamStatus::End};
+            const string input = inputs_.front();
+            inputs_.erase(inputs_.begin());
+            check(input.size() <= output.size(), "scripted input larger than the read buffer");
+            std::copy(input.begin(), input.end(), output.begin());
+            return {StreamStatus::Ready, input.size()};
+        }
+        std::vector<string> inputs_;
+    };
+    Scripted stream({string(get), string(get) + "GET /next", " HTTP/1.1\r\nHost: example.test\r\n\r\n"});
+    std::vector<string> targets;
+    const auto end = serve_connection(stream, [&](const RequestHead& head, string_view) {
+        targets.push_back(head.target);
+        return BufferedResponse{200, head.target};
+    });
+    check(end == ConnectionEnd::PeerClosed, "a clean EOF after a response was not a peer close");
+    check(targets == std::vector<string>{"/parts?q=bolt", "/parts?q=bolt", "/next"}, "requests were not served in order");
+    check(stream.written == ok("/parts?q=bolt") + ok("/parts?q=bolt") + ok("/next"), "responses were not written in order");
+    // First request: read(); after its response: wait first; the pipelined
+    // request: no read; the rest of the head it began: read(); then the wait
+    // after the last response sees the end.
+    check(stream.reads == "rwrw", "wrong read kinds: " + stream.reads);
 }
 
 void continue_and_chunked() {
@@ -677,6 +727,7 @@ void response_limit() {
 int main(int argc, char** argv) {
     constexpr std::pair<string_view, void (*)()> cases[] = {
         {"keep-alive pipeline", pipeline},
+        {"read after response", read_after_response},
         {"continue and chunked", continue_and_chunked},
         {"rejection", rejection},
         {"truncation", truncated},

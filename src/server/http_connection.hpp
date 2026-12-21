@@ -61,6 +61,11 @@ enum class StreamStatus { Ready, End, TimedOut, Failed, Woken };
 using WakeDescriptor = platform::native_socket;
 inline constexpr WakeDescriptor no_wake = platform::invalid_socket;
 
+// What a call that serves an accepted socket sets on it. Full: non-blocking,
+// close-on-exec, and the socket options. Options: only the options, for a
+// socket a ListenerSet accepted, which has the two flags already.
+enum class SocketSetup { Full, Options };
+
 struct StreamRead {
     StreamStatus status;
     std::size_t size = 0; // A Ready result contains at least one byte.
@@ -74,6 +79,13 @@ public:
     // for none) becomes readable first. The default ignores `wake`.
     virtual StreamRead read(std::span<char> output, ConnectionClock::time_point deadline, WakeDescriptor wake) {
         (void)wake;
+        return read(output, deadline);
+    }
+    // As read(), for the first read of the request after a complete
+    // response, when the next request has usually not arrived yet: a stream
+    // that would try the read, find nothing and then wait may wait first.
+    // The result and the deadline are those of read(). The default is read().
+    virtual StreamRead read_after_response(std::span<char> output, ConnectionClock::time_point deadline) {
         return read(output, deadline);
     }
     // Ready means the whole input was sent. A failure can follow a partial write.

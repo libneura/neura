@@ -203,6 +203,7 @@ NEURA_TEST(tier, function_programs_have_their_entries_and_early_reads) {
     std::size_t formed = 0;
     std::size_t later_reads = 0;
     std::size_t dispatches = 0;
+    std::size_t narrow_slots = 0;
     for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
         const auto formation = nvm::tier2::form_program(image, function, [&](std::uint32_t block) {
             nvm::tier2::BlockForm form;
@@ -244,8 +245,17 @@ NEURA_TEST(tier, function_programs_have_their_entries_and_early_reads) {
             }
         }
         check_equal(program.block_labels.size(), image.functions[function].blocks.size(), "every block has a label");
+        // The dispatcher entry checks only the narrow slots: exactly the
+        // slots narrower than 64 lanes, ascending, with their widths.
+        std::vector<std::pair<std::uint32_t, std::uint8_t>> narrow;
+        for (std::uint32_t slot = 0; slot < program.slot_widths.size(); ++slot) {
+            if (program.slot_widths[slot] < 64) narrow.emplace_back(slot, program.slot_widths[slot]);
+        }
+        check(program.narrow_slots == narrow, "the narrow slots are the slots narrower than 64 lanes");
+        narrow_slots += narrow.size();
     }
     check(formed > 3, "the program's functions formed programs");
+    check(narrow_slots > 0, "some program has a slot narrower than 64 lanes");
     check(later_reads > 0, "a loop head or a resume reads a local its entry 0 does not");
     // Interface calls and the closure call go through dispatch blocks, which
     // programs run as Dispatch ops.

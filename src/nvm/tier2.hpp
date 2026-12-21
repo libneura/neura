@@ -240,6 +240,10 @@ struct Region {
     // Lanes of each slot's type, at most 64: an initialized slot must fit
     // them when the program is entered from the dispatcher.
     std::vector<std::uint8_t> slot_widths;
+    // The slots of slot_widths narrower than 64 lanes, ascending, with their
+    // widths: the only slots the dispatcher entry checks against their
+    // widths, made once with slot_widths rather than at every entry.
+    std::vector<std::pair<std::uint32_t, std::uint8_t>> narrow_slots;
     struct DispatchTable {
         std::vector<std::pair<std::uint64_t, std::uint32_t>> exits;
         std::uint32_t fallback = 0;

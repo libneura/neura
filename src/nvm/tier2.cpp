@@ -744,8 +744,9 @@ public:
             for (auto& entry : region_.entries) entry.label = labels_.at(entry.block);
             region_.parameter_count = function_.parameter_count;
             for (const auto type : function_.frame_types) {
-                region_.slot_widths.push_back(
-                    static_cast<std::uint8_t>(std::min(nvr::lane_count(image_.types[type]), 64U)));
+                const auto width = static_cast<std::uint8_t>(std::min(nvr::lane_count(image_.types[type]), 64U));
+                if (width < 64) region_.narrow_slots.emplace_back(region_.slot_widths.size(), width);
+                region_.slot_widths.push_back(width);
             }
         }
         region_.register_count = next_register_;

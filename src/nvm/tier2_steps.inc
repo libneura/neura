@@ -538,9 +538,9 @@
             const auto& entry = entered.entries[entry_index];
             bool refuse = entered.uses_float && !lift::float_environment_is_default();
             for (const auto slot : entry.reads) refuse = refuse || !frame.initialized[slot];
-            for (std::size_t slot = 0; slot < entered.slot_widths.size() && !refuse; ++slot) {
-                const auto width = entered.slot_widths[slot];
-                refuse = width < 64 && frame.initialized[slot] && (frame.slots[slot] >> width) != 0;
+            for (const auto& [slot, width] : entered.narrow_slots) {
+                if (refuse) break;
+                refuse = frame.initialized[slot] && (frame.slots[slot] >> width) != 0;
             }
             if (refuse) {
                 ++region_counts_.refused;

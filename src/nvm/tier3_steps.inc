@@ -1103,6 +1103,21 @@
         return true;
     }
 
+    // Whether any of the initialized flags [begin, end) is set, read eight
+    // flags (a 64-bit word) at a time.
+    static bool tier3_any_initialized(const std::uint8_t* initialized, std::size_t begin, std::size_t end) {
+        std::size_t slot = begin;
+        for (; slot + sizeof(std::uint64_t) <= end; slot += sizeof(std::uint64_t)) {
+            std::uint64_t word;
+            std::memcpy(&word, initialized + slot, sizeof(word));
+            if (word != 0) return true;
+        }
+        for (; slot < end; ++slot) {
+            if (initialized[slot] != 0) return true;
+        }
+        return false;
+    }
+
     // The initialized flags of a frame the dispatcher enters a program with
     // are what the image proves (tier2.cpp, analyse_flags): 0 or 1 where the
     // fact says so, and equal where two slots share a fact. A frame that
@@ -1167,14 +1182,14 @@
             // The machine code of a function program's entry 0 takes the
             // initialized flag of every slot but a parameter as 0, as a call
             // leaves the callee's frame (jit/tier3_lower.cpp, simplify_phis).
-            if (tier3_native_ && code.machine && entered.program && entry.block == 0) {
-                for (auto slot = entered.parameter_count; slot < entered.slot_widths.size() && !refuse; ++slot) {
-                    refuse = frame.initialized[slot];
-                }
+            if (tier3_native_ && code.machine && entered.program && entry.block == 0 && !refuse) {
+                refuse = tier3_any_initialized(frame.initialized, entered.parameter_count, entered.slot_widths.size());
             }
-            for (std::size_t slot = 0; slot < entered.slot_widths.size() && !refuse; ++slot) {
-                const auto width = entered.slot_widths[slot];
-                refuse = width < 64 && frame.initialized[slot] && (frame.slots[slot] >> width) != 0;
+            // Every initialized slot narrower than 64 lanes fits its width
+            // (Region::narrow_slots); a 64-lane slot always does.
+            for (const auto& [slot, width] : entered.narrow_slots) {
+                if (refuse) break;
+                refuse = frame.initialized[slot] && (frame.slots[slot] >> width) != 0;
             }
             // NEURA_TIER3_VERIFY=1: the flags the image proves at this block
             // (Region::Entry::flags) are the frame's.

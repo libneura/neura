@@ -53,6 +53,13 @@ Differences of 2% or less on a single workload are within this host's run-to-run
 - Keeping up to twice the swept handle pages in the page cache (`max_free_pages`): reusing them last-in first-out made binary-trees 0.967×, and first-in first-out was neutral (1.005×). Not kept.
 - Building the worker's Host and Bindings once in the zygote for one-shot workers: CPU per request fell about 3%, but closed-loop requests per second fell about 10%. Copy-on-write faults moved into the request: 89 against 54 faults, 472 against 339 µs in the run phase. Not kept.
 
+- Prefetching 4,096 bytes ahead of native allocation instead of 1,024: binary-trees 1.061, hash-map 0.927, text-split 0.972 (6 pairs). 2,048 was within noise. Not kept.
+- `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` for the server host and zygote: B-S2 2,146 and 2,465 req/s against 2,122 and 2,385, inside this host's spread of 2,040–2,340 req/s for one configuration. Not pursued.
+
+## Service profile (B-S2, one-shot workers)
+
+A whole-system cpu-clock profile during B-S2 (16 connections, 4 workers) splits the CPU as follows: worker kernel time 27% (page faults 15%, exit 10%), zygote clone 6%, host socket syscalls 9%, the handler's native code 9%, the load generator 9%. About 45% of the worker's fault samples are in malloc: arena pages copied from the zygote or zero-filled. The runtime commits above leave B-S2 unchanged: paired runs gave 2,121, 2,234 and 2,441 req/s against 2,102, 2,381 and 2,359.
+
 ## Known failures not caused by these commits
 
 - `backend-concurrent-object-mark` fails with `after_cut=0`, identically with the baseline library.

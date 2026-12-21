@@ -241,7 +241,9 @@ bool control(Code code) {
     case Code::Return:
     case Code::Deopt:
     case Code::Call:
-    case Code::Helper: return true;
+    case Code::Helper:
+    case Code::HostReady:
+    case Code::Host: return true;
     default: return false;
     }
 }
@@ -523,6 +525,12 @@ private:
             return {op.target};
         case Code::Jump:
         case Code::Call: return {op.target};
+        case Code::HostReady:
+            // An inlined callee has no frame for the request to be made
+            // from: its host exits stay deoptimizations.
+            if (inline_callee_) return {op.other};
+            return {op.target, op.other};
+        case Code::Host: return {op.target, op.b};
         case Code::Leave:
         case Code::Return:
         case Code::Deopt: return {};
@@ -1557,6 +1565,57 @@ private:
             emit(std::move(in));
             return true;
         }
+        case Code::HostReady: {
+            if (inline_callee_) {
+                terminate(Op::Jump);
+                return true;
+            }
+            Inst ready;
+            ready.op = Op::HostReady;
+            ready.type = integer(1);
+            ready.imm = op.index;
+            terminate(Op::Branch, emit(std::move(ready)));
+            return true;
+        }
+        case Code::Host: {
+            // As a Helper: the block's step, the commit and the frame the
+            // reference sees at the request. The helper gives whether the
+            // request succeeded, and leaves the answer or the error in the
+            // context.
+            const auto& exit = *region_.exits[op.index];
+            const auto arguments = values(op.other, op.width);
+            const auto charged = counter_add(read(c_var(), cur_), 1);
+            def_[cur_][c_var()] = charged;
+            const auto state = commit_state(op.block, charged);
+            Inst back;
+            back.op = Op::WriteBack;
+            back.flags = Effect;
+            back.state = state;
+            emit(std::move(back));
+            Inst in;
+            in.op = Op::Helper;
+            in.operands[0] = charged;
+            in.operands[1] = kernel_steps();
+            in.aux = op.index;
+            in.flags = Effect;
+            in.state = state;
+            in.type = integer(1);
+            set_extras(in, arguments);
+            const auto succeeded = emit(std::move(in));
+            const auto word = [&](std::uint32_t reg, std::uint32_t slot, std::uint64_t index) {
+                if (reg == none) return;
+                Inst result;
+                result.op = Op::ResultWord;
+                result.operands[0] = succeeded;
+                result.imm = index;
+                result.type = slot_type_or(slot, integer(64));
+                write(reg, emit(std::move(result)), false);
+            };
+            word(op.dst, exit.result_slot, 1);
+            word(op.a, exit.error_slot, 2);
+            terminate(Op::Branch, succeeded);
+            return true;
+        }
         case Code::Call:
         case Code::Helper: {
             const bool call = op.code == Code::Call;
@@ -1995,6 +2054,7 @@ private:
             case Op::Mask:
             case Op::Gather:
             case Op::CounterAdd:
+            case Op::HostReady:
             case Op::ResultWord:
             case Op::Sqrt: return true;
             case Op::Lift: return (in.flags & Checked) == 0;
@@ -2774,6 +2834,7 @@ void TierCache::add_native_events(const NativeCounts& counts,
     total.helper_entries += counts.helper_entries;
     total.cell_entries += counts.cell_entries;
     total.native_calls += counts.native_calls;
+    total.host_calls += counts.host_calls;
     for (const auto& [key, value] : deopts) statistics_.native_deopts[key] += value;
 }
 

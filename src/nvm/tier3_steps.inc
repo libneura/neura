@@ -217,6 +217,7 @@
                                       std::uint32_t count, std::uint64_t* result) {
         auto& self = tier3_self(context);
         self.tier3_flush(*context);
+        if (exit->kind == nvr::ExitKind::Host) return tier3_host(context, *exit, arguments, count, result);
         if (exit->operation == nvr::StateOp::AllocateObject) ++self.native_counts_.slow_allocations;
         if (exit->operation == nvr::StateOp::AppendElement) ++self.native_counts_.slow_appends;
         try {
@@ -236,6 +237,83 @@
         // A state helper may charge steps of its own.
         self.tier3_room(*context);
         return tier3::Status::Ok;
+    }
+
+    // A host request made from inside native code, once the block's commit is
+    // in the frame and its step in the run's steps: what step(), the runner's
+    // loop (serve, complete) and the start of the next advance() do around the
+    // event, in their order. `result` is 1 when the request succeeded, and the
+    // context's result words are its answer and its error (Op::ResultWord).
+    static tier3::Status tier3_host(tier3::Context* context, const nvr::Exit& exit, const std::uint64_t* arguments,
+                                    std::uint32_t count, std::uint64_t* result) {
+        auto& self = tier3_self(context);
+        try {
+            // commit_exit's Host case.
+            self.check_request(true);
+            self.reject_gc_journal_epoch();
+            const auto& import = self.image_.imports[exit.target];
+            HostRequest request;
+            request.sequence = self.sequence_++;
+            request.import = exit.target;
+            auto remaining = self.limits_.max_heap_cells;
+            request.arguments.reserve(count);
+            for (std::uint32_t i = 0; i < count; ++i) {
+                request.arguments.push_back(self.value_to_host(arguments[i], import.parameter_types[i], remaining, 0));
+            }
+            // The run waits for its host, as it does between events.
+            HostCompletion completion;
+            {
+                self.pending_ = Pending{exit.target, exit.result_slot, exit.resume, exit.error_slot, exit.error_resume};
+                self.serving_in_place_ = true;
+                struct Served {
+                    State& state;
+                    ~Served() {
+                        state.serving_in_place_ = false;
+                        state.pending_.reset();
+                    }
+                } const served{self};
+                completion = self.in_place_->serve_owned(request);
+            }
+            ++self.native_counts_.host_calls;
+            // complete()
+            const auto word = self.completion_word(exit.target, completion);
+            if (self.finished_) return tier3::Status::Trapped;  // a process exit: the event is ready
+            // advance(), up to the first block after the request.
+            self.serve_dump_request();
+            self.check_request();
+            if (self.limits_.request_cancelled) {
+                // The allowance counts C, which is what was flushed less K.
+                const auto blocks = context->flushed - std::min(context->K, context->flushed);
+                const auto left = self.request_check_at_ - self.steps_;
+                context->allowance = left > std::numeric_limits<std::uint64_t>::max() - blocks
+                                         ? std::numeric_limits<std::uint64_t>::max()
+                                         : blocks + left;
+            }
+            self.tier3_room(*context);
+            *result = completion.success ? 1 : 0;
+            context->result_words[0] = completion.success ? word.value_or(0) : 0;
+            context->result_words[1] = completion.success ? 0 : word.value_or(0);
+            if (lift::float_environment_is_default() == context->float_default) return tier3::Status::Ok;
+            // The service changed the floating-point environment, which
+            // decides what native code may run: the frame goes on where the
+            // answer sends it, and the dispatcher looks again.
+            auto frame = self.frames_.back();
+            if (word) {
+                const auto slot = completion.success ? exit.result_slot : exit.error_slot;
+                frame.slots[slot] = *word;
+                frame.initialized[slot] = 1;
+            }
+            tier3_leave(context, completion.success ? exit.resume : exit.error_resume);
+            return tier3::Status::Left;
+        } catch (const Fault& failure) {
+            self.trap(failure);
+            ++self.region_counts_.traps;
+            ++self.native_counts_.traps;
+            return tier3::Status::Trapped;
+        } catch (...) {
+            self.region_exception_ = std::current_exception();
+            return tier3::Status::Exception;
+        }
     }
 
     // What a state's frame level says to write into slot `i` of a frame: the
@@ -805,6 +883,8 @@
         context.fast_allocations = 0;
         context.text_counters = heap_.native_text_counters();
         context.fast_appends = 0;
+        if (host_ready_.size() != image_.imports.size()) host_ready_.assign(image_.imports.size(), 0);
+        context.host_ready = host_ready_.data();
         context.cell_entries = 0;
         context.native_calls = 0;
         context.heap_functions = {&State::tier3_native_set_element, &State::tier3_native_check_heap,
@@ -924,6 +1004,7 @@
         case tier3::Status::Ok: return tier3::NativeStatus::Ok;
         case tier3::Status::Fault: return tier3::NativeStatus::Fault;
         case tier3::Status::Trapped: return tier3::NativeStatus::Trapped;
+        case tier3::Status::Left: return tier3::NativeStatus::Left;
         default: return tier3::NativeStatus::Exception;
         }
     }

@@ -1210,6 +1210,28 @@ public:
         plan_shadow(shadowed);
     }
 
+#ifndef NEURA_WASM_RUNTIME
+    // NEURA_TIER3_COUNTS=1: a line of what native code counted in the run, at
+    // its end or before the execution is used again.
+    void log_native_counts() const {
+        static const bool enabled = [] {
+            const auto* mode = std::getenv("NEURA_TIER3_COUNTS");
+            return mode && std::string_view(mode) == "1";
+        }();
+        if (!tier3_native_ || !enabled) return;
+        const auto& ops = tier3_context_.operations;
+        const auto& n = native_counts_;
+        const auto deopts = n.budget + n.checks + n.guards + n.selectors + n.references + n.state_traps + n.exits;
+        const auto count = [](std::uint64_t value) { return static_cast<unsigned long long>(value); };
+        std::fprintf(stderr, "tier3-counts Helper=%llu FastOp=%llu Lookup=%llu AllocObject=%llu "
+                             "RefWrite=%llu Deopt=%llu Budget=%llu FastAlloc=%llu SlowAlloc=%llu "
+                             "Entered=%llu Exits=%llu HostCalls=%llu\n",
+                     count(ops.helper), count(ops.fast_op), count(ops.lookup), count(ops.allocate),
+                     count(ops.barrier), count(deopts), count(n.budget), count(n.fast_allocations), count(n.slow_allocations),
+                     count(n.entered), count(n.exits), count(n.host_calls));
+    }
+#endif
+
     ~State() {
         if (resident_spawn_authority_ && !finished_) resident_spawn_authority_->abandon();
         if (resident_fifo_authority_ && !finished_) resident_fifo_authority_->abandon();
@@ -1217,20 +1239,7 @@ public:
         if (auto* tape = writer_timeline(); tape && !finished_) tape->abandon();
         if (limits_.observable_stream && !finished_) limits_.observable_stream->abandon();
 #ifndef NEURA_WASM_RUNTIME
-        static const bool log_tier3_counts = [] {
-            const auto* mode = std::getenv("NEURA_TIER3_COUNTS");
-            return mode && std::string_view(mode) == "1";
-        }();
-        if (tier3_native_ && log_tier3_counts) {
-            const auto& ops = tier3_context_.operations;
-            const auto& n = native_counts_;
-            const auto deopts = n.budget + n.checks + n.guards + n.selectors + n.references + n.state_traps + n.exits;
-            const auto count = [](std::uint64_t value) { return static_cast<unsigned long long>(value); };
-            std::fprintf(stderr, "tier3-counts Helper=%llu FastOp=%llu Lookup=%llu AllocObject=%llu "
-                                 "RefWrite=%llu Deopt=%llu Budget=%llu FastAlloc=%llu SlowAlloc=%llu\n",
-                         count(ops.helper), count(ops.fast_op), count(ops.lookup), count(ops.allocate),
-                         count(ops.barrier), count(deopts), count(n.budget), count(n.fast_allocations), count(n.slow_allocations));
-        }
+        log_native_counts();
         stop_resident_scope();
         stop_reference_native_workers();
         stop_exclusive_scalar_pool();
@@ -1772,6 +1781,23 @@ public:
     }
 
 #ifndef NEURA_WASM_RUNTIME
+    // From here until stop_serving_in_place, native code has `callbacks`
+    // answer the requests of the imports whose services are in_place(). Only
+    // for a plain run (plain_run), before it starts or between its events.
+    void serve_in_place(const Bindings& bindings, detail::ServiceCallbacks<Execution>& callbacks) {
+        host_ready_.assign(image_.imports.size(), 0);
+        if (!tier3_ready() || gc_journal_) return;
+        for (std::size_t i = 0; i < host_ready_.size() && i < bindings.services.size(); ++i) {
+            const auto* service = bindings.services[i];
+            host_ready_[i] = service && service->in_place() ? 1 : 0;
+        }
+        in_place_ = &callbacks;
+    }
+    void stop_serving_in_place() {
+        in_place_ = nullptr;
+        std::ranges::fill(host_ready_, std::uint8_t{0});
+    }
+
     // Only the serial driver owns the whole Execution. An externally
     // advanced Execution can be stopped and inspected between reference steps.
     void allow_sparse_frames() {
@@ -2546,6 +2572,11 @@ public:
         if (!pending_) {
             throw std::logic_error("invoke_callback() called without a pending host request");
         }
+#ifndef NEURA_WASM_RUNTIME
+        // The request came from inside native code, whose context a callback
+        // would run over: a service that calls back is not in_place().
+        if (serving_in_place_) throw std::logic_error("a callback during a host request served in place");
+#endif
         // Limit execution before the first step so a callback cannot perform
         // an over-budget effect. Nested callbacks may only tighten the limit.
         // On exit the ceiling is restored first and the limit then recomputed
@@ -3268,30 +3299,39 @@ private:
         set_finished(std::move(event));
     }
 
-    // Writes a host response into the frame that waits for it and moves that
-    // frame to the continuation the response selects.
-    void apply_completion(FrameStack& frames, const Pending& pending, const HostCompletion& completion) {
-        const auto& import = image_.imports[pending.import];
+    // The word a host response gives the program, nothing for a void type.
+    // A process exit finishes the run instead, and gives nothing either.
+    std::optional<std::uint64_t> completion_word(std::uint32_t import_index, const HostCompletion& completion) {
+        const auto& import = image_.imports[import_index];
         if (completion.exit_status) {
             if (!valid_process_exit(import, completion)) {
                 fault(TrapKind::InvalidCompletion, "invalid process exit completion");
             }
             finish_with_exit(*completion.exit_status);
-            return;
+            return std::nullopt;
         }
         const auto type = completion.success ? import.success_type : import.error_type;
-        const auto slot = completion.success ? pending.success_slot : pending.error_slot;
         if (image_.types[type].kind == nvr::TypeKind::Void) {
             // A void result is the empty value, so a replayed trace cannot
             // pass a value where the program receives none.
             if (const auto held = host_value_holds(completion.value); !held.empty())
                 fault(TrapKind::InvalidCompletion, "host completion for void holds " + held);
-        } else {
-            std::vector<std::uint64_t> temporary_roots;
-            auto remaining = limits_.max_heap_cells;
-            const auto value = host_to_value(completion.value, type, temporary_roots, remaining, 0);
+            return std::nullopt;
+        }
+        std::vector<std::uint64_t> temporary_roots;
+        auto remaining = limits_.max_heap_cells;
+        return host_to_value(completion.value, type, temporary_roots, remaining, 0);
+    }
+
+    // Writes a host response into the frame that waits for it and moves that
+    // frame to the continuation the response selects.
+    void apply_completion(FrameStack& frames, const Pending& pending, const HostCompletion& completion) {
+        const auto word = completion_word(pending.import, completion);
+        if (completion.exit_status) return;
+        if (word) {
+            const auto slot = completion.success ? pending.success_slot : pending.error_slot;
             auto frame = frames.back();
-            frame.slots[slot] = value;
+            frame.slots[slot] = *word;
             frame.initialized[slot] = 1;
         }
         frames.back().block = completion.success ? pending.success_block : pending.error_block;
@@ -6586,6 +6626,9 @@ private:
         heap_.reset_above(initial_handles_, text_baseline_);
         frames_.clear();
         frames_.regions.clear();
+#ifndef NEURA_WASM_RUNTIME
+        log_native_counts();
+#endif
         initialize_globals();
         steps_ = 0;
         live_cells_ = initial_live_cells_;
@@ -22609,6 +22652,12 @@ private:
     bool jit_ = false;
     jit::Context jit_context_;
     std::exception_ptr region_exception_;
+    // The runner's service of requests made from inside native code, for the
+    // imports whose byte in host_ready_ is 1 (InPlaceRequests). Null, and
+    // every byte 0, in a run whose requests all leave as events.
+    detail::ServiceCallbacks<Execution>* in_place_ = nullptr;
+    std::vector<std::uint8_t> host_ready_;
+    bool serving_in_place_ = false;
 #endif
     // NEURA_TIER_CHECK=1: the heap and global writes of state operations,
     // in order, while a region and its tier-1 replay run.
@@ -23677,6 +23726,52 @@ void SteadyTaskClock::wait_until(std::int64_t deadline) {
     if (remaining > 0) std::this_thread::sleep_for(std::chrono::nanoseconds(remaining));
 }
 
+namespace {
+
+// Whether nothing watches, records, checks, schedules or replaces the parts
+// of this run: it is an image without tasks, advanced to its end by one
+// loop. Such a run may be reused (ReusableRunner), and its native code may
+// have requests served in place.
+bool plain_run(const nvr::Image& image, const Bindings& bindings, const RunLimits& limits) {
+    return !image.transferable_layouts && limits.scheduler_mode == SchedulerMode::Reference &&
+           limits.parallel_workers == 1 && !imports_background_work(bindings) && !limits.graph_device &&
+           !limits.tier_shadow && !limits.tier_times && !limits.profile && !limits.observer && !limits.block_observer &&
+           !limits.chooser && !limits.schedule && !limits.channel_commit_observer && !limits.join_commit_observer &&
+           !limits.observable_stream && !limits.scalar_pair_evidence && !limits.worker_heap_read_evidence &&
+           !limits.reference_pair_reservation && !limits.prepared_spawn_evidence && !limits.scoped_app_request_steps &&
+           !limits.scoped_app_credit_lanes && !limits.keep_regions_at_end && !limits.background_heap_release &&
+           !limits.verify_background_mark && !limits.verify_concurrent_object_mark && !tier_check_enabled() &&
+           !tier_shadow_enabled();
+}
+
+// NEURA_TIER3_HOST_CALLS=0: every host request leaves native code, to compare.
+bool host_calls_enabled() {
+    static const bool enabled = [] {
+        const auto* value = std::getenv("NEURA_TIER3_HOST_CALLS");
+        return value == nullptr || std::string_view(value) != "0";
+    }();
+    return enabled;
+}
+
+} // namespace
+
+// While it lives, a plain run's native code has the requests of the imports
+// whose services are in_place() answered by `callbacks` without leaving
+// (State::tier3_host). The loop around advance() serves every other request.
+class InPlaceRequests {
+public:
+    InPlaceRequests(Execution& execution, const Bindings& bindings, detail::ServiceCallbacks<Execution>& callbacks)
+        : state_(*execution.state_) {
+        if (host_calls_enabled()) state_.serve_in_place(bindings, callbacks);
+    }
+    ~InPlaceRequests() { state_.stop_serving_in_place(); }
+    InPlaceRequests(const InPlaceRequests&) = delete;
+    InPlaceRequests& operator=(const InPlaceRequests&) = delete;
+
+private:
+    Execution::State& state_;
+};
+
 RunResult run(const nvr::Image& image, const Bindings& bindings, std::span<const std::string> arguments,
               RunLimits limits, TaskClock* clock) {
     if (limits.scheduler_mode == SchedulerMode::Auto) resolve_auto_scheduler(image, limits);
@@ -23695,6 +23790,8 @@ RunResult run(const nvr::Image& image, const Bindings& bindings, std::span<const
         const bool background = imports_background_work(bindings);
         if (!background) execution.state_->allow_sparse_frames();
         detail::ServiceCallbacks callbacks(execution, bindings, requests);
+        std::optional<InPlaceRequests> in_place;
+        if (plain_run(image, bindings, limits)) in_place.emplace(execution, bindings, callbacks);
         SteadyTaskClock steady;
         PendingRequests servicing(clock ? *clock : steady);
         if (background) {
@@ -23757,17 +23854,7 @@ void ReusableRunner::reset() noexcept { cached_.reset(); }
 
 RunResult ReusableRunner::run(const nvr::Image& image, const Bindings& bindings, RunLimits limits, TaskClock* clock) {
     if (limits.scheduler_mode == SchedulerMode::Auto) resolve_auto_scheduler(image, limits);
-    const bool eligible =
-        !image.transferable_layouts && limits.scheduler_mode == SchedulerMode::Reference &&
-        limits.parallel_workers == 1 && !imports_background_work(bindings) && !limits.graph_device &&
-        !limits.tier_shadow && !limits.tier_times && !limits.profile && !limits.observer && !limits.block_observer &&
-        !limits.chooser && !limits.schedule && !limits.channel_commit_observer && !limits.join_commit_observer &&
-        !limits.observable_stream && !limits.scalar_pair_evidence && !limits.worker_heap_read_evidence &&
-        !limits.reference_pair_reservation && !limits.prepared_spawn_evidence && !limits.scoped_app_request_steps &&
-        !limits.scoped_app_credit_lanes && !limits.keep_regions_at_end && !limits.background_heap_release &&
-        !limits.verify_background_mark && !limits.verify_concurrent_object_mark && !tier_check_enabled() &&
-        !tier_shadow_enabled();
-    if (!eligible) {
+    if (!plain_run(image, bindings, limits)) {
         cached_.reset();
         return nvm::run(image, bindings, {}, limits, clock);
     }
@@ -23802,12 +23889,14 @@ RunResult ReusableRunner::run(const nvr::Image& image, const Bindings& bindings,
     std::uint64_t requests = 0;
     detail::ServiceCallbacks callbacks(execution, bindings, requests);
     try {
+        std::optional<InPlaceRequests> in_place(std::in_place, execution, bindings, callbacks);
         for (;;) {
             auto event = execution.advance();
             if (event.kind == Event::Kind::HostRequest) {
                 execution.complete(callbacks.serve_owned(event.request));
             } else {
                 auto result = detail::finished_result(execution, event, requests);
+                in_place.reset();  // before the execution it is installed on
                 if (!result.completed || !execution.state_->can_reuse_after_run()) cached_.reset();
                 return result;
             }

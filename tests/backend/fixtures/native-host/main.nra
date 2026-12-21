@@ -1,0 +1,100 @@
+// Host requests of every shape a function program can make itself
+// (docs/runtime/NVM.md, "Host requests in native code"): tuple, list, scalar
+// and void answers, errors, requests in a loop, behind a call that always
+// makes one, behind a call that only sometimes does, and between
+// allocations. The number of arguments is the number of rounds; none is five.
+// tests/backend/tier3_host_tests.cpp serves the services of probe/ and runs it at
+// every tier.
+import Std.Probe.NativeHost as native;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    let Node = class (
+        export let value: int64 = 0;
+        export let next: Node? = nil;
+    );
+
+    // Always makes a request.
+    let setting = func(name: string, otherwise: string) -> string => match (native.lookup(name)) {
+        native.LookupOutcome.Ok(found) => if (found[0]) found[1] else otherwise,
+        native.LookupOutcome.Error(code) => "error " + code.to_string(),
+    };
+
+    // Sometimes makes one.
+    let sometimes = func(at: int64, names: List<string>) -> int64 {
+        if (at % 3 != 0) {
+            return at;
+        }
+        return match (native.count(at, names)) {
+            native.CountOutcome.Ok(value) => value,
+            native.CountOutcome.Error(code) => 0 - (code as int64),
+        };
+    };
+
+    // Reads until an empty answer, an error or enough bytes.
+    let read_all = func(most: int) -> int64 {
+        let total: int64 = 0;
+        let bytes: List<uint8> = new;
+        while (bytes.length < most) {
+            match (native.read(most)) {
+                native.BytesOutcome.Ok(chunk) => {
+                    if (chunk.length == 0) {
+                        return total;
+                    }
+                    for (let i = 0; i < chunk.length; i = i + 1) {
+                        bytes.append(chunk[i]);
+                        total = total + (chunk[i] as int64);
+                    }
+                },
+                native.BytesOutcome.Error(code) => {
+                    return total + (code as int64) * 1000;
+                },
+            }
+        }
+        return total + 1000000;
+    };
+
+    let chain = func(length: int64) -> Node {
+        let first = new Node();
+        let at = first;
+        for (let i: int64 = 1; i < length; i = i + 1) {
+            let node = new Node();
+            node.value = i;
+            at.next = node;
+            at = node;
+        }
+        return first;
+    };
+
+    let weigh = func(first: Node) -> int64 {
+        let total: int64 = 0;
+        let at: Node? = first;
+        while (at != nil) {
+            total = total + at.value;
+            at = at.next;
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let rounds = if (args.length == 0) 5 as int64 else args.length as int64;
+        let total: int64 = 0;
+        let scale: float64 = 1.0;
+        let names: List<string> = new;
+        for (let round: int64 = 0; round < rounds; round = round + 1) {
+            let held = chain(round + 2);
+            let name = setting("name " + round.to_string(), "none");
+            names.append(name);
+            total = total + sometimes(round, names);
+            scale = scale / 3.0 + (total as float64) * 0.1;
+            total = total + read_all(24) + weigh(held);
+            match (native.write(name + " " + total.to_string() + " " + scale.to_string(), round + 1 == rounds)) {
+                native.DoneOutcome.Ok => {},
+                native.DoneOutcome.Error(code) => {
+                    total = total + (code as int64);
+                },
+            }
+        }
+        return if (total % 2 == 0) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

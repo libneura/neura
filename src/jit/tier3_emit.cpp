@@ -1515,6 +1515,12 @@ private:
             mask(d, step.width);
             return;
         }
+        case Kind::HostReady: {
+            const auto d = gpr(ia.defs[0]);
+            a_.mov(S64, d, Mem::at(context, off::host_ready));
+            a_.movzx(S32, d, S8, Rm(Mem::at(d, displacement(step.index))));
+            return;
+        }
         case Kind::EntryLoad: {
             const auto& to = ia.defs[0];
             if (in_register(to) && inst.defs[0].vreg.cls == mir::RegClass::Xmm) {
@@ -4523,8 +4529,8 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
                     "LoadLength", "LoadData", "LoadStorage", "LoadElement", "LoadVersion", "LoadGlobal", "Select",
                     "StoreField", "StoreElement", "StoreGlobal", "Widen", "AllocObject", "Append", "Convert",
                     "KernelLoad", "KernelAdd", "Canon", "Sqrt", "Abs", "RotateRight", "ResultWord", "TextEqual", "TextKernel",
-                    "FastOp", "LoopBound"};
-                static_assert(std::size(kind_names) == static_cast<std::size_t>(Kind::LoopBound) + 1,
+                    "FastOp", "LoopBound", "HostReady"};
+                static_assert(std::size(kind_names) == static_cast<std::size_t>(Kind::HostReady) + 1,
                               "one name for every step kind");
                 const auto text = mir::describe(lowered.function, allocation, [&](std::uint32_t op) {
                     const auto& step = lowered.steps[op];

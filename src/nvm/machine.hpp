@@ -1391,6 +1391,7 @@ private:
 #ifndef NEURA_WASM_RUNTIME
     friend RunResult run(const nvr::Image&, const Bindings&, std::span<const std::string>, RunLimits, TaskClock*);
     friend class ReusableRunner;
+    friend class InPlaceRequests;
 #endif
 
     friend class ReferenceI32FieldAuthority;

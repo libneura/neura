@@ -16,6 +16,7 @@ bool has_value(Op op) {
     switch (op) {
     case Op::Const:
     case Op::RunConst:
+    case Op::HostReady:
     case Op::EntryLoad:
     case Op::EntryFlag:
     case Op::EntryCounter:
@@ -141,8 +142,9 @@ const char* name_of(Op op) {
                                   "testkind",  "loadtag",  "loadfield", "loadlength", "loaddata",   "loadstorage",
                                   "loadelement", "loadversion", "loadglobal", "select", "storefield", "storeelement",
                                   "storeglobal", "widen", "allocobject", "append", "canon",     "sqrt",
-                                  "resultword", "textequal", "textkernel", "fastop", "loopbound", "budgetheld"};
-    static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(Op::BudgetHeld) + 1);
+                                  "resultword", "textequal", "textkernel", "fastop", "loopbound", "budgetheld",
+                                  "hostready"};
+    static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(Op::HostReady) + 1);
     return names[static_cast<int>(op)];
 }
 
@@ -444,6 +446,11 @@ private:
         return false;
     }
 
+    // The Helper of a host request served in place.
+    bool host_request(const Inst& in) const {
+        return in.op == Op::Helper && in.aux < f_.exits.size() && f_.exits[in.aux]->kind == nvr::ExitKind::Host;
+    }
+
     void types() {
         for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
             const auto& in = f_.insts[id];
@@ -496,12 +503,22 @@ private:
                 if (in.count + 1 > Context::max_result_words) fail("V2", at(id) + " returns too many words");
                 break;
             case Op::ResultWord:
-                // Word `imm` of the call it follows: the Call is its operand.
-                if (in.operands[0] >= f_.insts.size() || f_.insts[in.operands[0]].op != Op::Call) {
+                // Word `imm` of the call it follows: the Call is its operand,
+                // or the Helper of a host request.
+                if (in.operands[0] >= f_.insts.size() ||
+                    (f_.insts[in.operands[0]].op != Op::Call && !host_request(f_.insts[in.operands[0]]))) {
                     fail("V2", at(id) + " is not the word of a call");
+                } else if (block_of_[in.operands[0]] != block_of_[id]) {
+                    fail("V2", at(id) + " is not in the block of its call");
+                } else if (host_request(f_.insts[in.operands[0]]) && (in.imm == 0 || in.imm > 2)) {
+                    fail("V2", at(id) + " names word " + std::to_string(in.imm) + " of a host request");
                 } else if (in.imm == 0 || in.imm >= Context::max_result_words) {
                     fail("V2", at(id) + " names word " + std::to_string(in.imm));
                 }
+                break;
+            case Op::HostReady:
+                if (in.type != ValueType{Type::Int, 1}) fail("V2", at(id) + " is not one bit");
+                if (in.imm >= image_.imports.size()) fail("V2", at(id) + " names import " + std::to_string(in.imm));
                 break;
             case Op::Branch:
             case Op::Switch:

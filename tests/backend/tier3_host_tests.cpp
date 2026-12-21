@@ -1,0 +1,416 @@
+// Host requests served from inside native code (HostService::in_place;
+// docs/runtime/NVM.md, "Host requests in native code"): a run whose services
+// allow it is observably the run whose requests leave native code, and the
+// run at tier 0: the same requests with the same numbers and arguments, the
+// same steps, heap cells and outcome, wherever a limit is reached, an answer
+// is refused, the run is cancelled, or a service throws. Part of the `tier3`
+// suite (backend-tier3).
+#include "jit/tier3_native.hpp"
+#include "graph_test_support.hpp"
+
+#include "backend/converter.hpp"
+#include "cli/source_loader.hpp"
+#include "nvm/providers.hpp"
+#include "nvm/tier1.hpp"
+#include "nvm/tier3.hpp"
+
+#include <atomic>
+#include <cfenv>
+#include <chrono>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
+namespace neura::testing {
+namespace {
+
+using nvm::HostCompletion;
+using nvm::HostRequest;
+using nvm::HostValue;
+using Kind = nvr::TypeKind;
+
+nvm::TierOptions eager(nvm::TierOptions::Tier3 tier3) {
+    nvm::TierOptions options;
+    options.hint_after = 1;
+    options.search_after = 1;
+    options.minimum_proof_work = std::uint64_t{1} << 30;
+    options.region_after = 1;
+    options.programs = nvm::TierOptions::Programs::On;
+    options.tier3 = tier3;
+    options.native_after = 1;
+    return options;
+}
+
+HostValue word(std::uint64_t bits) { return {bits, {}, {}}; }
+HostValue text(std::string bytes) { return {0, std::move(bytes), {}}; }
+
+// The services of fixtures/native-host. What each answers depends only on how many
+// requests came before it in the run.
+struct TestHost {
+    // Called before each request is answered, with its number in the run; an
+    // answer it gives replaces the service's.
+    std::function<std::optional<HostCompletion>(std::uint64_t, const HostRequest&)> before;
+    std::vector<HostRequest> requests;
+    nvm::HostRegistry registry;
+    std::vector<std::unique_ptr<nvm::FunctionService>> services;
+
+    TestHost() {
+        const nvm::HostType error{Kind::Unsigned, 32};
+        const nvm::HostType byte_list(Kind::List, std::vector<nvm::HostType>{{Kind::Unsigned, 8}});
+        const nvm::HostType texts(Kind::List, std::vector<nvm::HostType>{{Kind::Text}});
+        const nvm::HostType found(Kind::Object, std::vector<nvm::HostType>{{Kind::Bool}, {Kind::Text}});
+        add({"test.native.lookup", 1, {{Kind::Text}}, found, error}, [](std::uint64_t at, const HostRequest& request) {
+            if (at % 7 == 3) return HostCompletion::failed(word(at));
+            HostValue answer;
+            answer.elements = {word(at % 2), text(at % 2 ? request.arguments.at(0).bytes + "!" : "")};
+            return HostCompletion::ok(std::move(answer));
+        });
+        add({"test.native.read", 1, {{Kind::Signed, 32}}, byte_list, error}, [](std::uint64_t at, const HostRequest&) {
+            if (at % 11 == 9) return HostCompletion::failed(word(at));
+            return HostCompletion::ok(text(std::string(at % 5 == 4 ? 0 : 3 + at % 6, static_cast<char>('a' + at % 26))));
+        });
+        add({"test.native.count", 1, {{Kind::Signed, 64}, texts}, {Kind::Signed, 64}, error},
+            [](std::uint64_t at, const HostRequest& request) {
+                if (at % 4 == 1) return HostCompletion::failed(word(at));
+                return HostCompletion::ok(word(request.arguments.at(1).elements.size() * 1000 - request.arguments.at(0).bits));
+            });
+        add({"test.native.write", 1, {{Kind::Text}, {Kind::Bool}}, {Kind::Void}, error},
+            [](std::uint64_t at, const HostRequest&) {
+                return at % 5 == 2 ? HostCompletion::failed(word(at)) : HostCompletion::ok();
+            });
+    }
+
+    void add(nvm::HostSignature signature, std::function<HostCompletion(std::uint64_t, const HostRequest&)> answer) {
+        services.push_back(std::make_unique<nvm::FunctionService>(
+            std::move(signature), [this, answer = std::move(answer)](const HostRequest& request) {
+                const std::uint64_t at = requests.size();
+                requests.push_back(request);
+                requests.back().callbacks = nullptr;
+                if (before) {
+                    if (auto replaced = before(at, request)) return *replaced;
+                }
+                return answer(at, request);
+            }));
+        registry.add(*services.back());
+    }
+
+    void in_place(bool allowed) {
+        for (const auto& service : services) service->set_in_place(allowed);
+    }
+};
+
+struct Ended {
+    nvm::RunResult result;
+    std::string error;  // what the run threw
+    std::vector<HostRequest> requests;
+    int rounding = FE_TONEAREST;
+};
+
+void check_same(const Ended& actual, const Ended& expected, const std::string& label) {
+    check_equal(actual.error, expected.error, label + " exception");
+    if (expected.error.empty()) check_same_run(actual.result, expected.result, label);
+    check_equal(actual.requests.size(), expected.requests.size(), label + " request count");
+    for (std::size_t i = 0; i < std::min(actual.requests.size(), expected.requests.size()); ++i) {
+        check_same_request(actual.requests[i], expected.requests[i], label + " request " + std::to_string(i));
+    }
+}
+
+using Adjust = std::function<void(nvm::RunLimits&)>;
+using Runner = std::function<nvm::RunResult(const nvr::Image&, const nvm::Bindings&, std::span<const std::string>,
+                                            const nvm::RunLimits&)>;
+
+struct Bench {
+    explicit Bench(nvr::Image source) : image(std::move(source)), native(image, eager(nvm::TierOptions::Tier3::Native)),
+                                        interpreted(image, eager(nvm::TierOptions::Tier3::Interp)) {}
+
+    nvr::Image image;
+    nvm::TierCache native;
+    nvm::TierCache interpreted;
+    TestHost host;
+    std::size_t rounds = 8;
+    // Reset before each run.
+    std::function<void()> prepare;
+
+    Ended run(std::uint8_t tier, nvm::TierCache* cache, bool in_place, const Adjust& adjust = {}, const Runner& runner = {}) {
+        nvm::RunLimits limits;
+        limits.max_steps = 20'000'000;
+        limits.tier = tier;
+        limits.tier_cache = cache;
+        limits.soft_heap_window = 256;
+        if (adjust) adjust(limits);
+        host.requests.clear();
+        host.in_place(in_place);
+        if (prepare) prepare();
+        const auto bindings = nvm::bind(image, host.registry);
+        const std::vector<std::string> arguments(rounds, "x");
+        Ended ended;
+        try {
+            ended.result = runner ? runner(image, bindings, arguments, limits) : nvm::run(image, bindings, arguments, limits);
+        } catch (const std::exception& error) {
+            ended.error = error.what();
+        }
+        ended.rounding = std::fegetround();
+        std::fesetround(FE_TONEAREST);
+        ended.requests = host.requests;
+        return ended;
+    }
+
+    // Tier 0 against native code and the IR interpreter, each with its
+    // requests leaving and in place. Returns the run at tier 0.
+    Ended compare(const std::string& label, const Adjust& adjust = {}) {
+        const auto reference = run(0, nullptr, false, adjust);
+        check_same(run(0, nullptr, true, adjust), reference, label + ", tier 0 in place");
+        for (const bool in_place : {false, true}) {
+            const std::string how = in_place ? " in place" : " leaving";
+            check_same(run(2, &native, in_place, adjust), reference, label + ", native" + how);
+            check_same(run(2, &interpreted, in_place, adjust), reference, label + ", interpreted" + how);
+        }
+        return reference;
+    }
+
+    // Requests served in place so far.
+    std::uint64_t served() const { return native.statistics().native.host_calls; }
+    std::uint64_t exits() const { return native.statistics().native.exits; }
+
+    void warm() {
+        for (int i = 0; i < 6; ++i) {
+            run(2, &native, false);
+            run(2, &interpreted, false);
+        }
+    }
+};
+
+// The program of tests/backend/fixtures/native-host. Its services are declared in
+// a library module, which only a trusted library tree may hold: a copy of the
+// standard library with one more module.
+nvr::Image native_host(const Environment& environment, bool optimize = true) {
+    const auto fixtures = backend_dir(environment) / "fixtures" / "native-host";
+    const auto library = fs::temp_directory_path() / ("neura-native-host-" + std::to_string(::getpid()));
+    fs::remove_all(library);
+    fs::create_directories(library);
+    fs::copy(library_root() / "std", library / "std", fs::copy_options::recursive);
+    fs::copy(fixtures / "probe", library / "std" / "probe", fs::copy_options::recursive);
+    const auto main = fs::canonical(fixtures / "main.nra");
+    auto program = lower_sources({main}, {main.parent_path()}, library);
+    fs::remove_all(library);
+    backend::BuildOptions options;
+    options.optimize = optimize;
+    return nvr::load(nvr::encode(backend::build(std::move(program), options).image));
+}
+
+bool native_runs() {
+    return nvm::tier_ceiling() >= 2 && jit::native::supported() && !nvm::tier_check_enabled() &&
+           !nvm::tier_shadow_enabled();
+}
+
+} // namespace
+
+NEURA_TEST(tier3, host_requests_served_in_place_are_the_requests_that_leave) {
+    for (const bool optimize : {true, false}) {
+        Bench bench(native_host(environment, optimize));
+        bench.warm();
+        const auto before = bench.served();
+        check_equal(before, std::uint64_t{0}, "nothing is served in place without in_place()");
+        const auto exits = bench.exits();
+        const auto left = bench.run(2, &bench.native, false);
+        const auto leaving = bench.exits() - exits;
+        const auto stayed = bench.run(2, &bench.native, true);
+        check_same(stayed, left, "in place against leaving");
+        check(left.requests.size() > 20, "the program makes requests");
+        if (native_runs()) {
+            check(bench.served() * 10 >= left.requests.size() * 7,
+                  "most requests are served in place: " + std::to_string(bench.served()) + " of " +
+                      std::to_string(left.requests.size()));
+            check(bench.exits() - exits - leaving < leaving, "fewer deoptimizations at exits");
+        }
+        for (const std::size_t rounds : {0, 1, 2, 5, 13, 40}) {
+            bench.rounds = rounds;
+            bench.compare(std::to_string(rounds) + " rounds");
+        }
+    }
+}
+
+NEURA_TEST(tier3, host_requests_served_in_place_end_where_a_limit_does) {
+    Bench bench(native_host(environment));
+    bench.warm();
+    bench.rounds = 4;
+    const auto whole = bench.compare("no limit");
+    for (std::uint64_t steps = 1; steps <= whole.result.steps + 1; steps += 1 + steps / 60) {
+        bench.compare(std::to_string(steps) + " steps", [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+    }
+    for (std::uint64_t cells = 1; cells <= whole.result.peak_heap_cells + 1; cells += 1 + cells / 40) {
+        bench.compare(std::to_string(cells) + " cells", [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
+    }
+    for (std::uint64_t frames = 1; frames <= 6; ++frames) {
+        bench.compare(std::to_string(frames) + " frames", [&](nvm::RunLimits& limits) { limits.max_frames = frames; });
+    }
+    for (const std::uint64_t window : {16, 64, 4096}) {
+        bench.compare("window " + std::to_string(window), [&](nvm::RunLimits& limits) { limits.soft_heap_window = window; });
+    }
+}
+
+NEURA_TEST(tier3, host_requests_served_in_place_refuse_what_the_reference_refuses) {
+    Bench bench(native_host(environment));
+    bench.warm();
+    bench.rounds = 3;
+    const auto count = bench.run(0, nullptr, false).requests.size();
+    std::size_t trapped = 0;
+    const std::vector<std::pair<const char*, HostCompletion>> answers{
+        {"empty", HostCompletion::ok()},
+        {"a word", HostCompletion::ok(word(3))},
+        {"a wide error", HostCompletion::failed(word(std::uint64_t{1} << 40))},
+        {"no UTF-8", HostCompletion::ok(HostValue{0, {}, {word(1), text("\xff")}})},
+        {"bytes", HostCompletion::ok(text("bytes"))},
+        {"an exit", HostCompletion::terminate(3)},
+    };
+    for (const auto& [name, answer] : answers) {
+        for (std::size_t at = 0; at < count; ++at) {
+            bench.host.before = [&](std::uint64_t request, const HostRequest&) -> std::optional<HostCompletion> {
+                return request == at ? std::optional(answer) : std::nullopt;
+            };
+            const auto ended = bench.compare(std::string(name) + " at request " + std::to_string(at));
+            trapped += !ended.result.completed && ended.result.trap.kind == nvm::TrapKind::InvalidCompletion;
+        }
+    }
+    check(trapped > count, "answers of the wrong shape trap");
+}
+
+NEURA_TEST(tier3, host_requests_served_in_place_stop_when_cancelled_or_late) {
+    Bench bench(native_host(environment));
+    std::atomic<bool> cancelled{false};
+    bench.warm();
+    bench.rounds = 4;
+    bench.prepare = [&] { cancelled = false; };
+    const auto watched = [&](nvm::RunLimits& limits) { limits.request_cancelled = &cancelled; };
+    const auto count = bench.compare("watched", watched).requests.size();
+    for (std::size_t at = 0; at < count; ++at) {
+        bench.host.before = [&](std::uint64_t request, const HostRequest&) -> std::optional<HostCompletion> {
+            if (request == at) cancelled = true;
+            return std::nullopt;
+        };
+        const auto ended = bench.compare("cancelled in request " + std::to_string(at), watched);
+        check_equal(ended.error, std::string("request cancelled"), "the run stops");
+        check_equal(ended.requests.size(), at + 1, "no request after the one that cancelled");
+        bench.host.before = [&](std::uint64_t request, const HostRequest&) -> std::optional<HostCompletion> {
+            if (request == at) throw std::runtime_error("the service failed");
+            return std::nullopt;
+        };
+        check_equal(bench.compare("a failure in request " + std::to_string(at)).error, std::string("the service failed"),
+                    "the service's exception ends the run");
+    }
+    // A deadline that passes while a service answers: the next request is not
+    // made. The program runs fewer blocks than the interval of the clock
+    // reads between two requests.
+    const auto now = [] {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    };
+    std::int64_t deadline = 0;
+    for (const std::size_t at : {std::size_t{0}, count / 2, count - 2}) {
+        bench.host.before = [&](std::uint64_t request, const HostRequest&) -> std::optional<HostCompletion> {
+            while (request == at && now() <= deadline) {}
+            return std::nullopt;
+        };
+        const auto ended = bench.compare("late in request " + std::to_string(at), [&](nvm::RunLimits& limits) {
+            limits.request_cancelled = &cancelled;
+            limits.request_deadline = deadline = now() + 1'000'000'000;
+        });
+        check_equal(ended.error, std::string("request deadline passed"), "the run stops at its deadline");
+        check_equal(ended.requests.size(), at + 1, "no request after the deadline");
+    }
+}
+
+NEURA_TEST(tier3, host_requests_served_in_place_see_the_floating_point_environment_change) {
+    Bench bench(native_host(environment));
+    bench.warm();
+    bench.rounds = 6;
+    for (const std::uint64_t at : {0, 1, 4, 9}) {
+        bench.host.before = [&](std::uint64_t request, const HostRequest&) -> std::optional<HostCompletion> {
+            if (request == at) std::fesetround(FE_UPWARD);
+            if (request == at + 6) std::fesetround(FE_TONEAREST);
+            return std::nullopt;
+        };
+        bench.compare("rounding changed in request " + std::to_string(at));
+    }
+}
+
+NEURA_TEST(tier3, host_requests_served_in_place_answer_a_dump_request) {
+    Bench bench(native_host(environment));
+    bench.warm();
+    std::size_t dumps = 0;
+    std::vector<std::size_t> dumped_after;
+    nvm::TaskDumpRequest dump;
+    dump.write = [&](const std::string&) {
+        ++dumps;
+        dumped_after.push_back(bench.host.requests.size());
+    };
+    bench.host.before = [&](std::uint64_t request, const HostRequest&) -> std::optional<HostCompletion> {
+        if (request % 4 == 1) dump.requested = true;
+        return std::nullopt;
+    };
+    const auto with_dumps = [&](nvm::RunLimits& limits) { limits.task_dump = &dump; };
+    const auto reference = bench.run(0, nullptr, false, with_dumps);
+    const auto expected = std::exchange(dumped_after, {});
+    check(!expected.empty(), "dumps were written");
+    const auto actual = bench.run(2, &bench.native, true, with_dumps);
+    check_same(actual, reference, "with dump requests");
+    check(dumped_after == expected, "each dump is written before the next request");
+}
+
+NEURA_TEST(tier3, only_a_plain_run_serves_host_requests_in_place) {
+    if (!native_runs()) return;
+    Bench bench(native_host(environment));
+    bench.warm();
+    const auto served = [&](const Adjust& adjust, const Runner& runner = {}) {
+        const auto before = bench.served();
+        const auto ended = bench.run(2, &bench.native, true, adjust, runner);
+        check(ended.error.empty(), "the run ends: " + ended.error);
+        return bench.served() - before;
+    };
+    check(served({}) > 0, "a plain run serves in place");
+    check_equal(served([](nvm::RunLimits& limits) { limits.profile = true; }), std::uint64_t{0}, "a profiled run");
+    std::uint64_t blocks = 0;
+    check_equal(served([&](nvm::RunLimits& limits) { limits.block_observer = [&](std::uint32_t, std::uint32_t) { ++blocks; }; }),
+                std::uint64_t{0}, "an observed run");
+    // An execution its owner advances sees every request as an event.
+    check_equal(served({}, [&](const nvr::Image& image, const nvm::Bindings& bindings, std::span<const std::string> arguments,
+                               const nvm::RunLimits& limits) {
+                    nvm::Execution execution(image, arguments, limits);
+                    std::uint64_t events = 0;
+                    for (auto event = execution.advance(); event.kind == nvm::Event::Kind::HostRequest; event = execution.advance()) {
+                        ++events;
+                        execution.complete(bindings.services.at(event.request.import)->invoke(event.request));
+                    }
+                    check_equal(events, static_cast<std::uint64_t>(bench.host.requests.size()), "every request is an event");
+                    return nvm::RunResult{};
+                }),
+                std::uint64_t{0}, "an execution advanced by its owner");
+    // The same code serves in place again for the next plain run.
+    check(served({}) > 0, "a plain run after the others");
+    // A service that calls back broke its promise: the run fails.
+    bench.host.before = [](std::uint64_t, const HostRequest& request) -> std::optional<HostCompletion> {
+        request.callbacks->call("neura.test.none", 1, {});
+        return std::nullopt;
+    };
+    check_equal(bench.run(2, &bench.native, true).error, std::string("a callback during a host request served in place"),
+                "no callback runs over native code");
+}
+
+NEURA_TEST(tier3, a_reused_execution_serves_host_requests_in_place) {
+    Bench bench(native_host(environment));
+    bench.warm();
+    nvm::ReusableRunner runner;
+    const Runner reuse = [&](const nvr::Image& image, const nvm::Bindings& bindings, std::span<const std::string>,
+                             const nvm::RunLimits& limits) { return runner.run(image, bindings, limits); };
+    bench.rounds = 0;  // the runner passes no arguments: five rounds
+    const auto reference = bench.run(0, nullptr, false);
+    for (int i = 0; i < 4; ++i) {
+        const auto before = bench.served();
+        check_same(bench.run(2, &bench.native, i % 2 == 0, {}, reuse), reference, "reuse " + std::to_string(i));
+        if (native_runs()) check_equal(bench.served() != before, i % 2 == 0, "served in place when allowed");
+    }
+}
+
+} // namespace neura::testing

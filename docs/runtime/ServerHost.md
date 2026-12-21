@@ -212,6 +212,8 @@ response; with one request per worker no such frame can reach another request.
 
 The experimental `--isolation=in-process` mode keeps a separate execution and service state for each request. It checks cancellation and elapsed time at execution checkpoints and before host effects. Process isolation remains the default.
 
+A request leases a runner slot for its run: the service registry, the image's bindings and an initialized NVM. At most S-1 slots exist, whatever the number of connections, and requests of different clients use the same slot one after another. Between them the host ends the run (open files, sockets, secrets and modules), detaches the request's exchanges and resets the heap, globals and counters. A slot whose run trapped, passed its deadline or threw is destroyed. No proof covers the reset, and slots share one address space: use process isolation where that matters. `/metrics` counts the slots as `neura_inproc_runner_slots_built` and `neura_inproc_runner_slots_busy`.
+
 For network-enabled task images importing TCP connect or system resolution, the host attaches a shared DNS pool after forking. Four workers serve up to 256 admitted jobs. A waiting task yields to its siblings. Version 1 of `neura.net.resolve` retains its non-cancellable task contract. A resolver call can finish after a request ends, using its own copies of the inputs. See [host services](NVM.md#host-services) for limits and failures.
 
 ## Requests and failures

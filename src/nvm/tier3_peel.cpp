@@ -179,9 +179,9 @@ void peel(Function& f, const Loop& loop, const Places& places) {
         if (f.insts[to].state != none) f.insts[to].state = copy_state(f, f.insts[to].state, states, map);
     }
 
-    // The preheader enters the copy, and the copy's latches the loop.
+    // The preheader enters the copy, and the copy's latches the loop. Every
+    // entry still passes through the preheader, whose guards cover both.
     std::replace(f.blocks[preheader].succs.begin(), f.blocks[preheader].succs.end(), head, block_copy.at(head));
-    f.blocks[preheader].preheader = false;
     const auto old_preds = f.blocks[head].preds;
     std::vector<std::uint32_t> preds;
     for (const auto p : old_preds) {

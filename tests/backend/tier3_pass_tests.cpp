@@ -2562,6 +2562,76 @@ NEURA_TEST(tier3, a_loop_that_can_be_entered_in_its_middle_is_left_alone) {
 
 // --- Checkpoint lengths -----------------------------------------------------------------------------
 
+// --- Peeling ------------------------------------------------------------------------------------------------
+
+// A counted loop whose second slot holds what the entry gave it until the
+// first turn writes `written`: a phi of the head that settles after a turn.
+// Without `settles` the body writes a value of its own on every turn.
+std::unique_ptr<Loop> settling_loop(const LoopOptions& options, bool settles, std::uint32_t& phi) {
+    auto l = counted_loop(options, [&](Loop& loop) {
+        auto& ir = loop.ir;
+        const auto written = settles ? ir.konst(loop.body, 77, 32)
+                                     : ir.lift(loop.body, Opcode::BitXor, false, loop.i, ir.konst(loop.body, 5, 32));
+        phi = ir.phi(loop.head, 32, options.middle_entry ? 3 : 2);
+        auto& insts = ir.f.blocks[loop.head].insts;
+        insts.pop_back();
+        insts.insert(insts.begin(), phi);
+        ir.set_phi(phi, 0, loop.first.slot[1]);
+        if (options.middle_entry) ir.set_phi(phi, 1, loop.middle.slot[1]);
+        ir.set_phi(phi, options.middle_entry ? 2 : 1, written);
+        for (const auto state : {loop.head_state, loop.body_state, loop.exit_state}) {
+            ir.f.states[state].slots[1] = {t3::StateSlot::Kind::Value, phi};
+        }
+        increment(loop, 32);
+    });
+    return l;
+}
+
+NEURA_TEST(tier3, a_loop_whose_phi_settles_after_a_turn_runs_its_first_turn_in_front_of_the_loop) {
+    for (const bool middle_entry : {false, true}) {
+        LoopOptions options;
+        options.middle_entry = middle_entry;
+        std::uint32_t settled = 0;
+        auto l = settling_loop(options, true, settled);
+        auto& ir = l->ir;
+        ir.expect_valid("before");
+        const auto additions = ir.all_of(t3::Op::CounterAdd).size();
+        check(d3::peel_loops(ir.f, ir.counts), "the loop is peeled");
+        ir.finish();
+        ir.expect_valid("after peeling");
+        check_equal(ir.count_of("peel.loop"), std::uint64_t{1}, "once");
+        check_equal(ir.all_of(t3::Op::Budget).size(), std::size_t{3}, "the copy of the head has a checkpoint of its own");
+        check_equal(ir.all_of(t3::Op::CounterAdd).size(), additions + 1, "and the copy of the body counts its step");
+        // The exit is left from the copy and from the loop: what it reads is
+        // a phi of the two.
+        const auto& exit = ir.f.blocks[l->exit];
+        check_equal(exit.preds.size(), std::size_t{2}, "two edges reach the exit");
+        const auto& state = ir.f.states[ir.f.insts[exit.insts.back()].state];
+        for (const auto v : {state.blocks, static_cast<std::uint32_t>(state.slots[0].value),
+                             static_cast<std::uint32_t>(state.slots[1].value)}) {
+            check(ir.f.insts[v].op == t3::Op::Phi && ir.block_of(v) == l->exit, "the exit's frame state names phis of the exit");
+        }
+        d3::simplify(ir.f, ir.counts);
+        d3::number_values(ir.f, ir.counts, false);
+        d3::simplify(ir.f, ir.counts);
+        ir.finish();
+        ir.expect_valid("after the passes behind it");
+        check(!ir.present(settled), "the phi of the head is gone");
+        check(!d3::peel_loops(ir.f, ir.counts), "and nothing is left to peel");
+    }
+}
+
+NEURA_TEST(tier3, a_loop_that_no_phi_settles_in_or_that_is_entered_in_its_middle_is_not_peeled) {
+    std::uint32_t phi = 0;
+    auto varies = settling_loop(LoopOptions{}, false, phi);
+    varies->ir.expect_valid("before");
+    check(!d3::peel_loops(varies->ir.f, varies->ir.counts), "the body writes another value on each turn");
+    LoopOptions entered;
+    entered.body_entry = true;
+    auto middle = settling_loop(entered, true, phi);
+    check(!d3::peel_loops(middle->ir.f, middle->ir.counts), "the loop has two entries");
+}
+
 NEURA_TEST(tier3, the_checkpoint_lengths_are_recomputed_on_the_graph_the_passes_leave) {
     // A loop whose body branches on a constant: a long arm (5 blocks) and a
     // short one (1). Folding the branch to the short arm shortens the run

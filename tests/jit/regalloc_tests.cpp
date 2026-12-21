@@ -450,9 +450,9 @@ void state_only_phis_take_registers_left_over_test(RegClass cls) {
 // the merge nor the back edge copies memory to memory.
 void phis_in_memory_share_a_slot_test(RegClass cls) {
     Builder b;
-    const auto entry = b.block(), header = b.block(1), side = b.block(1), merge = b.block(1), exit = b.block();
-    // The edges past the side block and back to the head, split.
-    const auto past = b.block(1), latch = b.block(1);
+    const auto entry = b.block(), header = b.block(1), side = b.block(1);
+    // `past` and `latch` split the edges past the side block and to the head.
+    const auto past = b.block(1), merge = b.block(1), latch = b.block(1), exit = b.block();
     b.edge(entry, header);
     b.edge(header, side);
     b.edge(header, past);

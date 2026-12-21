@@ -2548,12 +2548,12 @@ private:
         a_.mov(S64, live_ptr, Mem::at(context, nvm::tier3::offsets::live_cells));
         a_.mov(S64, t, Mem::at(live_ptr));
         a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::next_collection));
-        a_.mov(S64, scratch, Mem::at(scratch));
         if (cells == 1) {
-            a_.alu(Alu::cmp, S64, t, scratch);
+            a_.alu(Alu::cmp, S64, t, Mem::at(scratch));
             a_.jcc(Cond::ae, slow);
             return;
         }
+        a_.mov(S64, scratch, Mem::at(scratch));
         a_.alu(Alu::sub, S64, scratch, t);
         a_.jcc(Cond::b, slow);
         if (simm32(cells)) {

@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <cstdlib>
 #include <functional>
 #include <map>
 #include <memory>
@@ -1321,6 +1322,7 @@ public:
         std::size_t kept = static_cast<std::size_t>(start_it - live_pages_.begin());
         swept_pages_ = 0;
         DeadFlatRun dead_flat{this};
+        Blocks::FreeChain freed{blocks_};
         for (std::size_t at = kept; at < live_pages_.size(); ++at) {
             const auto page = live_pages_[at];
             auto& stored = pages_[page];
@@ -1355,9 +1357,9 @@ public:
                     }
                     page_dropped_cells += 1 + item->count;
                     if (item->kind == EntryKind::Object) {
-                        blocks_.deallocate(item, object_bytes(static_cast<std::size_t>(item->count)));
+                        freed.add(item, object_bytes(static_cast<std::size_t>(item->count)));
                     } else {
-                        release(item, nullptr);
+                        dispose(item, [&](void* block, std::size_t bytes) { freed.add(block, bytes); });
                     }
                 }
                 if (page_dropped_cells != 0) dropped(base_handle, page_dropped_cells);
@@ -1419,9 +1421,9 @@ public:
                 // An object owns no buffer: its block goes straight back,
                 // as release() would free it.
                 if (item->kind == EntryKind::Object) {
-                    blocks_.deallocate(item, object_bytes(static_cast<std::size_t>(item->count)));
+                    freed.add(item, object_bytes(static_cast<std::size_t>(item->count)));
                 } else {
-                    release(item, nullptr);
+                    dispose(item, [&](void* block, std::size_t bytes) { freed.add(block, bytes); });
                 }
                 --stored->live;
             }
@@ -1434,6 +1436,7 @@ public:
             live_pages_[kept++] = page;
         }
         dead_flat.flush();
+        freed.flush();
         live_pages_.resize(kept);
         // Note: pages below first_page may still hold tombstones from explicit free().
     }
@@ -1637,6 +1640,7 @@ private:
         const auto last_page = static_cast<std::size_t>(blocks_.native.last >> page_bits);
         const auto seal_page = static_cast<std::size_t>((blocks_.native.last + 1) >> page_bits);
         DeadFlatRun dead_flat{this};
+        Blocks::FreeChain freed{blocks_};
         for (std::size_t at = 0; at < live_pages_.size(); ++at) {
             const auto page = live_pages_[at];
             auto& stored = pages_[page];
@@ -1655,6 +1659,9 @@ private:
                         index += 7;
                         continue;
                     }
+                    // The entries are scattered: start reading one a few
+                    // slots ahead, as sweep_young does.
+                    if (index + sweep_prefetch < page_size) __builtin_prefetch(entries[index + sweep_prefetch], 1);
                     auto* item = entries[index];
                     if (!item) continue;
                     const auto handle = base_handle | index;
@@ -1669,7 +1676,13 @@ private:
                     if (track_gc_writes_) stored->forget(item);
                     entries[index] = nullptr;
                     if (flat_page) flat_page[index] = nullptr;
-                    release(item, nullptr);
+                    // An object owns no buffer: its block goes straight
+                    // back, as release() would free it.
+                    if (item->kind == EntryKind::Object) {
+                        freed.add(item, object_bytes(static_cast<std::size_t>(item->count)));
+                    } else {
+                        dispose(item, [&](void* block, std::size_t bytes) { freed.add(block, bytes); });
+                    }
                     --stored->live;
                 }
             } else {
@@ -1699,6 +1712,7 @@ private:
             live_pages_[kept++] = page;
         }
         dead_flat.flush();
+        freed.flush();
         live_pages_.resize(kept);
         released_pages_ = 0;
     }
@@ -2167,6 +2181,10 @@ public:
     // with native_allocator().
     static constexpr bool native_allocation() { return Blocks::native_pool; }
     static constexpr std::size_t allocator_largest() { return Blocks::largest; }
+    // How far past a block popped from a free list allocation prefetches:
+    // a sweep leaves the list ascending (Blocks::FreeChain), so the blocks
+    // the next allocations of the class take lie about this far ahead.
+    static constexpr std::int32_t allocator_prefetch_distance() { return Blocks::prefetch_distance; }
     static constexpr std::size_t allocator_class_of(std::size_t bytes) { return Blocks::class_of(bytes); }
     static constexpr std::size_t allocator_class_size(std::size_t c) { return Blocks::sizes[c]; }
     // The block of an object of `fields` fields.
@@ -2331,6 +2349,7 @@ private:
             if (void* block = native.free[c]) {
                 unpoison(block, size);
                 std::memcpy(&native.free[c], block, sizeof(void*));
+                prefetch_free(block);
                 return block;
             }
             if (static_cast<std::size_t>(native.end[c] - native.next[c]) < size) {
@@ -2379,6 +2398,55 @@ private:
             poison(block, sizes[c]);
         }
 
+        // Freed blocks gathered in the order they were freed, then put at
+        // the front of their class's free list in that order by flush().
+        // Blocks are handed out in the order they were freed, rather than
+        // reversed as deallocate() alone would leave them, so a sweep in
+        // handle order keeps a class's list in ascending allocation order
+        // from one collection to the next and native allocation reads
+        // memory as one forward stream.
+        class FreeChain {
+        public:
+            explicit FreeChain(Blocks& blocks) noexcept : blocks_(blocks) {}
+            FreeChain(const FreeChain&) = delete;
+            FreeChain& operator=(const FreeChain&) = delete;
+            ~FreeChain() { flush(); }
+
+            void add(void* block, std::size_t bytes) {
+                if (bytes == 0) return;
+                if (!pooled || bytes > largest) {
+                    blocks_.deallocate(block, bytes);
+                    return;
+                }
+                const auto c = class_of(bytes);
+                if (tails_[c]) {
+                    unpoison(tails_[c], sizeof(void*));
+                    std::memcpy(tails_[c], &block, sizeof(void*));
+                    poison(tails_[c], sizeof(void*));
+                } else {
+                    heads_[c] = block;
+                }
+                tails_[c] = block;
+                poison(block, sizes[c]);
+            }
+
+            void flush() noexcept {
+                for (std::size_t c = 0; c < allocator_class_count; ++c) {
+                    if (!heads_[c]) continue;
+                    auto& list = blocks_.native.free[c];
+                    unpoison(tails_[c], sizeof(void*));
+                    std::memcpy(tails_[c], &list, sizeof(void*));
+                    poison(tails_[c], sizeof(void*));
+                    list = std::exchange(heads_[c], nullptr);
+                    tails_[c] = nullptr;
+                }
+            }
+
+        private:
+            Blocks& blocks_;
+            std::array<void*, allocator_class_count> heads_{}, tails_{};
+        };
+
         // Can the second request succeed if the first one does? In a
         // shared class the two blocks may come from either source.
         bool can_allocate_fast_after(std::size_t first, std::size_t second) const noexcept {
@@ -2396,6 +2464,7 @@ private:
             const std::size_t size = sizes[c];
             if (void* block = native.free[c]) {
                 std::memcpy(&native.free[c], block, sizeof(void*));
+                prefetch_free(block);
                 return block;
             }
             if (static_cast<std::size_t>(native.end[c] - native.next[c]) < size) return nullptr;
@@ -2458,6 +2527,19 @@ private:
             std::memcpy(&following, block, sizeof following);
             poison(block, sizeof following);
             return following;
+        }
+
+        // Swept free blocks have usually left the cache: start loading the
+        // memory the next allocations of the class will take, which follows
+        // `block` in a list FreeChain built. Prefetching never faults and
+        // does nothing observable, whatever the address.
+        static constexpr std::int32_t prefetch_distance = 1024;
+        static void prefetch_free(const void* block) noexcept {
+#if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && (defined(__GNUC__) || defined(__clang__))
+            __builtin_prefetch(reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(block) + prefetch_distance), 1, 3);
+#else
+            static_cast<void>(block);
+#endif
         }
 
         static void poison(const void* block, std::size_t bytes) {

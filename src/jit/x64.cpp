@@ -344,6 +344,10 @@ void Assembler::lea(Size size, Gpr to, const Mem& from) {
     encode(sized<Encoding>(size, {0x8D}, {0x8D}), to.n, from);
 }
 
+void Assembler::prefetch(const Mem& at) {
+    encode(Encoding{0x0F, 0x18}, 1, at);
+}
+
 // ---- arithmetic ----
 
 void Assembler::alu_form(Alu op, Size size, unsigned reg, const Rm& rm, bool store) {

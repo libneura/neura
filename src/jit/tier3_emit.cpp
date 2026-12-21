@@ -3156,6 +3156,11 @@ private:
         a_.jcc(Cond::e, bump);
         a_.mov(S64, t, Mem::at(scratch));
         a_.mov(S64, free_at, t);
+        // A sweep leaves a class's free blocks in ascending address order
+        // (Heap::Blocks::FreeChain), mostly out of cache: start loading the
+        // memory the allocations a few blocks ahead will take. Prefetching
+        // never faults, so running past a chunk is harmless.
+        a_.prefetch(Mem::at(scratch, H::allocator_prefetch_distance()));
         a_.bind(have);
         cold_.push_back([this, bump, have, end_at, next_at, size, slow] {
             a_.bind(bump);

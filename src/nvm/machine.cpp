@@ -21083,6 +21083,7 @@ private:
             event.request.sequence = (observable || host_trace) ? sequence_ : sequence_++;
             event.request.import = exit.target;
             auto remaining = limits_.max_heap_cells;
+            event.request.arguments.reserve(arguments.size());
             for (std::size_t i = 0; i < arguments.size(); ++i) {
                 event.request.arguments.push_back(value_to_host(arguments[i], import.parameter_types[i], remaining, 0));
             }
@@ -23712,9 +23713,9 @@ RunResult run(const nvr::Image& image, const Bindings& bindings, std::span<const
             } else {
                 next = execution.advance();
             }
-            const auto event = std::move(*next);
+            auto event = std::move(*next);
             if (event.kind == Event::Kind::HostRequest) {
-                execution.complete(callbacks.serve(event.request));
+                execution.complete(callbacks.serve_owned(event.request));
             } else {
                 return detail::finished_result(execution, event, requests);
             }
@@ -23802,9 +23803,9 @@ RunResult ReusableRunner::run(const nvr::Image& image, const Bindings& bindings,
     detail::ServiceCallbacks callbacks(execution, bindings, requests);
     try {
         for (;;) {
-            const auto event = execution.advance();
+            auto event = execution.advance();
             if (event.kind == Event::Kind::HostRequest) {
-                execution.complete(callbacks.serve(event.request));
+                execution.complete(callbacks.serve_owned(event.request));
             } else {
                 auto result = detail::finished_result(execution, event, requests);
                 if (!result.completed || !execution.state_->can_reuse_after_run()) cached_.reset();

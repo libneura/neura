@@ -13,10 +13,16 @@ public:
         : executor_(executor), bindings_(bindings), requests_(requests) {}
 
     HostCompletion serve(const HostRequest& request) {
-        ++requests_;
         auto with_callbacks = request;
-        with_callbacks.callbacks = this;
-        return bindings_.services.at(request.import)->invoke(with_callbacks);
+        return serve_owned(with_callbacks);
+    }
+
+    // Serves a request the caller owns and does not use again: the callbacks
+    // are set on it in place, without copying its arguments.
+    HostCompletion serve_owned(HostRequest& request) {
+        ++requests_;
+        request.callbacks = this;
+        return bindings_.services.at(request.import)->invoke(request);
     }
 
     std::optional<HostValue> call(std::string_view name, std::uint32_t version,

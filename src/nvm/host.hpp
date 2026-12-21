@@ -267,6 +267,12 @@ public:
 // One bound service per import, in import table order.
 struct Bindings {
     std::vector<HostService*> services;
+    // Whether a bound service has background work (HostService::background),
+    // as bind() found it; unset for bindings made by hand, whose services are
+    // asked each time (imports_background_work). Code that changes the
+    // services of bound bindings, or a service's background work after it
+    // is bound, must reset it.
+    std::optional<bool> background_work;
 };
 
 // Binds every import of a loaded image to a registered service with the same

@@ -17,6 +17,7 @@ std::vector<std::uint8_t> host_modes_for(const nvr::Image& image, const Bindings
 }
 
 bool imports_background_work(const Bindings& bindings) {
+    if (bindings.background_work) return *bindings.background_work;
     return std::any_of(bindings.services.begin(), bindings.services.end(),
                        [](const HostService* service) { return service && service->background(); });
 }

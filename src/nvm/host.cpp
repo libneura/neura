@@ -81,6 +81,10 @@ Bindings bind(const nvr::Image& image, const HostRegistry& registry) {
         }
         result.services.push_back(service);
     }
+    // A provider sets its background work when it is made, before it is
+    // registered, so the answer holds for as long as the bindings do.
+    result.background_work = std::any_of(result.services.begin(), result.services.end(),
+                                         [](const HostService* service) { return service->background() != nullptr; });
     return result;
 }
 

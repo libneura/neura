@@ -60,6 +60,16 @@ Differences of 2% or less on a single workload are within this host's run-to-run
 
 A whole-system cpu-clock profile during B-S2 (16 connections, 4 workers) splits the CPU as follows: worker kernel time 27% (page faults 15%, exit 10%), zygote clone 6%, host socket syscalls 9%, the handler's native code 9%, the load generator 9%. About 45% of the worker's fault samples are in malloc: arena pages copied from the zygote or zero-filled. The runtime commits above leave B-S2 unchanged: paired runs gave 2,121, 2,234 and 2,441 req/s against 2,102, 2,381 and 2,359.
 
+## Service path (W1)
+
+W1 is `GET /info` on `tests/server/fixtures/test-server.nra`, measured with `w1ab.sh`: alternating base and candidate runs, closed loop, 64 connections, 5 s each after a 3 s warmup, service on CPUs 0-2, generator on CPU 3. Ratios are base over candidate for CPU and candidate over base for requests per second.
+
+| Change | Engine and flags | Pairs | req/s (base → cand) | CPU ms/request (base → cand) |
+|---|---|---|---|---|
+| Per-request mallocs removed on the in-process path: Tier 3 deoptimization chain on the stack, no per-block deoptimization map when the cache records no statistics, host requests served without a copy, argument vector reserved, background work found once at `bind()` (81 → 47 malloc calls per request) | `neura-inproc`, `--isolation=in-process`, `WORKERS=64` | 24 (three runs of 8) | 87,809 → 92,888 (1.058×) | 0.033 → 0.031 (1.065×) |
+
+The candidate was faster in 20 of the 24 pairs; the geometric mean of the per-pair ratios is 1.052× in requests per second and 1.057× in CPU per request (`w1.sh` reports CPU to 0.001 ms). The drift on this host is larger than the effect: the medians of each run of 8 pairs gave 0.991×, 1.069× and 1.085× in requests per second (1.000×, 1.065× and 1.079× in CPU per request), two earlier runs of 4 pairs gave 1.015× and 1.016× (1.017× and 1.033×), and two earlier runs of 8 gave 1.130× and 1.082× against a slower baseline. Baseline medians ranged from 80k to 96k req/s across these sessions, so read the gain as a few percent of CPU per request, not the larger ratios. The firm result is the malloc count, from a uprobe on glibc `malloc` over 4 s at 8 connections. The warm-runner check on sha256, text-split, hash-map, object-churn, dispatch and closures (3 pairs, then 5 pairs for the three lowest) stayed within ±3%, with identical output, steps and peak heap cells.
+
 ## Known failures not caused by these commits
 
 - `backend-concurrent-object-mark` fails with `after_cut=0`, identically with the baseline library.

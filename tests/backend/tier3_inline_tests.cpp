@@ -1010,6 +1010,169 @@ NEURA_TEST(tier3, materializing_three_inlined_levels_builds_the_frames_push_fram
     }
 }
 
+namespace {
+
+// Function 0 calls 1, which calls itself without end; stopped by a step
+// limit after `steps` steps, there are steps + 1 frames: function 0 at
+// block 0 with slots {args, 7, uninitialized}, function 1 at block 0 with
+// return slot 2 block 1 and slots {7, 9, uninitialized}, and innermost the
+// frame just entered, with slots {7, uninitialized, uninitialized}.
+nvr::Image recursive_frames_image() {
+    using Kind = nvr::TypeKind;
+    using nvr::ValueKind;
+    nvr::Image image;
+    // 0 void, 1 int32, 2 text, 3 text[]
+    image.types = {{Kind::Void}, {Kind::Signed, 32}, {Kind::Text}, {Kind::Array, 0, 2}};
+    const auto number = [](std::uint8_t value) { return nvr::Constant{1, {value, 0, 0, 0}}; };
+    image.constants = {number(7), number(9), number(0)};
+    image.graphs = {nvr::Graph{}};
+    const auto one_exit = [](nvr::Exit exit) {
+        nvr::Block block;
+        block.exits.push_back(std::move(exit));
+        return block;
+    };
+    const auto call = [&](nvr::Value argument, std::uint32_t assigned_constant) {
+        nvr::Exit exit;
+        exit.kind = nvr::ExitKind::Call;
+        exit.target = 1;
+        exit.arguments = {argument};
+        exit.assignments = {{1, {ValueKind::Constant, 1, assigned_constant}}};
+        exit.result_slot = 2;
+        exit.resume = 1;
+        return one_exit(std::move(exit));
+    };
+    const auto leave = [&](nvr::Value value) {
+        nvr::Exit exit;
+        exit.kind = nvr::ExitKind::Return;
+        exit.arguments = {value};
+        return one_exit(std::move(exit));
+    };
+    nvr::Function entry;
+    entry.parameter_count = 1;
+    entry.result_type = 1;
+    entry.frame_types = {3, 1, 1};
+    entry.blocks = {call({ValueKind::Constant, 1, 0}, 0), leave({ValueKind::Constant, 1, 2})};
+    nvr::Function deeper;
+    deeper.parameter_count = 1;
+    deeper.result_type = 1;
+    deeper.frame_types = {1, 1, 1};
+    deeper.blocks = {call({ValueKind::Slot, 1, 0}, 1), leave({ValueKind::Slot, 1, 2})};
+    image.functions = {std::move(entry), std::move(deeper)};
+    return image;
+}
+
+struct DeepHand {
+    t3::Program program;
+    nvm::tier2::Region programs[2];
+};
+
+// IR that deoptimizes at once into `inlined` frames of function 1 above the
+// physical frame of function 0, as recursive_frames_image has them after
+// `inlined` steps.
+std::unique_ptr<DeepHand> deep_deopt(std::uint32_t inlined) {
+    auto hand = std::make_unique<DeepHand>();
+    auto& ir = hand->program.ir;
+    ir.function = 0;
+    ir.slot_count = 3;
+    ir.max_inline_depth = inlined;
+    for (std::uint32_t f = 0; f < 2; ++f) {
+        hand->programs[f].function = f;
+        ir.programs.push_back(&hand->programs[f]);
+    }
+    ir.blocks.emplace_back();
+    ir.blocks.front().entry = 0;
+    ir.entries.push_back({0, 0});
+    const auto add = [&](t3::Inst in) {
+        ir.insts.push_back(std::move(in));
+        ir.blocks.front().insts.push_back(static_cast<std::uint32_t>(ir.insts.size() - 1));
+        return static_cast<std::uint32_t>(ir.insts.size() - 1);
+    };
+    const auto constant = [&](std::uint64_t bits, std::uint8_t width) {
+        t3::Inst in;
+        in.op = t3::Op::Const;
+        in.type = {t3::Type::Int, width};
+        in.imm = bits;
+        return add(std::move(in));
+    };
+    const auto seven = constant(7, 32);
+    const auto one = constant(1, 1);
+    const auto count = constant(inlined, 64);
+    using Slot = t3::StateSlot;
+    using Flag = t3::StateFlag;
+    t3::FrameState physical;
+    physical.function = 0;
+    physical.block = 0;
+    physical.program = 0;
+    physical.slots = {{}, {Slot::Kind::Value, seven}, {}};
+    physical.flags = {{}, {Flag::Kind::One, 0}, {}};
+    ir.states.push_back(physical);
+    for (std::uint32_t level = 1; level <= inlined; ++level) {
+        t3::FrameState state;
+        state.function = 1;
+        state.block = 0;
+        state.program = 1;
+        state.return_slot = 2;
+        state.return_block = 1;
+        state.flags = {{Flag::Kind::Value, one}, {}, {}};
+        // Every frame but the innermost has made its call, setting slot 1.
+        state.slots = {{Slot::Kind::Value, seven}, {}, {}};
+        if (level != inlined) {
+            state.slots[1] = {Slot::Kind::Const, 9};
+            state.flags[1] = {Flag::Kind::One, 0};
+        }
+        state.caller = static_cast<std::uint32_t>(ir.states.size() - 1);
+        ir.states.push_back(std::move(state));
+    }
+    ir.states.back().blocks = count;
+    t3::Inst deopt;
+    deopt.op = t3::Op::Deopt;
+    deopt.operands[0] = count;
+    deopt.state = static_cast<std::uint32_t>(ir.states.size() - 1);
+    add(std::move(deopt));
+    return hand;
+}
+
+} // namespace
+
+NEURA_TEST(tier3, materializing_inlined_levels_beyond_the_stack_chain_builds_the_frames_push_frame_builds) {
+    // tier3_materialize keeps a chain of up to 16 states on the stack and
+    // spills a deeper one to the heap. The inliner stops at a depth of 4, so
+    // only hand-built IR reaches the spill: check both sides of the limit.
+    const auto image = recursive_frames_image();
+    for (const std::uint32_t inlined : {3U, 15U, 16U, 24U}) {
+        const auto label = std::to_string(inlined) + " inlined levels: ";
+        auto reference = stop_after(image, inlined);
+        check(reference.event.kind == nvm::Event::Kind::Trapped, label + "the reference run stopped at its step limit");
+        const auto expected = reference.execution->tier3_frames();
+        check_equal(expected.size(), std::size_t{inlined} + 1, label + "frames at the reference point");
+        const auto hand = deep_deopt(inlined);
+        check(t3::verify(image, hand->program.ir).empty(), label + "the hand-built chain verifies");
+        auto actual = stop_after(image, 0);
+        const auto ending = actual.execution->tier3_run(hand->program, 0);
+        check_equal(ending.outcome, static_cast<unsigned>(t3::Outcome::Deopt), label + "the activation deoptimized");
+        check_equal(ending.next_block, 0U, label + "tier 1 continues at the innermost frame's block");
+        check_equal(ending.blocks, std::uint64_t{inlined}, label + "the blocks the state counts");
+        const auto frames = actual.execution->tier3_frames();
+        check_equal(frames.size(), expected.size(), label + "frame count");
+        for (std::size_t i = 0; i < std::min(frames.size(), expected.size()); ++i) {
+            const auto where = label + "frame " + std::to_string(i);
+            check_equal(frames[i].function, expected[i].function, where + " function");
+            check_equal(frames[i].block, expected[i].block, where + " block");
+            check_equal(frames[i].return_slot, expected[i].return_slot, where + " return slot");
+            check_equal(frames[i].return_block, expected[i].return_block, where + " return block");
+            check_equal(frames[i].boundary, expected[i].boundary, where + " boundary");
+            check(frames[i].slots == expected[i].slots, where + " slots");
+            check(frames[i].initialized == expected[i].initialized, where + " initialized flags");
+        }
+        check_equal(actual.execution->steps(), reference.execution->steps(), label + "the steps flushed at the ending");
+        check(frames.empty() || frames[0].called_from == nullptr, label + "the physical frame keeps its called_from");
+        for (std::size_t i = 1; i < frames.size(); ++i) {
+            check(frames[i].called_from == &hand->programs[i == 1 ? 0 : 1],
+                  label + "inlined frame " + std::to_string(i) + " was called from the program of the frame below it");
+        }
+    }
+}
+
 NEURA_TEST(tier3, the_verifier_rejects_an_inlined_frame_not_called_at_its_callers_block) {
     const auto image = four_frames_image();
     const auto reports = [&](const t3::Function& ir) {

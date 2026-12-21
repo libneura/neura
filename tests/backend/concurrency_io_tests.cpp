@@ -1609,6 +1609,14 @@ NEURA_TEST(concurrency, only_an_image_importing_background_work_is_sliced_or_kep
     background.add(with_work);
     const auto bindings = nvm::bind(image, background);
     check(nvm::imports_background_work(bindings), "an imported service with background work is found");
+    // bind() records the answer once; bindings made by hand have none
+    // recorded, and their services are asked.
+    check(bindings.background_work == true, "bind() records the background work it found");
+    check(nvm::bind(image, plain).background_work == false, "bind() records that there is none");
+    nvm::Bindings by_hand;
+    by_hand.services = bindings.services;
+    check(!by_hand.background_work && nvm::imports_background_work(by_hand),
+          "bindings made by hand are asked each time");
 
     // The standard providers: a program that uses only the console imports
     // no QUIC service, whichever build this is.

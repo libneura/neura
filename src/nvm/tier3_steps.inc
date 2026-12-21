@@ -277,9 +277,20 @@
     static void tier3_materialize(tier3::Context* context, const tier3::Function* fn, std::uint32_t state_id,
                                   const std::uint64_t* values) {
         auto& self = tier3_self(context);
-        std::vector<const tier3::FrameState*> chain;
-        for (auto s = state_id; s != tier3::none; s = fn->states[s].caller) chain.push_back(&fn->states[s]);
-        std::reverse(chain.begin(), chain.end());
+        // The chain of states, outermost first. Inlining is rarely deep, so
+        // the chain lives on the stack (deoptimizations are frequent in
+        // short runs) unless it has more levels than that.
+        constexpr std::size_t inline_levels = 16;
+        std::array<const tier3::FrameState*, inline_levels> local;
+        std::vector<const tier3::FrameState*> spilled;
+        std::size_t depth = 0;
+        for (auto s = state_id; s != tier3::none; s = fn->states[s].caller) ++depth;
+        if (depth > inline_levels) spilled.resize(depth);
+        const std::span<const tier3::FrameState*> chain(depth > inline_levels ? spilled.data() : local.data(), depth);
+        {
+            auto level = depth;
+            for (auto s = state_id; s != tier3::none; s = fn->states[s].caller) chain[--level] = &fn->states[s];
+        }
         {
             auto frame = self.frames_.back();
             tier3_write_level(*fn, *chain.front(), values, frame.slots, frame.initialized);
@@ -1247,7 +1258,10 @@
         const auto frame = frames_.back();
         auto& ended = block_plan(frame.function, frame.block);
         ++(deoptimized ? ended.region_deopts : ended.region_leaves);
-        if (deoptimized) ++native_deopts_[{frame.function, frame.block}];
+        // Per-block deoptimizations feed only the cache's statistics
+        // (TierCache::add_native_events), which drops them when it records
+        // none: no map node is made then.
+        if (deoptimized && tier_->options().record_statistics) ++native_deopts_[{frame.function, frame.block}];
         return {blocks, deoptimized};
     }
 

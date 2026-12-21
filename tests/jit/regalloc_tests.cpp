@@ -383,6 +383,63 @@ void state_only_phis_leave_the_loop_registers_test() {
     expect(state_in_register == 0, "state-only phis: no phi that only a state and the exit read is in a register");
 }
 
+// The same values around a body that leaves registers free: the loop keeps
+// each of them in a register, reads and writes no memory, and they are stored
+// where the loop is left, since a call after it destroys every register. One
+// is computed in the loop and read by a frame state and the phi alone.
+void state_only_phis_take_registers_left_over_test(RegClass cls) {
+    Builder b;
+    const auto entry = b.block(), header = b.block(1), body = b.block(1), exit = b.block();
+    b.edge(entry, header);
+    b.edge(header, body);
+    b.edge(header, exit);
+    b.edge(body, header);
+    constexpr std::size_t kState = 3;
+    std::vector<VReg> initial, phis, next;
+    for (std::size_t i = 0; i < kState; ++i) {
+        initial.push_back(b.value(cls));
+        phis.push_back(b.value(cls, static_cast<std::int32_t>(i)));
+        next.push_back(b.value(cls));
+        b.inst(entry, {reg(initial[i])}, {});
+    }
+    const auto n0 = b.gpr(), n = b.gpr(), n1 = b.gpr();
+    b.inst(entry, {reg(n0)}, {});
+    for (std::size_t i = 0; i < kState; ++i) b.phi(header, phis[i], {initial[i], next[i]});
+    b.phi(header, n, {n0, n1});
+    std::vector<Operand> states, after;
+    for (std::size_t i = 0; i < kState; ++i) {
+        states.push_back(any(phis[i]));
+        after.push_back(any(phis[i]));
+    }
+    b.inst(header, {}, {reg(n)}, states);
+    for (std::size_t i = 0; i < kState; ++i) b.inst(body, {reg(next[i])}, {reg(n)}, states);
+    b.inst(body, {reg(n1)}, {reg(n)});
+    auto& call = b.inst(exit, {}, {}, states);
+    call.clobbers_gpr = kDesignGpr;
+    call.clobbers_xmm = kDesignXmm;
+    b.inst(exit, {}, after);
+    const std::string name = cls == RegClass::Gpr ? "left over gpr: " : "left over xmm: ";
+    const auto a = verified(b.f, name + "allocation");
+    if (a.blocks.size() != 4) return;
+    std::size_t loop_memory = 0, exit_stores = 0;
+    const auto count = [](const std::vector<Move>& moves) {
+        return static_cast<std::size_t>(std::count_if(moves.begin(), moves.end(), [](const Move& m) {
+            return m.from.kind != LocKind::Reg || m.to.kind != LocKind::Reg;
+        }));
+    };
+    for (const auto block : {header, body}) {
+        for (const auto& inst : a.blocks[block].insts) {
+            loop_memory += count(inst.before) + count(inst.after);
+            for (const auto& l : inst.defs) loop_memory += l.kind != LocKind::Reg ? 1 : 0;
+        }
+    }
+    loop_memory += count(a.blocks[body].edges[0]) + count(a.blocks[header].edges[0]);
+    exit_stores = count(a.blocks[header].edges[1]);
+    for (const auto& inst : a.blocks[exit].insts) exit_stores += count(inst.before);
+    expect(loop_memory == 0, name + "the loop reads or writes memory " + std::to_string(loop_memory) + " times");
+    expect(exit_stores == kState, name + "each value is stored once after the loop");
+}
+
 // (a, b) = (b, a) around a loop, and (a, b, c) = (b, c, a): the back edge's
 // moves form a cycle that goes through the scratch register.
 void cycle_test(RegClass cls, std::size_t length) {
@@ -2086,6 +2143,8 @@ int main(int argc, char** argv) {
     loop_carried_test();
     stored_once_test();
     state_only_phis_leave_the_loop_registers_test();
+    state_only_phis_take_registers_left_over_test(RegClass::Gpr);
+    state_only_phis_take_registers_left_over_test(RegClass::Xmm);
     cycle_test(RegClass::Gpr, 2);
     cycle_test(RegClass::Xmm, 2);
     cycle_test(RegClass::Gpr, 3);

@@ -90,6 +90,10 @@ struct Inst {
     std::uint8_t temps_gpr = 0, temps_xmm = 0;
     // Not read by the allocator: the clobbers say what a call destroys.
     bool is_call = false;
+    // The instruction only loads its def from the function's frame, usually
+    // from the def's own spill home, where it emits nothing: a def no
+    // instruction reads stays there rather than take a free register.
+    bool frame_load = false;
 };
 
 // One input per predecessor, in the order of Block::preds.

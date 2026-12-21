@@ -133,8 +133,10 @@ public:
 
     Piece read() override {
         if (ended_) return last_;
+        // Read again only after a wait: decoding does not take long enough to count.
+        auto now = ConnectionClock::now();
         for (;;) {
-            if (ConnectionClock::now() >= deadline_) return end({Status::TimedOut});
+            if (now >= deadline_) return end({Status::TimedOut});
             const auto result = decoder_.consume(unread_);
             unread_.remove_prefix(result.consumed);
             switch (result.event) {
@@ -147,11 +149,11 @@ public:
                 return end({Status::Rejected, {}, result.status});
             case ReadEvent::NeedInput: {
                 // S-15 bounds this wait as well as S-8.
-                const auto start = ConnectionClock::now();
+                const auto start = now;
                 const auto paced = pace_.limit(start);
                 const auto read = stream_.read(buffer_, std::min(deadline_, paced), wake_);
-                const auto stop = ConnectionClock::now();
-                pace_.waited(start, stop, read.status == StreamStatus::Ready ? read.size : 0);
+                now = ConnectionClock::now();
+                pace_.waited(start, now, read.status == StreamStatus::Ready ? read.size : 0);
                 switch (read.status) {
                 case StreamStatus::Woken:
                     return {Status::Woken};
@@ -375,118 +377,143 @@ ConnectionEnd serve_connection(ConnectionStream& stream, const BufferedResponder
     return serve_connection(stream, buffered(respond, limits.response_bytes), limits);
 }
 
-ConnectionEnd serve_connection(ConnectionStream& stream, const Responder& respond, const ConnectionLimits& limits) {
-    std::array<char, 16 * 1024> buffer;
-    std::string_view unread;
-    std::string pending_buf;
-    RequestDecoder decoder(limits.request);
-    // Set after a complete response until the next head's first byte: the
-    // read for that head then waits before it tries the stream. The first
-    // request of a connection, and a head begun by pipelined bytes, read at once.
-    bool after_response = false;
-    for (;;) {
-        decoder.reset();
-        auto deadline = ConnectionClock::now() + limits.head_timeout;
+ConnectionSession::ConnectionSession(const ConnectionLimits& limits, ConnectionClock::time_point now)
+    : limits_(limits), decoder_(limits.request) {
+    begin_head(now);
+}
 
-        // The head.
-        for (bool head_ready = false; !head_ready;) {
-            if (ConnectionClock::now() >= deadline) return ConnectionEnd::HeadTimeout;
-            const auto result = decoder.consume(unread);
-            unread.remove_prefix(result.consumed);
-            if (result.consumed != 0) after_response = false;
-            switch (result.event) {
-            case ReadEvent::HeadReady:
-                head_ready = true;
-                break;
-            case ReadEvent::NeedInput: {
-                const auto read = after_response ? stream.read_after_response(buffer, deadline)
-                                                 : stream.read(buffer, deadline);
-                after_response = false;
-                switch (read.status) {
-                case StreamStatus::Ready:
-                    if (read.size == 0 || read.size > buffer.size()) return ConnectionEnd::StreamFailure;
-                    unread = {buffer.data(), read.size};
-                    break;
-                case StreamStatus::End:
-                    return decoder.finish_input().event == ReadEvent::Closed
-                        ? ConnectionEnd::PeerClosed : ConnectionEnd::TruncatedRequest;
-                case StreamStatus::TimedOut:
-                    return ConnectionEnd::HeadTimeout;
-                case StreamStatus::Failed:
-                case StreamStatus::Woken:
-                    return ConnectionEnd::StreamFailure;
-                }
-                break;
+void ConnectionSession::begin_head(ConnectionClock::time_point now) {
+    decoder_.reset();
+    head_deadline_ = now + limits_.head_timeout;
+}
+
+void ConnectionSession::received(std::size_t size) { unread_ = {buffer_.data(), size}; }
+
+ConnectionSession::HeadStep ConnectionSession::advance_head() {
+    const auto result = decoder_.consume(unread_);
+    unread_.remove_prefix(result.consumed);
+    if (result.consumed != 0) after_response_ = false;
+    switch (result.event) {
+    case ReadEvent::HeadReady:
+        return HeadStep::Ready;
+    case ReadEvent::NeedInput: // All of `unread_` was taken, so the buffer is free.
+        return HeadStep::NeedInput;
+    case ReadEvent::Rejected:
+        rejection_ = result.status;
+        return HeadStep::Rejected;
+    default:
+        return HeadStep::Failed;
+    }
+}
+
+ConnectionEnd ConnectionSession::end_of_input() {
+    return decoder_.finish_input().event == ReadEvent::Closed ? ConnectionEnd::PeerClosed
+                                                              : ConnectionEnd::TruncatedRequest;
+}
+
+ConnectionEnd ConnectionSession::reject(ConnectionStream& stream) {
+    return close_with_status(stream, rejection_, ConnectionEnd::RejectedRequest);
+}
+
+std::optional<ConnectionEnd> ConnectionSession::serve_request(ConnectionStream& stream, const Responder& respond,
+                                                              ConnectionClock::time_point now) {
+    // S-8 runs from the end of the head.
+    const auto deadline = now + limits_.request_timeout;
+    const auto& head = decoder_.head();
+    if (head.expect_continue) {
+        const auto sent = stream.write_all(continue_reply, deadline);
+        if (sent != StreamStatus::Ready) return write_failure(sent);
+    }
+
+    ConnectionBody body(stream, decoder_, buffer_, unread_, deadline, limits_);
+    ConnectionWriter writer(stream, head.method == "HEAD", head.connection_close, deadline, pending_);
+    {
+        struct Finished {
+            const std::function<void()>& notify;
+            ~Finished() {
+                if (notify) notify();
             }
-            case ReadEvent::Rejected:
-                return close_with_status(stream, result.status, ConnectionEnd::RejectedRequest);
-            default:
-                return ConnectionEnd::StreamFailure;
-            }
-        }
+        } finished{limits_.response_finished};
+        respond(head, body, writer, deadline);
 
-        // S-8 runs from the end of the head.
-        deadline = ConnectionClock::now() + limits.request_timeout;
-        const auto& head = decoder.head();
-        if (head.expect_continue) {
-            const auto sent = stream.write_all(continue_reply, deadline);
-            if (sent != StreamStatus::Ready) return write_failure(sent);
-        }
-
-        ConnectionBody body(stream, decoder, buffer, unread, deadline, limits);
-        ConnectionWriter writer(stream, head.method == "HEAD", head.connection_close, deadline, pending_buf);
-        {
-            struct Finished {
-                const std::function<void()>& notify;
-                ~Finished() {
-                    if (notify) notify();
-                }
-            } finished{limits.response_finished};
-            respond(head, body, writer, deadline);
-
-            if (!writer.started()) {
-                if (body.ended()) {
-                    switch (body.outcome()) {
-                    case RequestBody::Status::Rejected:
-                        return close_with_status(stream, body.rejection(), ConnectionEnd::RejectedRequest);
-                    case RequestBody::Status::TimedOut:
-                        return close_with_status(stream, 504, ConnectionEnd::RequestTimeout);
-                    case RequestBody::Status::Stalled:
-                        return close_with_status(stream, 408, ConnectionEnd::RequestTimeout);
-                    case RequestBody::Status::Failed:
-                        return body.truncated() ? ConnectionEnd::TruncatedRequest : ConnectionEnd::StreamFailure;
-                    default:
-                        break;
-                    }
-                }
-                if (ConnectionClock::now() >= deadline) {
+        if (!writer.started()) {
+            if (body.ended()) {
+                switch (body.outcome()) {
+                case RequestBody::Status::Rejected:
+                    return close_with_status(stream, body.rejection(), ConnectionEnd::RejectedRequest);
+                case RequestBody::Status::TimedOut:
                     return close_with_status(stream, 504, ConnectionEnd::RequestTimeout);
+                case RequestBody::Status::Stalled:
+                    return close_with_status(stream, 408, ConnectionEnd::RequestTimeout);
+                case RequestBody::Status::Failed:
+                    return body.truncated() ? ConnectionEnd::TruncatedRequest : ConnectionEnd::StreamFailure;
+                default:
+                    break;
                 }
-                return close_with_status(stream, 500, ConnectionEnd::ResponseClosed);
             }
-            if (writer.invalid()) return ConnectionEnd::ResponseClosed;
-            if (writer.failed() || !writer.finished()) {
-                // A response cut short: the client sees an incomplete body.
-                if (writer.failure() == StreamStatus::TimedOut || ConnectionClock::now() >= deadline) {
-                    return ConnectionEnd::RequestTimeout;
-                }
+            if (ConnectionClock::now() >= deadline) {
+                return close_with_status(stream, 504, ConnectionEnd::RequestTimeout);
+            }
+            return close_with_status(stream, 500, ConnectionEnd::ResponseClosed);
+        }
+        if (writer.invalid()) return ConnectionEnd::ResponseClosed;
+        if (writer.failed() || !writer.finished()) {
+            // A response cut short: the client sees an incomplete body.
+            if (writer.failure() == StreamStatus::TimedOut || ConnectionClock::now() >= deadline) {
+                return ConnectionEnd::RequestTimeout;
+            }
+            return ConnectionEnd::StreamFailure;
+        }
+    }
+
+    // What the responder left of the body is read and discarded; a body
+    // that cannot be read to its end closes the connection.
+    body.wake_on(no_wake);
+    while (!body.ended()) (void)body.read();
+    if (body.outcome() != RequestBody::Status::End) {
+        stream.close_after_response();
+        return ConnectionEnd::ResponseClosed;
+    }
+    if (head.connection_close) {
+        stream.close_after_response();
+        return ConnectionEnd::ResponseClosed;
+    }
+    after_response_ = true;
+    begin_head(ConnectionClock::now());
+    return std::nullopt;
+}
+
+ConnectionEnd serve_connection(ConnectionStream& stream, const Responder& respond, const ConnectionLimits& limits) {
+    auto now = ConnectionClock::now();
+    ConnectionSession session(limits, now);
+    for (;;) {
+        // The head. `now` was read after the last wait.
+        for (;;) {
+            if (now >= session.head_deadline()) return ConnectionEnd::HeadTimeout;
+            const auto step = session.advance_head();
+            if (step == ConnectionSession::HeadStep::Ready) break;
+            if (step == ConnectionSession::HeadStep::Rejected) return session.reject(stream);
+            if (step == ConnectionSession::HeadStep::Failed) return ConnectionEnd::StreamFailure;
+            const auto space = session.input_space();
+            const auto read = session.after_response() ? stream.read_after_response(space, session.head_deadline())
+                                                       : stream.read(space, session.head_deadline());
+            switch (read.status) {
+            case StreamStatus::Ready:
+                if (read.size == 0 || read.size > space.size()) return ConnectionEnd::StreamFailure;
+                session.received(read.size);
+                break;
+            case StreamStatus::End:
+                return session.end_of_input();
+            case StreamStatus::TimedOut:
+                return ConnectionEnd::HeadTimeout;
+            case StreamStatus::Failed:
+            case StreamStatus::Woken:
                 return ConnectionEnd::StreamFailure;
             }
+            now = ConnectionClock::now();
         }
-
-        // What the responder left of the body is read and discarded; a body
-        // that cannot be read to its end closes the connection.
-        body.wake_on(no_wake);
-        while (!body.ended()) (void)body.read();
-        if (body.outcome() != RequestBody::Status::End) {
-            stream.close_after_response();
-            return ConnectionEnd::ResponseClosed;
-        }
-        if (head.connection_close) {
-            stream.close_after_response();
-            return ConnectionEnd::ResponseClosed;
-        }
-        after_response = true;
+        if (const auto end = session.serve_request(stream, respond, now)) return *end;
+        now = session.head_started();
     }
 }
 

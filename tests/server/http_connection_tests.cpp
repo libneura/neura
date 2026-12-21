@@ -701,6 +701,94 @@ void http2_field_not_utf8() {
 }
 #endif
 
+// A session driven as an event loop drives it: the caller reads, the session
+// decodes what it was given, and only serve_request() uses the stream.
+void resumable_session() {
+    using Step = ConnectionSession::HeadStep;
+    class Output final : public ConnectionStream {
+    public:
+        StreamRead read(std::span<char> output, ConnectionClock::time_point) override {
+            check(!input.empty(), "the session read the stream while it had input");
+            const auto size = std::min(input.size(), output.size());
+            std::copy_n(input.begin(), size, output.begin());
+            input.erase(0, size);
+            return {StreamStatus::Ready, size};
+        }
+        StreamStatus write_all(string_view bytes, ConnectionClock::time_point) override {
+            written += bytes;
+            return StreamStatus::Ready;
+        }
+        void close_after_response() override { closed = true; }
+        string input;
+        string written;
+        bool closed = false;
+    } stream;
+    const auto feed = [](ConnectionSession& session, string_view bytes) {
+        const auto space = session.input_space();
+        check(bytes.size() <= space.size(), "test input larger than the session's buffer");
+        std::copy(bytes.begin(), bytes.end(), space.begin());
+        session.received(bytes.size());
+        return session.advance_head();
+    };
+    ConnectionLimits limits;
+    std::size_t finished = 0;
+    limits.response_finished = [&] { ++finished; };
+    std::vector<string> served;
+    const auto respond = buffered([&](const RequestHead& head, string_view body) {
+        served.push_back(head.method + " " + head.target + " " + string(body));
+        return BufferedResponse{200, head.target};
+    });
+    const auto start = ConnectionClock::now();
+    ConnectionSession session(limits, start);
+    check(session.head_deadline() == start + limits.head_timeout, "the first head's deadline does not run from the start");
+
+    // One byte at a time: every step but the last asks for more, and the
+    // deadline of the head does not move.
+    for (std::size_t i = 0; i + 1 < get.size(); ++i) {
+        check(feed(session, get.substr(i, 1)) == Step::NeedInput, "an incomplete head did not ask for input");
+    }
+    check(session.head_deadline() == start + limits.head_timeout, "a partial head moved its deadline");
+    check(stream.written.empty() && served.empty(), "an incomplete head reached the responder");
+    check(feed(session, get.substr(get.size() - 1)) == Step::Ready, "the last byte did not complete the head");
+    check(!session.serve_request(stream, respond, ConnectionClock::now()), "a keep-alive request closed the connection");
+    check(session.after_response() && session.head_deadline() > start + limits.head_timeout,
+          "the next head did not begin at the response");
+    check(session.advance_head() == Step::NeedInput, "an idle session did not ask for input");
+
+    // Three requests in one read, one with a body that ends in a later one,
+    // are ready one after another without a read in between.
+    stream.input = "lt" + string(get);
+    check(feed(session, string(get) + "HEAD /two HTTP/1.1\r\nHost: example.test\r\n\r\n" + string(post) +
+                            "Content-Length: 4\r\n\r\nbo") == Step::Ready, "a pipelined head was not ready");
+    check(!session.serve_request(stream, respond, ConnectionClock::now()), "the first pipelined request closed");
+    check(session.advance_head() == Step::Ready, "the second pipelined head was not ready");
+    check(!session.serve_request(stream, respond, ConnectionClock::now()), "the second pipelined request closed");
+    check(session.advance_head() == Step::Ready, "the third pipelined head was not ready");
+    check(!session.serve_request(stream, respond, ConnectionClock::now()), "the third pipelined request closed");
+    // The request the body's read brought along.
+    check(session.advance_head() == Step::Ready, "a head read with the previous body was lost");
+    check(!session.serve_request(stream, respond, ConnectionClock::now()), "the fourth request closed");
+    check(served == std::vector<string>{"GET /parts?q=bolt ", "GET /parts?q=bolt ", "HEAD /two ", "POST /parts bolt",
+                                        "GET /parts?q=bolt "}, "session requests were lost or out of order");
+    check(finished == served.size(), "response_finished was not called once per request");
+    check(stream.written == ok("/parts?q=bolt") + ok("/parts?q=bolt") + ok("/two", true) + ok("/parts") +
+                                ok("/parts?q=bolt"), "session responses were wrong or out of order");
+
+    check(session.advance_head() == Step::NeedInput && session.end_of_input() == ConnectionEnd::PeerClosed,
+          "a close between requests was not a peer close");
+    ConnectionSession cut(limits, ConnectionClock::now());
+    check(feed(cut, get.substr(0, 10)) == Step::NeedInput && cut.end_of_input() == ConnectionEnd::TruncatedRequest,
+          "a close within a head was not a truncated request");
+
+    ConnectionLimits small;
+    small.request.head_bytes = get.size() - 1;
+    ConnectionSession over(small, ConnectionClock::now());
+    stream.written.clear();
+    check(feed(over, get) == Step::Rejected, "an oversized head was not rejected");
+    check(over.reject(stream) == ConnectionEnd::RejectedRequest && stream.closed, "a rejection did not close");
+    check_error(stream.written, "431");
+}
+
 void response_limit() {
     const string large(256 * 1024, 'x');
     const auto responder = [&](const RequestHead&, string_view) { return BufferedResponse{200, large}; };
@@ -732,6 +820,7 @@ int main(int argc, char** argv) {
         {"rejection", rejection},
         {"truncation", truncated},
         {"deadlines", timeouts},
+        {"resumable session", resumable_session},
         {"response limit", response_limit},
 #ifdef NEURA_SERVER_HTTP2_ENABLED
         {"HTTP/2 late answer", http2_late_answer},

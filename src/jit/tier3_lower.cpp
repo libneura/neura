@@ -1889,7 +1889,15 @@ private:
             // An inline text slice (tier3_emit's text_slice) takes six.
             const bool slice = in.op == Op::FastOp && (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::TextSlice) &&
                                in.count == 3;
-            const auto temps = in.op == Op::AllocObject ? 4U : in.op == Op::Append ? 3U : slice ? 6U : 1U;
+            // An inline empty list (tier3_emit's empty_list) takes four.
+            const bool empty_list = in.op == Op::FastOp &&
+                                    (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::AllocEmptyCollection) &&
+                                    in.count == 0 && ((in.imm >> 40) & 1U) != 0;
+            const auto temps = in.op == Op::AllocObject ? 4U
+                             : in.op == Op::Append      ? 3U
+                             : slice                    ? 6U
+                             : empty_list               ? 4U
+                                                        : 1U;
             if (f_.states[in.state].caller != t3::none) {
                 // Inside inlined code the slow path materializes every frame
                 // of the state from its values, as a deoptimization stub does.

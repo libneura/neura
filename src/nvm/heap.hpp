@@ -2189,6 +2189,9 @@ public:
     // the next allocations of the class take lie about this far ahead.
     static constexpr std::int32_t allocator_prefetch_distance() { return Blocks::prefetch_distance; }
     static constexpr std::size_t allocator_class_of(std::size_t bytes) { return Blocks::class_of(bytes); }
+    // The size of an empty list's entry, and the buffer it starts with.
+    static constexpr std::size_t list_entry_bytes() { return sizeof(ListEntry); }
+    static unsigned char* empty_list_data() noexcept { return Blocks::empty_block(); }
     static constexpr std::size_t allocator_class_size(std::size_t c) { return Blocks::sizes[c]; }
     // The block of an object of `fields` fields.
     static constexpr std::size_t object_block_bytes(std::size_t fields) { return object_bytes(fields); }

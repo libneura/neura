@@ -3056,10 +3056,11 @@ private:
             a_.mov(S64, d, scratch);
             check_heap();
         };
-        if (inline_text_slice(ia, step)) {
+        if (inline_text_slice(ia, step) || inline_empty_list(ia, step)) {
             // The common case in machine code; anything else is the call.
             const auto helper = a_.label();
-            text_slice(ia, step, d, helper);
+            if (inline_empty_list(ia, step)) empty_list(ia, step, d, helper);
+            else text_slice(ia, step, d, helper);
             check_heap();
             a_.bind(done);
             cold_.push_back([this, helper, done, call] {
@@ -3085,8 +3086,99 @@ private:
                ia.temps_gpr.size() >= 6 && !t3::concurrent_variant(f_.variant) && H::allocator_largest() >= 128;
     }
 
+    // AllocEmptyCollection (FastOpKind) of a list inline: the fast op's
+    // work, done as an inline AllocObject does it (one cell, within the
+    // small-object allowance) and writing what
+    // Heap::try_fast_create_empty_collection writes. Otherwise `miss`
+    // before anything is written, and the call decides. A concurrent
+    // variant's allocations need the dirty flag: those keep the call.
+    bool inline_empty_list(const mir::InstAllocation& ia, const Step& step) const {
+        return (step.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::AllocEmptyCollection) &&
+               step.arguments == 0 && ((step.imm >> 40) & 1U) != 0 && ia.temps_gpr.size() >= 4 &&
+               !t3::concurrent_variant(f_.variant) && H::list_entry_bytes() <= H::allocator_largest();
+    }
+
+    void empty_list(const mir::InstAllocation& ia, const Step& step, Gpr d, Label miss) {
+        namespace o3 = nvm::tier3::offsets;
+        const Gpr words{ia.temps_gpr.at(0)}, h{ia.temps_gpr.at(1)}, t{ia.temps_gpr.at(2)}, page{ia.temps_gpr.at(3)};
+        const auto type = static_cast<std::uint32_t>((step.imm >> 8) & 0xFFFFFFFFU);
+        const auto width = static_cast<std::uint8_t>((step.imm >> 41) & 0xFU);
+        const auto c = H::allocator_class_of(H::list_entry_bytes());
+        const auto size = H::allocator_class_size(c);
+        const auto free_at = Mem::at(words, static_cast<std::int32_t>(offsetof(H::NativeAllocator, free) + 8 * c));
+        const auto next_at = Mem::at(words, static_cast<std::int32_t>(offsetof(H::NativeAllocator, next) + 8 * c));
+        const auto end_at = Mem::at(words, static_cast<std::int32_t>(offsetof(H::NativeAllocator, end) + 8 * c));
+        const auto last_at = Mem::at(words, static_cast<std::int32_t>(offsetof(H::NativeAllocator, last)));
+        static_assert(H::list_capacity_offset() == 24 && H::list_version_offset() == 32 && H::data_offset() == 16);
+        a_.mov(S64, words, Mem::at(context, o3::allocator));
+        a_.mov(S64, h, last_at);
+        // One cell: within the allowance small objects share (four cells
+        // a handle), or a new one, as allocate() takes it.
+        {
+            const auto checked = a_.label();
+            const auto refill = a_.label();
+            a_.alu(Alu::cmp, S64, h, Mem::at(context, o3::object_limit));
+            a_.jcc(Cond::ae, refill);
+            a_.mov(S64, page, Mem::at(context, o3::object_page));
+            a_.alu(Alu::add, S64, h, Imm32{1});
+            a_.bind(checked);
+            cold_.push_back([this, refill, checked, h, page, t, miss] {
+                a_.bind(refill);
+                check_allocation(h, page, t, miss, 0, true);
+                a_.jmp(checked);
+            });
+        }
+        const auto bump = a_.label();
+        const auto have = a_.label();
+        a_.mov(S64, scratch, free_at);
+        a_.test(S64, scratch, scratch);
+        a_.jcc(Cond::e, bump);
+        a_.mov(S64, t, Mem::at(scratch));
+        a_.mov(S64, free_at, t);
+        a_.prefetch(Mem::at(scratch, H::allocator_prefetch_distance()));
+        a_.bind(have);
+        cold_.push_back([this, bump, have, end_at, next_at, size, miss] {
+            a_.bind(bump);
+            a_.mov(S64, scratch, end_at);
+            a_.alu(Alu::sub, S64, scratch, next_at);
+            a_.alu(Alu::cmp, S64, scratch, imm32(size));
+            a_.jcc(Cond::b, miss);
+            a_.mov(S64, scratch, next_at);
+            a_.alu(Alu::add, S64, next_at, imm32(size));
+            a_.jmp(have);
+        });
+        // The list: header, no elements, the shared empty buffer, capacity
+        // and version 0.
+        a_.mov_constant(t, std::uint64_t{static_cast<std::uint8_t>(nvm::EntryKind::List)} |
+                               (std::uint64_t{width} << 16) | (std::uint64_t{width} << 24) |
+                               (std::uint64_t{type} << 32));
+        a_.mov(S64, Mem::at(scratch, 0), t);
+        a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::count_offset())), Imm32{0});
+        a_.mov_constant(t, reinterpret_cast<std::uint64_t>(H::empty_list_data()));
+        a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::data_offset())), t);
+        a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::list_capacity_offset())), Imm32{0});
+        a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::list_version_offset())), Imm32{0});
+        // Its handle: the page's entry, the flat table (the allowance is
+        // below its limit), its live count, the last handle.
+        a_.mov(S32, t, h);
+        a_.alu(Alu::and_, S32, t, imm32(H::handle_page_mask()));
+        a_.mov(S64, Mem::at(page, t, 8, static_cast<std::int32_t>(H::page_entries_offset())), scratch);
+        a_.mov(S64, t, Mem::at(context, o3::flat_handles));
+        a_.mov(S64, Mem::at(t, h, 8, 0), scratch);
+        a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_live_offset())), Imm32{1});
+        a_.mov(S64, last_at, h);
+        a_.mov(S64, page, Mem::at(context, o3::live_cells));
+        a_.mov(S64, t, Mem::at(page));
+        count_cells(1, t, page);
+        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_allocations), Imm32{1});
+        a_.mov(S64, d, h);
+    }
+
     void text_slice(const mir::InstAllocation& ia, const Step& step, Gpr d, Label miss) {
         namespace o3 = nvm::tier3::offsets;
+        // A slice charges more cells than the small-object allowance
+        // (object_limit) reserves for its handle: it ends the allowance.
+        discard_object_limit();
         // The largest payload inline: a 24-byte header plus 104 bytes is the
         // 128-byte class, below which the classes are 8 bytes apart.
         constexpr std::uint64_t max_inline = 128 - H::inline_data_offset();
@@ -3257,6 +3349,9 @@ private:
         a_.jcc(Cond::ae, slow);
         cells_fit(1 + fields, t, slow);
         if (small) {
+            // For one cell cells_fit leaves next_collection in scratch and
+            // live in t: make it the room as for more.
+            if (fields == 0) a_.alu(Alu::sub, S64, scratch, t);
             // scratch holds next_collection - live. Reserve conservatively
             // for four cells per handle, including mixed object layouts.
             // Clamp before adding to avoid wrapping near the handle limit.

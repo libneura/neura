@@ -289,6 +289,12 @@ ServeResult AcceptedConnection::serve_observed(const ObservedTcpResponder& respo
     return {serve_observed_tcp_connection(state->socket.release(), respond, state->limits.http, close,
                                           SocketSetup::Options), std::nullopt};
 }
+
+bool AcceptedConnection::plain_http1() const { return state_ && !state_->tls && !state_->limits.http.http2.cleartext; }
+
+const ConnectionLimits& AcceptedConnection::limits() const { return state_->limits.http; }
+
+platform::native_socket AcceptedConnection::release_socket() { return state_->socket.release(); }
 #endif
 
 ListenerSet::ListenerSet(std::span<const ListenEndpoint> endpoints, ListenerLimits limits)

@@ -18,6 +18,7 @@
 #include "server/prepared_mux_worker.hpp"
 #ifdef __linux__
 #include "server/prepared_mux_supervisor.hpp"
+#include "server/http_reactor.hpp"
 #include "server/http_writer_bridge.hpp"
 #endif
 #include "server/json_line.hpp"
@@ -58,6 +59,7 @@
 #include <vector>
 
 #include "platform/environment.hpp"
+#include "platform/blocking_hook.hpp"
 #include "platform/host_memory.hpp"
 
 #ifdef _WIN32
@@ -82,6 +84,7 @@
 #endif
 
 #ifdef __linux__
+#include <sched.h>
 #include <sys/syscall.h>
 #endif
 
@@ -155,6 +158,10 @@ constexpr std::string_view usage =
     "  --scheduler-workers N          workers for auto or parallel (default: CPU/cgroup auto)\n"
     "  --service-mode standard|multicore  host service profile (default standard)\n"
     "  --isolation process|in-process isolate each request in a worker process (default) or in-process\n"
+#ifdef __linux__
+    "  --in-process-executors N|auto  with --isolation=in-process, serve plain HTTP/1.1 connections from N\n"
+    "                                 event loops (auto: one per CPU) instead of a thread each (default 0: off)\n"
+#endif
     "  --snapshot-init off|auto|require  reuse verified shared image/tier initialization (default auto)\n"
     "  --allow-fs[=prefix,...], --allow-net, --allow-env\n"
     "  --allow-http-client[=origin,...], --deny-http-client\n"
@@ -225,6 +232,9 @@ struct HostOptions {
     std::size_t scheduler_workers = 0;
     enum class ServiceMode { Standard, Multicore } service_mode = ServiceMode::Standard;
     enum class IsolationMode { Process, InProcess } isolation = IsolationMode::Process;
+    // Event loops for plain HTTP/1.1 connections in in-process mode; 0 gives
+    // every connection a thread.
+    std::size_t executors = 0;
     enum class SnapshotInitMode { Off, Auto, Require } snapshot_init = SnapshotInitMode::Auto;
 };
 
@@ -275,6 +285,16 @@ void read_config_file(const fs::path& path, HostOptions& options) {
         options.config[key] = line.substr(equals + 1);
     }
 }
+
+#ifdef __linux__
+// The CPUs this process may run on.
+std::size_t available_processors() {
+    cpu_set_t allowed;
+    CPU_ZERO(&allowed);
+    if (::sched_getaffinity(0, sizeof allowed, &allowed) != 0) return std::max(1u, std::thread::hardware_concurrency());
+    return static_cast<std::size_t>(std::max(1, CPU_COUNT(&allowed)));
+}
+#endif
 
 HostOptions read_options(int argc, char** argv) {
     HostOptions options;
@@ -390,6 +410,12 @@ HostOptions read_options(int argc, char** argv) {
             if (mode == "process") options.isolation = HostOptions::IsolationMode::Process;
             else if (mode == "in-process") options.isolation = HostOptions::IsolationMode::InProcess;
             else throw std::runtime_error("--isolation expects process or in-process");
+#ifdef __linux__
+        } else if (is(arg, "--in-process-executors")) {
+            const auto count = value_of(i, arg, "--in-process-executors");
+            options.executors = count == "auto" ? available_processors()
+                                                : parse_count("--in-process-executors", count, 0, 256);
+#endif
         } else if (is(arg, "--snapshot-init")) {
             const auto mode = value_of(i, arg, "--snapshot-init");
             if (mode == "off") options.snapshot_init = HostOptions::SnapshotInitMode::Off;
@@ -462,6 +488,8 @@ HostOptions read_options(int argc, char** argv) {
             throw std::runtime_error("--snapshot-init=off conflicts with --worker-start=zygote");
         options.zygote = false;
     }
+    if (options.executors > 0 && options.isolation != HostOptions::IsolationMode::InProcess)
+        throw std::runtime_error("--in-process-executors requires --isolation=in-process");
     if (options.scheduler_workers > 0 &&
         options.scheduler_mode == neura::nvm::SchedulerMode::Reference) {
         throw std::runtime_error("--scheduler-workers requires --scheduler=auto or --scheduler=parallel");
@@ -831,6 +859,8 @@ public:
 
         const auto route = web_ ? web_->route(head) : WebRoute{};
         if (route.kind == WebRoute::Kind::File || route.kind == WebRoute::Kind::Development) {
+            // Reads files, and may wait for a render worker.
+            neura::platform::before_blocking();
             count_response(web_->respond(writer, route, options_.limits.http.response_bytes, image_digest_));
             return;
         }
@@ -968,6 +998,12 @@ public:
         std::lock_guard lock(log_mutex_);
         std::cerr << line << std::flush;
     }
+
+#ifdef __linux__
+    // Called once, before the first connection; the host then answers with
+    // the reactor's metrics too.
+    void count_reactor(const http::Reactor& reactor) { reactor_.store(&reactor, std::memory_order_release); }
+#endif
 
     std::size_t in_flight() const { return in_flight_.load(); }
     void response_written() { --in_flight_; }
@@ -1159,6 +1195,10 @@ private:
         waiting_.fetch_add(1, std::memory_order_relaxed);
         SlotWaiter self(peer);
         const auto place = slot_waiters_.insert(slot_waiters_.end(), &self);
+        // In the queue, so the slot can be granted meanwhile.
+        lock.unlock();
+        neura::platform::before_blocking();
+        lock.lock();
         for (;;) {
             if (self.granted || draining.load(std::memory_order_acquire)) break;
             if (self.wake.wait_until(lock, deadline) == std::cv_status::timeout) break;
@@ -2080,17 +2120,63 @@ private:
 
     class InProcessSqlExchange final : public neura::nvm::SqlExchange {
     public:
-        explicit InProcessSqlExchange(std::shared_ptr<neura::sql::Session> session) : session_(std::move(session)) {}
+        // `remote`: some pool is a server across a connection, not SQLite.
+        InProcessSqlExchange(std::shared_ptr<neura::sql::Session> session, bool remote)
+            : session_(std::move(session)), remote_(remote) {}
 
         neura::nvm::SqlAnswer call(neura::nvm::SqlOperation operation,
                                    const std::vector<neura::nvm::HostValue>& arguments) override {
+            if (remote_ || waits(operation)) neura::platform::before_blocking();
             std::lock_guard lock(session_mutex_);
             return SqlHost::call(session_.get(), operation, arguments);
         }
 
     private:
+        // On SQLite: what takes the write lock or syncs the file. A read ends
+        // sooner than a loop changes hands, and the wait for a pool's lease
+        // has its own hook (sql_engine.cpp).
+        static bool waits(neura::nvm::SqlOperation operation) {
+            using enum neura::nvm::SqlOperation;
+            return operation == Begin || operation == Commit || operation == Rollback || operation == Execute;
+        }
+
         std::shared_ptr<neura::sql::Session> session_;
+        bool remote_;
         std::mutex session_mutex_;
+    };
+
+    // Whether a host service of an in-process run returns without waiting for
+    // anything but the client's connection, whose waits have their own hook.
+    static bool returns_at_once(std::string_view name) {
+        return name.starts_with("neura.http.server.") || name.starts_with("neura.app.") ||
+               name.starts_with("neura.sql.") || // InProcessSqlExchange decides.
+               name.starts_with("neura.entropy.") || name.starts_with("neura.memory.lock.") ||
+               name.starts_with("neura.console.write") || name == "neura.clock.wall" ||
+               name == "neura.clock.monotonic" || name == "neura.env.get" || name == "neura.process.exit" ||
+               name == "neura.process.generation";
+    }
+
+    // Any other service: its caller may wait in it, so an executor thread
+    // gives its loop away first.
+    class WaitingService final : public neura::nvm::HostService {
+    public:
+        explicit WaitingService(neura::nvm::HostService& service) : service_(service) {}
+        const neura::nvm::HostSignature& signature() const override { return service_.signature(); }
+        neura::nvm::HostCompletion invoke(const neura::nvm::HostRequest& request) override {
+            neura::platform::before_blocking();
+            return service_.invoke(request);
+        }
+        bool overlapping() const override { return service_.overlapping(); }
+        bool cancellable() const override { return service_.cancellable(); }
+        std::variant<neura::nvm::HostCompletion, neura::nvm::PendingOperation> begin(
+            const neura::nvm::HostRequest& request) override {
+            neura::platform::before_blocking();
+            return service_.begin(request);
+        }
+        neura::nvm::BackgroundWork* background() const override { return service_.background(); }
+
+    private:
+        neura::nvm::HostService& service_;
     };
 
     // What an in-process run needs besides its request: the host registry,
@@ -2102,6 +2188,7 @@ private:
     // runner resets the VM before the next run or drops it.
     struct RunnerSlot {
         std::unique_ptr<neura::runner::Host> host; // Built by the first request that leases the slot.
+        std::deque<WaitingService> waiting; // With executors: around the services in `bindings` that wait.
         neura::nvm::Bindings bindings;
         neura::nvm::ReusableRunner runner; // Refers to `host`'s services through `bindings`: destroyed first.
     };
@@ -2163,7 +2250,7 @@ private:
         InProcessServerExchange exchange(*this, request, std::move(filtered), body, writer, deadline,
                                          route, session, outcome, cancelled);
         std::optional<InProcessSqlExchange> sql_exchange;
-        if (sql_enabled) sql_exchange.emplace(sql_session);
+        if (sql_enabled) sql_exchange.emplace(sql_session, options_.postgres);
         neura::nvm::Capabilities caps = options_.capabilities;
         caps.clock = true;
         caps.entropy = true;
@@ -2202,11 +2289,23 @@ private:
                 if (inproc_dns_pool_) slot.host->services.attach_post_fork_dns_pool(inproc_dns_pool_);
                 if (inproc_fs_pool_) slot.host->services.attach_post_fork_fs_pool(inproc_fs_pool_);
                 slot.bindings = neura::nvm::bind(*inproc_image_, slot.host->registry);
+                if (options_.executors > 0) {
+                    for (auto*& service : slot.bindings.services) {
+                        if (service == nullptr || returns_at_once(service->signature().name)) continue;
+                        service = &slot.waiting.emplace_back(*service);
+                    }
+                }
             }
             auto& run_host = *slot.host;
             run_host.application.reset(&exchange, caps.http_server, caps.app, options_.limits.http.response_bytes);
             if (sql_enabled) run_host.sql.reset(&*sql_exchange, true);
             run_host.services.set_request_deadline(limits.request_deadline);
+            // An image with tasks, or a parallel scheduler, waits in the run
+            // itself while every task does.
+            if (inproc_image_->transferable_layouts ||
+                options_.scheduler_mode == neura::nvm::SchedulerMode::Parallel || slot.bindings.background_work.value_or(true)) {
+                neura::platform::before_blocking();
+            }
             const auto result = neura::runner::run_bound_reusable(
                 slot.runner, *inproc_image_, run_host, slot.bindings, limits, false);
             // Only a run that ended normally leaves its slot to the next request.
@@ -2219,6 +2318,7 @@ private:
                 status = result.status;
             }
         } else {
+            neura::platform::before_blocking(); // The trace is written before the run ends.
             neura::runner::Host run_host(caps, &exchange, options_.limits.http.response_bytes,
                                          sql_exchange ? &*sql_exchange : nullptr, inproc_image_.get());
             run_host.services.hide_environment([this](std::string_view name) { return secret_variable(name); });
@@ -2345,6 +2445,18 @@ private:
             add("neura_inproc_runner_slots_built", "gauge", "In-process runner slots that exist, at most S-1.",
                 {{"", built}});
             add("neura_inproc_runner_slots_busy", "gauge", "In-process runner slots serving a request.", {{"", busy}});
+#ifdef __linux__
+            if (const auto* reactor = reactor_.load(std::memory_order_acquire)) {
+                const auto stats = reactor->stats();
+                add("neura_inproc_executor_connections", "gauge", "Connections the event loops hold.",
+                    {{"", stats.connections}});
+                add("neura_inproc_executor_threads", "gauge", "Threads of the event loops, their waiting requests and spares.",
+                    {{"", stats.threads}});
+                add("neura_inproc_executor_handoffs_total", "counter",
+                    "Event loops that changed threads: before a wait, and because of a long request.",
+                    {{"{cause=\"wait\"}", stats.handed_over}, {"{cause=\"long\"}", stats.taken_over}});
+            }
+#endif
         }
         add("neura_workers_running", "gauge", "Worker slots in use (S-1): a slot is held until its worker is reaped.",
             {{"", running}});
@@ -2683,6 +2795,9 @@ private:
     std::mutex runner_slots_mutex_;
     std::vector<std::unique_ptr<RunnerSlot>> runner_slots_;
     std::size_t runner_slots_busy_ = 0;
+#ifdef __linux__
+    std::atomic<const http::Reactor*> reactor_{nullptr};
+#endif
 
     std::mutex log_mutex_;
     std::jthread reaper_;
@@ -3241,6 +3356,18 @@ int serve(HostOptions options, const char* argv0) {
         return 1;
     }
     if (options.local_hosts) host->allow_local_hosts(listeners->endpoints());
+#ifdef __linux__
+    std::optional<http::Reactor> reactor; // After the host, which its requests use.
+    if (options.executors > 0) {
+        // More loops than S-1 slots could only wait for one.
+        reactor.emplace(http::Reactor::Options{std::min(options.executors, options.max_workers)},
+                        [counted](const http::RequestHead& head, http::RequestBody& body, http::ResponseWriter& writer,
+                                  http::ConnectionClock::time_point deadline, const std::string& peer) {
+                            counted->handle(head, body, writer, deadline, peer, false);
+                        });
+        host->count_reactor(*reactor);
+    }
+#endif
     host->mark_ready();
     for (const auto& endpoint : listeners->endpoints()) print_endpoint("listening on", endpoint);
     std::cout << "neura-server-host: ready" << std::endl;
@@ -3279,6 +3406,12 @@ int serve(HostOptions options, const char* argv0) {
         }
         if (accepted.status != http::AcceptStatus::Accepted) continue;
         auto connection = std::move(*accepted.connection);
+#ifdef __linux__
+        if (reactor && connection.plain_http1()) {
+            reactor->adopt(std::move(connection));
+            continue;
+        }
+#endif
         auto finished = std::make_shared<std::atomic<bool>>(false);
         Host* raw = host.get();
         std::string peer(connection.peer_address());

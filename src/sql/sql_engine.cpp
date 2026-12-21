@@ -1,6 +1,7 @@
 #include "sql/sql_engine.hpp"
 
 #include "nvm/providers.hpp"
+#include "platform/blocking_hook.hpp"
 #include "platform/text.hpp"
 #include "sql/sql_providers.hpp"
 
@@ -106,6 +107,7 @@ Status Pool::acquire(const Wait& wait, std::chrono::nanoseconds limit, std::uniq
                                        " acquires waiting (S-10)");
         }
         ++waiting_;
+        platform::before_blocking();
         const bool woke = available_.wait_until(lock, deadline, [&] {
             return !idle_.empty() || open_ < config_.max_connections || wait.cancel_requested();
         });

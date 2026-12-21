@@ -42,6 +42,8 @@ KILL = getattr(signal, "SIGKILL", 9)
 # HTTP/1.1 on the same listeners, and the admin listener is always HTTP/1.1.
 PROTOCOL = "http/1.1"
 HTTP2_CLIENT = None
+# --host-options: options every host is started with, before a test's own.
+HOST_OPTIONS = []
 ADMIN_PORTS = set()
 
 
@@ -56,7 +58,7 @@ class Host:
         self.err_path = Path(tempfile.mkstemp(prefix="host-", suffix=".err", dir=args.work)[1])
         self.err = open(self.err_path, "w")
         h2c = ["--h2c"] if PROTOCOL == "h2c" else []
-        command = [args.host, "--listen", "127.0.0.1:0", *h2c, *options, str(image)]
+        command = [args.host, "--listen", "127.0.0.1:0", *h2c, *HOST_OPTIONS, *options, str(image)]
         self.process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=self.err, text=True,
                                         env=env, **NEW_GROUP)
         self.executable = Path(args.host).name
@@ -616,7 +618,7 @@ def test_out_of_descriptors(args, image):
         resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
 
     h2c = ["--h2c"] if PROTOCOL == "h2c" else []
-    command = [args.host, "--listen", "127.0.0.1:0", *h2c, "--no-startup-check", "--max-connections", "1000", str(image)]
+    command = [args.host, "--listen", "127.0.0.1:0", *h2c, *HOST_OPTIONS, "--no-startup-check", "--max-connections", "1000", str(image)]
     err = Path(tempfile.mkstemp(prefix="host-", suffix=".err", dir=args.work)[1])
     with open(err, "w") as stderr:
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=stderr, text=True, preexec_fn=limit)
@@ -887,15 +889,6 @@ def test_streamed_request_body(args, image):
         response = connection.getresponse()
         check(response.status == 200 and response.read() == b"received 10 in 1 reads\n", "after the early answer")
         connection.close()
-        # The worker streams 4 MB back before it reads a 4 MB body: neither
-        # side may block the other.
-        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
-        connection.request("POST", "/stream-first", body=b"x" * 4_000_000)
-        response = connection.getresponse()
-        data = response.read()
-        check(response.status == 200 and len(data) == 4_000_000 + len(b"read 4000000")
-              and data.endswith(b"read 4000000"), f"stream before the body: {response.status} {len(data)} {data[-20:]!r}")
-        connection.close()
         # A slow client: the handler reads the body as it comes.
         with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
             sock.sendall(b"POST /upload HTTP/1.1\r\nHost: t\r\nContent-Length: 6\r\nConnection: close\r\n\r\nabc")
@@ -903,6 +896,25 @@ def test_streamed_request_body(args, image):
             sock.sendall(b"def")
             reply = read_until_close(sock)
         check(status_of(reply) == 200 and reply.endswith(b"received 6 in 2 reads\n"), f"slow body: {reply!r}")
+    finally:
+        host.stop()
+
+
+def test_stream_before_body(args, image):
+    """The worker streams 4 MB back before it reads a 4 MB body: neither side may block the other.
+
+    Not for --isolation=in-process: a handler writes to its client itself there, so this one and a
+    client that sends its whole body first wait for each other until S-8.
+    """
+    host = Host(args, image, "--config", "streamed_body=yes", "--max-body-bytes", "64000000")
+    try:
+        connection = http.client.HTTPConnection("127.0.0.1", host.port, timeout=60)
+        connection.request("POST", "/stream-first", body=b"x" * 4_000_000)
+        response = connection.getresponse()
+        data = response.read()
+        check(response.status == 200 and len(data) == 4_000_000 + len(b"read 4000000")
+              and data.endswith(b"read 4000000"), f"stream before the body: {response.status} {len(data)} {data[-20:]!r}")
+        connection.close()
     finally:
         host.stop()
 
@@ -1443,6 +1455,81 @@ def test_in_process_slots(args, image):
         host.stop()
 
 
+def labelled_metric(port, sample):
+    for line in request(port, "GET", "/metrics")[2].decode().splitlines():
+        if line.startswith(sample + " "):
+            return int(line.rsplit(" ", 1)[1])
+    return None
+
+
+def test_in_process_executors(args, image):
+    # One event loop for every connection: a request that waits or computes
+    # for long must not hold up another connection's, and an idle connection
+    # must not hold a thread.
+    refused = subprocess.run([args.host, "--listen", "127.0.0.1:0", "--in-process-executors", "1", str(image)],
+                             capture_output=True, text=True, timeout=30)
+    check(refused.returncode == 1 and "requires --isolation=in-process" in refused.stderr,
+          f"executors without in-process mode: {refused.returncode} {refused.stderr[-200:]}")
+    host = Host(args, image, "--isolation=in-process", "--in-process-executors", "1", "--max-workers", "4",
+                "--max-client-workers", "4", "--max-steps", "100000000000", "--request-timeout", "3",
+                "--admin-listen", "127.0.0.1:0")
+    connections = []
+    try:
+        admin = host.ports["admin"]
+
+        def handoffs(cause):
+            return labelled_metric(admin, f'neura_inproc_executor_handoffs_total{{cause="{cause}"}}')
+
+        quick = http.client.HTTPConnection("127.0.0.1", host.port, timeout=30)
+
+        def ask(path):
+            quick.request("GET", path)
+            response = quick.getresponse()
+            return response.status, response.read()
+
+        for n in range(50):
+            check(ask(f"/isolation?{n}") == (200, f"/{n}".encode()), "state left behind on a loop")
+        check(handoffs("wait") == 0, f"requests that wait for nothing gave the loop away: {handoffs('wait')}")
+        for path, cause in (("/sleep", "wait"), ("/spin-forever", "long")):
+            before = handoffs(cause)
+            results = []
+            thread = threading.Thread(target=lambda path=path: results.append(request(host.port, "GET", path)[0]))
+            started = time.time()
+            thread.start()
+            while metric(admin, "neura_workers_running") != 1 and time.time() - started < 2:
+                time.sleep(0.005)
+            times = []
+            for n in range(20):
+                asked = time.time()
+                check(ask(f"/isolation?{path}{n}") == (200, f"/{path}{n}".encode()), f"beside {path}")
+                times.append(time.time() - asked)
+            check(sorted(times)[10] < 0.05 and max(times) < 1 and time.time() - started < 2.5,
+                  f"requests waited behind {path}: {times}")
+            thread.join()
+            check(results == [504], f"{path}: {results}")
+            check(handoffs(cause) > before, f"{path} did not change the loop's thread")
+            check(ask("/isolation?after") == (200, b"/after"), f"fresh state after {path}")
+        quick.close()
+
+        # Each idle connection has been served once.
+        for _ in range(300):
+            connection = http.client.HTTPConnection("127.0.0.1", host.port, timeout=30)
+            connection.request("GET", "/hello")
+            check(connection.getresponse().read() == b"hello from http\n", "one of many connections")
+            connections.append(connection)
+        held = metric(admin, "neura_inproc_executor_connections")
+        threads = len(os.listdir(f"/proc/{host.process.pid}/task"))
+        check(held == 300 and threads <= 40, f"300 idle connections: {held} held, {threads} threads")
+        # They do not hold up the drain either.
+        started = time.time()
+        code = host.stop()
+        check(code == 0 and time.time() - started < 3, f"drain with idle connections: {code}")
+    finally:
+        for connection in connections:
+            connection.close()
+        host.stop()
+
+
 def test_parallel_isolation(args, image):
     with tempfile.TemporaryDirectory(dir=args.work) as directory:
         host = Host(args, image, "--scheduler=parallel", "--scheduler-workers=2", "--isolation=in-process",
@@ -1766,7 +1853,7 @@ def test_http2_reload(args, image):
 
 
 def main():
-    global PROTOCOL, HTTP2_CLIENT  # noqa: PLW0603 - set once from the command line
+    global PROTOCOL, HTTP2_CLIENT, HOST_OPTIONS  # noqa: PLW0603 - set once from the command line
     parser = argparse.ArgumentParser()
     parser.add_argument("--neura", required=True)
     parser.add_argument("--host", required=True)
@@ -1778,12 +1865,15 @@ def main():
                         help="the curl has no HTTP/2 (a Windows runner): skip the checks that need it")
     parser.add_argument("--tls", action="store_true")
     parser.add_argument("--fault-preload", help="tests/server/host_fault_preload.cpp built as a shared object (Linux)")
-    parser.add_argument("--only")
+    parser.add_argument("--only", help="the tests to run, separated by commas")
+    parser.add_argument("--host-options", default="", help="options for every host, separated by spaces")
     parser.add_argument("--http2-client", help="tests/server/http2_test_client.cpp, in builds with HTTP/2")
     parser.add_argument("--protocol", choices=["http/1.1", "h2c"], default="http/1.1")
     args = parser.parse_args()
     PROTOCOL = args.protocol
     HTTP2_CLIENT = args.http2_client
+    HOST_OPTIONS = args.host_options.split()
+    only = args.only.split(",") if args.only else []
     if PROTOCOL == "h2c" and not HTTP2_CLIENT:
         print("--protocol h2c needs --http2-client")
         return 1
@@ -1794,10 +1884,11 @@ def main():
     if build.returncode != 0:
         print(build.stdout + build.stderr)
         return 1
-    tests = [test_basic, test_worker_reset, test_limits, test_step_limit, test_streaming, test_streamed_request_body, test_http_body_adapters,
-             test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_zygote_restart,
+    tests = [test_basic, test_worker_reset, test_limits, test_step_limit, test_streaming, test_streamed_request_body,
+             test_stream_before_body, test_http_body_adapters, test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_zygote_restart,
              test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check, test_host_memory_failure,
-             test_in_process_resolver, test_in_process_deadline, test_in_process_slots, test_parallel_isolation, test_record_replay, test_without_host, test_tls,
+             test_in_process_resolver, test_in_process_deadline, test_in_process_slots, test_in_process_executors,
+             test_parallel_isolation, test_record_replay, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
              test_slow_bodies, test_out_of_descriptors, test_hostile_worker, test_worker_answers,
              test_confinement]
@@ -1807,12 +1898,17 @@ def main():
     # makes the host's send of the Assign fail on Linux only: on macOS the
     # send succeeds and the request waits for its deadline (504). The retry
     # it checks is the host's own code, the same on every system.
-    linux_only = {"test_in_process_resolver", "test_dead_ready_worker", "test_zygote_restart", "test_process_bound", "test_refused_assignment",
+    linux_only = {"test_in_process_resolver", "test_in_process_executors",
+                  "test_dead_ready_worker", "test_zygote_restart", "test_process_bound", "test_refused_assignment",
                   "test_slow_bodies", "test_out_of_descriptors", "test_confinement"}
     # Windows finds the workers in a process snapshot instead of /proc.
     windows_too = {"test_dead_ready_worker", "test_process_bound"}
+    unknown = set(only) - {test.__name__ for test in tests}
+    if unknown:
+        print("no such test:", ", ".join(sorted(unknown)))
+        return 1
     for test in tests:
-        if args.only and args.only != test.__name__:
+        if only and test.__name__ not in only:
             continue
         if test.__name__ in linux_only and not LINUX and not (WINDOWS and test.__name__ in windows_too):
             print("--", test.__name__, "skipped: needs Linux (/proc, the worker zygote)", flush=True)

@@ -1197,6 +1197,12 @@ private:
             break;
         }
         case StateOp::ReadGlobal:
+            if (const auto bits = constant_global(exit.immediate)) {
+                // Every run starts it at its initializer and nothing
+                // writes it, so the load always reads these bits.
+                result = constant(*bits, result_type);
+                break;
+            }
             heap_check(Op::CheckGlobalInit, none, none, exit.immediate, state);
             result = heap_op(Op::LoadGlobal, result_type, none, none, none, none, exit.immediate);
             break;
@@ -2153,9 +2159,47 @@ private:
         }
     }
 
+    // The value of global `index` if it is a scalar that every run
+    // initializes from a constant and no exit in the image writes: a
+    // module `const`. Its load then always yields the initializer's bits,
+    // the word initialize_globals() stores. References are left alone:
+    // their handles differ between runs that share a TierCache.
+    std::optional<std::uint64_t> constant_global(std::uint32_t index) {
+        if (index >= image_.globals.size()) return {};
+        const auto& global = image_.globals[index];
+        if (global.initializer == nvr::absent || global.initializer >= image_.constants.size() ||
+            global.type >= image_.types.size()) return {};
+        const auto& value = image_.constants[global.initializer];
+        const auto& type = image_.types[global.type];
+        if (nvr::is_reference(type.kind) || value.type >= image_.types.size()) return {};
+        const auto& stored = image_.types[value.type];
+        if (nvr::is_reference(stored.kind) || stored.kind == nvr::TypeKind::Text ||
+            stored.kind == nvr::TypeKind::Bytes || nvr::is_static_object_constant(stored, value) ||
+            value.payload.size() > 8) return {};
+        if (written_globals_.empty()) {
+            written_globals_.assign(image_.globals.size() + 1, 0);
+            written_globals_.back() = 1;
+            for (const auto& function : image_.functions)
+                for (const auto& block : function.blocks)
+                    for (const auto& exit : block.exits) {
+                        if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::WriteGlobal) continue;
+                        const auto count = std::max<std::size_t>(exit.arguments.size(), 1);
+                        for (std::size_t i = 0; i < count; ++i) {
+                            const auto at = std::size_t{exit.immediate} + i;
+                            if (at < image_.globals.size()) written_globals_[at] = 1;
+                        }
+                    }
+        }
+        if (written_globals_[index]) return {};
+        std::uint64_t bits = 0;
+        for (std::size_t b = 0; b < value.payload.size(); ++b) bits |= std::uint64_t{value.payload[b]} << (8 * b);
+        return bits;
+    }
+
     const nvr::Image& image_;
     const tier2::Region& region_;
     const Variant variant_;
+    std::vector<std::uint8_t> written_globals_;
     const bool inline_callee_;
     nvr::TypeSystem types_{image_};
     Function* f_ = nullptr;

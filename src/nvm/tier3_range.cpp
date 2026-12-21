@@ -997,6 +997,38 @@ Round eliminate(Function& f, const Cfg& cfg, const Analysis& analysis, Counts& c
                 }
                 continue;
             }
+            // An unchecked unsigned conversion of a value that already fits
+            // its target, or a low-bit mask that keeps every bit the value
+            // can have, leaves the word as it was: use the operand. Unsigned
+            // values are held zero-extended, so the bits are the same at
+            // either width.
+            if (in.op == Op::Lift && (in.flags & Checked) == 0 && tracked(in) && in.operands[0] != none &&
+                f.insts[in.operands[0]].type.type == Type::Int) {
+                std::uint32_t same = none;
+                if (in.lifted.op == lift::Opcode::ConvertInteger && !in.lifted.is_signed && !in.lifted.to_signed &&
+                    in.lifted.to_width != 0) {
+                    const auto x = analysis.refined(in.operands[0], node);
+                    if (!x.bottom && x.u.lo >= 0 && x.u.hi <= umax(in.lifted.to_width)) same = in.operands[0];
+                } else if (in.lifted.op == lift::Opcode::BitAnd && in.operands[1] != none &&
+                           f.insts[in.operands[1]].type.type == Type::Int) {
+                    for (unsigned side = 0; side < 2 && same == none; ++side) {
+                        const auto mask = in.operands[side];
+                        const auto value = in.operands[1 - side];
+                        if (f.insts[mask].op != Op::Const) continue;
+                        const auto c = f.insts[mask].imm;
+                        if ((c & (c + 1)) != 0) continue;
+                        const auto x = analysis.refined(value, node);
+                        if (!x.bottom && x.u.lo >= 0 && x.u.hi <= static_cast<i128>(c)) same = value;
+                    }
+                }
+                if (same != none) {
+                    repl.set(id, same);
+                    gone[id] = 1;
+                    ++counts[in.lifted.op == lift::Opcode::BitAnd ? "copy.and" : "copy.convert"];
+                    round.changed = true;
+                    continue;
+                }
+            }
             if (in.op == Op::Lift) continue;
             if (in.op == Op::CheckIndex && prove_bounds) {
                 const auto x = analysis.refined(in.operands[0], node);

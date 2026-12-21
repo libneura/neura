@@ -105,9 +105,17 @@ const t3::Function* native_ir(nvm::TierCache& cache, std::uint32_t function) {
 }
 
 // Whether some frame state of `ir` is an inlined frame of `function`.
+// A frame state of an inlined frame names the callee, as does every
+// instruction its body left. A callee none of whose checks remain, such as
+// one whose module constants folded and whose arithmetic was proved in
+// range, has no state of its own but still has code. The function's own
+// code says nothing about inlining it into itself.
 bool inlines(const t3::Function& ir, std::uint32_t function) {
     return std::any_of(ir.states.begin(), ir.states.end(),
-                       [&](const t3::FrameState& state) { return state.caller != t3::none && state.function == function; });
+                       [&](const t3::FrameState& state) { return state.caller != t3::none && state.function == function; }) ||
+           (function != ir.function &&
+            std::any_of(ir.insts.begin(), ir.insts.end(),
+                        [&](const t3::Inst& in) { return in.origin_function == function; }));
 }
 
 std::uint64_t deoptimizations(const nvm::NativeCounts& n) {

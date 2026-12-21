@@ -1,0 +1,58 @@
+{
+  "plan": "neura-vs-java-score-v1",
+  "declared": "2026-12-21, before any comparison measurement; changing this file voids results collected under it",
+  "north_star": "weighted geometric mean of sustainable successful throughput ratios Neura/Java over W1-W10 >= 1.50 (docs/design/NVMMulticoreScheduler.md 14.1, 14.11, 14.12)",
+  "weights": {
+    "w1": 0.15, "w2": 0.18, "w3": 0.15, "w4": 0.10, "w5": 0.05,
+    "w6": 0.05, "w7": 0.12, "w8": 0.12, "w9": 0.04, "w10": 0.04
+  },
+  "mandatory": ["w1", "w2", "w3", "w4", "w7", "w8", "w6"],
+  "p99_ms": {"w1": 2, "w2": 10, "w3": 25, "w4": 10, "w7": 30, "w8": 10, "w9": 5000, "w10": 200},
+  "deadline_ms": {"w1": 100, "w2": 100, "w3": 100, "w4": 100, "w7": 100, "w8": 100, "w9": 10000, "w10": 1000},
+  "max_failure_fraction_exclusive": 0.001,
+  "min_achieved_over_offered": 0.99,
+  "cpus": {"service": "0-1", "generator_and_dependencies": "2-3"},
+  "connections": 64,
+  "prewarm_seconds": 20,
+  "warmup_seconds": 2,
+  "measure_seconds": 8,
+  "closed_loop": "one window after the prewarm, same service instance; reported as peak, never as the sustainable rate",
+  "ladder_fractions_of_own_closed_loop": [1.05, 0.95, 0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.25, 0.15, 0.08, 0.04],
+  "ladder_rule": "open loop, latency from scheduled arrival, descending; the sustainable throughput of a run is the successful rate of the first passing step; a run with no passing step sustains no rate under the SLO",
+  "repetitions": 3,
+  "statistic": "median over repetitions; engine order alternates; min and max reported",
+  "ratio": "median sustainable rate of Neura / median sustainable rate of Java, per Neura engine",
+  "aggregate": {
+    "sustainable": "weighted geomean of the sustainable ratios over the workloads with a result for both engines, weights renormalised; labelled partial unless all ten ran; not qualified (no number) if a mandatory workload that ran has no passing step for Neura",
+    "peak": "weighted geomean of closed-loop peak ratios, diagnostic only"
+  },
+  "workload_scores": {
+    "w5": "idle keep-alive connections per GiB of incremental service memory (PSS of the process tree) at the largest level both engines complete with zero failures; ratio Neura/Java",
+    "w6": "each engine gets its own W1 sustainable rate C: 20 s at 0.8C, 20 s at 2C, 20 s at 0.8C; score is on-time successful rate in the 2C phase; Neura/Java. Gate: the third phase passes the W1 SLO",
+    "w9": "highest offered streams/s of the W9 grid meeting per-class first-byte p99 <= 150 ms, fast completion p99 <= 1200 ms, paced completion p99 <= 5000 ms and failure < 0.001",
+    "w10": "the W10 mix (7 light, 5 auth, 4 digest, 3 fan-out, 1 128 KiB stream per 20) on the ladder; this replaces the 24 h fixed-offer soak, which is not run"
+  },
+  "w9_grid_streams_per_s": [1, 2, 4, 8, 16, 32, 64, 96, 128, 192, 256],
+  "w5_levels": [1000, 10000, 50000, 100000],
+  "engines": {
+    "neura-inproc": "--isolation=in-process, experimental: no process isolation between requests",
+    "neura-oneshot": "default: one forked worker process per request",
+    "java": "Tomcat 11.0.30, virtual threads, ActiveProcessorCount=2, 2 carriers"
+  },
+  "sizing": {
+    "rule": "per workload and engine, one closed-loop run of each candidate before the repetitions; the fastest candidate is used; S-1 and S-16 are set to the same value",
+    "neura_inproc_workers": {"cpu": [2, 4, 8, 64], "io": [2, 8, 64, 256]},
+    "neura_oneshot_workers": {"cpu": [3, 8], "io": [3, 8, 64]},
+    "java_configs": ["G1 -Xms512m -Xmx512m", "Parallel -Xms512m -Xmx512m"],
+    "io_workloads": ["w2", "w3", "w7", "w10"],
+    "database_pool": {"max_connections": 8, "max_waiting": 64}
+  },
+  "deviations_from_design": [
+    "8 s windows after 22 s of warmup, not 900 s after 120 s",
+    "CPU affinity only; no cgroup quota or memory limit",
+    "4-vCPU shared VM; generator, database and origins share CPUs 2-3",
+    "JDK 21, not 25; PostgreSQL 16 server, not 18.7",
+    "W3 origins are a Go server admitting 1024 active requests, not the 16+32 Python fixture, so the dependency is not the limit",
+    "W10 is a rate ladder, not the 24 h soak"
+  ]
+}

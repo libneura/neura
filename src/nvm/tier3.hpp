@@ -124,7 +124,9 @@ enum class Op : std::uint8_t {
     StateCall,     // an inline state operation of exits[imm] on the extras (Fault: StateTraps), or, with
                    // CheckReference, a reference check of operands[0] against type imm (Fault: References)
     WriteBack,     // writes the physical frame from the state: its slots, flags and block
-    Helper,        // exits[aux] on the extras under R3: operands[0] = C (the block's step is in it), operands[1] = K
+    Helper,        // exits[aux] on the extras under R3: operands[0] = C (the block's step is in it), operands[1] = K.
+                   // A Host exit (behind its HostReady) is the request served in place: the value is 1 when it
+                   // succeeded, and ResultWord 1 of it is the answer, ResultWord 2 the error (the other is 0)
     Call,          // function imm through exits[aux] on the extras; operands[0] = C (the call block's step in it),
                    // operands[1] = K
     Return,        // operands[0] = C before the return block's step, operands[1] = the value (none: void),
@@ -190,7 +192,7 @@ enum class Op : std::uint8_t {
     Sqrt,
     // Word `imm` (above 0) of the result of the Call operands[0], which follows it in its block: the callee's
     // Return left it in Context::result_words, and nothing else runs between the two. The value of a call's
-    // first word is the Call itself.
+    // first word is the Call itself. Of a Helper of a Host exit: its answer (1) or its error (2), likewise.
     ResultWord,
     // Inline text equality: compares two checked EntryKind::Text entries (operands[0], operands[1]), returning 0/1.
     TextEqual,
@@ -221,6 +223,11 @@ enum class Op : std::uint8_t {
     // it, as a Budget does. Native code has nothing for it; the interpreter
     // of the IR checks it and reports a failure as a fault of the compiler.
     BudgetHeld,
+    // 1 when this run serves requests of import `imm` in place
+    // (Context::host_ready), else 0. Pure: it does not change during a run.
+    // The code of a host exit starts with a Branch on it, before anything of
+    // its block commits, and its 0 side is the Deopt a host exit always was.
+    HostReady,
 };
 
 enum class FastOpKind : std::uint8_t {
@@ -688,6 +695,9 @@ enum class Status : std::uint8_t {
     Exception = 2,
     // A helper's Fault became the run's trap (R3).
     Trapped = 3,
+    // A host request was served and its frame written; the activation ends
+    // at Context::next_block (helper of a Host exit only).
+    Left = 4,
 };
 
 enum class Reason : std::uint8_t { Budget, Checks, Selectors, References, StateTraps, Guards, Exits, FrameReplay };
@@ -816,7 +826,8 @@ enum class NativeStatus : std::uint32_t {
     // A helper's Fault became the run's trap (R3).
     Trapped = 3,
     // A call left the activation at the callee's block 0 (it has no native
-    // code to enter, or the native depth is reached).
+    // code to enter, or the native depth is reached), or a host request left
+    // it at its continuation.
     Left = 4,
 };
 
@@ -1059,6 +1070,10 @@ struct Context {
     decltype(&neura_k_hash_string) hash_string = &neura_k_hash_string;
     // A failed speculation can otherwise repeat in materialized callees.
     std::uint8_t probe_failed = 0;
+    // By import of the image: 1 when this run serves the import's requests
+    // from inside native code (Op::HostReady), 0 when they leave as events.
+    // One byte per import, the run's own, set before the run starts.
+    const std::uint8_t* host_ready = nullptr;
 };
 
 // The call a native frame came from: its last link word points at one, in
@@ -1184,6 +1199,7 @@ inline constexpr std::int32_t slot_end = static_cast<std::int32_t>(offsetof(Cont
 inline constexpr std::int32_t native_frames = static_cast<std::int32_t>(offsetof(Context, native_frames));
 inline constexpr std::int32_t native_calls = static_cast<std::int32_t>(offsetof(Context, native_calls));
 inline constexpr std::int32_t sync_frames = static_cast<std::int32_t>(offsetof(Context, sync_frames));
+inline constexpr std::int32_t host_ready = static_cast<std::int32_t>(offsetof(Context, host_ready));
 } // namespace offsets
 
 inline constexpr std::uint32_t max_native_depth = 256;

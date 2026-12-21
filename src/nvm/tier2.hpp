@@ -131,6 +131,22 @@ enum class Code : std::uint8_t {
     // result goes into slot register `dst` (absent for none) and the program
     // continues at label `target`, the exit's resume block.
     Helper,
+    // Function programs only: pc = target when this run serves requests of
+    // import `index` in place, other when it does not. The first op of a host
+    // exit's code, before anything of the block commits; `other` holds a
+    // Deopt, so a run that does not is as it was without the pair. Only
+    // native code serves requests (tier 3): the region interpreter always
+    // goes to `other`. Never fails.
+    HostReady,
+    // Function programs only, dominated by its HostReady. The host request of
+    // exits[index] on arguments operands[other, other + width): `block`
+    // commits (the block's Stores came before this op) and is one step, the
+    // run's service answers, and pc = target with the answer in `dst`
+    // (absent for a void type) when the request succeeded, else pc = `b` with
+    // the error in `a` (absent likewise). `dst` and `a` are temporaries,
+    // which the Stores of the two continuations put into their slots. A fault
+    // is the run's trap in place, as a Helper's.
+    Host,
 };
 
 // Op flags.

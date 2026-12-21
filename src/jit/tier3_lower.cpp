@@ -1271,6 +1271,14 @@ private:
             emit(std::move(step)).defs.push_back(reg(vreg(id)));
             return;
         }
+        case Op::HostReady: {
+            Step step;
+            step.kind = Kind::HostReady;
+            step.inst = id;
+            step.index = static_cast<std::uint32_t>(in.imm);
+            emit(std::move(step)).defs.push_back(reg(vreg(id)));
+            return;
+        }
         case Op::EntryLoad:
         case Op::EntryFlag: {
             if (in.imm >= f_.slot_count) refuse("a slot out of range");

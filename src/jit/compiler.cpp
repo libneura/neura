@@ -263,6 +263,8 @@ private:
         case Code::Return:
         case Code::Dispatch:
         case Code::Helper:
+        case Code::HostReady:
+        case Code::Host:
             // Ops of function programs, which run on the region interpreter.
             throw GenerationError("a function program");
         }

@@ -106,7 +106,7 @@ std::uint64_t lookup(const Context& context, std::uint64_t handle) {
     if (page >= table->count) return 0;
     const auto address = reinterpret_cast<std::uintptr_t>(table->pages[page]);
     if (address == 0) return 0;
-    return load(address + Heap::page_entries_offset() + 8 * (handle & Heap::handle_page_mask()), 8);
+    return load(load(address + Heap::page_entries_offset(), 8) + 8 * (handle & Heap::handle_page_mask()), 8);
 }
 
 bool passes(const TypeTest& test, std::uint64_t entry) {
@@ -165,8 +165,7 @@ bool allocate_inline(Context& context, std::uint32_t layout, std::uint64_t field
     store(address + Heap::identity_offset(), 8, 0);
     const auto zeroed = (fields + 63) / 64 + fields;
     if (zeroed != 0) std::memset(block + Heap::initialized_offset(), 0, static_cast<std::size_t>(8 * zeroed));
-    store(page + Heap::page_entries_offset() + 8 * (h & Heap::handle_page_mask()), 8, address);
-    if (h < table->flat_limit) store(reinterpret_cast<std::uintptr_t>(table->flat) + 8 * h, 8, address);
+    store(load(page + Heap::page_entries_offset(), 8) + 8 * (h & Heap::handle_page_mask()), 8, address);
     store(page + Heap::page_live_offset(), 8, load(page + Heap::page_live_offset(), 8) + 1);
     if (context.gc_sequence_write)
         store(page + Heap::page_charge_offset(), 8, load(page + Heap::page_charge_offset(), 8) + Heap::page_charge(cells));

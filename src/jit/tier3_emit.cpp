@@ -2475,7 +2475,8 @@ private:
                 a_.mov(S64, t, Mem::at(t, scratch, 8));
                 a_.mov(S32, scratch, d_reg);
                 a_.alu(Alu::and_, S32, scratch, imm32(H::handle_page_mask()));
-                a_.mov(S64, t, Mem::at(t, scratch, 8, static_cast<std::int32_t>(H::page_entries_offset())));
+                a_.mov(S64, t, Mem::at(t, static_cast<std::int32_t>(H::page_entries_offset())));
+                a_.mov(S64, t, Mem::at(t, scratch, 8));
                 a_.mov(S64, Mem::at(t, static_cast<std::int32_t>(H::initialized_offset())), imm32(step.b_value));
                 if (t3::concurrent_variant(f_.variant)) {
                     a_.alu(Alu::or_, S8, Mem::at(t, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::gc_dirty_flag_mask()});
@@ -2640,7 +2641,8 @@ private:
                 a_.mov(S64, tmp2, Mem::at(tmp2, scratch, 8, 0));
                 a_.test(S64, tmp2, tmp2);
                 a_.jcc(Cond::e, slow_fail);
-                a_.mov(S64, tmp2, Mem::at(tmp2, tmp1, 8, static_cast<std::int32_t>(H::page_entries_offset())));
+                a_.mov(S64, tmp2, Mem::at(tmp2, static_cast<std::int32_t>(H::page_entries_offset())));
+                a_.mov(S64, tmp2, Mem::at(tmp2, tmp1, 8, 0));
                 a_.test(S64, tmp2, tmp2);
                 a_.jcc(Cond::e, slow_fail);
                 a_.mov(S64, d, tmp2);
@@ -3158,11 +3160,8 @@ private:
         a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::data_offset())), t);
         a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::list_capacity_offset())), Imm32{0});
         a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::list_version_offset())), Imm32{0});
-        // Its handle: the page's entry, the flat table (the allowance is
-        // below its limit), its live count, the last handle.
-        a_.mov(S32, t, h);
-        a_.alu(Alu::and_, S32, t, imm32(H::handle_page_mask()));
-        a_.mov(S64, Mem::at(page, t, 8, static_cast<std::int32_t>(H::page_entries_offset())), scratch);
+        // Its handle: the flat table, which holds the page's slots (the
+        // allowance is below its limit), its live count, the last handle.
         a_.mov(S64, t, Mem::at(context, o3::flat_handles));
         a_.mov(S64, Mem::at(t, h, 8, 0), scratch);
         a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_live_offset())), Imm32{1});
@@ -3272,19 +3271,8 @@ private:
         a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::length_offset())), n);
         a_.lea(S64, e, Mem::at(scratch, static_cast<std::int32_t>(H::inline_data_offset())));
         a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::data_offset())), e);
-        // Its handle: the page's entry, the flat table, the page's count.
-        a_.mov(S32, w, h);
-        a_.alu(Alu::and_, S32, w, imm32(H::handle_page_mask()));
-        a_.mov(S64, Mem::at(page, w, 8, static_cast<std::int32_t>(H::page_entries_offset())), scratch);
-        {
-            const auto flat_done = a_.label();
-            a_.mov(S64, w, Mem::at(context, o3::handle_table));
-            a_.alu(Alu::cmp, S64, h, Mem::at(w, static_cast<std::int32_t>(offsetof(H::HandleTable, flat_limit))));
-            a_.jcc(Cond::ae, flat_done);
-            a_.mov(S64, w, Mem::at(w, static_cast<std::int32_t>(offsetof(H::HandleTable, flat))));
-            a_.mov(S64, Mem::at(w, h, 8, 0), scratch);
-            a_.bind(flat_done);
-        }
+        // Its handle: the page's slot, the page's count.
+        store_page_slot(h, page, w);
         a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_live_offset())), Imm32{1});
         // The bytes: e is the slice's data. Whole words, then the last
         // word again (overlapping) or, below eight bytes, single bytes, so
@@ -3336,6 +3324,16 @@ private:
         a_.alu(Alu::add, S64, Mem::at(page, 0), Imm32{1});
         a_.alu(Alu::add, S64, Mem::at(page, 8), n);
         a_.mov(S64, d, h);
+    }
+
+    // Writes the entry in `scratch` into the slot of handle h, which `page`
+    // owns. Uses t; keeps h, page and scratch.
+    void store_page_slot(Gpr h, Gpr page, Gpr t) {
+        a_.mov(S32, t, h);
+        a_.alu(Alu::and_, S32, t, imm32(H::handle_page_mask()));
+        a_.shift(Shift::shl, S32, t, Imm8{3});
+        a_.alu(Alu::add, S64, t, Mem::at(page, static_cast<std::int32_t>(H::page_entries_offset())));
+        a_.mov(S64, Mem::at(t), scratch);
     }
 
     // h is the last assigned handle on entry. On success it names the
@@ -3481,21 +3479,13 @@ private:
             a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset() + 8 * k)),
                    imm32(k == 0 ? step.b_value : 0));
         }
-        // Its handle: the page's entry, its live count, the last handle.
-        a_.mov(S32, t, h);
-        a_.alu(Alu::and_, S32, t, imm32(H::handle_page_mask()));
-        a_.mov(S64, Mem::at(page, t, 8, static_cast<std::int32_t>(H::page_entries_offset())), scratch);
+        // Its handle: the page's slot, its live count, the last handle. A
+        // small object's allowance is below the flat table's limit.
         if (small) {
             a_.mov(S64, t, Mem::at(context, o3::flat_handles));
             a_.mov(S64, Mem::at(t, h, 8, 0), scratch);
         } else {
-            const auto flat_done = a_.label();
-            a_.mov(S64, t, Mem::at(context, o3::handle_table));
-            a_.alu(Alu::cmp, S64, h, Mem::at(t, static_cast<std::int32_t>(offsetof(H::HandleTable, flat_limit))));
-            a_.jcc(Cond::ae, flat_done);
-            a_.mov(S64, t, Mem::at(t, static_cast<std::int32_t>(offsetof(H::HandleTable, flat))));
-            a_.mov(S64, Mem::at(t, h, 8, 0), scratch);
-            a_.bind(flat_done);
+            store_page_slot(h, page, t);
         }
         a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_live_offset())), Imm32{1});
         if (t3::concurrent_variant(f_.variant))

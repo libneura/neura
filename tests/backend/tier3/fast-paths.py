@@ -71,6 +71,15 @@ with tempfile.TemporaryDirectory() as directory:
             for frames in (25, 255, 256, 257):
                 compare(image, args, ["--max-frames", str(frames)])
 
+    # The decimal text of an integer. The program needs 1,483 heap cells, so
+    # the limits near that make single texts collect or trap.
+    image = build("int-text")
+    steps = compare(image, ["12"])
+    for limit in (steps // 2, steps // 2 + 1):
+        compare(image, ["12"], ["--max-steps", str(limit)])
+    for cells in (1440, 1460, 1470, 1475, 1480, 1482, 1483, 1484, 1490, 1800):
+        compare(image, ["12"], ["--max-heap-cells", str(cells)])
+
     # Alternate valid and invalid bytes. Check the slow fallback when
     # either the text or the two-field result is the last allocation.
     image = build("../tier/program-helpers")

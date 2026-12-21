@@ -1,0 +1,61 @@
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// The decimal text of integers of both signs and widths at every change of
+// length, at the ends of their types and around 2^32, where the machine code
+// leaves the text to the runtime.
+export let IntText = module:program.Entry (
+    const Mask: int64 = 1073741823;
+
+    let fold = func(seed: int64, text: string) -> int64 {
+        let sum = seed * 31 + (text.byte_length as int64);
+        for (let i = 0; i < text.byte_length; i++) {
+            sum = (sum * 31 + (text.byte_at(i) as int64)) & Mask;
+        }
+        return sum & Mask;
+    };
+
+    let texts = func(seed: int64, value: int64) -> int64 {
+        let sum = fold(seed, value.to_string());
+        if (value >= -2147483648 && value <= 2147483647) {
+            sum = fold(sum, (value as int32).to_string());
+        }
+        if (value >= 0) {
+            sum = fold(sum, (value as uint64).to_string());
+            if (value <= 4294967295) {
+                sum = fold(sum, (value as uint32).to_string());
+            }
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let rounds = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let sum: int64 = 0;
+        for (let round = 0; round < rounds; round++) {
+            let power: int64 = 1;
+            for (let digits = 1; digits <= 19; digits++) {
+                for (let near: int64 = -1; near <= 1; near++) {
+                    sum = texts(sum, power + near);
+                    sum = texts(sum, 0 - (power + near));
+                    sum = texts(sum, power / 3 + near + (round as int64));
+                }
+                if (digits < 19) {
+                    power = power * 10;
+                }
+            }
+            for (let near: int64 = -2; near <= 2; near++) {
+                sum = texts(sum, 2147483648 + near);
+                sum = texts(sum, near - 2147483648);
+                sum = texts(sum, 4294967296 + near);
+                sum = texts(sum, near - 4294967296);
+            }
+            sum = texts(sum, 9223372036854775807);
+            sum = texts(sum, -9223372036854775807 - 1);
+        }
+        console.println("{}", sum);
+        return program.ExitCode.Ok;
+    };
+);

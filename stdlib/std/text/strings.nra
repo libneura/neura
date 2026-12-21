@@ -116,11 +116,47 @@ export let Strings = module (
 
     /// @brief Tests whether the string starts with the literal prefix.
     .[Pure, ThreadSafe]
-    export let starts_with = func(s: string, prefix: string) -> bool => text_kernels.starts_with(s, prefix);
+    export let starts_with = func(s: string, prefix: string) -> bool {
+        last plen = prefix.byte_length;
+        if (plen == 0) {
+            return true;
+        }
+        if (plen > s.byte_length) {
+            return false;
+        }
+        if (plen <= 8) {
+            for (let i = 0; i < plen; i += 1) {
+                if (s.byte_at(i) != prefix.byte_at(i)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return text_kernels.starts_with(s, prefix);
+    };
 
     /// @brief Tests whether the string ends with the literal suffix.
     .[Pure, ThreadSafe]
-    export let ends_with = func(s: string, suffix: string) -> bool => text_kernels.ends_with(s, suffix);
+    export let ends_with = func(s: string, suffix: string) -> bool {
+        last slen = suffix.byte_length;
+        if (slen == 0) {
+            return true;
+        }
+        last len = s.byte_length;
+        if (slen > len) {
+            return false;
+        }
+        if (slen <= 8) {
+            last base = len - slen;
+            for (let i = 0; i < slen; i += 1) {
+                if (s.byte_at(base + i) != suffix.byte_at(i)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return text_kernels.ends_with(s, suffix);
+    };
 
     /// @brief Tests whether the literal needle occurs anywhere in the string.
     .[Pure, ThreadSafe]
@@ -197,11 +233,15 @@ export let Strings = module (
             return if (count == 1) parts[0] else "";
         }
         last bytes: List<uint8> = new;
-        last has_separator = separator.byte_length > 0;
+        last sep_len = separator.byte_length;
         let k = 0;
         while (k < count) {
-            if (k > 0 && has_separator) {
-                append_bytes(bytes, separator, 0, separator.byte_length);
+            if (k > 0 && sep_len != 0) {
+                if (sep_len == 1) {
+                    bytes.append(separator.byte_at(0));
+                } else {
+                    append_bytes(bytes, separator, 0, sep_len);
+                }
             }
             last part = parts[k];
             append_bytes(bytes, part, 0, part.byte_length);
@@ -239,12 +279,44 @@ export let Strings = module (
     /// @brief Removes space, tab, LF, vertical tab, form feed, and CR from both ends.
     .[NoDiscard, Pure, ThreadSafe]
     export let trim = func(s: string) -> string {
+        last len = s.byte_length;
+        if (len == 0) {
+            return "";
+        }
+        if (len <= 64) {
+            let start = 0;
+            while (start < len) {
+                last b = s.byte_at(start);
+                if (b != 32 && (b < 9 || b > 13)) {
+                    break;
+                }
+                start += 1;
+            }
+            if (start == len) {
+                return "";
+            }
+            let end = len;
+            while (end > start) {
+                last b = s.byte_at(end - 1);
+                if (b != 32 && (b < 9 || b > 13)) {
+                    break;
+                }
+                end -= 1;
+            }
+            if (start == 0 && end == len) {
+                return s;
+            }
+            return s.slice(start, end);
+        }
         last end = text_kernels.space_suffix_start(s) as int;
         let start = text_kernels.space_prefix_length(s) as int;
         if (start > end) {
             start = end;
         }
-        return s.slice(start, end);
+        if (start == 0 && end == len) {
+            return s;
+        }
+        return if (start == end) "" else s.slice(start, end);
     };
 
     /// @brief Removes ASCII space and bytes 9 through 13 from the start.
@@ -476,13 +548,31 @@ export let Strings = module (
         last n = separator.byte_length;
         last pieces: List<string> = new;
         let start = 0;
-        let (offsets, count) = separators(s, separator, limit - 1);
-        for (let k = 0; k < count; k++) {
-            last found = offsets[k] as int;
-            pieces.append(s.slice(start, found));
-            start = found + n;
+        last len = s.byte_length;
+        if (n == 1 && len <= 256) {
+            last sep = separator.byte_at(0);
+            let rem = limit - 1;
+            if (rem != 0) {
+                for (let i = 0; i < len; i += 1) {
+                    if (s.byte_at(i) == sep) {
+                        pieces.append(s.slice(start, i));
+                        start = i + 1;
+                        rem -= 1;
+                        if (rem == 0) {
+                            break;
+                        }
+                    }
+                }
+            }
+        } else {
+            let (offsets, count) = separators(s, separator, limit - 1);
+            for (let k = 0; k < count; k++) {
+                last found = offsets[k] as int;
+                pieces.append(s.slice(start, found));
+                start = found + n;
+            }
         }
-        pieces.append(if (start == 0) s else s.slice(start, s.byte_length));
+        pieces.append(if (start == 0) s else s.slice(start, len));
         return pieces;
     };
 

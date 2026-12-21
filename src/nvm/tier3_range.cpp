@@ -5,6 +5,7 @@
 #include "util/int128.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <optional>
 
 // Range analysis and check elimination (docs/runtime/NVM.md, "Execution
@@ -919,12 +920,14 @@ Round eliminate(Function& f, const Cfg& cfg, const Analysis& analysis, Counts& c
     Round round;
     Replacements repl(f.insts.size());
     std::vector<std::uint8_t> gone(f.insts.size(), 0);
+    std::vector<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>> inserted_consts;
     const auto accesses = bounds_accesses(f);
-    const auto guard_for = [&](std::uint32_t block) {
+    const auto guard_for = [&](std::uint32_t block, std::uint32_t local_guard) {
+        if (local_guard != none) return local_guard;
         std::uint32_t best = none;
         std::uint32_t best_number = 0;
         for (const auto& [guard, guard_block] : guards) {
-            if (!cfg.dominates(guard_block, block)) continue;
+            if (guard_block == block || !cfg.dominates(guard_block, block)) continue;
             if (best == none || cfg.number[guard_block] >= best_number) {
                 best = guard;
                 best_number = cfg.number[guard_block];
@@ -934,10 +937,17 @@ Round eliminate(Function& f, const Cfg& cfg, const Analysis& analysis, Counts& c
     };
     for (const auto b : cfg.rpo) {
         auto node = analysis.start_node(b);
+        std::uint32_t local_guard = none;
         for (const auto id : f.blocks[b].insts) {
             auto& in = f.insts[id];
             if (in.op == Op::Guard) {
                 node = analysis.after(node, id);
+                for (const auto& [guard, guard_block] : guards) {
+                    if (guard == id) {
+                        local_guard = id;
+                        break;
+                    }
+                }
                 continue;
             }
             if (in.op == Op::Lift && (in.flags & Checked) != 0) {
@@ -947,13 +957,47 @@ Round eliminate(Function& f, const Cfg& cfg, const Analysis& analysis, Counts& c
                 const auto dy = in.operands[1] == none ? 64U : declared_width(f, in.operands[1]);
                 if (const auto* kind = removable_kind(in.lifted, dx, dy, in.operands[1] != none, x, y)) {
                     drop_check(in);
-                    in.guard = guard_for(b);
+                    in.guard = guard_for(b, local_guard);
                     ++counts[kind];
                     round.changed = true;
                     round.removed.push_back(id);
                 }
+                // Fall through to check strength-reduction of now-unchecked ops.
+            }
+            if (in.op == Op::Lift && (in.flags & Checked) == 0 && in.lifted.op == lift::Opcode::Divide &&
+                in.lifted.is_signed && in.operands[0] != none && in.operands[1] != none &&
+                f.insts[in.operands[1]].op == Op::Const) {
+                const auto d = f.insts[in.operands[1]].imm;
+                const auto w = in.lifted.width;
+                if (d >= 2 && (d & (d - 1)) == 0 && d < (std::uint64_t{1} << (w - 1))) {
+                    const auto x = analysis.refined(in.operands[0], node);
+                    const auto dx = declared_width(f, in.operands[0]);
+                    const auto sx = signed_view(x, dx, w);
+                    if (sx && sx->lo >= 0) {
+                        const auto shift = static_cast<std::uint64_t>(std::countr_zero(d));
+                        Inst k;
+                        k.op = Op::Const;
+                        k.type = {Type::Int, static_cast<std::uint8_t>(w)};
+                        k.imm = shift;
+                        k.origin_block = in.origin_block;
+                        k.origin_function = in.origin_function;
+                        const auto k_id = static_cast<std::uint32_t>(f.insts.size());
+                        f.insts.push_back(std::move(k));
+                        repl.grow(f.insts.size());
+                        gone.push_back(0);
+                        inserted_consts.emplace_back(b, id, k_id);
+                        // Re-fetch `in` since f.insts may have reallocated.
+                        auto& div_inst = f.insts[id];
+                        div_inst.lifted.op = lift::Opcode::ShiftRight;
+                        div_inst.lifted.is_signed = false;
+                        div_inst.operands[1] = k_id;
+                        ++counts["strength.sdiv_pow2"];
+                        round.changed = true;
+                    }
+                }
                 continue;
             }
+            if (in.op == Op::Lift) continue;
             if (in.op == Op::CheckIndex && prove_bounds) {
                 const auto x = analysis.refined(in.operands[0], node);
                 const auto len = analysis.refined(in.operands[1], node);
@@ -1007,6 +1051,11 @@ Round eliminate(Function& f, const Cfg& cfg, const Analysis& analysis, Counts& c
                 }
             }
         }
+    }
+    for (const auto& [b, before_id, k_id] : inserted_consts) {
+        auto& insts = f.blocks[b].insts;
+        const auto pos = std::find(insts.begin(), insts.end(), before_id);
+        insts.insert(pos, k_id);
     }
     if (repl.any() || std::any_of(gone.begin(), gone.end(), [](std::uint8_t g) { return g != 0; })) {
         for (auto& in : f.insts) {
@@ -1505,7 +1554,13 @@ bool eliminate_checks(const nvr::Image&, Function& f, Counts& counts) {
         Cfg cfg(f);
         Analysis analysis(f, cfg);
         if (!analysis.run()) return false;
-        any = eliminate(f, cfg, analysis, counts, {}, true).changed;
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> existing_guards;
+        for (const auto b : cfg.rpo) {
+            for (const auto id : f.blocks[b].insts) {
+                if (f.insts[id].op == Op::Guard) existing_guards.emplace_back(id, b);
+            }
+        }
+        any = eliminate(f, cfg, analysis, counts, existing_guards, true).changed;
     }
     // Guards of induction variables: facts about the value a loop starts
     // with, which an entry from the interpreter gives from the frame.

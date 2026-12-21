@@ -1097,6 +1097,7 @@ std::optional<std::size_t> evaluate_outputs(const nvr::Graph& graph, std::span<c
 #endif
 
 class Execution::State {
+    friend class ReusableRunner;
     class FrameStack;
     struct Tier0Workspace;
 
@@ -1134,7 +1135,17 @@ public:
           , detail::ResidentHostWaitProbe* host_probe = nullptr
 #endif
           , ReferenceI32FieldAuthority* reference_field = nullptr)
-        : image_(image), types_(image), limits_(limits), ceiling_steps_(limits.max_steps), resident_spawn_authority_(replay),
+        : image_(image),
+          own_types_((limits.tier_cache && &limits.tier_cache->image() == &image)
+                         ? std::nullopt
+                         : std::optional<nvr::TypeSystem>(std::in_place, image)),
+          types_(own_types_ ? *own_types_ : limits.tier_cache->type_system()),
+          aggregates_(own_types_
+                          ? std::ranges::any_of(image_.types, [](const nvr::Type& t) {
+                                return t.kind == nvr::TypeKind::Aggregate;
+                            })
+                          : limits.tier_cache->has_aggregates()),
+          limits_(limits), ceiling_steps_(limits.max_steps), resident_spawn_authority_(replay),
           resident_fifo_authority_(fifo_trace), reference_field_(reference_field), entry_(entry) {
 #ifndef NEURA_WASM_RUNTIME
         resident_host_probe_ = host_probe;
@@ -1160,7 +1171,17 @@ public:
     }
 
     State(const nvr::Image& image, std::uint32_t function, std::span<const std::uint64_t> arguments, RunLimits limits)
-        : image_(image), types_(image), limits_(limits), ceiling_steps_(limits.max_steps), start_function_(function) {
+        : image_(image),
+          own_types_((limits.tier_cache && &limits.tier_cache->image() == &image)
+                         ? std::nullopt
+                         : std::optional<nvr::TypeSystem>(std::in_place, image)),
+          types_(own_types_ ? *own_types_ : limits.tier_cache->type_system()),
+          aggregates_(own_types_
+                          ? std::ranges::any_of(image_.types, [](const nvr::Type& t) {
+                                return t.kind == nvr::TypeKind::Aggregate;
+                            })
+                          : limits.tier_cache->has_aggregates()),
+          limits_(limits), ceiling_steps_(limits.max_steps), start_function_(function) {
         check_device();
         check_task_settings();
         setup_tier();
@@ -1174,7 +1195,17 @@ public:
     // its own heap, and no scheduler. See run_item. `shadowed`: the run
     // that started it has a shadow (NEURA_TIER_CHECK=2), and so does it.
     State(const nvr::Image& image, RunLimits limits, const ParallelItem& item, bool shadowed)
-        : image_(image), types_(image), limits_(limits), ceiling_steps_(limits.max_steps), start_function_(item.function), item_(&item) {
+        : image_(image),
+          own_types_((limits.tier_cache && &limits.tier_cache->image() == &image)
+                         ? std::nullopt
+                         : std::optional<nvr::TypeSystem>(std::in_place, image)),
+          types_(own_types_ ? *own_types_ : limits.tier_cache->type_system()),
+          aggregates_(own_types_
+                          ? std::ranges::any_of(image_.types, [](const nvr::Type& t) {
+                                return t.kind == nvr::TypeKind::Aggregate;
+                            })
+                          : limits.tier_cache->has_aggregates()),
+          limits_(limits), ceiling_steps_(limits.max_steps), start_function_(item.function), item_(&item) {
         setup_tier();
         plan_shadow(shadowed);
     }
@@ -1186,7 +1217,11 @@ public:
         if (auto* tape = writer_timeline(); tape && !finished_) tape->abandon();
         if (limits_.observable_stream && !finished_) limits_.observable_stream->abandon();
 #ifndef NEURA_WASM_RUNTIME
-        if (const auto* mode = std::getenv("NEURA_TIER3_COUNTS"); tier3_native_ && mode && std::string_view(mode) == "1") {
+        static const bool log_tier3_counts = [] {
+            const auto* mode = std::getenv("NEURA_TIER3_COUNTS");
+            return mode && std::string_view(mode) == "1";
+        }();
+        if (tier3_native_ && log_tier3_counts) {
             const auto& ops = tier3_context_.operations;
             const auto& n = native_counts_;
             const auto deopts = n.budget + n.checks + n.guards + n.selectors + n.references + n.state_traps + n.exits;
@@ -1518,7 +1553,49 @@ public:
         // Setting up an execution is part of loading for --tier-stats.
         time_as(TierTimes::Category::Load);
 #ifndef NEURA_WASM_RUNTIME
-        if (const auto* mode = std::getenv("NEURA_VERIFY_VM_ROOTS"); mode && std::string_view(mode) == "1") {
+        struct ProcessEnv {
+            bool verify_vm_roots = false;
+            bool verify_h1_host_roots = false;
+            bool verify_h1_persistent_hostwait = false;
+            int prefetch_pages = -1; // -1 unset, 0 off, 1 on
+            bool old_gen_off = false;
+            bool verify_minor = false;
+            bool generations = false;
+            bool gc_reserve = false;
+            std::optional<std::size_t> gc_journal;
+            ProcessEnv() {
+                const auto is1 = [](const char* k) {
+                    const auto* v = std::getenv(k);
+                    return v && std::string_view(v) == "1";
+                };
+                const auto is0 = [](const char* k) {
+                    const auto* v = std::getenv(k);
+                    return v && std::string_view(v) == "0";
+                };
+                verify_vm_roots = is1("NEURA_VERIFY_VM_ROOTS");
+                verify_h1_host_roots = is1("NEURA_VERIFY_H1_HOST_ROOTS");
+                verify_h1_persistent_hostwait = is1("NEURA_VERIFY_H1_PERSISTENT_HOSTWAIT");
+                if (const auto* p = std::getenv("NEURA_EXPERIMENT_PREFETCH_PAGES")) {
+                    if (std::string_view(p) == "1") prefetch_pages = 1;
+                    else if (std::string_view(p) == "0") prefetch_pages = 0;
+                }
+                old_gen_off = is0("NEURA_EXPERIMENT_OLD_GEN");
+                verify_minor = is1("NEURA_GC_VERIFY_MINOR");
+                generations = is1("NEURA_EXPERIMENT_GENERATIONS");
+                gc_reserve = is1("NEURA_EXPERIMENT_GC_RESERVE");
+                if (const auto* mode = std::getenv("NEURA_EXPERIMENT_GC_JOURNAL")) {
+                    const std::string_view value(mode);
+                    std::size_t capacity = 0;
+                    const auto result = std::from_chars(value.data(), value.data() + value.size(), capacity);
+                    if (result.ec == std::errc{} && result.ptr == value.data() + value.size() &&
+                        capacity <= detail::GcJournal::max_capacity) {
+                        gc_journal = capacity;
+                    }
+                }
+            }
+        };
+        static const ProcessEnv env;
+        if (env.verify_vm_roots) {
             if (item_ || limits_.parallel_workers != 1 || limits_.graph_device ||
                 limits_.background_heap_release || limits_.verify_background_mark ||
                 limits_.scalar_pair_evidence || limits_.worker_heap_read_evidence ||
@@ -1527,10 +1604,10 @@ public:
             }
             verify_vm_roots_ = true;
         }
-        if (const auto* mode = std::getenv("NEURA_VERIFY_H1_HOST_ROOTS"); mode && std::string_view(mode) == "1") {
+        if (env.verify_h1_host_roots) {
             if (!verify_vm_roots_ || limits_.tier != 0 || limits_.jit != jit::Mode::Off ||
                 !image_.transferable_layouts || image_.native_library || !image_.callbacks.empty() ||
-                std::getenv("NEURA_EXPERIMENT_GC_JOURNAL"))
+                env.gc_journal.has_value())
                 throw std::invalid_argument("NEURA_VERIFY_H1_HOST_ROOTS requires NEURA_VERIFY_VM_ROOTS, task tier 0, --jit=off, and no native callbacks");
             for (const auto& function : image_.functions) for (const auto& block : function.blocks)
                 for (const auto& exit : block.exits)
@@ -1538,7 +1615,7 @@ public:
                         throw std::invalid_argument("NEURA_VERIFY_H1_HOST_ROOTS does not support started requests");
             verify_h1_host_roots_ = true;
         }
-        if (const auto* mode = std::getenv("NEURA_VERIFY_H1_PERSISTENT_HOSTWAIT"); mode && std::string_view(mode) == "1") {
+        if (env.verify_h1_persistent_hostwait) {
             if (!verify_h1_host_roots_ || limits_.observer || limits_.chooser || limits_.schedule ||
                 limits_.task_dump || limits_.block_observer || limits_.join_commit_observer ||
                 limits_.channel_commit_observer || limits_.reference_pair_reservation || limits_.observable_stream ||
@@ -1567,9 +1644,9 @@ public:
                 }
             persistent_host_frames_ = std::make_unique<PersistentHostFrames>();
         }
-        if (const auto* mode = std::getenv("NEURA_EXPERIMENT_PREFETCH_PAGES"); mode && std::string_view(mode) == "1") {
+        if (env.prefetch_pages == 1) {
             heap_.prefetch_handle_pages(limits_.max_handles, 15);
-        } else if ((!mode || std::string_view(mode) != "0") && !tier_check_enabled() && !tier_shadow_enabled()) {
+        } else if (env.prefetch_pages != 0 && !tier_check_enabled() && !tier_shadow_enabled()) {
             heap_.prefetch_handle_pages(limits_.max_handles, 15);
         }
         // NEURA_EXPERIMENT_OLD_GEN=0 keeps every collection a full trace.
@@ -1577,40 +1654,35 @@ public:
         // collection and aborts when the full trace reaches a young entry
         // the minor trace did not: a reference written into the old
         // generation without setting the heap's old_gen_dirty byte.
-        if (const auto* mode = std::getenv("NEURA_EXPERIMENT_OLD_GEN"); mode && std::string_view(mode) == "0")
-            old_gen_enabled_ = false;
-        if (const auto* mode = std::getenv("NEURA_GC_VERIFY_MINOR"); mode && std::string_view(mode) == "1")
-            verify_minor_ = true;
+        if (env.old_gen_off) old_gen_enabled_ = false;
+        if (env.verify_minor) verify_minor_ = true;
         // NEURA_EXPERIMENT_GENERATIONS=1 makes the soft collections of a large
         // heap generational ones, which are short (collect_generation).
-        if (const auto* mode = std::getenv("NEURA_EXPERIMENT_GENERATIONS"); mode && std::string_view(mode) == "1")
-            generations_enabled_ = true;
+        if (env.generations) generations_enabled_ = true;
 #endif
         // Both native and browser collections enumerate the typed roots.
-        ref_const_indices_.clear();
-        for (std::size_t i = 0; i < image_.constants.size(); ++i) {
-            if (nvr::is_reference(type(image_.constants[i].type).kind)) ref_const_indices_.push_back(i);
-        }
-        ref_global_indices_.clear();
-        for (std::size_t i = 0; i < image_.globals.size(); ++i) {
-            if (nvr::is_reference(type(image_.globals[i].type).kind)) ref_global_indices_.push_back(i);
+        if (limits_.tier_cache && &limits_.tier_cache->image() == &image_) {
+            ref_const_indices_ = limits_.tier_cache->ref_const_indices();
+            ref_global_indices_ = limits_.tier_cache->ref_global_indices();
+        } else {
+            ref_const_indices_.clear();
+            for (std::size_t i = 0; i < image_.constants.size(); ++i) {
+                if (nvr::is_reference(type(image_.constants[i].type).kind)) ref_const_indices_.push_back(i);
+            }
+            ref_global_indices_.clear();
+            for (std::size_t i = 0; i < image_.globals.size(); ++i) {
+                if (nvr::is_reference(type(image_.globals[i].type).kind)) ref_global_indices_.push_back(i);
+            }
         }
 #ifndef NEURA_WASM_RUNTIME
         if (!item_ && !limits_.tier_shadow) {
-            if (const auto* mode = std::getenv("NEURA_EXPERIMENT_GC_JOURNAL");
-                mode && !tier_check_enabled() && !tier_shadow_enabled()) {
-                const std::string_view value(mode);
-                std::size_t capacity = 0;
-                const auto result = std::from_chars(value.data(), value.data() + value.size(), capacity);
-                if (result.ec == std::errc{} && result.ptr == value.data() + value.size() &&
-                    capacity <= detail::GcJournal::max_capacity) {
-                    gc_journal_.emplace(capacity);
-                    // Active and inactive controls use the same Tier 3
-                    // variant, routing writes through the typed helpers.
-                    limits_.background_heap_release = false;
-                    limits_.verify_background_mark = false;
-                    begin_gc_journal_epoch();
-                }
+            if (env.gc_journal && !tier_check_enabled() && !tier_shadow_enabled()) {
+                gc_journal_.emplace(*env.gc_journal);
+                // Active and inactive controls use the same Tier 3
+                // variant, routing writes through the typed helpers.
+                limits_.background_heap_release = false;
+                limits_.verify_background_mark = false;
+                begin_gc_journal_epoch();
             }
         }
         // Choose the write policy before compiling anything. Auto never
@@ -1624,8 +1696,7 @@ public:
                 auto_waiting_ = limits_.gc == GCMode::Auto;
                 heap_.track_gc_writes();
                 gc_native_limit_ = next_collection_;
-                const auto* option = std::getenv("NEURA_EXPERIMENT_GC_RESERVE");
-                gc_reserve_ = option && std::string_view(option) == "1";
+                gc_reserve_ = env.gc_reserve;
                 if (gc_reserve_) heap_.enable_chunk_reserve();
             } catch (const std::bad_alloc&) { /* Keep the ordinary collector. */ }
         }
@@ -3582,7 +3653,11 @@ private:
         if (resident_spawn_authority_ && (event.kind != Event::Kind::Completed || event.status != 0))
             resident_spawn_authority_->abandon();
 #ifndef NEURA_WASM_RUNTIME
-        if (concurrent_gc_) concurrent_gc_->close();
+        const bool keep_static_for_reuse =
+            reusable_mode_ && event.kind == Event::Kind::Completed && !used_reuse_blocker_ && region_serial_ == 0 &&
+            collections_ == 0 && !scheduler_ && !parallel_ && !shadow_ && !gc_journal_ && !verify_vm_roots_ &&
+            !heap_log_ && !fleet_heap_ && frames_.empty() && (!concurrent_gc_ || auto_waiting_);
+        if (concurrent_gc_ && !keep_static_for_reuse) concurrent_gc_->close();
         stop_resident_scope();
         discard_future_heap_read();
         restore_all_persistent_hosts();
@@ -3596,6 +3671,11 @@ private:
 #endif
         // Whatever the run leaves open (a trap, or an image that did not
         // release) is released with it, so no region cell outlives the run.
+#ifndef NEURA_WASM_RUNTIME
+        if (keep_static_for_reuse) {
+            live_stack_cells_ = 0;
+        } else
+#endif
         if (!limits_.keep_regions_at_end) release_all_regions();
         finished_ = std::move(event);
         if (resident_fifo_authority_) resident_fifo_authority_->finished();
@@ -3972,11 +4052,15 @@ private:
     static constexpr std::uint64_t fleet_soft_window = 256;
     static std::uint64_t configured_soft_window(const RunLimits& limits) {
 #ifndef NEURA_WASM_RUNTIME
-        if (const auto* text = std::getenv("NEURA_GC_WINDOW"); text && *text) {
-            char* end = nullptr;
-            const auto cells = std::strtoull(text, &end, 10);
-            if (*end == '\0') return std::max<std::uint64_t>(1, cells);
-        }
+        static const std::optional<std::uint64_t> env_window = []() -> std::optional<std::uint64_t> {
+            if (const auto* text = std::getenv("NEURA_GC_WINDOW"); text && *text) {
+                char* end = nullptr;
+                const auto cells = std::strtoull(text, &end, 10);
+                if (*end == '\0') return std::max<std::uint64_t>(1, cells);
+            }
+            return std::nullopt;
+        }();
+        if (env_window) return *env_window;
 #endif
         // Under a heap limit the window is at most an eighth of it (256 at
         // least): a window the limit cannot hold would leave every collection
@@ -6482,8 +6566,77 @@ private:
         const auto arguments = allocate(std::move(array));
         initialize_globals();
         initial_handles_ = heap_.last_handle();
+        initial_arguments_handle_ = arguments;
+        initial_live_cells_ = live_cells_;
+        initial_stack_cells_ = live_stack_cells_;
         push_frame(entry, std::vector<std::uint64_t>{arguments}, nvr::absent, 0);
     }
+
+#ifndef NEURA_WASM_RUNTIME
+    bool can_reuse_after_run() const noexcept {
+        return started_ && arguments_.empty() && !item_ && !start_function_ && !scheduler_ && !parallel_ && !shadow_ &&
+               !gc_journal_ && !verify_vm_roots_ && !heap_log_ && !fleet_heap_ && finished_ &&
+               finished_->kind == Event::Kind::Completed && collections_ == 0 && !used_reuse_blocker_ &&
+               region_serial_ == 0 && !heap_.has_storage_aliases() && heap_.last_identity() == 0 &&
+               released_handles_.empty() && soft_cells_.empty() && frames_.empty() &&
+               (!concurrent_gc_ || auto_waiting_) && initial_handles_ != 0 && heap_.last_handle() >= initial_handles_;
+    }
+
+    void reset_for_reuse(const RunLimits& limits) {
+        heap_.reset_above(initial_handles_, text_baseline_);
+        frames_.clear();
+        frames_.regions.clear();
+        initialize_globals();
+        steps_ = 0;
+        live_cells_ = initial_live_cells_;
+        peak_cells_ = initial_live_cells_;
+        peak_held_cells_ = 0;
+        live_stack_cells_ = initial_stack_cells_;
+        peak_stack_cells_ = initial_stack_cells_;
+        soft_evictions_ = 0;
+        next_collection_ = std::min<std::uint64_t>(soft_window_floor_, limits_.max_heap_cells);
+        gc_native_limit_ = next_collection_;
+        gc_trace_due_ = false;
+        finished_.reset();
+        pending_.reset();
+        pending_started_ = false;
+        sequence_ = 0;
+        request_check_at_ = 0;
+        call_limit_trap_ = false;
+        tier_steps_ = {};
+        region_counts_ = {};
+        native_counts_ = {};
+        native_deopts_.clear();
+        region_exception_ = nullptr;
+        tier3_context_.C = 0;
+        tier3_context_.K = 0;
+        tier3_context_.room = 0;
+        tier3_context_.status = 0;
+        tier3_context_.outcome = 0;
+        tier3_context_.native_depth = 0;
+        tier3_context_.next_block = 0;
+        tier3_context_.inline_calls = 0;
+        tier3_context_.inline_returns = 0;
+        tier3_context_.cell_entries = 0;
+        tier3_context_.flushed = 0;
+        tier3_context_.allowance = 0;
+        tier3_context_.object_limit = 0;
+        tier3_context_.object_page = nullptr;
+        tier3_context_.fast_allocations = 0;
+        tier3_context_.fast_appends = 0;
+        tier3_context_.native_calls = 0;
+        tier3_context_.operations = {};
+        limits_.request_deadline = limits.request_deadline;
+        limits_.request_cancelled = limits.request_cancelled;
+        limits_.task_dump = limits.task_dump;
+        limits_.max_steps = limits.max_steps;
+        ceiling_steps_ = limits.max_steps;
+        const auto entry = entry_.value_or(image_.entry);
+        const std::array<std::uint64_t, 1> args_handle{initial_arguments_handle_};
+        if (limits_.max_frames == 0) fault(TrapKind::FrameLimit, "calling function " + std::to_string(entry));
+        make_frame(frames_, entry, args_handle, nvr::absent, 0);
+    }
+#endif
 
     void initialize_globals() {
         globals_.assign(image_.globals.size(), 0);
@@ -21587,6 +21740,7 @@ private:
             return insert_allocation(heap_.create_object(exit.immediate, fields), cells);
         }
         case nvr::StateOp::RetainCellStorage: {
+            used_reuse_blocker_ = true;
             const auto item = typed_entry(args[0], types[0].type);
             if (heap_.in_region(item))
                 fault(TrapKind::InvalidRegion, "cannot retain cell storage owned by a region");
@@ -21597,6 +21751,7 @@ private:
             return heap_.retain_storage(args[0], item);
         }
         case nvr::StateOp::RegisterSoftCell: {
+            used_reuse_blocker_ = true;
             const auto item = typed_entry(args[0], types[0].type);
             const auto& fields = image_.layouts[heap_.type(item)].fields;
             // The loader refuses an operand whose layout is not of this shape;
@@ -21612,6 +21767,7 @@ private:
             return args[0];
         }
         case nvr::StateOp::RetainObjectStorage: {
+            used_reuse_blocker_ = true;
             const auto item = typed_entry(args[0], types[0].type);
             if (heap_.kind(item) != EntryKind::Object)
                 fault(TrapKind::InvalidHandle, "object storage retention needs an object");
@@ -21738,6 +21894,7 @@ private:
             return 0;
         }
         case nvr::StateOp::EnterRegion: {
+            used_reuse_blocker_ = true;
             if (region_serial_ == nvr::static_region_token - 1)
                 fault(TrapKind::InvalidRegion, "region token limit exceeded");
             const auto token = ++region_serial_;
@@ -21805,6 +21962,7 @@ private:
             return handle;
         }
         case nvr::StateOp::MoveToRegion:
+            used_reuse_blocker_ = true;
             // A pooled enum word can be the nil collection when inactive.
             if (exit.immediate == 1 && args[0] == 0) return 0;
             typed_entry(args[0], types[0].type);
@@ -21812,6 +21970,7 @@ private:
             else move_to_region(args[0], args[1]);
             return 0;
         case nvr::StateOp::FreeObject: {
+            used_reuse_blocker_ = true;
             const auto item = typed_entry(args[0], types[0].type);
             if (heap_.is_storage_handle(args[0]))
                 fault(TrapKind::InvalidHandle, "pointer-owned storage is released by collection");
@@ -22121,12 +22280,11 @@ private:
     }
 
     const nvr::Image& image_;
-    nvr::TypeSystem types_;
+    std::optional<nvr::TypeSystem> own_types_;
+    const nvr::TypeSystem& types_;
     // Whether any type is an aggregate (NVR 1.7), so that an image without
     // one pays nothing for the checks on its collections.
-    bool aggregates_ = std::ranges::any_of(image_.types, [](const nvr::Type& t) {
-        return t.kind == nvr::TypeKind::Aggregate;
-    });
+    bool aggregates_;
     RunLimits limits_;
     std::uint64_t observable_wait_generation_ = 0;
     struct ObservableDeadline {
@@ -22212,6 +22370,11 @@ private:
     std::optional<detail::GcJournal> gc_journal_;
 #endif
     std::uint64_t initial_handles_ = 0;
+    std::uint64_t initial_arguments_handle_ = 0;
+    std::uint64_t initial_live_cells_ = 0;
+    std::uint64_t initial_stack_cells_ = 0;
+    bool used_reuse_blocker_ = false;
+    bool reusable_mode_ = false;
     // Build scanning plans only when a layout or frame participates in GC.
     TracePlans layout_traces_;
     TracePlans frame_traces_;
@@ -23568,6 +23731,90 @@ RunResult run(const nvr::Image& image, const Bindings& bindings, std::span<const
     hooks.issued = [&](const Event&, bool) { ++requests; };
     const auto last = drive(execution, bindings, *clock, hooks);
     return detail::finished_result(execution, last, requests);
+}
+
+struct ReusableRunner::Cached {
+    const nvr::Image* image = nullptr;
+    TierCache* tier_cache = nullptr;
+    std::uint8_t tier = 0;
+    jit::Mode jit = jit::Mode::Auto;
+    GCMode gc = GCMode::Auto;
+    std::uint64_t max_heap_cells = 0;
+    std::uint64_t max_handles = 0;
+    std::uint64_t max_frames = 0;
+    std::uint64_t max_stack_cells = 0;
+    std::uint64_t soft_heap_window = 0;
+    std::optional<Execution> execution;
+};
+
+ReusableRunner::ReusableRunner() = default;
+ReusableRunner::~ReusableRunner() = default;
+ReusableRunner::ReusableRunner(ReusableRunner&&) noexcept = default;
+ReusableRunner& ReusableRunner::operator=(ReusableRunner&&) noexcept = default;
+
+void ReusableRunner::reset() noexcept { cached_.reset(); }
+
+RunResult ReusableRunner::run(const nvr::Image& image, const Bindings& bindings, RunLimits limits, TaskClock* clock) {
+    if (limits.scheduler_mode == SchedulerMode::Auto) resolve_auto_scheduler(image, limits);
+    const bool eligible =
+        !image.transferable_layouts && limits.scheduler_mode == SchedulerMode::Reference &&
+        limits.parallel_workers == 1 && !imports_background_work(bindings) && !limits.graph_device &&
+        !limits.tier_shadow && !limits.tier_times && !limits.profile && !limits.observer && !limits.block_observer &&
+        !limits.chooser && !limits.schedule && !limits.channel_commit_observer && !limits.join_commit_observer &&
+        !limits.observable_stream && !limits.scalar_pair_evidence && !limits.worker_heap_read_evidence &&
+        !limits.reference_pair_reservation && !limits.prepared_spawn_evidence && !limits.scoped_app_request_steps &&
+        !limits.scoped_app_credit_lanes && !limits.keep_regions_at_end && !limits.background_heap_release &&
+        !limits.verify_background_mark && !limits.verify_concurrent_object_mark && !tier_check_enabled() &&
+        !tier_shadow_enabled();
+    if (!eligible) {
+        cached_.reset();
+        return nvm::run(image, bindings, {}, limits, clock);
+    }
+
+    const bool matches = cached_ && cached_->execution && cached_->image == &image &&
+                         cached_->tier_cache == limits.tier_cache && cached_->tier == limits.tier &&
+                         cached_->jit == limits.jit && cached_->gc == limits.gc &&
+                         cached_->max_heap_cells == limits.max_heap_cells &&
+                         cached_->max_handles == limits.max_handles && cached_->max_frames == limits.max_frames &&
+                         cached_->max_stack_cells == limits.max_stack_cells &&
+                         cached_->soft_heap_window == limits.soft_heap_window;
+    if (matches) {
+        cached_->execution->state_->reset_for_reuse(limits);
+    } else {
+        cached_ = std::make_unique<Cached>();
+        cached_->image = &image;
+        cached_->tier_cache = limits.tier_cache;
+        cached_->tier = limits.tier;
+        cached_->jit = limits.jit;
+        cached_->gc = limits.gc;
+        cached_->max_heap_cells = limits.max_heap_cells;
+        cached_->max_handles = limits.max_handles;
+        cached_->max_frames = limits.max_frames;
+        cached_->max_stack_cells = limits.max_stack_cells;
+        cached_->soft_heap_window = limits.soft_heap_window;
+        cached_->execution.emplace(image, std::span<const std::string>{}, limits);
+        cached_->execution->state_->allow_sparse_frames();
+        cached_->execution->state_->reusable_mode_ = true;
+    }
+
+    auto& execution = *cached_->execution;
+    std::uint64_t requests = 0;
+    detail::ServiceCallbacks callbacks(execution, bindings, requests);
+    try {
+        for (;;) {
+            const auto event = execution.advance();
+            if (event.kind == Event::Kind::HostRequest) {
+                execution.complete(callbacks.serve(event.request));
+            } else {
+                auto result = detail::finished_result(execution, event, requests);
+                if (!result.completed || !execution.state_->can_reuse_after_run()) cached_.reset();
+                return result;
+            }
+        }
+    } catch (...) {
+        cached_.reset();
+        throw;
+    }
 }
 #endif
 

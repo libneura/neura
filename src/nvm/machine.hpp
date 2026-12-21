@@ -1390,6 +1390,7 @@ private:
 #endif
 #ifndef NEURA_WASM_RUNTIME
     friend RunResult run(const nvr::Image&, const Bindings&, std::span<const std::string>, RunLimits, TaskClock*);
+    friend class ReusableRunner;
 #endif
 
     friend class ReferenceI32FieldAuthority;
@@ -1496,6 +1497,29 @@ public:
 // request is answered before the run continues.
 RunResult run(const nvr::Image& image, const Bindings& bindings, std::span<const std::string> arguments,
               RunLimits limits = {}, TaskClock* clock = nullptr);
+
+// Reuses a thread-local Execution across clean single-task requests on the same
+// image with empty arguments, resetting all mutable heap, global, frame, and
+// accounting state above the immutable image-constant baseline between runs.
+// Any trap, collection, identity hash, region/free/alias op, or ineligible
+// configuration discards the cached Execution so the next run starts fresh.
+class ReusableRunner {
+public:
+    ReusableRunner();
+    ~ReusableRunner();
+    ReusableRunner(ReusableRunner&&) noexcept;
+    ReusableRunner& operator=(ReusableRunner&&) noexcept;
+    ReusableRunner(const ReusableRunner&) = delete;
+    ReusableRunner& operator=(const ReusableRunner&) = delete;
+
+    RunResult run(const nvr::Image& image, const Bindings& bindings, RunLimits limits = {},
+                  TaskClock* clock = nullptr);
+    void reset() noexcept;
+
+private:
+    struct Cached;
+    std::unique_ptr<Cached> cached_;
+};
 #endif
 
 } // namespace neura::nvm

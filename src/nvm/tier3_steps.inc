@@ -669,7 +669,28 @@
             const auto view = self.heap_.elements(ref);
             if (view.width != ElementWidth::W1 || view.length > Heap::allocator_largest()) return 0;
             std::string_view bytes(static_cast<const char*>(view.data), view.length);
-            const bool valid = nvr::valid_utf8(bytes);
+            bool ascii = true;
+            {
+                const auto* raw = static_cast<const unsigned char*>(view.data);
+                std::size_t i = 0;
+                for (; i + 8 <= view.length; i += 8) {
+                    std::uint64_t w = 0;
+                    std::memcpy(&w, raw + i, 8);
+                    if ((w & 0x8080808080808080ULL) != 0) {
+                        ascii = false;
+                        break;
+                    }
+                }
+                if (ascii) {
+                    for (; i < view.length; ++i) {
+                        if ((raw[i] & 0x80U) != 0) {
+                            ascii = false;
+                            break;
+                        }
+                    }
+                }
+            }
+            const bool valid = ascii || nvr::valid_utf8(bytes);
             if (!valid) bytes = {};
             const auto cells = Heap::text_cells(bytes.size()) + Heap::object_cells(2);
             if (cells > room) return 0;

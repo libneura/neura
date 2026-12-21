@@ -4,6 +4,7 @@
 #include "lift/hints.hpp"
 #include "lift/lift.hpp"
 #include "lift/lowered_block.hpp"
+#include "nvr/format.hpp"
 #include "nvr/image.hpp"
 
 #include <array>
@@ -150,6 +151,10 @@ struct TierOptions {
     // NEURA_EXPERIMENT_LOOP_BOUNDS=1 turns it on whatever this says. Off: a
     // loop of a few turns is slower for it (docs/runtime/NVM.md).
     bool loop_bounds = false;
+    // Whether runs aggregate per-run step/region/native counters into this
+    // cache. False on shared high-concurrency server caches that never print
+    // --tier-stats, eliminating cross-core mutex contention per request.
+    bool record_statistics = true;
 };
 
 // Steps of one execution by how the block was evaluated. `lifted` ran a
@@ -351,6 +356,10 @@ public:
     TierCache& operator=(const TierCache&) = delete;
 
     const nvr::Image& image() const { return image_; }
+    const nvr::TypeSystem& type_system() const { return types_; }
+    bool has_aggregates() const { return has_aggregates_; }
+    const std::vector<std::size_t>& ref_const_indices() const { return ref_const_indices_; }
+    const std::vector<std::size_t>& ref_global_indices() const { return ref_global_indices_; }
     const TierOptions& options() const { return options_; }
     bool hinted(std::uint32_t function, std::uint32_t block) const;
     // Executions of a block with neurons before it is first lifted.
@@ -526,12 +535,17 @@ private:
     Resolution resolve_now(std::uint32_t function, std::uint32_t block, std::uint64_t runs);
 
     const nvr::Image& image_;
+    nvr::TypeSystem types_;
+    bool has_aggregates_ = false;
+    std::vector<std::size_t> ref_const_indices_;
+    std::vector<std::size_t> ref_global_indices_;
     TierOptions options_;
     bool tier3_implicit_ = false;
     bool programs_apart_from_tier3_ = false;
     lift::HintTable hints_;
     std::vector<std::size_t> first_entry_;
     std::vector<Entry> entries_;
+    std::unique_ptr<std::atomic<const lift::LoweredBlock*>[]> fast_lowered_;
     std::unique_ptr<std::atomic<std::uint64_t>[]> counts_;
     mutable std::mutex mutex_;
     struct QueuedProof {
@@ -579,8 +593,12 @@ private:
         std::uint64_t formed_after = 0;
     };
     std::vector<RegionEntry> regions_;
+    std::unique_ptr<std::atomic<const tier2::Region*>[]> fast_regions_;
     // Function programs, by function, and the next program number.
     std::vector<RegionEntry> programs_;
+    std::unique_ptr<std::atomic<const tier2::Region*>[]> fast_programs_;
+    std::atomic<bool> native_noted_{false};
+    std::atomic<bool> jit_noted_{false};
     // With deferred proofs, by function: how many of its blocks idle proofs
     // have settled. A program formed while blocks were pending is formed
     // again, without the cap of four, once this has grown since; it is

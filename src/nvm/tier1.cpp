@@ -381,11 +381,24 @@ TierCache::TierCache(const TierCache& proofs, TierOptions options)
         if (source.state != Entry::State::Settled || !source.lowered) continue;
         entries_[i].lowered = source.lowered;
         entries_[i].state = Entry::State::Settled;
+        fast_lowered_[i].store(source.lowered.get(), std::memory_order_release);
     }
 }
 
 TierCache::TierCache(const nvr::Image& image, TierOptions options, lift::HintTable hints)
-    : image_(image), options_(options), hints_(std::move(hints)) {
+    : image_(image), types_(image), options_(options), hints_(std::move(hints)) {
+    for (const auto& t : image_.types) {
+        if (t.kind == nvr::TypeKind::Aggregate) {
+            has_aggregates_ = true;
+            break;
+        }
+    }
+    for (std::size_t i = 0; i < image_.constants.size(); ++i) {
+        if (nvr::is_reference(image_.types[image_.constants[i].type].kind)) ref_const_indices_.push_back(i);
+    }
+    for (std::size_t i = 0; i < image_.globals.size(); ++i) {
+        if (nvr::is_reference(image_.types[image_.globals[i].type].kind)) ref_global_indices_.push_back(i);
+    }
 #ifdef NEURA_WASM_RUNTIME
     if (options_.tier3 != TierOptions::Tier3::Environment && options_.tier3 != TierOptions::Tier3::Off) {
         throw std::invalid_argument("the browser runtime has no tier 3");
@@ -444,9 +457,12 @@ TierCache::TierCache(const nvr::Image& image, TierOptions options, lift::HintTab
         total += function.blocks.size();
     }
     entries_ = std::vector<Entry>(total);
+    fast_lowered_ = std::make_unique<std::atomic<const lift::LoweredBlock*>[]>(total);
     counts_ = std::make_unique<std::atomic<std::uint64_t>[]>(total);
     regions_ = std::vector<RegionEntry>(total);
+    fast_regions_ = std::make_unique<std::atomic<const tier2::Region*>[]>(total);
     programs_ = std::vector<RegionEntry>(image.functions.size());
+    fast_programs_ = std::make_unique<std::atomic<const tier2::Region*>[]>(image.functions.size());
     settled_proofs_ = std::vector<std::uint64_t>(image.functions.size());
     pending_proofs_ = std::vector<std::uint32_t>(image.functions.size());
 #ifndef NEURA_WASM_RUNTIME
@@ -521,6 +537,11 @@ std::uint64_t TierCache::threshold(std::uint32_t function, std::uint32_t block) 
 }
 
 TierCache::Resolution TierCache::lookup(std::uint32_t function, std::uint32_t block) const {
+    const auto* fast = fast_lowered_[first_entry_[function] + block].load(std::memory_order_acquire);
+    if (fast != nullptr) {
+        const auto* settled_null = reinterpret_cast<const lift::LoweredBlock*>(std::uintptr_t{1});
+        return {fast == settled_null ? nullptr : fast, true};
+    }
     const std::lock_guard lock(mutex_);
     const auto& found = entry(function, block);
     if (found.state != Entry::State::Settled) return {nullptr, false};
@@ -528,6 +549,10 @@ TierCache::Resolution TierCache::lookup(std::uint32_t function, std::uint32_t bl
 }
 
 TierCache::Resolution TierCache::resolve(std::uint32_t function, std::uint32_t block, std::uint64_t runs) {
+    if (const auto* fast = fast_lowered_[first_entry_[function] + block].load(std::memory_order_acquire); fast != nullptr) {
+        const auto* settled_null = reinterpret_cast<const lift::LoweredBlock*>(std::uintptr_t{1});
+        return {fast == settled_null ? nullptr : fast, true};
+    }
     if (!options_.defer_proofs && options_.proof_helpers == 0) return resolve_now(function, block, runs);
     const std::lock_guard lock(mutex_);
     auto& found = entry(function, block);
@@ -626,6 +651,7 @@ TierCache::Resolution TierCache::resolve_now(std::uint32_t function, std::uint32
             if (const auto it = accepted_.find(key); it != accepted_.end()) {
                 found.lowered = it->second;
                 found.state = Entry::State::Settled;
+                fast_lowered_[first_entry_[function] + block].store(found.lowered.get(), std::memory_order_release);
                 statistics_.block_reasons.erase({function, block});
                 proof_settled_.notify_all();
                 return {found.lowered.get(), true};
@@ -652,6 +678,8 @@ TierCache::Resolution TierCache::resolve_now(std::uint32_t function, std::uint32
         if (!hint && !search) {
             if (searchable) return {nullptr, false, options_.search_after};
             found.state = Entry::State::Settled;
+            fast_lowered_[first_entry_[function] + block].store(
+                reinterpret_cast<const lift::LoweredBlock*>(std::uintptr_t{1}), std::memory_order_release);
             const auto reason = searched != searched_.end() ? "as its graph and key: " + searched->second
                                                             : std::string("search budget spent");
             ++statistics_.rejections[reason];
@@ -760,6 +788,7 @@ TierCache::Resolution TierCache::resolve_now(std::uint32_t function, std::uint32
         found.state = Entry::State::Settled;
         found.retry.reset();
         found.lowered = result.block;
+        fast_lowered_[first_entry_[function] + block].store(found.lowered.get(), std::memory_order_release);
         accepted_.emplace(key, result.block);
         statistics_.block_reasons.erase({function, block});
         ++(by_hint ? statistics_.lifted_by_hint : statistics_.lifted_by_search);
@@ -809,15 +838,19 @@ TierCache::Resolution TierCache::resolve_now(std::uint32_t function, std::uint32
         searched_.emplace(key, reason_class(result.rejection));
     }
     found.state = Entry::State::Settled;
+    fast_lowered_[first_entry_[function] + block].store(
+        reinterpret_cast<const lift::LoweredBlock*>(std::uintptr_t{1}), std::memory_order_release);
     return spent({nullptr, true});
 }
 
 void TierCache::add_reference_steps(std::uint32_t function, std::uint32_t block, std::uint64_t steps) {
+    if (!options_.record_statistics) return;
     const std::lock_guard lock(mutex_);
     statistics_.reference_blocks[{function, block}] += steps;
 }
 
 void TierCache::add_steps(const TierSteps& steps) {
+    if (!options_.record_statistics) return;
     const std::lock_guard lock(mutex_);
     statistics_.steps.lifted += steps.lifted;
     statistics_.steps.wired += steps.wired;

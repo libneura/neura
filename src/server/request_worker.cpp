@@ -69,6 +69,11 @@ public:
                           bool complete) override {
         worker::ResponseHead response{status, headers, complete ? static_cast<std::int64_t>(body.size()) : -1};
         const auto head = worker::encode_head(response);
+        if (complete && body.size() <= worker::max_body_chunk_bytes) {
+            const std::span<const std::uint8_t> body_bytes(
+                reinterpret_cast<const std::uint8_t*>(body.data()), body.size());
+            return channel_.send_complete_response(head, body_bytes, deadline_) == Channel::Status::Ok ? 0 : failure();
+        }
         if (channel_.send(FrameKind::Head, head, deadline_) != Channel::Status::Ok) return failure();
         if (const auto code = write_body(body); code != 0) return code;
         return complete ? close_body() : 0;
@@ -478,6 +483,12 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
     // A one-shot worker owns the forked cache. A reusable worker keeps
     // that cache pristine and seeds a new cache per assignment with the
     // image's proofs. Neither speculation nor counters cross a renewal.
+    std::unique_ptr<runner::Host> cached_host;
+    std::optional<nvm::Bindings> cached_bindings;
+    if (!options.record_directory) {
+        cached_host = std::make_unique<runner::Host>(capabilities, nullptr, options.response_bytes, nullptr, &image);
+        cached_bindings = nvm::bind(image, cached_host->registry);
+    }
     const auto execute = [&](const nvm::ServerRequest& request, Clock::time_point deadline) -> int {
         // The image runs at once; the request body follows as it reads it.
         channel.read_while_sending(true);
@@ -487,10 +498,46 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
         worker::ChannelSql sql([&exchange](const std::vector<std::uint8_t>& arguments, std::uint32_t& code) {
             return exchange.sql_call(arguments, code);
         });
+        std::optional<nvm::TierCache> tiers;
+        if (initial_tiers && options.reuse) {
+            nvm::TierOptions tier_opts;
+            tier_opts.record_statistics = false;
+            tiers.emplace(*initial_tiers, tier_opts);
+        }
+        if (cached_host && cached_bindings) {
+            nvm::RunLimits limits;
+            limits.tier_cache = tiers ? &*tiers : initial_tiers;
+            limits.scheduler_mode = options.scheduler_mode;
+            limits.parallel_config.workers = options.scheduler_workers;
+            if (options.max_steps) limits.max_steps = *options.max_steps;
+            if (options.tier) limits.tier = *options.tier;
+            if (options.jit && !jit::parse_mode(*options.jit, limits.jit)) return 70;
+            cached_host->application.reset(&exchange, capabilities.http_server, capabilities.app, options.response_bytes);
+            cached_host->sql.reset(&sql, capabilities.sql);
+            struct Cleanup {
+                runner::Host& host;
+                ~Cleanup() {
+                    runner::end_run(host);
+                    host.application.reset(nullptr, false, false);
+                    host.sql.reset(nullptr, false);
+                }
+            } cleanup{*cached_host};
+            const std::vector<std::string> arguments;
+            const auto result = runner::run_bound(image, *cached_host, *cached_bindings, arguments, limits, false);
+            exchange.drain();
+            if (!result.completed) {
+#ifdef _WIN32
+                const auto name = platform::utf8_path(options.image);
+#else
+                const auto name = options.image.string();
+#endif
+                std::cerr << name << ": trap: " << nvm::describe(result.trap, image) << '\n';
+                return nvm::exit_status(result.trap);
+            }
+            return result.status;
+        }
         runner::Host host(capabilities, &exchange, options.response_bytes, &sql, &image);
         runner::RunOptions run_options;
-        std::optional<nvm::TierCache> tiers;
-        if (initial_tiers && options.reuse) tiers.emplace(*initial_tiers, nvm::TierOptions{});
         run_options.limits.tier_cache = tiers ? &*tiers : initial_tiers;
         run_options.limits.scheduler_mode = options.scheduler_mode;
         run_options.limits.parallel_config.workers = options.scheduler_workers;

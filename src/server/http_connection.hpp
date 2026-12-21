@@ -188,6 +188,7 @@ public:
     // A connection that can learn the client gave the request up (HTTP/2
     // RST_STREAM, or the connection ending) calls it once, at once if that
     // has already happened. The default never calls it.
+    virtual bool supports_cancel() const { return false; }
     virtual void on_cancel(std::function<void()> cancel) { (void)cancel; }
 };
 

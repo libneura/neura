@@ -1866,11 +1866,13 @@ private:
             auto& state = f_->states[s];
             const auto v = slot_values[s][r];
             const auto& in = f_->insts[v];
-            if (slot_unchanged) state.slots[r] = {};
-            else if (in.op == Op::Const) state.slots[r] = {StateSlot::Kind::Const, in.imm};
-            else state.slots[r] = {StateSlot::Kind::Value, v};
             const auto fv = flag_values[s][r];
             const auto& fin = f_->insts[fv];
+            const bool uninitialized = fin.op == Op::Const && (fin.imm & 1) == 0;
+            if (slot_unchanged) state.slots[r] = {};
+            else if (uninitialized) state.slots[r] = {StateSlot::Kind::Const, 0};
+            else if (in.op == Op::Const) state.slots[r] = {StateSlot::Kind::Const, in.imm};
+            else state.slots[r] = {StateSlot::Kind::Value, v};
             if (flag_unchanged) state.flags[r] = {};
             else if (fin.op == Op::Const && (fin.imm & 1) != 0) state.flags[r] = {StateFlag::Kind::One, 0};
             else state.flags[r] = {StateFlag::Kind::Value, fv};
@@ -1878,7 +1880,10 @@ private:
         for (std::uint32_t s = 0; s < f_->states.size(); ++s) {
             for (std::uint32_t r = 0; r < count; ++r) {
                 if (slot_values[s][r] == none) continue;
-                settle(s, r, frame_values[slot_values[s][r]] == r, frame_flags[flag_values[s][r]] == r);
+                const auto& fin = f_->insts[flag_values[s][r]];
+                const bool flag_zero = fin.op == Op::Const && (fin.imm & 1) == 0;
+                settle(s, r, frame_values[slot_values[s][r]] == r || flag_zero,
+                       frame_flags[flag_values[s][r]] == r || flag_zero);
             }
         }
         // Demote the Unchanged entries of states reached after a write of the
@@ -2207,7 +2212,7 @@ const std::uint8_t* const lazy_failed = reinterpret_cast<const std::uint8_t*>(st
 static std::vector<std::uint32_t> osr_candidate_entries(const Function& f) {
     std::vector<std::uint32_t> entries;
     for (std::uint32_t i = 1; i < f.entries.size(); ++i) {
-        if (f.region->entries[i].loop_header) entries.push_back(i);
+        if (f.region->entries[i].loop_header || f.max_inline_depth > 0) entries.push_back(i);
     }
     if (entries.empty()) return entries;
 
@@ -2548,6 +2553,10 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                         built.program->osr_checked_loops.assign(checked_loops.begin(), checked_loops.end());
                     }
                 }
+                if (original.entries.size() == 1 &&
+                    !tier3::detail::find_loops(original, tier3::detail::Cfg(original)).empty()) {
+                    tier3::detail::prune_dead_frame_slots(image_, original);
+                }
                 tier3::optimize(image_, original, verify, checked_loops);
             }
             tier3::place_canons(image_, original, verify);
@@ -2676,10 +2685,12 @@ void TierCache::make_dispatch_records(const tier2::Region& program) {
 }
 
 void TierCache::note_native(bool machine, const std::string& off) {
+    if (machine && off.empty() && native_noted_.load(std::memory_order_acquire)) return;
     const std::lock_guard lock(mutex_);
     if (machine) statistics_.native_mode = "native";
     else if (statistics_.native_mode.empty()) statistics_.native_mode = "interp";
     if (!off.empty()) statistics_.native_off = off;
+    if (machine && off.empty()) native_noted_.store(true, std::memory_order_release);
 }
 
 void TierCache::note_native_entry(std::uint64_t bytes, const std::string& failure, bool osr) {
@@ -2692,6 +2703,7 @@ void TierCache::note_native_entry(std::uint64_t bytes, const std::string& failur
 
 void TierCache::add_native_events(const NativeCounts& counts,
                                   const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts) {
+    if (!options_.record_statistics) return;
     const std::lock_guard lock(mutex_);
     auto& total = statistics_.native;
     total.entered += counts.entered;

@@ -92,6 +92,7 @@ public:
     SqlServices(const SqlServices&) = delete;
     SqlServices& operator=(const SqlServices&) = delete;
     void register_all(HostRegistry& registry);
+    void reset(SqlExchange* exchange, bool granted);
 
 private:
     struct State;

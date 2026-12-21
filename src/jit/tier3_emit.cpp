@@ -130,7 +130,7 @@ void fold_zero_fields(const t3::Function& f, Lowered& l) {
 #ifdef NEURA_TEST_FRAME_HOOKS
     return;
 #endif
-    if (!t3::standard_variant(f.variant) || f.check_heap || std::getenv("NEURA_TIER3_COUNTS")) return;
+    if (!t3::inline_overwrites(f.variant) || f.check_heap || std::getenv("NEURA_TIER3_COUNTS")) return;
     if (std::none_of(l.steps.begin(), l.steps.end(), [](const auto& s) { return s.kind == Kind::AllocObject; })) return;
     auto& fn = l.function;
     std::vector<unsigned> uses(fn.vreg_count);
@@ -154,8 +154,8 @@ void fold_zero_fields(const t3::Function& f, Lowered& l) {
             if (made.kind != Kind::AllocObject || made.imm == 0 || made.imm > 31 || made.inlined ||
                 alloc.defs.size() != 1) continue;
             const auto handle = alloc.defs[0].vreg.id;
-            std::uint32_t ptr = t3::none, mask = 0;
-            std::vector<std::uint32_t> folded;
+            std::uint32_t ptr = t3::none, lookup_op = t3::none, mask = 0;
+            std::vector<std::uint32_t> folded_stores;
             std::size_t at = b, j = n + 1;
             for (unsigned k = 0; k < 96; ++k) {
                 const auto& here = fn.blocks[at];
@@ -172,16 +172,18 @@ void fold_zero_fields(const t3::Function& f, Lowered& l) {
                 if (ptr == t3::none && s.kind == Kind::Lookup && i.uses.size() == 1 &&
                     i.uses[0].vreg.id == handle && i.defs.size() == 1) {
                     ptr = i.defs[0].vreg.id;
+                    lookup_op = i.opcode;
                 } else if (ptr != t3::none && s.kind == Kind::StoreField && i.uses.size() == 2 &&
                            i.uses[0].vreg.id == ptr && zero[i.uses[1].vreg.id] && s.imm < made.imm && s.index == 1) {
                     mask |= 1U << s.imm;
+                    folded_stores.push_back(i.opcode);
                 } else break;
-                folded.push_back(i.opcode);
             }
-            if (mask && folded.size() == uses[ptr] + 1) {
+            if (mask) {
                 if (std::getenv("NEURA_TIER_DUMP")) std::fprintf(stderr, "zero constructor f%u mask %u\n", f.function, mask);
                 made.b_value = mask;
-                for (const auto op : folded) omit[op] = true;
+                for (const auto op : folded_stores) omit[op] = true;
+                if (lookup_op != t3::none && folded_stores.size() == uses[ptr]) omit[lookup_op] = true;
             }
         }
     }
@@ -211,7 +213,7 @@ public:
         saved_program_ = spill_base_ + 8 * alloc_.stack_slots;
         std::uint64_t need = std::uint64_t{saved_program_} + 8;
 #if defined(__linux__) && defined(__x86_64__) && !defined(NEURA_TEST_FRAME_HOOKS)
-        if (t3::standard_variant(f_.variant) && !f_.inline_kernels && need + 48 <= max_frame_bytes) {
+        if (t3::inline_overwrites(f_.variant) && !f_.inline_kernels && need + 48 <= max_frame_bytes) {
             for (std::uint32_t h = 1; h < blocks.size() && !memo_; ++h) memo_ = recurrence(h);
             if (memo_) {
                 need += 32;
@@ -351,7 +353,7 @@ private:
     // Calls between machine code with native frames (t3::Context::native_frame).
     bool own_entry_ = false;
     const bool native_frames_ = t3::fast_calls(f_.variant) && (t3::native_frames_enabled() ||
-        (t3::standard_variant(f_.variant) && f_.call_frames.contains(f_.function)));
+        (t3::inline_overwrites(f_.variant) && f_.call_frames.contains(f_.function)));
     // The target of an unchecked operation's failure branch (cold: ud2).
     Label unreachable_;
     bool have_unreachable_ = false;
@@ -390,7 +392,7 @@ private:
 #ifdef NEURA_TEST_FRAME_HOOKS
         return false;
 #endif
-        if (!t3::standard_variant(f_.variant) || f_.uses_float || f_.enters_region || f_.inline_kernels ||
+        if (!t3::inline_overwrites(f_.variant) || f_.uses_float || f_.enters_region || f_.inline_kernels ||
             f_.check_heap || count_operations_ || f_.slot_count > 32 || f_.parameter_count > 8 ||
             f_.max_inline_depth || l_.steps.size() > 256 || !f_.call_widths.contains(f_.function) ||
             f_.call_widths.at(f_.function).size() != f_.parameter_count ||
@@ -437,9 +439,8 @@ private:
     // All code below this root is integer-only and calls no helpers.
     void enter_probe(const Step& step, Label fallback, Label done) {
         // The fast return writes the caller's result through the current
-        // frame, flag and block pointers. They must name the same frame.
-        a_.alu(Alu::cmp, S64, frame, Mem::at(context, off::slots));
-        a_.jcc(Cond::ne, fallback);
+        // frame, flag and block pointers (which stay synchronized on native
+        // frames as well as stacked frames).
         a_.alu(Alu::cmp, S8, Mem::at(context, offsetof(t3::Context, probe_failed)), Imm32{0});
         a_.jcc(Cond::ne, fallback);
         argument_widths(fallback);
@@ -1498,6 +1499,9 @@ private:
         case Kind::Abs:
             a_.andpd(xmm(ia.defs[0]), constant(step.width == 32 ? 0x7FFFFFFFULL : 0x7FFFFFFFFFFFFFFFULL));
             return;
+        case Kind::RotateRight:
+            a_.shift(Shift::ror, step.width == 32 ? S32 : S64, gpr(ia.defs[0]), Imm8{static_cast<std::uint8_t>(step.imm)});
+            return;
         case Kind::RunConst: {
             const auto d = gpr(ia.defs[0]);
             a_.mov(S64, d, Mem::at(context, off::run_constants));
@@ -2467,6 +2471,9 @@ private:
                 a_.alu(Alu::and_, S32, scratch, imm32(H::handle_page_mask()));
                 a_.mov(S64, t, Mem::at(t, scratch, 8, static_cast<std::int32_t>(H::page_entries_offset())));
                 a_.mov(S64, Mem::at(t, static_cast<std::int32_t>(H::initialized_offset())), imm32(step.b_value));
+                if (t3::concurrent_variant(f_.variant)) {
+                    a_.alu(Alu::or_, S8, Mem::at(t, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::gc_dirty_flag_mask()});
+                }
             }
             a_.jmp(done);
             a_.bind(failed);
@@ -2526,11 +2533,16 @@ private:
 
     // Jumps to `slow` unless `cells` cells fit below the collection
     // threshold: live <= next and cells <= next - live. Leaves live in `t`.
-    void cells_fit(std::uint64_t cells, Gpr t, Label slow) {
-        a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::live_cells));
-        a_.mov(S64, t, Mem::at(scratch));
+    void cells_fit(std::uint64_t cells, Gpr t, Label slow, Gpr live_ptr = scratch) {
+        a_.mov(S64, live_ptr, Mem::at(context, nvm::tier3::offsets::live_cells));
+        a_.mov(S64, t, Mem::at(live_ptr));
         a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::next_collection));
         a_.mov(S64, scratch, Mem::at(scratch));
+        if (cells == 1) {
+            a_.alu(Alu::cmp, S64, t, scratch);
+            a_.jcc(Cond::ae, slow);
+            return;
+        }
         a_.alu(Alu::sub, S64, scratch, t);
         a_.jcc(Cond::b, slow);
         if (simm32(cells)) {
@@ -2545,15 +2557,19 @@ private:
     }
 
     // live += cells (live is in `t`), and the peak.
-    void count_cells(std::uint64_t cells, Gpr t) {
+    void count_cells(std::uint64_t cells, Gpr t, Gpr live_ptr = scratch) {
         if (simm32(cells)) {
             a_.alu(Alu::add, S64, t, imm32(cells));
         } else {
             a_.mov_constant(scratch, cells);
             a_.alu(Alu::add, S64, t, scratch);
         }
-        a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::live_cells));
-        a_.mov(S64, Mem::at(scratch), t);
+        if (live_ptr == scratch) {
+            a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::live_cells));
+            a_.mov(S64, Mem::at(scratch), t);
+        } else {
+            a_.mov(S64, Mem::at(live_ptr), t);
+        }
         a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::peak_cells));
         const auto kept = a_.label();
         a_.alu(Alu::cmp, S64, Mem::at(scratch), t);
@@ -3040,6 +3056,8 @@ private:
     // conservative allowance until the page, handle or cell limit.
     void check_allocation(Gpr h, Gpr page, Gpr t, Label slow, std::uint64_t fields, bool small) {
         namespace o3 = nvm::tier3::offsets;
+        a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
+        a_.jcc(Cond::e, slow);
         a_.alu(Alu::cmp, S64, h, Mem::at(context, o3::max_handles));
         a_.jcc(Cond::ae, slow);
         cells_fit(1 + fields, t, slow);
@@ -3066,6 +3084,13 @@ private:
         a_.test(S64, page, page);
         a_.jcc(Cond::e, slow);
         if (small) {
+            a_.mov(S64, scratch, Mem::at(context, o3::handle_table));
+            a_.mov(S64, scratch, Mem::at(scratch, static_cast<std::int32_t>(offsetof(H::HandleTable, flat_limit))));
+            a_.alu(Alu::cmp, S64, h, scratch);
+            a_.jcc(Cond::ae, slow);
+            a_.alu(Alu::sub, S64, scratch, Imm32{1});
+            a_.alu(Alu::cmp, S64, t, scratch);
+            a_.cmov(Cond::a, S64, t, scratch);
             a_.mov(S64, scratch, h);
             a_.alu(Alu::or_, S64, scratch, imm32(H::handle_page_mask()));
             a_.alu(Alu::cmp, S64, t, scratch);
@@ -3101,8 +3126,6 @@ private:
         const auto next_at = Mem::at(words, static_cast<std::int32_t>(offsetof(H::NativeAllocator, next) + 8 * c));
         const auto end_at = Mem::at(words, static_cast<std::int32_t>(offsetof(H::NativeAllocator, end) + 8 * c));
         const auto last_at = Mem::at(words, static_cast<std::int32_t>(offsetof(H::NativeAllocator, last)));
-        a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
-        a_.jcc(Cond::e, slow);
         a_.mov(S64, words, Mem::at(context, o3::allocator));
         a_.mov(S64, h, last_at);
         // Concurrent code uses the owner's current capture limit in
@@ -3125,25 +3148,31 @@ private:
             discard_object_limit();
             check_allocation(h, page, t, slow, fields, false);
         }
-        // A free block of the class, or room in its chunk.
-        const auto pop = a_.label();
+        // A free block of the class (fall-through hot path), or room in its chunk.
+        const auto bump = a_.label();
         const auto have = a_.label();
         a_.mov(S64, scratch, free_at);
         a_.test(S64, scratch, scratch);
-        a_.jcc(Cond::ne, pop);
-        a_.mov(S64, scratch, end_at);
-        a_.alu(Alu::sub, S64, scratch, next_at);
-        a_.alu(Alu::cmp, S64, scratch, imm32(size));
-        a_.jcc(Cond::b, slow);
-        a_.mov(S64, scratch, next_at);
-        a_.alu(Alu::add, S64, next_at, imm32(size));
-        a_.jmp(have);
-        a_.bind(pop);
+        a_.jcc(Cond::e, bump);
         a_.mov(S64, t, Mem::at(scratch));
         a_.mov(S64, free_at, t);
         a_.bind(have);
+        cold_.push_back([this, bump, have, end_at, next_at, size, slow] {
+            a_.bind(bump);
+            a_.mov(S64, scratch, end_at);
+            a_.alu(Alu::sub, S64, scratch, next_at);
+            a_.alu(Alu::cmp, S64, scratch, imm32(size));
+            a_.jcc(Cond::b, slow);
+            a_.mov(S64, scratch, next_at);
+            a_.alu(Alu::add, S64, next_at, imm32(size));
+            a_.jmp(have);
+        });
         // The object: header, identity 0, no field initialized, every field 0.
-        a_.mov_constant(t, std::uint64_t{0x08080000} | (layout << 32));
+        const std::uint64_t dirty_flag =
+            (t3::concurrent_variant(f_.variant) && step.b_value != 0)
+                ? (static_cast<std::uint64_t>(H::gc_dirty_flag_mask()) << 8)
+                : 0;
+        a_.mov_constant(t, std::uint64_t{0x08080000} | dirty_flag | (layout << 32));
         a_.mov(S64, Mem::at(scratch, 0), t);
         if (simm32(fields)) {
             a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::count_offset())), imm32(fields));
@@ -3161,7 +3190,10 @@ private:
         a_.mov(S32, t, h);
         a_.alu(Alu::and_, S32, t, imm32(H::handle_page_mask()));
         a_.mov(S64, Mem::at(page, t, 8, static_cast<std::int32_t>(H::page_entries_offset())), scratch);
-        {
+        if (small) {
+            a_.mov(S64, t, Mem::at(context, o3::flat_handles));
+            a_.mov(S64, Mem::at(t, h, 8, 0), scratch);
+        } else {
             const auto flat_done = a_.label();
             a_.mov(S64, t, Mem::at(context, o3::handle_table));
             a_.alu(Alu::cmp, S64, h, Mem::at(t, static_cast<std::int32_t>(offsetof(H::HandleTable, flat_limit))));
@@ -3176,9 +3208,9 @@ private:
                    imm32(H::page_charge(1 + fields)));
         a_.mov(S64, last_at, h);
         // The cells.
-        a_.mov(S64, scratch, Mem::at(context, o3::live_cells));
-        a_.mov(S64, t, Mem::at(scratch));
-        count_cells(1 + fields, t);
+        a_.mov(S64, page, Mem::at(context, o3::live_cells));
+        a_.mov(S64, t, Mem::at(page));
+        count_cells(1 + fields, t, page);
         a_.alu(Alu::add, S64, Mem::at(context, o3::fast_allocations), Imm32{1});
         check_heap();
         a_.mov(S64, d, h);
@@ -3237,13 +3269,14 @@ private:
         const auto slow = a_.label();
         const auto done = a_.label();
         slow_path(inst, ia, step, 2, slow, done, nullptr, live);
+        const bool keep_live_ptr = !step.checked && declared == 8;
         a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
         a_.jcc(Cond::e, slow);
-        cells_fit(1, live, slow);
+        cells_fit(1, live, slow, keep_live_ptr ? storage : scratch);
         // A region list (NVR 1.7) counts stack cells: the reference path appends.
         a_.test(S8, Mem::at(e, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::region_entry_flag()});
         a_.jcc(Cond::ne, slow);
-        if (step.checked || declared != 8) {
+        if (!keep_live_ptr) {
             a_.movzx(S32, storage, S8, Mem::at(e, static_cast<std::int32_t>(H::storage_width_offset())));
         }
         if (step.checked) {
@@ -3304,7 +3337,7 @@ private:
         a_.alu(Alu::add, S64, Mem::at(e, static_cast<std::int32_t>(H::list_version_offset())), Imm32{1});
         dirty_row(e);
         if (step.ref_write) mark_old_dirty(e);
-        count_cells(1, live);
+        count_cells(1, live, keep_live_ptr ? storage : scratch);
         a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), Imm32{1});
         check_heap();
         a_.bind(done);
@@ -3582,7 +3615,7 @@ private:
         case Opcode::ShiftLeft:
         case Opcode::ShiftRight: return shift(in, step, o, fail);
         case Opcode::Index:
-            if (signed_op) {
+            if (signed_op && step.checked) {
                 a_.bit(Bit::bt, S64, d, Imm8{static_cast<std::uint8_t>(w - 1)});
                 a_.jcc(Cond::b, fail());
             }
@@ -3590,23 +3623,29 @@ private:
         case Opcode::ConvertInteger: {
             const unsigned to = in.to_width;
             if (!signed_op) {
-                const auto limit = in.to_signed ? static_cast<std::uint64_t>(lift::signed_max(to)) : lift::mask_of(to);
-                if (limit != ~std::uint64_t{0}) {
-                    compare_constant(d, limit);
-                    a_.jcc(Cond::a, fail());
+                if (step.checked) {
+                    const auto limit = in.to_signed ? static_cast<std::uint64_t>(lift::signed_max(to)) : lift::mask_of(to);
+                    if (limit != ~std::uint64_t{0}) {
+                        compare_constant(d, limit);
+                        a_.jcc(Cond::a, fail());
+                    }
                 }
                 return;
             }
-            sign_extend(d, w, fits_a);
-            if (in.to_signed) {
-                if (to < 64) range(d, lift::signed_min(to), lift::signed_max(to), fail());
-            } else {
-                a_.test(S64, d, d);
-                a_.jcc(Cond::s, fail());
-                if (to < 64) {
-                    compare_constant(d, lift::mask_of(to));
-                    a_.jcc(Cond::a, fail());
+            if (step.checked) {
+                sign_extend(d, w, fits_a);
+                if (in.to_signed) {
+                    if (to < 64) range(d, lift::signed_min(to), lift::signed_max(to), fail());
+                } else {
+                    a_.test(S64, d, d);
+                    a_.jcc(Cond::s, fail());
+                    if (to < 64) {
+                        compare_constant(d, lift::mask_of(to));
+                        a_.jcc(Cond::a, fail());
+                    }
                 }
+            } else if (to > w) {
+                sign_extend(d, w, fits_a);
             }
             mask(d, to);
             return;
@@ -3689,6 +3728,93 @@ private:
         const auto rax = x64::rax;
         const auto rcx = x64::rcx;
         const auto rdx = x64::rdx;
+#if defined(__SIZEOF_INT128__)
+        __extension__ using u128 = unsigned __int128;
+        if (step.b_constant) {
+            if (!in.is_signed) {
+                const auto d = step.b_value;
+                if (d >= 3 && (d & (d - 1)) != 0 && d < (std::uint64_t{1} << 62)) {
+                    const unsigned s = static_cast<unsigned>(63 - std::countl_zero(d));
+                    const u128 two64 = static_cast<u128>(1) << 64;
+                    const u128 nc = ((two64 - 1) / d) * d - 1;
+                    const u128 p_val = static_cast<u128>(1) << (64 + s);
+                    const u128 e = d - (p_val % d);
+                    const bool add = !(e * nc < p_val);
+                    const std::uint64_t m = add
+                        ? static_cast<std::uint64_t>(((static_cast<u128>(1) << (64 + s + 1)) + d - 1) / d - two64)
+                        : static_cast<std::uint64_t>((p_val + e) / d);
+                    if (remainder || add) a_.mov(S64, scratch, rax);
+                    a_.mov_constant(rcx, m);
+                    a_.mul(S64, rcx);
+                    if (add) {
+                        a_.mov(S64, rcx, scratch);
+                        a_.alu(Alu::sub, S64, rcx, rdx);
+                        a_.shift(Shift::shr, S64, rcx, Imm8{1});
+                        a_.alu(Alu::add, S64, rdx, rcx);
+                    }
+                    if (s != 0) a_.shift(Shift::shr, S64, rdx, Imm8{static_cast<std::uint8_t>(s)});
+                    if (remainder) {
+                        if (simm32(d)) {
+                            a_.imul(S64, rdx, rdx, imm32(d));
+                        } else {
+                            a_.mov_constant(rcx, d);
+                            a_.imul(S64, rdx, rcx);
+                        }
+                        a_.alu(Alu::sub, S64, scratch, rdx);
+                        a_.mov(S64, rdx, scratch);
+                    } else {
+                        a_.mov(S64, rax, rdx);
+                    }
+                    return;
+                }
+            } else {
+                const auto y = lift::sign_extend(step.b_value, w);
+                if (y >= 3) {
+                    const auto d = static_cast<std::uint64_t>(y);
+                    if ((d & (d - 1)) != 0 && d < (std::uint64_t{1} << 62)) {
+                        const u128 two63 = static_cast<u128>(1) << 63;
+                        const u128 nc = two63 - 1 - (two63 % d);
+                        unsigned p = 64;
+                        while (p < 127) {
+                            const u128 pow2 = static_cast<u128>(1) << p;
+                            if (pow2 > nc * (d - (pow2 % d))) break;
+                            ++p;
+                        }
+                        if (p < 127) {
+                            const u128 pow2 = static_cast<u128>(1) << p;
+                            const std::uint64_t m = static_cast<std::uint64_t>((pow2 + d - (pow2 % d)) / d);
+                            const unsigned s = p - 64;
+                            const bool add = (m >> 63) != 0;
+                            sign_extend(rax, w, step.a_width <= w);
+                            if (remainder || add) a_.mov(S64, scratch, rax);
+                            a_.mov_constant(rcx, m);
+                            a_.imul1(S64, rcx);
+                            if (add) a_.alu(Alu::add, S64, rdx, scratch);
+                            if (s != 0) a_.shift(Shift::sar, S64, rdx, Imm8{static_cast<std::uint8_t>(s)});
+                            a_.mov(S64, rcx, rdx);
+                            a_.shift(Shift::shr, S64, rcx, Imm8{63});
+                            a_.alu(Alu::add, S64, rdx, rcx);
+                            if (remainder) {
+                                if (simm32(d)) {
+                                    a_.imul(S64, rdx, rdx, imm32(d));
+                                } else {
+                                    a_.mov_constant(rcx, d);
+                                    a_.imul(S64, rdx, rcx);
+                                }
+                                a_.alu(Alu::sub, S64, scratch, rdx);
+                                a_.mov(S64, rdx, scratch);
+                                mask(rdx, w);
+                            } else {
+                                a_.mov(S64, rax, rdx);
+                                mask(rax, w);
+                            }
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+#endif
         a_.test(S64, rcx, rcx);
         a_.jcc(Cond::e, fail());
         if (!in.is_signed) {
@@ -4101,7 +4227,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
                     "CheckKind", "CheckInit", "CheckIndex", "CheckGlobalInit", "TestKind", "LoadTag", "LoadField",
                     "LoadLength", "LoadData", "LoadStorage", "LoadElement", "LoadVersion", "LoadGlobal", "Select",
                     "StoreField", "StoreElement", "StoreGlobal", "Widen", "AllocObject", "Append", "Convert",
-                    "KernelLoad", "KernelAdd", "Canon", "Sqrt", "Abs", "ResultWord", "TextEqual", "TextKernel",
+                    "KernelLoad", "KernelAdd", "Canon", "Sqrt", "Abs", "RotateRight", "ResultWord", "TextEqual", "TextKernel",
                     "FastOp", "LoopBound"};
                 static_assert(std::size(kind_names) == static_cast<std::size_t>(Kind::LoopBound) + 1,
                               "one name for every step kind");

@@ -46,6 +46,8 @@ public:
     virtual ~ServerExchange() = default;
     // The assigned request. Called at most once per execution.
     virtual std::optional<ServerRequest> next() = 0;
+    // Optional zero-copy view of the assigned request; nullptr falls back to next().
+    virtual const ServerRequest* peek_next() { return nullptr; }
     // Up to `max` further bytes of the request body into `out`, waiting for
     // them if needed; empty at its end. Nonzero when the body cannot be read
     // to its end (the deadline passed or the client left).
@@ -104,6 +106,8 @@ public:
     ApplicationServices(const ApplicationServices&) = delete;
     ApplicationServices& operator=(const ApplicationServices&) = delete;
     void register_all(HostRegistry& registry);
+    void reset(ServerExchange* exchange, bool http_server, bool app,
+               std::uint64_t response_bytes = default_response_bytes);
 
 private:
     struct State;

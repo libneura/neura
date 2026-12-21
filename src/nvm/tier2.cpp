@@ -1891,6 +1891,10 @@ std::uint64_t TierCache::region_threshold(std::uint32_t function, std::uint32_t 
 
 TierCache::RegionResolution TierCache::region(std::uint32_t function, std::uint32_t block, std::uint64_t arrivals) {
     const auto index = first_entry_[function] + block;
+    if (const auto* fast = fast_regions_[index].load(std::memory_order_acquire); fast != nullptr) {
+        const auto* settled_null = reinterpret_cast<const tier2::Region*>(std::uintptr_t{1});
+        return {fast == settled_null ? nullptr : fast, true, 0};
+    }
     {
         const std::lock_guard lock(mutex_);
         auto& found = regions_[index];
@@ -1948,9 +1952,19 @@ TierCache::RegionResolution TierCache::region(std::uint32_t function, std::uint3
         found.refreshing = false;
         ++found.refreshes;
         found.refresh_at = formation.pending && found.refreshes < 4 ? arrivals * 4 : 0;
-        if (!formation.region) return {found.region.get(), true, found.refresh_at};
+        if (!formation.region) {
+            if (found.refresh_at == 0) {
+                fast_regions_[index].store(found.region ? found.region.get()
+                                                        : reinterpret_cast<const tier2::Region*>(std::uintptr_t{1}),
+                                           std::memory_order_release);
+            }
+            return {found.region.get(), true, found.refresh_at};
+        }
         retired_regions_.push_back(std::move(found.region));
         found.region = std::move(formation.region);
+        if (found.refresh_at == 0) {
+            fast_regions_[index].store(found.region.get(), std::memory_order_release);
+        }
         ++statistics_.refreshed;
 #ifndef NEURA_WASM_RUNTIME
         if (std::getenv("NEURA_TIER_DUMP")) std::fputs(tier2::describe(*found.region).c_str(), stderr);
@@ -1967,6 +1981,11 @@ TierCache::RegionResolution TierCache::region(std::uint32_t function, std::uint3
     found.state = RegionEntry::State::Settled;
     found.refresh_at = formation.pending ? arrivals * 4 : 0;
     found.region = std::move(formation.region);
+    if (found.refresh_at == 0) {
+        fast_regions_[index].store(found.region ? found.region.get()
+                                                : reinterpret_cast<const tier2::Region*>(std::uintptr_t{1}),
+                                   std::memory_order_release);
+    }
 #ifndef NEURA_WASM_RUNTIME
     if (found.region && std::getenv("NEURA_TIER_DUMP")) std::fputs(tier2::describe(*found.region).c_str(), stderr);
 #endif
@@ -1981,6 +2000,7 @@ TierCache::RegionResolution TierCache::region(std::uint32_t function, std::uint3
 }
 
 void TierCache::add_region_events(const RegionCounts& counts, std::span<const RegionEvents> events) {
+    if (!options_.record_statistics) return;
     const std::lock_guard lock(mutex_);
     auto& total = statistics_.region_counts;
     total.entries += counts.entries;
@@ -2006,6 +2026,10 @@ void TierCache::add_region_events(const RegionCounts& counts, std::span<const Re
 }
 
 TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint64_t arrivals) {
+    if (const auto* fast = fast_programs_[function].load(std::memory_order_acquire); fast != nullptr) {
+        const auto* settled_null = reinterpret_cast<const tier2::Region*>(std::uintptr_t{1});
+        return {fast == settled_null ? nullptr : fast, true, 0};
+    }
     // With deferred proofs a program is checked again at arrivals that grow
     // by an eighth, and formed again only when an idle proof has settled one
     // of the function's blocks since it was formed.
@@ -2094,7 +2118,14 @@ TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint
                            : options_.defer_proofs     ? next_check(arrivals)
                            : found.refreshes < 4       ? arrivals * 4
                                                        : 0;
-        if (!formation.region) return {found.region.get(), true, found.refresh_at};
+        if (!formation.region) {
+            if (found.refresh_at == 0) {
+                fast_programs_[function].store(found.region ? found.region.get()
+                                                            : reinterpret_cast<const tier2::Region*>(std::uintptr_t{1}),
+                                               std::memory_order_release);
+            }
+            return {found.region.get(), true, found.refresh_at};
+        }
         auto region = std::const_pointer_cast<tier2::Region>(formation.region);
         region->program_id = next_program_id_++;
 #ifndef NEURA_WASM_RUNTIME
@@ -2102,6 +2133,9 @@ TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint
 #endif
         retired_regions_.push_back(std::move(found.region));
         found.region = std::move(region);
+        if (found.refresh_at == 0) {
+            fast_programs_[function].store(found.region.get(), std::memory_order_release);
+        }
         ++statistics_.refreshed;
 #ifndef NEURA_WASM_RUNTIME
         if (std::getenv("NEURA_TIER_DUMP")) std::fputs(tier2::describe(*found.region).c_str(), stderr);
@@ -2134,6 +2168,8 @@ TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint
         return result;
     };
     if (!formation.region) {
+        fast_programs_[function].store(reinterpret_cast<const tier2::Region*>(std::uintptr_t{1}),
+                                       std::memory_order_release);
         ++statistics_.program_rejections[formation.reason];
         return settled({nullptr, true, 0});
     }
@@ -2147,6 +2183,9 @@ TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint
     make_dispatch_records(*region);
 #endif
     found.region = std::move(region);
+    if (found.refresh_at == 0) {
+        fast_programs_[function].store(found.region.get(), std::memory_order_release);
+    }
     ++statistics_.programs;
     statistics_.program_blocks += found.region->blocks.size();
     statistics_.program_stubs += found.region->stubs;
@@ -2178,9 +2217,11 @@ const jit::Program* TierCache::native(const tier2::Region& region) {
 }
 
 void TierCache::note_jit(jit::Mode mode, const jit::Availability& availability) {
+    if (jit_noted_.load(std::memory_order_acquire)) return;
     const std::lock_guard lock(mutex_);
     statistics_.jit_mode = jit::mode_name(mode);
     if (!availability.enabled) statistics_.jit_off = availability.reason;
+    jit_noted_.store(true, std::memory_order_release);
 }
 #endif
 

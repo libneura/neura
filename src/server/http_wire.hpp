@@ -60,6 +60,7 @@ public:
     // until Complete, especially for chunked framing where S-6 can fail later.
     ReadResult consume(std::string_view input);
     ReadResult finish_input(); // Permanent EOF, after feeding all buffered input.
+    void reset() noexcept;     // Prepares the decoder for the next request on the same connection.
     const RequestHead& head() const { return head_; } // Available from HeadReady.
 
 private:

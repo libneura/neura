@@ -151,9 +151,13 @@ bool simplify(Function& f, Counts& counts);
 // Trivial SSA aliases and phis that join identical constants.
 bool copy_phis(Function& f, Counts& counts);
 // Value numbering over pure ops and identical checks.
-bool number_values(Function& f, Counts& counts);
+bool number_values(Function& f, Counts& counts, bool has_soft_cells = true);
 // Pure values nothing reads.
 bool remove_dead(Function& f, Counts& counts);
+// Clears RefWrite barriers on StoreFields to freshly allocated objects with no intervening safepoint.
+bool elide_fresh_ref_writes(Function& f, Counts& counts);
+// Whether any function in `image` registers a soft cell (which GC may clear at a safepoint).
+bool image_uses_soft_cells(const nvr::Image& image);
 // Range analysis, check elimination and the guards of induction variables.
 bool eliminate_checks(const nvr::Image& image, Function& f, Counts& counts);
 // Tests only: checks the range analysis of the lifted instruction `l` (result

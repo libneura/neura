@@ -1,6 +1,8 @@
 #include "server/http_wire.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstring>
 #include <optional>
 #include <utility>
 
@@ -17,7 +19,6 @@ char ascii_lower(char ch) {
     return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch + ('a' - 'A')) : ch;
 }
 
-bool alpha(char ch) { return ascii_lower(ch) >= 'a' && ascii_lower(ch) <= 'z'; }
 bool ows(char ch) { return ch == ' ' || ch == '\t'; }
 
 bool ascii_equal(string_view left, string_view right) {
@@ -30,9 +31,17 @@ int hex_digit(char ch) {
     return ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : -1;
 }
 
-bool token_char(char ch) {
-    return alpha(ch) || digit(ch) || string_view("!#$%&'*+-.^_`|~").find(ch) != string_view::npos;
+constexpr std::array<bool, 256> make_token_table() {
+    std::array<bool, 256> table{};
+    for (int c = '0'; c <= '9'; ++c) table[static_cast<std::size_t>(c)] = true;
+    for (int c = 'a'; c <= 'z'; ++c) table[static_cast<std::size_t>(c)] = true;
+    for (int c = 'A'; c <= 'Z'; ++c) table[static_cast<std::size_t>(c)] = true;
+    for (char c : string_view("!#$%&'*+-.^_`|~")) table[static_cast<unsigned char>(c)] = true;
+    return table;
 }
+constexpr auto token_table = make_token_table();
+
+bool token_char(char ch) { return token_table[static_cast<unsigned char>(ch)]; }
 
 bool field_value_char(unsigned char ch) {
     return ch == '\t' || (ch >= ' ' && ch != 0x7f);
@@ -44,8 +53,16 @@ bool field_value_char(unsigned char ch) {
 // the wire, on HTTP/1.1 and HTTP/2 alike.
 bool valid_utf8(string_view input) {
     std::size_t i = 0;
-    while (i < input.size()) {
-        const auto lead = static_cast<unsigned char>(input[i]);
+    const std::size_t n = input.size();
+    const char* data = input.data();
+    while (i + 8 <= n) {
+        std::uint64_t word;
+        std::memcpy(&word, data + i, 8);
+        if ((word & 0x8080808080808080ULL) != 0) break;
+        i += 8;
+    }
+    while (i < n) {
+        const auto lead = static_cast<unsigned char>(data[i]);
         if (lead < 0x80) {
             ++i;
             continue;
@@ -151,13 +168,22 @@ std::optional<Field> parse_field(string_view line) {
     return Field{name, trim_ows(line)};
 }
 
+constexpr std::array<bool, 256> make_uri_base_table() {
+    std::array<bool, 256> table{};
+    for (int c = '0'; c <= '9'; ++c) table[static_cast<std::size_t>(c)] = true;
+    for (int c = 'a'; c <= 'z'; ++c) table[static_cast<std::size_t>(c)] = true;
+    for (int c = 'A'; c <= 'Z'; ++c) table[static_cast<std::size_t>(c)] = true;
+    for (char c : string_view("-._~!$&'()*+,;=")) table[static_cast<unsigned char>(c)] = true;
+    return table;
+}
+constexpr auto uri_base_table = make_uri_base_table();
+
 // URI syntax is checked while still in wire form. Routing receives the original
 // target and owns interpretation of its path and query.
 bool uri_chars(string_view input, string_view extra) {
     for (std::size_t i = 0; i < input.size(); ++i) {
         const char ch = input[i];
-        if (alpha(ch) || digit(ch) || string_view("-._~!$&'()*+,;=").find(ch) != string_view::npos ||
-            extra.find(ch) != string_view::npos) continue;
+        if (uri_base_table[static_cast<unsigned char>(ch)] || extra.find(ch) != string_view::npos) continue;
         if (ch != '%' || input.size() - i < 3 || hex_digit(input[i + 1]) < 0 || hex_digit(input[i + 2]) < 0) {
             return false;
         }
@@ -304,6 +330,27 @@ bool read_connection(string_view input, bool& close, bool& upgrade) {
 } // namespace
 
 RequestDecoder::RequestDecoder(RequestLimits limits) : limits_(limits) {}
+
+void RequestDecoder::reset() noexcept {
+    head_.method.clear();
+    head_.target.clear();
+    head_.headers.clear();
+    head_.framing = BodyFraming::None;
+    head_.content_length = 0;
+    head_.expect_continue = false;
+    head_.connection_close = false;
+    state_ = State::RequestLine;
+    status_ = 0;
+    line_.clear();
+    saw_cr_ = false;
+    head_bytes_ = 0;
+    chunk_line_bytes_ = 0;
+    chunk_ext_bytes_ = 0;
+    trailer_bytes_ = 0;
+    trailer_fields_ = 0;
+    remaining_ = 0;
+    decoded_bytes_ = 0;
+}
 
 int RequestDecoder::parse_request_line(string_view rest) {
     const auto method = take_until(rest, ' ');

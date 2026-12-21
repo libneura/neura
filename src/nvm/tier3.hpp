@@ -554,7 +554,7 @@ struct Program {
     mutable std::vector<std::unique_ptr<jit::Program>> lazy_code;
     // Keep the unoptimized, already inlined IR only when an OSR entry can
     // reach a bounds check. The last eligible attempt consumes the template.
-    static constexpr unsigned max_osr_attempts = 2;
+    static constexpr unsigned max_osr_attempts = 8;
     std::vector<std::uint32_t> osr_entries;
     mutable std::unique_ptr<Function> osr_template;
     std::vector<LoopSite> osr_checked_loops;

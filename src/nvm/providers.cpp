@@ -1620,14 +1620,18 @@ void StandardServices::register_all(HostRegistry& registry) {
 }
 
 void StandardServices::end_run() {
-    close_files(*tables_);
-    close_tls(*tables_);
-    close_quic(*tables_);
+    auto& t = *tables_;
+    if (!t.files.empty()) close_files(t);
+    if (!t.tls.empty()) close_tls(t);
+    if (t.quic) close_quic(t);
     // Before the sockets: a map holds references to sockets, not their IDs.
-    close_ebpf(*tables_);
-    close_sockets(*tables_);
-    tables_->unadopted.clear();
-    close_native(*tables_);
+    if (!t.ebpf.empty()) close_ebpf(t);
+    if (!t.sockets.empty()) close_sockets(t);
+    if (!t.unadopted.empty()) t.unadopted.clear();
+    if (!t.native.arenas.empty() || !t.native.libraries.empty() || !t.native.global.blocks.empty() ||
+        !t.native.global.libraries.empty()) {
+        close_native(t);
+    }
 }
 
 std::size_t StandardServices::open_files() const { return tables_->files.size(); }

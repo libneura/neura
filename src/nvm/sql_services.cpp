@@ -80,4 +80,10 @@ void SqlServices::register_all(HostRegistry& registry) {
     for (auto& service : services_) registry.add(*service);
 }
 
+void SqlServices::reset(SqlExchange* exchange, bool granted) {
+    state_->exchange = exchange;
+    state_->granted = granted && exchange;
+    state_->detail.clear();
+}
+
 } // namespace neura::nvm

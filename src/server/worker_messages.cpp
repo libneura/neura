@@ -308,6 +308,55 @@ Channel::Status Channel::send(FrameKind kind, std::span<const std::uint8_t> body
     return Status::Ok;
 }
 
+Channel::Status Channel::send_complete_response(std::span<const std::uint8_t> head,
+                                                std::span<const std::uint8_t> body, Clock::time_point deadline) {
+    if (status_ != Status::Ok) return status_;
+    std::vector<std::uint8_t> wire;
+    wire.reserve(head.size() + body.size() + 32);
+    const auto append = [&](FrameKind kind, std::span<const std::uint8_t> payload) -> bool {
+        const FrameHeader header{kind, payload.size()};
+        if (sequence_.accept(outbound(role_), header, {}).error != ProtocolError::None) return false;
+        const auto encoded = encode_header(outbound(role_), header);
+        if (encoded.error != FrameError::None) return false;
+        wire.insert(wire.end(), encoded.bytes.begin(), encoded.bytes.end());
+        if (!payload.empty()) wire.insert(wire.end(), payload.begin(), payload.end());
+        return true;
+    };
+    if (!append(FrameKind::Head, head)) return status_ = Status::Failed;
+    if (!body.empty() && !append(FrameKind::BodyChunk, body)) return status_ = Status::Failed;
+    if (!append(FrameKind::BodyEnd, {}) || !append(FrameKind::Done, {})) return status_ = Status::Failed;
+    std::size_t offset = 0;
+    while (offset < wire.size()) {
+        const auto written = send_now(descriptor_, wire.data() + offset, wire.size() - offset);
+        if (written > 0) {
+            offset += static_cast<std::size_t>(written);
+            continue;
+        }
+        if (written < 0 && interrupted()) continue;
+        if (written < 0 && would_block()) {
+            if (read_while_sending_ && !peer_closed_) {
+                pollfd entry{descriptor_, POLLOUT | POLLIN, 0};
+                const int ready = poll_until(entry, deadline);
+                if (ready == 0) return status_ = Status::TimedOut;
+                if (ready < 0) return status_ = Status::Failed;
+                if (entry.revents & POLLIN) {
+                    std::uint8_t chunk[64 * 1024];
+                    const auto got = receive_now(descriptor_, chunk, sizeof chunk);
+                    if (got > 0) buffer_.insert(buffer_.end(), chunk, chunk + got);
+                    else if (got == 0) peer_closed_ = true;
+                }
+                continue;
+            }
+            const int ready = wait_for(descriptor_, POLLOUT, deadline);
+            if (ready == 0) return status_ = Status::TimedOut;
+            if (ready < 0) return status_ = Status::Failed;
+            continue;
+        }
+        return status_ = Status::Failed;
+    }
+    return Status::Ok;
+}
+
 Channel::Status Channel::fill(Clock::time_point deadline, bool wait) {
     if (offset_ == buffer_.size()) {
         buffer_.clear();

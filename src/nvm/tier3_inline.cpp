@@ -83,14 +83,14 @@ bool DispatchRecord::read(std::vector<std::uint64_t>& out) const {
 namespace {
 
 constexpr std::uint32_t max_depth = 4;
-constexpr std::uint64_t max_callee_blocks = 64;
-constexpr std::uint64_t max_callee_ops = 400;
-constexpr std::uint64_t max_dispatch_blocks = 8;
+constexpr std::uint64_t max_callee_blocks = 128;
+constexpr std::uint64_t max_callee_ops = 800;
+constexpr std::uint64_t max_dispatch_blocks = 16;
 constexpr std::size_t max_class_exits = 6;
-constexpr std::uint64_t max_total_ops = 20000;
-constexpr std::uint64_t max_growth = 8;
-constexpr std::uint64_t max_extended_caller_cost = 6000;
-constexpr std::uint64_t max_extended_program_cost = 12000;
+constexpr std::uint64_t max_total_ops = 60000;
+constexpr std::uint64_t max_growth = 16;
+constexpr std::uint64_t max_extended_caller_cost = 200000;
+constexpr std::uint64_t max_extended_program_cost = 300000;
 
 // A function program's size in the units of the limits.
 struct Size {
@@ -415,7 +415,7 @@ private:
             if (!compatible(f, *site, *callee->ir)) return refuse("arguments or results do not fit");
             added.ops += callee->size.ops;
             added.blocks += callee->size.blocks;
-            extends_caller |= callee->outlines_helper || callee->size.blocks > max_dispatch_blocks;
+            extends_caller |= callee->outlines_helper || (!monomorphic && callee->size.blocks > max_dispatch_blocks);
             extends_program |= callee->size.extended != 0;
             chosen.emplace_back(*site, *callee);
         }

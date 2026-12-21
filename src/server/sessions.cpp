@@ -455,6 +455,14 @@ bool SessionHost::static_token(std::string_view value) const {
 }
 
 nvm::ServerRequest SessionHost::assignment(const nvm::ServerRequest& request) const {
+    bool needs_filter = false;
+    for (const auto& [name, value] : request.headers) {
+        if (name == "cookie" || name == "authorization") {
+            needs_filter = true;
+            break;
+        }
+    }
+    if (!needs_filter) return request;
     auto assigned = request;
     for (auto& [name, value] : assigned.headers) {
         if (name != "cookie") continue;

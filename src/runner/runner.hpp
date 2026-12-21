@@ -131,6 +131,11 @@ bool times_runs(const nvm::RunLimits& limits);
 // One fresh execution using the caller's prepared bindings and tier cache.
 nvm::RunResult run_bound(const nvr::Image& image, Host& host, const nvm::Bindings& bindings,
                          std::span<const std::string> arguments, const nvm::RunLimits& limits, bool virtual_time);
+#ifndef NEURA_WASM_RUNTIME
+// Runs `image` with empty arguments using a reusable thread-local runner.
+nvm::RunResult run_bound_reusable(nvm::ReusableRunner& runner, const nvr::Image& image, Host& host,
+                                  const nvm::Bindings& bindings, const nvm::RunLimits& limits, bool virtual_time);
+#endif
 void end_run(Host& host);
 
 int run(const nvr::Image& image, Host& host, std::span<const std::string> arguments,

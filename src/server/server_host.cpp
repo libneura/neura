@@ -580,6 +580,20 @@ std::uint64_t request_id_prefix() {
 }
 
 std::string format_request_id(std::uint64_t prefix, std::uint64_t number) {
+    static constexpr char hex[] = "0123456789abcdef";
+    if (number <= 0xffffffffULL) {
+        std::string out(25, '0');
+        for (int i = 15; i >= 0; --i) {
+            out[static_cast<std::size_t>(i)] = hex[prefix & 0xfU];
+            prefix >>= 4;
+        }
+        out[16] = '-';
+        for (int i = 24; i >= 17; --i) {
+            out[static_cast<std::size_t>(i)] = hex[number & 0xfU];
+            number >>= 4;
+        }
+        return out;
+    }
     char text[40];
     std::snprintf(text, sizeof text, "%016llx-%08llx", static_cast<unsigned long long>(prefix),
                   static_cast<unsigned long long>(number));
@@ -611,7 +625,9 @@ public:
                 scheduler_metrics_ = std::make_shared<neura::nvm::SchedulerMetrics>(neura::nvm::resolve_worker_count(config));
             }
             if (options_.snapshot_init != HostOptions::SnapshotInitMode::Off) {
-                inproc_tier_cache_ = std::make_shared<neura::nvm::TierCache>(*inproc_image_);
+                neura::nvm::TierOptions tier_options;
+                tier_options.record_statistics = false;
+                inproc_tier_cache_ = std::make_shared<neura::nvm::TierCache>(*inproc_image_, tier_options);
                 snapshot_init_active_ = true;
             }
 #ifdef __linux__
@@ -821,6 +837,7 @@ public:
         request.request_id = next_id();
         request.method = head.method;
         request.target = head.target;
+        request.headers.reserve(head.headers.size());
         for (const auto& header : head.headers) request.headers.emplace_back(header.name, header.value);
         request.body_length = head.framing == http::BodyFraming::ContentLength ? static_cast<std::int64_t>(head.content_length)
                               : head.framing == http::BodyFraming::Chunked     ? -1
@@ -837,9 +854,10 @@ public:
         // slot never stands for two processes.
         if (options_.isolation == HostOptions::IsolationMode::InProcess) {
             std::atomic<bool> cancelled{false};
-            writer.on_cancel([&cancelled] { cancelled.store(true, std::memory_order_release); });
+            const bool track_cancel = writer.supports_cancel();
+            if (track_cancel) writer.on_cancel([&cancelled] { cancelled.store(true, std::memory_order_release); });
             const auto outcome = serve_in_process(request, &request_body, writer, deadline, route, cancelled);
-            writer.on_cancel({});
+            if (track_cancel) writer.on_cancel({});
             finish_handle_outcome(request, outcome, cancelled.load(std::memory_order_acquire), writer);
             return;
         }
@@ -939,7 +957,7 @@ public:
     // not need a running worker to exit before it can send its 503.
     void begin_drain() {
         std::lock_guard lock(admission_mutex_);
-        draining = true;
+        draining.store(true, std::memory_order_seq_cst);
         for (auto* waiter : slot_waiters_) waiter->wake.notify_one();
     }
 
@@ -957,8 +975,7 @@ public:
     // worker has been reaped, so this is 0 only when every worker that took
     // a request has exited. Ready workers and the zygote hold none.
     std::size_t slots_held() {
-        std::lock_guard lock(admission_mutex_);
-        return running_;
+        return running_.load(std::memory_order_acquire);
     }
 
 #ifdef _WIN32
@@ -1098,69 +1115,110 @@ private:
     // as one that finds S-1 full does, so one client cannot take every slot:
     // others are served while its requests wait or time out.
     // Whether `peer` could take a slot now. Called with admission_mutex_ held.
+    bool try_acquire_running() noexcept {
+        auto cur = running_.load(std::memory_order_acquire);
+        while (cur < options_.max_workers) {
+            if (running_.compare_exchange_weak(cur, cur + 1, std::memory_order_seq_cst, std::memory_order_acquire))
+                return true;
+        }
+        return false;
+    }
+
     bool slot_fits(const std::string& peer) const {
-        if (running_ >= options_.max_workers) return false;
+        if (running_.load(std::memory_order_seq_cst) >= options_.max_workers) return false;
+        if (client_workers_ >= options_.max_workers) return true;
         const auto found = held_by_client_.find(peer);
         return found == held_by_client_.end() || found->second < client_workers_;
     }
 
     bool admit(Clock::time_point deadline, const std::string& peer) {
-        std::unique_lock lock(admission_mutex_);
-        if (!slot_fits(peer)) {
-            if (draining.load() || waiting_ >= options_.max_queue) return false;
-            ++waiting_;
-            SlotWaiter self(peer);
-            const auto place = slot_waiters_.insert(slot_waiters_.end(), &self);
-            bool got = false;
-            for (;;) {
-                if (slot_fits(peer) || draining.load()) {
-                    got = true;
-                    break;
+        if (Clock::now() >= deadline) return false;
+        if (client_workers_ >= options_.max_workers && !draining.load(std::memory_order_acquire) &&
+            slow_waiters_.load(std::memory_order_acquire) == 0) {
+            if (try_acquire_running()) {
+                if (!draining.load(std::memory_order_seq_cst) &&
+                    slow_waiters_.load(std::memory_order_seq_cst) == 0) {
+                    return true;
                 }
-                if (self.wake.wait_until(lock, deadline) == std::cv_status::timeout) {
-                    got = slot_fits(peer) || draining.load();
-                    break;
-                }
-                // Woken for a slot another request took first: wait again,
-                // as eligible as before.
-                self.signalled = false;
+                release(peer);
             }
-            slot_waiters_.erase(place);
-            --waiting_;
-            if (!got || draining.load() || Clock::now() >= deadline) {
-                // A slot this waiter was woken for goes to the next one.
-                if (self.signalled) wake_slot_waiter();
+        }
+        slow_waiters_.fetch_add(1, std::memory_order_seq_cst);
+        struct SlowGuard {
+            std::atomic<std::size_t>& count;
+            ~SlowGuard() { count.fetch_sub(1, std::memory_order_seq_cst); }
+        } slow_guard{slow_waiters_};
+        std::unique_lock lock(admission_mutex_);
+        if (draining.load(std::memory_order_acquire)) return false;
+        if (slot_fits(peer) && try_acquire_running()) {
+            if (client_workers_ < options_.max_workers) ++held_by_client_[peer];
+            return true;
+        }
+        if (waiting_.load(std::memory_order_relaxed) >= options_.max_queue) return false;
+        waiting_.fetch_add(1, std::memory_order_relaxed);
+        SlotWaiter self(peer);
+        const auto place = slot_waiters_.insert(slot_waiters_.end(), &self);
+        for (;;) {
+            if (self.granted || draining.load(std::memory_order_acquire)) break;
+            if (self.wake.wait_until(lock, deadline) == std::cv_status::timeout) break;
+        }
+        slot_waiters_.erase(place);
+        waiting_.fetch_sub(1, std::memory_order_relaxed);
+        if (self.granted) {
+            if (draining.load(std::memory_order_acquire) || Clock::now() >= deadline) {
+                release_locked(peer);
                 return false;
             }
+            return true;
         }
-        // The slot can become free during drain or after the deadline
-        // while the waiter is still reacquiring the mutex.
-        if (draining.load() || Clock::now() >= deadline) return false;
-        ++held_by_client_[peer];
-        ++running_;
-        return true;
+        return false;
     }
 
-    // Wakes the first waiter, in arrival order, that the free slot fits:
-    // waiters differ in which slot they can take (S-16). Waking one rather
-    // than all keeps each release from waking every queued connection.
+    // Transfers the freed slot directly to the first eligible waiter in FIFO
+    // arrival order so keep-alive connections cannot starve waiting peers.
     // Called with admission_mutex_ held.
-    void wake_slot_waiter() {
-        for (auto* waiter : slot_waiters_) {
-            if (waiter->signalled || !slot_fits(waiter->peer)) continue;
-            waiter->signalled = true;
-            waiter->wake.notify_one();
-            return;
+    void release_locked(const std::string& peer) {
+        const bool track_per_client = client_workers_ < options_.max_workers;
+        if (track_per_client) {
+            if (const auto found = held_by_client_.find(peer); found != held_by_client_.end() && found->second > 0) {
+                --found->second;
+                if (found->second == 0 && held_by_client_.size() > 256) held_by_client_.erase(found);
+            }
         }
+        if (!draining.load(std::memory_order_acquire)) {
+            for (auto* waiter : slot_waiters_) {
+                if (waiter->granted) continue;
+                if (track_per_client) {
+                    auto& count = held_by_client_[waiter->peer];
+                    if (count >= client_workers_) continue;
+                    ++count;
+                }
+                waiter->granted = true;
+                waiter->wake.notify_one();
+                return;
+            }
+        }
+        running_.fetch_sub(1, std::memory_order_seq_cst);
     }
 
     void release(const std::string& peer) {
-        std::lock_guard lock(admission_mutex_);
-        --running_;
-        if (const auto found = held_by_client_.find(peer); found != held_by_client_.end() && --found->second == 0) {
-            held_by_client_.erase(found);
+        if (client_workers_ >= options_.max_workers) {
+            running_.fetch_sub(1, std::memory_order_seq_cst);
+            if (slow_waiters_.load(std::memory_order_seq_cst) == 0) return;
+            std::lock_guard lock(admission_mutex_);
+            if (!draining.load(std::memory_order_acquire)) {
+                for (auto* waiter : slot_waiters_) {
+                    if (waiter->granted) continue;
+                    if (!try_acquire_running()) return;
+                    waiter->granted = true;
+                    waiter->wake.notify_one();
+                    return;
+                }
+            }
+            return;
         }
-        wake_slot_waiter();
+        std::lock_guard lock(admission_mutex_);
+        release_locked(peer);
     }
 
     // The worker's options after --worker or --zygote, without the image.
@@ -1764,15 +1822,20 @@ private:
     class InProcessServerExchange final : public neura::nvm::ServerExchange {
     public:
         InProcessServerExchange(Host& host, const neura::nvm::ServerRequest& request,
-                                neura::nvm::ServerRequest assigned, http::RequestBody* body,
+                                std::optional<neura::nvm::ServerRequest> filtered, http::RequestBody* body,
                                 http::ResponseWriter& writer, Clock::time_point deadline, const WebRoute& route,
                                 SessionHost::Request& session_req, Outcome& outcome, std::atomic<bool>& cancelled)
-            : host_(host), request_(request), assigned_(std::move(assigned)), body_(body), writer_(writer),
+            : host_(host), request_(request), filtered_(std::move(filtered)), body_(body), writer_(writer),
               deadline_(deadline), route_(route), session_req_(session_req), outcome_(outcome),
               cancelled_(cancelled) {}
 
         // ApplicationServices accepts just one next() per assignment.
-        std::optional<neura::nvm::ServerRequest> next() override { return std::move(assigned_); }
+        const neura::nvm::ServerRequest* peek_next() override {
+            return filtered_ ? &*filtered_ : &request_;
+        }
+        std::optional<neura::nvm::ServerRequest> next() override {
+            return filtered_ ? std::move(filtered_) : std::optional<neura::nvm::ServerRequest>(request_);
+        }
 
         std::uint32_t read_body(std::size_t max, std::string& out) override {
             std::lock_guard lock(mutex_);
@@ -1845,17 +1908,23 @@ private:
                 outcome_.too_large = true;
                 return neura::nvm::host_error::too_large;
             }
-            neura::nvm::HeaderPairs out_headers = headers;
-            if (const auto code = session_req_.finish(status, out_headers)) {
-                status = static_cast<std::uint32_t>(code);
-                out_headers = {{"Cache-Control", "private, no-store"}, {"Neura-Sensitive", "1"}};
-                complete = true;
-                body = {};
-                discard_body_ = true;
-            }
             std::vector<http::Header> fields;
-            fields.reserve(out_headers.size());
-            for (auto& [name, value] : out_headers) fields.push_back({std::move(name), std::move(value)});
+            if (!session_req_.needs_finish()) {
+                session_req_.mark_finished();
+                fields.reserve(headers.size());
+                for (const auto& [name, value] : headers) fields.push_back({name, value});
+            } else {
+                neura::nvm::HeaderPairs out_headers = headers;
+                if (const auto code = session_req_.finish(status, out_headers)) {
+                    status = static_cast<std::uint32_t>(code);
+                    out_headers = {{"Cache-Control", "private, no-store"}, {"Neura-Sensitive", "1"}};
+                    complete = true;
+                    body = {};
+                    discard_body_ = true;
+                }
+                fields.reserve(out_headers.size());
+                for (auto& [name, value] : out_headers) fields.push_back({std::move(name), std::move(value)});
+            }
             const auto length = complete ? std::optional<std::uint64_t>(body.size()) : std::nullopt;
             started_ = true;
             outcome_.status = status;
@@ -1988,7 +2057,7 @@ private:
         std::mutex mutex_;
         Host& host_;
         const neura::nvm::ServerRequest& request_;
-        neura::nvm::ServerRequest assigned_;
+        std::optional<neura::nvm::ServerRequest> filtered_;
         http::RequestBody* body_ = nullptr;
         http::ResponseWriter& writer_;
         Clock::time_point deadline_;
@@ -2026,53 +2095,109 @@ private:
     Outcome serve_in_process(const neura::nvm::ServerRequest& request, http::RequestBody* body,
                              http::ResponseWriter& writer, Clock::time_point deadline, const WebRoute& route,
                              std::atomic<bool>& cancelled, int* run_status = nullptr) try {
+        const bool sql_enabled = sql_.enabled();
         const bool reads = request.kind != neura::nvm::ServerRequest::startup_check &&
                            (request.method == "GET" || request.method == "HEAD");
-        const auto sql_session = sql_.session(deadline, reads);
+        const auto sql_session = sql_enabled ? sql_.session(deadline, reads) : nullptr;
         SessionHost::Request session(sessions_, request);
         Outcome outcome;
-        InProcessServerExchange exchange(*this, request, sessions_.assignment(request), body, writer, deadline,
+        std::optional<neura::nvm::ServerRequest> filtered;
+        if (SessionHost::needs_filtering(request)) filtered = sessions_.assignment(request);
+        InProcessServerExchange exchange(*this, request, std::move(filtered), body, writer, deadline,
                                          route, session, outcome, cancelled);
-        InProcessSqlExchange sql_exchange(sql_session);
+        std::optional<InProcessSqlExchange> sql_exchange;
+        if (sql_enabled) sql_exchange.emplace(sql_session);
         neura::nvm::Capabilities caps = options_.capabilities;
         caps.clock = true;
         caps.entropy = true;
         caps.native = false;
         caps.http_server = true;
         caps.app = true;
-        caps.sql = sql_.enabled();
-        neura::runner::Host run_host(caps, &exchange, options_.limits.http.response_bytes, &sql_exchange,
-                                     inproc_image_.get());
-        run_host.services.hide_environment([this](std::string_view name) { return secret_variable(name); });
-        if (inproc_dns_pool_) run_host.services.attach_post_fork_dns_pool(inproc_dns_pool_);
-        if (inproc_fs_pool_) run_host.services.attach_post_fork_fs_pool(inproc_fs_pool_);
-        neura::runner::RunOptions run_options;
+        caps.sql = sql_enabled;
+        neura::nvm::RunLimits limits;
         neura::nvm::TaskDumpRequest local_dump;
-        run_options.limits.task_dump = &local_dump;
-        run_options.limits.request_deadline = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        limits.task_dump = &local_dump;
+        limits.request_deadline = std::chrono::duration_cast<std::chrono::nanoseconds>(
             deadline.time_since_epoch()).count();
-        run_host.services.set_request_deadline(run_options.limits.request_deadline);
-        run_options.limits.request_cancelled = &cancelled;
-        run_options.limits.scheduler_mode = options_.scheduler_mode;
-        run_options.limits.parallel_config.workers = options_.scheduler_workers;
-        run_options.limits.scheduler_metrics = scheduler_metrics_.get();
-        if (inproc_tier_cache_) run_options.limits.tier_cache = inproc_tier_cache_.get();
-        if (options_.max_steps) run_options.limits.max_steps = *options_.max_steps;
-        if (options_.worker_tier) run_options.limits.tier = *options_.worker_tier;
-        if (options_.worker_jit && !neura::jit::parse_mode(*options_.worker_jit, run_options.limits.jit)) {
+        limits.request_cancelled = &cancelled;
+        limits.scheduler_mode = options_.scheduler_mode;
+        limits.parallel_config.workers = options_.scheduler_workers;
+        limits.scheduler_metrics = scheduler_metrics_.get();
+        if (inproc_tier_cache_) limits.tier_cache = inproc_tier_cache_.get();
+        if (options_.max_steps) limits.max_steps = *options_.max_steps;
+        if (options_.worker_tier) limits.tier = *options_.worker_tier;
+        if (options_.worker_jit && !neura::jit::parse_mode(*options_.worker_jit, limits.jit)) {
             return outcome;
         }
-        if (options_.record_directory) {
+        ++metrics_.starts;
+        const std::vector<std::string> arguments;
+        int status = 0;
+        if (!options_.record_directory) {
+            // Reuse the host registry, image bindings, and clean VM baseline
+            // per worker thread. Keep shared_ptr ownership of image/tier_cache
+            // before host/reusable_runner so thread-exit teardown stays safe.
+            struct CachedHost {
+                std::uint64_t owner_id = 0;
+                std::shared_ptr<neura::nvr::Image> keep_image;
+                std::shared_ptr<neura::nvm::TierCache> keep_tier_cache;
+                std::unique_ptr<neura::runner::Host> host;
+                neura::nvm::Bindings bindings;
+                neura::nvm::ReusableRunner reusable_runner;
+            };
+            thread_local CachedHost cached;
+            if (cached.owner_id != host_id_ || cached.keep_image.get() != inproc_image_.get() || !cached.host) {
+                cached.reusable_runner.reset();
+                cached.host.reset();
+                cached.keep_image = inproc_image_;
+                cached.keep_tier_cache = inproc_tier_cache_;
+                cached.host = std::make_unique<neura::runner::Host>(
+                    caps, &exchange, options_.limits.http.response_bytes,
+                    sql_exchange ? &*sql_exchange : nullptr, inproc_image_.get());
+                cached.host->services.hide_environment([this](std::string_view name) { return secret_variable(name); });
+                if (inproc_dns_pool_) cached.host->services.attach_post_fork_dns_pool(inproc_dns_pool_);
+                if (inproc_fs_pool_) cached.host->services.attach_post_fork_fs_pool(inproc_fs_pool_);
+                cached.bindings = neura::nvm::bind(*inproc_image_, cached.host->registry);
+                cached.owner_id = host_id_;
+            }
+            auto& run_host = *cached.host;
+            run_host.application.reset(&exchange, caps.http_server, caps.app, options_.limits.http.response_bytes);
+            if (sql_enabled) run_host.sql.reset(&*sql_exchange, true);
+            run_host.services.set_request_deadline(limits.request_deadline);
+            struct Cleanup {
+                neura::runner::Host& host;
+                bool reset_sql;
+                ~Cleanup() {
+                    neura::runner::end_run(host);
+                    host.application.reset(nullptr, false, false);
+                    if (reset_sql) host.sql.reset(nullptr, false);
+                }
+            } cleanup{run_host, sql_enabled};
+            const auto result = neura::runner::run_bound_reusable(
+                cached.reusable_runner, *inproc_image_, run_host, cached.bindings, limits, false);
+            if (!result.completed) {
+                std::cerr << argument_path(options_.image) << ": trap: "
+                          << neura::nvm::describe(result.trap, *inproc_image_) << '\n';
+                status = neura::nvm::exit_status(result.trap);
+            } else {
+                status = result.status;
+            }
+        } else {
+            neura::runner::Host run_host(caps, &exchange, options_.limits.http.response_bytes,
+                                         sql_exchange ? &*sql_exchange : nullptr, inproc_image_.get());
+            run_host.services.hide_environment([this](std::string_view name) { return secret_variable(name); });
+            if (inproc_dns_pool_) run_host.services.attach_post_fork_dns_pool(inproc_dns_pool_);
+            if (inproc_fs_pool_) run_host.services.attach_post_fork_fs_pool(inproc_fs_pool_);
+            neura::runner::RunOptions run_options;
+            run_options.limits = limits;
+            run_host.services.set_request_deadline(run_options.limits.request_deadline);
             run_options.record = *options_.record_directory / (request.request_id + ".trace");
             const auto id = request.request_id;
             run_options.record_refused = [this, id](const std::string& reason) {
                 log(2, id, "no trace recorded", {{"reason", reason}});
             };
+            status = neura::runner::run(*inproc_image_, run_host, arguments, run_options,
+                                        argument_path(options_.image), inproc_image_bytes_);
         }
-        ++metrics_.starts;
-        const std::vector<std::string> arguments;
-        const int status = neura::runner::run(*inproc_image_, run_host, arguments, run_options,
-                                              argument_path(options_.image), inproc_image_bytes_);
         if (run_status) *run_status = status;
         if (!outcome.done && Clock::now() >= deadline) outcome.timed_out = true;
         if (status != 0 && !cancelled.load(std::memory_order_acquire) && !outcome.timed_out) {
@@ -2435,11 +2560,14 @@ private:
         explicit SlotWaiter(const std::string& waiting) : peer(waiting) {}
         const std::string& peer;
         std::condition_variable wake;
-        bool signalled = false; // Woken for a free slot it has not yet taken.
+        bool granted = false; // Direct FIFO slot handoff from release_locked().
     };
+    static inline std::atomic<std::uint64_t> next_host_id_{1};
+    const std::uint64_t host_id_{next_host_id_.fetch_add(1, std::memory_order_relaxed)};
     std::list<SlotWaiter*> slot_waiters_;
-    std::size_t running_ = 0;
-    std::size_t waiting_ = 0;
+    std::atomic<std::size_t> running_{0};
+    std::atomic<std::size_t> waiting_{0};
+    std::atomic<std::size_t> slow_waiters_{0};
     std::size_t client_workers_ = 1;
     std::map<std::string, std::size_t, std::less<>> held_by_client_;
     std::atomic<std::size_t> in_flight_{0};

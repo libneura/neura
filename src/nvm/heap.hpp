@@ -192,9 +192,17 @@ public:
         sweep_reclaimer_.reset();
 #endif
         release_all();
+#if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
+        auto& tls = tls_page_cache();
+        for (auto* page : free_pages_) {
+            if (tls.pages.size() < max_tls_pages) tls.pages.push_back(page);
+            else delete page;
+        }
+#else
         for (auto* page : free_pages_) delete page;
+#endif
 #ifdef NEURA_HEAP_FLAT_TABLE
-        if (flat_) release_flat_table(flat_, flat_high_);
+        if (flat_) release_flat_table(flat_, blocks_.native.last < flat_high_ ? blocks_.native.last + 1 : flat_high_);
 #endif
     }
 
@@ -908,6 +916,51 @@ public:
     };
     const TextCounters& text_counters() const { return text_counters_; }
 
+    // Releases every handle above `keep_through` and restores the watermark
+    // to `keep_through`. Caller must ensure no aliases, identities, or
+    // in-flight background collections exist and handles 1..keep_through are
+    // immutable baseline entries.
+    void reset_above(std::uint64_t keep_through, TextCounters baseline) noexcept {
+        const auto last = blocks_.native.last;
+        if (last > keep_through) {
+            const auto keep_page = static_cast<std::size_t>(keep_through >> page_bits);
+            const auto last_page = static_cast<std::size_t>(last >> page_bits);
+            const auto flat_limit = handle_table_.flat_limit;
+            bool recycled_any = false;
+            for (std::size_t page = keep_page; page <= last_page && page < pages_.size(); ++page) {
+                auto* stored = pages_[page];
+                if (!stored) continue;
+                const auto base = static_cast<std::uint64_t>(page) << page_bits;
+                const std::size_t begin = page == keep_page ? static_cast<std::size_t>((keep_through & page_mask) + 1) : 0;
+                const std::size_t end = page == last_page ? static_cast<std::size_t>((last & page_mask) + 1) : page_size;
+                Entry** flat_page = (base < flat_limit) ? (flat_ + base) : nullptr;
+                for (std::size_t index = begin; index < end; ++index) {
+                    if (auto* item = stored->entries[index]) {
+#ifndef NEURA_WASM_RUNTIME
+                        if (track_gc_writes_) stored->forget(item);
+#endif
+                        if (flat_page) flat_page[index] = nullptr;
+                        release(std::exchange(stored->entries[index], nullptr));
+                        --stored->live;
+                    }
+                }
+#ifndef NEURA_WASM_RUNTIME
+                stored->marks.fill(0);
+#endif
+                if (page > keep_page + 16 && stored->live == 0) {
+                    recycle_page(std::exchange(pages_[page], nullptr));
+                    recycled_any = true;
+                }
+            }
+            if (recycled_any) compact_pages();
+            blocks_.native.last = keep_through;
+        }
+        clear_old_gen_dirty();
+        storage_revision_ = 0;
+        swept_pages_ = 0;
+        text_counters_ = baseline;
+    }
+
     // The entry a Builder holds. The builder is consumed.
     std::uint64_t create(Builder&& built);
 
@@ -1281,6 +1334,69 @@ public:
             auto* entries = stored->entries.data();
             const auto base_handle = static_cast<std::uint64_t>(page) << page_bits;
             Entry** flat_page = (base_handle < handle_table_.flat_limit) ? (flat_ + base_handle) : nullptr;
+            if (begin == 0 && page < seal_page) {
+                std::uint64_t alive[4] = {0, 0, 0, 0};
+                std::size_t survivors = 0;
+                std::uint64_t page_dropped_cells = 0;
+                for (std::size_t index = 0; index < page_size; ++index) {
+                    if ((index & 7U) == 0 && empty_group(entries + index)) {
+                        index += 7;
+                        continue;
+                    }
+                    if (index + sweep_prefetch < page_size) __builtin_prefetch(entries[index + sweep_prefetch], 1);
+                    auto* item = entries[index];
+                    if (!item) continue;
+                    const auto f = item->flags;
+                    if ((f & marked_flag) != 0) {
+                        item->flags = static_cast<std::uint8_t>((f & ~marked_flag) | promote);
+                        alive[index >> 6] |= (std::uint64_t{1} << (index & 63U));
+                        ++survivors;
+                        continue;
+                    }
+                    page_dropped_cells += 1 + item->count;
+                    if (item->kind == EntryKind::Object) {
+                        blocks_.deallocate(item, object_bytes(static_cast<std::size_t>(item->count)));
+                    } else {
+                        release(item, nullptr);
+                    }
+                }
+                if (page_dropped_cells != 0) dropped(base_handle, page_dropped_cells);
+                if (survivors == 0) {
+                    std::memset(entries, 0, sizeof(stored->entries));
+                    if (flat_page) std::memset(flat_page, 0, page_size * sizeof(Entry*));
+                    recycle_page(std::exchange(stored, nullptr));
+                    dead_flat.note(page);
+                    continue;
+                }
+                stored->live = survivors;
+                std::uint64_t live_charge = 0;
+                for (std::size_t w = 0; w < 4; ++w) {
+                    const auto mask = alive[w];
+                    if (mask == ~std::uint64_t{0}) {
+                        if (track_gc_writes_) {
+                            for (std::size_t b = 0; b < 64; ++b) {
+                                live_charge += page_charge(1 + entries[w * 64 + b]->count);
+                            }
+                        }
+                        continue;
+                    }
+                    const auto base = w * 64;
+                    for (std::size_t b = 0; b < 64; ++b) {
+                        if ((mask & (std::uint64_t{1} << b)) == 0) {
+                            entries[base + b] = nullptr;
+                            if (flat_page) flat_page[base + b] = nullptr;
+                        } else if (track_gc_writes_) {
+                            live_charge += page_charge(1 + entries[base + b]->count);
+                        }
+                    }
+                }
+#ifndef NEURA_WASM_RUNTIME
+                if (track_gc_writes_) stored->charge = live_charge;
+#endif
+                live_pages_[kept++] = page;
+                continue;
+            }
+            std::uint64_t page_dropped_cells = 0;
             for (std::size_t index = begin; index < page_size; ++index) {
                 if ((index & 7U) == 0 && empty_group(entries + index)) {
                     index += 7;
@@ -1296,8 +1412,7 @@ public:
                     item->flags = static_cast<std::uint8_t>((f & ~marked_flag) | promote);
                     continue;
                 }
-                const auto handle = base_handle | index;
-                dropped(handle, 1 + item->count);
+                page_dropped_cells += 1 + item->count;
                 if (track_gc_writes_) stored->forget(item);
                 entries[index] = nullptr;
                 if (flat_page) flat_page[index] = nullptr;
@@ -1310,6 +1425,7 @@ public:
                 }
                 --stored->live;
             }
+            if (page_dropped_cells != 0) dropped(base_handle, page_dropped_cells);
             if (stored->live == 0 && page < seal_page) {
                 recycle_page(std::exchange(stored, nullptr));
                 dead_flat.note(page);
@@ -2176,6 +2292,19 @@ private:
         Blocks(const Blocks&) = delete;
         Blocks& operator=(const Blocks&) = delete;
         ~Blocks() {
+#if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
+            if (pooled) {
+                auto& tls = tls_chunk_cache();
+                for (auto* chunk : chunks_) {
+                    if (tls.chunks.size() < max_tls_chunks) {
+                        tls.chunks.push_back(chunk);
+                    } else {
+                        ::operator delete(chunk);
+                    }
+                }
+                return;
+            }
+#endif
             for (auto* chunk : chunks_) {
                 unpoison(chunk, chunk_bytes);
                 ::operator delete(chunk);
@@ -2206,8 +2335,21 @@ private:
             }
             if (static_cast<std::size_t>(native.end[c] - native.next[c]) < size) {
                 const bool hit = static_cast<bool>(reserve_);
-                auto storage = hit ? std::move(reserve_) :
-                    ChunkReserve{static_cast<unsigned char*>(::operator new(chunk_bytes))};
+                ChunkReserve storage;
+                if (hit) {
+                    storage = std::move(reserve_);
+                } else {
+#if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
+                    if (auto& tls = tls_chunk_cache(); !tls.chunks.empty()) {
+                        storage.reset(tls.chunks.back());
+                        tls.chunks.pop_back();
+                    } else {
+                        storage.reset(static_cast<unsigned char*>(::operator new(chunk_bytes)));
+                    }
+#else
+                    storage.reset(static_cast<unsigned char*>(::operator new(chunk_bytes)));
+#endif
+                }
                 chunks_.push_back(storage.get());
                 auto* chunk = storage.release();
                 if (reserve_enabled_) {
@@ -2281,6 +2423,19 @@ private:
         // multiple of 8, so small objects waste nothing.
         static constexpr std::size_t largest = 2048;
         static constexpr std::size_t chunk_bytes = std::size_t{64} * 1024;
+#if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
+        static constexpr std::size_t max_tls_chunks = 24;
+        struct TlsChunkCache {
+            std::vector<unsigned char*> chunks;
+            ~TlsChunkCache() {
+                for (auto* chunk : chunks) ::operator delete(chunk);
+            }
+        };
+        static TlsChunkCache& tls_chunk_cache() noexcept {
+            static thread_local TlsChunkCache cache;
+            return cache;
+        }
+#endif
         static constexpr std::array<std::uint16_t, allocator_class_count> sizes{
             8,   16,  24,  32,  40,  48,  56,  64,  72,   80,   88,   96,   104,  112,  120,  128,  144,  160,
             176, 192, 208, 224, 240, 256, 320, 384, 448, 512, 640, 768, 896, 1024, 1280, 1536, 1792, 2048};
@@ -2510,7 +2665,28 @@ private:
         static auto* pool = new FlatTablePool(); // Never destroyed: heaps may outlive static destruction.
         return *pool;
     }
+    struct TlsFlatCache {
+        void* table = nullptr;
+        ~TlsFlatCache() {
+            if (!table) return;
+            auto& pool = flat_table_pool();
+            std::lock_guard guard(pool.lock);
+            if (pool.tables.size() < max_pooled_flat_tables) {
+                pool.tables.push_back(table);
+            } else {
+                ::munmap(table, flat_capacity * sizeof(Entry*));
+            }
+            table = nullptr;
+        }
+    };
+    static TlsFlatCache& tls_flat_cache() noexcept {
+        static thread_local TlsFlatCache cache;
+        return cache;
+    }
     static void* acquire_flat_table() noexcept {
+        if (auto& tls = tls_flat_cache(); tls.table != nullptr) {
+            return std::exchange(tls.table, nullptr);
+        }
         {
             auto& pool = flat_table_pool();
             std::lock_guard guard(pool.lock);
@@ -2536,6 +2712,11 @@ private:
     static void release_flat_table(Entry** table, std::uint64_t written) noexcept {
         const auto bytes = written * sizeof(Entry*);
         if (bytes <= max_pooled_flat_bytes) {
+            if (auto& tls = tls_flat_cache(); tls.table == nullptr) {
+                std::memset(table, 0, static_cast<std::size_t>(bytes));
+                tls.table = table;
+                return;
+            }
             auto& pool = flat_table_pool();
             std::unique_lock guard(pool.lock);
             if (pool.tables.size() < max_pooled_flat_tables) {
@@ -2553,12 +2734,33 @@ private:
     }
 #endif
 
+#if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
+    static constexpr std::size_t max_tls_pages = 32;
+    struct TlsPageCache {
+        std::vector<Page*> pages;
+        ~TlsPageCache() {
+            for (auto* page : pages) delete page;
+        }
+    };
+    static TlsPageCache& tls_page_cache() noexcept {
+        static thread_local TlsPageCache cache;
+        return cache;
+    }
+#endif
+
     Page* acquire_page() {
         if (!free_pages_.empty()) {
             auto* page = free_pages_.back();
             free_pages_.pop_back();
             return page;
         }
+#if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
+        if (auto& tls = tls_page_cache(); !tls.pages.empty()) {
+            auto* page = tls.pages.back();
+            tls.pages.pop_back();
+            return page;
+        }
+#endif
         return new Page();
     }
 
@@ -2792,13 +2994,31 @@ private:
     }
 
     void release_all() {
+#if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
+        auto& tls = tls_page_cache();
+#endif
         for (std::size_t page = 0; page < pages_.size(); ++page) {
-            const auto* stored = pages_[page];
+            auto* stored = pages_[page];
             if (!stored) continue;
-            for (std::size_t index = 0; index < page_size; ++index) {
-                if (auto* item = stored->entries[index])
-                    drop_handle((static_cast<std::uint64_t>(page) << page_bits) | index, item);
+            if (stored->live != 0) {
+                for (std::size_t index = 0; index < page_size; ++index) {
+                    if (auto* item = stored->entries[index]) {
+                        drop_handle((static_cast<std::uint64_t>(page) << page_bits) | index, item);
+                        stored->entries[index] = nullptr;
+                    }
+                }
+                stored->live = 0;
+#ifndef NEURA_WASM_RUNTIME
+                stored->marks.fill(0);
+                stored->charge = 0;
+#endif
             }
+#if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
+            if (tls.pages.size() < max_tls_pages) {
+                tls.pages.push_back(stored);
+                continue;
+            }
+#endif
             delete stored;
         }
     }

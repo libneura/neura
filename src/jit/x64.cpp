@@ -469,6 +469,7 @@ void Assembler::group_f7(Size size, unsigned digit, const Rm& value) {
 }
 
 void Assembler::mul(Size size, const Rm& value) { group_f7(size, 4, value); }
+void Assembler::imul1(Size size, const Rm& value) { group_f7(size, 5, value); }
 void Assembler::div(Size size, const Rm& value) { group_f7(size, 6, value); }
 void Assembler::idiv(Size size, const Rm& value) { group_f7(size, 7, value); }
 void Assembler::neg(Size size, const Rm& value) { group_f7(size, 3, value); }

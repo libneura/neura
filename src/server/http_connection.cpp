@@ -1,6 +1,7 @@
 #include "server/http_connection.hpp"
 
 #include <array>
+#include <charconv>
 
 namespace neura::server::http {
 namespace {
@@ -48,11 +49,17 @@ std::string_view reason_phrase(int status) {
     }
 }
 
-bool token_char(char c) {
-    constexpr std::string_view extra = "!#$%&'*+-.^_`|~";
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-           extra.find(c) != std::string_view::npos;
+constexpr std::array<bool, 256> make_token_table() {
+    std::array<bool, 256> table{};
+    for (int c = '0'; c <= '9'; ++c) table[static_cast<std::size_t>(c)] = true;
+    for (int c = 'a'; c <= 'z'; ++c) table[static_cast<std::size_t>(c)] = true;
+    for (int c = 'A'; c <= 'Z'; ++c) table[static_cast<std::size_t>(c)] = true;
+    for (char c : std::string_view("!#$%&'*+-.^_`|~")) table[static_cast<unsigned char>(c)] = true;
+    return table;
 }
+constexpr auto token_table = make_token_table();
+
+bool token_char(char c) { return token_table[static_cast<unsigned char>(c)]; }
 
 bool same_name(std::string_view a, std::string_view b) {
     if (a.size() != b.size()) return false;
@@ -207,8 +214,11 @@ std::string hex(std::size_t value) {
 // The response of one request, written to the connection as it is produced.
 class ConnectionWriter final : public ResponseWriter {
 public:
-    ConnectionWriter(ConnectionStream& stream, bool head_method, bool close, ConnectionClock::time_point deadline)
-        : stream_(stream), head_method_(head_method), close_(close), deadline_(deadline) {}
+    ConnectionWriter(ConnectionStream& stream, bool head_method, bool close, ConnectionClock::time_point deadline,
+                     std::string& pending_buf)
+        : stream_(stream), head_method_(head_method), close_(close), deadline_(deadline), pending_(pending_buf) {
+        pending_.clear();
+    }
 
     StreamStatus start(int status, const std::vector<Header>& headers,
                        std::optional<std::uint64_t> length) override {
@@ -232,27 +242,42 @@ public:
         length_ = length;
         suppress_ = head_method_ || no_content;
         chunked_ = !no_content && !length;
-        std::string head = "HTTP/1.1 " + std::to_string(status) + " ";
-        head += reason_phrase(status);
-        head += "\r\n";
+        const bool coalesce = !chunked_ && !suppress_ && *length_ != 0 && *length_ <= coalesce_bytes;
+        std::size_t reserve_bytes = 96 + (coalesce ? static_cast<std::size_t>(*length_) : 0);
+        for (const auto& header : headers) reserve_bytes += header.name.size() + header.value.size() + 4;
+        pending_.clear();
+        if (pending_.capacity() < reserve_bytes) pending_.reserve(reserve_bytes);
+        auto& head = pending_;
+        head.append("HTTP/1.1 ");
+        char num[32];
+        const auto status_end = std::to_chars(num, num + sizeof num, status).ptr;
+        head.append(num, status_end);
+        head.push_back(' ');
+        head.append(reason_phrase(status));
+        head.append("\r\n");
         for (const auto& header : headers) {
             if (framing_field(header.name)) continue;
-            head += header.name;
-            head += ": ";
-            head += header.value;
-            head += "\r\n";
+            head.append(header.name);
+            head.append(": ");
+            head.append(header.value);
+            head.append("\r\n");
         }
-        if (chunked_) head += "Transfer-Encoding: chunked\r\n";
-        else if (!no_content) head += "Content-Length: " + std::to_string(*length) + "\r\n";
-        if (close_) head += "Connection: close\r\n";
-        head += "\r\n";
+        if (chunked_) {
+            head.append("Transfer-Encoding: chunked\r\n");
+        } else if (!no_content) {
+            head.append("Content-Length: ");
+            const auto len_end = std::to_chars(num, num + sizeof num, *length).ptr;
+            head.append(num, len_end);
+            head.append("\r\n");
+        }
+        if (close_) head.append("Connection: close\r\n");
+        head.append("\r\n");
         // A head with a known, small body is held back and sent with it, so
         // a buffered response leaves in one write.
-        if (!chunked_ && !suppress_ && *length_ != 0 && *length_ <= coalesce_bytes) {
-            pending_ = std::move(head);
-            return StreamStatus::Ready;
-        }
-        return result(stream_.write_all(head, deadline_));
+        if (coalesce) return StreamStatus::Ready;
+        const auto status_out = stream_.write_all(head, deadline_);
+        pending_.clear();
+        return result(status_out);
     }
 
     StreamStatus write(std::string_view bytes) override {
@@ -314,7 +339,7 @@ private:
     bool chunked_ = false;
     static constexpr std::uint64_t coalesce_bytes = 64 * 1024;
     StreamStatus failure_ = StreamStatus::Ready;
-    std::string pending_;
+    std::string& pending_;
     std::optional<std::uint64_t> length_;
     std::uint64_t written_ = 0;
 };
@@ -353,8 +378,10 @@ ConnectionEnd serve_connection(ConnectionStream& stream, const BufferedResponder
 ConnectionEnd serve_connection(ConnectionStream& stream, const Responder& respond, const ConnectionLimits& limits) {
     std::array<char, 16 * 1024> buffer;
     std::string_view unread;
+    std::string pending_buf;
+    RequestDecoder decoder(limits.request);
     for (;;) {
-        RequestDecoder decoder(limits.request);
+        decoder.reset();
         auto deadline = ConnectionClock::now() + limits.head_timeout;
 
         // The head.
@@ -400,7 +427,7 @@ ConnectionEnd serve_connection(ConnectionStream& stream, const Responder& respon
         }
 
         ConnectionBody body(stream, decoder, buffer, unread, deadline, limits);
-        ConnectionWriter writer(stream, head.method == "HEAD", head.connection_close, deadline);
+        ConnectionWriter writer(stream, head.method == "HEAD", head.connection_close, deadline, pending_buf);
         {
             struct Finished {
                 const std::function<void()>& notify;

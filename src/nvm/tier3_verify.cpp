@@ -743,10 +743,10 @@ private:
                 for (std::uint32_t r = 0; r < state.slots.size(); ++r) {
                     const auto& slot = state.slots[r];
                     if (slot.kind == StateSlot::Kind::Dead) {
-                        if (!frame_liveness_) frame_liveness_.emplace(image_, f_.function);
-                        if (!sparse_frames(f_.variant) || f_.entries.size() != 1 ||
-                            state.function != f_.function || depth != 1 || state.caller != none ||
-                            !detail::precommit_deopt(in) || !frame_liveness_->dead_scalar(state.block, r)) {
+                        auto it = frame_liveness_.find(state.function);
+                        if (it == frame_liveness_.end()) it = frame_liveness_.emplace(state.function, detail::FrameLiveness(image_, state.function)).first;
+                        if (!sparse_frames(f_.variant) || !detail::precommit_deopt(in) ||
+                            !it->second.dead_scalar(state.block, r)) {
                             fail("V3", at(id) + " omits a scalar needed at its frame continuation");
                             good = false;
                         }
@@ -1909,7 +1909,7 @@ private:
     std::vector<std::uint32_t> idom_;
     std::vector<std::uint32_t> number_;
     std::map<std::uint32_t, std::vector<std::uint8_t>> written_before_;
-    std::optional<detail::FrameLiveness> frame_liveness_;
+    std::map<std::uint32_t, detail::FrameLiveness> frame_liveness_;
     std::uint32_t root_ = 0;
 };
 

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -225,41 +226,80 @@ inline bool precommit_deopt(const Inst& inst) {
     }
 }
 
-// A state shared with commit, an inlined frame or a possible
-// observer still has its full payload. Keep initialized flags unchanged.
+// A state shared with commit or a possible observer still has its full payload.
+// Deopt-only states (including inlined callee frames and their deopt-only
+// callers) omit scalar slots proven overwritten before read on the reference
+// continuation. Keep initialized flags unchanged.
 inline std::size_t prune_dead_frame_slots(const nvr::Image& image, Function& function) {
     if (!sparse_frames(function.variant) || function.entries.size() != 1 ||
         function.function >= image.functions.size()) {
         return 0;
     }
     enum class Use : std::uint8_t { None, DeoptOnly, Full };
-    std::vector<Use> uses(function.states.size());
-    for (const auto& frame : function.states) {
-        if (frame.caller < uses.size()) uses[frame.caller] = Use::Full;
+    std::vector<Use> uses(function.states.size(), Use::None);
+    std::vector<std::vector<std::uint32_t>> children(function.states.size());
+    for (std::uint32_t i = 0; i < function.states.size(); ++i) {
+        if (function.states[i].caller < children.size()) {
+            children[function.states[i].caller].push_back(i);
+        }
     }
+    const auto mark_chain = [&](std::uint32_t s, Use kind) {
+        while (s < uses.size()) {
+            if (kind == Use::Full) {
+                if (uses[s] == Use::Full) break;
+                uses[s] = Use::Full;
+            } else if (uses[s] == Use::None) {
+                uses[s] = Use::DeoptOnly;
+            }
+            s = function.states[s].caller;
+        }
+    };
     for (const auto& block : function.blocks) {
         for (const auto id : block.insts) {
             const auto& inst = function.insts[id];
             if (inst.state >= uses.size()) continue;
-            auto& use = uses[inst.state];
-            if (!precommit_deopt(inst)) use = Use::Full;
-            else if (use == Use::None) use = Use::DeoptOnly;
+            mark_chain(inst.state, precommit_deopt(inst) ? Use::DeoptOnly : Use::Full);
         }
     }
 
     if (std::none_of(uses.begin(), uses.end(), [](Use use) { return use == Use::DeoptOnly; })) return 0;
-    const FrameLiveness live(image, function.function);
+    std::map<std::uint32_t, FrameLiveness> liveness_cache;
+    const auto liveness_of = [&](std::uint32_t fn) -> const FrameLiveness& {
+        auto it = liveness_cache.find(fn);
+        if (it == liveness_cache.end()) it = liveness_cache.emplace(fn, FrameLiveness(image, fn)).first;
+        return it->second;
+    };
     std::size_t pruned = 0;
     for (std::size_t i = 0; i < function.states.size(); ++i) {
         auto& frame = function.states[i];
-        if (uses[i] != Use::DeoptOnly || frame.caller != none || frame.function != function.function) continue;
+        if (uses[i] != Use::DeoptOnly || frame.function >= image.functions.size()) continue;
+        const auto& live = liveness_of(frame.function);
         for (std::uint32_t slot = 0; slot < frame.slots.size(); ++slot) {
             auto& value = frame.slots[slot];
             if (value.kind == StateSlot::Kind::Unchanged || value.kind == StateSlot::Kind::Dead) continue;
-            if (live.dead_scalar(frame.block, slot)) {
-                value = {StateSlot::Kind::Dead, 0};
-                ++pruned;
+            if (!live.dead_scalar(frame.block, slot)) continue;
+            // For a caller frame suspended at an inlined call, execution resumes
+            // at each child's return_block (with its return_slot written on return),
+            // NOT at frame.block's pre-call assignments. Require the slot to also
+            // be dead at every child's return continuation.
+            bool dead_at_returns = true;
+            for (const auto child_id : children[i]) {
+                const auto& child = function.states[child_id];
+                if (child.function >= image.functions.size()) {
+                    dead_at_returns = false;
+                    break;
+                }
+                const auto width = 1 + image.functions[child.function].more_results.size();
+                const bool overwritten_by_return =
+                    child.return_slot != none && slot >= child.return_slot && slot - child.return_slot < width;
+                if (!overwritten_by_return && !live.dead_scalar(child.return_block, slot)) {
+                    dead_at_returns = false;
+                    break;
+                }
             }
+            if (!dead_at_returns) continue;
+            value = {StateSlot::Kind::Dead, 0};
+            ++pruned;
         }
     }
     return pruned;

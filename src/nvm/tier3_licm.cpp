@@ -73,7 +73,7 @@ std::uint32_t head_state(const Function& f, const Loop& loop) {
         if (in.op == Op::Phi) continue;
         if (in.op != Op::Budget || in.state == none) return none;
         const auto& state = f.states[in.state];
-        if (state.caller != none || state.function != f.function || state.block != header.origin_block) return none;
+        if (state.function != header.origin_function || state.block != header.origin_block) return none;
         return in.state;
     }
     return none;
@@ -185,22 +185,26 @@ std::uint32_t preheader_state(Function& f, const Loop& loop, std::uint32_t) {
         if (f.insts[id].op != Op::Phi) break;
         phis[id] = entry_operand(f, loop, id);
     }
-    FrameState state = f.states[source];
     const auto map = [&](std::uint32_t v) {
         const auto found = phis.find(v);
         return found == phis.end() ? v : found->second;
     };
-    if (state.blocks != none) state.blocks = map(state.blocks);
-    if (state.kernel_steps != none) state.kernel_steps = map(state.kernel_steps);
-    for (auto& slot : state.slots) {
-        if (slot.kind == StateSlot::Kind::Value) slot.value = map(static_cast<std::uint32_t>(slot.value));
-    }
-    for (auto& flag : state.flags) {
-        if (flag.kind == StateFlag::Kind::Value) flag.value = map(flag.value);
-    }
-    const auto id = static_cast<std::uint32_t>(f.states.size());
-    f.states.push_back(std::move(state));
-    return id;
+    const auto clone_state = [&](auto&& self, std::uint32_t sid) -> std::uint32_t {
+        FrameState state = f.states[sid];
+        if (state.caller != none) state.caller = self(self, state.caller);
+        if (state.blocks != none) state.blocks = map(state.blocks);
+        if (state.kernel_steps != none) state.kernel_steps = map(state.kernel_steps);
+        for (auto& slot : state.slots) {
+            if (slot.kind == StateSlot::Kind::Value) slot.value = map(static_cast<std::uint32_t>(slot.value));
+        }
+        for (auto& flag : state.flags) {
+            if (flag.kind == StateFlag::Kind::Value) flag.value = map(flag.value);
+        }
+        const auto id = static_cast<std::uint32_t>(f.states.size());
+        f.states.push_back(std::move(state));
+        return id;
+    };
+    return clone_state(clone_state, source);
 }
 
 bool loop_preflight_disabled(const Function& f, const Loop& loop, std::span<const LoopSite> checked_loops) {
@@ -230,6 +234,7 @@ const char* heap_kind_name(Op op) {
 bool hoistable_pure(const Inst& in) {
     if (in.guard != none) return false;
     switch (in.op) {
+    case Op::Const: return in.type.type == Type::F32 || in.type.type == Type::F64;
     case Op::RunConst:
     case Op::Mask:
     case Op::Gather: return true;
@@ -300,6 +305,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
     // (tier3_passes.cpp, Memory::identity).
     bool frees = false;
     bool widens = false;
+    const bool has_soft_cells = image_uses_soft_cells(image);
     bool stable_for_preflight = !loop_preflight_disabled(f, loop, checked_loops);
     bool has_list_bounds = false;
     std::vector<std::uint64_t> fields;
@@ -373,9 +379,13 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
         // checks can fail only by resuming at the original header, before
         // any of the loop's steps or effects. A zero-trip loop then skips
         // its original checks, as does any path that never reaches a use.
-        const bool preflight = stable_for_preflight && has_list_bounds && !safepoint && !widens &&
-                               (in.op == Op::CheckNotNil || in.op == Op::Lookup || in.op == Op::CheckKind ||
-                                in.op == Op::CheckInit || in.op == Op::CheckIndex);
+        const bool preflight_identity =
+            !frees && on_every_path && !loop_preflight_disabled(f, loop, checked_loops) &&
+            (in.op == Op::CheckNotNil || in.op == Op::Lookup || in.op == Op::CheckKind);
+        const bool preflight = (stable_for_preflight && has_list_bounds && !safepoint && !widens &&
+                                (in.op == Op::CheckNotNil || in.op == Op::Lookup || in.op == Op::CheckKind ||
+                                 in.op == Op::CheckInit || in.op == Op::CheckIndex)) ||
+                               preflight_identity;
         if (!preflight && !on_every_path) return "check does not execute on every back edge";
         if (!preflight && effect_seen) return "check follows a possible effect";
         if (in.guard != none) return "check depends on a guard";
@@ -431,18 +441,24 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                     plan.push_back({id, true, !on_every_path || effect_seen});
                 }
             } else if (is_heap_read(in.op) && in.op != Op::LoadElement) {
-                if (safepoint) {
+                if (frees) {
                     refuse("loop may invalidate a heap read");
                     continue;
                 }
                 bool moves = true;
                 switch (in.op) {
-                case Op::LoadField: moves = !written(fields, in.imm) && layout_contains(in); break;
-                case Op::LoadVersion: moves = kind_checked[in.operands[0]] != 0; break;
+                case Op::LoadField:
+                    moves = (!safepoint || (in.type.type != Type::Ref && (!has_soft_cells || (in.imm != 0 && in.imm != 2)))) &&
+                            !written(fields, in.imm) && layout_contains(in);
+                    break;
+                case Op::LoadVersion: moves = !safepoint && kind_checked[in.operands[0]] != 0; break;
+                case Op::LoadLength: moves = !safepoint; break;
                 case Op::LoadData:
-                case Op::LoadStorage: moves = !widens; break;
-                case Op::LoadGlobal: moves = !written(globals, in.imm); break;
-                default: break;
+                case Op::LoadStorage: moves = !safepoint && !widens; break;
+                case Op::LoadGlobal: moves = (!safepoint || in.type.type != Type::Ref) && !written(globals, in.imm); break;
+                case Op::LoadTag:
+                case Op::TestKind: moves = true; break;
+                default: moves = !safepoint; break;
                 }
                 if (moves) {
                     take_constants();

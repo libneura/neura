@@ -831,6 +831,8 @@ public:
     // native code reads after one is in a frame there (verifier rules V6 and
     // V7), so a lookup or a kind check made before one holds after it.
     static constexpr std::uint64_t identity = std::uint64_t{7} << 56;
+    // Reference-typed heap reads (V7 forbids extending an unrooted ref across a safepoint).
+    static constexpr std::uint64_t ref_reads = std::uint64_t{8} << 56;
     static std::uint64_t element_class(const Inst& in) {
         return in.aux != none ? component(in.aux) : elements(in.imm);
     }
@@ -860,7 +862,7 @@ public:
     static constexpr std::uint64_t all = 0;
     static constexpr std::uint64_t heap = 1;
     template <typename Kill>
-    static void writes(const Inst& in, Kill kill) {
+    static void writes(const Inst& in, bool has_soft_cells, Kill kill) {
         switch (in.op) {
         case Op::StoreField: kill(field(in.imm)); break;
         case Op::StoreElement: kill(element_class(in)); break;
@@ -872,8 +874,31 @@ public:
         case Op::Helper:
         case Op::Call: kill(all); break;
         case Op::AllocObject:
+        case Op::FastOp:
+            // Pure allocating safepoints never modify existing scalar fields,
+            // globals, or elements (except soft cells on GC). Keep entries
+            // invalidated per the pass contract, and kill storage (V6 LoadData)
+            // and ref_reads (V7 unrooted refs).
+            kill(entries);
+            kill(storage);
+            kill(ref_reads);
+            if (has_soft_cells) {
+                kill(field(0));
+                kill(field(2));
+            }
+            break;
         case Op::Append:
-        case Op::FastOp: kill(heap); break;
+            // Appending modifies only list metadata, backing storage, and
+            // elements; scalar object fields and globals are untouched.
+            kill(entries);
+            kill(storage);
+            kill(ref_reads);
+            for (const std::uint64_t w : {1, 2, 4, 8}) kill(elements(w));
+            if (has_soft_cells) {
+                kill(field(0));
+                kill(field(2));
+            }
+            break;
         case Op::StateCall:
             if ((in.flags & CheckReference) == 0) kill(all);
             break;
@@ -881,8 +906,8 @@ public:
         }
     }
 
-    void apply(const Inst& in) {
-        writes(in, [&](std::uint64_t cls) { accept_write(cls); });
+    void apply(const Inst& in, bool has_soft_cells) {
+        writes(in, has_soft_cells, [&](std::uint64_t cls) { accept_write(cls); });
     }
 
     void accept_write(std::uint64_t cls) {
@@ -933,6 +958,7 @@ bool heap_key(const Inst& in, Replacements& repl, const Memory& memory, Key& key
     for (const auto operand : in.operands) key.push_back(operand == none ? ~std::uint64_t{0} : repl.find(operand));
     const auto cls = depends_on(in);
     key.push_back(cls == none ? 0 : memory.version(cls));
+    if (in.type.type == Type::Ref) key.push_back(memory.version(Memory::ref_reads));
     return true;
 }
 
@@ -966,7 +992,7 @@ const char* heap_check_kind(Op op) {
 
 // The values of the dominating blocks, scoped by the dominator tree; heap
 // reads and checks under the versions of what they read (Memory).
-bool number_pure(Function& f, Counts& counts) {
+bool number_pure(Function& f, Counts& counts, bool has_soft_cells) {
     const Cfg cfg(f);
     Replacements repl(f.insts.size());
     std::map<Key, std::uint32_t> table;
@@ -983,7 +1009,7 @@ bool number_pure(Function& f, Counts& counts) {
     for (const auto b : cfg.rpo) {
         auto& classes = writes[b];
         for (const auto id : f.blocks[b].insts) {
-            Memory::writes(f.insts[id], [&](std::uint64_t cls) { classes.push_back(cls); });
+            Memory::writes(f.insts[id], has_soft_cells, [&](std::uint64_t cls) { classes.push_back(cls); });
         }
         std::sort(classes.begin(), classes.end());
         classes.erase(std::unique(classes.begin(), classes.end()), classes.end());
@@ -1028,11 +1054,13 @@ bool number_pure(Function& f, Counts& counts) {
         Memory memory = entry_memory(b);
         for (const auto id : f.blocks[b].insts) {
             const auto& in = f.insts[id];
-            if (in.op == Op::CheckNotNil && in.operands[0] != none &&
-                f.insts[repl.find(in.operands[0])].op == Op::AllocObject) {
-                removed.push_back(id);
-                ++counts["gvn.nil"];
-                continue;
+            if (in.op == Op::CheckNotNil && in.operands[0] != none) {
+                const auto src_op = f.insts[repl.find(in.operands[0])].op;
+                if (src_op == Op::AllocObject || src_op == Op::FastOp) {
+                    removed.push_back(id);
+                    ++counts["gvn.nil"];
+                    continue;
+                }
             }
             Key own;
             if (heap_key(in, repl, memory, own)) {
@@ -1058,7 +1086,7 @@ bool number_pure(Function& f, Counts& counts) {
                 continue;
             }
             if (implied_check(in, repl, memory, own)) {
-                memory.apply(in);
+                memory.apply(in, has_soft_cells);
                 // The write's own key: the check after it, under the
                 // versions after the write.
                 implied_check(in, repl, memory, own);
@@ -1068,7 +1096,7 @@ bool number_pure(Function& f, Counts& counts) {
                 }
                 continue;
             }
-            memory.apply(in);
+            memory.apply(in, has_soft_cells);
             const bool checked = in.op == Op::Lift && (in.flags & Checked) != 0;
             if (!value_key(f, in, repl, checked, own)) continue;
             // An unchecked op may merge into a checked one: after the check
@@ -1195,9 +1223,84 @@ bool remove_repeated_reference_checks(Function& f, Counts& counts) {
 
 } // namespace
 
-bool number_values(Function& f, Counts& counts) {
-    bool any = number_pure(f, counts);
+bool number_values(Function& f, Counts& counts, bool has_soft_cells) {
+    bool any = number_pure(f, counts, has_soft_cells);
     any |= remove_repeated_reference_checks(f, counts);
+    return any;
+}
+
+bool image_uses_soft_cells(const nvr::Image& image) {
+    for (const auto& fn : image.functions) {
+        for (const auto& block : fn.blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind == nvr::ExitKind::State && exit.operation == nvr::StateOp::RegisterSoftCell) return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool elide_fresh_ref_writes(Function& f, Counts& counts) {
+    const Cfg cfg(f);
+    const auto is_safepoint = [](Op op) {
+        switch (op) {
+        case Op::AllocObject:
+        case Op::Append:
+        case Op::FastOp:
+        case Op::Helper:
+        case Op::Call:
+        case Op::StateCall:
+        case Op::Widen: return true;
+        default: return false;
+        }
+    };
+    struct Fresh {
+        std::vector<std::uint32_t> handles;
+        std::vector<std::uint32_t> ptrs;
+        bool has_handle(std::uint32_t v) const {
+            return std::find(handles.begin(), handles.end(), v) != handles.end();
+        }
+        bool has_ptr(std::uint32_t v) const {
+            return std::find(ptrs.begin(), ptrs.end(), v) != ptrs.end();
+        }
+        void clear() {
+            handles.clear();
+            ptrs.clear();
+        }
+    };
+    std::vector<Fresh> out_state(f.blocks.size());
+    bool any = false;
+    for (const auto b : cfg.rpo) {
+        Fresh state;
+        const auto& preds = f.blocks[b].preds;
+        if (preds.size() == 1 && f.blocks[b].entry == none && cfg.reachable(preds[0]) &&
+            cfg.number[preds[0]] < cfg.number[b]) {
+            state = out_state[preds[0]];
+        }
+        for (const auto id : f.blocks[b].insts) {
+            auto& in = f.insts[id];
+            if (in.op == Op::AllocObject) {
+                state.clear();
+                state.handles.push_back(id);
+                continue;
+            }
+            if (is_safepoint(in.op)) {
+                state.clear();
+                continue;
+            }
+            if (in.op == Op::Lookup && in.operands[0] != none && state.has_handle(in.operands[0])) {
+                state.ptrs.push_back(id);
+                continue;
+            }
+            if (in.op == Op::StoreField && (in.flags & RefWrite) != 0 && in.operands[0] != none &&
+                state.has_ptr(in.operands[0])) {
+                in.flags &= static_cast<std::uint16_t>(~RefWrite);
+                ++counts["barrier.fresh"];
+                any = true;
+            }
+        }
+        out_state[b] = std::move(state);
+    }
     return any;
 }
 
@@ -1297,15 +1400,22 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
         compact(f);
         check(name);
     };
+    const bool has_soft_cells = image_uses_soft_cells(image);
     run("fold and propagate", [&] { simplify(f, counts); });
-    run("value numbering", [&] { number_values(f, counts); });
+    run("value numbering", [&] { number_values(f, counts, has_soft_cells); });
     run("check elimination", [&] { eliminate_checks(image, f, counts); });
     run("fold and propagate", [&] { simplify(f, counts); });
     run("loop-invariant code motion", [&] { hoist_invariants(image, f, counts, checked_loops); });
-    run("value numbering", [&] { number_values(f, counts); });
-    run("guarded heap bounds", [&] { guard_heap_bounds(f, counts, checked_loops); });
+    run("value numbering", [&] { number_values(f, counts, has_soft_cells); });
+    bool heap_guarded = false;
+    run("guarded heap bounds", [&] { heap_guarded = guard_heap_bounds(f, counts, checked_loops); });
+    if (heap_guarded) {
+        run("check elimination", [&] { eliminate_checks(image, f, counts); });
+        run("fold and propagate", [&] { simplify(f, counts); });
+    }
     run("guarded storage widths", [&] { guard_storage_widths(f, counts, checked_loops); });
     run("dead code removal", [&] { remove_dead(f, counts); });
+    run("fresh write barriers", [&] { elide_fresh_ref_writes(f, counts); });
     run("counted loops", [&] { chunk_counted_loops(f, counts); });
     run("checkpoint lengths", [&] { compute_budgets(f); });
     f.pass_counts = std::move(counts);

@@ -944,6 +944,7 @@ public:
 
     bool started() const override { return started_; }
 
+    bool supports_cancel() const override { return true; }
     void on_cancel(std::function<void()> cancel) override {
         std::lock_guard lock(connection_.mutex_);
         stream_.cancel = std::move(cancel);

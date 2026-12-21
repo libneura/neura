@@ -26,6 +26,16 @@ HostValue pairs_value(const HeaderPairs& pairs) {
     return list;
 }
 
+HostValue pairs_value(HeaderPairs&& pairs) {
+    HostValue list;
+    list.elements.reserve(pairs.size() * 2);
+    for (auto& [name, value] : pairs) {
+        list.elements.push_back(bytes_value(std::move(name)));
+        list.elements.push_back(bytes_value(std::move(value)));
+    }
+    return list;
+}
+
 std::optional<HeaderPairs> pairs_of(const HostValue& value, bool header) {
     if (value.elements.size() % 2 != 0) return std::nullopt;
     HeaderPairs pairs;
@@ -96,6 +106,17 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
             if (!state->http_server) return denied();
             if (state->assigned) return fail(host_error::invalid_input);
             state->assigned = true;
+            if (const auto* view = state->exchange->peek_next()) {
+                bool text = nvr::valid_utf8(view->request_id) && nvr::valid_utf8(view->method) &&
+                            nvr::valid_utf8(view->target) && nvr::valid_utf8(view->peer) &&
+                            nvr::valid_utf8(view->scheme);
+                for (const auto& [name, value] : view->headers) text = text && nvr::valid_utf8(name) && nvr::valid_utf8(value);
+                if (!text) return fail(host_error::invalid_input);
+                return HostCompletion::ok(tuple_value({
+                    scalar(view->kind), bytes_value(view->request_id), bytes_value(view->method),
+                    bytes_value(view->target), pairs_value(view->headers), int64_value(view->body_length),
+                    bytes_value(view->peer), bytes_value(view->scheme), int64_value(view->deadline)}));
+            }
             auto request = state->exchange->next();
             if (!request) return fail(host_error::unexpected_end);
             // The fields cross as text, and a text completion that is not
@@ -108,9 +129,11 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
             for (const auto& [name, value] : request->headers) text = text && nvr::valid_utf8(name) && nvr::valid_utf8(value);
             if (!text) return fail(host_error::invalid_input);
             return HostCompletion::ok(tuple_value({
-                scalar(request->kind), bytes_value(request->request_id), bytes_value(request->method),
-                bytes_value(request->target), pairs_value(request->headers), int64_value(request->body_length),
-                bytes_value(request->peer), bytes_value(request->scheme), int64_value(request->deadline)}));
+                scalar(request->kind), bytes_value(std::move(request->request_id)),
+                bytes_value(std::move(request->method)), bytes_value(std::move(request->target)),
+                pairs_value(std::move(request->headers)), int64_value(request->body_length),
+                bytes_value(std::move(request->peer)), bytes_value(std::move(request->scheme)),
+                int64_value(request->deadline)}));
         });
 
     add(signature("neura.http.server.body.read", {int32()}, byte_list()), [state](const HostRequest& request) {
@@ -217,6 +240,16 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
 
 void ApplicationServices::register_all(HostRegistry& registry) {
     for (auto& service : services_) registry.add(*service);
+}
+
+void ApplicationServices::reset(ServerExchange* exchange, bool http_server, bool app, std::uint64_t response_bytes) {
+    state_->exchange = exchange;
+    state_->http_server = http_server && exchange;
+    state_->app = app && exchange;
+    state_->response_bytes = response_bytes;
+    state_->assigned = false;
+    state_->response = State::Response::None;
+    state_->sent = 0;
 }
 
 } // namespace neura::nvm

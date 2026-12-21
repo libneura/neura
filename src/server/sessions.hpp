@@ -35,6 +35,8 @@ public:
         // Called once before the response head goes on the wire. A nonzero
         // result replaces that response with a failure of the given status.
         int finish(std::uint32_t status, nvm::HeaderPairs& headers);
+        bool needs_finish() const noexcept { return forbidden_ || checked_ || sensitive_; }
+        void mark_finished() noexcept { finished_ = true; }
 
     private:
         std::uint32_t apply(nvm::SessionOperation op, std::string_view policy, std::string_view identity,
@@ -55,6 +57,12 @@ public:
     // carries a configured static token, before the assignment crosses the
     // worker channel. Application cookies and other request fields stay.
     nvm::ServerRequest assignment(const nvm::ServerRequest& request) const;
+    static bool needs_filtering(const nvm::ServerRequest& request) noexcept {
+        for (const auto& [name, value] : request.headers) {
+            if (name == "cookie" || name == "authorization") return true;
+        }
+        return false;
+    }
 
     // The configured `origin` entries, and whether a Host header names one
     // of them (always true when none is configured).

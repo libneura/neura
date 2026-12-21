@@ -58,6 +58,11 @@ public:
     Channel& operator=(const Channel&) = delete;
 
     Status send(FrameKind kind, std::span<const std::uint8_t> body, Clock::time_point deadline);
+    // Coalesces Head, optional BodyChunk (when non-empty and <= max_body_chunk_bytes),
+    // BodyEnd, and Done into a single wire write after checking each frame against
+    // the channel's state machine.
+    Status send_complete_response(std::span<const std::uint8_t> head, std::span<const std::uint8_t> body,
+                                  Clock::time_point deadline);
     // The next complete frame; on any other status, nothing.
     std::optional<Frame> receive(Clock::time_point deadline);
     // The next frame if it is complete without waiting; nothing otherwise,

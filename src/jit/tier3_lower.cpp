@@ -832,6 +832,42 @@ private:
         return step;
     }
 
+    struct RotateMatch {
+        std::uint32_t value = t3::none;
+        std::uint32_t a = t3::none;
+        std::uint32_t b = t3::none;
+        std::uint8_t width = 0;
+        std::uint8_t amount = 0;
+    };
+
+    // Recognizes (x >> k) | (x << (W - k)) for unsigned 32- or 64-bit x and
+    // constant 0 < k < W when both shifts are unchecked.
+    std::optional<RotateMatch> match_rotate(const t3::Inst& in) {
+        if (in.op != Op::Lift || in.lifted.op != lift::Opcode::BitOr || (in.flags & t3::Checked) != 0) return std::nullopt;
+        const auto w = in.lifted.width;
+        if (w != 32 && w != 64) return std::nullopt;
+        const auto a = in.operands[0], b = in.operands[1];
+        if (a == t3::none || b == t3::none) return std::nullopt;
+        const auto ca = canon(a), cb = canon(b);
+        const auto& ia = f_.insts[ca];
+        const auto& ib = f_.insts[cb];
+        if (ia.op != Op::Lift || ib.op != Op::Lift) return std::nullopt;
+        if ((ia.flags & t3::Checked) != 0 || (ib.flags & t3::Checked) != 0) return std::nullopt;
+        if (ia.lifted.width != w || ib.lifted.width != w || ia.lifted.is_signed || ib.lifted.is_signed) return std::nullopt;
+        const auto check_pair = [&](const t3::Inst& shr, const t3::Inst& shl) -> std::optional<RotateMatch> {
+            if (shr.lifted.op != lift::Opcode::ShiftRight || shl.lifted.op != lift::Opcode::ShiftLeft) return std::nullopt;
+            if (shr.operands[0] == t3::none || shl.operands[0] == t3::none) return std::nullopt;
+            if (canon(shr.operands[0]) != canon(shl.operands[0])) return std::nullopt;
+            if (!is_const(shr.operands[1]) || !is_const(shl.operands[1])) return std::nullopt;
+            const auto kr = known_value(shr.operands[1]);
+            const auto kl = known_value(shl.operands[1]);
+            if (kr == 0 || kr >= w || kl != w - kr) return std::nullopt;
+            return RotateMatch{shr.operands[0], ca, cb, static_cast<std::uint8_t>(w), static_cast<std::uint8_t>(kr)};
+        };
+        if (auto m = check_pair(ia, ib)) return m;
+        return check_pair(ib, ia);
+    }
+
     // Compares whose only use is the branch that ends their block, and the
     // constants that some operand needs in a register.
     void decide_constants() {
@@ -841,6 +877,12 @@ private:
         for (const auto b : order_) {
             const auto& insts = f_.blocks[b].insts;
             if (insts.empty()) continue;
+            for (const auto id : insts) {
+                if (const auto r = match_rotate(f_.insts[id])) {
+                    if (uses_[r->a] == 1 && block_of_[r->a] == b) fused_[r->a] = 1;
+                    if (uses_[r->b] == 1 && block_of_[r->b] == b) fused_[r->b] = 1;
+                }
+            }
             const auto last = insts.back();
             const auto& branch = f_.insts[last];
             if (branch.op != Op::Branch) continue;
@@ -857,6 +899,9 @@ private:
         // its definition (a phi's: the start of its block).
         const auto need = [&](std::uint32_t v) {
             if (is_const(v)) needed_[canon(v)] = 1;
+        };
+        const auto need_as = [&](std::uint32_t v, mir::RegClass cls) {
+            if (is_const(v) && home_class(canon(v)) == cls) needed_[canon(v)] = 1;
         };
         // Entry flags used other than as phi inputs (which read them again
         // on the edge): states that name them, and operands.
@@ -883,17 +928,34 @@ private:
                 // A phi's known inputs are made on its edges.
                 if (in.op == Op::Phi) continue;
                 if (in.op == Op::Lift) {
+                    if (fused_[id]) continue;
                     if (const auto x = t3::detail::abs_operand(f_, in); x != t3::none) {
-                        need(x);
+                        need_as(x, mir::RegClass::Xmm);
+                        continue;
+                    }
+                    if (const auto r = match_rotate(in)) {
+                        need_as(r->value, mir::RegClass::Gpr);
                         continue;
                     }
                     const auto step = lift_step(id);
                     const auto shape = lift_shape(in.lifted, step);
-                    need(in.operands[0]);
-                    if (shape.b != LiftShape::Use::Immediate && shape.b != LiftShape::Use::None) need(in.operands[1]);
+                    need_as(in.operands[0], file(shape.a_xmm));
+                    if (shape.b != LiftShape::Use::Immediate && shape.b != LiftShape::Use::None) {
+                        need_as(in.operands[1], file(shape.b_xmm));
+                    }
                     continue;
                 }
-                if (in.op == Op::Branch && fused_[in.operands[0]]) continue;
+                if (in.op == Op::Branch && fused_[in.operands[0]]) {
+                    const auto c = in.operands[0];
+                    const auto& cmp = f_.insts[c];
+                    const auto step = lift_step(c);
+                    const auto shape = lift_shape(cmp.lifted, step);
+                    need_as(cmp.operands[0], file(shape.a_xmm));
+                    if (shape.b != LiftShape::Use::Immediate && shape.b != LiftShape::Use::None) {
+                        need_as(cmp.operands[1], file(shape.b_xmm));
+                    }
+                    continue;
+                }
                 if (in.op == Op::WriteBack) continue;
                 if (in.op == Op::LoadElement || in.op == Op::StoreElement) {
                     need(in.operands[0]);
@@ -1251,6 +1313,18 @@ private:
                 step.kind = Kind::Abs;
                 step.inst = id;
                 step.width = static_cast<std::uint8_t>(in.type.width);
+                auto& inst = emit(std::move(step));
+                inst.uses.push_back(reg(operand));
+                inst.defs.push_back(same(vreg(id)));
+                return;
+            }
+            if (const auto r = match_rotate(in)) {
+                const auto operand = use_as(r->value, mir::RegClass::Gpr);
+                Step step;
+                step.kind = Kind::RotateRight;
+                step.inst = id;
+                step.width = r->width;
+                step.imm = r->amount;
                 auto& inst = emit(std::move(step));
                 inst.uses.push_back(reg(operand));
                 inst.defs.push_back(same(vreg(id)));

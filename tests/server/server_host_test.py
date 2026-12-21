@@ -1392,6 +1392,57 @@ def test_in_process_deadline(args, image):
             host.stop()
 
 
+def test_in_process_slots(args, image):
+    # Runner slots are shared by all connections and bounded by S-1: every
+    # request starts from fresh state whichever connection used its slot
+    # before, a run that trapped or was cut off leaves nothing behind, and
+    # connections do not each keep a runner.
+    host = Host(args, image, "--isolation=in-process", "--max-workers", "2", "--max-client-workers", "2",
+                "--max-steps", "100000000000", "--request-timeout", "2", "--admin-listen", "127.0.0.1:0")
+    try:
+        admin = host.ports["admin"]
+
+        def client(index):
+            connection = http.client.HTTPConnection("127.0.0.1", host.port, timeout=30)
+            answers = []
+            for n in range(20):
+                query = f"client-{index}-{n}"
+                if (index + n) % 13 == 5:
+                    connection.request("GET", "/trap")
+                    response = connection.getresponse()
+                    answers.append((response.status, response.read()) == (500, b'{"error":"internal"}'))
+                    continue
+                connection.request("GET", "/isolation?" + query)
+                response = connection.getresponse()
+                answers.append((response.status, response.read()) == (200, b"/" + query.encode()))
+            connection.close()
+            return all(answers)
+
+        with ThreadPoolExecutor(max_workers=32) as pool:
+            check(all(pool.map(client, range(32))), "in-process requests start from fresh state")
+        built = metric(admin, "neura_inproc_runner_slots_built")
+        check(built is not None and 1 <= built <= 2, f"runner slots are bounded by S-1: {built}")
+        deadline = time.time() + 5
+        while metric(admin, "neura_inproc_runner_slots_busy") != 0 and time.time() < deadline:
+            time.sleep(0.01)
+        check(metric(admin, "neura_inproc_runner_slots_busy") == 0, "every runner slot was returned")
+
+        # The deadline ends a run part-way, on the connection of the next one
+        # and on another.
+        connection = http.client.HTTPConnection("127.0.0.1", host.port, timeout=30)
+        connection.request("GET", "/isolation?before")
+        check(connection.getresponse().read() == b"/before", "before a cut-off run")
+        connection.request("GET", "/spin-forever")
+        response = connection.getresponse()
+        check((response.status, response.read()) == (504, b'{"error":"timeout"}'), "a cut-off run")
+        connection.request("GET", "/isolation?after")
+        check(connection.getresponse().read() == b"/after", "after a cut-off run")
+        connection.close()
+        check(request(host.port, "GET", "/isolation?other")[2] == b"/other", "another connection after a cut-off run")
+    finally:
+        host.stop()
+
+
 def test_parallel_isolation(args, image):
     with tempfile.TemporaryDirectory(dir=args.work) as directory:
         host = Host(args, image, "--scheduler=parallel", "--scheduler-workers=2", "--isolation=in-process",
@@ -1746,7 +1797,7 @@ def main():
     tests = [test_basic, test_worker_reset, test_limits, test_step_limit, test_streaming, test_streamed_request_body, test_http_body_adapters,
              test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_zygote_restart,
              test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check, test_host_memory_failure,
-             test_in_process_resolver, test_in_process_deadline, test_parallel_isolation, test_record_replay, test_without_host, test_tls,
+             test_in_process_resolver, test_in_process_deadline, test_in_process_slots, test_parallel_isolation, test_record_replay, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
              test_slow_bodies, test_out_of_descriptors, test_hostile_worker, test_worker_answers,
              test_confinement]

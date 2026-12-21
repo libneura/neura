@@ -697,6 +697,7 @@ public:
             wake_reaper();
             reaper_.join();
         }
+        runner_slots_.clear();
         inproc_fs_pool_.reset();
         inproc_dns_pool_.reset();
 #ifdef _WIN32
@@ -2092,6 +2093,62 @@ private:
         std::mutex session_mutex_;
     };
 
+    // What an in-process run needs besides its request: the host registry,
+    // the image's bindings and a clean VM baseline. A request leases one for
+    // its run, so there are at most S-1 whatever the number of connections
+    // and threads, and a new connection's first request finds a warm one.
+    // Between requests a slot holds no request state: the lease ends the run
+    // (files, sockets, secrets, modules) and detaches the exchanges, and the
+    // runner resets the VM before the next run or drops it.
+    struct RunnerSlot {
+        std::unique_ptr<neura::runner::Host> host; // Built by the first request that leases the slot.
+        neura::nvm::Bindings bindings;
+        neura::nvm::ReusableRunner runner; // Refers to `host`'s services through `bindings`: destroyed first.
+    };
+
+    class RunnerLease {
+    public:
+        explicit RunnerLease(Host& host) : host_(host) {
+            std::unique_lock lock(host_.runner_slots_mutex_);
+            auto& free = host_.runner_slots_;
+            if (free.empty()) {
+                lock.unlock();
+                slot_ = std::make_unique<RunnerSlot>();
+                lock.lock();
+            } else {
+                // The slot used last has the warmest heap and caches.
+                slot_ = std::move(free.back());
+                free.pop_back();
+            }
+            // Room for every slot in use, so returning one cannot fail.
+            free.reserve(free.size() + host_.runner_slots_busy_ + 1);
+            ++host_.runner_slots_busy_;
+        }
+        RunnerLease(const RunnerLease&) = delete;
+        RunnerLease& operator=(const RunnerLease&) = delete;
+        ~RunnerLease() {
+            if (slot_->host) {
+                neura::runner::end_run(*slot_->host);
+                slot_->host->application.reset(nullptr, false, false);
+                if (host_.sql_.enabled()) slot_->host->sql.reset(nullptr, false);
+            }
+            // A slot whose run trapped or threw is destroyed, before the
+            // busy count that stands for it goes down.
+            if (!keep_) slot_.reset();
+            std::lock_guard lock(host_.runner_slots_mutex_);
+            --host_.runner_slots_busy_;
+            if (slot_) host_.runner_slots_.push_back(std::move(slot_));
+        }
+
+        RunnerSlot& slot() { return *slot_; }
+        void keep() { keep_ = true; }
+
+    private:
+        Host& host_;
+        std::unique_ptr<RunnerSlot> slot_;
+        bool keep_ = false;
+    };
+
     Outcome serve_in_process(const neura::nvm::ServerRequest& request, http::RequestBody* body,
                              http::ResponseWriter& writer, Clock::time_point deadline, const WebRoute& route,
                              std::atomic<bool>& cancelled, int* run_status = nullptr) try {
@@ -2133,47 +2190,27 @@ private:
         const std::vector<std::string> arguments;
         int status = 0;
         if (!options_.record_directory) {
-            // Reuse the host registry, image bindings, and clean VM baseline
-            // per worker thread. Keep shared_ptr ownership of image/tier_cache
-            // before host/reusable_runner so thread-exit teardown stays safe.
-            struct CachedHost {
-                std::uint64_t owner_id = 0;
-                std::shared_ptr<neura::nvr::Image> keep_image;
-                std::shared_ptr<neura::nvm::TierCache> keep_tier_cache;
-                std::unique_ptr<neura::runner::Host> host;
-                neura::nvm::Bindings bindings;
-                neura::nvm::ReusableRunner reusable_runner;
-            };
-            thread_local CachedHost cached;
-            if (cached.owner_id != host_id_ || cached.keep_image.get() != inproc_image_.get() || !cached.host) {
-                cached.reusable_runner.reset();
-                cached.host.reset();
-                cached.keep_image = inproc_image_;
-                cached.keep_tier_cache = inproc_tier_cache_;
-                cached.host = std::make_unique<neura::runner::Host>(
+            // A slot of the runner pool, returned before this request's S-1
+            // slot is, so the pool never holds more slots than S-1.
+            RunnerLease lease(*this);
+            auto& slot = lease.slot();
+            if (!slot.host) {
+                slot.host = std::make_unique<neura::runner::Host>(
                     caps, &exchange, options_.limits.http.response_bytes,
                     sql_exchange ? &*sql_exchange : nullptr, inproc_image_.get());
-                cached.host->services.hide_environment([this](std::string_view name) { return secret_variable(name); });
-                if (inproc_dns_pool_) cached.host->services.attach_post_fork_dns_pool(inproc_dns_pool_);
-                if (inproc_fs_pool_) cached.host->services.attach_post_fork_fs_pool(inproc_fs_pool_);
-                cached.bindings = neura::nvm::bind(*inproc_image_, cached.host->registry);
-                cached.owner_id = host_id_;
+                slot.host->services.hide_environment([this](std::string_view name) { return secret_variable(name); });
+                if (inproc_dns_pool_) slot.host->services.attach_post_fork_dns_pool(inproc_dns_pool_);
+                if (inproc_fs_pool_) slot.host->services.attach_post_fork_fs_pool(inproc_fs_pool_);
+                slot.bindings = neura::nvm::bind(*inproc_image_, slot.host->registry);
             }
-            auto& run_host = *cached.host;
+            auto& run_host = *slot.host;
             run_host.application.reset(&exchange, caps.http_server, caps.app, options_.limits.http.response_bytes);
             if (sql_enabled) run_host.sql.reset(&*sql_exchange, true);
             run_host.services.set_request_deadline(limits.request_deadline);
-            struct Cleanup {
-                neura::runner::Host& host;
-                bool reset_sql;
-                ~Cleanup() {
-                    neura::runner::end_run(host);
-                    host.application.reset(nullptr, false, false);
-                    if (reset_sql) host.sql.reset(nullptr, false);
-                }
-            } cleanup{run_host, sql_enabled};
             const auto result = neura::runner::run_bound_reusable(
-                cached.reusable_runner, *inproc_image_, run_host, cached.bindings, limits, false);
+                slot.runner, *inproc_image_, run_host, slot.bindings, limits, false);
+            // Only a run that ended normally leaves its slot to the next request.
+            if (result.completed) lease.keep();
             if (!result.completed) {
                 std::cerr << argument_path(options_.image) << ": trap: "
                           << neura::nvm::describe(result.trap, *inproc_image_) << '\n';
@@ -2297,6 +2334,18 @@ private:
             ready = ready_.size();
         }
         add("neura_http_in_flight", "gauge", "Requests being answered.", {{"", in_flight_.load()}});
+        if (options_.isolation == HostOptions::IsolationMode::InProcess) {
+            std::size_t busy = 0;
+            std::size_t built = 0;
+            {
+                std::lock_guard lock(runner_slots_mutex_);
+                busy = runner_slots_busy_;
+                built = busy + runner_slots_.size();
+            }
+            add("neura_inproc_runner_slots_built", "gauge", "In-process runner slots that exist, at most S-1.",
+                {{"", built}});
+            add("neura_inproc_runner_slots_busy", "gauge", "In-process runner slots serving a request.", {{"", busy}});
+        }
         add("neura_workers_running", "gauge", "Worker slots in use (S-1): a slot is held until its worker is reaped.",
             {{"", running}});
         add("neura_workers_ready", "gauge", "Started workers waiting for a request (S-2).", {{"", ready}});
@@ -2562,8 +2611,6 @@ private:
         std::condition_variable wake;
         bool granted = false; // Direct FIFO slot handoff from release_locked().
     };
-    static inline std::atomic<std::uint64_t> next_host_id_{1};
-    const std::uint64_t host_id_{next_host_id_.fetch_add(1, std::memory_order_relaxed)};
     std::list<SlotWaiter*> slot_waiters_;
     std::atomic<std::size_t> running_{0};
     std::atomic<std::size_t> waiting_{0};
@@ -2631,6 +2678,11 @@ private:
     std::shared_ptr<neura::nvm::BlockingPool> inproc_dns_pool_;
     std::shared_ptr<neura::nvm::SchedulerMetrics> scheduler_metrics_;
     bool snapshot_init_active_ = false;
+    // Free runner slots, the one used last at the back. After the image,
+    // tier cache and pools they refer to, so they are destroyed first.
+    std::mutex runner_slots_mutex_;
+    std::vector<std::unique_ptr<RunnerSlot>> runner_slots_;
+    std::size_t runner_slots_busy_ = 0;
 
     std::mutex log_mutex_;
     std::jthread reaper_;

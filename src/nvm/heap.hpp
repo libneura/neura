@@ -2707,7 +2707,13 @@ private:
         const auto w = static_cast<std::size_t>(item.array.head.storage);
         const auto capacity = static_cast<std::size_t>(item.capacity);
         note_gc_write(Ref{&item.array.head});
-        const auto grown = detail::grow_capacity(capacity, requested, 4, detail::addressable_bytes / w);
+        // A byte list (a builder's buffer, a text being assembled) starts
+        // at 64 bytes and a list of references or 8-byte numbers at 8
+        // elements, rather than at 4: most of them grow past that at once,
+        // and each growth leaves native code. Capacity is host memory
+        // only; cells count elements.
+        const auto grown =
+            detail::grow_capacity(capacity, requested, w == 1 ? 64 : (w == 8 ? 8 : 4), detail::addressable_bytes / w);
         const auto bytes = Blocks::usable(detail::allocation_bytes(grown, w));
         const auto length = static_cast<std::size_t>(item.array.head.count);
         annotate_list(item.array.data, capacity, w, length, capacity);

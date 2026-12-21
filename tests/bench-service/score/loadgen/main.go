@@ -100,8 +100,9 @@ func (c *client) exchange(n int64, due int64, index int) {
 	cfg := c.cfg
 	var k kind
 	c.build(cfg.workload, n, &k)
-	sent := mono()
-	resp, res := c.roundTrip(&k, time.Now().Add(cfg.timeout-time.Duration(max(0, sent-due))))
+	// The socket deadline runs from the send: a slot sent late is counted as
+	// late from its due time below, without losing the connection.
+	resp, res := c.roundTrip(&k, time.Now().Add(cfg.timeout))
 	end := mono()
 	good := false
 	if res == resOK {

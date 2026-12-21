@@ -13,6 +13,7 @@
   "min_achieved_over_offered": 0.99,
   "cpus": {"service": "0-1", "generator_and_dependencies": "2-3"},
   "connections": 64,
+  "w9_connections": 512,
   "prewarm_seconds": 20,
   "warmup_seconds": 2,
   "measure_seconds": 8,
@@ -43,8 +44,11 @@
     "rule": "per workload and engine, one closed-loop run of each candidate before the repetitions; the fastest candidate is used; S-1 and S-16 are set to the same value",
     "neura_inproc_workers": {"cpu": [2, 4, 8, 64], "io": [2, 8, 64, 256]},
     "neura_oneshot_workers": {"cpu": [3, 8], "io": [3, 8, 64]},
+    "w5_java": "G1 -Xms32m -Xmx1g, so that idle connections and not a preallocated heap are measured",
+    "java_tomcat": {"max_connections": 8192, "accept_count": 4096},
+    "neura_max_queue": 1024,
     "java_configs": ["G1 -Xms512m -Xmx512m", "Parallel -Xms512m -Xmx512m"],
-    "io_workloads": ["w2", "w3", "w7", "w10"],
+    "io_workloads": ["w2", "w3", "w7", "w9", "w10"],
     "database_pool": {"max_connections": 8, "max_waiting": 64}
   },
   "deviations_from_design": [

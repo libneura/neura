@@ -530,7 +530,8 @@ NEURA_TEST(tier3, a_remainder_by_a_power_of_two_that_only_zero_tests_read_become
     check(ir.f.insts[is_zero].operands[0] == by_four, "the test reads the mask");
     const auto& eight = ir.f.insts[by_eight];
     check(eight.op == t3::Op::Mask && eight.imm == 3 && eight.operands[0] == y, "0 != y % 8 tests the low three bits of y");
-    check(ir.f.insts[not_zero].operands[1] == by_eight, "the test reads that mask");
+    // 0 != y % 8 is y % 8 != 0 by then: a constant goes second.
+    check(ir.f.insts[not_zero].operands[0] == by_eight, "the test reads that mask");
     for (const auto kept : {by_three, by_minimum, against_one, read_twice, in_a_state}) {
         check(ir.f.insts[kept].op == t3::Op::Lift && ir.f.insts[kept].lifted.op == Opcode::Remainder, "the remainder stays");
     }

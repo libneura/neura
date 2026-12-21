@@ -451,11 +451,15 @@ void state_only_phis_take_registers_left_over_test(RegClass cls) {
 void phis_in_memory_share_a_slot_test(RegClass cls) {
     Builder b;
     const auto entry = b.block(), header = b.block(1), side = b.block(1), merge = b.block(1), exit = b.block();
+    // The edges past the side block and back to the head, split.
+    const auto past = b.block(1), latch = b.block(1);
     b.edge(entry, header);
     b.edge(header, side);
-    b.edge(header, merge);
+    b.edge(header, past);
+    b.edge(past, merge);
     b.edge(side, merge);
-    b.edge(merge, header);
+    b.edge(merge, latch);
+    b.edge(latch, header);
     b.edge(merge, exit);
     constexpr std::size_t kValues = 6;
     std::vector<VReg> initial, phis, next, merged;
@@ -480,18 +484,20 @@ void phis_in_memory_share_a_slot_test(RegClass cls) {
     };
     calls(header, states);
     for (std::size_t i = 0; i < kValues; ++i) b.inst(side, {reg(next[i])}, {});
+    b.inst(past, {}, {});
+    b.inst(latch, {}, {});
     calls(merge, after);
     b.inst(exit, {}, after);
     const std::string name = cls == RegClass::Gpr ? "phis in memory, gpr: " : "phis in memory, xmm: ";
     const auto a = verified(b.f, name + "allocation");
-    if (a.blocks.size() != 5) return;
+    if (a.blocks.size() != 7) return;
     std::size_t reads = 0;
     const auto count = [&](const std::vector<Move>& moves) {
         reads += static_cast<std::size_t>(std::count_if(moves.begin(), moves.end(), [](const Move& m) {
             return m.from.kind != LocKind::Reg;
         }));
     };
-    for (const auto block : {header, side, merge}) {
+    for (const auto block : {header, side, past, merge, latch}) {
         for (const auto& edge : a.blocks[block].edges) count(edge);
     }
     expect(reads == 0, name + "the loop's edges read memory " + std::to_string(reads) + " times");

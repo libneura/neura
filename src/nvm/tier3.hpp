@@ -351,7 +351,22 @@ struct FrameState {
     // A speculative heap preflight can fail even when the original loop
     // succeeds. Its state names the original loop header for back-off.
     bool loop_preflight = false;
+    // The slots whose word or flag recovery writes (state_writes), in
+    // ascending order: the only ones a write-back or a deoptimization visits,
+    // so that it does not walk a large frame's unchanged slots. Filled by
+    // list_state_writes once the IR is final (place_canons runs it last);
+    // until then `writes_listed` is false and recovery visits every slot.
+    std::vector<std::uint32_t> writes;
+    bool writes_listed = false;
 };
+
+// Whether recovery writes slot `index` of `state`: its word (a Value or a
+// Const; Unchanged and Dead leave it) or its flag (anything but Unchanged).
+inline bool state_writes(const FrameState& state, std::size_t index) {
+    const auto slot = state.slots[index].kind;
+    return slot == StateSlot::Kind::Value || slot == StateSlot::Kind::Const ||
+           state.flags[index].kind != StateFlag::Kind::Unchanged;
+}
 
 struct LoopSite {
     std::uint32_t function;
@@ -647,9 +662,13 @@ void optimize(const nvr::Image& image, Function& function, bool verify,
 
 // Marks the float arithmetic and the Sqrts Deferred and places the Canons
 // that make every observed bit the reference's (tier3_float.cpp, design 7.2),
-// then fills Function::frame_canon. Runs last, after the passes; verifies the
-// result when `verify` is set.
+// then fills Function::frame_canon and lists every state's writes
+// (list_state_writes). Runs last, after the passes; verifies the result when
+// `verify` is set.
 void place_canons(const nvr::Image& image, Function& function, bool verify);
+// Fills FrameState::writes of every state of `function` from its slots and
+// flags. A pass that changes a state after it must run it again.
+void list_state_writes(Function& function);
 bool passes_enabled();
 // NEURA_EXPERIMENT_LOOP_BOUNDS=1: the counted loops of every native program
 // get a bound (TierOptions::loop_bounds, tier3_chunk.cpp).

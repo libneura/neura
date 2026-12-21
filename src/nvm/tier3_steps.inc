@@ -238,24 +238,36 @@
         return tier3::Status::Ok;
     }
 
+    // What a state's frame level says to write into slot `i` of a frame: the
+    // word when it is not unchanged, the flag when it is not. A deferred
+    // float value is written canonical (Function::frame_canon).
+    static void tier3_write_slot(const tier3::Function& fn, const tier3::FrameState& state, const std::uint64_t* values,
+                                 std::uint64_t* slots, std::uint8_t* initialized, std::size_t i) {
+        const auto& slot = state.slots[i];
+        if (slot.kind == tier3::StateSlot::Kind::Value) {
+            const auto v = static_cast<std::size_t>(slot.value);
+            const auto format = v < fn.frame_canon.size() ? fn.frame_canon[v] : 0;
+            slots[i] = format == 0 ? values[v] : tier3::canonical_nan(values[v], format);
+        } else if (slot.kind == tier3::StateSlot::Kind::Const) {
+            slots[i] = slot.value;
+        }
+        const auto& flag = state.flags[i];
+        if (flag.kind == tier3::StateFlag::Kind::One) initialized[i] = 1;
+        else if (flag.kind == tier3::StateFlag::Kind::Value) initialized[i] = static_cast<std::uint8_t>(values[flag.value] & 1U);
+    }
+
     // What the state's frame levels say to write into a frame: the slots and
-    // flags that are not unchanged, and the block. A deferred float value is
-    // written canonical (Function::frame_canon).
+    // flags that are not unchanged, and the block. Final IR lists the slots
+    // it writes (FrameState::writes), and only those are visited: a frame of
+    // a hundred slots often has a handful, and a service leaves native code
+    // through a few such states on every request.
     static void tier3_write_level(const tier3::Function& fn, const tier3::FrameState& state, const std::uint64_t* values,
                                   std::uint64_t* slots, std::uint8_t* initialized) {
-        for (std::size_t i = 0; i < state.slots.size(); ++i) {
-            const auto& slot = state.slots[i];
-            if (slot.kind == tier3::StateSlot::Kind::Value) {
-                const auto v = static_cast<std::size_t>(slot.value);
-                const auto format = v < fn.frame_canon.size() ? fn.frame_canon[v] : 0;
-                slots[i] = format == 0 ? values[v] : tier3::canonical_nan(values[v], format);
-            } else if (slot.kind == tier3::StateSlot::Kind::Const) {
-                slots[i] = slot.value;
-            }
-            const auto& flag = state.flags[i];
-            if (flag.kind == tier3::StateFlag::Kind::One) initialized[i] = 1;
-            else if (flag.kind == tier3::StateFlag::Kind::Value) initialized[i] = static_cast<std::uint8_t>(values[flag.value] & 1U);
+        if (state.writes_listed) {
+            for (const auto i : state.writes) tier3_write_slot(fn, state, values, slots, initialized, i);
+            return;
         }
+        for (std::size_t i = 0; i < state.slots.size(); ++i) tier3_write_slot(fn, state, values, slots, initialized, i);
     }
 
     static void tier3_write_back(tier3::Context* context, const tier3::Function* fn, std::uint32_t state_id,

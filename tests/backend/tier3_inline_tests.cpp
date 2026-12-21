@@ -1173,6 +1173,63 @@ NEURA_TEST(tier3, materializing_inlined_levels_beyond_the_stack_chain_builds_the
     }
 }
 
+NEURA_TEST(tier3, listed_state_writes_materialize_the_frames_every_slot_builds_and_the_verifier_checks_them) {
+    // Recovery visits only the slots a final state lists (FrameState::writes,
+    // list_state_writes): the frames are the ones visiting every slot builds.
+    const auto image = recursive_frames_image();
+    auto reference = stop_after(image, 3);
+    const auto expected = reference.execution->tier3_frames();
+    check_equal(expected.size(), std::size_t{4}, "frames at the reference point");
+    const auto hand = deep_deopt(3);
+    auto& ir = hand->program.ir;
+    check(!ir.states.front().writes_listed, "hand-built states start unlisted");
+    t3::list_state_writes(ir);
+    check(t3::verify(image, ir).empty(), "the listed chain verifies");
+    check(ir.states[0].writes == std::vector<std::uint32_t>{1}, "the physical frame writes slot 1 alone");
+    check(ir.states[1].writes == (std::vector<std::uint32_t>{0, 1}), "an outer inlined frame writes slots 0 and 1");
+    check(ir.states[3].writes == std::vector<std::uint32_t>{0}, "the innermost frame writes slot 0 alone");
+    auto actual = stop_after(image, 0);
+    const auto ending = actual.execution->tier3_run(hand->program, 0);
+    check_equal(ending.outcome, static_cast<unsigned>(t3::Outcome::Deopt), "the activation deoptimized");
+    const auto frames = actual.execution->tier3_frames();
+    check_equal(frames.size(), expected.size(), "frame count");
+    for (std::size_t i = 0; i < std::min(frames.size(), expected.size()); ++i) {
+        const auto where = "frame " + std::to_string(i);
+        check_equal(frames[i].function, expected[i].function, where + " function");
+        check_equal(frames[i].block, expected[i].block, where + " block");
+        check(frames[i].slots == expected[i].slots, where + " slots");
+        check(frames[i].initialized == expected[i].initialized, where + " initialized flags");
+    }
+    check_equal(actual.execution->steps(), reference.execution->steps(), "the steps flushed at the ending");
+
+    // A list that misses a write, or names a slot that writes nothing, is a
+    // V3 violation.
+    for (const auto& wrong : {std::vector<std::uint32_t>{}, std::vector<std::uint32_t>{1, 2}}) {
+        auto changed = ir;
+        changed.states[0].writes = wrong;
+        const auto violations = t3::verify(image, changed);
+        check(std::any_of(violations.begin(), violations.end(),
+                          [](const std::string& violation) { return violation.starts_with("V3") &&
+                                                                    violation.find("lists other writes") != std::string::npos; }),
+              "the verifier rejects a list of " + std::to_string(wrong.size()) + " writes");
+    }
+
+    // Every state of a cache's native program is listed.
+    if (!programs_run()) return;
+    const auto inlined = inline_image(environment);
+    nvm::TierCache cache(inlined, inline_options());
+    compare_with_tier_0(inlined, cache, "calls", {"calls", "3000"});
+    if (!thresholds_kept()) return;
+    const auto* calls = native_ir(cache, function_named(inlined, "calls"));
+    check(calls != nullptr && !calls->states.empty(), "calls has a native program with frame states");
+    if (calls == nullptr) return;
+    check(std::all_of(calls->states.begin(), calls->states.end(), [](const t3::FrameState& state) {
+              return state.writes_listed;
+          }),
+          "every state of a native program lists its writes");
+    check(t3::verify(inlined, *calls).empty(), "the native program verifies with its lists");
+}
+
 NEURA_TEST(tier3, the_verifier_rejects_an_inlined_frame_not_called_at_its_callers_block) {
     const auto image = four_frames_image();
     const auto reports = [&](const t3::Function& ir) {

@@ -536,8 +536,20 @@ std::vector<NanClass> nan_classes(const Function& f) {
 
 } // namespace detail
 
+void list_state_writes(Function& function) {
+    for (auto& state : function.states) {
+        state.writes.clear();
+        for (std::uint32_t slot = 0; slot < state.slots.size(); ++slot) {
+            if (state_writes(state, slot)) state.writes.push_back(slot);
+        }
+        state.writes_listed = true;
+    }
+}
+
 void place_canons(const nvr::Image& image, Function& function, bool verify_after) {
     detail::Placement(function).run();
+    // The last change to the states: the recovery lists follow from them.
+    list_state_writes(function);
     if (!verify_after) return;
     const auto violations = verify(image, function);
     if (violations.empty()) return;

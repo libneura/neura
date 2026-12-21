@@ -684,6 +684,19 @@ private:
 
     void states() {
         std::vector<std::uint8_t> checked_chain(f_.states.size(), 0);
+        // A listed state's writes are exactly the slots it writes, in order:
+        // recovery visits no other slot (tier3_write_level).
+        for (std::uint32_t s = 0; s < f_.states.size(); ++s) {
+            const auto& state = f_.states[s];
+            if (!state.writes_listed || state.flags.size() != state.slots.size()) continue;
+            std::vector<std::uint32_t> expected;
+            for (std::uint32_t slot = 0; slot < state.slots.size(); ++slot) {
+                if (state_writes(state, slot)) expected.push_back(slot);
+            }
+            if (state.writes != expected) {
+                fail("V3", "frame state " + std::to_string(s) + " lists other writes than its slots and flags make");
+            }
+        }
         // A leave ends the activation outside native code: the frame it
         // leaves is written first, by a write-back of the commit state of
         // the physical frame at the block the leave goes to.

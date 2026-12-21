@@ -1495,30 +1495,83 @@ private:
             has_stack_[v] = true;
         }
 
-        // Native slots by lifetime hull: a slot is free again once the hull of
-        // its last vreg has ended.
-        std::sort(native.begin(), native.end(), [&](std::uint32_t a, std::uint32_t b) {
-            const Pos sa = life_[a].front().from, sb = life_[b].front().from;
+        // The vregs left for native slots, and the phis among them. A phi and
+        // an input whose lifetimes never overlap share a slot, so the edge
+        // between them needs no copy from memory to memory: first the phis
+        // of the edges that run most often. Every vreg of a web has a
+        // lifetime apart from all the others of the web, as those that share
+        // a frame slot have.
+        std::vector<std::uint32_t> web(f_.vreg_count, kNone);  // a vreg that stands for its web, by links
+        std::unordered_map<std::uint32_t, std::map<Pos, Pos>> lives;  // by that vreg
+        for (const auto v : native) {
+            web[v] = v;
+            auto& life = lives[v];
+            for (const auto& r : life_[v]) life.emplace_hint(life.end(), r.from, r.to);
+        }
+        const auto web_of = [&](std::uint32_t v) {
+            while (web[v] != v) {
+                web[v] = web[web[v]];
+                v = web[v];
+            }
+            return v;
+        };
+        const auto overlap = [](const std::map<Pos, Pos>& a, const std::map<Pos, Pos>& b) {
+            return std::any_of(a.begin(), a.end(), [&](const auto& r) {
+                const auto next = b.lower_bound(r.first);
+                return (next != b.end() && next->first < r.second) ||
+                       (next != b.begin() && std::prev(next)->second > r.first);
+            });
+        };
+        struct Copy {
+            std::uint32_t depth, phi, input;
+        };
+        std::vector<Copy> copies;
+        for (std::uint32_t b = 0; b < n_; ++b) {
+            for (const auto& phi : f_.blocks[b].phis) {
+                if (web[phi.def.id] == kNone) continue;
+                for (std::size_t k = 0; k < phi.inputs.size(); ++k) {
+                    const auto input = phi.inputs[k].id;
+                    if (web[input] == kNone || input == phi.def.id) continue;
+                    copies.push_back({std::min(depth_[f_.blocks[b].preds[k]], depth_[b]), phi.def.id, input});
+                }
+            }
+        }
+        std::stable_sort(copies.begin(), copies.end(), [](const Copy& a, const Copy& b) { return a.depth > b.depth; });
+        for (const auto& copy : copies) {
+            auto into = web_of(copy.phi), from = web_of(copy.input);
+            if (into == from) continue;
+            if (lives[into].size() < lives[from].size()) std::swap(into, from);
+            auto& kept = lives[into];
+            auto& moved = lives[from];
+            if (overlap(moved, kept)) continue;
+            kept.merge(moved);
+            lives.erase(from);
+            web[from] = into;
+        }
+
+        // Each web, by its first position, takes the first slot no web in it
+        // is live with. A web's holes hold other webs, so sharing does not
+        // make the native frame grow the way the hulls of webs would.
+        std::vector<std::uint32_t> webs;
+        for (const auto v : native) {
+            if (web_of(v) == v) webs.push_back(v);
+        }
+        std::sort(webs.begin(), webs.end(), [&](std::uint32_t a, std::uint32_t b) {
+            const Pos sa = lives[a].begin()->first, sb = lives[b].begin()->first;
             return sa != sb ? sa < sb : a < b;
         });
-        using Busy = std::pair<Pos, std::uint32_t>;
-        std::priority_queue<Busy, std::vector<Busy>, std::greater<Busy>> busy;
-        std::priority_queue<std::uint32_t, std::vector<std::uint32_t>, std::greater<std::uint32_t>> free;
+        std::vector<std::map<Pos, Pos>> slots;
+        std::vector<std::uint32_t> slot_of(f_.vreg_count, kNone);
+        for (const auto w : webs) {
+            std::uint32_t slot = 0;
+            while (slot < slots.size() && overlap(lives[w], slots[slot])) ++slot;
+            if (slot == slots.size()) slots.emplace_back();
+            slots[slot].merge(lives[w]);
+            slot_of[w] = slot;
+        }
+        stack_slots_ = static_cast<std::uint32_t>(slots.size());
         for (const auto v : native) {
-            const Pos from = life_[v].front().from;
-            while (!busy.empty() && busy.top().first <= from) {
-                free.push(busy.top().second);
-                busy.pop();
-            }
-            std::uint32_t slot;
-            if (free.empty()) {
-                slot = stack_slots_++;
-            } else {
-                slot = free.top();
-                free.pop();
-            }
-            busy.push({life_[v].back().to, slot});
-            stack_loc_[v] = {LocKind::Stack, slot};
+            stack_loc_[v] = {LocKind::Stack, slot_of[web_of(v)]};
             has_stack_[v] = true;
         }
     }
@@ -1722,6 +1775,10 @@ private:
                     if (parts_[d].empty()) continue;
                     const auto from = location_at(phi.inputs[pred_index_[b][k]].id, edge);
                     const auto to = location_at(d, entry);
+                    // An input stored at its definition is in the phi's slot
+                    // already when the two share one.
+                    const auto input = phi.inputs[pred_index_[b][k]].id;
+                    if (stored_once[input] && to == stack_loc_[input]) continue;
                     if (!(from == to)) moves.push_back({from, to, phi.def.cls, d});
                 }
                 out.edges.push_back(ordered(moves, spare, spare_used));

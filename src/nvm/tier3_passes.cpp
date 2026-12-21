@@ -445,6 +445,25 @@ void make_constant(Inst& in, std::uint64_t bits) {
 
 // Folds the instructions whose operands are constants, in place. A Lift whose
 // evaluation fails stays.
+// Integer operations whose result and failure do not depend on the order of
+// their operands. (A float's NaN payload may.)
+bool commutes(lift::Opcode op) {
+    using lift::Opcode;
+    switch (op) {
+    case Opcode::Add:
+    case Opcode::AddWrapping:
+    case Opcode::Multiply:
+    case Opcode::Equal:
+    case Opcode::NotEqual:
+    case Opcode::And:
+    case Opcode::Or:
+    case Opcode::BitAnd:
+    case Opcode::BitOr:
+    case Opcode::BitXor: return true;
+    default: return false;
+    }
+}
+
 bool fold_values(Function& f, const Cfg& cfg, Counts& counts) {
     bool changed = false;
     const bool float_default = lift::float_environment_is_default();
@@ -455,6 +474,15 @@ bool fold_values(Function& f, const Cfg& cfg, Counts& counts) {
             case Op::Lift: {
                 const auto arity_a = in.operands[0];
                 const auto arity_b = in.operands[1];
+                if (arity_a != none && arity_b != none && is_const(f, arity_a) && !is_const(f, arity_b) &&
+                    commutes(in.lifted.op)) {
+                    // The code generator takes the second operand as an
+                    // immediate, and value numbering sees one order.
+                    std::swap(in.operands[0], in.operands[1]);
+                    ++counts["fold.commute"];
+                    changed = true;
+                    break;
+                }
                 if ((arity_a != none && !is_const(f, arity_a)) || (arity_b != none && !is_const(f, arity_b))) break;
                 if (lift::float_opcode(in.lifted.op) && !float_default) break;
                 bool failed = false;

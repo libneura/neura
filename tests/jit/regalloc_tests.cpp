@@ -434,10 +434,14 @@ void state_only_phis_take_registers_left_over_test(RegClass cls) {
         }
     }
     loop_memory += count(a.blocks[body].edges[0]) + count(a.blocks[header].edges[0]);
-    exit_stores = count(a.blocks[header].edges[1]);
-    for (const auto& inst : a.blocks[exit].insts) exit_stores += count(inst.before);
+    const auto stores = [](const std::vector<Move>& moves) {
+        return static_cast<std::size_t>(
+            std::count_if(moves.begin(), moves.end(), [](const Move& m) { return m.to.kind != LocKind::Reg; }));
+    };
+    exit_stores = stores(a.blocks[header].edges[1]);
+    for (const auto& inst : a.blocks[exit].insts) exit_stores += stores(inst.before);
     expect(loop_memory == 0, name + "the loop reads or writes memory " + std::to_string(loop_memory) + " times");
-    expect(exit_stores == kState, name + "each value is stored once after the loop");
+    expect(exit_stores == kState, name + "the exit stores each value once, not " + std::to_string(exit_stores) + " values");
 }
 
 // (a, b) = (b, a) around a loop, and (a, b, c) = (b, c, a): the back edge's

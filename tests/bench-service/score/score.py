@@ -987,25 +987,34 @@ def run_all(args):
             # A candidate the generator or a cold start lost would silently not compete.
             tried = [r for r in results(s) if r["workload"] == workload and r["kind"] == "sizing"]
             names = sorted({(r["engine"], r["candidate"]) for r in tried if "invalid" in r})
-            lost = []
+            lost = {}  # engine -> its candidates that have no result at all
             for name in names:
                 of_it = [r for r in tried if (r["engine"], r["candidate"]) == name]
                 if not any("invalid" not in r and "error" not in r for r in of_it):
-                    lost.append(f"{name[0]} [{name[1]}]: {[r['invalid'] for r in of_it if 'invalid' in r][-1]}")
+                    lost.setdefault(name[0], []).append(
+                        f"{name[0]} [{name[1]}]: {[r['invalid'] for r in of_it if 'invalid' in r][-1]}")
             if workload == "w5":  # many candidates cannot hold the level; an engine needs one result
-                with_one = {r["engine"] for r in tried if "invalid" not in r and "error" not in r}
-                lost = [one for one in lost if one.split(" ", 1)[0] not in with_one]
-            if lost and not args.survey and not any("not warm" in one for one in lost):
-                # No passing control, so not measurable here: left out for both sides and named.
-                with open(s["out"] / "results.jsonl", "a") as out:
-                    out.write(json.dumps(dict(plan=PLAN_HASH, workload=workload, engine="java", kind="unsized", rep=0,
-                                              host=str(args.host), cpu=cpu_model(), identity=identity(args, s),
-                                              reason="; ".join(lost))) + "\n")
-                print(f"{workload}: not measurable on this machine, sizing lost every attempt of {'; '.join(lost)}")
-                continue
+                for r in tried:
+                    if "invalid" not in r and "error" not in r:
+                        lost.pop(r["engine"], None)
+            every = "; ".join(one for found in lost.values() for one in found)
+            gone = set()
             if lost and not args.survey:
-                sys.exit(f"{workload}: sizing lost every attempt of {'; '.join(lost)}. Nothing is measured until "
-                         "that is fixed (a prewarm maximum in plan.json, or the generator); then use a new --out.")
+                if "not warm" in every:
+                    sys.exit(f"{workload}: sizing lost every attempt of {every}. Nothing is measured until that is "
+                             "fixed (a prewarm maximum in plan.json, or the generator); then use a new --out.")
+                # No passing control, so not measurable here: named, and left out for the engine
+                # that lost its sizing, or for all if Java did.
+                for engine, found in lost.items():
+                    with open(s["out"] / "results.jsonl", "a") as out:
+                        out.write(json.dumps(dict(plan=PLAN_HASH, workload=workload, engine=engine, kind="unsized",
+                                                  rep=0, host=str(args.host), cpu=cpu_model(),
+                                                  identity=identity(args, s), reason="; ".join(found))) + "\n")
+                    print(f"{workload} {engine}: not measurable on this machine, sizing lost every attempt of "
+                          f"{'; '.join(found)}")
+                if "java" in lost:
+                    continue
+                gone = set(lost)
             if args.sizing_only:
                 continue
             chosen = {}
@@ -1018,7 +1027,7 @@ def run_all(args):
                 else:
                     chosen[engine] = max(tried, key=lambda r: ("invalid" not in r, rate_of(r),
                                          r.get("closed", {}).get("ok_per_second", 0)))["candidate"] if tried else None
-            left = set()  # engines not measurable here: further holds could change nothing
+            left = set(gone)  # engines not measurable here: further holds could change nothing
             for rep in rounds:
                 # A ratio needs Java and Neura from one hold: the machine's speed moves
                 # by tens of percent between holds. One Neura engine per hold, so that
@@ -1226,7 +1235,7 @@ def unmeasurable(rows, workload, engine):
     or None: a trivial server, driven alike in the same hold, did not pass either.
     Each Neura engine is judged by its own holds ("java": by all of them)."""
     for row in rows:
-        if row["workload"] == workload and row["kind"] == "unsized":
+        if row["workload"] == workload and row["kind"] == "unsized" and row["engine"] in ("java", engine):
             return f"sizing lost every attempt: {row['reason'][:300]}"
     if workload == "w5":  # memory only: no latency, so no control of that
         return None

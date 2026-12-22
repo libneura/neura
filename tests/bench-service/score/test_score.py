@@ -163,6 +163,15 @@ class Measurability(unittest.TestCase):
         self.assertFalse(score.unmeasurable(rows, "w1", "neura-inproc"))
         self.assertIn("neura-inproc: North Star score 2.000", self.report(rows))
 
+    def test_lost_sizing_counts_for_its_engine(self):
+        unsized = dict(self.rows(True)[0], workload="w2", kind="unsized", rep=0, engine="neura-oneshot", reason="late")
+        rows = self.rows(True) + [unsized]
+        self.assertTrue(score.unmeasurable(rows, "w2", "neura-oneshot"))
+        self.assertFalse(score.unmeasurable(rows, "w2", "neura-inproc"))
+        self.assertIn("neura-inproc: North Star score 2.000", self.report(rows))
+        unsized["engine"] = "java"
+        self.assertTrue(score.unmeasurable(rows, "w2", "neura-inproc"))
+
     def test_snapshot_in_the_window(self):
         self.assertTrue(score.precise("w1", dict(dispatch_p99_ms=0.1)))
         self.assertFalse(score.precise("w1", dict(dispatch_p99_ms=0.1, snapshot_in_window=True)))

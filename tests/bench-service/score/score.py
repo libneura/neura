@@ -657,6 +657,8 @@ def trial(args):
                 elif args.kind == "capacity":  # the longer deadline is for the measurement only
                     PLAN["deadline_ms"] = dict.fromkeys(PLAN["deadline_ms"], CAPACITY_TIMEOUT_MS)
                 if workload == "w5":
+                    if args.kind in ("run", "sizing"):
+                        record["open_control"] = [open_control(s)]  # the service is idle meanwhile
                     record.update(idle(load, s))
                 elif workload == "w6":
                     c = args.capacity
@@ -686,11 +688,11 @@ def trial(args):
             if exited is not None:
                 record["error"] = f"the service exited during the trial (status {exited})"
             load.stop()  # the control server takes the service's CPUs
-            if workload == "w5" and args.kind in ("run", "sizing") and "levels" in record:
-                record["open_control"] = open_control(s)
+            if "open_control" in record and "levels" in record:
+                record["open_control"].append(open_control(s))
                 slow = slow_opening(record["levels"][0], record["open_control"])
                 if slow:
-                    record.setdefault("invalid", slow)
+                    record.setdefault(*slow)
             if args.kind in ("run", "confirm") and args.control_rate:
                 if len(load.engines) > 1:
                     raise Invalid(f"the generator changed engine within the trial: {sorted(load.engines)}")
@@ -751,7 +753,7 @@ def idle(load, s):
 
 
 def open_control(s):
-    """The same idle epoch against a server that does nothing, right after the service's."""
+    """The W5 idle epoch against a server that does nothing."""
     work = Path(tempfile.mkdtemp(prefix="control-", dir=s["out"]))
     service = Service([s["loadgen"], "-mode", "control", "-addr", "127.0.0.1:0"], clean_env(), work,
                       PLAN["cpus"]["service"])
@@ -762,16 +764,21 @@ def open_control(s):
         shutil.rmtree(work, ignore_errors=True)
 
 
-def slow_opening(found, control):
-    """Why a W5 hold shows the generator and not the service, or None."""
+def slow_opening(found, controls):
+    """(field, reason) for a W5 trial with a slow opening, or None. "invalid": a
+    control, right before or right after, was slow too, so the generator decided the
+    time. "failed": both controls opened in time and the service did not."""
     floor = PLAN["w5_open_floor_seconds"]
-    if control.get("failures") != 0 or control.get("open_s", floor + 1) > floor:
-        return (f"the generator could not open the connections to a server that does nothing in {floor} s "
-                f"(open {control.get('open_s', '-')} s, failures {control.get('failures', control.get('error', '-'))})")
-    limit = max(floor, PLAN["w5_open_over_control"] * control["open_s"])
+    for when, control in zip(("before", "after"), controls):
+        if control.get("failures") != 0 or control.get("open_s", floor + 1) > floor:
+            return ("invalid", f"the generator could not open the connections to a server that does nothing in "
+                    f"{floor} s, right {when} (open {control.get('open_s', '-')} s, failures "
+                    f"{control.get('failures', control.get('error', '-'))})")
+    usual = max(control["open_s"] for control in controls)
+    limit = max(floor, PLAN["w5_open_over_control"] * usual)
     if found.get("open_s", 0) > limit:
-        return (f"opening took {found['open_s']} s against {control['open_s']} s for a server that does nothing "
-                f"(limit {limit:.1f} s)")
+        return ("failed", f"opening the connections took {found['open_s']} s, and at most {usual} s for a server "
+                f"that does nothing right before and after (limit {limit:.1f} s)")
     return None
 
 
@@ -785,6 +792,8 @@ def summarise(record):
         return f"{head}: INVALID, {record['invalid'][:400]}"
     if "window" in record:
         return f"{head}: {record['window']['ok_per_second']:.0f}/s p99 {record['window']['p99_ms']} passed {record['passed']}"
+    if "failed" in record:
+        return f"{head}: FAILED, {record['failed'][:400]}"
     if "levels" in record:
         return head + ": " + " ".join(f"{level['level']}:{level.get('failures', 'err')}" for level in record["levels"])
     if "overload" in record:
@@ -1081,7 +1090,7 @@ def run_all(args):
 def w5_total(row):
     """Total PSS (KiB) of the service's process tree holding every connection of
     the level, or None if it did not hold them all."""
-    for level in row.get("levels", []):
+    for level in [] if "failed" in row else row.get("levels", []):
         if level["level"] == PLAN["w5_level"] and level.get("failures") == 0 and level.get("pss_idle_kib", 0) > 0:
             return level["pss_idle_kib"]
     return None
@@ -1201,7 +1210,9 @@ def gate_failures(workload, rows, engine):
             continue  # a late generator proves neither pass nor fail
         if phases and not passes("w1", [phases[2]]):
             reasons.append(f"recovery gate failed ({rep})")
-        if workload == "w5" and not w5_total(row):
+        if "failed" in row:
+            reasons.append(f"{row['failed']} ({rep})")
+        elif workload == "w5" and not w5_total(row):
             reasons.append(f"did not hold all {PLAN['w5_level']:,} idle connections ({rep})")
         if workload == "w6" and phases and phases[1]["ok_per_second"] <= 0:
             reasons.append(f"no successful request under overload ({rep})")

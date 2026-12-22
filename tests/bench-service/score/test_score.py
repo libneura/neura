@@ -169,13 +169,28 @@ class Measurability(unittest.TestCase):
 
 
 class SlowOpening(unittest.TestCase):
-    def test_w5_opening_against_the_control(self):
-        quick = dict(failures=0, open_s=1.0)
-        self.assertIsNone(score.slow_opening(dict(open_s=6.0), quick))
-        self.assertIn("against 1.0 s", score.slow_opening(dict(open_s=22.0), quick))
-        for control in (dict(failures=0, open_s=22.0), dict(failures=3, open_s=1.0), dict(error="timed out")):
-            with self.subTest(control=control):
-                self.assertIn("generator could not open", score.slow_opening(dict(open_s=1.0), control))
+    quick = dict(failures=0, open_s=1.0)
+    bad = (dict(failures=0, open_s=22.0), dict(failures=3, open_s=1.0), dict(error="timed out"))
+
+    def test_a_slow_or_failing_control_refuses(self):
+        for bad in self.bad:
+            with self.subTest(control=bad):
+                self.assertEqual(score.slow_opening(dict(open_s=22.0), [bad, bad])[0], "invalid")
+
+    def test_a_slow_service_between_good_controls_fails(self):
+        self.assertIsNone(score.slow_opening(dict(open_s=6.0), [self.quick, self.quick]))
+        self.assertEqual(score.slow_opening(dict(open_s=22.0), [self.quick, self.quick])[0], "failed")
+        level = dict(level=score.PLAN["w5_level"], failures=0, pss_before_kib=1, pss_idle_kib=100)
+        rows = [dict(workload="w5", engine="neura-inproc", kind="run", rep=1, hold="h", levels=[level],
+                     failed="opening took 22 s")]
+        self.assertIsNone(score.w5_total(rows[0]))
+        self.assertEqual(score.gate_failures("w5", rows, "neura-inproc"), ["opening took 22 s (rep 1)"])
+
+    def test_both_controls_must_pass(self):
+        for bad in self.bad:
+            for controls in ([bad, self.quick], [self.quick, bad]):
+                with self.subTest(controls=controls):
+                    self.assertEqual(score.slow_opening(dict(open_s=2.0), controls)[0], "invalid")
 
 
 if __name__ == "__main__":

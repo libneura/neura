@@ -180,7 +180,7 @@
   "w5_warmup_seconds": 5,
   "w5_open_floor_seconds": 8,
   "w5_open_over_control": 4,
-  "w5_open_rule": "each W5 trial is followed by the same idle epoch against a server that does nothing. The trial is invalid, for Java and Neura alike, if that one fails or takes longer than the floor to open, or if the service's opening takes longer than the larger of the floor and w5_open_over_control times the control's: what is then measured is not the service. A service that really opens that slowly is refused too, and gets no ratio rather than a zero",
+  "w5_open_rule": "the idle epoch is run against a server that does nothing right before and right after the service's. If either control fails a connection or takes longer than the floor to open, the trial is invalid, for Java and Neura alike. If both pass and the service's opening takes longer than the larger of the floor and w5_open_over_control times the slower control, the trial failed and counts against that side like a level it did not hold",
   "engines": {
     "neura-inproc": "--isolation=in-process, experimental: no process isolation between requests",
     "neura-oneshot": "default: one forked worker process per request",

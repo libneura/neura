@@ -59,10 +59,11 @@ Known limit of the outside-CPU figure: under the hold's own load it reads
 low, by at least 0.04 CPU, amount not measured (quiet idle reads 0.03-0.11,
 while the windows of loaded holds read 0, where the value is clamped).
 
-Each W5 trial is followed by the same idle epoch against a server that does
-nothing. The trial is invalid if that one takes more than 8 s to open the
-connections or fails any, or if the service's opening takes more than 8 s and
-more than 4 times the control's. Then there is no ratio, not a zero.
+Each W5 trial runs the same idle epoch against a server that does nothing,
+right before and right after the service's. If either takes more than 8 s to
+open or fails a connection, the trial is invalid: the generator decided the
+time. If both pass and the service takes more than 8 s and more than 4 times
+the slower control, the trial failed and counts against that side.
 
 W5 has no prewarm, only a light load: it holds 10,000 idle connections and
 scores the total memory of the service's process tree (Java's over

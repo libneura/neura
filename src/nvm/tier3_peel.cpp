@@ -112,6 +112,18 @@ std::uint32_t copy_state(Function& f, std::uint32_t source, std::map<std::uint32
 void peel(Function& f, const Loop& loop, const Places& places) {
     const auto head = loop.header;
     const auto preheader = make_preheader(f, loop);
+    // The loop's constants serve the copy too, from in front of both: a
+    // reader behind the loop would otherwise get a phi of two equal
+    // constants, and what rests on the operand being one, such as the bounds
+    // check of a component of an element, would not hold for it.
+    for (const auto b : loop.body) {
+        auto& insts = f.blocks[b].insts;
+        const auto constant = [&](std::uint32_t id) { return f.insts[id].op == Op::Const; };
+        auto& front = f.blocks[preheader].insts;
+        const auto moved = std::stable_partition(insts.begin(), insts.end(), [&](std::uint32_t id) { return !constant(id); });
+        front.insert(front.end() - 1, moved, insts.end());
+        insts.erase(moved, insts.end());
+    }
     const auto first_new = static_cast<std::uint32_t>(f.blocks.size());
     const auto old_insts = static_cast<std::uint32_t>(f.insts.size());
 
@@ -227,7 +239,7 @@ void peel(Function& f, const Loop& loop, const Places& places) {
     // A value of the loop read behind it is now the loop's or the copy's:
     // the one that reaches the reader, through phis where both do.
     const auto in_loop = [&](std::uint32_t b) { return b < loop.in_body.size() && loop.in_body[b] != 0; };
-    const auto from_loop = [&](std::uint32_t v) { return defined_in(f, places, loop, v); };
+    const auto from_loop = [&](std::uint32_t v) { return defined_in(f, places, loop, v) && f.insts[v].op != Op::Const; };
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> at_start;  // (value, block)
     std::function<std::uint32_t(std::uint32_t, std::uint32_t)> reaching;
     const auto at_end = [&](std::uint32_t v, std::uint32_t b) {
@@ -338,6 +350,9 @@ bool peel_loops(Function& f, Counts& counts) {
             break;  // the graph is another one
         }
     }
+    // A join behind a loop that no second value reaches has a phi of one
+    // value: a check and the access it covers name the same index again.
+    if (changed) copy_phis(f, counts);
     return changed;
 }
 

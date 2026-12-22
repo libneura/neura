@@ -2639,6 +2639,15 @@ NEURA_TEST(tier3, a_loop_whose_phi_settles_after_a_turn_runs_its_first_turn_in_f
         std::uint32_t settled = 0;
         auto l = settling_loop(options, true, settled);
         auto& ir = l->ir;
+        // A constant of the loop that the code behind it reads.
+        const auto before_last = [&](std::uint32_t b) {
+            auto& insts = ir.f.blocks[b].insts;
+            std::rotate(insts.end() - 2, insts.end() - 1, insts.end());
+        };
+        const auto constant = ir.konst(l->head, 5, 32);
+        before_last(l->head);
+        const auto reader = ir.lift(l->exit, Opcode::BitXor, false, l->i, constant, false, t3::none, 32);
+        before_last(l->exit);
         ir.expect_valid("before");
         const auto additions = ir.all_of(t3::Op::CounterAdd).size();
         check(d3::peel_loops(ir.f, ir.counts), "the loop is peeled");
@@ -2656,6 +2665,8 @@ NEURA_TEST(tier3, a_loop_whose_phi_settles_after_a_turn_runs_its_first_turn_in_f
                              static_cast<std::uint32_t>(state.slots[1].value)}) {
             check(ir.f.insts[v].op == t3::Op::Phi && ir.block_of(v) == l->exit, "the exit's frame state names phis of the exit");
         }
+        check(ir.f.insts[ir.f.insts[reader].operands[1]].op == t3::Op::Const,
+              "a constant of the loop is one behind it too, not a phi of two");
         d3::simplify(ir.f, ir.counts);
         d3::number_values(ir.f, ir.counts, false);
         d3::simplify(ir.f, ir.counts);

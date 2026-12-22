@@ -451,6 +451,18 @@ private:
         return in.op == Op::Helper && in.aux < f_.exits.size() && f_.exits[in.aux]->kind == nvr::ExitKind::Host;
     }
 
+    // The first op with an effect between two ops of one block, or none; `to`
+    // itself when it does not follow `from`.
+    std::uint32_t effect_between(std::uint32_t from, std::uint32_t to) const {
+        if (block_of_[from] == none) return none;
+        const auto& insts = f_.blocks[block_of_[from]].insts;
+        const auto first = std::find(insts.begin(), insts.end(), from);
+        const auto last = std::find(first, insts.end(), to);
+        if (last == insts.end()) return to;
+        const auto found = std::find_if(first + 1, last, [&](std::uint32_t id) { return effect(f_.insts[id]); });
+        return found == last ? none : *found;
+    }
+
     void types() {
         for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
             const auto& in = f_.insts[id];
@@ -510,6 +522,9 @@ private:
                     fail("V2", at(id) + " is not the word of a call");
                 } else if (block_of_[in.operands[0]] != block_of_[id]) {
                     fail("V2", at(id) + " is not in the block of its call");
+                } else if (const auto between = effect_between(in.operands[0], id); between != none) {
+                    // Another call, request or return writes the same words.
+                    fail("V2", at(id) + " is behind " + at(between) + ", which may write the words of its call");
                 } else if (host_request(f_.insts[in.operands[0]]) && (in.imm == 0 || in.imm > 2)) {
                     fail("V2", at(id) + " names word " + std::to_string(in.imm) + " of a host request");
                 } else if (in.imm == 0 || in.imm >= Context::max_result_words) {

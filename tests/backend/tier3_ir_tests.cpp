@@ -1195,6 +1195,13 @@ NEURA_TEST(tier3, the_verifier_ties_a_host_request_to_its_test_and_its_answer) {
         auto& moved = broken.blocks[next].insts;
         moved.insert(moved.begin(), at.id);
     });
+    expect_rejected(*found.image, ir, "V2", "an answer read behind another write of the words", [&](t3::Function& broken) {
+        const auto at = answer(broken);
+        auto& insts = broken.blocks[at.block].insts;
+        auto again = broken.insts[broken.insts[at.id].operands[0]];
+        broken.insts.push_back(again);
+        insts.insert(insts.begin() + static_cast<std::ptrdiff_t>(at.index), static_cast<std::uint32_t>(broken.insts.size() - 1));
+    });
     expect_rejected(*found.image, ir, "V2", "the answer of another helper", [&](t3::Function& broken) {
         auto& word = broken.insts[answer(broken).id];
         word.operands[0] = test.id;

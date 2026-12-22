@@ -10,6 +10,7 @@
 #include <cerrno>
 #include <csignal>
 #include <ctime>
+#include <functional>
 #include <future>
 #include <iostream>
 #include <latch>
@@ -164,10 +165,16 @@ public:
         return std::nullopt;
     }
     bool withdraw(Waiter& waiter) override {
+        if (on_withdraw) std::exchange(on_withdraw, nullptr)();
         std::lock_guard lock(mutex_);
         const bool waited = std::erase_if(queued_, [&](const auto& entry) { return entry.waiter == &waiter; }) != 0;
         counts_.withdrawn += waited;
         return waited;
+    }
+    // A slot held by no request of the reactor. release() gives it back.
+    void occupy(const string& peer) {
+        std::lock_guard lock(mutex_);
+        check(take(peer), "no slot is free");
     }
     void abandon(const string& peer, Verdict verdict) override {
         if (verdict == Verdict::Admitted) release(peer);
@@ -190,6 +197,8 @@ public:
         std::lock_guard lock(mutex_);
         for (auto& entry : std::exchange(queued_, {})) entry.waiter->decided(Verdict::Refused);
     }
+    std::function<void()> on_withdraw; // Called once. Set while nothing waits.
+
     template <typename Condition>
     void wait_until(Condition condition, string_view what) const {
         for (const auto end = ConnectionClock::now() + 10s; !condition(counts());) {
@@ -721,8 +730,9 @@ void admission_of_queued_requests() {
 }
 
 // A request that arrives while the loop works through a burst from another
-// address does not wait for the end of the burst.
-void looks_during_a_burst() {
+// address does not wait for the end of the burst, nor when each request of
+// the burst gets its slot from the one before.
+void looks_during_a_burst(Limits* limits) {
     std::atomic<bool> burst_sent{false};
     std::atomic<bool> at_third{false};
     std::atomic<bool> other_sent{false};
@@ -740,7 +750,7 @@ void looks_during_a_burst() {
             std::this_thread::sleep_for(60ms); // Past the time after which the loop looks again.
         }
         answer(writer, head.target);
-    }, 1, {}, nullptr, 200ms); // Longer than a request, or the monitor would take the loop.
+    }, 1, {}, limits, 200ms); // Longer than a request, or the monitor would take the loop.
     std::vector<Client> burst;
     for (int i = 0; i < 20; ++i) burst.emplace_back(server.port());
     const Client other(server.port(), 0, 2);
@@ -755,6 +765,42 @@ void looks_during_a_burst() {
     std::lock_guard lock(mutex);
     const auto third = std::ranges::find(served, "/3");
     check(std::ranges::find(served, "/other") - third <= 2, "a request waited for the end of a burst");
+}
+void looks_during_a_burst() {
+    looks_during_a_burst(nullptr);
+    Limits one_each(2, 32, 1);
+    looks_during_a_burst(&one_each);
+}
+
+// A slot that another thread gives back just as the loop goes to sleep wakes
+// it: whether that comes before the loop's last look, after it, or between.
+void slots_given_to_a_loop_that_falls_asleep() {
+    Limits limits(1, 1, 1);
+    ListenerLimits listener;
+    listener.http.request_timeout = 700ms;
+    Server server(echo, 1, listener, &limits, 1h); // No monitor to find what the loop has missed.
+    const Client client(server.port());
+    const string elsewhere = "elsewhere";
+    const auto spin_until = [&](auto condition) {
+        for (const auto end = ConnectionClock::now() + 10s; !condition(limits.counts());) {
+            check(ConnectionClock::now() < end, "a loop slept through a slot");
+        }
+    };
+    // After the loop has taken what was posted to it, and before it sleeps.
+    limits.occupy(elsewhere);
+    limits.on_withdraw = [&] { limits.release(elsewhere); };
+    client.ask("/withdrawn", "a slot given as the wait for it ends");
+    // Around the instant at which it falls asleep, in steps of 8 ns.
+    for (int i = 0; i < 20'000; ++i) {
+        spin_until([](const auto& c) { return c.running == 0; });
+        limits.occupy(elsewhere);
+        client.send(get("/raced"));
+        spin_until([](const auto& c) { return c.waiting == 1; });
+        const auto start = ConnectionClock::now();
+        while (ConnectionClock::now() - start < std::chrono::nanoseconds(8 * (i % 512))) {}
+        limits.release(elsewhere);
+        client.expect(ok("/raced"), "a slot given to a loop that falls asleep");
+    }
 }
 
 // A request with a body asks for its slot when the body begins, and one whose
@@ -984,6 +1030,7 @@ int main(int argc, char** argv) {
         {"admission limits", admission_limits},
         {"admission of queued requests", admission_of_queued_requests},
         {"looks during a burst", looks_during_a_burst},
+        {"slots given to a loop that falls asleep", slots_given_to_a_loop_that_falls_asleep},
         {"admission of bodies and ends", admission_of_bodies_and_ends},
         {"admission churn", admission_churn},
         {"queued requests move", queued_requests_move},

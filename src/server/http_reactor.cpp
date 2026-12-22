@@ -273,8 +273,8 @@ struct Loop {
     std::vector<std::unique_ptr<Connection>> adopted;
     std::vector<Connection*> returned;
     std::vector<Connection*> decided; // Their wait for a slot is over.
-    std::atomic<bool> signalled{false}; // `wake` has been written since the last drain.
-    std::atomic<bool> sleeping{false};  // The owner has nothing to do. Cleared by whoever gives it work.
+    std::atomic<bool> posted{false};   // Something was added to the three since the owner last took them.
+    std::atomic<bool> sleeping{false}; // The owner has nothing to do. Whoever clears it for the owner writes `wake`.
 
     // The owner's.
     std::unordered_map<std::string, Client> clients;
@@ -283,7 +283,7 @@ struct Loop {
     WaitList waiting;
     WaitList lingering;
     ReadyQueue ready;
-    std::vector<std::unique_ptr<Connection>> adopted_now; // drain()'s and give_away()'s, kept for their capacity.
+    std::vector<std::unique_ptr<Connection>> adopted_now; // collect()'s and give_away()'s, kept for their capacity.
     std::vector<Connection*> returned_now;
     std::vector<Connection*> decided_now;
     // How busy it is, for balance().
@@ -293,8 +293,16 @@ struct Loop {
     bool busy_with_others = false;    // and whether there were others.
     std::chrono::nanoseconds cost{0}; // Of one request, averaged over the latest.
 
+    // After an addition to the three. An owner that is awake looks at `posted`
+    // after its request and before it sleeps, so only one that sleeps costs a
+    // system call. Sequentially consistent, with own()'s store of `sleeping`
+    // and its look at `posted`: either the owner sees what was added or this
+    // thread sees that it sleeps.
     void signal() {
-        if (signalled.exchange(true, std::memory_order_seq_cst)) return;
+        if (posted.exchange(true, std::memory_order_seq_cst)) return;
+        if (sleeping.load(std::memory_order_seq_cst) && sleeping.exchange(false, std::memory_order_seq_cst)) wake_up();
+    }
+    void wake_up() {
         const std::uint64_t one = 1;
         while (::write(wake.get(), &one, sizeof one) < 0 && errno == EINTR) {}
     }
@@ -420,24 +428,31 @@ private:
     void own(Loop& loop) {
         std::array<epoll_event, 128> events;
         while (!stopping_.load(std::memory_order_acquire)) {
-            const int wait = wait_time(loop);
-            if (wait != 0) loop.sleeping.store(true, std::memory_order_relaxed);
+            int wait = wait_time(loop);
+            if (wait != 0) {
+                loop.sleeping.store(true, std::memory_order_seq_cst);
+                if (loop.posted.load(std::memory_order_seq_cst)) wait = 0; // See signal().
+            }
             const int count = ::epoll_wait(loop.epoll.get(), events.data(), static_cast<int>(events.size()), wait);
-            if (wait != 0) loop.sleeping.store(false, std::memory_order_relaxed);
+            loop.sleeping.store(false, std::memory_order_relaxed);
             // One reading serves the round: nothing in it waits.
             const auto now = Clock::now();
             for (int i = 0; i < count; ++i) {
                 const auto id = events[static_cast<std::size_t>(i)].data.u64;
                 if (id == wake_id) {
-                    drain(loop, now);
+                    std::uint64_t written = 0;
+                    (void)!::read(loop.wake.get(), &written, sizeof written);
                 } else if (auto* connection = loop.connections.find(id)) {
                     readable(loop, *connection, now);
                 }
             }
+            if (loop.posted.load(std::memory_order_relaxed)) (void)collect(loop, now);
             expire(loop, now); // After the reads: what has arrived is not late because the loop was.
             if (loops_.size() > 1 && !loop.ready.empty()) balance(loop, now);
-            // At most those ready now; what they have pipelined goes behind
-            // the requests of the next look at epoll, which is never far off.
+            // Those ready now and those that others make ready meanwhile, such
+            // as the next in S-3 when a request gives its slot back. What they
+            // have pipelined goes behind the requests of the next look at
+            // epoll, which is never far off.
             auto last_end = now;
             const auto look_again = now + stall_tick_ / 4;
             for (auto left = loop.ready.size(); left != 0 && last_end < look_again; --left) {
@@ -453,6 +468,7 @@ private:
                 if (loop.busy_with == 0) loop.busy_with = id;
                 loop.busy_with_others |= id != loop.busy_with;
                 loop.last_end = last_end = end; // Not after a round without a request: that is a pause.
+                if (loop.posted.load(std::memory_order_relaxed)) left += collect(loop, end);
             }
         }
     }
@@ -482,24 +498,25 @@ private:
         while (!loop.waiting.empty() && loop.waiting.first()->due <= now) {
             auto& connection = *loop.waiting.first();
             loop.waiting.remove(connection);
-            connection.state = Connection::State::Running; // In no list, if its decision is on its way to drain().
+            connection.state = Connection::State::Running; // In no list, if its decision is on its way to collect().
             if (!admission_->withdraw(connection)) continue;
             connection.verdict = Admission::Verdict::Refused;
             enqueue(loop, connection);
         }
     }
 
-    void drain(Loop& loop, Clock::time_point now) {
-        std::uint64_t count = 0;
-        (void)!::read(loop.wake.get(), &count, sizeof count);
+    // Takes what other threads, or this one's request, have added. Returns
+    // how many requests that made ready.
+    std::size_t collect(Loop& loop, Clock::time_point now) {
         // Cleared first: what is added after the swap below signals again.
-        loop.signalled.store(false, std::memory_order_seq_cst);
+        loop.posted.store(false, std::memory_order_seq_cst);
         {
             std::lock_guard lock(loop.inbound_mutex);
             loop.adopted_now.swap(loop.adopted);
             loop.returned_now.swap(loop.returned);
             loop.decided_now.swap(loop.decided);
         }
+        auto made_ready = loop.decided_now.size();
         for (auto& adopted : loop.adopted_now) {
             auto& connection = *adopted;
             connection.loop = &loop;
@@ -508,6 +525,7 @@ private:
             loop.connections.add(std::move(adopted));
             if (connection.state == Connection::State::Queued) { // From a busy loop.
                 enqueue(loop, connection);
+                ++made_ready;
             } else {
                 await_head(loop, connection);
             }
@@ -520,6 +538,7 @@ private:
             enqueue(loop, *connection);
         }
         loop.decided_now.clear();
+        return made_ready;
     }
 
     void readable(Loop& loop, Connection& connection, Clock::time_point now) {
@@ -599,7 +618,7 @@ private:
             return;
         }
         const auto verdict = admission_->admit(connection.session.request(), connection.peer, connection);
-        if (!verdict) { // decided() may have run already: drain() comes after this.
+        if (!verdict) { // decided() may have run already: collect() comes after this.
             connection.state = Connection::State::Waiting;
             loop.waiting.insert(connection, connection.ready_at + connection.accepted.limits().request_timeout -
                                                 host_deadline_margin);
@@ -653,7 +672,7 @@ private:
         for (auto& other : loops_) {
             if (loop.ready.empty()) break;
             if (other->sleeping.load(std::memory_order_relaxed) &&
-                other->sleeping.exchange(false, std::memory_order_relaxed)) {
+                other->sleeping.exchange(false, std::memory_order_seq_cst)) {
                 give_away(loop, *other, std::min(share, loop.ready.size()));
             }
         }
@@ -674,7 +693,8 @@ private:
             std::ranges::move(loop.adopted_now, std::back_inserter(other.adopted));
         }
         loop.adopted_now.clear();
-        other.signal();
+        other.posted.store(true, std::memory_order_seq_cst);
+        other.wake_up(); // balance() has cleared `sleeping`.
     }
 
     // The connection is in no list.
@@ -850,7 +870,7 @@ private:
 
     // Whether the loop has work besides the request that holds it.
     static bool has_work(const Loop& loop) {
-        if (loop.queued.load(std::memory_order_relaxed) != 0) return true;
+        if (loop.queued.load(std::memory_order_relaxed) != 0 || loop.posted.load(std::memory_order_relaxed)) return true;
         pollfd entry{loop.epoll.get(), POLLIN, 0};
         return ::poll(&entry, 1, 0) > 0;
     }

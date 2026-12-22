@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cfenv>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -80,6 +81,10 @@ struct TestHost {
         add({"test.native.write", 1, {{Kind::Text}, {Kind::Bool}}, {Kind::Void}, error},
             [](std::uint64_t at, const HostRequest&) {
                 return at % 5 == 2 ? HostCompletion::failed(word(at)) : HostCompletion::ok();
+            });
+        add({"neura.process.exit", 1, {{Kind::Signed, 32}}, {Kind::Void}, error},
+            [](std::uint64_t, const HostRequest& request) {
+                return HostCompletion::terminate(static_cast<std::int32_t>(request.arguments.at(0).bits));
             });
     }
 
@@ -201,7 +206,11 @@ nvr::Image native_host(const Environment& environment, bool optimize = true) {
     return nvr::load(nvr::encode(backend::build(std::move(program), options).image));
 }
 
+// Whether requests are served in place at all: by machine code, unless the
+// environment makes every request leave.
 bool native_runs() {
+    const auto* host_calls = std::getenv("NEURA_TIER3_HOST_CALLS");
+    if (host_calls && std::string_view(host_calls) == "0") return false;
     return nvm::tier_ceiling() >= 2 && jit::native::supported() && !nvm::tier_check_enabled() &&
            !nvm::tier_shadow_enabled();
 }
@@ -231,6 +240,14 @@ NEURA_TEST(tier3, host_requests_served_in_place_are_the_requests_that_leave) {
             bench.compare(std::to_string(rounds) + " rounds");
         }
     }
+}
+
+NEURA_TEST(tier3, a_host_request_served_in_place_can_end_the_run) {
+    Bench bench(native_host(environment));
+    bench.warm();
+    bench.rounds = 9;  // the program quits in its last round
+    const auto ended = bench.compare("a process exit");
+    check(ended.result.completed && ended.result.status == 7, "the run ends with the status of the request");
 }
 
 NEURA_TEST(tier3, host_requests_served_in_place_end_where_a_limit_does) {
@@ -315,7 +332,7 @@ NEURA_TEST(tier3, host_requests_served_in_place_stop_when_cancelled_or_late) {
         };
         const auto ended = bench.compare("late in request " + std::to_string(at), [&](nvm::RunLimits& limits) {
             limits.request_cancelled = &cancelled;
-            limits.request_deadline = deadline = now() + 1'000'000'000;
+            limits.request_deadline = deadline = now() + 400'000'000;
         });
         check_equal(ended.error, std::string("request deadline passed"), "the run stops at its deadline");
         check_equal(ended.requests.size(), at + 1, "no request after the deadline");
@@ -326,7 +343,8 @@ NEURA_TEST(tier3, host_requests_served_in_place_see_the_floating_point_environme
     Bench bench(native_host(environment));
     bench.warm();
     bench.rounds = 6;
-    for (const std::uint64_t at : {0, 1, 4, 9}) {
+    const auto count = bench.run(0, nullptr, false).requests.size();
+    for (std::uint64_t at = 0; at < count; ++at) {
         bench.host.before = [&](std::uint64_t request, const HostRequest&) -> std::optional<HostCompletion> {
             if (request == at) std::fesetround(FE_UPWARD);
             if (request == at + 6) std::fesetround(FE_TONEAREST);

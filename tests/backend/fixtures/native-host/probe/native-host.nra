@@ -10,4 +10,7 @@ export let NativeHost = module (
     export let read = func(max: int) -> BytesOutcome host("test.native.read", 1);
     export let count = func(at: int64, names: List<string>) -> CountOutcome host("test.native.count", 1);
     export let write = func(line: string, final_line: bool) -> DoneOutcome host("test.native.write", 1);
+
+    /// Ends the run: the only service whose name lets an answer do that.
+    export let quit = func(status: int) -> DoneOutcome host("neura.process.exit", 1);
 );

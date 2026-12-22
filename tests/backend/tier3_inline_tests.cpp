@@ -1273,6 +1273,19 @@ std::uint64_t count_ops(const t3::Function& ir, t3::Op op) {
     return count;
 }
 
+// The result words read of calls. The answer and the error of a host request
+// are result words of its Helper (Op::HostReady), and are not counted.
+std::size_t call_words(const t3::Function& ir) {
+    std::size_t count = 0;
+    for (const auto& block : ir.blocks) {
+        for (const auto id : block.insts) {
+            const auto& in = ir.insts[id];
+            count += in.op == t3::Op::ResultWord && ir.insts[in.operands[0]].op == t3::Op::Call;
+        }
+    }
+    return count;
+}
+
 // Compares native runs of `image` with tier 0 under every step limit up to
 // `steps` (in steps of `stride` after the first hundred), and frame limits.
 void sweep_limits(const nvr::Image& image, nvm::TierCache& cache, const std::string& label, std::uint64_t steps,
@@ -1307,14 +1320,14 @@ NEURA_TEST(tier3, multi_word_returns_run_through_inlined_and_native_calls_like_t
         check(loop != nullptr, "the loop is a native program");
         if (loop != nullptr) {
             check(inlines(*loop, 2), "add3, which returns three words, is inlined into the loop");
-            check(count_ops(*loop, t3::Op::Call) == 0 && count_ops(*loop, t3::Op::ResultWord) == 0,
+            check(count_ops(*loop, t3::Op::Call) == 0 && call_words(*loop) == 0,
                   "an inlined call has phis for its words, not result words");
         }
         const auto* rec = native_ir(cache, 4);
         check(rec != nullptr, "the recursive function is a native program");
         if (rec != nullptr) {
             check(!inlines(*rec, 4), "rec is not inlined into itself");
-            check(count_ops(*rec, t3::Op::Call) >= 1 && count_ops(*rec, t3::Op::ResultWord) >= 1,
+            check(count_ops(*rec, t3::Op::Call) >= 1 && call_words(*rec) >= 1,
                   "rec calls itself and reads the second word of the result");
             const bool returns_two = std::any_of(rec->insts.begin(), rec->insts.end(), [](const t3::Inst& in) {
                 return in.op == t3::Op::Return && in.count == 1;
@@ -1325,7 +1338,7 @@ NEURA_TEST(tier3, multi_word_returns_run_through_inlined_and_native_calls_like_t
         if (entry != nullptr) {
             // F0 discards the words of its second call: the Call has no result
             // words, and the first call's both words are read.
-            check(count_ops(*entry, t3::Op::ResultWord) <= 2, "an entry that reads two words");
+            check(call_words(*entry) <= 2, "an entry that reads two words");
         }
     }
     if (programs_run() && jit::native::supported() && thresholds_kept()) {

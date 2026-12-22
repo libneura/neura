@@ -2,7 +2,8 @@
 // (docs/runtime/NVM.md, "Host requests in native code"): tuple, list, scalar
 // and void answers, errors, requests in a loop, behind a call that always
 // makes one, behind a call that only sometimes does, and between
-// allocations. The number of arguments is the number of rounds; none is five.
+// allocations. The number of arguments is the number of rounds; none is five,
+// and with nine the program ends its process in the last round.
 // tests/backend/tier3_host_tests.cpp serves the services of probe/ and runs it at
 // every tier.
 import Std.Probe.NativeHost as native;
@@ -88,6 +89,14 @@ let Main = module:program.Entry (
             total = total + sometimes(round, names);
             scale = scale / 3.0 + (total as float64) * 0.1;
             total = total + read_all(24) + weigh(held);
+            if (rounds == 9 && round == 8) {
+                match (native.quit(7)) {
+                    native.DoneOutcome.Ok => {},
+                    native.DoneOutcome.Error(code) => {
+                        total = total + (code as int64);
+                    },
+                }
+            }
             match (native.write(name + " " + total.to_string() + " " + scale.to_string(), round + 1 == rounds)) {
                 native.DoneOutcome.Ok => {},
                 native.DoneOutcome.Error(code) => {

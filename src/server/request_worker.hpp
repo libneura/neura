@@ -52,6 +52,10 @@ struct WorkerOptions {
     // The channel's socket is known to be nonblocking: the host made it so.
     // The zygote's workers set it; other workers ask and set.
     bool channel_nonblocking = false;
+    // The worker's allocator (worker_arena.hpp), which the zygote's one-shot
+    // workers activate before their request; null where the program has none.
+    bool (*activate_arena)(std::size_t capacity) = nullptr;
+    std::size_t (*arena_used)() = nullptr;
     nvm::SchedulerMode scheduler_mode = nvm::SchedulerMode::Reference;
     std::size_t scheduler_workers = 0;
 };

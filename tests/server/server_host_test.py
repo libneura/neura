@@ -487,6 +487,37 @@ def test_config_snapshot(args, image):
         host.stop()
 
 
+def test_worker_arena(args, image):
+    # A zygote's one-shot worker allocates from its own region and falls back
+    # to glibc past it: a region far smaller than the request still serves it.
+    payload = bytes(range(256)) * 1200
+    for capacity, ready in ((None, "0"), ("65536", "1")):
+        env = {**os.environ, "NEURA_WORKER_ARENA": "report"}
+        if capacity:
+            env["NEURA_WORKER_ARENA_BYTES"] = capacity
+        host = Host(args, image, "--ready-workers", ready, env=env)
+        try:
+            for _ in range(3):
+                status, _, body = request(host.port, "POST", "/echo", body=payload)
+                check(status == 201 and body == payload, f"echo with region {capacity}: {status} {len(body)}")
+        finally:
+            host.stop()
+        used = [int(line.split()[-2]) for line in host.stderr().splitlines() if "worker arena:" in line]
+        if not args.fault_preload:
+            continue  # A sanitizer build, which has no region (and no preload).
+        check(len(used) >= 3 and all(0 < size <= int(capacity or 32 << 20) for size in used),
+              f"region {capacity}: {used}")
+    host = Host(args, image, "--ready-workers", "1", "--worker-requests", "4",
+                env={**os.environ, "NEURA_WORKER_ARENA": "report"})
+    try:
+        for _ in range(3):
+            status, _, _ = request(host.port, "GET", "/hello")
+            check(status == 200, f"reusable worker: {status}")
+    finally:
+        host.stop()
+    check("worker arena:" not in host.stderr(), "a reusable worker keeps glibc's allocator")
+
+
 def test_limits(args, image):
     # One slot and one place in the queue: a worker holds its slot until it
     # has been reaped, so a request that follows a response at once waits
@@ -1800,7 +1831,7 @@ def main():
              test_in_process_resolver, test_in_process_deadline, test_parallel_isolation, test_record_replay, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
              test_slow_bodies, test_out_of_descriptors, test_hostile_worker, test_worker_answers,
-             test_confinement, test_config_snapshot]
+             test_confinement, test_config_snapshot, test_worker_arena]
     # These read /proc or need the worker zygote, which exists on Linux only
     # (docs/runtime/ServerHost.md, "Worker start").
     # test_refused_assignment's hook refuses with shutdown(SHUT_RD), which
@@ -1808,7 +1839,8 @@ def main():
     # send succeeds and the request waits for its deadline (504). The retry
     # it checks is the host's own code, the same on every system.
     linux_only = {"test_in_process_resolver", "test_dead_ready_worker", "test_zygote_restart", "test_process_bound", "test_refused_assignment",
-                  "test_slow_bodies", "test_out_of_descriptors", "test_confinement"}
+                  "test_slow_bodies", "test_out_of_descriptors", "test_confinement",
+                  "test_worker_arena"}
     # Windows finds the workers in a process snapshot instead of /proc.
     windows_too = {"test_dead_ready_worker", "test_process_bound"}
     for test in tests:

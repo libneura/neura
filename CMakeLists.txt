@@ -1502,6 +1502,11 @@ if(UNIX AND NOT EMSCRIPTEN)
     neura_add_tool(neura-server-host core src/server/server_host.cpp neura_server_worker neura_server_listeners
         neura_server_http neura_core_library Threads::Threads)
     add_dependencies(neura neura-server-host)
+    if(NOT WIN32)
+        # The host's malloc family, for its zygote's one-shot workers.
+        target_sources(neura-server-host PRIVATE src/server/worker_arena.cpp)
+        target_link_libraries(neura-server-host PRIVATE ${CMAKE_DL_LIBS})
+    endif()
     # Build-tree application entry for the explicitly trusted private V3
     # profile. Intentionally not added through neura_add_tool or installed.
     if(BUILD_TESTING AND NEURA_SDK AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -2373,6 +2378,15 @@ if(BUILD_TESTING AND NEURA_SDK)
         neura_target_defaults(neura_worker_channel_tests)
         add_test(NAME server-worker-channel COMMAND neura_worker_channel_tests)
         set_tests_properties(server-worker-channel PROPERTIES TIMEOUT 60)
+
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_executable(neura_worker_arena_tests tests/server/worker_arena_tests.cpp src/server/worker_arena.cpp)
+            target_include_directories(neura_worker_arena_tests PRIVATE src)
+            target_link_libraries(neura_worker_arena_tests PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+            neura_target_defaults(neura_worker_arena_tests)
+            add_test(NAME server-worker-arena COMMAND neura_worker_arena_tests)
+            set_tests_properties(server-worker-arena PROPERTIES TIMEOUT 60)
+        endif()
 
         add_executable(neura_request_dispatcher_tests tests/server/request_dispatcher_tests.cpp)
         target_link_libraries(neura_request_dispatcher_tests PRIVATE neura_nvm Threads::Threads)

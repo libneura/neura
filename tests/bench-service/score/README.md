@@ -43,7 +43,7 @@ report prints a North Star score only when all ten workloads count.
 Every service is warmed before it is measured: 5 s closed-loop windows
 until the mean of the last six is at most 5% above the six before (60 to
 180 s; a workload may be given more for both engines). The curve is kept
-in the result. A hold has Java and one Neura engine and may take 900 s.
+in the result. A hold has Java and one Neura engine and may take 1200 s.
 
 A measured window counts only if the generator sent it on time (dispatch
 p99 at most 10% of the workload's p99 limit) and other processes used at
@@ -73,7 +73,7 @@ do not. W1's request validation is the same on both sides
 
 `confirm --workloads w1 --engines java,neura-inproc` holds each engine at
 its sustained rate for 15 minutes (design 14.7). It is separate because of
-machine time and does not fit a lock that stops a hold at 15 minutes. A
+machine time and does not fit a lock that stops a hold at 20 minutes. A
 public claim needs it; an internal score does not.
 
 W2 and W7 need PostgreSQL 16 binaries in `/usr/lib/postgresql/16/bin`; the

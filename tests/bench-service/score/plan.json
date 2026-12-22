@@ -23,7 +23,7 @@
     "bias": "the bias favours whichever engine sustains the larger share of its own peak, not always Neura",
     "outside_cpu": "windows during which other processes used more than 0.1 CPU are invalid (a disturbed survey hold)",
     "event_loops": "in-process event loops are sizing candidates",
-    "hold_limit": "score holds may take 900 s"
+    "hold_limit": "score holds may take 1200 s"
   },
   "changes_in_v2": {
     "when": "2026-12-21. W1 results under v1 (Java and Neura sizing, one Java and one Neura ladder) had been seen; no other workload had been compared. All v1 results are void and kept in results-void-v1.jsonl.",
@@ -104,7 +104,7 @@
   "control_rate_rule": "one rate per workload, fixed from sizing and the same for every engine: the factor times the highest rate any candidate sustained (twice that for W6, which offers twice the capacity)",
   "max_outside_cpus": 0.1,
   "outside_cpu_rule": "CPU time of processes outside the hold (not kernel threads) during a generator run, in CPUs; above the maximum the window is invalid",
-  "hold_limit_seconds": 900,
+  "hold_limit_seconds": 1200,
   "bias_allowance": 0.04,
   "target": 1.5,
   "control_p99_over_limit": 0.25,

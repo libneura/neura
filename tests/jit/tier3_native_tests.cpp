@@ -1508,6 +1508,92 @@ NEURA_TEST(jit, tier_3_a_conversion_that_keeps_every_bit_is_its_operand) {
     }
 }
 
+// The block of an edge that leaves a loop, which its target needs when paths
+// around the loop reach it too, is laid out behind the loop.
+NEURA_TEST(jit, tier_3_the_block_of_an_edge_out_of_a_loop_is_behind_the_loop) {
+    if (!native_runs()) return;
+    // entry. start: x != 0 ? head : exit. head: n = [x, n - 1], C; n != 0 ?
+    // body : exit. body: n - 1, C + 1. exit: C of both paths, WriteBack,
+    // Leave.
+    Builder b(1);
+    b.f.blocks.resize(5);
+    b.f.blocks[1].succs = {2, 4};
+    b.f.blocks[2].preds = {1, 3};
+    b.f.blocks[2].succs = {3, 4};
+    b.f.blocks[3].preds = {2};
+    b.f.blocks[3].succs = {2};
+    b.f.blocks[4].preds = {1, 2};
+    const auto phi = [&](std::uint32_t block, std::uint32_t first, std::uint32_t second) {
+        t3::Inst in;
+        in.op = t3::Op::Phi;
+        in.type = {t3::Type::Int, 64};
+        in.extra = static_cast<std::uint32_t>(b.f.extras.size());
+        in.count = 2;
+        b.f.extras.insert(b.f.extras.end(), {first, second});
+        return b.add(block, in);
+    };
+    const auto branch_if_not_zero = [&](std::uint32_t block, std::uint32_t v) {
+        t3::Inst test;
+        test.op = t3::Op::Lift;
+        test.type = {t3::Type::Int, 1};
+        test.lifted.op = Opcode::NotEqual;
+        test.lifted.width = 64;
+        test.operands[0] = v;
+        test.operands[1] = b.value(block, t3::Op::Const, 1, 0);
+        t3::Inst branch;
+        branch.op = t3::Op::Branch;
+        branch.operands[0] = b.add(block, test);
+        b.add(block, branch);
+    };
+    const auto x = b.value(0, t3::Op::EntryLoad, 64, 0);
+    const auto c = b.value(0, t3::Op::EntryCounter, 64, 0);
+    t3::Inst jump;
+    jump.op = t3::Op::Jump;
+    b.add(0, jump);
+    branch_if_not_zero(1, x);
+    const auto n = phi(2, x, t3::none);
+    const auto count = phi(2, c, t3::none);
+    branch_if_not_zero(2, n);
+    t3::Inst less;
+    less.op = t3::Op::Lift;
+    less.type = {t3::Type::Int, 64};
+    less.lifted.op = Opcode::SubtractWrapping;
+    less.lifted.width = 64;
+    less.operands[0] = n;
+    less.operands[1] = b.value(3, t3::Op::Const, 1, 1);
+    b.f.extras[b.f.insts[n].extra + 1] = b.add(3, less);
+    b.f.extras[b.f.insts[count].extra + 1] = b.value(3, t3::Op::CounterAdd, 64, 1, count);
+    b.add(3, jump);
+    const auto total = phi(4, c, count);
+    t3::Inst back;
+    back.op = t3::Op::WriteBack;
+    back.state = b.state(total, 4);
+    b.add(4, back);
+    t3::Inst leave;
+    leave.op = t3::Op::Leave;
+    leave.operands[0] = total;
+    leave.imm = 9;
+    b.add(4, leave);
+
+    const auto lowered = jit::native::lower(b.f, {0});
+    const auto& blocks = lowered.function.blocks;
+    std::size_t head = 0;
+    while (head < blocks.size() && !lowered.loop_head[head]) ++head;
+    check(head < blocks.size() && blocks[head].succs.size() == 2 && blocks[head].preds.size() == 2, "the loop has a head");
+    const auto latch = std::max(blocks[head].preds[0], blocks[head].preds[1]);
+    check_equal(static_cast<std::size_t>(latch), head + 1, "the head and the latch are next to each other");
+    const auto out = blocks[head].succs[1];
+    check(out > latch && blocks[out].preds.size() == 1 && blocks[out].succs.size() == 1,
+          "the edge out of the loop has a block of its own behind the latch");
+    const auto compiled = compile(std::move(b.f));
+    check(compiled.program != nullptr, "the loop compiles: " + compiled.failure);
+    for (const std::uint64_t turns : {std::uint64_t{0}, std::uint64_t{1}, std::uint64_t{2}, std::uint64_t{100}}) {
+        const auto fake = run(*compiled.program, {turns}, 4000);
+        check_equal(fake.left_at, 9U, "the code leaves at its exit");
+        check_equal(fake.left_counter, turns, "the loop counts its turns");
+    }
+}
+
 NEURA_TEST(jit, tier_3_recovery_only_entry_loads_stay_in_the_frame_until_a_loop_deoptimizes) {
     if (!native_runs()) return;
     for (const bool data_use : {false, true}) {

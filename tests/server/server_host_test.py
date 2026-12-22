@@ -1455,6 +1455,28 @@ def test_in_process_slots(args, image):
         host.stop()
 
 
+def test_in_process_trap_then_close(args, image):
+    # A run that trapped is thrown away. The state that replaces it for the
+    # connection's next request must not outlive what it was built from when
+    # the connection closes: that once aborted the host.
+    host = Host(args, image, "--isolation=in-process")
+    try:
+        for n in range(20):
+            connection = http.client.HTTPConnection("127.0.0.1", host.port, timeout=30)
+            for path, wanted in (("/trap", (500, b'{"error":"internal"}')), (f"/isolation?{n}", (200, f"/{n}".encode()))):
+                connection.request("GET", path)
+                response = connection.getresponse()
+                check((response.status, response.read()) == wanted, f"connection {n}: {path}")
+            connection.close()
+        check(request(host.port, "GET", "/isolation?last")[2] == b"/last", "after connections with a trap")
+        check(host.process.poll() is None, f"the host ended: {host.process.poll()} {host.stderr()[-300:]}")
+    except OSError as error:
+        host.process.wait(10)
+        check(False, f"a client ended the host: {error!r} {host.process.poll()} {host.stderr()[-300:]}")
+    finally:
+        host.stop()
+
+
 def labelled_metric(port, sample):
     for line in request(port, "GET", "/metrics")[2].decode().splitlines():
         if line.startswith(sample + " "):
@@ -1922,7 +1944,8 @@ def main():
     tests = [test_basic, test_worker_reset, test_limits, test_step_limit, test_streaming, test_streamed_request_body,
              test_stream_before_body, test_http_body_adapters, test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_zygote_restart,
              test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check, test_host_memory_failure,
-             test_in_process_resolver, test_in_process_deadline, test_in_process_slots, test_in_process_executors,
+             test_in_process_resolver, test_in_process_deadline, test_in_process_slots, test_in_process_trap_then_close,
+             test_in_process_executors,
              test_parallel_isolation, test_record_replay, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
              test_slow_bodies, test_out_of_descriptors, test_hostile_worker, test_worker_answers,

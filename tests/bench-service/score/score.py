@@ -437,7 +437,7 @@ class Load:
         result = generator_run(command, 120 + seconds, self.database)
         self.outside_max = max(self.outside_max, result["outside_cpus"])
         if result.get("engine"):
-            self.engines.add((result["engine"], result.get("engine_mode", "")))
+            self.engines.add((result["engine"], result.get("engine_mode", ""), result.get("gen_threads")))
         self.next_key += keys_used(result, rate, float(command[command.index("-warmup") + 1]),
                                    float(command[command.index("-duration") + 1]))
         self.confirmed += result.get("confirmed_all", 0)
@@ -1463,7 +1463,7 @@ def report(args):
             if refused[engine]:
                 print(f"{engine}: also without a ratio: {' | '.join(refused[engine])}")
             if have:
-                print(f"{engine}: over the measurable workloads with a ratio ({', '.join(have)}), weights "
+                print(f"{engine}: WITHOUT {', '.join(missing)}: over the measurable workloads with a ratio ({', '.join(have)}), weights "
                       f"renormalised from {weight:.2f}, NOT the target of design section 14: {line}")
             continue
         if len(have) == len(WORKLOADS) and not args.survey:

@@ -100,7 +100,7 @@ Neura alike; each row records the service's and the database's nice value.
 `run` and `confirm` refuse to start while `kernel.sched_autogroup_enabled`
 is 1, because nice then has no effect across sessions; each row records it.
 
-Each row records the generator's engine and engine mode. The trivial-server
+Each row records the generator's engine, engine mode and thread count. The trivial-server
 check uses the same, and two sides driven differently are not compared.
 
 `confirm --workloads w1 --engines java,neura-inproc` holds each engine at

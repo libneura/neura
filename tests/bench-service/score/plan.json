@@ -30,7 +30,7 @@
     "sizing": "a warm-up-only pass first; a candidate lost to the generator stops the run instead of dropping out",
     "outside_cpu_method": "busy time of /proc/stat less our process tree, so that orphans and children of a parent that ignores SIGCHLD count",
     "w9_limits": "512 threads as a further candidate; generator lateness judged against the 150 ms first-byte limit; a coarser ladder (resolution 10%) so that a hold stays under 1100 s",
-    "generator_engine": "each row records the generator's engine and engine mode; the trivial-server check uses the measured one, and two sides driven differently are not compared"
+    "generator_engine": "each row records the generator's engine, engine mode and thread count; the trivial-server check uses the measured one, and two sides driven differently are not compared"
   },
   "changes_in_v2": {
     "when": "2026-12-21. W1 results under v1 (Java and Neura sizing, one Java and one Neura ladder) had been seen; no other workload had been compared. All v1 results are void and kept in results-void-v1.jsonl.",

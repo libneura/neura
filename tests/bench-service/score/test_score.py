@@ -119,6 +119,7 @@ class Measurability(unittest.TestCase):
         text = self.report(rows)
         self.assertIn("INCOMPLETE, NOT QUALIFIED, nothing is claimed", text)
         self.assertIn("w1 (weight 0.15), w6 (weight 0.05); together 0.20", text)
+        self.assertIn("WITHOUT w1, w6: over", text)
         self.assertIn("renormalised from 0.80, NOT the target of design section 14: 2.000", text)
         self.assertNotIn("CLAIMED", text)
         self.assertNotIn("Java service or setup is at fault", text)

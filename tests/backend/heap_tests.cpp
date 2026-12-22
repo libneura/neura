@@ -13,13 +13,17 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <limits>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
 
 #if defined(NEURA_HEAP_ANNOTATE_LISTS) && !defined(_WIN32)
 #include <sys/wait.h>
+#endif
+#if !defined(_WIN32)
 #include <unistd.h>
 #endif
 
@@ -305,6 +309,45 @@ NEURA_TEST(heap, pages_are_released_and_handles_stay_ordered) {
     check_equal(heap.next_live(at), std::uint64_t{0}, "after the last");
     check_equal(heap.create_object(1, 0), std::uint64_t{701}, "the next handle after a released page");
 }
+
+#if defined(__linux__) && !defined(NEURA_HEAP_ADDRESS_SANITIZER)
+NEURA_TEST(heap, a_heap_may_outlive_the_caches_of_its_thread) {
+    // A thread_local owner that is older than the thread's first heap is
+    // destroyed after the heap's thread caches. What its heap holds must be
+    // freed then, not put into them: into an ended cache that was empty it
+    // is lost, and into one that held something it is written through a
+    // dangling pointer.
+    struct Owner {
+        std::optional<Heap> heap;
+    };
+    const auto resident = [] {
+        std::ifstream statm("/proc/self/statm");
+        std::uint64_t total = 0, pages = 0;
+        statm >> total >> pages;
+        return pages * static_cast<std::uint64_t>(::sysconf(_SC_PAGESIZE));
+    };
+    const auto run = [](int threads, bool fill_caches) {
+        const auto fill = [](Heap& heap) {
+            while (heap.last_handle() < 60'000) heap.create_object(0, 2);
+        };
+        for (int i = 0; i < threads; ++i) {
+            std::thread([&] {
+                thread_local Owner owner;
+                if (fill_caches) fill(owner.heap.emplace());
+                fill(owner.heap.emplace());
+            }).join();
+        }
+    };
+    for (const bool fill_caches : {false, true}) {
+        run(20, fill_caches);
+        const auto before = resident();
+        run(200, fill_caches);
+        const auto after = resident();
+        check(after < before + (std::uint64_t{32} << 20),
+              "200 threads left " + std::to_string((after - std::min(before, after)) >> 20) + " MB");
+    }
+}
+#endif
 
 NEURA_TEST(heap, objects_track_each_field_and_its_flag) {
     Heap heap;

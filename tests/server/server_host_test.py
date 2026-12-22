@@ -1419,6 +1419,45 @@ def test_in_process_static_arrays(args, _image):
         host.stop()
 
 
+def test_in_process_connections_end(args, image):
+    # The state a connection's last request left goes when the connection
+    # does. That must neither harm the host, whatever ran before on the
+    # connection, nor leave memory behind.
+    host = Host(args, image, "--isolation=in-process", "--no-startup-check")
+
+    def connect(*paths):
+        connection = http.client.HTTPConnection("127.0.0.1", host.port, timeout=30)
+        answers = []
+        for path in paths:
+            connection.request("GET", path)
+            response = connection.getresponse()
+            answers.append((response.status, response.read()))
+        connection.close()
+        return answers
+
+    def memory():
+        status = Path(f"/proc/{host.process.pid}/status").read_text()
+        return [int(line.split()[1]) >> 10 for line in status.splitlines() if line.startswith(("VmRSS:", "VmSize:"))]
+
+    hello = (200, b"hello from http\n")
+    try:
+        for n in range(10):
+            check(connect("/trap", "/hello")[1] == hello, f"after a trap, connection {n}")
+            time.sleep(0.05)
+            check(host.process.poll() is None and connect("/hello") == [hello],
+                  f"another client after connection {n} trapped and closed: {host.stderr()[-300:]}")
+        if LINUX:
+            virtual, resident = memory()
+            for _ in range(600):
+                check(connect("/hello") == [hello], "one of many connections")
+            virtual_after, resident_after = memory()
+            check(resident_after - resident < 16, f"600 connections: resident {resident} -> {resident_after} MB")
+            check(virtual_after - virtual < 20000, f"600 connections: virtual {virtual} -> {virtual_after} MB")
+    finally:
+        code = host.stop()
+    check(code == 0, f"the host's end after its connections: {code}")
+
+
 def test_parallel_isolation(args, image):
     with tempfile.TemporaryDirectory(dir=args.work) as directory:
         host = Host(args, image, "--scheduler=parallel", "--scheduler-workers=2", "--isolation=in-process",
@@ -1773,7 +1812,8 @@ def main():
     tests = [test_basic, test_worker_reset, test_limits, test_step_limit, test_streaming, test_streamed_request_body, test_http_body_adapters,
              test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_zygote_restart,
              test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check, test_host_memory_failure,
-             test_in_process_resolver, test_in_process_deadline, test_in_process_static_arrays, test_parallel_isolation, test_record_replay, test_without_host, test_tls,
+             test_in_process_resolver, test_in_process_deadline, test_in_process_static_arrays,
+             test_in_process_connections_end, test_parallel_isolation, test_record_replay, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
              test_slow_bodies, test_out_of_descriptors, test_hostile_worker, test_worker_answers,
              test_confinement]

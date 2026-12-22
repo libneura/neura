@@ -2,6 +2,7 @@
 
 #ifdef __linux__
 
+#include "server/http_admission.hpp"
 #include "server/http_listener.hpp"
 
 #include <cstddef>
@@ -24,22 +25,34 @@ namespace neura::server::http {
 //   loop to a spare thread and goes on as the thread of that request alone.
 // - A monitor takes the loop from a thread whose request has run for longer
 //   than one to two `stall_ticks` while the loop has other work.
-// - A connection gets one request per turn of the loop, first come, first
-//   served, however many requests it has pipelined.
+// - The loop serves the clients (addresses) that have complete requests in
+//   turn, one request each, and each client's first come, first served. A
+//   connection's next request goes behind the others, however many it has
+//   pipelined. Between requests the loop looks for new ones at least every
+//   quarter of a stall tick.
 //
 // The thread that lost its loop finishes its request, returns the connection
-// to the loop and becomes a spare. No request ever moves between threads.
+// to the loop and becomes a spare. No request moves between threads once it
+// has begun.
+//
+// With an Admission, a request is counted against its limits as soon as it
+// could run, not when the loop comes to it: it holds a slot while it is queued,
+// waits for one without a thread, or is answered 503.
+//
+// A loop that stays busy while another sleeps gives some of its connections
+// to that one, between their requests, for good.
 class Reactor {
 public:
     // Runs one request as a Responder does; `peer` is the client's address.
     // It is called from many threads at once. An exception closes the
-    // connection.
-    using Handler = std::function<void(const RequestHead&, RequestBody&, ResponseWriter&,
-                                       ConnectionClock::time_point, const std::string& peer)>;
+    // connection. The verdict is always Handler without an Admission.
+    using Handler = std::function<void(const RequestHead&, RequestBody&, ResponseWriter&, ConnectionClock::time_point,
+                                       const std::string& peer, Admission::Verdict)>;
 
     struct Options {
         std::size_t executors = 1;
         std::chrono::microseconds stall_tick{1000};
+        Admission* admission = nullptr; // Outlives the reactor.
     };
 
     // Counters since the start, and gauges, for /metrics and tests.
@@ -48,6 +61,7 @@ public:
         std::size_t threads = 0;        // Loop owners, detached requests and spares.
         std::uint64_t handed_over = 0;  // Loops given away before a wait.
         std::uint64_t taken_over = 0;   // Loops the monitor took from a long request.
+        std::uint64_t moved = 0;        // Connections a busy loop gave to a sleeping one.
     };
 
     // Throws std::system_error when a descriptor or thread cannot be created.

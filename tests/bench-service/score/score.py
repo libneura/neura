@@ -696,16 +696,21 @@ def trial(args):
             load.stop()
         if exited is not None:
             record["error"] = f"the service exited during the trial (status {exited})"
-    except (RuntimeError, subprocess.SubprocessError, OSError) as error:
-        record["error"] = str(error)[-1500:]
+    except Invalid as problem:  # raised after the measurement: still a row, marked and counted
+        record["invalid"] = str(problem)
+    except Exception as error:  # whatever went wrong, the trial must not vanish
+        record["error"] = f"{type(error).__name__}: {error}"[-1500:]
         stderr = getattr(error, "stderr", None)
         if stderr:
             record["stderr"] = stderr[-1500:]
     finally:
-        if origins:
-            origins.stop()
-        if database and hasattr(database, "pid"):
-            database.__exit__()
+        for stop in (origins and origins.stop,
+                     database and hasattr(database, "pid") and (lambda: database.__exit__())):
+            try:
+                if stop:
+                    stop()
+            except Exception as error:  # the row is written all the same
+                record.setdefault("error", f"stopping: {type(error).__name__}: {error}"[-1500:])
         record["loadavg"] = os.getloadavg()
     # The warm-up pass fixes the plan, so it is kept apart from what the plan's hash covers.
     with open(s["out"] / ("warmup.jsonl" if args.kind == "warmup" else "results.jsonl"), "a") as out:
@@ -1212,9 +1217,11 @@ def claim(rows, ratios, engine, explained):
             lines.append(f"  without {left}: {score_interval(rest)[0]:.3f}")
     unexplained = False
     for one in starved(rows, engine):
-        unexplained |= one not in explained
+        text = explained.get(one)
+        given = isinstance(text, str) and bool(text.strip())  # a blank line explains nothing
+        unexplained |= not given
         lines.append(f"  {one} sustains under {PLAN['min_sustained_over_peak']:.0%} of its own closed-loop peak: "
-                     + (f"explained: {explained[one]}" if one in explained else
+                     + (f"explained: {text}" if given else
                         "NOT EXPLAINED (explanations.json), so nothing is claimed"))
     met = all(end is not None and end / (1 + PLAN["bias_allowance"]) > PLAN["target"] for end in (low, low_capped))
     return met and not unexplained, lines

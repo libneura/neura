@@ -1,0 +1,40 @@
+// The server image of test_in_process_static_arrays (tests/server/server_host_test.py):
+// each path makes a static array the first time a request uses its class.
+import Std.App as app;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+const row_of = func(size: int, first: int) -> int[] {
+    last row = 0 .. size;
+    row[0] = first;
+    return row;
+};
+
+const sum = func(row: int[]) -> int {
+    let total = 0;
+    for (let i = 0; i < row.length; i++) {
+        total += row[i];
+    }
+    return total;
+};
+
+let Literal = class (
+    export static last row: int[] = [3, 5, 8];
+);
+
+let Returned = class (
+    export static last row: int[] = row_of(6, 40);
+);
+
+let StaticArrays = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode => app.run(serve);
+
+    let serve = func(context: app.Context) -> Result<Unit> =>
+        context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> {
+            if (request.path == "/literal") {
+                return Result<app.Response>.Ok(app.text(200, sum(Literal.row).to_string()));
+            }
+            return Result<app.Response>.Ok(app.text(200, sum(Returned.row).to_string()));
+        }));
+);

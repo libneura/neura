@@ -54,6 +54,7 @@ backend-reference-library-5
 backend-reference-overloads
 backend-reference-primitive
 backend-regalloc
+backend-reuse
 backend-secret-memory-supported
 backend-stdlib
 backend-tier

@@ -6584,6 +6584,10 @@ private:
 
     void reset_for_reuse(const RunLimits& limits) {
         heap_.reset_above(initial_handles_, text_baseline_);
+        // Static initializers of the last run added their arrays to the static
+        // region. Only the image's own objects stay: a handle left here would
+        // name whatever the next run creates under it.
+        static_handles_.erase(std::ranges::upper_bound(static_handles_, initial_handles_), static_handles_.end());
         frames_.clear();
         frames_.regions.clear();
         initialize_globals();
@@ -23754,6 +23758,12 @@ ReusableRunner::ReusableRunner(ReusableRunner&&) noexcept = default;
 ReusableRunner& ReusableRunner::operator=(ReusableRunner&&) noexcept = default;
 
 void ReusableRunner::reset() noexcept { cached_.reset(); }
+
+ReusableRunner::Held ReusableRunner::held() const noexcept {
+    if (!cached_ || !cached_->execution) return {};
+    const auto& state = *cached_->execution->state_;
+    return {state.heap_.last_handle(), state.static_handles_.size()};
+}
 
 RunResult ReusableRunner::run(const nvr::Image& image, const Bindings& bindings, RunLimits limits, TaskClock* clock) {
     if (limits.scheduler_mode == SchedulerMode::Auto) resolve_auto_scheduler(image, limits);

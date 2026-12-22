@@ -1,0 +1,73 @@
+// A chain of calls whose innermost one leaves native code, so that its
+// callers return into frames without a native activation
+// (docs/runtime/NVM.md, "Going on after a return"), and whose callers make
+// host requests, allocate, and compute with floats on the way back. Each
+// caller holds an object over its call that only a local names. The number of
+// arguments is the number of rounds; none is five.
+// tests/backend/tier3_host_tests.cpp serves the services of probe/ and runs it
+// at every tier.
+import Std.Core.StringBuilder as builders;
+import Std.Probe.NativeHost as native;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    let Node = class (
+        export let value: int64 = 0;
+        export let next: Node? = nil;
+    );
+
+    let Scale = class (
+        export let value: float64 = 1.0;
+    );
+
+    let Piece = "abcdefghijklmnopqrstuvwxyz";
+
+    let climb = func(
+        builder: builders.StringBuilder,
+        names: List<string>,
+        scale: Scale,
+        depth: int64,
+        round: int64
+    ) -> int64 {
+        let kept = new Node();
+        kept.value = depth * 5 + round;
+        if (depth == 0) {
+            builder.append(Piece);
+            return round;
+        }
+        let inner = climb(builder, names, scale, depth - 1, round);
+        let total = inner * 3 + kept.value;
+        if (depth % 3 != 0) {
+            match (native.count(depth, names)) {
+                native.CountOutcome.Ok(value) => {
+                    total = total + value;
+                },
+                native.CountOutcome.Error(code) => {
+                    total = total - (code as int64);
+                },
+            }
+        }
+        scale.value = scale.value / 3.0 + ((total % 1000) as float64) * 0.1;
+        return total % 1000003;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let rounds = if (args.length == 0) 5 as int64 else args.length as int64;
+        let names: List<string> = new;
+        let builder = builders.create();
+        let scale = new Scale();
+        let total: int64 = 0;
+        for (let round: int64 = 0; round < rounds; round = round + 1) {
+            names.append(round.to_string());
+            total = total + climb(builder, names, scale, 7, round);
+        }
+        let line = builder.to_string() + " " + total.to_string() + " " + scale.value.to_string();
+        match (native.write(line, true)) {
+            native.DoneOutcome.Ok => {},
+            native.DoneOutcome.Error(code) => {
+                total = total + (code as int64);
+            },
+        }
+        return if (total % 2 == 0) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

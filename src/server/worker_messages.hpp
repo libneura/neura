@@ -9,6 +9,7 @@
 #include "platform/socket.hpp"
 #include "server/worker_wire.hpp"
 
+#include <memory>
 #include <chrono>
 #include <optional>
 #include <span>
@@ -51,8 +52,9 @@ class Channel {
 public:
     enum class Status { Ok, Closed, TimedOut, Failed };
 
-    // Takes ownership of `descriptor`, a connected stream socket.
-    Channel(platform::native_socket descriptor, PeerRole role, WorkerIdentity expected);
+    // Takes ownership of `descriptor`, a connected stream socket. Without
+    // `nonblocking`, which says it already is, the channel makes it so.
+    Channel(platform::native_socket descriptor, PeerRole role, WorkerIdentity expected, bool nonblocking = false);
     ~Channel();
     Channel(const Channel&) = delete;
     Channel& operator=(const Channel&) = delete;
@@ -63,6 +65,10 @@ public:
     // the channel's state machine.
     Status send_complete_response(std::span<const std::uint8_t> head, std::span<const std::uint8_t> body,
                                   Clock::time_point deadline);
+    // Assign and the BodyEnd of a request without a body, in one write.
+    // `assigned` says that the whole Assign frame was written, whatever
+    // became of the rest: the worker may then run the request.
+    Status send_without_body(std::span<const std::uint8_t> assign, Clock::time_point deadline, bool& assigned);
     // The next complete frame; on any other status, nothing.
     std::optional<Frame> receive(Clock::time_point deadline);
     // The next frame if it is complete without waiting; nothing otherwise,
@@ -86,6 +92,12 @@ public:
     void read_while_sending(bool enabled) { read_while_sending_ = enabled; }
 
 private:
+    static constexpr std::size_t receive_bytes = 64 * 1024;
+
+    bool append_frame(std::vector<std::uint8_t>& wire, FrameKind kind, std::span<const std::uint8_t> payload);
+    Status write_all(std::span<const std::uint8_t> wire, Clock::time_point deadline, std::size_t* taken = nullptr);
+    // Receives what is there into buffer_; the result of recv(2).
+    long receive_more();
     Status fill(Clock::time_point deadline, bool wait = true);
     std::optional<Frame> receive(Clock::time_point deadline, bool wait);
 
@@ -94,6 +106,7 @@ private:
     ChannelSequence sequence_;
     FrameDecoder decoder_;
     std::vector<std::uint8_t> buffer_;
+    std::unique_ptr<std::uint8_t[]> scratch_;
     std::size_t offset_ = 0;
     Status status_ = Status::Ok;
     bool read_while_sending_ = false;

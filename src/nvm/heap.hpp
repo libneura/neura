@@ -759,6 +759,15 @@ public:
         return store_new(&item->head);
     }
 
+    // An array or list of one-byte elements holding `bytes`: the entry that
+    // create_collection makes of the same elements.
+    std::uint64_t create_byte_collection(EntryKind kind, std::uint32_t type, std::string_view bytes) {
+        reserve_handle();
+        auto* item = new_collection(kind, type, ElementWidth::W1, ElementWidth::W1, bytes.size());
+        if (!bytes.empty()) std::memcpy(item->data, bytes.data(), bytes.size());
+        return store_new(&item->head);
+    }
+
     // An array or list of `length` copies of `fill`.
     std::uint64_t create_filled(EntryKind kind, std::uint32_t type, ElementWidth width, std::size_t length,
                                 std::uint64_t fill) {

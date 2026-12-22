@@ -4775,8 +4775,10 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_executable(neura_http_fetch_run_tests tests/host-standalone/http-fetch-runs.cpp)
         target_link_libraries(neura_http_fetch_run_tests PRIVATE neura_nvm)
         neura_target_defaults(neura_http_fetch_run_tests)
-        # Holds exchanges before they close their sockets.
-        target_link_options(neura_http_fetch_run_tests PRIVATE -Wl,--wrap=close)
+        # Holds exchanges before they close their sockets, and takes the time limit from their waits.
+        target_link_options(neura_http_fetch_run_tests PRIVATE -Wl,--wrap=close -Wl,--wrap=poll
+            -Wl,--wrap=pthread_cond_clockwait -Wl,--wrap=getaddrinfo -Wl,--wrap=recv -Wl,--wrap=shutdown
+            -Wl,--wrap=__recv_chk -Wl,--wrap=__poll_chk)
         if(NEURA_ENABLE_SERVER_TLS)
             # The test holds an exchange before it reads the CA certificates, and counts the reads.
             target_compile_definitions(neura_http_fetch_run_tests PRIVATE NEURA_TEST_TLS)

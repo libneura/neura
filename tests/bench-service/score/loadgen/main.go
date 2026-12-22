@@ -370,6 +370,9 @@ func fatal(err error) {
 	}
 }
 
+// engineModes says in the output how each -engine waits.
+var engineModes = map[string]string{"poll": "loop, never sleeps", "wait": "loop, sleeps until the next event", "net": "goroutine per connection"}
+
 // chooseEngine settles -engine auto. A stream has paced readers, which only
 // the goroutine engine has. The database and the origins of W2, W3 and W7
 // share the generator's CPUs, so nothing may poll there without a pause.
@@ -537,7 +540,7 @@ func main() {
 		confirmed += c.tot.confirmed
 		uncertain += c.tot.uncertain
 	}
-	out := []kv{{"workload", cfg.workload}, {"conns", cfg.conns}, {"engine", cfg.engine}, {"warmup_s", warmup}, {"seconds", seconds}}
+	out := []kv{{"workload", cfg.workload}, {"conns", cfg.conns}, {"engine", cfg.engine}, {"engine_mode", engineModes[cfg.engine]}, {"warmup_s", warmup}, {"seconds", seconds}}
 	for _, k := range []string{"offered", "sent", "ok", "ok_per_second", "rejected", "errors", "timeouts", "expired",
 		"overflow", "incorrect", "late", "statuses", "p50_ms", "p99_ms", "p999_ms", "max_ms", "failure_fraction",
 		"dispatch_p50_ms", "dispatch_p99_ms", "dispatch_max_ms", "conn_wait_p99_ms", "conn_wait_max_ms", "fast", "paced"} {

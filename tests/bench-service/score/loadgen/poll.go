@@ -358,6 +358,7 @@ func (l *lane) run() {
 		}
 	}
 	last, check := mono(), int64(0)
+	l.lastLook = last
 	for l.left > 0 && l.err == nil {
 		now := mono()
 		if last >= cfg.wStart && last < cfg.wEnd {

@@ -144,6 +144,8 @@ public:
         build_intervals();
         scan(RegClass::Gpr);
         scan(RegClass::Xmm);
+        fill_loops(RegClass::Gpr);
+        fill_loops(RegClass::Xmm);
         assign_stack();
         return resolve();
     }
@@ -1365,6 +1367,104 @@ private:
         const auto k = first_after(ranges, start);
         const Pos next = ranges[k].from;
         push(split(a, split_position(start, next)), start);
+    }
+
+    // ---- registers left over ----------------------------------------------
+
+    // The scan sends a value to memory without knowing which registers the
+    // rest of its loop leaves free: one that only frame states read goes
+    // there at once (used_in_loop), and would be stored on every iteration.
+    // After the scan, each part in memory that starts inside a loop, and is
+    // all of the vreg that the loop keeps in memory, takes a register that
+    // nothing else uses where the part lives in that loop. The part of its
+    // life after the loop stays in memory, so the value is stored where the
+    // loop is left. Inner loops choose first. No value that has a register
+    // loses it.
+    void fill_loops(RegClass cls) {
+        struct Want {
+            std::uint32_t depth;
+            Pos start;
+            std::uint32_t id;
+        };
+        std::vector<Want> wanted;
+        for (std::uint32_t id = 0; id < intervals_.size(); ++id) {
+            const auto& it = intervals_[id];
+            if (it.cls != cls || !it.spilled || it.vreg == kNone || it.ranges.empty()) continue;
+            const auto def = def_inst_[it.vreg];
+            if (def >= 0 && f_.blocks[def_block_[it.vreg]].insts[static_cast<std::size_t>(def)].frame_load) continue;
+            const auto depth = depth_[block_containing(it.start())];
+            if (depth != 0) wanted.push_back({depth, it.start(), id});
+        }
+        if (wanted.empty()) return;
+        std::sort(wanted.begin(), wanted.end(), [](const Want& a, const Want& b) {
+            if (a.depth != b.depth) return a.depth > b.depth;
+            return a.start != b.start ? a.start < b.start : a.id < b.id;
+        });
+
+        cls_ = cls;
+        std::array<std::vector<Range>, 16> taken;
+        const auto by_start = [](const Range& a, const Range& b) { return a.from < b.from; };
+        for (const auto& it : intervals_) {
+            if (it.cls != cls || it.reg < 0) continue;
+            auto& ranges = taken[static_cast<std::size_t>(it.reg)];
+            ranges.insert(ranges.end(), it.ranges.begin(), it.ranges.end());
+        }
+        for (const auto r : regs_mask(cls)) {
+            const auto& fixed = fixed_ranges(r);
+            taken[r].insert(taken[r].end(), fixed.begin(), fixed.end());
+            std::sort(taken[r].begin(), taken[r].end(), by_start);
+        }
+
+        for (const auto& want : wanted) {
+            const Pos start = want.start;
+            const Pos loop_end = innermost_loop_end(start);
+            if (other_part_in_memory(want.id)) continue;
+            std::vector<Range> ranges;
+            for (const auto& range : intervals_[want.id].ranges) {
+                if (range.from >= loop_end) break;
+                ranges.push_back({range.from, std::min(range.to, loop_end)});
+            }
+            const auto free = [&](std::uint8_t r) { return intersection(taken[r], ranges, start) == kNever; };
+            int reg = hint_for(want.id);
+            if (reg < 0 || !free(static_cast<std::uint8_t>(reg))) {
+                reg = -1;
+                for (const auto r : regs_mask(cls)) {
+                    if (free(r)) {
+                        reg = r;
+                        break;
+                    }
+                }
+            }
+            if (reg < 0) continue;
+            if (intervals_[want.id].end() > loop_end) intervals_[split(want.id, loop_end)].spilled = true;
+            intervals_[want.id].spilled = false;
+            intervals_[want.id].reg = reg;
+            auto& own = taken[static_cast<std::size_t>(reg)];
+            own.insert(own.end(), ranges.begin(), ranges.end());
+            std::sort(own.begin(), own.end(), by_start);
+        }
+    }
+
+    // Whether the vreg of part `id` is in memory elsewhere in the innermost
+    // loop around the part's start, or right before it (a call that destroys
+    // the registers makes such parts): a register for this part alone would
+    // cost a load or a store in the loop and save none.
+    bool other_part_in_memory(std::uint32_t id) const {
+        const auto& it = intervals_[id];
+        const Loop& loop = *innermost_loop(it.start());
+        const Pos begin = start_[loop.body.front()], end = start_[loop.body.back() + 1];
+        return std::any_of(parts_[it.vreg].begin(), parts_[it.vreg].end(), [&](std::uint32_t p) {
+            const auto& other = intervals_[p];
+            return p != id && other.spilled && ((other.start() < end && other.end() > begin) || other.end() == it.start());
+        });
+    }
+
+    std::vector<std::uint8_t> regs_mask(RegClass cls) const {
+        std::vector<std::uint8_t> regs;
+        for (std::uint8_t r = 0; r < 16; ++r) {
+            if ((allocatable(f_, cls) >> r) & 1U) regs.push_back(r);
+        }
+        return regs;
     }
 
     // ---- stack locations --------------------------------------------------

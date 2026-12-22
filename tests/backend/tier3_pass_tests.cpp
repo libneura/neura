@@ -2544,6 +2544,77 @@ NEURA_TEST(tier3, an_allocation_may_change_all_three_fields_of_a_soft_cell_and_n
     }
 }
 
+// An object keeps its initialized fields initialized, and no collection
+// changes one: in a loop whose safepoints free no entry, the check of a field
+// and a reference read from it leave with the lookup, as long as a frame names
+// the reference wherever the loop collects. They stay when the loop writes the
+// field, when a safepoint's frame does not name the reference, when the image
+// has soft cells (an eviction clears one's fields), and after an op that may
+// free the entry.
+NEURA_TEST(tier3, a_reference_field_read_leaves_a_loop_whose_safepoints_keep_it_as_a_root) {
+    enum class Case { Moves, Written, Unrooted, SoftCells };
+    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
+        for (const auto which : {Case::Moves, Case::Written, Case::Unrooted, Case::SoftCells}) {
+            const std::string what = std::string(effect_name(op)) + ", case " + std::to_string(static_cast<int>(which));
+            std::uint32_t entry = 0, init = 0, read = 0;
+            LoopOptions options;
+            options.bound = false;
+            auto l = counted_loop(options, [&](Loop& loop) {
+                auto& ir = loop.ir;
+                ir.image.layouts.push_back({nvr::absent, {1}});
+                if (which == Case::SoftCells) {
+                    nvr::Block block;
+                    nvr::Exit exit;
+                    exit.kind = nvr::ExitKind::State;
+                    exit.operation = nvr::StateOp::RegisterSoftCell;
+                    block.exits.push_back(exit);
+                    ir.image.functions[0].blocks.push_back(block);
+                }
+                t3::TypeTest object;
+                object.kind = static_cast<std::uint8_t>(nvm::EntryKind::Object);
+                object.types = {0};
+                object.words = 1;
+                ir.f.type_tests.push_back(object);
+                entry = lookup_of(ir, loop.body, loop.n, loop.body_state);
+                kind_check_of(ir, loop.body, entry, ir.f.type_tests.size() - 1, loop.body_state);
+                t3::Inst check;
+                check.op = t3::Op::CheckInit;
+                check.operands[0] = entry;
+                check.flags = t3::Checked;
+                check.state = loop.body_state;
+                init = ir.add(loop.body, check);
+                read = entry_read(ir, loop.body, t3::Op::LoadField, {t3::Type::Ref, 64}, entry);
+                const auto held = which == Case::Unrooted
+                                      ? loop.body_state
+                                      : ir.state(2, loop.c, {{0, read}, {1, loop.n}});
+                ir.effect(loop.body, op, held, op == t3::Op::StateCall ? t3::none : loop.c);
+                if (which == Case::Written) {
+                    t3::Inst store;
+                    store.op = t3::Op::StoreField;
+                    store.operands[0] = entry;
+                    store.operands[1] = loop.n;
+                    store.flags = t3::Effect;
+                    ir.add(loop.body, store);
+                }
+                const auto later = ir.block(7);
+                ir.jump(loop.body, later);
+                const auto one = ir.konst(later, 1);
+                loop.next = ir.lift(later, Opcode::AddWrapping, false, loop.i, one);
+                loop.latch = later;
+            });
+            auto& ir = l->ir;
+            make_reference(ir, 1, {l->n, l->first.slot[1], l->middle.slot[1]});
+            d3::hoist_invariants(ir.image, ir.f, ir.counts);
+            const bool init_moves = keeps_entries(op) && which != Case::Written;
+            const bool read_moves = keeps_entries(op) && which == Case::Moves;
+            check_equal(ir.block_of(entry) != l->body, keeps_entries(op), what + ": the lookup");
+            check_equal(ir.block_of(init) != l->body, init_moves, what + ": the check of the field");
+            check_equal(ir.block_of(read) != l->body, read_moves, what + ": the read of the field");
+            if (read_moves) check_equal(ir.block_of(read), preheader_of(ir, l->head), what + ": the read is in the preheader");
+        }
+    }
+}
+
 NEURA_TEST(tier3, a_loop_that_can_be_entered_in_its_middle_is_left_alone) {
     std::uint32_t invariant = 0;
     LoopOptions options;

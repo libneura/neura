@@ -709,7 +709,7 @@ private:
 
     // Ends a COPY that has begun; the library has no way to carry its data.
     // Told that none comes, the server fails a COPY FROM STDIN like any other
-    // statement, and the connection stays. What COPY TO STDOUT still sends has
+    // statement, and the connection stays once it has answered. What COPY TO STDOUT still sends has
     // no bound, so it is cancelled and the connection is not used again:
     // closing it rolls back a transaction, even when the COPY ended first.
     Status refuse_copy(PGresult* result, const Wait& wait) {
@@ -720,6 +720,9 @@ private:
             after.deadline = std::min(wait.deadline, Clock::now() + std::chrono::seconds(5));
             if (PQputCopyEnd(connection_, "the client sends no COPY data") == 1 && flush(after)) {
                 while (PGresult* rest = next_until(after)) PQclear(rest);
+                // Only a server that is ready for the next command is.
+                const auto state = PQtransactionStatus(connection_);
+                if (state != PQTRANS_IDLE && state != PQTRANS_INERROR) broken_ = true;
             } else {
                 broken_ = true;
             }

@@ -102,8 +102,8 @@ public:
 
     int port() const { return port_; }
 
-    // Acts once, at the statement whose text is `at` ("Sync" for a Sync),
-    // after `skip` earlier ones.
+    // Acts once, at the statement whose text is `at` ("Sync" for a Sync,
+    // "CopyFail" for the end of a COPY without data), after `skip` earlier ones.
     void arm(Fault fault, std::string at, std::string text = {}, int skip = 0) {
         std::lock_guard lock(mutex_);
         fault_ = fault;
@@ -288,6 +288,7 @@ private:
         if (whole[0] == 'P') at = whole.find('\0', at) + 1;
         if (whole[0] == 'P' || whole[0] == 'Q') statement = whole.c_str() + at;
         else if (whole[0] == 'S') statement = "Sync";
+        else if (whole[0] == 'f') statement = "CopyFail";
         else return Fault::None;
         std::lock_guard lock(mutex_);
         if (statement != "Sync") reset_completed_ = false;
@@ -968,9 +969,18 @@ void test_copy_is_refused(Fixture& f) {
                         const auto answer = cursor ? client.query(lease, statement) : client.execute(lease, statement);
                         check(answer.code == host_error::unsupported && answer.detail.starts_with(refused),
                               what + ": " + answer.outcome());
-                        const auto next = client.execute(lease, "INSERT INTO lease_log VALUES ('copied')");
-                        if (transaction || !in) check(!next.ok, what + ": the next statement: " + next.outcome());
-                        if (transaction) check(!client.commit(lease).ok, what + ": COMMIT");
+                        // Not OutcomeUnknown at COMMIT: it was never sent, with
+                        // or without a statement in between.
+                        const auto later = in ? host_error::invalid_input : host_error::connection_reset;
+                        if (!cursor) {
+                            const auto next = client.execute(lease, "INSERT INTO lease_log VALUES ('copied')");
+                            check(transaction || !in ? next.code == later : next.ok,
+                                  what + ": the next statement: " + next.outcome());
+                        }
+                        if (transaction) {
+                            const auto committed = client.commit(lease);
+                            check(committed.code == later, what + ": COMMIT: " + committed.outcome());
+                        }
                         check(client.release(lease).ok, what + ": release");
                     }
                     check(sql::Clock::now() - started < 10s, what + ": it ended at once");
@@ -983,6 +993,40 @@ void test_copy_is_refused(Fixture& f) {
                     f.observe("DELETE FROM lease_log WHERE v = 'copied'");
                 }
             }
+        }
+    }
+    // The server is told that no data comes, but its answer is late, or never
+    // comes: the connection's state is then not known, so it goes.
+    for (const auto fault : {Fault::Stall, Fault::Cut, Fault::Lose}) {
+        for (const bool transaction : {false, true}) {
+            const auto what = "COPY FROM without an answer to its end, fault " + std::to_string(static_cast<int>(fault)) +
+                              (transaction ? ", in a transaction" : "");
+            const auto before = f.next_lease_is_clean("before " + what);
+            const auto started = sql::Clock::now();
+            {
+                Client client(f.engine, false, fault == Fault::Stall ? 500ms : 20s);
+                const auto lease = client.acquire();
+                if (transaction) {
+                    check(client.begin(lease).ok, what + ": begin");
+                    check(client.execute(lease, "INSERT INTO lease_log VALUES ('copied')").ok, what + ": insert");
+                }
+                f.relay.arm(fault, "CopyFail");
+                const auto answer = client.execute(lease, "COPY lease_log FROM STDIN");
+                check(answer.code == host_error::unsupported, what + ": " + answer.outcome());
+                check(f.relay.fired(), what + ": the fault was used");
+                check(sql::Clock::now() - started < 3s, what + ": it ended with the deadline");
+                // From here on the late answer may arrive.
+                f.relay.disarm();
+                const auto next = client.execute(lease, "INSERT INTO lease_log VALUES ('copied')");
+                if (fault != Fault::Stall) check(next.code == host_error::connection_reset, what + ": then " + next.outcome());
+                if (transaction) {
+                    const auto committed = client.commit(lease);
+                    check(committed.code == host_error::connection_reset, what + ": COMMIT: " + committed.outcome());
+                }
+            }
+            check(f.next_lease_is_clean(what) != before, what + ": the connection was kept");
+            check_equal(f.observe("SELECT count(*)::text FROM lease_log WHERE v = 'copied'"), "ok 0",
+                        what + ": nothing was committed");
         }
     }
     // A migration script is a simple query of several statements.

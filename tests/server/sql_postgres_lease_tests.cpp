@@ -7,7 +7,10 @@
 // with the password in NEURA_SQL_TEST_PASSWORD. The sessions run in this
 // process and reach the server through a relay that reads the frontend
 // messages: it counts round trips, replaces the text of a statement by one
-// that fails, holds a message back, or cuts the connection at it.
+// that fails, holds a message back, or cuts the connection at it. With
+// --pooler before the url, which then names a connection pooler, a dropped
+// connection is known by the host's new connection alone: the pooler may
+// give that one the same server process.
 // `--parity <url>` only prints the outcome of failing statements, to compare
 // two builds.
 
@@ -122,6 +125,8 @@ public:
     // Round trips since the last call: how often the client spoke again
     // after an answer.
     int take_trips() { return trips_.exchange(0); }
+    // Connections the host has opened, without those of its cancellations.
+    int sessions() const { return sessions_; }
     // Whether the server confirmed a DISCARD ALL outside a transaction as the
     // last thing on the newest connection, or that connection is unused.
     bool reset_completed() {
@@ -238,15 +243,16 @@ private:
                 if (!started) {
                     raw = number(std::string_view(whole).substr(4)) == 80877102; // A CancelRequest.
                     started = true;
+                    if (!raw) ++sessions_;
                 } else {
                     switch (act(whole)) {
                     case Fault::Stall:
                         // What went before is answered; the rest waits.
-                        out += message('H', {});
+                        if (!out.empty()) out += message('H', {});
                         holding = true;
                         continue;
                     case Fault::Cut:
-                        out += message('H', {});
+                        if (!out.empty()) out += message('H', {});
                         if (send_all(server, out)) pass_answers(client, server);
                         return;
                     case Fault::Lose:
@@ -300,6 +306,7 @@ private:
     int port_ = 0;
     std::atomic<bool> stopping_{false};
     std::atomic<int> trips_{0};
+    std::atomic<int> sessions_{0};
     std::thread acceptor_;
     std::vector<std::thread> threads_; // Used by the acceptor, then by the destructor.
     std::mutex mutex_;
@@ -408,8 +415,8 @@ constexpr auto backend = "SELECT pg_backend_pid()::text";
 constexpr auto mode = "SELECT current_setting('transaction_read_only')";
 
 struct Fixture {
-    explicit Fixture(const std::string& url)
-        : database(url), relay(database.server_port), engine({database.pool(relay.port())}),
+    Fixture(const std::string& url, bool behind_pooler)
+        : pooler(behind_pooler), database(url), relay(database.server_port), engine({database.pool(relay.port())}),
           direct({database.pool(database.server_port)}) {
         Client setup(direct, false);
         const auto lease = setup.acquire();
@@ -444,10 +451,10 @@ struct Fixture {
     }
 
     // The next lease of the pool's one connection finds nothing of the last.
-    // Returns its backend's process id.
+    // Returns which connection it is.
     std::string next_lease_is_clean(const std::string& what) {
         relay.disarm();
-        std::string process;
+        std::string connection;
         for (const bool read_only : {true, false}) {
             Client client(engine, read_only);
             const auto lease = client.acquire();
@@ -458,13 +465,15 @@ struct Fixture {
                         what + ": the next lease's access mode");
             const auto last = client.query(lease, "SELECT lastval()::text");
             check(!last.ok, what + ": the next lease sees a sequence value: " + last.outcome());
-            const auto found = client.query(lease, backend).value;
-            check(process.empty() || process == found, what + ": a clean connection was not kept");
-            process = found;
+            auto found = std::to_string(relay.sessions());
+            if (!pooler) found += " to process " + client.query(lease, backend).value;
+            check(connection.empty() || connection == found, what + ": a clean connection was not kept");
+            connection = found;
         }
-        return process;
+        return connection;
     }
 
+    bool pooler;
     Database database;
     Relay relay;
     sql::Engine engine;
@@ -998,12 +1007,14 @@ void print_parity(Fixture& f) {
 } // namespace
 
 int main(int argc, char** argv) try {
-    const bool parity = argc == 3 && std::string_view(argv[1]) == "--parity";
-    if (argc != 2 && !parity) {
-        std::cerr << "usage: neura_sql_postgres_lease_tests [--parity] <url>\n";
+    const std::string_view option = argc == 3 ? argv[1] : "";
+    const bool parity = option == "--parity";
+    const bool pooler = option == "--pooler";
+    if (argc != 2 && !parity && !pooler) {
+        std::cerr << "usage: neura_sql_postgres_lease_tests [--parity | --pooler] <url>\n";
         return 2;
     }
-    Fixture fixture(argv[argc - 1]);
+    Fixture fixture(argv[argc - 1], pooler);
     if (parity) {
         print_parity(fixture);
         return 0;

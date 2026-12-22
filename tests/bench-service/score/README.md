@@ -80,6 +80,55 @@ slow (`-control-delay`, `-control-delay-every`, `-control-pause`,
 `-control-pause-every`), so that the generator's figures can be checked
 against known delays; on SIGTERM it prints how many requests it served.
 
+### How the engine of each workload is chosen
+
+Fixed on 22 December 2026, before the windows it is applied to. W1 uses
+`poll` with two threads, decided earlier from its control. W9 and W10 use
+`net`, the only engine with paced readers. For the others, at least eight
+windows per engine in rotated order, and nothing measured on Neura or Java:
+
+1. Dispatch p99 against the control server is within a tenth of the
+   workload's limit in every window. If no engine manages that, the one with
+   the most such windows stays. This does not make the workload measurable:
+   the control rule of the plan still decides that, and it is reported as
+   open.
+2. Among those, the lowest median p99 wins. For W4 and W8 it is the control's
+   response p99. For W2, W3 and W7 it is the p99 of the dependency, asked
+   directly by a separate client on the service's CPUs at a low rate, while
+   the engine drives the control server beside it. The same probe without a
+   generator gives the zero.
+3. If the engines do not differ significantly (Mann-Whitney over the windows,
+   p > 0.05), W4 and W8 take `poll` and W2, W3 and W7 take `wait`, which uses
+   less of the CPUs that the dependency needs.
+
+One engine per workload, the same for every service. `steal_ms` is published
+per window; no window is dropped for it.
+
+### Can this machine measure it? Run the control first
+
+The control answers how late a server that does nothing already is. If it
+does not pass, the limit cannot be judged on that machine, for either side.
+On the 4-CPU virtual machine of 22 December 2026 (service on CPUs 0-1,
+generator on 2-3) it mostly fails for W1. `poll` against a server that does
+nothing, nine windows of 2 s per rate, median and range in ms:
+
+| requests/s | response p99 | dispatch p99 |
+| ---: | ---: | ---: |
+| 5,000 | 1.6 (0.32-6.1) | 0.12 (0.03-1.9) |
+| 20,000 | 0.75 (0.17-4.8) | 0.11 (0.05-1.1) |
+| 40,000 | 2.1 (0.92-10.7) | 0.18 (0.09-0.27) |
+| 60,000 | 5.2 (1.6-101) | 0.16 (0.08-0.35) |
+
+W1 allows 2 ms, and its control 0.5 ms. Response p99 rose with the time the
+hypervisor took the CPUs away (`steal_ms`; rank correlation 0.86 at 5,000/s and
+0.84 at 20,000/s, weaker at higher rates and in another run). Keeping the
+service's CPUs from halting, a shorter scheduling slice and a server that never
+sleeps did not help; real-time priority made it worse, because the kernel then
+leaves the CPU idle for 50 ms of every second.
+
+Two settings of the machine matter: `kernel.sched_autogroup_enabled` must be
+0, or nice has no effect between sessions, and nothing else may run.
+
 One-shot has one round, the other engines three (more while the interval
 of the in-process score is wider than +/-7%). The interval uses Student's t
 with Welch-Satterthwaite degrees of freedom on the log ratios. Machine

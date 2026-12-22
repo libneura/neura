@@ -18,6 +18,7 @@
 #include "server/prepared_mux_worker.hpp"
 #ifdef __linux__
 #include "server/prepared_mux_supervisor.hpp"
+#include "server/http_admission.hpp"
 #include "server/http_reactor.hpp"
 #include "server/http_writer_bridge.hpp"
 #endif
@@ -628,7 +629,7 @@ std::string format_request_id(std::uint64_t prefix, std::uint64_t number) {
     return text;
 }
 
-class Host {
+class Host final : public http::Admission {
 public:
     Host(HostOptions options, fs::path executable, SqlHost& sql, std::optional<WebBundle> web)
         : options_(std::move(options)), executable_(std::move(executable)), sql_(sql), web_(std::move(web)),
@@ -809,6 +810,25 @@ public:
         // Paired with response_written(), which the connection calls once
         // this response has been written or has failed.
         ++in_flight_;
+        handle_received(head, body, writer, head_deadline, peer, secure, Verdict::Handler);
+    }
+
+    // handle() for a request counted by received(), which admit() may have
+    // decided on.
+    void handle_received(const http::RequestHead& head, http::RequestBody& body, http::ResponseWriter& writer,
+                         http::ConnectionClock::time_point head_deadline, const std::string& peer, bool secure,
+                         Verdict verdict) {
+        // The S-1 slot is held until the request's worker has been reaped
+        // or returned to the bounded S-2 queue after teardown.
+        bool slot_held = verdict == Verdict::Admitted;
+        struct Release {
+            Host& host;
+            bool& held;
+            const std::string& peer;
+            ~Release() {
+                if (held) host.release(peer);
+            }
+        } release{*this, slot_held, peer};
         const auto deadline = head_deadline - http::host_deadline_margin;
         // A request with a body takes no S-1 slot until its first body byte
         // has arrived (S-15 bounds that wait): a client that sends heads and
@@ -821,41 +841,19 @@ public:
             if (!prefetched->ready()) return;
         }
         http::RequestBody& request_body = prefetched ? static_cast<http::RequestBody&>(*prefetched) : body;
-        // With `origin` configured, only a Host it names is served: a page
-        // on another name that resolves here (DNS rebinding) reaches nothing.
-        // --local-hosts allows only a loopback name with a listener's port.
-        if (!sessions_.origins().empty() || !local_hosts_.empty()) {
-            const http::Header* host = nullptr;
-            std::size_t hosts = 0;
-            for (const auto& header : head.headers) {
-                if (header.name != "host") continue;
-                host = &header;
-                ++hosts;
-            }
-            if (hosts != 1 || !sessions_.allowed_host(host->value) ||
-                (!local_hosts_.empty() && std::ranges::find(local_hosts_, lowercase(host->value)) == local_hosts_.end())) {
-                count_response(421);
-                write_buffered(writer, misdirected());
-                return;
-            }
+        if (!serves_host(head)) {
+            count_response(421);
+            write_buffered(writer, misdirected());
+            return;
         }
-        if (!admit(deadline, peer)) {
+        if (verdict == Verdict::Handler) slot_held = admit(deadline, peer);
+        // A slot granted too late, in admit() or while the request was queued, serves nothing.
+        if (!slot_held || (verdict == Verdict::Admitted && Clock::now() >= deadline)) {
             count_response(503);
             ++metrics_.rejected;
             write_buffered(writer, unavailable());
             return;
         }
-        // The S-1 slot is held until the request's worker has been reaped
-        // or returned to the bounded S-2 queue after teardown.
-        bool slot_held = true;
-        struct Release {
-            Host& host;
-            bool& held;
-            const std::string& peer;
-            ~Release() {
-                if (held) host.release(peer);
-            }
-        } release{*this, slot_held, peer};
 
         const auto route = web_ ? web_->route(head) : WebRoute{};
         if (route.kind == WebRoute::Kind::File || route.kind == WebRoute::Kind::Development) {
@@ -989,7 +987,48 @@ public:
     void begin_drain() {
         std::lock_guard lock(admission_mutex_);
         draining.store(true, std::memory_order_seq_cst);
-        for (auto* waiter : slot_waiters_) waiter->wake.notify_one();
+        for (auto place = slot_waiters_.begin(); place != slot_waiters_.end();) {
+            const auto here = place++;
+            if (auto* request = (*here)->request) {
+                end_wait(here);
+                request->decided(Verdict::Refused);
+            } else {
+                (*here)->wake.notify_one();
+            }
+        }
+    }
+
+    // http::Admission, for the event loops: the same limits, with a waiter in
+    // the same S-3 queue that is told of its slot instead of a thread woken.
+    void received() override { ++in_flight_; }
+
+    std::optional<Verdict> admit(const http::RequestHead& head, const std::string& peer, Waiter& request) override {
+        if (!serves_host(head)) return Verdict::Handler; // Answered 421, whatever runs.
+        if (admit_at_once(peer)) return Verdict::Admitted;
+        auto waiter = std::make_unique<SlotWaiter>(peer);
+        waiter->request = &request;
+        slow_waiters_.fetch_add(1, std::memory_order_seq_cst);
+        std::lock_guard lock(admission_mutex_);
+        const auto verdict = admit_locked(peer);
+        if (verdict == Verdict::Handler) {
+            slot_waiters_.push_back(waiter.release());
+            return std::nullopt;
+        }
+        slow_waiters_.fetch_sub(1, std::memory_order_seq_cst);
+        return verdict;
+    }
+
+    bool withdraw(Waiter& request) override {
+        std::lock_guard lock(admission_mutex_);
+        const auto place = std::ranges::find(slot_waiters_, &request, &SlotWaiter::request);
+        if (place == slot_waiters_.end()) return false;
+        end_wait(place);
+        return true;
+    }
+
+    void abandon(const std::string& peer, Verdict verdict) override {
+        if (verdict == Verdict::Admitted) release(peer);
+        --in_flight_;
     }
 
     void log(std::uint32_t level, std::string_view id, std::string_view message,
@@ -1130,6 +1169,22 @@ public:
     }
 
 private:
+    // With `origin` configured, only a Host it names is served: a page on
+    // another name that resolves here (DNS rebinding) reaches nothing.
+    // --local-hosts allows only a loopback name with a listener's port.
+    bool serves_host(const http::RequestHead& head) const {
+        if (sessions_.origins().empty() && local_hosts_.empty()) return true;
+        const http::Header* host = nullptr;
+        std::size_t hosts = 0;
+        for (const auto& header : head.headers) {
+            if (header.name != "host") continue;
+            host = &header;
+            ++hosts;
+        }
+        return hosts == 1 && sessions_.allowed_host(host->value) &&
+               (local_hosts_.empty() || std::ranges::find(local_hosts_, lowercase(host->value)) != local_hosts_.end());
+    }
+
     static http::BufferedResponse misdirected() {
         http::BufferedResponse response;
         response.status = 421;
@@ -1168,8 +1223,9 @@ private:
         return found == held_by_client_.end() || found->second < client_workers_;
     }
 
-    bool admit(Clock::time_point deadline, const std::string& peer) {
-        if (Clock::now() >= deadline) return false;
+    // Without the lock: when no client can reach S-16 before S-1 is full and
+    // nobody waits.
+    bool admit_at_once(const std::string& peer) {
         if (client_workers_ >= options_.max_workers && !draining.load(std::memory_order_acquire) &&
             slow_waiters_.load(std::memory_order_acquire) == 0) {
             if (try_acquire_running()) {
@@ -1180,25 +1236,41 @@ private:
                 release(peer);
             }
         }
+        return false;
+    }
+
+    // A slot, a refusal, or neither: then the request is counted in S-3 and
+    // the caller puts it into slot_waiters_. Called with admission_mutex_
+    // held and slow_waiters_ raised.
+    Verdict admit_locked(const std::string& peer) {
+        if (draining.load(std::memory_order_acquire)) return Verdict::Refused;
+        if (slot_fits(peer) && try_acquire_running()) {
+            if (client_workers_ < options_.max_workers) ++held_by_client_[peer];
+            return Verdict::Admitted;
+        }
+        if (waiting_.load(std::memory_order_relaxed) >= options_.max_queue) return Verdict::Refused;
+        waiting_.fetch_add(1, std::memory_order_relaxed);
+        return Verdict::Handler;
+    }
+
+    bool admit(Clock::time_point deadline, const std::string& peer) {
+        if (Clock::now() >= deadline) return false;
+        if (admit_at_once(peer)) return true;
         slow_waiters_.fetch_add(1, std::memory_order_seq_cst);
         struct SlowGuard {
             std::atomic<std::size_t>& count;
             ~SlowGuard() { count.fetch_sub(1, std::memory_order_seq_cst); }
         } slow_guard{slow_waiters_};
         std::unique_lock lock(admission_mutex_);
-        if (draining.load(std::memory_order_acquire)) return false;
-        if (slot_fits(peer) && try_acquire_running()) {
-            if (client_workers_ < options_.max_workers) ++held_by_client_[peer];
-            return true;
-        }
-        if (waiting_.load(std::memory_order_relaxed) >= options_.max_queue) return false;
-        waiting_.fetch_add(1, std::memory_order_relaxed);
+        if (const auto verdict = admit_locked(peer); verdict != Verdict::Handler) return verdict == Verdict::Admitted;
         SlotWaiter self(peer);
         const auto place = slot_waiters_.insert(slot_waiters_.end(), &self);
-        // In the queue, so the slot can be granted meanwhile.
-        lock.unlock();
-        neura::platform::before_blocking();
-        lock.lock();
+        if (neura::platform::blocking_hook != nullptr) {
+            // In the queue, so the slot can be granted meanwhile.
+            lock.unlock();
+            neura::platform::before_blocking();
+            lock.lock();
+        }
         for (;;) {
             if (self.granted || draining.load(std::memory_order_acquire)) break;
             if (self.wake.wait_until(lock, deadline) == std::cv_status::timeout) break;
@@ -1215,6 +1287,36 @@ private:
         return false;
     }
 
+    // A request waiting for an S-1 slot, in slot_waiters_ while it waits.
+    struct SlotWaiter {
+        explicit SlotWaiter(const std::string& waiting) : peer(waiting) {}
+        const std::string& peer;
+        std::condition_variable wake;
+        bool granted = false; // Direct FIFO slot handoff from release_locked().
+        Waiter* request = nullptr; // Of an event loop, which is told instead of woken; the list owns this then.
+    };
+
+    // Ends the wait of a request of the event loops: it leaves S-3. Called
+    // with admission_mutex_ held.
+    void end_wait(std::list<SlotWaiter*>::iterator place) {
+        delete *place;
+        slot_waiters_.erase(place);
+        waiting_.fetch_sub(1, std::memory_order_relaxed);
+        slow_waiters_.fetch_sub(1, std::memory_order_seq_cst);
+    }
+
+    // Gives a waiter the slot taken for it. Called with admission_mutex_ held.
+    void grant(std::list<SlotWaiter*>::iterator place) {
+        auto& waiter = **place;
+        if (auto* request = waiter.request) {
+            end_wait(place);
+            request->decided(Verdict::Admitted);
+        } else {
+            waiter.granted = true;
+            waiter.wake.notify_one();
+        }
+    }
+
     // Transfers the freed slot directly to the first eligible waiter in FIFO
     // arrival order so keep-alive connections cannot starve waiting peers.
     // Called with admission_mutex_ held.
@@ -1227,15 +1329,14 @@ private:
             }
         }
         if (!draining.load(std::memory_order_acquire)) {
-            for (auto* waiter : slot_waiters_) {
-                if (waiter->granted) continue;
+            for (auto place = slot_waiters_.begin(); place != slot_waiters_.end(); ++place) {
+                if ((*place)->granted) continue;
                 if (track_per_client) {
-                    auto& count = held_by_client_[waiter->peer];
+                    auto& count = held_by_client_[(*place)->peer];
                     if (count >= client_workers_) continue;
                     ++count;
                 }
-                waiter->granted = true;
-                waiter->wake.notify_one();
+                grant(place);
                 return;
             }
         }
@@ -1248,11 +1349,10 @@ private:
             if (slow_waiters_.load(std::memory_order_seq_cst) == 0) return;
             std::lock_guard lock(admission_mutex_);
             if (!draining.load(std::memory_order_acquire)) {
-                for (auto* waiter : slot_waiters_) {
-                    if (waiter->granted) continue;
+                for (auto place = slot_waiters_.begin(); place != slot_waiters_.end(); ++place) {
+                    if ((*place)->granted) continue;
                     if (!try_acquire_running()) return;
-                    waiter->granted = true;
-                    waiter->wake.notify_one();
+                    grant(place);
                     return;
                 }
             }
@@ -2147,6 +2247,8 @@ private:
 
     // Whether a host service of an in-process run returns without waiting for
     // anything but the client's connection, whose waits have their own hook.
+    // Nor may one leave work behind, as a fetch or a TLS connect does: the end
+    // of the run waits for that, and nothing gives the loop away there.
     static bool returns_at_once(std::string_view name) {
         return name.starts_with("neura.http.server.") || name.starts_with("neura.app.") ||
                name.starts_with("neura.sql.") || // InProcessSqlExchange decides.
@@ -2455,6 +2557,8 @@ private:
                 add("neura_inproc_executor_handoffs_total", "counter",
                     "Event loops that changed threads: before a wait, and because of a long request.",
                     {{"{cause=\"wait\"}", stats.handed_over}, {"{cause=\"long\"}", stats.taken_over}});
+                add("neura_inproc_executor_moves_total", "counter",
+                    "Connections that a busy event loop gave to an idle one.", {{"", stats.moved}});
             }
 #endif
         }
@@ -2716,13 +2820,6 @@ private:
     std::atomic<std::uint64_t> sequence_{0};
 
     std::mutex admission_mutex_;
-    // A request waiting for an S-1 slot, in slot_waiters_ while it waits.
-    struct SlotWaiter {
-        explicit SlotWaiter(const std::string& waiting) : peer(waiting) {}
-        const std::string& peer;
-        std::condition_variable wake;
-        bool granted = false; // Direct FIFO slot handoff from release_locked().
-    };
     std::list<SlotWaiter*> slot_waiters_;
     std::atomic<std::size_t> running_{0};
     std::atomic<std::size_t> waiting_{0};
@@ -3360,10 +3457,14 @@ int serve(HostOptions options, const char* argv0) {
     std::optional<http::Reactor> reactor; // After the host, which its requests use.
     if (options.executors > 0) {
         // More loops than S-1 slots could only wait for one.
-        reactor.emplace(http::Reactor::Options{std::min(options.executors, options.max_workers)},
+        http::Reactor::Options loops;
+        loops.executors = std::min(options.executors, options.max_workers);
+        loops.admission = counted;
+        reactor.emplace(loops,
                         [counted](const http::RequestHead& head, http::RequestBody& body, http::ResponseWriter& writer,
-                                  http::ConnectionClock::time_point deadline, const std::string& peer) {
-                            counted->handle(head, body, writer, deadline, peer, false);
+                                  http::ConnectionClock::time_point deadline, const std::string& peer,
+                                  http::Admission::Verdict verdict) {
+                            counted->handle_received(head, body, writer, deadline, peer, false, verdict);
                         });
         host->count_reactor(*reactor);
     }

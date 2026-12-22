@@ -2,6 +2,7 @@
 
 #include <array>
 #include <charconv>
+#include <utility>
 
 namespace neura::server::http {
 namespace {
@@ -128,8 +129,10 @@ ConnectionEnd write_failure(StreamStatus status) {
 class ConnectionBody final : public RequestBody {
 public:
     ConnectionBody(ConnectionStream& stream, RequestDecoder& decoder, std::span<char> buffer,
-                   std::string_view& unread, ConnectionClock::time_point deadline, const ConnectionLimits& limits)
-        : stream_(stream), decoder_(decoder), buffer_(buffer), unread_(unread), deadline_(deadline), pace_(limits) {}
+                   std::string_view& unread, ConnectionClock::time_point deadline, const ConnectionLimits& limits,
+                   std::optional<ReadResult> start)
+        : stream_(stream), decoder_(decoder), buffer_(buffer), unread_(unread), deadline_(deadline), pace_(limits),
+          start_(start) {}
 
     Piece read() override {
         if (ended_) return last_;
@@ -137,8 +140,9 @@ public:
         auto now = ConnectionClock::now();
         for (;;) {
             if (now >= deadline_) return end({Status::TimedOut});
-            const auto result = decoder_.consume(unread_);
-            unread_.remove_prefix(result.consumed);
+            const auto result = start_ ? *start_ : decoder_.consume(unread_);
+            if (!start_) unread_.remove_prefix(result.consumed);
+            start_.reset();
             switch (result.event) {
             case ReadEvent::Complete:
                 return end({Status::End});
@@ -197,6 +201,7 @@ private:
     std::string_view& unread_;
     ConnectionClock::time_point deadline_;
     BodyPace pace_;
+    std::optional<ReadResult> start_; // Decoded already, its bytes still in the buffer.
     bool ended_ = false;
     bool truncated_ = false;
     WakeDescriptor wake_ = no_wake;
@@ -384,6 +389,7 @@ ConnectionSession::ConnectionSession(const ConnectionLimits& limits, ConnectionC
 
 void ConnectionSession::begin_head(ConnectionClock::time_point now) {
     decoder_.reset();
+    body_start_.reset();
     head_deadline_ = now + limits_.head_timeout;
 }
 
@@ -406,6 +412,22 @@ ConnectionSession::HeadStep ConnectionSession::advance_head() {
     }
 }
 
+ConnectionSession::BodyStep ConnectionSession::advance_body() {
+    const auto& head = decoder_.head();
+    if (head.framing != BodyFraming::Chunked &&
+        (head.framing != BodyFraming::ContentLength || head.content_length == 0)) {
+        return BodyStep::Started;
+    }
+    while (!body_start_) {
+        const auto result = decoder_.consume(unread_);
+        unread_.remove_prefix(result.consumed);
+        if (result.event == ReadEvent::NeedInput) return BodyStep::NeedInput;
+        if (result.event != ReadEvent::BodyData || !result.body_data.empty()) body_start_ = result;
+    }
+    return body_start_->event == ReadEvent::BodyData || body_start_->event == ReadEvent::Complete ? BodyStep::Started
+                                                                                               : BodyStep::Broken;
+}
+
 ConnectionEnd ConnectionSession::end_of_input() {
     return decoder_.finish_input().event == ReadEvent::Closed ? ConnectionEnd::PeerClosed
                                                               : ConnectionEnd::TruncatedRequest;
@@ -425,7 +447,7 @@ std::optional<ConnectionEnd> ConnectionSession::serve_request(ConnectionStream& 
         if (sent != StreamStatus::Ready) return write_failure(sent);
     }
 
-    ConnectionBody body(stream, decoder_, buffer_, unread_, deadline, limits_);
+    ConnectionBody body(stream, decoder_, buffer_, unread_, deadline, limits_, std::exchange(body_start_, {}));
     ConnectionWriter writer(stream, head.method == "HEAD", head.connection_close, deadline, pending_);
     {
         struct Finished {

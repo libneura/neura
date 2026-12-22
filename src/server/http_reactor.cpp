@@ -9,6 +9,7 @@
 #include <condition_variable>
 #include <deque>
 #include <exception>
+#include <iterator>
 #include <list>
 #include <mutex>
 #include <optional>
@@ -17,6 +18,7 @@
 #include <sys/eventfd.h>
 #include <system_error>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -51,10 +53,14 @@ private:
     bool lingering_ = false;
 };
 
-struct Connection {
+struct Client;
+struct Loop;
+
+struct Connection final : Admission::Waiter {
     enum class State {
         Idle,      // Waiting for (the rest of) a head: in `idle`, until the head's deadline.
-        Queued,    // A head is complete or rejected: in `ready`.
+        Waiting,   // For an S-1 slot: in `waiting`, until its host's time for that ends.
+        Queued,    // A request can run or be refused: in `ready`.
         Running,   // A thread serves it. The loop touches nothing but `registered`.
         Lingering, // Its last response is written: in `lingering`, reads are discarded.
     };
@@ -63,7 +69,12 @@ struct Connection {
         : accepted(std::move(from)), peer(accepted.peer_address()), stream(accepted.release_socket()),
           session(accepted.limits(), now),
           respond([this, &handler](const RequestHead& head, RequestBody& body, ResponseWriter& writer,
-                                   Clock::time_point deadline) { handler(head, body, writer, deadline, peer); }) {}
+                                   Clock::time_point deadline) {
+              received = false;
+              handler(head, body, writer, deadline, peer, std::exchange(verdict, Admission::Verdict::Handler));
+          }) {}
+
+    void decided(Admission::Verdict given) noexcept override;
 
     AcceptedConnection accepted; // Destroyed last: the S-4 slot outlives the socket.
     const std::string peer;
@@ -74,17 +85,98 @@ struct Connection {
     // Written by the thread that serves a request, read by the loop's owner
     // once it has the connection back.
     bool ended = false;
+    bool received = false; // Counted by Admission::received(), and not yet the handler's.
+    // Written by decided() while the connection waits; read once it is over.
+    Admission::Verdict verdict = Admission::Verdict::Handler;
 
     // The rest belongs to the loop's owner.
     std::uint64_t id = 0;
+    Loop* loop = nullptr;
+    Client* client = nullptr;
     State state = State::Running; // Until its first wait for a head.
     bool rejected = false;
+    bool body_missing = false;   // While queued: no byte of the request's body has been received.
     bool registered = false;     // With the loop's epoll descriptor.
     Clock::time_point due{};     // The end of the wait, while in a list.
     Clock::time_point ready_at{}; // When the queued head was complete: S-8 runs from here.
     std::size_t linger_left = 0;
-    Connection* previous = nullptr;
+    Connection* previous = nullptr; // In the one list it is in.
     Connection* next = nullptr;
+};
+
+// The loop's connections from one address, and those of them that are queued.
+struct Client {
+    std::size_t connections = 0;
+    Connection* first = nullptr;
+    Connection* last = nullptr;
+    Client* previous = nullptr; // Among the clients with queued connections.
+    Client* next = nullptr;
+};
+
+template <typename Node>
+void link_back(Node& node, Node*& first, Node*& last) {
+    node.previous = last;
+    node.next = nullptr;
+    (last ? last->next : first) = &node;
+    last = &node;
+}
+template <typename Node>
+void link_front(Node& node, Node*& first, Node*& last) {
+    node.previous = nullptr;
+    node.next = first;
+    (first ? first->previous : last) = &node;
+    first = &node;
+}
+template <typename Node>
+void unlink(Node& node, Node*& first, Node*& last) {
+    (node.previous ? node.previous->next : first) = node.next;
+    (node.next ? node.next->previous : last) = node.previous;
+    node.previous = node.next = nullptr;
+}
+
+// The connections to serve: the clients in turn, one connection each.
+class ReadyQueue {
+public:
+    std::size_t size() const { return size_; }
+    bool empty() const { return size_ == 0; }
+    void push(Connection& connection, bool before_its_clients_others = false) {
+        auto& client = *connection.client;
+        if (client.first == nullptr) link_back(client, first_, last_);
+        if (before_its_clients_others) {
+            link_front(connection, client.first, client.last);
+        } else {
+            link_back(connection, client.first, client.last);
+        }
+        ++size_;
+    }
+    Connection& pop() {
+        auto& client = *first_;
+        auto& connection = *client.first;
+        remove(connection);
+        if (client.first != nullptr && client.next != nullptr) {
+            unlink(client, first_, last_);
+            link_back(client, first_, last_);
+        }
+        return connection;
+    }
+    // One whose turn is far off.
+    Connection& pop_last() {
+        auto& connection = *last_->last;
+        remove(connection);
+        return connection;
+    }
+
+private:
+    void remove(Connection& connection) {
+        auto& client = *connection.client;
+        unlink(connection, client.first, client.last);
+        if (client.first == nullptr) unlink(client, first_, last_);
+        --size_;
+    }
+
+    Client* first_ = nullptr;
+    Client* last_ = nullptr;
+    std::size_t size_ = 0;
 };
 
 // Connections in the order their waits end. All wait equally long, so one
@@ -103,11 +195,7 @@ public:
         (connection.next ? connection.next->previous : last_) = &connection;
         (before ? before->next : first_) = &connection;
     }
-    void remove(Connection& connection) {
-        (connection.previous ? connection.previous->next : first_) = connection.next;
-        (connection.next ? connection.next->previous : last_) = connection.previous;
-        connection.previous = connection.next = nullptr;
-    }
+    void remove(Connection& connection) { unlink(connection, first_, last_); }
 
 private:
     Connection* first_ = nullptr;
@@ -135,10 +223,14 @@ public:
         if (index >= slots_.size() || slots_[index].generation != id >> 32) return nullptr;
         return slots_[index].connection.get();
     }
-    void remove(Connection& connection) {
+    std::unique_ptr<Connection> remove(Connection& connection) {
         const auto index = static_cast<std::uint32_t>(connection.id);
-        slots_[index].connection.reset();
         free_.push_back(index);
+        return std::move(slots_[index].connection);
+    }
+    template <typename Visit>
+    void each(Visit visit) {
+        for (auto& slot : slots_) if (slot.connection) visit(*slot.connection);
     }
 
 private:
@@ -180,15 +272,26 @@ struct Loop {
     alignas(64) std::mutex inbound_mutex;
     std::vector<std::unique_ptr<Connection>> adopted;
     std::vector<Connection*> returned;
+    std::vector<Connection*> decided; // Their wait for a slot is over.
     std::atomic<bool> signalled{false}; // `wake` has been written since the last drain.
+    std::atomic<bool> sleeping{false};  // The owner has nothing to do. Cleared by whoever gives it work.
 
     // The owner's.
+    std::unordered_map<std::string, Client> clients;
     ConnectionTable connections;
     WaitList idle;
+    WaitList waiting;
     WaitList lingering;
-    std::deque<Connection*> ready;
-    std::vector<std::unique_ptr<Connection>> adopted_now; // drain()'s, kept for their capacity.
+    ReadyQueue ready;
+    std::vector<std::unique_ptr<Connection>> adopted_now; // drain()'s and give_away()'s, kept for their capacity.
     std::vector<Connection*> returned_now;
+    std::vector<Connection*> decided_now;
+    // How busy it is, for balance().
+    Clock::time_point last_end{};     // Of a request.
+    Clock::time_point busy_since{};   // Requests have followed one another without a gap.
+    std::uint64_t busy_with = 0;      // The connection of the first of them,
+    bool busy_with_others = false;    // and whether there were others.
+    std::chrono::nanoseconds cost{0}; // Of one request, averaged over the latest.
 
     void signal() {
         if (signalled.exchange(true, std::memory_order_seq_cst)) return;
@@ -197,12 +300,23 @@ struct Loop {
     }
 };
 
+void Connection::decided(Admission::Verdict given) noexcept {
+    verdict = given;
+    auto& home = *loop;
+    {
+        std::lock_guard lock(home.inbound_mutex);
+        home.decided.push_back(this);
+    }
+    // The loop may have served, moved or closed the connection by now.
+    home.signal();
+}
+
 } // namespace
 
 class Reactor::Impl {
 public:
     Impl(const Options& options, Handler handler)
-        : handler_(std::move(handler)), stall_tick_(options.stall_tick),
+        : handler_(std::move(handler)), admission_(options.admission), stall_tick_(options.stall_tick),
           kept_spares_(std::max<std::size_t>(16, 2 * options.executors)) {
         const auto count = std::max<std::size_t>(options.executors, 1);
         loops_.reserve(count);
@@ -249,6 +363,7 @@ public:
         for (const auto& loop : loops_) stats.connections += loop->assigned.load(std::memory_order_relaxed);
         stats.handed_over = handed_over_.load(std::memory_order_relaxed);
         stats.taken_over = taken_over_.load(std::memory_order_relaxed);
+        stats.moved = moved_.load(std::memory_order_relaxed);
         std::lock_guard lock(spares_mutex_);
         stats.threads = threads_.size();
         return stats;
@@ -305,8 +420,10 @@ private:
     void own(Loop& loop) {
         std::array<epoll_event, 128> events;
         while (!stopping_.load(std::memory_order_acquire)) {
-            const int count = ::epoll_wait(loop.epoll.get(), events.data(), static_cast<int>(events.size()),
-                                           wait_time(loop));
+            const int wait = wait_time(loop);
+            if (wait != 0) loop.sleeping.store(true, std::memory_order_relaxed);
+            const int count = ::epoll_wait(loop.epoll.get(), events.data(), static_cast<int>(events.size()), wait);
+            if (wait != 0) loop.sleeping.store(false, std::memory_order_relaxed);
             // One reading serves the round: nothing in it waits.
             const auto now = Clock::now();
             for (int i = 0; i < count; ++i) {
@@ -318,15 +435,24 @@ private:
                 }
             }
             expire(loop, now); // After the reads: what has arrived is not late because the loop was.
-            // Those ready now, each for one request; what they have
-            // pipelined goes behind the requests of the next look at epoll.
-            for (auto left = loop.ready.size(); left != 0; --left) {
-                auto& connection = *loop.ready.front();
-                loop.ready.pop_front();
+            if (loops_.size() > 1 && !loop.ready.empty()) balance(loop, now);
+            // At most those ready now; what they have pipelined goes behind
+            // the requests of the next look at epoll, which is never far off.
+            auto last_end = now;
+            const auto look_again = now + stall_tick_ / 4;
+            for (auto left = loop.ready.size(); left != 0 && last_end < look_again; --left) {
+                auto& connection = loop.ready.pop();
                 loop.queued.store(loop.ready.size(), std::memory_order_relaxed);
+                if (std::exchange(connection.body_missing, false) && receive_body(loop, connection)) continue;
                 connection.state = Connection::State::Running;
+                const auto id = connection.id;
                 if (!run(loop, connection)) return;
-                settle(loop, connection);
+                const auto end = connection.ended ? Clock::now() : connection.session.head_started();
+                settle(loop, connection, end);
+                loop.cost += (end - last_end - loop.cost) / 8;
+                if (loop.busy_with == 0) loop.busy_with = id;
+                loop.busy_with_others |= id != loop.busy_with;
+                loop.last_end = last_end = end; // Not after a round without a request: that is a pause.
             }
         }
     }
@@ -334,8 +460,9 @@ private:
     int wait_time(const Loop& loop) const {
         if (!loop.ready.empty()) return 0;
         auto due = Clock::time_point::max();
-        if (!loop.idle.empty()) due = loop.idle.first()->due;
-        if (!loop.lingering.empty()) due = std::min(due, loop.lingering.first()->due);
+        for (const auto* list : {&loop.idle, &loop.waiting, &loop.lingering}) {
+            if (!list->empty()) due = std::min(due, list->first()->due);
+        }
         if (due == Clock::time_point::max()) return -1;
         const auto left = std::chrono::ceil<std::chrono::milliseconds>(due - Clock::now()).count();
         return static_cast<int>(std::clamp<std::int64_t>(left, 0, 60'000));
@@ -352,6 +479,14 @@ private:
             loop.lingering.remove(connection);
             close(loop, connection);
         }
+        while (!loop.waiting.empty() && loop.waiting.first()->due <= now) {
+            auto& connection = *loop.waiting.first();
+            loop.waiting.remove(connection);
+            connection.state = Connection::State::Running; // In no list, if its decision is on its way to drain().
+            if (!admission_->withdraw(connection)) continue;
+            connection.verdict = Admission::Verdict::Refused;
+            enqueue(loop, connection);
+        }
     }
 
     void drain(Loop& loop, Clock::time_point now) {
@@ -363,24 +498,37 @@ private:
             std::lock_guard lock(loop.inbound_mutex);
             loop.adopted_now.swap(loop.adopted);
             loop.returned_now.swap(loop.returned);
+            loop.decided_now.swap(loop.decided);
         }
         for (auto& adopted : loop.adopted_now) {
             auto& connection = *adopted;
+            connection.loop = &loop;
+            connection.client = &loop.clients[connection.peer];
+            ++connection.client->connections;
             loop.connections.add(std::move(adopted));
-            await_head(loop, connection);
+            if (connection.state == Connection::State::Queued) { // From a busy loop.
+                enqueue(loop, connection);
+            } else {
+                await_head(loop, connection);
+            }
         }
         loop.adopted_now.clear();
         for (auto* connection : loop.returned_now) settle(loop, *connection, now);
         loop.returned_now.clear();
+        for (auto* connection : loop.decided_now) {
+            if (connection->state == Connection::State::Waiting) loop.waiting.remove(*connection);
+            enqueue(loop, *connection);
+        }
+        loop.decided_now.clear();
     }
 
     void readable(Loop& loop, Connection& connection, Clock::time_point now) {
         switch (connection.state) {
         case Connection::State::Queued:
             return;
+        case Connection::State::Waiting:
         case Connection::State::Running:
-            // Another thread serves it, or this event would not be seen
-            // here. Its input stays in the socket; without this, epoll would
+            // It waits for a slot or another thread serves it. Its input stays in the socket; without this, epoll would
             // report it over and over. settle() watches it again.
             unwatch(loop, connection);
             return;
@@ -430,9 +578,103 @@ private:
         }
         connection.rejected = step == ConnectionSession::HeadStep::Rejected;
         connection.ready_at = now;
+        if (admission_ == nullptr || connection.rejected) {
+            enqueue(loop, connection);
+            return;
+        }
+        admission_->received();
+        connection.received = true;
+        admit(loop, connection);
+    }
+
+    // Asks for the slot of a request that has been received, once its body,
+    // if it has one, has begun. A body that has not is waited for by a thread
+    // (S-15), and its handler asks then: the loop comes to such a request
+    // before the client's others, which cost it more.
+    void admit(Loop& loop, Connection& connection) {
+        const auto body = connection.session.advance_body();
+        if (body != ConnectionSession::BodyStep::Started) {
+            connection.body_missing = body == ConnectionSession::BodyStep::NeedInput;
+            enqueue(loop, connection, connection.body_missing);
+            return;
+        }
+        const auto verdict = admission_->admit(connection.session.request(), connection.peer, connection);
+        if (!verdict) { // decided() may have run already: drain() comes after this.
+            connection.state = Connection::State::Waiting;
+            loop.waiting.insert(connection, connection.ready_at + connection.accepted.limits().request_timeout -
+                                                host_deadline_margin);
+            return;
+        }
+        connection.verdict = *verdict;
+        enqueue(loop, connection);
+    }
+
+    // For a queued request without its body's first byte: whether that has
+    // come meanwhile, so that the request has been admitted like the others.
+    bool receive_body(Loop& loop, Connection& connection) {
+        const auto count = tcp_io::receive(connection.stream.descriptor(), connection.session.input_space());
+        if (count <= 0) return false;
+        connection.session.received(static_cast<std::size_t>(count));
+        admit(loop, connection);
+        return true;
+    }
+
+    // The connection is in no list.
+    void enqueue(Loop& loop, Connection& connection, bool before_its_clients_others = false) {
         connection.state = Connection::State::Queued;
-        loop.ready.push_back(&connection);
+        loop.ready.push(connection, before_its_clients_others);
         loop.queued.store(loop.ready.size(), std::memory_order_relaxed);
+    }
+
+    // -- Balance -------------------------------------------------------------
+
+    // Gives connections with requests to loops that sleep, when
+    // - this one is behind by more than a move costs,
+    // - others of its connections wait for slots, which its queue may hold while the other loop, whose
+    //   connections wait as well, has nothing to run, or
+    // - it has long gone from one connection to the next without a pause: then one is always waiting, though
+    //   the loop may never see two at once.
+    void balance(Loop& loop, Clock::time_point now) {
+        constexpr auto gap = std::chrono::microseconds(20);
+        constexpr auto behind = std::chrono::microseconds(100);
+        const auto begin = [&] {
+            loop.busy_since = now;
+            loop.busy_with = 0;
+            loop.busy_with_others = false;
+        };
+        if (now - loop.last_end > gap) begin();
+        const auto others = static_cast<std::int64_t>(loop.ready.size() - 1);
+        const bool queue_too_long = others != 0 && (loop.cost * others >= behind || !loop.waiting.empty());
+        if (!queue_too_long && !(loop.busy_with_others && now - loop.busy_since >= 2 * stall_tick_)) return;
+        const auto sleeping = std::ranges::count_if(
+            loops_, [](const auto& other) { return other->sleeping.load(std::memory_order_relaxed); });
+        if (sleeping == 0) return;
+        const auto share = std::max<std::size_t>(1, loop.ready.size() / (static_cast<std::size_t>(sleeping) + 1));
+        for (auto& other : loops_) {
+            if (loop.ready.empty()) break;
+            if (other->sleeping.load(std::memory_order_relaxed) &&
+                other->sleeping.exchange(false, std::memory_order_relaxed)) {
+                give_away(loop, *other, std::min(share, loop.ready.size()));
+            }
+        }
+        begin();
+    }
+
+    void give_away(Loop& loop, Loop& other, std::size_t count) {
+        other.assigned.fetch_add(count, std::memory_order_relaxed);
+        for (auto i = count; i != 0; --i) {
+            auto& connection = loop.ready.pop_last();
+            unwatch(loop, connection);
+            loop.adopted_now.push_back(remove(loop, connection));
+        }
+        loop.queued.store(loop.ready.size(), std::memory_order_relaxed);
+        moved_.fetch_add(count, std::memory_order_relaxed);
+        {
+            std::lock_guard lock(other.inbound_mutex);
+            std::ranges::move(loop.adopted_now, std::back_inserter(other.adopted));
+        }
+        loop.adopted_now.clear();
+        other.signal();
     }
 
     // The connection is in no list.
@@ -457,6 +699,7 @@ private:
         } catch (...) {
             end = ConnectionEnd::StreamFailure;
         }
+        abandon(connection); // If it failed before its handler.
         connection.ended = end.has_value();
         if (turn.take_back()) return true;
         {
@@ -467,15 +710,13 @@ private:
         return false;
     }
 
-    // After a request: the next head, the wait before the close, or the close.
-    void settle(Loop& loop, Connection& connection) {
-        if (!connection.ended) {
-            next_head(loop, connection, connection.session.head_started());
-        } else {
-            settle(loop, connection, Clock::now());
-        }
+    // Undoes received() and admit() for a request that did not reach its handler.
+    void abandon(Connection& connection) {
+        if (!std::exchange(connection.received, false)) return;
+        admission_->abandon(connection.peer, std::exchange(connection.verdict, Admission::Verdict::Handler));
     }
 
+    // After a request: the next head, the wait before the close, or the close.
     void settle(Loop& loop, Connection& connection, Clock::time_point now) {
         if (!connection.ended) {
             next_head(loop, connection, connection.session.head_started());
@@ -510,8 +751,14 @@ private:
     // go on reporting that.
     void close(Loop& loop, Connection& connection) {
         unwatch(loop, connection);
-        loop.connections.remove(connection);
+        remove(loop, connection);
+    }
+
+    std::unique_ptr<Connection> remove(Loop& loop, Connection& connection) {
+        if (--connection.client->connections == 0) loop.clients.erase(connection.peer);
+        connection.client = nullptr;
         loop.assigned.fetch_sub(1, std::memory_order_relaxed);
+        return loop.connections.remove(connection);
     }
 
     // -- Threads -------------------------------------------------------------
@@ -661,9 +908,20 @@ private:
         lock.unlock();
         for (auto& thread : finished_) thread.join();
         finished_.clear();
+        if (admission_ == nullptr) return;
+        // The requests that were waiting or queued.
+        const auto drop = [this](Connection& connection) {
+            if (connection.state == Connection::State::Waiting) (void)admission_->withdraw(connection);
+            abandon(connection);
+        };
+        for (auto& loop : loops_) {
+            for (auto& connection : loop->adopted) drop(*connection);
+            loop->connections.each(drop);
+        }
     }
 
     const Handler handler_;
+    Admission* const admission_;
     const std::chrono::microseconds stall_tick_;
     const std::size_t kept_spares_;
     std::vector<std::unique_ptr<Loop>> loops_;
@@ -671,6 +929,7 @@ private:
     std::atomic<bool> stopping_{false};
     std::atomic<std::uint64_t> handed_over_{0};
     std::atomic<std::uint64_t> taken_over_{0};
+    std::atomic<std::uint64_t> moved_{0};
 
     mutable std::mutex spares_mutex_;
     std::condition_variable spare_wanted_;

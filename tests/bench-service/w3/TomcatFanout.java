@@ -3,6 +3,8 @@ import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.Proxy;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -23,8 +25,12 @@ public final class TomcatFanout extends HttpServlet {
     private static final Pattern KEY = Pattern.compile("0|[1-9][0-9]{0,5}");
     private static final Set<String> MODES = Set.of("/ok", "/fail", "/slow", "/mixed", "/corrupt");
     private final int[] ports;
+    // Two clients for the downstream calls, the same checks and deadline in both;
+    // -Dfanout.client=blocking selects the second.
+    private static final boolean BLOCKING = "blocking".equals(System.getProperty("fanout.client"));
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-            .followRedirects(HttpClient.Redirect.NEVER).build();
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .executor(Executors.newVirtualThreadPerTaskExecutor()).build();
 
     TomcatFanout(int[] ports) {
         this.ports = ports;
@@ -33,6 +39,7 @@ public final class TomcatFanout extends HttpServlet {
     private String downstream(String mode, int key, int branch, long deadline) throws InterruptedException {
         long left = deadline - System.nanoTime();
         if (left <= 0) return "";
+        if (BLOCKING) return blocking(mode, key, branch, left);
         var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + ports[branch] + mode + "?" + key))
                 .timeout(Duration.ofNanos(left)).GET().build();
         try {
@@ -40,6 +47,25 @@ public final class TomcatFanout extends HttpServlet {
             var reply = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             String value = reply.body();
             return reply.statusCode() == 200 && value.equals(Integer.toString(key * 3 + branch)) ? value : "";
+        } catch (IOException failure) {
+            return "";
+        }
+    }
+
+    /** HttpURLConnection on the calling virtual thread; the caller's wait still bounds the whole call. */
+    private String blocking(String mode, int key, int branch, long left) {
+        int millis = (int) Math.max(1, left / 1_000_000);
+        try {
+            var connection = (HttpURLConnection) URI.create("http://127.0.0.1:" + ports[branch] + mode + "?" + key)
+                    .toURL().openConnection(Proxy.NO_PROXY);
+            connection.setConnectTimeout(millis);
+            connection.setReadTimeout(millis);
+            connection.setInstanceFollowRedirects(false);
+            if (connection.getResponseCode() != 200) return "";
+            try (var body = connection.getInputStream()) {
+                String value = new String(body.readAllBytes(), StandardCharsets.UTF_8);
+                return value.equals(Integer.toString(key * 3 + branch)) ? value : "";
+            }
         } catch (IOException failure) {
             return "";
         }

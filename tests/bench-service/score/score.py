@@ -34,14 +34,15 @@ ROOT = BENCH.parent.parent
 PLAN = json.loads((SOURCE / "plan.json").read_text())
 PLAN_HASH = hashlib.sha256((SOURCE / "plan.json").read_bytes()).hexdigest()[:16]
 if os.environ.get("SCORE_SMOKE"):  # wiring check only: tiny windows, its own plan hash
-    PLAN.update(prewarm_seconds=1, warmup_seconds=0.5, measure_seconds=1, windows_per_step=2, ladder_fractions_of_own_closed_loop=[0.2],
-                w9_grid_streams_per_s=[2], w5_levels=[1000], connections=16, w9_connections=16,
+    PLAN.update(prewarm_window_seconds=1, prewarm_min_seconds=6, prewarm_max_seconds=8, prewarm_max_rise=1000,
+                warmup_seconds=0.5, measure_seconds=1, windows_per_step=2, ladder_fractions_of_own_closed_loop=[0.2],
+                w5_levels=[1000], connections=16, w9_connections=16,
                 max_dispatch_over_limit=1000, control_p99_over_limit=1000)  # a busy machine is expected
     PLAN_HASH = "smoke"
 SURVEY = "survey, 1 repetition, not a score"
 CAPACITY_TIMEOUT_MS = 10000
 # A survey only shortens candidate sizing; the measured trials follow the plan.
-SURVEY_SIZING = dict(prewarm_seconds=8, warmup_seconds=1, measure_seconds=3, windows_per_step=1,
+SURVEY_SIZING = dict(warmup_seconds=1, measure_seconds=3, windows_per_step=1,
                      ladder_fractions_of_own_closed_loop=[0.75, 0.45, 0.25, 0.12, 0.05])
 WORKLOADS = [f"w{i}" for i in range(1, 11)]
 IMAGES = {"w1": BENCH / "w1/info.nra", "w2": BENCH / "w2/record.nra",
@@ -265,6 +266,7 @@ def command_for(args, s, workload, engine, candidate, work, database, origins):
     ports = origins.ports if origins else []
     if engine == "java":
         collector = "Parallel" if candidate.startswith("Parallel") else "G1"
+        client = "blocking" if candidate.endswith("-blocking") else "http"
         heap = ["-Xms32m", "-Xmx1g"] if workload == "w5" else ["-Xms512m", "-Xmx512m", "-XX:+AlwaysPreTouch"]
         tail = [0, 200000 if workload == "w5" else PLAN["sizing"]["java_tomcat"]["max_connections"],
                 PLAN["sizing"]["java_tomcat"]["accept_count"], work / "instance"]
@@ -278,6 +280,7 @@ def command_for(args, s, workload, engine, candidate, work, database, origins):
         elif workload in ("w2", "w7"):
             tail.append(database.port)
         return ["java", *heap, f"-XX:+Use{collector}GC", "-XX:ActiveProcessorCount=2",
+                f"-Dfanout.client={client}",
                 "-Djava.net.preferIPv4Stack=true", "-cp", f"{s['java']}/classes:{s['java']}/*",
                 SERVLETS[workload], *tail], env
     host = args.pg_host if workload in ("w2", "w7") else args.host
@@ -310,6 +313,14 @@ def command_for(args, s, workload, engine, candidate, work, database, origins):
     return command, env
 
 
+def keys_used(result, rate, warmup, duration):
+    """Upper bound on the keys (W7: eight digits) one generator run can have sent."""
+    if rate:
+        return int(rate * (warmup + duration)) + 10_000
+    measured = result.get("sent", 0) * (warmup + duration) / max(duration, 0.1)
+    return int(2 * max(measured, result.get("confirmed_all", 0) + result.get("uncertain_all", 0))) + 100_000
+
+
 class Load:
     """One service instance and the generator invocations against it."""
 
@@ -317,7 +328,7 @@ class Load:
         command, env = command_for(args, s, workload, engine, candidate, work, database, origins)
         self.s, self.workload, self.database, self.origins = s, workload, database, origins
         self.command = [str(c) for c in command]
-        self.windows = 0
+        self.next_key = 0
         self.confirmed = self.uncertain = 0
         started = time.monotonic()
         self.service = Service(command, env, work, PLAN["cpus"]["service"])
@@ -332,20 +343,24 @@ class Load:
         workload = workload or {"w5": "w1", "w6": "w1"}.get(self.workload, self.workload)
         deadline = PLAN["deadline_ms"]["w1" if self.workload in ("w5", "w6") else self.workload]
         conns = PLAN["w9_connections"] if workload == "w9" else PLAN["connections"]
+        if workload == "w9":  # longer than one paced stream, whatever the service
+            warmup = PLAN["w9_warmup_seconds"] if warmup is None else warmup
+            duration = PLAN["w9_measure_seconds"] if duration is None else duration
         command = ["taskset", "-c", PLAN["cpus"]["generator_and_dependencies"], self.s["loadgen"],
                    "-addr", self.address, "-workload", workload, "-conns", conns, "-timeout", f"{deadline}ms",
                    "-warmup", PLAN["warmup_seconds"] if warmup is None else warmup,
                    "-duration", PLAN["measure_seconds"] if duration is None else duration, "-rate", rate,
-                   "-service-pid", self.service.pid, "-id-base", self.windows * 4_000_000, *extra]
+                   "-service-pid", self.service.pid, "-id-base", self.next_key, *extra]
         if workload in ("w8", "w10"):
             command += ["-keys", self.s["keys"]]
         if self.database:
             command += ["-dep-pid", self.database.pid]
         if self.origins:
             command += ["-dep-pid", self.origins.process.pid]
-        self.windows += 1
         seconds = sum(float(command[command.index(flag) + 1]) for flag in ("-warmup", "-duration"))
         result = json.loads(run(command, capture_output=True, text=True, timeout=120 + seconds).stdout)
+        self.next_key += keys_used(result, rate, float(command[command.index("-warmup") + 1]),
+                                   float(command[command.index("-duration") + 1]))
         self.confirmed += result.get("confirmed_all", 0)
         self.uncertain += result.get("uncertain_all", 0)
         return result
@@ -450,14 +465,25 @@ def control_check(s, workload, rate):
     return result
 
 
+def warm(load, workload):
+    """Closed-loop windows until the mean of the last three is at most
+    prewarm_max_rise above that of the three before. Returns the rate of every
+    window; raises Invalid if it is still rising after prewarm_max_seconds."""
+    seconds = PLAN["w9_measure_seconds"] if workload == "w9" else PLAN["prewarm_window_seconds"]
+    curve = []
+    while len(curve) * seconds < PLAN["prewarm_max_seconds"]:
+        curve.append(load.generate(warmup=0, duration=seconds)["ok_per_second"])
+        if len(curve) >= 6 and len(curve) * seconds >= PLAN["prewarm_min_seconds"] and (
+                statistics.fmean(curve[-3:]) <= (1 + PLAN["prewarm_max_rise"]) * statistics.fmean(curve[-6:-3])):
+            return curve, True
+    return curve, False
+
+
 def measure(load, workload):
     closed = load.generate()
     record = dict(closed=closed, ladder=[], sustained=None)
     peak = closed["ok_per_second"]
-    if workload == "w9":
-        rates = PLAN["w9_grid_streams_per_s"]
-    else:
-        rates = [round(peak * f, 1) for f in PLAN["ladder_fractions_of_own_closed_loop"] if peak * f >= 1]
+    rates = [round(peak * f, 1) for f in PLAN["ladder_fractions_of_own_closed_loop"] if peak * f >= 1] or [1.0]
     low = high = None  # highest passing and lowest failing rate found
 
     def take(rate):
@@ -472,12 +498,10 @@ def measure(load, workload):
 
     try:
         for rate in rates:
-            if take(rate) != (workload == "w9"):
+            if take(rate):
                 break
         # Open loop may hold more than the closed loop did: look above the top.
-        for _ in range(PLAN["ladder_extensions"]):
-            if low is None or high is not None or workload == "w9":
-                break
+        while low is not None and high is None:  # no cap: up for as long as steps pass
             take(round(low * (1 + PLAN["ladder_extension_step"]), 1))
         while low is not None and high is not None and high > low * (1 + PLAN["ladder_resolution"]):
             take(round((low + high) / 2, 2))
@@ -491,9 +515,6 @@ def trial(args):
     workload, engine = args.workload, args.engine
     if args.survey and args.kind == "sizing":
         PLAN.update(SURVEY_SIZING)
-    if args.kind == "capacity":
-        # A diagnostic outside the plan: what the service completes when the client waits.
-        PLAN["deadline_ms"] = dict.fromkeys(PLAN["deadline_ms"], CAPACITY_TIMEOUT_MS)
     work = Path(tempfile.mkdtemp(prefix=f"trial-{workload}-", dir=s["out"]))
     record = dict(plan=PLAN_HASH, workload=workload, engine=engine, kind=args.kind, rep=args.rep,
                   host=str(args.pg_host if workload in ("w2", "w7") else args.host),
@@ -513,31 +534,36 @@ def trial(args):
         record.update(candidate=candidate, ready_s=load.ready_s, command=load.command)
         try:
             try:
+                curve, warmed = warm(load, workload)
+                record["prewarm"] = curve
+                if not warmed:
+                    raise Invalid(f"not warm after {PLAN['prewarm_max_seconds']} s: last windows "
+                                  f"{[round(rate) for rate in curve[-6:]]}/s")
+                if args.kind == "capacity":  # the longer deadline is for the measurement only
+                    PLAN["deadline_ms"] = dict.fromkeys(PLAN["deadline_ms"], CAPACITY_TIMEOUT_MS)
                 if workload == "w5":
                     record.update(idle(load, s))
+                elif workload == "w6":
+                    c = args.capacity
+                    phases = f"{0.8 * c:.1f}:20,{2 * c:.1f}:20,{0.8 * c:.1f}:20"
+                    record["capacity"] = c
+                    discarded = []
+                    record["overload"] = valid_window("w1", lambda: load.generate("-phases", phases), discarded)
+                    record["discarded"] = discarded
+                    if record["overload"] is None:
+                        del record["overload"]
+                        raise Invalid("no valid overload window")
+                elif args.kind == "confirm":
+                    seconds = PLAN["confirm_seconds"]
+                    window = load.generate(rate=args.capacity, warmup=PLAN["confirm_warmup_seconds"],
+                                           duration=seconds)
+                    if not precise(workload, window):
+                        raise Invalid(f"dispatch p99 {window['dispatch_p99_ms']} ms")
+                    record.update(window=window, seconds=seconds, passed=passes(workload, [window]))
+                elif args.kind == "capacity":
+                    record.update(closed=load.generate(), ladder=[], sustained=None)
                 else:
-                    load.generate(warmup=PLAN["prewarm_seconds"], duration=0.1)
-                    if workload == "w6":
-                        c = args.capacity
-                        phases = f"{0.8 * c:.1f}:20,{2 * c:.1f}:20,{0.8 * c:.1f}:20"
-                        record["capacity"] = c
-                        discarded = []
-                        record["overload"] = valid_window("w1", lambda: load.generate("-phases", phases), discarded)
-                        record["discarded"] = discarded
-                        if record["overload"] is None:
-                            del record["overload"]
-                            raise Invalid("no valid overload window")
-                    elif args.kind == "confirm":
-                        seconds = PLAN["confirm_seconds"]
-                        window = load.generate(rate=args.capacity, warmup=PLAN["confirm_warmup_seconds"],
-                                               duration=seconds)
-                        if not precise(workload, window):
-                            raise Invalid(f"dispatch p99 {window['dispatch_p99_ms']} ms")
-                        record.update(window=window, seconds=seconds, passed=passes(workload, [window]))
-                    elif args.kind == "capacity":
-                        record.update(closed=load.generate(), ladder=[], sustained=None)
-                    else:
-                        record.update(measure(load, workload))
+                    record.update(measure(load, workload))
             except Invalid as problem:
                 record["invalid"] = str(problem)
             exited = load.service.process.poll()
@@ -628,11 +654,17 @@ def find(rows, workload, engine, kind, rep=None):
     return found
 
 
+def sized_enough(rows, workload, engine, candidate):
+    found = [r for r in find(rows, workload, engine, "sizing") if r["candidate"] == candidate]
+    return any("invalid" not in r for r in found) or len(found) > PLAN["hold_retries"]
+
+
 def candidates_for(workload, engine):
     sizing = PLAN["sizing"]
     group = "io" if workload in sizing["io_workloads"] else "cpu"
     if engine == "java":
-        return ["G1", "Parallel"]
+        clients = ["", "-blocking"] if workload in ("w3", "w10") else [""]
+        return [collector + client for collector in ("G1", "Parallel") for client in clients]
     key = "neura_inproc_workers" if engine == "neura-inproc" else "neura_oneshot_workers"
     return [str(n) for n in sizing[key][group]]
 
@@ -647,17 +679,27 @@ def cpu_model():
     return "unknown"
 
 
+def invalid_holds(rows, workload, rep, kind="run", engine=None):
+    """Holds in which some engine's step or trivial-server check was invalid."""
+    found = {r.get("hold") for r in rows if r["workload"] == workload and r["kind"] == kind
+             and r["rep"] == rep and "invalid" in r}
+    if engine:  # of the holds that had this engine
+        found &= {r.get("hold") for r in rows if r["workload"] == workload and r["engine"] == engine}
+    return found
+
+
 def paired(rows, workload, engines, rep):
     """The run rows of one repetition that may be compared: those of one hold,
-    the latest of the holds with Java and the most engines."""
+    a valid one if there is one, then the latest with Java and the most engines."""
     holds = {}
     for engine in engines:
         for row in find(rows, workload, engine, "run", rep):
             holds.setdefault((row.get("cpu"), row.get("hold")), {})[engine] = row
     if not holds:
         return {}
-    ranked = [(("java" in group), len(group), index, group) for index, group in enumerate(holds.values())]
-    return max(ranked, key=lambda entry: entry[:3])[3]
+    ranked = [(not any("invalid" in row for row in group.values()), "java" in group, len(group), index, group)
+              for index, group in enumerate(holds.values())]
+    return max(ranked, key=lambda entry: entry[:4])[4]
 
 
 def rate_of(row):
@@ -689,26 +731,27 @@ def run_all(args):
                 sizing = [["--workload", workload, "--engine", engine, "--kind", "sizing", "--rep", 0,
                            "--candidates", candidate]
                           for engine in engines for candidate in candidates_for(workload, engine)
-                          if not any(r["candidate"] == candidate
-                                     for r in find(results(s), workload, engine, "sizing"))]
+                          if not sized_enough(results(s), workload, engine, candidate)]
                 # A survey's short ladders share one hold; full ladders take one each.
                 for trials in [sizing] if args.survey else [[one] for one in sizing]:
-                    if trials:
+                    while trials:
                         take(*trials)
+                        trials = [one for one in trials
+                                  if not sized_enough(results(s), workload, one[3], one[9])
+                                  and find(results(s), workload, one[3], "sizing")]
             if args.sizing_only:
                 continue
             chosen = {}
             for engine in engines:
                 tried = find(results(s), sized, engine, "sizing")
-                chosen[engine] = max(tried, key=lambda r: (rate_of(r), r["closed"]["ok_per_second"]))["candidate"] if tried else None
+                chosen[engine] = max(tried, key=lambda r: ("invalid" not in r, rate_of(r),
+                                     r.get("closed", {}).get("ok_per_second", 0)))["candidate"] if tried else None
             for rep in rounds:
-                # Java and the in-process host share a hold: the machine's speed
-                # moves by tens of percent between holds.
-                # One hold has every engine, so that each ratio is measured in it. A
-                # survey keeps one-shot apart, to leave a short hold for the others.
-                groups = (tuple(engines),)
-                if args.survey and "neura-inproc" in engines:
-                    groups = (("java", "neura-inproc"), ("neura-oneshot",))
+                # A ratio needs Java and Neura from one hold: the machine's speed moves
+                # by tens of percent between holds. One Neura engine per hold, so that
+                # warming up all of them fits a hold.
+                neura = [e for e in engines if e != "java"]
+                groups = tuple((("java",) if "java" in engines else ()) + (e,) for e in neura) or (("java",),)
                 for group in groups:
                     trials = []
                     for engine in group if rep % 2 else reversed(group):
@@ -720,7 +763,8 @@ def run_all(args):
                             continue
                         extra = []
                         if workload == "w6":
-                            measured = [rate_of(r) for r in find(results(s), "w1", engine, "run")]
+                            measured = [rate_of(r) for r in find(results(s), "w1", engine, "run")
+                                        if "invalid" not in r]
                             capacity = statistics.median(measured) if measured else 0
                             if not capacity:
                                 print(f"w6 {engine}: no W1 sustainable rate, not run")
@@ -730,7 +774,8 @@ def run_all(args):
                                        "--candidates", chosen[engine], *extra])
                     # A hold that was cut off is measured again as a whole.
                     wanted = {trial[3] for trial in trials}
-                    if wanted <= set(paired(results(s), workload, engines, rep)):
+                    found = paired(results(s), workload, group, rep)
+                    if wanted <= set(found) and not any("invalid" in row for row in found.values()):
                         continue
                     if "neura-oneshot" in group and workload not in ("w5", "w6", "w9"):
                         trials += [["--workload", workload, "--engine", engine, "--kind", "capacity", "--rep", rep,
@@ -738,8 +783,14 @@ def run_all(args):
                                    for engine in group if engine in engines and chosen.get(engine)
                                    and rep <= rounds_of(engine)
                                    and not find(results(s), workload, engine, "capacity", rep)]
-                    if trials:
+                    # An invalid hold is taken again as a whole, by validity alone.
+                    while trials:
+                        before = invalid_holds(results(s), workload, rep, engine=group[-1])
+                        if len(before) > PLAN["hold_retries"]:
+                            break
                         take(*trials)
+                        if invalid_holds(results(s), workload, rep, engine=group[-1]) == before:
+                            break
 
     rounds = range(1, min(args.reps, PLAN["repetitions"]) + 1)
     measure_rounds(rounds)
@@ -831,7 +882,8 @@ def window_table(rows):
             continue
         failing = next((step for step in reversed(r["ladder"]) if not step["passed"]), None)  # just above
         best = r["sustained"]
-        print(f"| {r['workload']} | {r['engine']} | {r['rep']} | {cell(r['closed']['ok_per_second'])} | "
+        mark = " (invalid hold)" if r.get("hold") in invalid_holds(rows, r["workload"], r["rep"]) else ""
+        print(f"| {r['workload']} | {r['engine']}{mark} | {r['rep']} | {cell(r['closed']['ok_per_second'])} | "
               f"{cell(r['closed']['p99_ms'], 2)} | {cell(best['ok_per_second'] if best else 0)} | {p99s(best)} | "
               f"{cell(failing['offered'] if failing else None)} | {p99s(failing)} |")
 
@@ -863,8 +915,8 @@ def gate_failures(workload, rows, engine):
         worst = max((wrong_share(w) for w in windows + phases), default=0)
         if worst >= PLAN["max_failure_fraction_exclusive"]:
             reasons.append(f"wrong answers: {worst:.2%} of a window ({rep})")
-        if "invalid" in row:  # a late generator proves neither pass nor fail
-            continue
+        if row.get("hold") in invalid_holds(rows, workload, row["rep"]):
+            continue  # a late generator proves neither pass nor fail
         if phases and not passes("w1", [phases[2]]):
             reasons.append(f"recovery gate failed ({rep})")
         if workload == "w5" and not value("w5", row, ""):
@@ -874,9 +926,18 @@ def gate_failures(workload, rows, engine):
     return reasons
 
 
+def pairs_of(rows, workload, engine):
+    """One dict of Java and `engine` per repetition, from one hold each."""
+    reps = sorted({r["rep"] for r in rows if r["workload"] == workload and r["kind"] == "run"})
+    group = [engine] if engine == "java" else ["java", engine]
+    return [paired(rows, workload, group, rep) for rep in reps]
+
+
 def invalid_reasons(workload, rows, engines):
-    return [f"{r['engine']} rep {r['rep']}: {r['invalid']}" for engine in engines
-            for r in find(rows, workload, engine, "run") if "invalid" in r]
+    """Repetitions that have no valid hold."""
+    return [f"{engine} rep {pair[engine]['rep']}: {pair[engine]['invalid']}"
+            for neura in engines if neura != "java" for pair in pairs_of(rows, workload, neura)
+            for engine in pair if "invalid" in pair[engine]]
 
 
 def pair_ratios(workload, pairs, engine):
@@ -918,8 +979,7 @@ def valid_ratios(rows, engines, engine, needed):
         if (gate_failures(workload, rows, "java") or gate_failures(workload, rows, engine)
                 or invalid_reasons(workload, rows, ("java", engine))):
             continue
-        reps = sorted({r["rep"] for r in rows if r["workload"] == workload and r["kind"] == "run"})
-        ratios = pair_ratios(workload, [paired(rows, workload, engines, rep) for rep in reps], engine)[0]
+        ratios = pair_ratios(workload, pairs_of(rows, workload, engine), engine)[0]
         if len(ratios) >= needed and min(ratios) > 0:
             found[workload] = ratios
     return found
@@ -1007,20 +1067,25 @@ def report(args):
     refused = {e: [] for e in engines[1:]}
     invalid, notes = [], []
     for workload in WORKLOADS:
-        reps = sorted({r["rep"] for r in rows if r["workload"] == workload and r["kind"] == "run"})
-        pairs = [paired(rows, workload, engines, rep) for rep in reps]
         java_bad = gate_failures(workload, rows, "java")
         if java_bad:
             invalid.append(workload)
             notes.append(f"{workload} INVALID, our Java service or setup is at fault: {'; '.join(java_bad[:4])}")
         for engine in engines:
-            found = find(rows, workload, engine, "run")
+            if engine == "java":  # every hold's Java run, one per Neura engine and repetition
+                pairs = [p for neura in engines[1:] for p in pairs_of(rows, workload, neura)]
+                unique = {(row["rep"], row.get("hold")): row for p in pairs
+                          for name, row in p.items() if name == "java"}
+                found = list(unique.values())
+            else:
+                pairs = pairs_of(rows, workload, engine)
+                found = [p[engine] for p in pairs if engine in p]
             bad = gate_failures(workload, rows, engine) if engine != "java" else java_bad
             if not found and not bad:
                 if engine != "java":
                     refused[engine].append(f"{workload} not run")
                 continue
-            late = invalid_reasons(workload, rows, (engine,) if engine == "java" else ("java", engine))
+            late = invalid_reasons(workload, rows, engines if engine == "java" else (engine,))
             usable = [p for p in pairs if not any("invalid" in row for row in p.values())]
             sustained, peak, level = pair_ratios(workload, usable, engine) if engine != "java" else ([], [], None)
             if engine == "java":
@@ -1033,9 +1098,9 @@ def report(args):
                 refused[engine].append(f"{workload}: {'; '.join(bad[:3])}")
                 notes.append(f"{workload} {engine} ratio 0: {'; '.join(bad[:4])}")
             elif late:
-                result = "not measured (generator)"
-                refused[engine].append(f"{workload}: no valid windows")
-                notes.append(f"{workload} {engine} no ratio, the generator failed: {'; '.join(late[:4])}")
+                result = "not measured (invalid holds)"
+                refused[engine].append(f"{workload}: no valid hold")
+                notes.append(f"{workload} {engine} no ratio, no valid hold: {'; '.join(late[:4])}")
             elif len(sustained) < needed(engine) or min(sustained) <= 0:
                 result = f"incomplete ({len(sustained)} of {needed(engine)} paired repetitions)"
                 refused[engine].append(f"{workload} {result}")
@@ -1054,6 +1119,10 @@ def report(args):
     print("\nRatios are Neura/Java. Simulated bias of a ratio from machine noise, always upwards (in Neura's "
           "favour): 0.2-0.3% quiet, 2-3% at the noise seen in surveys, 4-5% at 20-50% noise. The Java services "
           "send a 35-byte Date header that Neura's do not.")
+    repeated = [f"{w} {sum(len(invalid_holds(rows, w, rep)) for rep in {r['rep'] for r in rows})}"
+                for w in WORKLOADS if any(invalid_holds(rows, w, r["rep"]) for r in rows)]
+    print(f"Invalid holds (generator or not warm), repeated at most {PLAN['hold_retries']} times each: "
+          f"{', '.join(repeated) or 'none'}.")
     window_table(rows)
     failures_table(rows)
     for r in rows:

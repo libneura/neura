@@ -40,12 +40,21 @@ A workload counts only if neither side failed a gate in any repetition
 (commit audit, recovery, wrong answers, a crash, no passing rate). The
 report prints a North Star score only when all ten workloads count.
 
+Every service is warmed before it is measured: 5 s closed-loop windows
+until the mean of the last three is at most 5% above the three before (30
+to 180 s). The curve is kept in the result; a service still rising at 180 s
+makes the hold invalid. A hold has Java and one Neura engine.
+
 A measured window counts only if the generator sent it on time (dispatch
 p99 at most 10% of the workload's p99 limit); a late one is repeated at
 most twice. At the end of each trial the same generator drives a server
 that does nothing at 1.5 times the highest rate used, which must answer
 with a p99 within a quarter of the limit. Otherwise the workload has no
-ratio. These are failures of the generator, not of a service.
+ratio. These are failures of the generator, not of a service. A hold in
+which that happened is repeated whole, at most twice, whatever its numbers
+were; the report marks and counts such holds.
+
+W9 has its own warmup (3 s) and window (6 s), longer than a paced stream.
 
 One-shot has one round, the other engines three (more while the interval
 of the in-process score is wider than +/-7%). The interval uses Student's t

@@ -209,13 +209,15 @@ let SqlProbe = module:program.Entry (
             return first_text(pool.query_one(statement));
         }
         if (way == "page") {
-            return match (pool.query_page(10, statement)) {
+            return match (pool.query_page(statement, 10)) {
                 Result.Err(problem) => Result<app.Response>.Err(problem),
-                Result.Ok(page) => Result<app.Response>.Ok(app.text(200, "marked")),
+                Result.Ok(_) => Result<app.Response>.Ok(app.text(200, "marked")),
             };
         }
-        return match (pool.begin()) {
-            Result.Err(problem) => Result<app.Response>.Err(problem),
+        match (pool.begin()) {
+            Result.Err(problem) => {
+                return Result<app.Response>.Err(problem);
+            },
             Result.Ok(transaction) => {
                 last answered = first_text(transaction.query_one(statement));
                 if (way == "commit") {
@@ -228,7 +230,7 @@ let SqlProbe = module:program.Entry (
                 }
                 return answered;
             },
-        };
+        }
     };
 
     /// @brief 200 with the column v of a row.

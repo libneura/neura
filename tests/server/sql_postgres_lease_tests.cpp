@@ -724,8 +724,12 @@ void test_a_failed_read_leaves_no_transaction(Fixture& f) {
         const auto lease = client.acquire(wait);
         const auto process = client.query(lease, backend).value;
         check(!client.query(lease, "SELECT (1 / 0)::text").ok, "the read fails");
-        check_equal(f.observe("SELECT state FROM pg_stat_activity WHERE pid = " + process), "ok idle",
-                    "a failed read left its transaction open (wait " + std::to_string(wait) + ")");
+        const auto what = "a failed read left its transaction open (wait " + std::to_string(wait) + ")";
+        // Behind a pooler the question may go to the same server process.
+        if (!f.pooler) check_equal(f.observe("SELECT state FROM pg_stat_activity WHERE pid = " + process), "ok idle", what);
+        check_equal(f.observe("SELECT count(*)::text FROM pg_stat_activity WHERE datname = current_database() AND "
+                              "state LIKE 'idle in transaction%'"),
+                    "ok 0", what);
     }
 }
 

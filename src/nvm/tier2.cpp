@@ -206,6 +206,8 @@ private:
         case Code::Helper:
         case Code::Return:
         case Code::Dispatch:
+        case Code::HostReady:
+        case Code::Host:
             return true;
         case Code::Lift:
             return instruction_can_fail(region_.instructions[op.index]);
@@ -238,6 +240,7 @@ private:
         case Code::State:
         case Code::Call:
         case Code::Helper:
+        case Code::Host:
             for (unsigned i = 0; i < op.width; ++i) use(region_.operands[op.other + i]);
             break;
         case Code::Return:
@@ -279,9 +282,16 @@ private:
 
     // The registers an op writes: the definition, and for a call of a function
     // with several result words (NVR 1.7) the consecutive slots after the
-    // result slot, which the callee's return writes too.
+    // result slot, which the callee's return writes too. A host request has
+    // no single definition.
     template <typename F>
     void each_definition(const Op& op, F&& define) const {
+        if (op.code == Code::Host) {
+            // The answer and the error: one of them is written.
+            if (op.dst != none) define(op.dst);
+            if (op.a != none) define(op.a);
+            return;
+        }
         const auto first = definition(op);
         if (!first) return;
         define(*first);
@@ -296,7 +306,9 @@ private:
     std::vector<std::uint32_t> successors(std::uint32_t pc) const {
         const auto& op = region_.code[pc];
         switch (op.code) {
-        case Code::Branch: return {op.target, op.other};
+        case Code::Branch:
+        case Code::HostReady: return {op.target, op.other};
+        case Code::Host: return {op.target, op.b};
         case Code::Switch: {
             std::vector<std::uint32_t> next;
             for (unsigned i = 0; i < op.width; ++i) next.push_back(region_.operands[op.index + i]);
@@ -374,6 +386,8 @@ private:
                     each_definition(op, [&](std::uint32_t reg) {
                         if (reg != *definition(op)) out[reg] = 64;
                     });
+                } else if (op.code == Code::Host) {
+                    each_definition(op, [&](std::uint32_t reg) { out[reg] = 64; });
                 }
             }
             for (const auto next : successors(pc)) {
@@ -668,9 +682,13 @@ private:
                     target = moved[target];
                 }
             }
-            if (op.code == Code::Branch) {
+            if (op.code == Code::Branch || op.code == Code::HostReady) {
                 op.target = moved[op.target];
                 op.other = moved[op.other];
+            }
+            if (op.code == Code::Host) {
+                op.target = moved[op.target];
+                op.b = moved[op.b];
             }
             if (op.code == Code::Switch) {
                 for (unsigned i = 0; i < op.width; ++i) {
@@ -805,8 +823,29 @@ private:
         // Deopt before the caller commits. The dispatcher charges the call
         // and starts its budget, even for a target chosen by dispatch.
         if (exit.kind == nvr::ExitKind::Call && image_.functions[exit.target].max_steps) return false;
+        if (exit.kind == nvr::ExitKind::Host) {
+#ifdef NEURA_WASM_RUNTIME
+            return false;  // no native code to serve it
+#else
+            return host_request(exit);
+#endif
+        }
         return exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::Return ||
                exit.kind == nvr::ExitKind::State;
+    }
+
+    // A host request a program can make itself, in a run that serves its
+    // import in place (HostReady); in any other run it is the deoptimization
+    // it always was. A direct binary float answer stays with the reference,
+    // which writes the word the host gave, whatever its NaN payload.
+    bool host_request(const nvr::Exit& exit) const {
+        const auto& import = image_.imports[exit.target];
+        const auto serves = [&](std::uint32_t type, std::uint32_t slot) {
+            const auto kind = image_.types[type].kind;
+            if (kind == nvr::TypeKind::Void) return true;
+            return kind != nvr::TypeKind::Float && slot < function_.frame_types.size();
+        };
+        return serves(import.success_type, exit.result_slot) && serves(import.error_type, exit.error_slot);
     }
 
     // A block of a function program that tier 1 does not run lifted, wired,
@@ -844,7 +883,8 @@ private:
                 // the next block, even when the program follows the resume.
                 const bool charges_steps = exit.kind == nvr::ExitKind::State &&
                     (exit.operation == nvr::StateOp::Kernel || exit.operation == nvr::StateOp::AppendRun);
-                if (!resumes || (edge(local, exit) && exit.kind != nvr::ExitKind::Call && !charges_steps)) continue;
+                const bool leaves = exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::Host;
+                if (!resumes || (edge(local, exit) && !leaves && !charges_steps)) continue;
                 if (in_region(exit.resume)) entry[local_.at(exit.resume)] = 1;
                 if (exit.kind == nvr::ExitKind::Host && in_region(exit.error_resume)) {
                     entry[local_.at(exit.error_resume)] = 1;
@@ -866,7 +906,7 @@ private:
                     continue;
                 }
                 const auto& exit = exits[next++];
-                if (!edge(local, exit) || exit.kind == nvr::ExitKind::Call) continue;
+                if (!edge(local, exit) || exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::Host) continue;
                 const auto target = local_.at(exit.resume);
                 if (state[target] == 1) {
                     head[target] = 1;
@@ -917,6 +957,7 @@ private:
                 for (const auto& assignment : exit.assignments) read(assignment.value);
                 for (const auto& argument : exit.arguments) read(argument);
                 if (edge(local, exit)) incoming[local_.at(exit.resume)].push_back({local, &exit});
+                if (exit.kind == nvr::ExitKind::Host) incoming[local_.at(exit.error_resume)].push_back({local, &exit});
             }
         }
         Bits carried(words);
@@ -934,6 +975,17 @@ private:
                     exit->result_slot != none) {
                     const auto results = result_slot_count(image_, *exit);
                     for (std::uint32_t i = 0; i < results; ++i) kill(exit->result_slot + i);
+                }
+                if (exit->kind == nvr::ExitKind::Host) {
+                    // The slot the continuation at `target` finds written. Both
+                    // can name one block: a slot either leaves unwritten stays.
+                    const auto& import = image_.imports[exit->target];
+                    const bool both = exit->resume == exit->error_resume;
+                    const auto answered = [&](std::uint32_t type, std::uint32_t slot) {
+                        if (image_.types[type].kind != nvr::TypeKind::Void) kill(slot);
+                    };
+                    if (!both && local_.at(exit->resume) == target) answered(import.success_type, exit->result_slot);
+                    if (!both && local_.at(exit->error_resume) == target) answered(import.error_type, exit->error_slot);
                 }
                 for (std::size_t w = 0; w < words; ++w) {
                     if (carried[w] & ~reads[source][w]) {
@@ -1518,6 +1570,22 @@ private:
             emit(op);
             return;
         }
+        if (exit.kind == nvr::ExitKind::Host) {
+            // Nothing of the block has committed: a run that does not serve
+            // the request in place goes on as before (tier 1 runs the block).
+            const auto here = static_cast<std::uint32_t>(region_.code.size());
+            Op ready;
+            ready.code = Code::HostReady;
+            ready.block = image_block;
+            ready.index = exit.target;
+            ready.other = here + 1;
+            ready.target = here + 2;
+            emit(ready);
+            Op deopt;
+            deopt.code = Code::Deopt;
+            deopt.block = image_block;
+            emit(deopt);
+        }
         // Resolve every value against the state before the transition.
         std::vector<std::uint32_t> sources;
         for (const auto& assignment : exit.assignments) {
@@ -1565,7 +1633,8 @@ private:
         // A call's arguments and a return's value are read before the
         // assignments commit too (commit_exit resolves every value first).
         const bool run_helper = helper(exit);
-        const bool transfer = exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::Return || run_helper;
+        const bool transfer = exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::Return ||
+                              exit.kind == nvr::ExitKind::Host || run_helper;
         for (auto& argument : arguments) {
             if (transfer) protect(argument);
         }
@@ -1607,6 +1676,47 @@ private:
             op.dst = exit.result_slot;
             op.target = label_base + local_.at(exit.resume);
             emit(op);
+            return;
+        }
+        if (exit.kind == nvr::ExitKind::Host) {
+            const auto& import = image_.imports[exit.target];
+            const auto answer = [&](std::uint32_t type) {
+                return image_.types[type].kind == nvr::TypeKind::Void ? none : temporary();
+            };
+            const auto at = region_.code.size();
+            Op op;
+            op.code = Code::Host;
+            op.block = image_block;
+            op.index = static_cast<std::uint32_t>(region_.exits.size());
+            region_.exits.push_back(&exit);
+            op.other = static_cast<std::uint32_t>(region_.operands.size());
+            op.width = width_of_count(arguments.size());
+            region_.operands.insert(region_.operands.end(), arguments.begin(), arguments.end());
+            op.dst = answer(import.success_type);
+            op.a = answer(import.error_type);
+            emit(op);
+            // The two continuations: the answer into its slot, and the resume
+            // block. The request's step is the Host's.
+            const auto resume = [&](std::uint32_t source, std::uint32_t slot, std::uint32_t to) {
+                const auto label = static_cast<std::uint32_t>(region_.code.size());
+                if (source != none) {
+                    Op store;
+                    store.code = Code::Store;
+                    store.dst = slot_registers_.at(slot);
+                    store.a = source;
+                    emit(store);
+                }
+                Op next;
+                next.code = Code::Jump;
+                next.block = image_block;
+                next.target = label_base + local_.at(to);
+                emit(next);
+                return label;
+            };
+            const auto succeeded = resume(op.dst, exit.result_slot, exit.resume);
+            const auto failed = resume(op.a, exit.error_slot, exit.error_resume);
+            region_.code[at].target = succeeded;
+            region_.code[at].b = failed;
             return;
         }
         if (exit.kind == nvr::ExitKind::Return) {
@@ -1832,7 +1942,8 @@ std::string describe(const Region& region) {
     };
     static const char* names[] = {"budget", "lift", "mask", "move", "gather", "store", "branch", "switch",
                                   "jump", "checkref", "state", "poll", "complete", "leave", "deopt",
-                                  "call", "return", "dispatch", "helper"};
+                                  "call", "return", "dispatch", "helper", "hostready", "host"};
+    static_assert(std::size(names) == static_cast<std::size_t>(Code::Host) + 1);
     for (std::size_t pc = 0; pc < region.code.size(); ++pc) {
         const auto& op = region.code[pc];
         out << "  " << pc << ": " << names[static_cast<int>(op.code)];
@@ -1874,6 +1985,14 @@ std::string describe(const Region& region) {
             out << " op" << static_cast<int>(region.exits[op.index]->operation) << " -> "
                 << (op.dst == none ? std::string("none") : "r" + std::to_string(op.dst)) << " block " << op.block
                 << " resume at " << op.target;
+            break;
+        case Code::HostReady:
+            out << " import " << op.index << " ? " << op.target << " : " << op.other << " block " << op.block;
+            break;
+        case Code::Host:
+            out << " import " << region.exits[op.index]->target << " ->";
+            for (const auto reg : {op.dst, op.a}) out << " " << (reg == none ? "none" : "r" + std::to_string(reg));
+            out << " block " << op.block << " resume at " << op.target << " or " << op.b;
             break;
         }
         out << "\n";

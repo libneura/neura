@@ -279,6 +279,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 values[id] = helpers.run_constant(&context, static_cast<std::uint32_t>(in.imm)) &
                              lift::mask_of(in.type.width);
                 break;
+            case Op::HostReady: values[id] = context.host_ready[in.imm]; break;
             case Op::EntryLoad: values[id] = slots[in.imm]; break;
             case Op::EntryFlag: values[id] = initialized[in.imm]; break;
             case Op::EntryCounter: values[id] = in.imm == 0 ? context.C : context.K; break;
@@ -360,6 +361,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 const auto status = helpers.helper(&context, fn.exits[in.aux], arguments.data(),
                                                    static_cast<std::uint32_t>(arguments.size()), &result);
                 if (status == Status::Trapped) return {Outcome::Trapped, 0};
+                if (status == Status::Left) return {Outcome::Leave, 0};
                 if (status == Status::Exception) return {Outcome::Exception, 0};
                 values[id] = result;
                 break;

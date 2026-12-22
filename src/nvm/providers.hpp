@@ -293,6 +293,9 @@ public:
     BackgroundWork* background() const override { return background_; }
     // Shares the provider's background work, which outlives the service.
     void set_background(BackgroundWork* work) { background_ = work; }
+    bool in_place() const override { return in_place_; }
+    // The handler keeps HostService::in_place's promise.
+    void set_in_place(bool in_place) { in_place_ = in_place; }
 
 private:
     friend class StandardServices; // Attach the resolver before binding an execution.
@@ -301,6 +304,7 @@ private:
     Begin begin_;
     bool cancellable_ = false;
     BackgroundWork* background_ = nullptr;
+    bool in_place_ = false;
 };
 
 // The standard providers of neura run and neura test (Stdlib.md section 4.5):

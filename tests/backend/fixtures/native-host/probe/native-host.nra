@@ -1,0 +1,16 @@
+// The host services of tests/backend/tier3_host_tests.cpp, in a trusted library tree: tuple, list, scalar and void
+// answers, each with an error.
+export let NativeHost = module (
+    export const LookupOutcome = enum (Ok((bool, string)), Error(uint32));
+    export const BytesOutcome = enum (Ok(List<uint8>), Error(uint32));
+    export const CountOutcome = enum (Ok(int64), Error(uint32));
+    export const DoneOutcome = enum (Ok, Error(uint32));
+
+    export let lookup = func(name: string) -> LookupOutcome host("test.native.lookup", 1);
+    export let read = func(max: int) -> BytesOutcome host("test.native.read", 1);
+    export let count = func(at: int64, names: List<string>) -> CountOutcome host("test.native.count", 1);
+    export let write = func(line: string, final_line: bool) -> DoneOutcome host("test.native.write", 1);
+
+    /// Ends the run: the only service whose name lets an answer do that.
+    export let quit = func(status: int) -> DoneOutcome host("neura.process.exit", 1);
+);

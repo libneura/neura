@@ -769,6 +769,7 @@ bool value_key(const Function& f, const Inst& in, Replacements& repl, bool check
     switch (in.op) {
     case Op::Const:
     case Op::RunConst:
+    case Op::HostReady:
     case Op::Mask:
     case Op::Gather:
     case Op::Lift: break;
@@ -1320,6 +1321,7 @@ bool remove_dead(Function& f, Counts& counts) {
         switch (in.op) {
         case Op::Const:
         case Op::RunConst:
+        case Op::HostReady:
         case Op::EntryLoad:
         case Op::EntryFlag:
         case Op::EntryCounter:

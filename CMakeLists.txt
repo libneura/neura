@@ -4356,6 +4356,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         tests/backend/tier_shadow_tests.cpp
         tests/backend/tier3_float_tests.cpp
         tests/backend/tier3_heap_tests.cpp
+        tests/backend/tier3_host_tests.cpp
         tests/backend/tier3_inline_tests.cpp
         tests/backend/tier3_ir_tests.cpp
         tests/backend/tier3_native_tests.cpp

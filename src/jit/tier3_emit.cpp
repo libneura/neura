@@ -3105,11 +3105,6 @@ private:
         const Gpr words{ia.temps_gpr.at(0)}, h{ia.temps_gpr.at(1)}, t{ia.temps_gpr.at(2)}, page{ia.temps_gpr.at(3)};
         const auto type = static_cast<std::uint32_t>((step.imm >> 8) & 0xFFFFFFFFU);
         const auto width = static_cast<std::uint8_t>((step.imm >> 41) & 0xFU);
-        const auto c = H::allocator_class_of(H::list_entry_bytes());
-        const auto size = H::allocator_class_size(c);
-        const auto free_at = Mem::at(words, static_cast<std::int32_t>(offsetof(H::NativeAllocator, free) + 8 * c));
-        const auto next_at = Mem::at(words, static_cast<std::int32_t>(offsetof(H::NativeAllocator, next) + 8 * c));
-        const auto end_at = Mem::at(words, static_cast<std::int32_t>(offsetof(H::NativeAllocator, end) + 8 * c));
         const auto last_at = Mem::at(words, static_cast<std::int32_t>(offsetof(H::NativeAllocator, last)));
         static_assert(H::list_capacity_offset() == 24 && H::list_version_offset() == 32 && H::data_offset() == 16);
         a_.mov(S64, words, Mem::at(context, o3::allocator));
@@ -3130,25 +3125,7 @@ private:
                 a_.jmp(checked);
             });
         }
-        const auto bump = a_.label();
-        const auto have = a_.label();
-        a_.mov(S64, scratch, free_at);
-        a_.test(S64, scratch, scratch);
-        a_.jcc(Cond::e, bump);
-        a_.mov(S64, t, Mem::at(scratch));
-        a_.mov(S64, free_at, t);
-        a_.prefetch(Mem::at(scratch, H::allocator_prefetch_distance()));
-        a_.bind(have);
-        cold_.push_back([this, bump, have, end_at, next_at, size, miss] {
-            a_.bind(bump);
-            a_.mov(S64, scratch, end_at);
-            a_.alu(Alu::sub, S64, scratch, next_at);
-            a_.alu(Alu::cmp, S64, scratch, imm32(size));
-            a_.jcc(Cond::b, miss);
-            a_.mov(S64, scratch, next_at);
-            a_.alu(Alu::add, S64, next_at, imm32(size));
-            a_.jmp(have);
-        });
+        take_block(words, H::list_entry_class(), t, miss);
         // The list: header, no elements, the shared empty buffer, capacity
         // and version 0.
         a_.mov_constant(t, std::uint64_t{static_cast<std::uint8_t>(nvm::EntryKind::List)} |
@@ -3161,10 +3138,11 @@ private:
         a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::list_capacity_offset())), Imm32{0});
         a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::list_version_offset())), Imm32{0});
         // Its handle: the flat table, which holds the page's slots (the
-        // allowance is below its limit), its live count, the last handle.
+        // allowance is below its limit), its place in the page's count
+        // (which leaves out a list's cells), the last handle.
         a_.mov(S64, t, Mem::at(context, o3::flat_handles));
         a_.mov(S64, Mem::at(t, h, 8, 0), scratch);
-        a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_live_offset())), Imm32{1});
+        a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_counts_offset())), imm32(H::page_count(0)));
         a_.mov(S64, last_at, h);
         a_.mov(S64, page, Mem::at(context, o3::live_cells));
         a_.mov(S64, t, Mem::at(page));
@@ -3250,17 +3228,52 @@ private:
         // A free block of the class of 24 + n bytes: class (n + 23) / 8.
         static_assert(H::allocator_class_size(15) == 128 && H::allocator_class_of(24) == 2 &&
                       H::allocator_class_of(128) == 15 && H::allocator_class_of(25) == 3);
+        constexpr auto next_from_free =
+            static_cast<std::int32_t>(offsetof(H::NativeAllocator, next) - offsetof(H::NativeAllocator, free));
+        constexpr auto end_from_free =
+            static_cast<std::int32_t>(offsetof(H::NativeAllocator, end) - offsetof(H::NativeAllocator, free));
         a_.lea(S64, w, Mem::at(n, 23));
         a_.shift(Shift::shr, S64, w, Imm8{3});
         a_.lea(S64, w, Mem::at(e, w, 8, static_cast<std::int32_t>(offsetof(H::NativeAllocator, free))));
-        a_.mov(S64, scratch, Mem::at(w));
-        a_.test(S64, scratch, scratch);
-        a_.jcc(Cond::e, miss);
+        const auto refill = a_.label();
+        const auto have = a_.label();
+        a_.mov(S64, scratch, Mem::at(w, next_from_free));
+        a_.alu(Alu::cmp, S64, scratch, Mem::at(w, end_from_free));
+        a_.jcc(Cond::e, refill);
+        a_.bind(have);
+        cold_.push_back([this, refill, have, miss, w, e, n] {
+            // As in take_block(), with e for its temporary.
+            const auto single = a_.label();
+            const auto taken = a_.label();
+            a_.bind(refill);
+            a_.mov(S64, scratch, Mem::at(w));
+            a_.test(S64, scratch, scratch);
+            a_.jcc(Cond::e, miss);
+            a_.mov(S64, e, scratch);
+            a_.alu(Alu::and_, S32, e, Imm32{1});
+            a_.jcc(Cond::ne, single);
+            a_.mov(S64, e, Mem::at(scratch, 8));
+            a_.jmp(taken);
+            a_.bind(single);
+            a_.alu(Alu::sub, S64, scratch, Imm32{1});
+            a_.lea(S64, e, Mem::at(n, 31));
+            a_.alu(Alu::and_, S64, e, Imm32{-8});
+            a_.alu(Alu::add, S64, e, scratch);
+            a_.bind(taken);
+            a_.mov(S64, Mem::at(w, end_from_free), e);
+            a_.mov(S64, e, Mem::at(scratch));
+            a_.mov(S64, Mem::at(w), e);
+            a_.mov(S64, e, Mem::at(context, o3::allocator));
+            a_.jmp(have);
+        });
         // Every condition holds: what Blocks::try_allocate_fast,
-        // Heap::try_fast_create_text and the fast op's count write.
+        // Heap::try_fast_create_text and the fast op's count write. The
+        // block is 24 + n bytes rounded up to eight.
         a_.mov(S64, last_at, h);
-        a_.mov(S64, e, Mem::at(scratch));
-        a_.mov(S64, Mem::at(w), e);
+        a_.lea(S64, e, Mem::at(n, 31));
+        a_.alu(Alu::and_, S64, e, Imm32{-8});
+        a_.alu(Alu::add, S64, e, scratch);
+        a_.mov(S64, Mem::at(w, next_from_free), e);
         a_.prefetch(Mem::at(scratch, H::allocator_prefetch_distance()));
         a_.mov_constant(e, std::uint64_t{static_cast<std::uint8_t>(nvm::EntryKind::Text)} |
                                (std::uint64_t{H::inline_flag_mask()} << 8) |
@@ -3271,9 +3284,12 @@ private:
         a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::length_offset())), n);
         a_.lea(S64, e, Mem::at(scratch, static_cast<std::int32_t>(H::inline_data_offset())));
         a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::data_offset())), e);
-        // Its handle: the page's slot, the page's count.
+        // Its handle: the page's slot, the page's counts (1 + n cells).
         store_page_slot(h, page, w);
-        a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_live_offset())), Imm32{1});
+        a_.lea(S64, w, Mem::at(n, 1));
+        a_.shift(Shift::shl, S64, w, Imm8{static_cast<std::uint8_t>(H::page_cells_shift())});
+        a_.alu(Alu::add, S64, w, imm32(H::page_count(0)));
+        a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_counts_offset())), w);
         // The bytes: e is the slice's data. Whole words, then the last
         // word again (overlapping) or, below eight bytes, single bytes, so
         // nothing outside either range is read or written.
@@ -3324,6 +3340,50 @@ private:
         a_.alu(Alu::add, S64, Mem::at(page, 0), Imm32{1});
         a_.alu(Alu::add, S64, Mem::at(page, 8), n);
         a_.mov(S64, d, h);
+    }
+
+    // Takes a block of size class c into `scratch`: the next of its bump
+    // range or, once that is used up, the first of the next free run
+    // (Heap::NativeAllocator), and `miss` with nothing written when there is
+    // none. `words` holds the allocator's address. Uses t.
+    void take_block(Gpr words, std::size_t c, Gpr t, Label miss) {
+        const auto size = static_cast<std::int32_t>(H::allocator_class_size(c));
+        const auto free_at = Mem::at(words, static_cast<std::int32_t>(offsetof(H::NativeAllocator, free) + 8 * c));
+        const auto next_at = Mem::at(words, static_cast<std::int32_t>(offsetof(H::NativeAllocator, next) + 8 * c));
+        const auto end_at = Mem::at(words, static_cast<std::int32_t>(offsetof(H::NativeAllocator, end) + 8 * c));
+        const auto refill = a_.label();
+        const auto have = a_.label();
+        a_.mov(S64, scratch, next_at);
+        a_.alu(Alu::cmp, S64, scratch, end_at);
+        a_.jcc(Cond::e, refill);
+        a_.bind(have);
+        a_.lea(S64, t, Mem::at(scratch, size));
+        a_.mov(S64, next_at, t);
+        // Free runs are mostly out of cache: start loading the memory the
+        // allocations a few blocks ahead will take. Prefetching never
+        // faults, so running past a chunk is harmless.
+        a_.prefetch(Mem::at(scratch, H::allocator_prefetch_distance()));
+        cold_.push_back([this, refill, have, free_at, end_at, size, t, miss] {
+            const auto single = a_.label();
+            const auto taken = a_.label();
+            a_.bind(refill);
+            a_.mov(S64, scratch, free_at);
+            a_.test(S64, scratch, scratch);
+            a_.jcc(Cond::e, miss);
+            a_.mov(S64, t, scratch);
+            a_.alu(Alu::and_, S32, t, Imm32{1});
+            a_.jcc(Cond::ne, single);
+            a_.mov(S64, t, Mem::at(scratch, 8));
+            a_.jmp(taken);
+            a_.bind(single);
+            a_.alu(Alu::sub, S64, scratch, Imm32{1});
+            a_.lea(S64, t, Mem::at(scratch, size));
+            a_.bind(taken);
+            a_.mov(S64, end_at, t);
+            a_.mov(S64, t, Mem::at(scratch));
+            a_.mov(S64, free_at, t);
+            a_.jmp(have);
+        });
     }
 
     // Writes the entry in `scratch` into the slot of handle h, which `page`
@@ -3409,10 +3469,6 @@ private:
             return;
         }
         const auto c = H::allocator_class_of(bytes);
-        const auto size = H::allocator_class_size(c);
-        const auto free_at = Mem::at(words, static_cast<std::int32_t>(offsetof(H::NativeAllocator, free) + 8 * c));
-        const auto next_at = Mem::at(words, static_cast<std::int32_t>(offsetof(H::NativeAllocator, next) + 8 * c));
-        const auto end_at = Mem::at(words, static_cast<std::int32_t>(offsetof(H::NativeAllocator, end) + 8 * c));
         const auto last_at = Mem::at(words, static_cast<std::int32_t>(offsetof(H::NativeAllocator, last)));
         a_.mov(S64, words, Mem::at(context, o3::allocator));
         a_.mov(S64, h, last_at);
@@ -3436,30 +3492,7 @@ private:
             discard_object_limit();
             check_allocation(h, page, t, slow, fields, false);
         }
-        // A free block of the class (fall-through hot path), or room in its chunk.
-        const auto bump = a_.label();
-        const auto have = a_.label();
-        a_.mov(S64, scratch, free_at);
-        a_.test(S64, scratch, scratch);
-        a_.jcc(Cond::e, bump);
-        a_.mov(S64, t, Mem::at(scratch));
-        a_.mov(S64, free_at, t);
-        // A sweep leaves a class's free blocks in ascending address order
-        // (Heap::Blocks::FreeChain), mostly out of cache: start loading the
-        // memory the allocations a few blocks ahead will take. Prefetching
-        // never faults, so running past a chunk is harmless.
-        a_.prefetch(Mem::at(scratch, H::allocator_prefetch_distance()));
-        a_.bind(have);
-        cold_.push_back([this, bump, have, end_at, next_at, size, slow] {
-            a_.bind(bump);
-            a_.mov(S64, scratch, end_at);
-            a_.alu(Alu::sub, S64, scratch, next_at);
-            a_.alu(Alu::cmp, S64, scratch, imm32(size));
-            a_.jcc(Cond::b, slow);
-            a_.mov(S64, scratch, next_at);
-            a_.alu(Alu::add, S64, next_at, imm32(size));
-            a_.jmp(have);
-        });
+        take_block(words, c, t, slow);
         // The object: header, identity 0, no field initialized, every field 0.
         const std::uint64_t dirty_flag =
             (t3::concurrent_variant(f_.variant) && step.b_value != 0)
@@ -3479,7 +3512,7 @@ private:
             a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset() + 8 * k)),
                    imm32(k == 0 ? step.b_value : 0));
         }
-        // Its handle: the page's slot, its live count, the last handle. A
+        // Its handle: the page's slot, its counts, the last handle. A
         // small object's allowance is below the flat table's limit.
         if (small) {
             a_.mov(S64, t, Mem::at(context, o3::flat_handles));
@@ -3487,7 +3520,8 @@ private:
         } else {
             store_page_slot(h, page, t);
         }
-        a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_live_offset())), Imm32{1});
+        a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_counts_offset())),
+               imm32(H::page_count(1 + fields)));
         if (t3::concurrent_variant(f_.variant))
             a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_charge_offset())),
                    imm32(H::page_charge(1 + fields)));

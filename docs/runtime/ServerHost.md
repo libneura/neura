@@ -184,6 +184,8 @@ A worker gets a verified image in one of two ways.
 
 Forked workers share the zygote's address-space layout: address-space layout randomization differs between the host and its workers, but not from one worker to the next. A program that must not share its layout with other requests' workers runs with `--worker-start exec`.
 
+A one-shot worker forked by the zygote takes its allocations from a 32 MiB region it never frees, since it ends with its request; blocks of 128 KiB and more, and what does not fit, come from the C library. Only the zygote's one-shot workers have the region, ready ones (S-2) and one serving the startup check included. Reusable workers, `exec` workers (`--worker-start exec`, systems other than Linux, and the fallback when no zygote starts), requests served in process, sanitizer builds and builds without glibc use the C library's allocator, and so does every worker of a host under a data or address-space limit (`ulimit -d`, `ulimit -v`), against which the region would count in full. `NEURA_WORKER_ARENA=off` turns the region off, `=report` has each worker say what it took, and `NEURA_WORKER_ARENA_BYTES` sets its size.
+
 A worker holds its S-1 slot until it is reaped or safely returned to S-2, so the host's workers, exited or not, never outnumber S-1 plus S-2, and with the zygote the host's process tree never exceeds S-1 + S-2 + 2 processes. The host learns that a worker exited from its `pidfd` (Linux 5.3 and later; elsewhere it looks every 2 ms).
 
 ### Reusing worker processes

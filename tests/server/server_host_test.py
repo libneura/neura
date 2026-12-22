@@ -454,7 +454,7 @@ def test_worker_arena(args, image):
         used = [int(line.split()[-2]) for line in host.stderr().splitlines() if "worker arena:" in line]
         if not args.fault_preload:
             continue  # A sanitizer build, which has no region (and no preload).
-        check(len(used) >= 3 and all(0 < size <= int(capacity or 32 << 20) for size in used),
+        check(len(used) >= 3 and all(0 < size <= int(capacity or 4 << 20) for size in used),
               f"region {capacity}: {used}")
     # Under a data or address-space limit the region, which counts against
     # it in full, would leave a request less than it has without: none then.

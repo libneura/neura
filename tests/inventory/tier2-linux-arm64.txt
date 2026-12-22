@@ -133,6 +133,7 @@ host-socket-transfers
 host-zerocopy-readiness
 hpack-codec
 http-fetch-origins
+http-fetch-runs
 image-fuzz-append-runs
 image-fuzz-corpus
 ir-optimization-behavior
@@ -304,6 +305,7 @@ server-sessions-executors
 server-host
 server-host-executors-1
 server-host-executors-3
+server-in-process-fetch
 server-http-connection
 server-http-listeners
 server-http-reactor

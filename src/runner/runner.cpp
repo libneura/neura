@@ -225,7 +225,7 @@ Host::Host(const nvm::Capabilities& capabilities, nvm::ServerExchange* exchange,
     : services(output, error, input, capabilities, application_image),
       application(exchange, capabilities.http_server, capabilities.app, response_bytes),
       sql(sql_exchange, capabilities.sql),
-      secrets(capabilities.entropy), modules(output, error, input, capabilities) {
+      secrets(capabilities.entropy), modules(output, error, input, capabilities, services) {
     registry.add(console);
     services.register_all(registry);
     application.register_all(registry);

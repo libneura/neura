@@ -525,6 +525,9 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
             const std::vector<std::string> arguments;
             const auto result = runner::run_bound(image, *cached_host, *cached_bindings, arguments, limits, false);
             exchange.drain();
+            const bool last = !options.reuse || request.kind == nvm::ServerRequest::startup_check ||
+                              !result.completed || result.status != 0;
+            if (options.leaves_at_once && last) cached_host->services.leave_exchanges();
             if (!result.completed) {
 #ifdef _WIN32
                 const auto name = platform::utf8_path(options.image);
@@ -544,6 +547,7 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
         if (options.max_steps) run_options.limits.max_steps = *options.max_steps;
         if (options.tier) run_options.limits.tier = *options.tier;
         if (options.jit && !jit::parse_mode(*options.jit, run_options.limits.jit)) return 70;
+        run_options.leaves_at_once = options.leaves_at_once && !options.reuse;
         if (options.record_directory) {
             run_options.record = *options.record_directory / (request.request_id + ".trace");
             const auto id = request.request_id;

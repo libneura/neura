@@ -468,21 +468,21 @@ jobs:
       # backend-concurrency, backend-fleet, backend-placement), the image
       # fuzzer's corpus with two workers, program-fuzz, and the suites whose
       # providers start threads: the HTTP fetch pool and the server's worker
-      # channel. Eighteen entries: 2 concurrency-parallel*, 7 concurrency-tiers-*
+      # channel. Nineteen entries: 2 concurrency-parallel*, 7 concurrency-tiers-*
       # (io, monitors, nonvacuity, parallel, programs, schedules, special),
       # backend-concurrency, backend-fleet, backend-placement, image-fuzz-corpus,
       # program-fuzz, stdlib-concurrent, stdlib-net-http-native-fetch,
-      # stdlib-http-fetch and server-worker-channel.
+      # stdlib-http-fetch, http-fetch-runs and server-worker-channel.
       - name: Test
         run: |
           ulimit -s 1048576
           ctest --test-dir build --parallel "$(nproc)" --no-tests=error \
             --output-on-failure --output-junit ctest-junit.xml \
-            -R "^(concurrency-parallel|concurrency-parallel-globals|concurrency-tiers-.*|backend-concurrency|backend-fleet|backend-placement|image-fuzz-corpus|program-fuzz|stdlib-concurrent|stdlib-net-http-native-fetch|stdlib-http-fetch|server-worker-channel)$"
+            -R "^(concurrency-parallel|concurrency-parallel-globals|concurrency-tiers-.*|backend-concurrency|backend-fleet|backend-placement|image-fuzz-corpus|program-fuzz|stdlib-concurrent|stdlib-net-http-native-fetch|stdlib-http-fetch|http-fetch-runs|server-worker-channel)$"
 
       - name: Require every selected test to have run
         if: ${{ !cancelled() }}
-        run: python3 scripts/check-test-report.py build/ctest-junit.xml --minimum 18
+        run: python3 scripts/check-test-report.py build/ctest-junit.xml --minimum 19
 
       - name: Upload the build log and the test report
         if: ${{ !cancelled() }}

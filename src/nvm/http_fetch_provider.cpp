@@ -509,9 +509,13 @@ class Connection {
 #ifdef NEURA_NVM_TLS
             if (url.secure) {
                 context_ = SSL_CTX_new(TLS_client_method());
-                if (!context_ || !SSL_CTX_set_min_proto_version(context_, TLS1_2_VERSION) ||
-                    !SSL_CTX_set_default_verify_paths(context_))
+                if (!context_ || !SSL_CTX_set_min_proto_version(context_, TLS1_2_VERSION))
                     reject(host_error::permission_denied);
+                // Reading the certificates takes milliseconds, and longer when
+                // many exchanges do: a cancelled one does not begin it.
+                check();
+                if (!SSL_CTX_set_default_verify_paths(context_)) reject(host_error::permission_denied);
+                check();
                 // No renegotiation, and only ECDHE AEAD suites for TLS 1.2, as every TLS context of the providers.
                 if (!tls_material::harden(context_)) reject(host_error::other);
                 SSL_CTX_set_verify(context_, SSL_VERIFY_PEER, nullptr);
@@ -1100,18 +1104,34 @@ struct FetchJobs {
     // mutex. It leaves them alone and starts with a FetchJobs of its own.
     bool inherited() const { return owner != process_id(); }
 
-    // Cancels and joins every exchange. An exchange looks at its flag at
-    // least every 50 ms, also while its name is resolved on another thread
-    // (client_socket.cpp), so this does not wait for a peer or a resolver.
-    void stop() {
+    void cancel() {
         std::lock_guard lock(mutex);
         for (auto& slot : slots)
             if (slot.state) slot.state->cancelled.store(true);
+    }
+
+    // Cancels and joins every exchange. An exchange that waits looks at its
+    // flag at least every 50 ms, also while its name is resolved on another
+    // thread (client_socket.cpp), so this does not wait for a peer or a
+    // resolver. It does wait for a step that computes, of which reading the
+    // system's CA certificates is the longest.
+    void stop() {
+        cancel();
+        std::lock_guard lock(mutex);
         for (auto& slot : slots) {
             if (slot.thread.joinable()) slot.thread.join();
             slot.state.reset();
         }
     }
+
+    // Cancels every exchange and leaves its thread to the end of the process.
+    void leave() {
+        cancel();
+        release_threads();
+    }
+
+    // Destroying a joinable std::thread would end the process.
+    void release_threads() { [[maybe_unused]] const auto* left = new Slots(std::move(slots)); }
 };
 
 namespace {
@@ -1120,6 +1140,8 @@ void stop_all_fetches() {
     auto* all = registry.load();
     if (!all || all->owner != process_id()) return;
     std::lock_guard lock(all->mutex);
+    // All first, so that many runs end in about the time of one.
+    for (auto* jobs : all->live) jobs->cancel();
     for (auto* jobs : all->live) jobs->stop();
 }
 
@@ -1154,8 +1176,7 @@ FetchJobs::FetchJobs() {
 
 FetchJobs::~FetchJobs() {
     if (inherited()) {
-        // Destroying a joinable std::thread would end the child.
-        [[maybe_unused]] const auto* left = new Slots(std::move(slots));
+        release_threads();
         return;
     }
     stop();
@@ -1167,6 +1188,10 @@ FetchJobs::~FetchJobs() {
 void close_fetches(StandardServices::Tables& tables) {
     // The empty FetchJobs stays for the next run of this service state.
     if (!tables.fetch_jobs->inherited()) tables.fetch_jobs->stop();
+}
+
+void leave_fetches(StandardServices::Tables& tables) {
+    if (tables.fetch_jobs && !tables.fetch_jobs->inherited()) tables.fetch_jobs->leave();
 }
 
 namespace {

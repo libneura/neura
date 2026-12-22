@@ -63,12 +63,17 @@ def check(condition, message):
         print("FAIL:", message, flush=True)
 
 
+# Options every host is started with, before a test's own, for the suites that
+# use this Host (server_host_test.py has --host-options).
+HOST_OPTIONS = os.environ.get("NEURA_TEST_HOST_OPTIONS", "").split()
+
+
 class Host:
     def __init__(self, args, image, *options, expect_ready=True, env=None, listen=True):
         descriptor, path = tempfile.mkstemp(prefix="sql-host-", suffix=".err", dir=args.work)
         self.err_path = Path(path)
         self.err = os.fdopen(descriptor, "w")
-        command = [args.host]
+        command = [args.host, *HOST_OPTIONS]
         if listen:
             command += ["--listen", "127.0.0.1:0"]
         command += [*options, str(image)]

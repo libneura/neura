@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 
 SOURCE = Path(__file__).resolve().parent
 BENCH = SOURCE.parent
@@ -685,6 +686,11 @@ def trial(args):
             if exited is not None:
                 record["error"] = f"the service exited during the trial (status {exited})"
             load.stop()  # the control server takes the service's CPUs
+            if workload == "w5" and args.kind in ("run", "sizing") and "levels" in record:
+                record["open_control"] = open_control(s)
+                slow = slow_opening(record["levels"][0], record["open_control"])
+                if slow:
+                    record.setdefault("invalid", slow)
             if args.kind in ("run", "confirm") and args.control_rate:
                 if len(load.engines) > 1:
                     raise Invalid(f"the generator changed engine within the trial: {sorted(load.engines)}")
@@ -742,6 +748,31 @@ def idle(load, s):
         if found.get("failures") == 0 and min(found.get("pss_before_kib", 0), found.get("pss_idle_kib", 0)) <= 0:
             raise Invalid("memory could not be read: a PSS of 0")
     return dict(levels=levels)
+
+
+def open_control(s):
+    """The same idle epoch against a server that does nothing, right after the service's."""
+    work = Path(tempfile.mkdtemp(prefix="control-", dir=s["out"]))
+    service = Service([s["loadgen"], "-mode", "control", "-addr", "127.0.0.1:0"], clean_env(), work,
+                      PLAN["cpus"]["service"])
+    try:
+        return idle(types.SimpleNamespace(address=service.address(False), service=service), s)["levels"][0]
+    finally:
+        service.stop()
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def slow_opening(found, control):
+    """Why a W5 hold shows the generator and not the service, or None."""
+    floor = PLAN["w5_open_floor_seconds"]
+    if control.get("failures") != 0 or control.get("open_s", floor + 1) > floor:
+        return (f"the generator could not open the connections to a server that does nothing in {floor} s "
+                f"(open {control.get('open_s', '-')} s, failures {control.get('failures', control.get('error', '-'))})")
+    limit = max(floor, PLAN["w5_open_over_control"] * control["open_s"])
+    if found.get("open_s", 0) > limit:
+        return (f"opening took {found['open_s']} s against {control['open_s']} s for a server that does nothing "
+                f"(limit {limit:.1f} s)")
+    return None
 
 
 def summarise(record):
@@ -952,6 +983,9 @@ def run_all(args):
                 of_it = [r for r in tried if (r["engine"], r["candidate"]) == name]
                 if not any("invalid" not in r and "error" not in r for r in of_it):
                     lost.append(f"{name[0]} [{name[1]}]: {[r['invalid'] for r in of_it if 'invalid' in r][-1]}")
+            if workload == "w5":  # many candidates cannot hold the level; an engine needs one result
+                with_one = {r["engine"] for r in tried if "invalid" not in r and "error" not in r}
+                lost = [one for one in lost if one.split(" ", 1)[0] not in with_one]
             if lost and not args.survey and not any("not warm" in one for one in lost):
                 # No passing control, so not measurable here: left out for both sides and named.
                 with open(s["out"] / "results.jsonl", "a") as out:
@@ -969,7 +1003,7 @@ def run_all(args):
             for engine in engines:
                 tried = find(results(s), sized, engine, "sizing")
                 if workload == "w5":  # the smallest total that holds the level
-                    held = [r for r in tried if w5_total(r)]
+                    held = [r for r in tried if "invalid" not in r and w5_total(r)]
                     chosen[engine] = min(held, key=w5_total)["candidate"] if held else (
                         tried[-1]["candidate"] if tried else None)
                 else:
@@ -1180,11 +1214,11 @@ def unmeasurable(rows, workload, engine):
     """Why this machine cannot measure a latency workload between Java and `engine`,
     or None: a trivial server, driven alike in the same hold, did not pass either.
     Each Neura engine is judged by its own holds ("java": by all of them)."""
-    if workload == "w5":  # memory only
-        return None
     for row in rows:
         if row["workload"] == workload and row["kind"] == "unsized":
             return f"sizing lost every attempt: {row['reason'][:300]}"
+    if workload == "w5":  # memory only: no latency, so no control of that
+        return None
     if workload == "w6" and unmeasurable(rows, "w1", engine):
         return "its rate and recovery gate are W1's, which is not measurable"
     for one in ("neura-inproc", "neura-oneshot") if engine == "java" else (engine,):

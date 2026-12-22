@@ -168,5 +168,15 @@ class Measurability(unittest.TestCase):
         self.assertFalse(score.precise("w1", dict(dispatch_p99_ms=0.1, snapshot_in_window=True)))
 
 
+class SlowOpening(unittest.TestCase):
+    def test_w5_opening_against_the_control(self):
+        quick = dict(failures=0, open_s=1.0)
+        self.assertIsNone(score.slow_opening(dict(open_s=6.0), quick))
+        self.assertIn("against 1.0 s", score.slow_opening(dict(open_s=22.0), quick))
+        for control in (dict(failures=0, open_s=22.0), dict(failures=3, open_s=1.0), dict(error="timed out")):
+            with self.subTest(control=control):
+                self.assertIn("generator could not open", score.slow_opening(dict(open_s=1.0), control))
+
+
 if __name__ == "__main__":
     unittest.main()

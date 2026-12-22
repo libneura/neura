@@ -80,6 +80,17 @@ with tempfile.TemporaryDirectory() as directory:
         compare(image, [mode, "0", "20000"])
         compare(image, [mode, "-5", "20000"], trap=b"arithmetic")
 
+    # Loops left at `bound != i` whose bound turns constant late, called often
+    # with a bound they never reach before the call that has to trap.
+    image = build("late-bounds")
+    for mode in ("product", "quotient", "element", "down"):
+        for warm in ("3", "3000"):
+            compare(image, [mode, "3", warm, "261"], trap=b"trap")
+        # The check that fails is one of native code.
+        stats = run(image, [mode, "3", "3000", "261"], 2, ["--tier-stats"])[2]
+        if not re.search(rb"deoptimized: .*(checks|state traps) [1-9]", stats):
+            raise AssertionError((mode, "the loop did not fail in native code", stats))
+
     # Alternate valid and invalid bytes. Check the slow fallback when
     # either the text or the two-field result is the last allocation.
     image = build("../tier/program-helpers")

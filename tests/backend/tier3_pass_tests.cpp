@@ -530,7 +530,8 @@ NEURA_TEST(tier3, a_remainder_by_a_power_of_two_that_only_zero_tests_read_become
     check(ir.f.insts[is_zero].operands[0] == by_four, "the test reads the mask");
     const auto& eight = ir.f.insts[by_eight];
     check(eight.op == t3::Op::Mask && eight.imm == 3 && eight.operands[0] == y, "0 != y % 8 tests the low three bits of y");
-    check(ir.f.insts[not_zero].operands[1] == by_eight, "the test reads that mask");
+    // 0 != y % 8 is y % 8 != 0 by then: a constant goes second.
+    check(ir.f.insts[not_zero].operands[0] == by_eight, "the test reads that mask");
     for (const auto kept : {by_three, by_minimum, against_one, read_twice, in_a_state}) {
         check(ir.f.insts[kept].op == t3::Op::Lift && ir.f.insts[kept].lifted.op == Opcode::Remainder, "the remainder stays");
     }
@@ -2282,6 +2283,101 @@ NEURA_TEST(tier3, an_exit_on_not_equal_gets_a_guard_that_the_variable_starts_at_
     ir.expect_valid("after");
 }
 
+// The exit test of such a loop says which operand is the variable. A bound
+// that turns constant between two eliminations goes second, and that has to
+// follow: read the wrong way round, i < n would be i > n, nothing could run
+// the loop, and the second elimination would drop checks that can fail.
+NEURA_TEST(tier3, an_exit_on_not_equal_keeps_its_order_when_its_bound_turns_constant_between_two_eliminations) {
+    for (const bool down : {false, true}) {
+        const std::string label = down ? "counting down" : "counting up";
+        std::uint32_t product = 0;
+        LoopOptions options;
+        options.test = Opcode::NotEqual;
+        auto l = counted_loop(options, [&](Loop& loop) {
+            auto& ir = loop.ir;
+            product = ir.lift(loop.body, Opcode::Multiply, true, loop.i, ir.konst(loop.body, 100'000'000), true, loop.body_state);
+            loop.next = ir.lift(loop.body, down ? Opcode::Subtract : Opcode::Add, true, loop.i, ir.konst(loop.body, 1), true,
+                                loop.body_state);
+        });
+        auto& ir = l->ir;
+        auto& test = ir.f.insts[l->compare].operands;
+        std::swap(test[0], test[1]);
+        ir.expect_valid(label + ", before");
+        run_elimination(ir);
+        const std::uint64_t order = 4U | (down ? 2U : 0U);
+        check(ir.f.insts[l->compare].guard != t3::none, label + ": the test names its guard");
+        check_equal(ir.f.insts[l->compare].imm, order | 1U, label + ": the variable is the second operand");
+        // The verifier knows an order that does not fit the loop.
+        for (const std::uint64_t wrong : {1U, 2U, 3U, 4U, 8U}) {
+            ir.f.insts[l->compare].imm = (order | 1U) ^ wrong;
+            const auto found = ir.violations();
+            check(std::any_of(found.begin(), found.end(), [](const std::string& v) { return v.find("V10") != std::string::npos; }),
+                  label + ": the verifier rejects the order " + std::to_string((order | 1U) ^ wrong));
+        }
+        ir.f.insts[l->compare].imm = order | 1U;
+
+        for (const auto slot : {l->first.slot[1], l->middle.slot[1]}) {
+            auto& bound = ir.f.insts[slot];
+            bound.op = t3::Op::Const;
+            bound.imm = 50;
+        }
+        d3::simplify(ir.f, ir.counts);
+        ir.expect_valid(label + ", after folding");
+        const auto& after = ir.f.insts[l->compare];
+        check(after.operands[0] == l->i && ir.f.insts[after.operands[1]].op == t3::Op::Const, label + ": the constant goes second");
+        check_equal(after.imm, order, label + ": and the variable is the first operand");
+        run_elimination(ir);
+        check(ir.checked(product), label + ": a product that can overflow keeps its check");
+    }
+}
+
+// A test that names no guard has the key of one that says "first below
+// second, unsigned" (value_key): value numbering merges them, whichever comes
+// first, also when the plain one gets that operand order from folding. What
+// the loop can fail at stays checked.
+NEURA_TEST(tier3, a_plain_not_equal_merges_with_the_exit_test_that_names_a_guard) {
+    for (const bool plain_first : {false, true}) {
+        const std::string label = plain_first ? "the plain test first" : "the exit test first";
+        std::uint32_t product = 0, plain = 0;
+        LoopOptions options;
+        options.test = Opcode::NotEqual;
+        options.is_signed = false;
+        auto l = counted_loop(options, [&](Loop& loop) {
+            auto& ir = loop.ir;
+            const auto block = plain_first ? loop.head : loop.body;
+            plain = ir.lift(block, Opcode::NotEqual, false, loop.n, loop.i);
+            if (plain_first) {
+                // Before the exit test, not behind the branch.
+                auto& insts = ir.f.blocks[loop.head].insts;
+                insts.pop_back();
+                insts.insert(std::find(insts.begin(), insts.end(), loop.compare), plain);
+            }
+            product = ir.lift(loop.body, Opcode::Multiply, false, loop.i, ir.konst(loop.body, 100'000'000), true, loop.body_state);
+            loop.next = ir.lift(loop.body, Opcode::Add, false, loop.i, ir.konst(loop.body, 1), true, loop.body_state);
+        });
+        auto& ir = l->ir;
+        ir.expect_valid(label + ", before");
+        run_elimination(ir);
+        check(ir.f.insts[l->compare].guard != t3::none && ir.f.insts[l->compare].imm == 0, label + ": the exit test claims the order");
+        check_equal(ir.f.insts[plain].guard, t3::none, label + ": the plain test claims nothing");
+        check(!ir.checked(l->next) && ir.checked(product), label + ": the step cannot fail, the product can");
+        for (const auto slot : {l->first.slot[1], l->middle.slot[1]}) {
+            auto& bound = ir.f.insts[slot];
+            bound.op = t3::Op::Const;
+            bound.imm = 50;
+        }
+        d3::simplify(ir.f, ir.counts);
+        check(ir.f.insts[plain].operands[0] == l->i && ir.f.insts[plain].imm == 0, label + ": now both have one key");
+        d3::number_values(ir.f, ir.counts);
+        ir.expect_valid(label + ", after value numbering");
+        check_equal(ir.present(plain), plain_first, label + ": the first of the two stays");
+        check_equal(ir.present(l->compare), !plain_first, label + ": and the other goes");
+        run_elimination(ir);
+        check(!ir.checked(l->next) && ir.checked(product), label + ": the same checks are left at the end");
+        check_equal(guards_in(ir).empty(), false, label + ": the guard is still there");
+    }
+}
+
 NEURA_TEST(tier3, a_constant_bound_of_the_loop_body_is_made_again_in_the_preheader_for_the_guard) {
     LoopOptions options;
     options.test = Opcode::NotEqual;
@@ -2737,6 +2833,23 @@ NEURA_TEST(tier3, nothing_rests_on_a_guard_that_was_taken_out_again) {
                 compare_with_tier_0(image, cache, std::string(mode) + " from " + start + " after " + std::to_string(after),
                                     {mode, start, "60"});
             }
+        }
+    }
+}
+
+// Loops left at `bound != i` whose bound the passes find constant only after
+// they put a guard in front of the loop: what fails in the last turns fails.
+NEURA_TEST(tier3, a_loop_that_ends_on_not_equal_with_a_late_constant_bound_fails_where_the_reference_does) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "late-bounds.nra"});
+    for (const auto after : {1U, 7U}) {
+        for (const auto* mode : {"product", "quotient", "element", "down"}) {
+            nvm::TierCache cache(image, native_options(after, true));
+            const auto label = std::string(mode) + " after " + std::to_string(after);
+            compare_with_tier_0(image, cache, label, {mode, "3", "20", "261"});
+            // Without the calls before it the loop would not be native yet.
+            const auto& native = cache.statistics().native;
+            if (nvm::tier3_after() == 0) check(native.checks + native.state_traps > 0, label + ": the check failed in a native program");
         }
     }
 }

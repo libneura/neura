@@ -412,12 +412,11 @@ PreparedImage prepare_image(const WorkerOptions& options) {
     digest.update(std::span<const std::uint8_t>(bytes));
     const auto image_digest = digest.finish();
     auto image = nvr::load(bytes);
-    return PreparedImage{std::move(bytes), image_digest, std::move(image)};
+    return PreparedImage{bytes.size(), image_digest, std::move(image)};
 }
 
 int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared,
                      nvm::TierCache* initial_tiers) {
-    const auto& bytes = prepared.bytes;
     const auto& image_digest = prepared.digest;
     const auto& image = prepared.image;
 
@@ -434,7 +433,8 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
         return 70;
     }
 #endif
-    Channel channel(options.channel, worker::PeerRole::Worker, worker::server_identity(image_digest));
+    Channel channel(options.channel, worker::PeerRole::Worker, worker::server_identity(image_digest),
+                    options.channel_nonblocking);
     worker::Hello hello;
     hello.role = worker::PeerRole::Worker;
     hello.identity = worker::server_identity(image_digest);
@@ -557,7 +557,7 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
 #else
         const auto name = options.image.string();
 #endif
-        const int status = runner::run(image, host, arguments, run_options, name, bytes.size());
+        const int status = runner::run(image, host, arguments, run_options, name, prepared.size);
         exchange.drain();
         return status;
     };

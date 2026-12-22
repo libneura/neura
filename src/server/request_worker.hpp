@@ -46,6 +46,9 @@ struct WorkerOptions {
     bool no_core = false;
     // The host may initiate a fresh channel sequence after a clean run.
     bool reuse = false;
+    // The channel's socket is known to be nonblocking: the host made it so.
+    // The zygote's workers set it; other workers ask and set.
+    bool channel_nonblocking = false;
     nvm::SchedulerMode scheduler_mode = nvm::SchedulerMode::Reference;
     std::size_t scheduler_workers = 0;
 };
@@ -53,7 +56,9 @@ struct WorkerOptions {
 // An image read, hashed, loaded and verified: everything a worker does
 // before its greeting. No Neura code has run.
 struct PreparedImage {
-    std::vector<std::uint8_t> bytes;
+    // The image file's size. Its bytes are not kept: every worker the zygote
+    // forks would copy their page table entries and drop them again.
+    std::size_t size = 0;
     worker::ImageDigest digest{};
     nvr::Image image;
 };

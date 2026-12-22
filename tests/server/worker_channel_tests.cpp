@@ -22,6 +22,32 @@
 #include <fcntl.h>
 #include <sys/socket.h>
 #endif
+#ifdef __linux__
+#include <algorithm>
+#include <atomic>
+#include <cerrno>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+// The channel's send(2), so that a test can cut a write at any byte: the
+// sockets take `send_budget` bytes more and then fail; below zero, no limit.
+std::atomic<long> send_budget{-1};
+std::atomic<long> bytes_taken{0};
+
+extern "C" ssize_t send(int descriptor, const void* data, std::size_t size, int flags) {
+    if (const long budget = send_budget.load(); budget >= 0) {
+        if (budget == 0) {
+            errno = EPIPE;
+            return -1;
+        }
+        size = std::min(size, static_cast<std::size_t>(budget));
+        send_budget -= static_cast<long>(size);
+    }
+    const auto sent = ::syscall(SYS_sendto, descriptor, data, size, flags, nullptr, 0);
+    if (sent > 0) bytes_taken += sent;
+    return static_cast<ssize_t>(sent);
+}
+#endif
 
 namespace {
 
@@ -218,6 +244,45 @@ void send_ends_at_deadline() {
     check(waited < 1200ms, "a send to a peer that never reads outlived its deadline");
 }
 
+#ifdef __linux__
+// The write of Assign and BodyEnd cut before each of its bytes and after the
+// last: the request counts as assigned exactly from the last byte of the
+// Assign frame on, so that no request a worker may run is given to another.
+void cut_write_of_a_bodyless_request() {
+    neura::nvm::ServerRequest request;
+    request.request_id = "r";
+    const auto assign = encode_assign(request);
+    const auto attempt = [&](long budget, bool& assigned) {
+        const auto [host_end, worker_end] = socket_pair();
+        std::unique_ptr<Channel> worker;
+        std::thread worker_thread([&, worker_end = worker_end] {
+            worker = std::make_unique<Channel>(worker_end, PeerRole::Worker, identity());
+            (void)worker->greet(hello(PeerRole::Worker), Clock::now() + 10s);
+        });
+        Channel host(host_end, PeerRole::Host, identity());
+        check(host.greet(hello(PeerRole::Host), Clock::now() + 10s) == Channel::Status::Ok, "greeting");
+        worker_thread.join();
+        bytes_taken = 0;
+        send_budget = budget;
+        const auto status = host.send_without_body(assign, Clock::now() + 10s, assigned);
+        send_budget = -1;
+        return status;
+    };
+    bool assigned = false;
+    check(attempt(-1, assigned) == Channel::Status::Ok && assigned, "an uncut write");
+    const long whole = bytes_taken;
+    // Two frame headers of one size around the payload of the Assign.
+    const long assign_frame = static_cast<long>(assign.size()) + (whole - static_cast<long>(assign.size())) / 2;
+    check(assign_frame > static_cast<long>(assign.size()) && assign_frame < whole, "frame sizes");
+    for (long budget = 0; budget <= whole; ++budget) {
+        const auto status = attempt(budget, assigned);
+        const auto at = " with " + std::to_string(budget) + " of " + std::to_string(whole) + " bytes written";
+        check(status == (budget == whole ? Channel::Status::Ok : Channel::Status::Failed), "status" + at);
+        check(assigned == (budget >= assign_frame), "assigned" + at);
+    }
+}
+#endif
+
 } // namespace
 
 int main() {
@@ -226,6 +291,9 @@ int main() {
         descriptor_is_nonblocking();
         both_send_at_once();
         send_ends_at_deadline();
+#ifdef __linux__
+        cut_write_of_a_bodyless_request();
+#endif
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << "\n";
         return 1;

@@ -81,7 +81,7 @@ size in a new directory. A candidate that loses every sizing attempt to a
 cold start stops the run.
 
 A latency workload counts only with a passing control, a trivial server in
-the same hold. Without one, or when the generator loses its sizing, it is
+the same hold, judged for each Neura engine by its own holds. Without one, or when the generator loses its sizing, it is
 "not measurable on this machine" for both sides (W6 follows W1). That stays for the whole
 `--out`: to try again, use a new one. The score
 is then printed as incomplete, naming those workloads and weights, nothing is

@@ -915,6 +915,14 @@ def run_all(args):
             shlex.join([*base, *map(str, extra)]) for extra in trials)
         subprocess.run([*lock, "sh", "-c", script], check=True,
                        env=dict(os.environ, SCHED_BENCH_LIMIT=str(PLAN["hold_limit_seconds"])))
+        # A queue that does not give the priority does not give it to the next hold either.
+        rows = [] if args.survey or args.warmup_only or os.environ.get("SCORE_SMOKE") else results(s)
+        for row in rows[-len(trials):]:
+            off = {name: nice for name, nice in row.get("nice", {}).items()
+                   if nice is not None and nice != PLAN["required_nice"]}
+            if off:
+                sys.exit(f"the hold did not run at nice {PLAN['required_nice']} ({off}). Fix the queue, "
+                         "then use a new --out.")
 
     if args.warmup_only:
         warmup_pass(args, s, take)
@@ -967,16 +975,16 @@ def run_all(args):
                 else:
                     chosen[engine] = max(tried, key=lambda r: ("invalid" not in r, rate_of(r),
                                          r.get("closed", {}).get("ok_per_second", 0)))["candidate"] if tried else None
-            decided = False  # not measurable here: further holds could change nothing
+            left = set()  # engines not measurable here: further holds could change nothing
             for rep in rounds:
-                if decided:
-                    break
                 # A ratio needs Java and Neura from one hold: the machine's speed moves
                 # by tens of percent between holds. One Neura engine per hold, so that
                 # warming up all of them fits a hold.
                 neura = [e for e in engines if e != "java"]
                 groups = tuple((("java",) if "java" in engines else ()) + (e,) for e in neura) or (("java",),)
                 for group in groups:
+                    if group[-1] in left:
+                        continue
                     trials = []
                     for engine in group if rep % 2 else reversed(group):
                         if engine not in engines or (engine == "neura-oneshot" and not args.survey
@@ -998,6 +1006,8 @@ def run_all(args):
                         extra += ["--control-rate", rate] if rate else []
                         trials.append(["--workload", workload, "--engine", engine, "--kind", "run", "--rep", rep,
                                        "--candidates", chosen[engine], *extra])
+                    if group[-1] != "java" and not any(trial[3] != "java" for trial in trials):
+                        continue  # no Neura trial in this round: Java alone forms no pair
                     # A hold that was cut off is measured again as a whole.
                     wanted = {trial[3] for trial in trials}
                     found = paired(results(s), workload, group, rep)
@@ -1017,11 +1027,10 @@ def run_all(args):
                         take(*trials)
                         if invalid_holds(results(s), workload, rep, engine=group[-1]) == before:
                             break
-                    why = unmeasurable(results(s), workload)  # after the retries, not between them
+                    why = unmeasurable(results(s), workload, group[-1])  # after the retries, not between them
                     if why:
-                        print(f"{workload}: not measurable on this machine, left: {why}")
-                        decided = True
-                        break
+                        print(f"{workload}: not measurable on this machine against {group[-1]}, left: {why}")
+                        left.add(group[-1])
 
     rounds = range(1, min(args.reps, PLAN["repetitions"]) + 1)
     measure_rounds(rounds)
@@ -1167,19 +1176,24 @@ def gate_failures(workload, rows, engine):
     return reasons
 
 
-def unmeasurable(rows, workload):
-    """Why this machine cannot measure a latency workload, for both sides, or None:
-    a trivial server, driven alike in the same hold, did not pass either."""
+def unmeasurable(rows, workload, engine):
+    """Why this machine cannot measure a latency workload between Java and `engine`,
+    or None: a trivial server, driven alike in the same hold, did not pass either.
+    Each Neura engine is judged by its own holds ("java": by all of them)."""
     if workload == "w5":  # memory only
         return None
     for row in rows:
         if row["workload"] == workload and row["kind"] == "unsized":
             return f"sizing lost every attempt: {row['reason'][:300]}"
-    if workload == "w6" and unmeasurable(rows, "w1"):
+    if workload == "w6" and unmeasurable(rows, "w1", engine):
         return "its rate and recovery gate are W1's, which is not measurable"
-    for engine in ("neura-inproc", "neura-oneshot"):
-        for pair in pairs_of(rows, workload, engine):
+    for one in ("neura-inproc", "neura-oneshot") if engine == "java" else (engine,):
+        # Its own holds, also those where its trial crashed beside Java's.
+        own = {r.get("hold") for r in rows if (r["workload"], r["engine"], r["kind"]) == (workload, one, "run")}
+        for pair in pairs_of(rows, workload, one):
             for row in pair.values():
+                if row.get("hold") not in own:
+                    continue
                 control = row.get("control")
                 if not control:
                     if "invalid" in row or "error" in row:
@@ -1287,7 +1301,7 @@ def valid_ratios(rows, engines, engine, needed):
     """The per-hold sustained ratios of the workloads that count for an engine."""
     found = {}
     for workload in WORKLOADS:
-        if (unmeasurable(rows, workload) or gate_failures(workload, rows, "java") or gate_failures(workload, rows, engine)
+        if (unmeasurable(rows, workload, engine) or gate_failures(workload, rows, "java") or gate_failures(workload, rows, engine)
                 or invalid_reasons(workload, rows, ("java", engine))):
             continue
         ratios = pair_ratios(workload, pairs_of(rows, workload, engine), engine)[0]
@@ -1310,7 +1324,7 @@ def more_rounds_needed(rows, engines):
     only the in-process score's (one-shot has one round)."""
     if "neura-inproc" in engines:
         ratios = valid_ratios(rows, engines, "neura-inproc", PLAN["repetitions"])
-        if ratios and len(ratios) == sum(not unmeasurable(rows, w) for w in WORKLOADS):
+        if ratios and len(ratios) == sum(not unmeasurable(rows, w, "neura-inproc") for w in WORKLOADS):
             g, low, high = score_interval(ratios)
             return (high - low) / 2 > PLAN["interval_half_width"] * g
     return False
@@ -1377,11 +1391,15 @@ def report(args):
     valid = {e: {} for e in engines[1:]}
     refused = {e: [] for e in engines[1:]}
     invalid, notes = [], []
-    missing = {w: why for w in WORKLOADS if (why := unmeasurable(rows, w))}
+    missing = {e: {w: why for w in WORKLOADS if (why := unmeasurable(rows, w, e))} for e in engines[1:]}
+    ran = [e for e in engines[1:] if any(r["engine"] == e and r["kind"] == "run" for r in rows)] or engines[1:]
     for workload in WORKLOADS:
         java_bad = gate_failures(workload, rows, "java")
-        if workload in missing:  # neither service did anything wrong by being slow here
-            notes.append(f"{workload} NOT MEASURABLE ON THIS MACHINE, for both sides: {missing[workload]}")
+        gone = {e: missing[e][workload] for e in engines[1:] if workload in missing[e]}
+        for why in sorted(set(gone.values())):  # neither service did anything wrong by being slow here
+            sides = " and ".join(e for e in gone if gone[e] == why)
+            notes.append(f"{workload} NOT MEASURABLE ON THIS MACHINE against {sides}, for both sides: {why}")
+        if all(e in gone for e in ran):
             java_bad = [x for x in java_bad if not x.startswith("no passing rate")]
             if java_bad:
                 notes.append(f"{workload} java also: {'; '.join(java_bad[:4])}")
@@ -1400,13 +1418,13 @@ def report(args):
                 found = [p[engine] for p in pairs if engine in p]
             bad = gate_failures(workload, rows, engine) if engine != "java" else java_bad
             if not found and not bad:
-                if engine != "java" and workload not in missing:
+                if engine != "java" and workload not in missing[engine]:
                     refused[engine].append(f"{workload} not run")
                 continue
             late = invalid_reasons(workload, rows, engines if engine == "java" else (engine,))
             usable = [p for p in pairs if not any("invalid" in row for row in p.values())]
             sustained, peak, level = pair_ratios(workload, usable, engine) if engine != "java" else ([], [], None)
-            if workload in missing:
+            if workload in missing["neura-inproc" if engine == "java" else engine]:
                 result = "NOT MEASURABLE ON THIS MACHINE"
                 wrong = [x for x in bad if not x.startswith("no passing rate")]
                 if wrong and engine != "java":
@@ -1476,14 +1494,14 @@ def report(args):
                     and more_rounds_needed(rows, engines)
                     and min(map(len, have.values())) < PLAN["max_repetitions"]):
                 line += f"; INTERVAL WIDER than +/-{PLAN['interval_half_width']:.0%}: run again for more rounds"
-        if missing:
+        if missing[engine]:
             print(f"{engine}: North Star score INCOMPLETE, NOT QUALIFIED, nothing is claimed. Not measurable on "
-                  "this machine: " + ", ".join(f"{w} (weight {PLAN['weights'][w]:.2f})" for w in missing)
-                  + f"; together {sum(PLAN['weights'][w] for w in missing):.2f} of the score.")
+                  "this machine: " + ", ".join(f"{w} (weight {PLAN['weights'][w]:.2f})" for w in missing[engine])
+                  + f"; together {sum(PLAN['weights'][w] for w in missing[engine]):.2f} of the score.")
             if refused[engine]:
                 print(f"{engine}: also without a ratio: {' | '.join(refused[engine])}")
             if have:
-                print(f"{engine}: WITHOUT {', '.join(missing)}: over the measurable workloads with a ratio ({', '.join(have)}), weights "
+                print(f"{engine}: WITHOUT {', '.join(missing[engine])}: over the measurable workloads with a ratio ({', '.join(have)}), weights "
                       f"renormalised from {weight:.2f}, NOT the target of design section 14: {line}")
             continue
         if len(have) == len(WORKLOADS) and not args.survey:

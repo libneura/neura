@@ -122,7 +122,7 @@ class Measurability(unittest.TestCase):
 
     def test_no_passing_control(self):
         rows = self.rows(False)
-        self.assertTrue(score.unmeasurable(rows, "w6"))  # follows W1
+        self.assertTrue(score.unmeasurable(rows, "w6", "neura-inproc"))  # follows W1
         text = self.report(rows)
         self.assertIn("INCOMPLETE, NOT QUALIFIED, nothing is claimed", text)
         self.assertIn("w1 (weight 0.15), w6 (weight 0.05); together 0.20", text)
@@ -151,7 +151,17 @@ class Measurability(unittest.TestCase):
         rows = self.rows(False)
         rows.append(dict(rows[0], hold="other", control=dict(passed=True, rate=1)))
         rows[-1].pop("invalid", None)
-        self.assertTrue(score.unmeasurable(rows, "w1"))
+        self.assertTrue(score.unmeasurable(rows, "w1", "neura-inproc"))
+
+    def test_one_shot_control_does_not_block_in_process(self):
+        rows = self.rows(True)
+        first = next(r for r in rows if r["workload"] == "w1")
+        for engine in ("java", "neura-oneshot"):
+            rows.append(dict(first, engine=engine, hold="one-shot", invalid="late",
+                             control=dict(passed=False, rate=1)))
+        self.assertTrue(score.unmeasurable(rows, "w1", "neura-oneshot"))
+        self.assertFalse(score.unmeasurable(rows, "w1", "neura-inproc"))
+        self.assertIn("neura-inproc: North Star score 2.000", self.report(rows))
 
     def test_snapshot_in_the_window(self):
         self.assertTrue(score.precise("w1", dict(dispatch_p99_ms=0.1)))

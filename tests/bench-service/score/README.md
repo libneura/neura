@@ -75,6 +75,19 @@ Known difference: the Java services send a 35-byte Date header and Neura's
 do not. W1's request validation is the same on both sides
 (`../test_w1_equal.py`).
 
+Before sizing, `run --warmup-only` records every candidate's warm-up curve
+in `OUT/warmup.jsonl`; set the prewarm maxima from it, commit the plan, and
+size in a new directory. A candidate that loses every sizing attempt to the
+generator or a cold start stops the run.
+
+1.50x is claimed only if it also holds with every ratio capped at 3. A side
+that sustains under 10% of its own closed-loop peak blocks the claim until
+`OUT/explanations.json` (`{"w3/java": "why"}`) explains it. The report
+prints the score without each workload in turn.
+
+Each row records the generator's engine and engine mode. The trivial-server
+check uses the same, and two sides driven differently are not compared.
+
 `confirm --workloads w1 --engines java,neura-inproc` holds each engine at
 its sustained rate for 15 minutes (design 14.7). It is separate because of
 machine time and does not fit a lock that stops a hold at 20 minutes. A

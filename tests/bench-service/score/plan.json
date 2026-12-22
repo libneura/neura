@@ -25,7 +25,12 @@
     "event_loops": "in-process event loops are sizing candidates",
     "hold_limit": "score holds may take 1200 s",
     "w5": "one level of 10,000 connections and the total memory, not the increment: after the prewarm Java's heap had grown and its increment at 1,000 connections measured 0 KiB, which became a ratio of about a billion (reviewer). Only a light warm-up, and each side sized on W5 itself",
-    "outside_cpu_limit": "0.25 CPU: 12 quiet windows of 6 s gave 0.104-0.193 (reviewer)"
+    "outside_cpu_limit": "0.25 CPU: 12 quiet windows of 6 s gave 0.104-0.193 (reviewer)",
+    "claim": "must also hold with ratios capped at 3; a side under 10% of its own peak blocks it until explained (one workload at 1/s on the Java side gave 3.36 and a claim, reviewer)",
+    "sizing": "a warm-up-only pass first; a candidate lost to the generator stops the run instead of dropping out",
+    "outside_cpu_method": "busy time of /proc/stat less our process tree, so that orphans and children of a parent that ignores SIGCHLD count",
+    "w9_limits": "512 threads as a further candidate; generator lateness judged against the 150 ms first-byte limit; a coarser ladder (resolution 10%) so that a hold stays under 1100 s",
+    "generator_engine": "each row records the generator's engine and engine mode; the trivial-server check uses the measured one, and two sides driven differently are not compared"
   },
   "changes_in_v2": {
     "when": "2026-12-21. W1 results under v1 (Java and Neura sizing, one Java and one Neura ladder) had been seen; no other workload had been compared. All v1 results are void and kept in results-void-v1.jsonl.",
@@ -92,12 +97,31 @@
   "prewarm_min_seconds": 60,
   "prewarm_max_seconds": 180,
   "prewarm_max_seconds_by_workload": {},
+  "warmup_pass_max_seconds": 600,
+  "warmup_pass_rule": "before sizing, `run --warmup-only` records every candidate's warm-up curve and nothing else; the prewarm maxima are set from it, the plan is frozen, and only then is anything sized",
   "prewarm_max_rise": 0.05,
   "prewarm_rule": "closed-loop windows with the plan's deadline until the mean of the last six is at most 5% above the mean of the six before, at least 60 s and at most 180 s (or the workload's entry in prewarm_max_seconds_by_workload), the same for every engine; the curve is recorded. A candidate still rising at the maximum stops the run during sizing: the maximum of that workload is raised, for every engine, before any score; in a measured hold it makes the hold invalid. The peak and the ladder are measured anew afterwards",
   "warmup_seconds": 1,
   "measure_seconds": 5,
   "windows_per_step": 3,
   "max_dispatch_over_limit": 0.1,
+  "generator_limit_ms": {
+    "w9": 150
+  },
+  "by_workload": {
+    "w9": {
+      "ladder_fractions_of_own_closed_loop": [
+        1.0,
+        0.5,
+        0.25,
+        0.12,
+        0.06,
+        0.03
+      ],
+      "ladder_extension_step": 0.5,
+      "ladder_resolution": 0.1
+    }
+  },
   "window_retries": 2,
   "hold_retries": 2,
   "w9_warmup_seconds": 3,
@@ -105,9 +129,12 @@
   "control_rate_factor": 1.5,
   "control_rate_rule": "one rate per workload, fixed from sizing and the same for every engine: the factor times the highest rate any candidate sustained (twice that for W6, which offers twice the capacity)",
   "max_outside_cpus": 0.25,
-  "outside_cpu_rule": "CPU time of processes outside the hold (not kernel threads) during a generator run, in CPUs; above the maximum the window is invalid",
+  "outside_cpu_rule": "busy CPU time of the machine (user, nice, system) less that of the hold's process tree and database, in CPUs, over a generator run; above the maximum the window is invalid",
   "hold_limit_seconds": 1200,
   "bias_allowance": 0.04,
+  "claim_ratio_cap": 3,
+  "min_sustained_over_peak": 0.1,
+  "claim_rule": "1.50x is claimed only if the lower end of the interval, less bias_allowance, is above the target both as measured and with every ratio capped at claim_ratio_cap, and no side sustains under min_sustained_over_peak of its own closed-loop peak unless the report explains it. The score without each workload in turn is printed. A sizing candidate that loses every attempt to the generator or to a cold start stops the run",
   "target": 1.5,
   "control_p99_over_limit": 0.25,
   "step_rule": "a step passes if the median of the windows' p99 meets the target and every window meets the failure limit and the achieved-over-offered floor (for W9, the median of each class's p99); its rate is the median successful rate. If some of the first windows_per_step windows miss the latency target and others meet it, as many again are measured and the step is decided on all of them (not W9). A step is abandoned as soon as it can no longer pass. The same for every engine.",
@@ -226,7 +253,12 @@
       3,
       8
     ],
-    "w5_rule": "W5 is sized on itself: the candidate that holds every connection in the smallest total memory"
+    "w5_rule": "W5 is sized on itself: the candidate that holds every connection in the smallest total memory",
+    "more_inproc_workers": {
+      "w9": [
+        512
+      ]
+    }
   },
   "deviations_from_design": [
     "5 s windows after the prewarm, not 15 minutes at the operating point after 120 s (design 14.7), because of machine time; `score.py confirm` holds a workload at its sustained rate for 15 minutes on both sides, which a public claim needs and the internal score does not",

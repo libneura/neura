@@ -2247,6 +2247,8 @@ private:
 
     // Whether a host service of an in-process run returns without waiting for
     // anything but the client's connection, whose waits have their own hook.
+    // Nor may one leave work behind, as a fetch or a TLS connect does: the end
+    // of the run waits for that, and nothing gives the loop away there.
     static bool returns_at_once(std::string_view name) {
         return name.starts_with("neura.http.server.") || name.starts_with("neura.app.") ||
                name.starts_with("neura.sql.") || // InProcessSqlExchange decides.

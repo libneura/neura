@@ -321,6 +321,8 @@ int run_worker_zygote(const WorkerOptions& options) {
                 ::close(channel);
                 ::prctl(PR_SET_NAME, "neura-worker", 0, 0, 0);
                 auto worker_options = options;
+                // The host's socketpair is SOCK_NONBLOCK on both ends.
+                worker_options.channel_nonblocking = true;
                 worker_options.refuse_assign = (flags & ZygoteClient::refuse_assign_flag) != 0;
                 int status = 1;
                 try {

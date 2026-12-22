@@ -4303,6 +4303,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         tests/backend/nir_tests.cpp
         tests/backend/placement_tests.cpp
         tests/backend/reference_tests.cpp
+        tests/backend/reuse_tests.cpp
         tests/backend/tier_tests.cpp
         tests/backend/tier2_tests.cpp
         tests/backend/tier_programs_tests.cpp
@@ -4376,7 +4377,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         set_tests_properties(gpu-device gpu-cli PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu TIMEOUT 1800)
     endif()
 
-    set(backend_suites circuits floats format vm heap host nir boundary conversion generics layered fleet placement concurrency tier tier3 jit)
+    set(backend_suites circuits floats format vm heap reuse host nir boundary conversion generics layered fleet placement concurrency tier tier3 jit)
     if(WIN32)
         # tests/backend/host_tests.cpp drives the host with POSIX sockets,
         # processes and files and holds no case on Windows; see "Tests that

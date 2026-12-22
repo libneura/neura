@@ -1392,6 +1392,33 @@ def test_in_process_deadline(args, image):
             host.stop()
 
 
+def test_in_process_static_arrays(args, _image):
+    # The host keeps VM state from one request for the next. A static array
+    # that one request made must not be there for the other, whether both
+    # come over one connection or from two clients. One request runs at a
+    # time (S-1), so the second one runs on what the first one left.
+    image = Path(args.work) / "static-arrays.nvr"
+    source = Path(args.source) / "tests/server/fixtures/static-arrays.nra"
+    subprocess.run([args.neura, "build", source, "-o", image], check=True, timeout=60)
+    expected = {"/literal": b"16", "/returned": b"55"}
+    host = Host(args, image, "--isolation=in-process", "--max-workers", "1", "--max-client-workers", "1",
+                "--no-startup-check")
+    try:
+        first, second = (http.client.HTTPConnection("127.0.0.1", host.port, timeout=30) for _ in range(2))
+        for name, clients in (("one connection", (first, first)), ("two clients", (first, second))):
+            for paths in (("/literal", "/returned"), ("/returned", "/literal"), ("/literal", "/literal")):
+                for client, path in zip(clients * 2, paths * 2):
+                    client.request("GET", path)
+                    response = client.getresponse()
+                    answer = response.status, response.read()
+                    check(answer == (200, expected[path]), f"{name}, {path} of {paths}: {answer}")
+        first.close()
+        second.close()
+        check("trap" not in host.stderr(), f"in-process static arrays: {host.stderr()}")
+    finally:
+        host.stop()
+
+
 def test_parallel_isolation(args, image):
     with tempfile.TemporaryDirectory(dir=args.work) as directory:
         host = Host(args, image, "--scheduler=parallel", "--scheduler-workers=2", "--isolation=in-process",
@@ -1746,7 +1773,7 @@ def main():
     tests = [test_basic, test_worker_reset, test_limits, test_step_limit, test_streaming, test_streamed_request_body, test_http_body_adapters,
              test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_zygote_restart,
              test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check, test_host_memory_failure,
-             test_in_process_resolver, test_in_process_deadline, test_parallel_isolation, test_record_replay, test_without_host, test_tls,
+             test_in_process_resolver, test_in_process_deadline, test_in_process_static_arrays, test_parallel_isolation, test_record_replay, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
              test_slow_bodies, test_out_of_descriptors, test_hostile_worker, test_worker_answers,
              test_confinement]

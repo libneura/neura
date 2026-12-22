@@ -1,0 +1,192 @@
+// One request of tests/backend/reuse_tests.cpp: the line it reads names, letter
+// by letter, what the request does. Whatever ran before on the same runner, a
+// request must behave as the first one of a new process.
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Pointer;
+
+let Node = class (
+    export let value: int = 0;
+    export let next: Node? = nil;
+);
+
+let Held = class (export value: int);
+
+const row_of = func(size: int, first: int) -> int[] {
+    last row = 0 .. size;
+    row[0] = first;
+    return row;
+};
+
+const grid = func(size: int) -> int[][] {
+    last row = row_of(size, 7);
+    {
+        last middle = [9, size];
+        return [row, middle, row];
+    }
+};
+
+const sum = func(row: int[]) -> int {
+    let total = 0;
+    for (let i = 0; i < row.length; i++) {
+        total += row[i];
+    }
+    return total;
+};
+
+// Static arrays live in the run's static region. Those of a class are made when
+// a request first uses the class, so what one request leaves at a handle is a
+// static array and in the next request something else.
+let Literals = class (
+    export static last first: int[] = [3, 5, 8];
+    export static last second: int[] = [13, 21];
+);
+
+let Results = class (
+    export static last row: int[] = row_of(6, 40);
+    export static last nested: int[][] = grid(5);
+);
+
+let Main = module:program.Entry (
+    let kept: List<string> = new;
+    let counter: int = 0;
+    let secret: string = "";
+
+    let chain = func(length: int) -> Node? {
+        let first: Node? = nil;
+        for (let i = 0; i < length; i++) {
+            last node = new Node();
+            node.value = i;
+            node.next = first;
+            first = node;
+        }
+        return first;
+    };
+
+    let locals = func(rounds: int) -> int {
+        let total = 0;
+        for (let i = 0; i < rounds; i++) {
+            last rows = grid(i % 7 + 1);
+            last pair = [i, rows[1][1]];
+            total += sum(rows[0]) + pair[1] + pair[0];
+        }
+        return total;
+    };
+
+    let shared = func(value: int) -> int {
+        last owner: SharedPointer<Held> = new(new Held(value));
+        last alias = owner.clone();
+        return alias.read().value + 1;
+    };
+
+    let owned = func(value: int) -> int {
+        last owner: UniquePointer<Held> = new(new Held(value));
+        return owner.with_read<int>(func(held: Held) -> int => held.value + 2);
+    };
+
+    let soft = func(value: int) -> bool {
+        last owner: SharedPointer<Held> = new(new Held(value));
+        last cache: SoftPointer<Held> = new(owner);
+        return cache.is_available();
+    };
+
+    // Regions that end with their frame and move nothing out.
+    let scratch = func(rounds: int) -> int {
+        let total = 0;
+        for (let i = 0; i < rounds; i++) {
+            last pair = [i, counter, i + 1];
+            last single = [pair[2]];
+            total += sum(pair) + inner(single);
+        }
+        return total;
+    };
+
+    let inner = func(row: int[]) -> int {
+        last doubled = [row[0], row[0]];
+        return sum(doubled);
+    };
+
+    // A closure that writes a captured object, and one that a list keeps.
+    let closures = func(value: int) -> int {
+        last total = new Node();
+        last add = func(more: int) {
+            total.value += more * value;
+        };
+        for (let i = 0; i < 20; i++) {
+            add(i);
+        }
+        last readers: List<(func() -> int)> = new;
+        readers.append(new func() -> int => total.value + value);
+        return readers[0]();
+    };
+
+    let act = func(name: string) {
+        counter += 1;
+        if (name == "l") {
+            console.print_line("literal " + sum(Literals.first).to_string());
+        } else if (name == "o") {
+            console.print_line("other " + sum(Literals.second).to_string());
+        } else if (name == "r") {
+            console.print_line("returned " + sum(Results.row).to_string());
+        } else if (name == "n") {
+            console.print_line("nested " + sum(Results.nested[2]).to_string());
+        } else if (name == "a") {
+            console.print_line("locals " + locals(3).to_string());
+        } else if (name == "A") {
+            console.print_line("locals " + locals(400).to_string());
+        } else if (name == "b") {
+            console.print_line("scratch " + scratch(2).to_string());
+        } else if (name == "B") {
+            console.print_line("scratch " + scratch(500).to_string());
+        } else if (name == "g") {
+            console.print_line("garbage " + (chain(90) == nil).to_string());
+        } else if (name == "G") {
+            console.print_line("much garbage " + (chain(1600) == nil).to_string());
+        } else if (name == "k") {
+            kept.append("kept " + counter.to_string());
+        } else if (name == "p") {
+            for (let i = 0; i < kept.length; i++) {
+                console.print_line(kept[i]);
+            }
+            console.print_line("count " + counter.to_string());
+        } else if (name == "i") {
+            last node = new Node();
+            console.print_line(node.to_string());
+        } else if (name == "c") {
+            console.print_line("closures " + closures(counter + 1).to_string());
+        } else if (name == "h") {
+            console.print_line("shared " + shared(counter).to_string());
+        } else if (name == "f") {
+            console.print_line("owned " + owned(counter).to_string());
+        } else if (name == "s") {
+            console.print_line("soft " + soft(counter).to_string());
+        } else if (name == "S") {
+            // What only this request may ever show.
+            secret = "secret-" + (counter * 7919).to_string();
+            last copies: List<string> = new;
+            for (let i = 0; i < 40; i++) {
+                copies.append(secret + ":" + i.to_string());
+            }
+            kept.append(copies[counter % 40]);
+        } else if (name == "v") {
+            console.print_line("secret [" + secret + "] kept " + kept.length.to_string());
+            last blank = new Node();
+            console.print_line("blank " + blank.value.to_string() + " "
+                + (blank.next == nil).to_string());
+        } else if (name == "x") {
+            console.print_line(Literals.first[counter + 2].to_string());
+        }
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last line = match (console.read_line()) {
+            result.Result.Ok(read) => read ?? "",
+            result.Result.Err(_) => "",
+        };
+        for (let i = 0; i < line.byte_length; i++) {
+            act(line.slice(i, i + 1));
+        }
+        return program.ExitCode.Status(counter);
+    };
+);

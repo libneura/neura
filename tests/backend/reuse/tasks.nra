@@ -1,0 +1,36 @@
+// A request with tasks (tests/backend/reuse_tests.cpp): no state is kept of it.
+import * from Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Table = class (
+    export static last row: int[] = [2, 3, 5];
+);
+
+let Node = class (export let value: int);
+
+const churn = func(rounds: int) -> int {
+    let total = 0;
+    for (let i = 0; i < rounds; i++) {
+        last node = new Node(i);
+        total += node.value;
+    }
+    return total;
+};
+
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last line = match (console.read_line()) {
+            Result.Ok(read) => read ?? "",
+            Result.Err(_) => "",
+        };
+        let total = 0;
+        scope {
+            last first = spawn churn(line.byte_length);
+            last second = spawn churn(40);
+            total = first.join() + second.join() + Table.row[1];
+        }
+        console.print_line("total " + total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

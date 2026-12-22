@@ -1516,6 +1516,13 @@ public:
                   TaskClock* clock = nullptr);
     void reset() noexcept;
 
+    // Test-only: what the kept state holds between requests; zero without one.
+    struct Held {
+        std::uint64_t handles = 0;         // the last handle in use
+        std::uint64_t static_handles = 0;  // the entries of the static region
+    };
+    Held held() const noexcept;
+
 private:
     struct Cached;
     std::unique_ptr<Cached> cached_;

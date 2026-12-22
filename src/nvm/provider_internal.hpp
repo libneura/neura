@@ -50,6 +50,7 @@ struct UpcallDeleter {
 // A TLS stream (tls_provider.cpp); destroyed with TlsDeleter.
 struct TlsStream;
 struct TlsConnectJobs;
+struct FetchJobs;
 struct QuicTables;
 struct TlsDeleter {
     void operator()(TlsStream* stream) const;
@@ -138,6 +139,10 @@ struct StandardServices::Tables {
     };
     Native native;
     std::shared_ptr<provider::TlsConnectJobs> tls_connect_jobs;
+    // The run's HTTP exchanges (http_fetch_provider.cpp), from its first one.
+    std::shared_ptr<provider::FetchJobs> fetch_jobs;
+    // The tables whose fetch_jobs this state uses instead (share_exchanges).
+    Tables* exchanges_of = nullptr;
     // QUIC endpoints and connections of neura.net.quic.* (quic_provider.cpp).
     std::shared_ptr<provider::QuicTables> quic;
 };

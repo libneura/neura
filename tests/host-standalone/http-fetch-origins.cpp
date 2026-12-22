@@ -89,11 +89,12 @@ int main() {
         grant.http_client = true;
         grant.http_client_origins = std::move(origins);
         FunctionService::Handler call;
+        StandardServices::Tables tables;
         add_http_fetch_services(
             [&](HostSignature signature, FunctionService::Handler invoke, FunctionService::Begin) {
                 if (signature.version == version) call = std::move(invoke);
             },
-            grant);
+            tables, grant);
         assert(call);
         return call(HostRequest{0, 0,
                                 {

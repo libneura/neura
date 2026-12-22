@@ -356,7 +356,8 @@ private:
 // cancelled; in an image with tasks both versions overlap (Concurrency.md
 // section 10.4), so a waiting task does not hold up the others. A cancelled
 // request answers host_error::cancelled unless it finished first. IDs are opaque, numbered from 1 in
-// each run, and never reused within a run. end_run() closes every file and
+// each run, and never reused within a run. end_run() cancels and joins the
+// HTTP exchanges and TLS connects still running, closes every file and
 // socket the run left open and restarts the numbering; the destructor does
 // the same.
 class BlockingPool;
@@ -376,6 +377,9 @@ public:
     // has its own class.
     void register_all(HostRegistry& registry);
     void end_run();
+    // Counts this state's HTTP exchanges toward the limit of `run`, which
+    // must outlive it: for a module session, a part of its host's run.
+    void share_exchanges(StandardServices& run);
 
     // Internal Linux experiment. Attach a bounded DNS-only pool after the
     // last fork; no process that owns an attached pool may fork again.

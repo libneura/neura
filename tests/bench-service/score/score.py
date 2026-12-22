@@ -160,7 +160,7 @@ class Postgres:
     def __init__(self, s):
         self.dir = s["pg"]
         self.passwords = s["passwords"]
-        self.port = 55432
+        self.port = 25532  # below ip_local_port_range: no outgoing connection can hold it
 
     def as_postgres(self, command, **kwargs):
         prefix = ["runuser", "-u", "postgres", "--"] if os.geteuid() == 0 else []

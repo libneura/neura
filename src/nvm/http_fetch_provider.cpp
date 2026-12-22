@@ -1067,33 +1067,63 @@ std::uint64_t process_id() {
     return static_cast<std::uint64_t>(::getpid());
 #endif
 }
-struct FetchWorkers {
-    struct Worker {
+// Every FetchJobs of this process, for the exit handler alone. It holds no
+// limit, and no run sees another's entry in it.
+struct FetchRegistry {
+    const std::uint64_t owner = process_id();
+    std::mutex mutex;
+    std::set<FetchJobs*> live;
+};
+std::atomic<FetchRegistry*> registry{nullptr};
+std::atomic<bool> stopping_fetches{false};
+} // namespace
+
+// The exchanges of one run's service state, so the limit of 16 and the
+// answers belong to that run whether or not other runs share the process.
+struct FetchJobs {
+    struct Job {
         std::shared_ptr<FetchState> state;
         std::thread thread;
     };
+    using Slots = std::array<Job, 16>;
     const std::uint64_t owner = process_id();
+    // Taken by the run's driver and by the exit handler.
     std::mutex mutex;
-    std::array<Worker, 16> slots;
-};
-std::atomic<FetchWorkers*> workers{nullptr};
-std::atomic<bool> stopping_workers{false};
+    Slots slots;
 
-void stop_fetch_workers() {
-    stopping_workers.store(true);
-    auto* pool = workers.load();
-    if (!pool || pool->owner != process_id()) return;
-    std::lock_guard lock(pool->mutex);
-    for (auto& slot : pool->slots)
-        if (slot.state) slot.state->cancelled.store(true);
-    for (auto& slot : pool->slots) {
-        if (!slot.thread.joinable()) continue;
-        slot.thread.join();
-        slot.state.reset();
+    FetchJobs();
+    ~FetchJobs();
+    FetchJobs(const FetchJobs&) = delete;
+    FetchJobs& operator=(const FetchJobs&) = delete;
+
+    // A fork child inherits the slots but not their threads or a usable
+    // mutex. It leaves them alone and starts with a FetchJobs of its own.
+    bool inherited() const { return owner != process_id(); }
+
+    // Cancels and joins every exchange. An exchange looks at its flag at
+    // least every 50 ms, also while its name is resolved on another thread
+    // (client_socket.cpp), so this does not wait for a peer or a resolver.
+    void stop() {
+        std::lock_guard lock(mutex);
+        for (auto& slot : slots)
+            if (slot.state) slot.state->cancelled.store(true);
+        for (auto& slot : slots) {
+            if (slot.thread.joinable()) slot.thread.join();
+            slot.state.reset();
+        }
     }
+};
+
+namespace {
+void stop_all_fetches() {
+    stopping_fetches.store(true);
+    auto* all = registry.load();
+    if (!all || all->owner != process_id()) return;
+    std::lock_guard lock(all->mutex);
+    for (auto* jobs : all->live) jobs->stop();
 }
 
-FetchWorkers& fetch_workers() {
+FetchRegistry& fetch_registry() {
     // At process exit, cancel and join every live fetch before the TLS
     // library's own exit handler runs. Handlers run in reverse order of
     // registration, so initialize the TLS library (which registers its
@@ -1102,19 +1132,47 @@ FetchWorkers& fetch_workers() {
 #ifdef NEURA_NVM_TLS
         if (OPENSSL_init_ssl(0, nullptr) != 1) return false;
 #endif
-        return std::atexit(stop_fetch_workers) == 0;
+        return std::atexit(stop_all_fetches) == 0;
     }();
     if (!registered) reject(host_error::other);
-    auto* pool = workers.load();
-    // A fork child must leave its parent's mutex and threads alone.
-    if (!pool || pool->owner != process_id()) {
-        auto replacement = std::make_unique<FetchWorkers>();
-        if (workers.compare_exchange_strong(pool, replacement.get())) pool = replacement.release();
+    auto* all = registry.load();
+    // A fork child must leave its parent's mutex alone. Never destroyed: a
+    // service state may outlive the exit handler.
+    if (!all || all->owner != process_id()) {
+        auto replacement = std::make_unique<FetchRegistry>();
+        if (registry.compare_exchange_strong(all, replacement.get())) all = replacement.release();
     }
-    return *pool;
+    return *all;
 }
+} // namespace
+
+FetchJobs::FetchJobs() {
+    auto& all = fetch_registry();
+    std::lock_guard lock(all.mutex);
+    all.live.insert(this);
+}
+
+FetchJobs::~FetchJobs() {
+    if (inherited()) {
+        // Destroying a joinable std::thread would end the child.
+        [[maybe_unused]] const auto* left = new Slots(std::move(slots));
+        return;
+    }
+    stop();
+    auto* all = registry.load();
+    std::lock_guard lock(all->mutex);
+    all->live.erase(this);
+}
+
+void close_fetches(StandardServices::Tables& tables) {
+    // The empty FetchJobs stays for the next run of this service state.
+    if (!tables.fetch_jobs->inherited()) tables.fetch_jobs->stop();
+}
+
+namespace {
 std::shared_ptr<FetchState> start_fetch(const HostRequest& host, bool allowed, bool detailed,
-                                        const std::shared_ptr<const Origins>& origins) {
+                                        const std::shared_ptr<const Origins>& origins,
+                                        StandardServices::Tables& tables) {
     if (!allowed) reject(host_error::capability_denied);
     const auto started = Clock::now();
     auto request = parse_request(host);
@@ -1122,11 +1180,13 @@ std::shared_ptr<FetchState> start_fetch(const HostRequest& host, bool allowed, b
     const auto duration = std::chrono::duration_cast<Clock::duration>(
         std::chrono::nanoseconds(request.timeout ? request.timeout : default_timeout));
     state->deadline = duration < Clock::time_point::max() - started ? started + duration : Clock::time_point::max();
-    auto& pool = fetch_workers();
-    std::lock_guard lock(pool.mutex);
-    if (stopping_workers.load()) reject(host_error::cancelled);
-    FetchWorkers::Worker* available = nullptr;
-    for (auto& slot : pool.slots) {
+    auto& run_jobs = (tables.exchanges_of ? *tables.exchanges_of : tables).fetch_jobs;
+    if (!run_jobs || run_jobs->inherited()) run_jobs = std::make_shared<FetchJobs>();
+    auto& jobs = *run_jobs;
+    std::lock_guard lock(jobs.mutex);
+    if (stopping_fetches.load()) reject(host_error::cancelled);
+    FetchJobs::Job* available = nullptr;
+    for (auto& slot : jobs.slots) {
         if (slot.state && slot.state->finished.load()) {
             slot.thread.join();
             slot.state.reset();
@@ -1148,8 +1208,9 @@ std::shared_ptr<FetchState> start_fetch(const HostRequest& host, bool allowed, b
             {
                 std::lock_guard lock(state->mutex);
                 state->answer = std::move(answer);
+                // With the answer, so that whoever has it finds the slot free.
+                state->finished.store(true);
             }
-            state->finished.store(true);
             state->ready.notify_one();
             state->signal->signal();
         });
@@ -1166,7 +1227,9 @@ struct FetchOwner {
 };
 } // namespace
 
-void add_http_fetch_services(const OverlapAdder& add, const Capabilities& capabilities) {
+void add_http_fetch_services(const OverlapAdder& add, StandardServices::Tables& tables,
+                             const Capabilities& capabilities) {
+    auto* run = &tables;
     const auto allowed = capabilities.http_client;
     // A list that does not parse allows no origin. Option and manifest
     // readers validate it first with valid_http_client_origin.
@@ -1184,9 +1247,9 @@ void add_http_fetch_services(const OverlapAdder& add, const Capabilities& capabi
             sig.version = 2;
             sig.success = tuple({uint32(), text_list(), byte_list(), text()});
         }
-        const FunctionService::Handler invoke = [allowed, configured, detailed](const HostRequest& request) {
+        const FunctionService::Handler invoke = [run, allowed, configured, detailed](const HostRequest& request) {
             try {
-                const auto state = start_fetch(request, allowed, detailed, configured);
+                const auto state = start_fetch(request, allowed, detailed, configured, *run);
                 std::unique_lock lock(state->mutex);
                 if (!state->ready.wait_until(lock, state->deadline, [&] { return state->answer.has_value(); })) {
                     state->cancelled.store(true);
@@ -1200,9 +1263,9 @@ void add_http_fetch_services(const OverlapAdder& add, const Capabilities& capabi
             }
         };
         const FunctionService::Begin begin =
-            [allowed, configured, detailed](const HostRequest& request) -> std::variant<HostCompletion, PendingOperation> {
+            [run, allowed, configured, detailed](const HostRequest& request) -> std::variant<HostCompletion, PendingOperation> {
             try {
-                const auto state = start_fetch(request, allowed, detailed, configured);
+                const auto state = start_fetch(request, allowed, detailed, configured, *run);
                 std::shared_ptr<FetchOwner> owner;
                 try {
                     owner = std::make_shared<FetchOwner>(state);

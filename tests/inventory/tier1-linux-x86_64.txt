@@ -143,6 +143,7 @@ host-socket-transfers
 host-zerocopy-readiness
 hpack-codec
 http-fetch-origins
+http-fetch-runs
 image-fuzz-append-runs
 image-fuzz-corpus
 ir-optimization-behavior
@@ -311,6 +312,7 @@ server-endpoints
 server-sessions
 server-host
 server-host-h2c
+server-in-process-fetch
 server-http-connection
 server-http-listeners
 server-http-tls

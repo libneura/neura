@@ -3020,6 +3020,13 @@ if(BUILD_TESTING AND NEURA_SDK)
             --source "${CMAKE_CURRENT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/server-host-test"
             ${NEURA_SERVER_HOST_TEST_OPTIONS})
         set_tests_properties(server-host PROPERTIES TIMEOUT 300)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_test(NAME server-in-process-fetch COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/in_process_fetch.py"
+                --neura "$<TARGET_FILE:neura>" --host "$<TARGET_FILE:neura-server-host>"
+                --source "${CMAKE_CURRENT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/server-in-process-fetch-test")
+            set_tests_properties(server-in-process-fetch PROPERTIES TIMEOUT 300)
+        endif()
 
         if(TARGET neura_worker_mux_loop_tests)
             add_test(NAME server-mux-bodyless-app COMMAND "${Python3_EXECUTABLE}"
@@ -4725,6 +4732,11 @@ if(BUILD_TESTING AND NEURA_SDK)
         neura_target_defaults(neura_http_fetch_origin_tests)
         add_test(NAME http-fetch-origins COMMAND neura_http_fetch_origin_tests)
         set_tests_properties(http-fetch-origins PROPERTIES TIMEOUT 20)
+        add_executable(neura_http_fetch_run_tests tests/host-standalone/http-fetch-runs.cpp)
+        target_link_libraries(neura_http_fetch_run_tests PRIVATE neura_nvm)
+        neura_target_defaults(neura_http_fetch_run_tests)
+        add_test(NAME http-fetch-runs COMMAND neura_http_fetch_run_tests)
+        set_tests_properties(http-fetch-runs PROPERTIES TIMEOUT 120)
     endif()
     # Windows qualification of secret memory and the VM generation counter. It is registered on Windows
     # only: Tier 1 fails on a skipped test.

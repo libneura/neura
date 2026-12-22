@@ -1585,7 +1585,7 @@ StandardServices::StandardServices(ConsoleSink& output, ConsoleSink& error, Cons
         services_.push_back(std::move(service));
     };
     add_quic_services(quic_adder, quic_overlap, *tables_, capabilities_, prefixes_);
-    add_http_fetch_services(fetch_adder, capabilities_);
+    add_http_fetch_services(fetch_adder, *tables_, capabilities_);
     add_hpack_services(adder);
     add_ffi_services(adder, *tables_, capabilities_);
 }
@@ -1622,7 +1622,9 @@ void StandardServices::register_all(HostRegistry& registry) {
 void StandardServices::end_run() {
     auto& t = *tables_;
     if (!t.files.empty()) close_files(t);
-    if (!t.tls.empty()) close_tls(t);
+    if (t.fetch_jobs) close_fetches(t);
+    // A connect that never became a stream still counts toward its limit.
+    if (!t.tls.empty() || t.tls_connect_jobs) close_tls(t);
     if (t.quic) close_quic(t);
     // Before the sockets: a map holds references to sockets, not their IDs.
     if (!t.ebpf.empty()) close_ebpf(t);
@@ -1633,6 +1635,8 @@ void StandardServices::end_run() {
         close_native(t);
     }
 }
+
+void StandardServices::share_exchanges(StandardServices& run) { tables_->exchanges_of = run.tables_.get(); }
 
 std::size_t StandardServices::open_files() const { return tables_->files.size(); }
 std::size_t StandardServices::open_sockets() const { return tables_->sockets.size(); }

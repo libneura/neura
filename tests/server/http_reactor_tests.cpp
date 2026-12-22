@@ -803,9 +803,11 @@ void admission_of_bodies_and_ends() {
     limits.refuse_all();
     gone.expect(refusal, "a wait for a slot when the server drains");
     // The end of the reactor with two requests waiting, one of which gets the
-    // slot of the last request that runs.
-    late.send(get("/late"));
+    // slot of the last request that runs: the one the reactor comes to last,
+    // so the other must not be left to get it from there.
     gone.send(get("/gone"));
+    limits.wait_until([](const auto& c) { return c.waiting == 1; }, "a request did not wait for the slot");
+    late.send(get("/late"));
     limits.wait_until([](const auto& c) { return c.waiting == 2; }, "requests did not wait for the slot");
     const auto opened = std::async(std::launch::async, [&] {
         std::this_thread::sleep_for(50ms);
@@ -907,7 +909,10 @@ void busy_loops_share() {
     std::atomic<int> most{0};
     std::atomic<bool> crossed{false};
     std::array<std::atomic<int>, 8> busy{};
-    for (const std::size_t active : {8, 2}) { // Two never meet in the loop's queue.
+    // Eight with 300 us requests put the loop behind. Two with 10 us requests do not, but never leave it a pause.
+    for (const std::size_t active : {8, 2}) {
+        const auto length = active == 2 ? 10us : 300us;
+        const int pipelined = active == 2 ? 100 : 2;
         most = 0;
         Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
             if (head.target != "/warm") {
@@ -915,12 +920,12 @@ void busy_loops_share() {
                 if (mine++ != 0) crossed = true;
                 const int now = ++running;
                 for (int seen = most; now > seen && !most.compare_exchange_weak(seen, now);) {}
-                for (const auto end = ConnectionClock::now() + 300us; ConnectionClock::now() < end;) {}
+                for (const auto end = ConnectionClock::now() + length; ConnectionClock::now() < end;) {}
                 --running;
                 --mine;
             }
             answer(writer, head.target);
-        }, 2, {}, nullptr, 100ms); // The monitor would hide it: no request lasts a tick.
+        }, 2, {}, nullptr, active == 2 ? 2ms : 100ms); // No request lasts a tick, so the monitor does not hide it.
         std::vector<Client> clients;
         for (std::size_t i = 0; i < 2 * active; ++i) {
             clients.emplace_back(server.port());
@@ -931,9 +936,15 @@ void busy_loops_share() {
         for (std::size_t i = 0; i < active; ++i) {
             senders.push_back(std::async(std::launch::async, [&, i] {
                 for (int n = 0; !done; ++n) {
-                    const auto name = "/" + std::to_string(i) + "-" + std::to_string(n);
-                    clients[2 * i].send(get(name) + get(name + "x"));
-                    clients[2 * i].expect(ok(name) + ok(name + "x"), "a request on a busy loop");
+                    string requests;
+                    string answers;
+                    for (int j = 0; j < pipelined; ++j) {
+                        const auto name = "/" + std::to_string(i) + "-" + std::to_string(n) + "-" + std::to_string(j);
+                        requests += get(name);
+                        answers += ok(name);
+                    }
+                    clients[2 * i].send(requests);
+                    clients[2 * i].expect(answers, "a request on a busy loop");
                 }
             }));
         }

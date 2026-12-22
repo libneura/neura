@@ -452,9 +452,8 @@ private:
                 loop.cost += (end - last_end - loop.cost) / 8;
                 if (loop.busy_with == 0) loop.busy_with = id;
                 loop.busy_with_others |= id != loop.busy_with;
-                last_end = end;
+                loop.last_end = last_end = end; // Not after a round without a request: that is a pause.
             }
-            loop.last_end = last_end;
         }
     }
 

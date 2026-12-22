@@ -49,6 +49,8 @@ type config struct {
 	servicePID int
 	depPIDs    []int
 	quantum    time.Duration
+	engine     string
+	lanes      int
 
 	start, wStart, wEnd int64
 }
@@ -110,7 +112,6 @@ func (c *client) exchange(n int64, due int64, index int) {
 
 // account checks the answer to a slot and counts it; index < 0 marks warmup.
 func (c *client) account(k *kind, resp *response, res outcome, due, end int64, index int) {
-	cfg := c.cfg
 	good := false
 	if res == resOK {
 		good, _ = c.verify(k, resp)
@@ -126,7 +127,7 @@ func (c *client) account(k *kind, resp *response, res outcome, due, end int64, i
 	if index < 0 {
 		return
 	}
-	st := c.st[index]
+	cfg, st := c.cfg, c.st[index]
 	st.sent++
 	st.lat.add(end - due)
 	cl := &st.class[k.class]
@@ -185,7 +186,6 @@ type slot struct {
 }
 
 func openLoop(c *client, slots <-chan slot) {
-	cfg := c.cfg
 	for s := range slots {
 		if now := mono(); c.dispatch(s, now) {
 			c.exchange(s.n, s.due, s.index)
@@ -261,17 +261,46 @@ func pacer(cfg *config, chans []chan slot, lost []*stats) {
 	}
 }
 
+// runClients is the goroutine-per-connection engine.
+func runClients(cfg *config, clients []*client, lost []*stats) {
+	var wg sync.WaitGroup
+	time.Sleep(time.Duration(cfg.start - mono()))
+	if !cfg.open {
+		for _, c := range clients {
+			wg.Add(1)
+			go func() { defer wg.Done(); closedLoop(c) }()
+		}
+	} else {
+		top := 0.0
+		for _, p := range cfg.phases {
+			top = max(top, p.rate)
+		}
+		chans := make([]chan slot, cfg.conns)
+		depth := int(top*(cfg.timeout+time.Second).Seconds())/cfg.conns + 1024
+		for i := range chans {
+			chans[i] = make(chan slot, depth)
+			wg.Add(1)
+			go func() { defer wg.Done(); openLoop(clients[i], chans[i]) }()
+		}
+		wg.Add(1)
+		go func() { defer wg.Done(); pacer(cfg, chans, lost) }()
+	}
+	wg.Wait()
+}
+
 type snapshot struct {
 	gen     time.Duration
 	busy    int64
 	total   int64
 	service int64
 	dep     int64
+	steal   int64 // ms over all CPUs of the machine
 }
 
 func takeSnapshot(cfg *config, cpus []int) snapshot {
 	s := snapshot{gen: rusageSelf()}
 	s.busy, s.total = cpuTicks(cpus)
+	s.steal = stealMillis()
 	if cfg.servicePID > 0 {
 		s.service = sampleTree(cfg.servicePID).total
 	}
@@ -316,7 +345,9 @@ func summary(s *stats, seconds float64, rate float64) map[string]any {
 		"max_ms": round3(float64(s.lat.max) / 1e6), "failure_fraction": float64(failed) / float64(max(1, s.sent)),
 	}
 	if rate > 0 {
-		m["dispatch_p99_ms"] = s.disp.pct(0.99)
+		m["dispatch_p50_ms"], m["dispatch_p99_ms"] = s.disp.pct(0.50), s.disp.pct(0.99)
+		m["dispatch_max_ms"] = round3(float64(s.disp.max) / 1e6)
+		m["conn_wait_p99_ms"], m["conn_wait_max_ms"] = s.wait.pct(0.99), round3(float64(s.wait.max)/1e6)
 	}
 	for i, name := range []string{"", "fast", "paced"} {
 		if i > 0 && s.class[i].sent > 0 {
@@ -339,11 +370,34 @@ func fatal(err error) {
 	}
 }
 
+// chooseEngine settles -engine auto. A stream has paced readers, which only
+// the goroutine engine has. The database and the origins of W2, W3 and W7
+// share the generator's CPUs, so nothing may poll there without a pause.
+func (cfg *config) chooseEngine() error {
+	stream := cfg.workload == "w9" || cfg.workload == "w10"
+	switch cfg.engine {
+	case "auto":
+		cfg.engine = map[string]string{"w1": "poll", "w4": "poll", "w8": "poll", "w2": "wait", "w3": "wait", "w7": "wait"}[cfg.workload]
+		if cfg.engine == "" {
+			cfg.engine = "net"
+		}
+	case "net":
+	case "poll", "wait":
+		if stream {
+			return fmt.Errorf("%s needs -engine net", cfg.workload)
+		}
+	default:
+		return fmt.Errorf("unknown engine %q", cfg.engine)
+	}
+	return nil
+}
+
 func main() {
 	cfg := &config{}
 	var mode, keyFile, phases string
 	var warmup, duration, rate float64
 	var level int
+	var inject faults
 	var depPIDs listFlag
 	flag.StringVar(&mode, "mode", "load", "load | control (W1 calibration server) | origins (W3 downstreams) | idle (W5)")
 	flag.StringVar(&cfg.addr, "addr", "127.0.0.1:8080", "server address")
@@ -354,6 +408,11 @@ func main() {
 	flag.Float64Var(&rate, "rate", 0, "0 = closed loop; >0 = open-loop arrivals/s")
 	flag.StringVar(&phases, "phases", "", "open loop rate:seconds,... instead of -rate and -duration")
 	flag.DurationVar(&cfg.timeout, "timeout", 100*time.Millisecond, "request deadline from the scheduled arrival")
+	flag.StringVar(&cfg.engine, "engine", "auto", "poll (one polling loop per CPU), wait (the same, sleeping when idle), net (a goroutine per connection) or auto")
+	flag.DurationVar(&inject.delay, "control-delay", 0, "control mode: extra delay of every -control-delay-every'th answer")
+	flag.Int64Var(&inject.every, "control-delay-every", 0, "control mode: 0 = delay none")
+	flag.DurationVar(&inject.pause, "control-pause", 0, "control mode: stand still this long every -control-pause-every")
+	flag.DurationVar(&inject.pauseEvery, "control-pause-every", time.Second, "control mode")
 	flag.DurationVar(&cfg.quantum, "pacer-quantum", 50*time.Microsecond, "minimum spacing of pacer wakeups")
 	flag.StringVar(&keyFile, "keys", "", "synthetic W8 key file")
 	flag.Int64Var(&cfg.idBase, "id-base", 0, "W7: first key")
@@ -365,7 +424,8 @@ func main() {
 	runtime.GOMAXPROCS(runtime.NumCPU()) // the CPU set we are pinned to
 	switch mode {
 	case "control":
-		fatal(control(cfg.addr))
+		fatal(control(cfg.addr, inject))
+		return
 	case "origins":
 		fatal(origins())
 	}
@@ -399,6 +459,8 @@ func main() {
 		idle(cfg, level)
 		return
 	}
+	cfg.lanes = min(runtime.NumCPU(), cfg.conns)
+	fatal(cfg.chooseEngine())
 
 	clients := make([]*client, cfg.conns)
 	for i := range clients {
@@ -419,44 +481,29 @@ func main() {
 
 	cpus := parseCPUList(allowedCPUs())
 	var before, after snapshot
-	var sampler sync.WaitGroup
-	sampler.Add(1)
-	go func() {
-		defer sampler.Done()
-		time.Sleep(time.Duration(cfg.wStart - mono()))
-		before = takeSnapshot(cfg, cpus)
-		time.Sleep(time.Duration(cfg.wEnd - mono()))
-		after = takeSnapshot(cfg, cpus)
-	}()
-
 	lost := []*stats{}
 	for range cfg.phases {
 		lost = append(lost, newStats())
 	}
-	var wg sync.WaitGroup
-	time.Sleep(time.Duration(cfg.start - mono()))
-	if !cfg.open {
-		for _, c := range clients {
-			wg.Add(1)
-			go func() { defer wg.Done(); closedLoop(c) }()
-		}
+	var lanes []*lane
+	if cfg.engine != "net" {
+		var err error
+		lanes, err = runLanes(cfg, clients, cpus,
+			func() { before = takeSnapshot(cfg, cpus) }, func() { after = takeSnapshot(cfg, cpus) })
+		fatal(err)
 	} else {
-		top := 0.0
-		for _, p := range cfg.phases {
-			top = max(top, p.rate)
-		}
-		chans := make([]chan slot, cfg.conns)
-		depth := int(top*(cfg.timeout+time.Second).Seconds())/cfg.conns + 1024
-		for i := range chans {
-			chans[i] = make(chan slot, depth)
-			wg.Add(1)
-			go func() { defer wg.Done(); openLoop(clients[i], chans[i]) }()
-		}
-		wg.Add(1)
-		go func() { defer wg.Done(); pacer(cfg, chans, lost) }()
+		var sampler sync.WaitGroup
+		sampler.Add(1)
+		go func() {
+			defer sampler.Done()
+			time.Sleep(time.Duration(cfg.wStart - mono()))
+			before = takeSnapshot(cfg, cpus)
+			time.Sleep(time.Duration(cfg.wEnd - mono()))
+			after = takeSnapshot(cfg, cpus)
+		}()
+		runClients(cfg, clients, lost)
+		sampler.Wait()
 	}
-	wg.Wait()
-	sampler.Wait()
 	var pss int64
 	if cfg.servicePID > 0 {
 		pss = treePSS(cfg.servicePID)
@@ -468,8 +515,17 @@ func main() {
 	seconds := 0.0
 	for p, ph := range cfg.phases {
 		total := lost[p]
+		merged := map[*stats]bool{} // the clients of a lane share theirs
 		for _, c := range clients {
-			total.merge(c.st[p])
+			if !merged[c.st[p]] {
+				merged[c.st[p]] = true
+				total.merge(c.st[p])
+			}
+		}
+		if cfg.open { // every arrival of the plan ends in exactly one count
+			if planned := newSchedule(cfg).parts[p+1].count; total.sent != planned || total.lat.n != planned {
+				fatal(fmt.Errorf("phase %d: %d slots planned, %d counted, %d latencies", p, planned, total.sent, total.lat.n))
+			}
 		}
 		results = append(results, summary(total, ph.duration.Seconds(), ph.rate))
 		measured += total.sent
@@ -481,10 +537,10 @@ func main() {
 		confirmed += c.tot.confirmed
 		uncertain += c.tot.uncertain
 	}
-	out := []kv{{"workload", cfg.workload}, {"conns", cfg.conns}, {"warmup_s", warmup}, {"seconds", seconds}}
+	out := []kv{{"workload", cfg.workload}, {"conns", cfg.conns}, {"engine", cfg.engine}, {"warmup_s", warmup}, {"seconds", seconds}}
 	for _, k := range []string{"offered", "sent", "ok", "ok_per_second", "rejected", "errors", "timeouts", "expired",
 		"overflow", "incorrect", "late", "statuses", "p50_ms", "p99_ms", "p999_ms", "max_ms", "failure_fraction",
-		"dispatch_p99_ms", "fast", "paced"} {
+		"dispatch_p50_ms", "dispatch_p99_ms", "dispatch_max_ms", "conn_wait_p99_ms", "conn_wait_max_ms", "fast", "paced"} {
 		if v, present := results[0][k]; present {
 			out = append(out, kv{k, v})
 		}
@@ -499,6 +555,23 @@ func main() {
 		}
 		return round3(float64(ticks) * 1000 / clkTck() / float64(ok))
 	}
+	if lanes != nil {
+		var read, turns hist
+		var busy int64
+		for _, l := range lanes {
+			read.merge(&l.read)
+			turns.merge(&l.turns)
+			busy += l.busy
+		}
+		// How late an answer can have been read, and how much of the loops'
+		// time was work: the polling itself always fills the CPUs.
+		out = append(out, kv{"read_delay_p99_ms", read.pct(0.99)}, kv{"read_delay_max_ms", round3(float64(read.max) / 1e6)})
+		if cfg.engine == "poll" {
+			out = append(out, kv{"gen_loop_max_ms", round3(float64(turns.max) / 1e6)},
+				kv{"gen_work_fraction", round3(float64(busy) / 1e9 / seconds / float64(len(lanes)))})
+		}
+	}
+	out = append(out, kv{"steal_ms", after.steal - before.steal})
 	own := (after.gen - before.gen).Seconds()
 	out = append(out, kv{"gen_cpu_cores", round3(own / seconds)},
 		kv{"gen_cpus_busy", round3(float64(after.busy-before.busy) / float64(max(1, after.total-before.total)))})

@@ -147,6 +147,18 @@ func cpuTicks(cpus []int) (busy, total int64) {
 	return busy, total
 }
 
+// stealMillis is the time the hypervisor kept from all CPUs of the machine.
+func stealMillis() int64 {
+	data, _ := os.ReadFile("/proc/stat")
+	line, _, _ := strings.Cut(string(data), "\n")
+	f := strings.Fields(line)
+	if len(f) < 9 {
+		return 0
+	}
+	ticks, _ := strconv.ParseInt(f[8], 10, 64)
+	return ticks * 1000 / int64(clkTck())
+}
+
 // treePSS sums the proportional set size of a process tree in KiB.
 func treePSS(pid int) (kib int64) {
 	seen := map[int]bool{}

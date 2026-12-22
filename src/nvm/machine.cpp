@@ -6452,6 +6452,16 @@ private:
         return insert_allocation(heap_.create_text(kind, type_index, bytes), cells);
     }
 
+    // As allocate(), for an array or list of one-byte elements whose bytes
+    // are known: it holds no reference.
+    std::uint64_t allocate_byte_collection(EntryKind kind, std::uint32_t type_index, std::string_view bytes,
+                                           std::span<const std::uint64_t> temporary_roots) {
+        if (heap_.last_handle() >= limits_.max_handles) fault(TrapKind::HandleLimit);
+        const auto cells = 1 + static_cast<std::uint64_t>(bytes.size());
+        ensure_heap_cells(cells, "allocation of ", temporary_roots);
+        return insert_allocation(heap_.create_byte_collection(kind, type_index, bytes), cells);
+    }
+
     // Counts the cells of the entry just stored under `handle` as live.
     std::uint64_t insert_allocation(std::uint64_t handle, std::uint64_t cells) {
 #ifndef NEURA_WASM_RUNTIME
@@ -21439,6 +21449,10 @@ private:
                 fault(TrapKind::InvalidCompletion, "host tuple completion has the wrong number of elements");
             if ((bytes && !value.elements.empty()) || (!bytes && !value.bytes.empty()))
                 fault(TrapKind::InvalidCompletion, "host completion uses the wrong collection representation");
+            if (bytes && collection_width(type_index) == ElementWidth::W1) {
+                return allocate_byte_collection(t.kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List,
+                                                type_index, value.bytes, temporary_roots);
+            }
             auto item = tuple ? Heap::Builder::object(t.reference, count)
                               : Heap::Builder::collection(t.kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List,
                                                           type_index, collection_width(type_index));

@@ -399,6 +399,30 @@ NEURA_TEST(heap, arrays_and_lists_hold_exact_bits) {
     check_equal(Heap::max_elements(), std::vector<std::uint64_t>().max_size(), "max_elements");
 }
 
+NEURA_TEST(heap, a_collection_of_bytes_is_the_collection_of_its_elements) {
+    Heap heap;
+    for (const std::size_t length : {0, 1, 7, 24, 25, 300, 70'000}) {
+        std::string bytes(length, '\0');
+        for (std::size_t i = 0; i < length; ++i) bytes[i] = static_cast<char>(i * 37 + 200);
+        std::vector<std::uint64_t> elements;
+        for (const char byte : bytes) elements.push_back(static_cast<unsigned char>(byte));
+        for (const auto kind : {EntryKind::Array, EntryKind::List}) {
+            const auto made = live(heap, heap.create_byte_collection(kind, 9, bytes));
+            const auto same = live(heap, heap.create_collection(kind, 9, ElementWidth::W1, elements));
+            check(heap.kind(made) == kind && heap.type(made) == 9, "kind and type");
+            check(heap.declared_width(made) == heap.declared_width(same), "declared width");
+            check(elements_of(heap, made) == elements_of(heap, same), "elements");
+            check_equal(heap.cells(made), heap.cells(same), "cells");
+            check_equal(heap.version(made), heap.version(same), "version");
+            if (kind != EntryKind::List) continue;
+            heap.append(made, 0x1ff);
+            heap.append(same, 0x1ff);
+            check(elements_of(heap, made) == elements_of(heap, same), "a list grows and widens as the other does");
+        }
+    }
+    check(heap.check().empty(), "the heap is consistent");
+}
+
 NEURA_TEST(heap, lists_grow_shrink_and_count_versions) {
     Heap heap;
     const auto ref = live(heap, heap.create_collection(EntryKind::List, 1, ElementWidth::W8, {}));

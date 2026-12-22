@@ -185,7 +185,7 @@ Every failure is an `Error.Custom` whose detail is an `SqlError`: its `kind`, th
 | `ConnectionFailed` | A connection could not be opened |
 | `ConnectionLost` | The connection failed during a statement |
 | `TimedOut` | The request's deadline interrupted the statement, or an acquire waited S-10 |
-| `Unsupported` | A column type that does not convert; a PostgreSQL pool in a build without the provider |
+| `Unsupported` | A column type that does not convert; a PostgreSQL `COPY` from or to the client; a PostgreSQL pool in a build without the provider |
 | `CapabilityDenied` | No host pools: `neura run` without `--sql-pool`, or a host without pools |
 | `TooLarge` | A page above S-11 rows, or a page or a statement above the channel's 1 MiB; a value, parameter or statement text above the pool's bound on one value, or a statement that needs more memory than SQLite may hold in the host ([Memory bounds](#memory-bounds)) |
 | `Busy` | SQLite's lock is held past the busy timeout; PostgreSQL is out of resources |
@@ -247,6 +247,8 @@ An SQLite pool reaches one file: the database its URL names, with its `-wal` and
 A refused statement fails with `PermissionDenied` and SQLite's text, `not authorized` or `authorization denied`, which names no file.
 
 On PostgreSQL, what a statement reaches is the server's: `COPY ... FROM PROGRAM`, `COPY ... TO` a file and the server's file functions run on the database server, as its operating-system user, and only for roles the server allows; they never reach the host's files. Grant a pool's role no more than its program needs.
+
+`COPY ... FROM STDIN` and `COPY ... TO STDOUT` move data between the server and the client's connection, and a statement of this library has no way to carry that data. They fail with `Unsupported` as soon as the server has started them, in a migration too; use `INSERT`, `query_page` or a cursor. Inside a transaction no later statement succeeds and nothing is committed. After `COPY ... FROM STDIN` the lease keeps its connection. After `COPY ... TO STDOUT` the host cancels the statement and gives the connection up without reading what is still on its way, so later calls on that lease fail with `ConnectionLost`; outside a transaction, a query with side effects inside such a `COPY` may have finished before it was cancelled.
 
 A connection is lent to one lease at a time, and a lease must not leave state behind for the next. A statement that changes session state marks its connection: a pragma that writes (such as `PRAGMA foreign_keys = OFF`; the pragmas that take an argument only to read, `table_info`, `table_xinfo`, `table_list`, `index_info`, `index_xinfo`, `index_list`, `foreign_key_list`, `foreign_key_check`, `integrity_check` and `quick_check`, do not), or a temporary table, index, view, trigger or virtual table. When the lease ends, the pool closes a marked connection instead of keeping it, and the next lease gets a fresh one with WAL mode and `foreign_keys` on. A statement is marked when it is prepared, so one that then fails marks its connection too. Migrations run on the same connections under the same rules.
 

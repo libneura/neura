@@ -625,6 +625,71 @@ def postgres_migrations_and_uploads(args, server, env, upload, worker):
         host.stop()
 
 
+def copy_journey(args, server, env, probe, label):
+    """COPY from or to the client fails at once and holds neither its request, the pool's place nor the host."""
+    refused = b"COPY ... FROM STDIN and COPY ... TO STDOUT are not supported"
+    options = ["--request-timeout", str(PROBE_DEADLINE), "--sql-pool", f"main={server.url('copies')}",
+               "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD", "--config", "sql.main.max_connections=1",
+               "--config", "sql.main.acquire_timeout=1", "--config", "probe.db=postgresql"]
+    server.psql("CREATE DATABASE copies")
+    limit = PROBE_DEADLINE + 10
+
+    def ask(host, method, path):
+        try:
+            return call(args, host.port, method, path, timeout=limit)
+        except OSError as error:
+            return 0, repr(error).encode()
+
+    for isolation in ("process", "in-process") if sys.platform.startswith("linux") else ("process",):
+        # One host per case, so that a statement that does not end fails its
+        # own checks only.
+        for way in ("out", "in", "long", "transaction-out", "transaction-in"):
+            what = f"{label} {isolation}: /copy?{way}"
+            server.psql("DROP TABLE IF EXISTS probe", "copies")
+            host = Host(args, probe, f"--isolation={isolation}", *options, env=env)
+            try:
+                check(ask(host, "POST", "/setup")[0] == 200, f"{what}: setup")
+                check(ask(host, "POST", "/insert?before")[0] == 200, f"{what}: insert")
+                started = time.monotonic()
+                status, body = ask(host, "POST", f"/copy?{way}")
+                elapsed = time.monotonic() - started
+                lines = body.split(b"\n")
+                in_transaction = way.startswith("transaction")
+                check(status == 200 and refused in lines[1 if in_transaction else 0], f"{what}: {status} {body[:300]!r}")
+                check(elapsed < PROBE_DEADLINE, f"{what} ended before its deadline: {elapsed:.1f} s")
+                if in_transaction:
+                    check(len(lines) == 4 and lines[0] == b"1" and lines[2] != b"1" and lines[3] != b"committed",
+                          f"{what}: the transaction failed: {body[:600]!r}")
+                # The only connection of the pool works again, or a new one does.
+                check(ask(host, "GET", "/count") == (200, b"1"), f"{what}: the next request")
+                check(ask(host, "POST", "/insert?after")[0] == 200, f"{what}: the next write")
+                running = server.psql("SELECT count(*) FROM pg_stat_activity WHERE datname = 'copies' AND "
+                                      "state <> 'idle' AND query LIKE 'COPY%'")
+                check(running.stdout.strip() == "0", f"{what}: the server ended the COPY: {running.stdout!r}")
+                started = time.monotonic()
+                code = host.stop()
+                check(code == 0 and time.monotonic() - started < 15, f"{what}: SIGTERM stopped the host: {code}")
+            finally:
+                host.stop()
+        # SIGTERM while a COPY whose server sends nothing yet is running.
+        host = Host(args, probe, f"--isolation={isolation}", *options, env=env)
+        try:
+            waiting = threading.Thread(target=ask, args=(host, "POST", "/copy?wait"))
+            waiting.start()
+            for _ in range(200):
+                if server.psql("SELECT count(*) FROM pg_stat_activity WHERE query LIKE 'COPY (SELECT pg_sleep%'"
+                               ).stdout.strip() == "1":
+                    break
+                time.sleep(0.05)
+            started = time.monotonic()
+            code = host.stop()
+            check(code == 0 and time.monotonic() - started < PROBE_DEADLINE + 10,
+                  f"{label} {isolation}: SIGTERM during a COPY stopped the host: {code}")
+            waiting.join()
+        finally:
+            host.stop()
+
+
 # Session state that a function leaves on its connection; the statement that
 # calls it does not show it.
 LEASE_FUNCTIONS = """
@@ -736,6 +801,7 @@ def test_postgres(args):
                                     capture_output=True, text=True, env=env, timeout=300)
             check(result.returncode == 0, f"{label} neura test:\n{result.stdout}{result.stderr}")
             postgres_migrations_and_uploads(args, server, env, upload, worker)
+            copy_journey(args, server, env, probe, label)
             lease_tests(args, server, env, label)
             lease_journey(args, server, env, probe, label)
 

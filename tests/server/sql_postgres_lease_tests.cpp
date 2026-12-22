@@ -17,6 +17,7 @@
 #include "nvm/providers.hpp"
 #include "nvm/sql_services.hpp"
 #include "sql/sql_engine.hpp"
+#include "sql/sql_providers.hpp"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -712,7 +713,9 @@ void test_errors_at_every_step(Fixture& f) {
             const auto after = f.next_lease_is_clean(what);
             // An open lease has one DISCARD ALL: when it fails, the
             // connection goes. An announced one is followed by a full reset.
-            const bool dropped = std::strcmp(at, "DISCARD ALL") == 0 && wait == open_lease;
+            // One whose ROLLBACK fails goes as well.
+            const bool dropped = (std::strcmp(at, "DISCARD ALL") == 0 && wait == open_lease) ||
+                                 std::strcmp(at, "ROLLBACK") == 0;
             check_equal(after != before, dropped, what + ": whether the connection was dropped");
         }
     }
@@ -730,6 +733,41 @@ void test_a_failed_read_leaves_no_transaction(Fixture& f) {
         check_equal(f.observe("SELECT count(*)::text FROM pg_stat_activity WHERE datname = current_database() AND "
                               "state LIKE 'idle in transaction%'"),
                     "ok 0", what);
+    }
+}
+
+// The ROLLBACK sent with a read, and the one sent again when the read failed
+// and the server skipped the first: an error, no answer, or an answer after
+// the deadline. The state is then not certain, so the connection goes.
+void test_a_failed_rollback_drops_the_connection(Fixture& f) {
+    for (const auto wait : {open_lease, for_statement}) {
+        for (const auto fault : {Fault::Replace, Fault::Cut, Fault::Lose, Fault::Stall}) {
+            for (const bool again : {false, true}) {
+                const auto what = std::string(again ? "the second" : "the first") + " ROLLBACK, fault " +
+                                  std::to_string(static_cast<int>(fault)) + " (wait " + std::to_string(wait) + ")";
+                const auto before = f.next_lease_is_clean("before " + what);
+                f.relay.arm(fault, "ROLLBACK", "SELECT 1 / 0", again ? 1 : 0);
+                {
+                    Client client(f.engine, true, fault == Fault::Stall ? 300ms : 60s);
+                    const auto lease = client.acquire(wait);
+                    std::thread waker([&] {
+                        std::this_thread::sleep_for(600ms);
+                        if (fault == Fault::Stall) f.relay.disarm();
+                    });
+                    const auto answer = client.query(lease, again ? "SELECT lease_mark() || (1 / 0)::text"
+                                                                  : "SELECT lease_mark()");
+                    // Lose also takes the answers of what went with it.
+                    if (fault != Fault::Lose || again) {
+                        check_equal(answer.outcome(), again ? "error 4 invalid data value (SQLSTATE 22012)" : "ok marked",
+                                    what);
+                    }
+                    check(f.relay.fired() || fault == Fault::Stall, what + ": the fault was used");
+                    client.session.end();
+                    waker.join();
+                }
+                check(f.next_lease_is_clean(what) != before, what + ": the connection was kept");
+            }
+        }
     }
 }
 
@@ -905,6 +943,60 @@ void test_lost_connections_at_every_step(Fixture& f) {
     f.next_lease_is_clean("COMMIT at the deadline");
 }
 
+// COPY from or to the client, whose data nothing carries. libpq repeats its
+// result until the data is transferred, so a loop over results would not end.
+void test_copy_is_refused(Fixture& f) {
+    const std::string refused = "COPY ... FROM STDIN and COPY ... TO STDOUT are not supported";
+    const std::string endless = "COPY (SELECT repeat('x', 1000), generate_series(1, 1000000000)) TO STDOUT";
+    for (const auto wait : {open_lease, for_transaction}) {
+        for (const std::string& statement : {std::string("COPY lease_log TO STDOUT"), endless,
+                                             std::string("COPY lease_log FROM STDIN")}) {
+            const bool in = statement.ends_with("STDIN");
+            for (const bool cursor : {false, true}) {
+                for (const bool transaction : {false, true}) {
+                    const auto what = statement + (cursor ? ", by cursor" : "") + (transaction ? ", in a transaction" : "") +
+                                      " (wait " + std::to_string(wait) + ")";
+                    const auto before = f.next_lease_is_clean("before " + what);
+                    const auto started = sql::Clock::now();
+                    {
+                        Client client(f.engine, false, 20s);
+                        const auto lease = client.acquire(wait);
+                        if (transaction) {
+                            check(client.begin(lease).ok, what + ": begin");
+                            check(client.execute(lease, "INSERT INTO lease_log VALUES ('copied')").ok, what + ": insert");
+                        }
+                        const auto answer = cursor ? client.query(lease, statement) : client.execute(lease, statement);
+                        check(answer.code == host_error::unsupported && answer.detail.starts_with(refused),
+                              what + ": " + answer.outcome());
+                        const auto next = client.execute(lease, "INSERT INTO lease_log VALUES ('copied')");
+                        if (transaction || !in) check(!next.ok, what + ": the next statement: " + next.outcome());
+                        if (transaction) check(!client.commit(lease).ok, what + ": COMMIT");
+                        check(client.release(lease).ok, what + ": release");
+                    }
+                    check(sql::Clock::now() - started < 10s, what + ": it ended at once");
+                    // The server ends a COPY FROM as it ends any failed
+                    // statement; the data of a COPY TO is not read to its end.
+                    check_equal(f.next_lease_is_clean(what) == before, in, what + ": the connection was kept");
+                    if (transaction)
+                        check_equal(f.observe("SELECT count(*)::text FROM lease_log WHERE v = 'copied'"), "ok 0",
+                                    what + ": nothing was committed");
+                    f.observe("DELETE FROM lease_log WHERE v = 'copied'");
+                }
+            }
+        }
+    }
+    // A migration script is a simple query of several statements.
+    for (const auto* statement : {"COPY lease_log TO STDOUT", "COPY lease_log FROM STDIN"}) {
+        std::unique_ptr<sql::Connection> connection;
+        const sql::Wait wait{sql::Clock::now() + 20s, nullptr};
+        check(sql::open_postgres(f.database.pool(f.database.server_port), wait, connection).ok(), "connect");
+        const auto status = connection->execute_script(std::string("INSERT INTO lease_log VALUES ('copied'); ") + statement +
+                                                       "; INSERT INTO lease_log VALUES ('copied')", wait);
+        check(status.code == host_error::unsupported, std::string("a script with ") + statement + ": " + status.detail);
+        check(sql::Clock::now() < wait.deadline - 10s, std::string("a script with ") + statement + " ended at once");
+    }
+}
+
 void test_large_statements_and_rows(Fixture& f) {
     Client client(f.engine, true);
     const auto lease = client.acquire(for_statement);
@@ -1030,9 +1122,11 @@ int main(int argc, char** argv) try {
         {"statements after the announced end", test_statements_after_the_announced_end},
         {"errors at every step", test_errors_at_every_step},
         {"a failed read leaves no transaction", test_a_failed_read_leaves_no_transaction},
+        {"a failed rollback drops the connection", test_a_failed_rollback_drops_the_connection},
         {"a failed reset drops the connection", test_a_failed_reset_drops_the_connection},
         {"deadlines and cancellation at every step", test_deadlines_and_cancellation_at_every_step},
         {"lost connections at every step", test_lost_connections_at_every_step},
+        {"COPY is refused", test_copy_is_refused},
         {"large statements and rows", test_large_statements_and_rows},
         {"concurrent leases", test_concurrent_leases},
     };

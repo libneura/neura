@@ -602,6 +602,11 @@ public:
         for (;;) {
             if (!PQisBusy(connection_)) {
                 PGresult* result = PQgetResult(connection_);
+                if (starts_copy(result)) {
+                    const auto refused = refuse_copy(result, wait);
+                    if (status.ok()) status = refused;
+                    return nullptr;
+                }
                 if (!result && PQstatus(connection_) != CONNECTION_OK) {
                     broken_ = true;
                     if (status.ok()) status = lost("the connection was lost").status;
@@ -694,10 +699,48 @@ private:
                                "the connection failed after COMMIT was sent; the outcome is unknown");
     }
 
+    // COPY from or to the client. libpq answers PQgetResult with this same
+    // result until the data has been transferred, so no loop over results
+    // may see it.
+    static bool starts_copy(const PGresult* result) {
+        const auto kind = PQresultStatus(result);
+        return kind == PGRES_COPY_OUT || kind == PGRES_COPY_IN || kind == PGRES_COPY_BOTH;
+    }
+
+    // Ends a COPY that has begun; the library has no way to carry its data.
+    // Told that none comes, the server fails a COPY FROM STDIN like any other
+    // statement, and the connection stays. What COPY TO STDOUT still sends has
+    // no bound, so it is cancelled and the connection is not used again:
+    // closing it rolls back a transaction, even when the COPY ended first.
+    Status refuse_copy(PGresult* result, const Wait& wait) {
+        const auto kind = PQresultStatus(result);
+        PQclear(result);
+        if (kind == PGRES_COPY_IN) {
+            Wait after = wait;
+            after.deadline = std::min(wait.deadline, Clock::now() + std::chrono::seconds(5));
+            if (PQputCopyEnd(connection_, "the client sends no COPY data") == 1 && flush(after)) {
+                while (PGresult* rest = next_until(after)) PQclear(rest);
+            } else {
+                broken_ = true;
+            }
+        } else {
+            cancel();
+            broken_ = true;
+        }
+        return Status::failure(host_error::unsupported,
+                               "COPY ... FROM STDIN and COPY ... TO STDOUT are not supported: a statement carries no COPY data");
+    }
+
     PGresult* next_until(const Wait& wait) {
         Status ignored;
         for (;;) {
-            if (!PQisBusy(connection_)) return PQgetResult(connection_);
+            if (!PQisBusy(connection_)) {
+                PGresult* result = PQgetResult(connection_);
+                if (!starts_copy(result)) return result;
+                PQclear(result);
+                broken_ = true;
+                return nullptr;
+            }
             if (wait_socket(connection_, platform::poll_in, wait) <= 0 || !PQconsumeInput(connection_)) {
                 broken_ = true;
                 return nullptr;
@@ -719,7 +762,8 @@ private:
         return true;
     }
 
-    // Reads and discards the answers up to the next Sync, and notes which of
+    // Reads and discards the answers up to the next Sync, notes whether one
+    // of them is an error (statements skipped after one are not), and which of
     // the host's own ROLLBACK and DISCARD ALL succeeded. False when the
     // segment could not be read to its end; the connection is then broken.
     bool read_segment(const Wait& wait) {
@@ -742,6 +786,7 @@ private:
                 if (tag == "ROLLBACK") rolled_back_ = true;
                 if (tag == "DISCARD ALL") discarded_ = true;
             }
+            if (kind == PGRES_FATAL_ERROR) segment_failed_ = true;
             PQclear(result);
             if (kind == PGRES_PIPELINE_SYNC) break;
         }
@@ -836,11 +881,14 @@ private:
 
     // Ends the transaction of a read outside an explicit one: its ROLLBACK
     // was sent with it, and is sent again when the read failed, since the
-    // server then skipped it.
+    // server then skipped it. A connection whose ROLLBACK itself fails, or
+    // is not answered in time, is not used again.
     void finish_read(const Wait& wait) {
         if (!read_only_ || explicit_read_ || broken_ || rolled_back_) return;
+        segment_failed_ = false;
         if (segments_ > 0 && !read_segment(wait)) return;
-        if (!rolled_back_ && !rollback(wait).ok()) broken_ = true;
+        if (segment_failed_) broken_ = true;
+        else if (!rolled_back_ && !rollback(wait).ok()) broken_ = true;
     }
 
     Status send(std::string_view sql, const std::vector<Value>& parameters, const Wait& wait, bool rows) {
@@ -952,6 +1000,7 @@ private:
     LeaseUse use_ = LeaseUse::Open;
     int segments_ = 0;          // Pipeline segments whose answers are still to be read.
     bool rolled_back_ = false;  // The ROLLBACK sent with the last read succeeded.
+    bool segment_failed_ = false;
     bool discarded_ = false;    // DISCARD ALL succeeded, and nothing was sent since.
 };
 

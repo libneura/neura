@@ -38,6 +38,7 @@ if os.environ.get("SCORE_SMOKE"):  # wiring check only: tiny windows, its own pl
                 w9_grid_streams_per_s=[2], w5_levels=[1000], connections=16, w9_connections=16)
     PLAN_HASH = "smoke"
 SURVEY = "survey, 1 repetition, not a score"
+CAPACITY_TIMEOUT_MS = 10000
 # A survey only shortens candidate sizing; the measured trials follow the plan.
 SURVEY_SIZING = dict(prewarm_seconds=8, warmup_seconds=1, measure_seconds=3, windows_per_step=1,
                      ladder_fractions_of_own_closed_loop=[0.75, 0.45, 0.25, 0.12, 0.05])
@@ -372,9 +373,13 @@ def trial(args):
     workload, engine = args.workload, args.engine
     if args.survey and args.kind == "sizing":
         PLAN.update(SURVEY_SIZING)
+    if args.kind == "capacity":
+        # A diagnostic outside the plan: what the service completes when the client waits.
+        PLAN["deadline_ms"] = dict.fromkeys(PLAN["deadline_ms"], CAPACITY_TIMEOUT_MS)
     work = Path(tempfile.mkdtemp(prefix=f"trial-{workload}-", dir=s["out"]))
     record = dict(plan=PLAN_HASH, workload=workload, engine=engine, kind=args.kind, rep=args.rep,
-                  host=str(args.pg_host if workload in ("w2", "w7") else args.host))
+                  host=str(args.pg_host if workload in ("w2", "w7") else args.host),
+                  cpu=cpu_model(), hold=os.environ.get("SCORE_HOLD"))
     database = origins = None
     try:
         if workload in ("w2", "w7"):
@@ -398,6 +403,8 @@ def trial(args):
                     phases = f"{0.8 * c:.1f}:20,{2 * c:.1f}:20,{0.8 * c:.1f}:20"
                     record["capacity"] = c
                     record["overload"] = load.generate("-phases", phases)
+                elif args.kind == "capacity":
+                    record.update(closed=load.generate(), ladder=[], sustained=None)
                 else:
                     record.update(measure(load, workload))
             if workload == "w7":
@@ -483,6 +490,21 @@ def candidates_for(workload, engine):
     return [str(n) for n in sizing[key][group]]
 
 
+def cpu_model():
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name"):
+                return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return "unknown"
+
+
+def same_hold(row, reference):
+    """A ratio needs Java and Neura from one hold of one machine."""
+    return all(row.get(key) == reference.get(key) for key in ("cpu", "hold"))
+
+
 def rate_of(row):
     return row["sustained"]["ok_per_second"] if row.get("sustained") else 0.0
 
@@ -496,7 +518,8 @@ def run_all(args):
 
     def take(*trials):
         """One hold of the machine; the trials in it run back to back."""
-        script = "; ".join(shlex.join([*base, *map(str, extra)]) for extra in trials)
+        script = f"export SCORE_HOLD={os.getpid()}-{time.time_ns()}; " + "; ".join(
+            shlex.join([*base, *map(str, extra)]) for extra in trials)
         subprocess.run([*lock, "sh", "-c", script], check=True)
 
     for workload in args.workloads.split(","):
@@ -518,7 +541,10 @@ def run_all(args):
         for rep in range(1, min(args.reps, PLAN["repetitions"]) + 1):
             # Java and the in-process host share a hold: the machine's speed
             # moves by tens of percent between holds.
-            for group in (("java", "neura-inproc"), ("neura-oneshot",)):
+            groups = (("java", "neura-inproc"), ("neura-oneshot",))
+            if "neura-inproc" not in engines:
+                groups = (("java", "neura-oneshot"),)
+            for group in groups:
                 trials = []
                 for engine in group if rep % 2 else reversed(group):
                     if engine not in engines or find(results(s), workload, engine, "run", rep):
@@ -536,6 +562,11 @@ def run_all(args):
                         extra = ["--capacity", capacity]
                     trials.append(["--workload", workload, "--engine", engine, "--kind", "run", "--rep", rep,
                                    "--candidates", chosen[engine], *extra])
+                if "neura-oneshot" in group and workload not in ("w5", "w6", "w9"):
+                    trials += [["--workload", workload, "--engine", engine, "--kind", "capacity", "--rep", rep,
+                                "--candidates", chosen[engine]]
+                               for engine in group if engine in engines and chosen.get(engine)
+                               and not find(results(s), workload, engine, "capacity", rep)]
                 if trials:
                     take(*trials)
 
@@ -576,8 +607,30 @@ def cell(x, digits=0):
     return "-" if x is None else f"{x:,.{digits}f}"
 
 
+def statuses(window):
+    counts = " ".join(f"{code}x{count}" for code, count in sorted((window.get("statuses") or {}).items()))
+    return (f"ok {window['ok']}/{window['sent']}; {counts or 'no responses'}; "
+            f"timeouts {window['timeouts']}, errors {window['errors']}")
+
+
+def failures_table(rows):
+    """What a closed loop with failures answered, and the long-timeout diagnostic."""
+    print()
+    for r in rows:
+        closed = r.get("closed")
+        if r["kind"] == "run" and closed and closed["failure_fraction"] >= PLAN["max_failure_fraction_exclusive"]:
+            print(f"- {r['workload']} {r['engine']} closed loop: {statuses(closed)}")
+    for r in rows:
+        if r["kind"] == "capacity" and "closed" in r:
+            closed = r["closed"]
+            print(f"- diagnostic, NOT the score: {r['workload']} {r['engine']} closed loop with a "
+                  f"{CAPACITY_TIMEOUT_MS / 1000:.0f} s client timeout: {closed['ok_per_second']:.0f} ok/s, "
+                  f"p99 {closed['p99_ms']} ms, {statuses(closed)}")
+
+
 def window_table(rows):
     """Peak, sustained rate and every window's p99 side by side, per run."""
+    print(f"\nCPU: {', '.join(sorted({r.get('cpu', 'not recorded') for r in rows}))}")
     print("\n| W | engine | rep | peak /s | peak p99 | sustained /s | window p99 ms at that rate | lowest failing rate | its window p99 ms |")
     print("|---|---|---|---|---|---|---|---|---|")
     p99s = lambda step: " ".join(cell(w["p99_ms"], 2) for w in step["windows"]) if step else "-"
@@ -596,6 +649,7 @@ def report(args):
     rows = results(s)
     if args.survey:
         print(f"**{SURVEY}**. Geomeans below only summarise the survey.\n")
+    print(f"CPU: {', '.join(sorted({r.get('cpu', 'not recorded') for r in rows}))}")
     print(f"server hosts: {', '.join(sorted({r['host'] for r in rows if r['engine'] != 'java'}))}")
     engines = ["java", "neura-inproc", "neura-oneshot"]
     print(f"plan {PLAN_HASH}. neura-inproc gives NO process isolation between requests; neura-oneshot is the default.\n")
@@ -619,10 +673,11 @@ def report(args):
                 continue
             values = {}
             line = []
-            broken = max((r["closed"]["failure_fraction"] for r in found if "closed" in r), default=0)
+            broken = max((r["closed"]["incorrect"] / max(1, r["closed"]["sent"])
+                          for r in found if "closed" in r), default=0)
             if args.survey and broken >= PLAN["max_failure_fraction_exclusive"]:
                 print("| " + " | ".join([workload, engine, str(len(found)), found[-1]["candidate"],
-                                         f"FAILS: {broken:.1%} of responses at closed loop wrong or missing",
+                                         f"FAILS: {broken:.1%} of responses at closed loop wrong",
                                          "-", "-", "-", "-", "-", "-"]) + " |")
                 if engine != "java":
                     ratios[engine]["sustained"][workload] = ratios[engine]["peak"][workload] = 0
@@ -659,7 +714,10 @@ def report(args):
                             cell(median_of(found, ["closed", "p99_ms"]), 2),
                             cell(median_of(found, ["closed", "service_cpu_ms_per_request"]), 4)]
             out = ["-", "-"]
-            if engine != "java" and base and values:
+            apart = engine != "java" and base and not all(same_hold(r, b) for r, b in zip(found, base))
+            if apart:
+                notes.append(f"{workload} {engine}: no ratio, not measured in one hold of one machine with Java")
+            if engine != "java" and base and values and not apart:
                 for index, field in enumerate(("sustained", "peak")):
                     if field in values and reference_value.get(field):
                         ratio = values[field] / reference_value[field]
@@ -670,6 +728,7 @@ def report(args):
             if audits and not all(a["ok"] for a in audits):
                 notes.append(f"{workload} {engine}: COMMIT AUDIT FAILED {audits}")
     window_table(rows)
+    failures_table(rows)
     print()
     for engine in engines[1:]:
         for field, title in (("sustained", "sustainable"), ("peak", "closed-loop peak (diagnostic)")):

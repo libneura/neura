@@ -479,8 +479,12 @@ func main() {
 	if len(results) > 1 {
 		out = append(out, kv{"phases", results})
 	}
-	perRequest := func(ticks int64) float64 {
-		return round3(float64(ticks) * 1000 / clkTck() / float64(max(1, completed)))
+	perRequest := func(ticks int64) any {
+		// Per correct answer: rejections must not make a request look cheap.
+		if ok == 0 {
+			return nil
+		}
+		return round3(float64(ticks) * 1000 / clkTck() / float64(ok))
 	}
 	own := (after.gen - before.gen).Seconds()
 	out = append(out, kv{"gen_cpu_cores", round3(own / seconds)},

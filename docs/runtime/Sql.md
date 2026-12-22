@@ -206,6 +206,8 @@ The host keeps a session per request. When the request ends, by a response, an e
 
 On PostgreSQL the reset travels with the statement that ends the lease, when the library knows which one that is: `Pool.query_one` and `Pool.query_page` in a read-only request announce their only statement, and `Pool.begin` announces that the lease ends with the commit. `DISCARD ALL` then goes out in the same round trip, after a synchronization point of its own, so the server answers the statement or the `COMMIT` before it starts on the reset, and an error before that point does not hide the reset's own result. The connection returns to its pool only when the server has confirmed that `DISCARD ALL` and nothing was sent after it; otherwise the host sends the full reset in its own round trips, as for every other lease, and closes the connection when that fails. A statement sent on the lease after the announced end finds a reset session with the same access rights.
 
+The announcement is a value of the wait argument of `neura.sql.acquire` that the library passes and no member of `Std.Data.Sql` lets a program choose. An image made by hand can pass it, and gains nothing but an earlier reset of its own lease: the wait is the pool's S-10, a read-only lease stays read-only before and after the reset, and the host alone decides, from the server's answers, whether the connection may serve another request.
+
 A handle is a number valid in one execution; a number the session did not hand out, or one already released, is `InvalidInput`.
 
 ### Read-only requests

@@ -31,8 +31,11 @@
 #include <functional>
 #include <iostream>
 #include <mutex>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -119,9 +122,11 @@ public:
     // Round trips since the last call: how often the client spoke again
     // after an answer.
     int take_trips() { return trips_.exchange(0); }
-    std::vector<std::string> take_statements() {
+    // Whether the server confirmed a DISCARD ALL outside a transaction as the
+    // last thing on the newest connection, or that connection is unused.
+    bool reset_completed() {
         std::lock_guard lock(mutex_);
-        return std::exchange(statements_, {});
+        return reset_completed_;
     }
 
 private:
@@ -171,8 +176,25 @@ private:
         ::close(server);
     }
 
+    // Follows the server's messages for reset_completed().
+    void follow(std::string& answers, std::string& tag) {
+        while (answers.size() >= 5) {
+            const std::size_t size = 1 + number(std::string_view(answers).substr(1));
+            if (answers.size() < size) return;
+            if (answers[0] == 'C') tag = answers.c_str() + 5;
+            if (answers[0] == 'E') tag = "error";
+            if (answers[0] == 'Z') {
+                std::lock_guard lock(mutex_);
+                reset_completed_ = answers[5] == 'I' && (tag == "DISCARD ALL" || tag.empty());
+            }
+            answers.erase(0, size);
+        }
+    }
+
     void relay(int client, int server) {
         std::string pending;
+        std::string answers;
+        std::string tag;
         bool started = false;
         bool raw = false;
         bool answered = false;
@@ -187,7 +209,12 @@ private:
             if (::poll(entries, 2, holding ? 5 : 20) < 0) return;
             if (entries[1].revents) {
                 const auto count = ::recv(server, bytes, sizeof bytes, 0);
-                if (count <= 0 || !send_all(client, {bytes, static_cast<std::size_t>(count)})) return;
+                if (count <= 0) return;
+                if (!raw) {
+                    answers.append(bytes, static_cast<std::size_t>(count));
+                    follow(answers, tag);
+                }
+                if (!send_all(client, {bytes, static_cast<std::size_t>(count)})) return;
                 answered = true;
             }
             if (holding && (entries[0].revents & (POLLHUP | POLLERR))) return;
@@ -256,7 +283,7 @@ private:
         else if (whole[0] == 'S') statement = "Sync";
         else return Fault::None;
         std::lock_guard lock(mutex_);
-        statements_.push_back(statement);
+        if (statement != "Sync") reset_completed_ = false;
         if (fault_ == Fault::None || statement != at_ || skip_-- > 0) return Fault::None;
         fired_ = true;
         const auto fault = std::exchange(fault_, Fault::None);
@@ -281,7 +308,7 @@ private:
     int skip_ = 0;
     bool fired_ = false;
     bool held_ = false;
-    std::vector<std::string> statements_;
+    bool reset_completed_ = true;
 };
 
 // ---------------------------------------------------------------------------
@@ -424,6 +451,7 @@ struct Fixture {
         for (const bool read_only : {true, false}) {
             Client client(engine, read_only);
             const auto lease = client.acquire();
+            check(relay.reset_completed(), what + ": the next lease got a connection without a completed reset");
             check_equal(client.query(lease, session_state).outcome(), std::string("ok ") + clean_state,
                         what + ": the state the next lease finds, read-only " + (read_only ? "on" : "off"));
             check_equal(client.query(lease, mode).outcome(), read_only ? "ok on" : "ok off",

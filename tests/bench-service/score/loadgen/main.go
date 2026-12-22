@@ -302,12 +302,12 @@ type snapshot struct {
 	service int64
 	dep     int64
 	steal   int64 // ms over all CPUs of the machine
-	took    int64 // ns to read all this
+	began   int64 // mono ns; reading it all takes milliseconds
+	ended   int64
 }
 
 func takeSnapshot(cfg *config, cpus []int) snapshot {
-	began := mono()
-	s := snapshot{gen: rusageSelf()}
+	s := snapshot{began: mono(), gen: rusageSelf()}
 	s.busy, s.total = cpuTicks(cpus)
 	s.steal = stealMillis()
 	if cfg.servicePID > 0 {
@@ -316,7 +316,7 @@ func takeSnapshot(cfg *config, cpus []int) snapshot {
 	for _, p := range cfg.depPIDs {
 		s.dep += sampleTree(p).total
 	}
-	s.took = mono() - began
+	s.ended = mono()
 	return s
 }
 
@@ -487,7 +487,8 @@ func main() {
 	runtime.ReadMemStats(&memBefore)
 	cpus := parseCPUList(allowedCPUs())
 	// Twice what reading the CPU counters takes, by a rehearsal, and a bit.
-	cfg.lead = 2*takeSnapshot(cfg, cpus).took + 3e6
+	rehearsal := takeSnapshot(cfg, cpus)
+	cfg.lead = 2*(rehearsal.ended-rehearsal.began) + 3e6
 	cfg.start = mono() + int64(20*time.Millisecond) + cfg.lead
 	cfg.wStart = cfg.start + int64(cfg.warmup)
 	at := cfg.wStart
@@ -505,22 +506,20 @@ func main() {
 	var lanes []*lane
 	if cfg.engine != "net" {
 		var err error
-		lanes, err = runLanes(cfg, clients, cpus,
-			func() { before = takeSnapshot(cfg, cpus) }, func() { after = takeSnapshot(cfg, cpus) })
+		lanes, err = runLanes(cfg, clients, cpus, func() { before = takeSnapshot(cfg, cpus) })
 		fatal(err)
 	} else {
 		var sampler sync.WaitGroup
 		sampler.Add(1)
 		go func() {
 			defer sampler.Done()
-			time.Sleep(time.Duration(cfg.wStart - mono()))
+			time.Sleep(time.Duration(cfg.wStart - cfg.lead - mono()))
 			before = takeSnapshot(cfg, cpus)
-			time.Sleep(time.Duration(cfg.wEnd - mono()))
-			after = takeSnapshot(cfg, cpus)
 		}()
 		runClients(cfg, clients, lost)
 		sampler.Wait()
 	}
+	after = takeSnapshot(cfg, cpus) // every answer is in
 	runtime.ReadMemStats(&memAfter)
 	var pss int64
 	if cfg.servicePID > 0 {
@@ -566,12 +565,14 @@ func main() {
 	if len(results) > 1 {
 		out = append(out, kv{"phases", results})
 	}
+	// The counters were read a little before and after the window.
+	inWindow := seconds / (float64(after.began-before.began) / 1e9)
 	perRequest := func(ticks int64) any {
 		// Per correct answer: rejections must not make a request look cheap.
 		if ok == 0 {
 			return nil
 		}
-		return round3(float64(ticks) * 1000 / clkTck() / float64(ok))
+		return round3(float64(ticks) * inWindow * 1000 / clkTck() / float64(ok))
 	}
 	if lanes != nil {
 		var read, turns hist
@@ -589,19 +590,22 @@ func main() {
 				kv{"gen_work_fraction", round3(float64(busy) / 1e9 / seconds / float64(len(lanes)))})
 		}
 	}
-	out = append(out, kv{"steal_ms", after.steal - before.steal}, kv{"snapshot_ms", round3(float64(before.took) / 1e6)},
+	out = append(out, kv{"steal_ms", after.steal - before.steal}, kv{"snapshots_ms", [2][2]float64{ // from the start of the window
+			{round3(float64(before.began-cfg.wStart) / 1e6), round3(float64(before.ended-cfg.wStart) / 1e6)},
+			{round3(float64(after.began-cfg.wStart) / 1e6), round3(float64(after.ended-cfg.wStart) / 1e6)}}},
+		kv{"snapshot_in_window", before.ended > cfg.wStart || after.began < cfg.wEnd},
 		kv{"gen_gc_runs", memAfter.NumGC - memBefore.NumGC}, kv{"gen_gc_pause_ms", round3(float64(memAfter.PauseTotalNs-memBefore.PauseTotalNs) / 1e6)})
-	own := (after.gen - before.gen).Seconds()
+	own := (after.gen - before.gen).Seconds() * inWindow
 	out = append(out, kv{"gen_cpu_cores", round3(own / seconds)},
 		kv{"gen_cpus_busy", round3(float64(after.busy-before.busy) / float64(max(1, after.total-before.total)))})
 	if cfg.servicePID > 0 {
 		out = append(out, kv{"service_cpu_ms_per_request", perRequest(after.service - before.service)},
-			kv{"service_cpu_cores", round3(float64(after.service-before.service) / clkTck() / seconds)},
+			kv{"service_cpu_cores", round3(float64(after.service-before.service) * inWindow / clkTck() / seconds)},
 			kv{"service_pss_kib", pss})
 	}
 	if len(cfg.depPIDs) > 0 {
 		out = append(out, kv{"dep_cpu_ms_per_request", perRequest(after.dep - before.dep)},
-			kv{"dep_cpu_cores", round3(float64(after.dep-before.dep) / clkTck() / seconds)})
+			kv{"dep_cpu_cores", round3(float64(after.dep-before.dep) * inWindow / clkTck() / seconds)})
 	}
 	if cfg.workload == "w7" {
 		out = append(out, kv{"confirmed_all", confirmed}, kv{"uncertain_all", uncertain})

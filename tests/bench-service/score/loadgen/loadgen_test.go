@@ -314,6 +314,29 @@ func TestRefusedConnectionsAreCounted(t *testing.T) {
 	}
 }
 
+// Reading the CPU counters holds up whoever does it, so it may not touch the window.
+func TestSnapshotsAreOutsideTheWindow(t *testing.T) {
+	for _, engine := range engines {
+		t.Run(engine, func(t *testing.T) {
+			addr, _ := controlServer(t)
+			m := generate(t, addr, engine, "-conns", "8", "-warmup", "0.5", "-duration", "0.5", "-rate", "500",
+				"-service-pid", strconv.Itoa(os.Getpid()))
+			var at [2][2]float64
+			raw, _ := json.Marshal(m["snapshots_ms"])
+			if err := json.Unmarshal(raw, &at); err != nil {
+				t.Fatal(err)
+			}
+			inside := at[0][1] > 0 || at[1][0] < 500
+			if m["snapshot_in_window"] != inside || at[0][0] >= at[0][1] || at[1][0] >= at[1][1] {
+				t.Errorf("snapshots at %v, reported in the window: %v", at, m["snapshot_in_window"])
+			}
+			if at[1][0] < 500 || at[0][0] > -3 {
+				t.Errorf("snapshots at %v do not start before and after the window", at)
+			}
+		})
+	}
+}
+
 func TestClosedLoopCounts(t *testing.T) {
 	for _, engine := range engines {
 		t.Run(engine, func(t *testing.T) {

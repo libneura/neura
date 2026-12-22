@@ -108,7 +108,6 @@ type lane struct {
 	err      error
 	atStart  func() // called at startAt, during the warmup
 	startAt  int64
-	atEnd    func() // called when every slot of the lane is finished
 }
 
 // memory feeds received bytes to the client's parser; its EOF means "more to come".
@@ -400,9 +399,6 @@ func (l *lane) run() {
 		}
 		l.lastLook = look
 	}
-	if l.atEnd != nil {
-		l.atEnd()
-	}
 	for _, k := range l.links {
 		l.drop(k)
 	}
@@ -442,9 +438,9 @@ func ownCPUs(n int) {
 // runLanes drives the clients to the end of the last phase. One lane reads the
 // CPU counters itself: another thread would take its CPU at a time nobody
 // chose. Walking /proc takes milliseconds in which that lane sends nothing, so
-// it starts cfg.lead early, to be over before the first counted slot, and ends
-// the measurement after the last answer.
-func runLanes(cfg *config, clients []*client, cpus []int, atStart, atEnd func()) ([]*lane, error) {
+// it starts cfg.lead early, to be over, and the held-up warmup slots sent,
+// before the first counted slot.
+func runLanes(cfg *config, clients []*client, cpus []int, atStart func()) ([]*lane, error) {
 	addr, err := net.ResolveTCPAddr("tcp4", cfg.addr)
 	if err != nil {
 		return nil, err
@@ -476,7 +472,7 @@ func runLanes(cfg *config, clients []*client, cpus []int, atStart, atEnd func())
 		l.watch(syscall.EPOLL_CTL_ADD, k, syscall.EPOLLIN)
 		c.st = l.links[0].c.st // one set of counters per lane: fewer pages to touch
 	}
-	lanes[0].atStart, lanes[0].atEnd = atStart, atEnd
+	lanes[0].atStart = atStart
 	lanes[0].startAt = cfg.wStart - cfg.lead
 	ownCPUs(cfg.lanes)
 	var wg sync.WaitGroup

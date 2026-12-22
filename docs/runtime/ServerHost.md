@@ -232,6 +232,8 @@ The limits and deadlines are those of the default. The loop asks for a request's
 
 A request that has begun never moves to another thread, and requests of one connection stay in order. An idle connection holds no thread, so the threads are bounded by the loops, the requests being served or waiting for a body, and a few spares. `neura_inproc_executor_connections`, `neura_inproc_executor_threads`, `neura_inproc_executor_handoffs_total` (by `cause`, `wait` or `long`) and `neura_inproc_executor_moves_total` are on `/metrics`.
 
+To hold many idle connections, raise `--max-connections` (S-4, 1,024 by default) and the descriptor limit. An idle connection of a loop costs about 10 KiB of the host's memory and no thread; with a thread per connection it is about 50 KiB. When many of them ask at once, S-3 is the next limit: with `--max-workers 2`, the default `--max-queue 64` and 128 clients that each opened connections and asked on them, 2 to 3% of 10,000 first requests were answered 503. With `--max-queue 1024` none was.
+
 For network-enabled task images importing TCP connect or system resolution, the host attaches a shared DNS pool after forking. Four workers serve up to 256 admitted jobs. A waiting task yields to its siblings. Version 1 of `neura.net.resolve` retains its non-cancellable task contract. A resolver call can finish after a request ends, using its own copies of the inputs. See [host services](NVM.md#host-services) for limits and failures.
 
 ## Requests and failures

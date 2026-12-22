@@ -682,6 +682,8 @@ def trial(args):
                 record["invalid"] = str(problem)
             record["outside_cpus_max"] = load.outside_max
             exited = load.service.process.poll()
+            if exited is not None:
+                record["error"] = f"the service exited during the trial (status {exited})"
             load.stop()  # the control server takes the service's CPUs
             if args.kind in ("run", "confirm") and args.control_rate:
                 if len(load.engines) > 1:
@@ -696,12 +698,11 @@ def trial(args):
                 record["audit"] = database.audit_writes(load.confirmed, load.uncertain)
         finally:
             load.stop()
-        if exited is not None:
-            record["error"] = f"the service exited during the trial (status {exited})"
     except Invalid as problem:  # raised after the measurement: still a row, marked and counted
         record["invalid"] = str(problem)
     except Exception as error:  # whatever went wrong, the trial must not vanish
-        record["error"] = f"{type(error).__name__}: {error}"[-1500:]
+        record["error"] = "; ".join(filter(None, [record.get("error"),
+                                                  f"{type(error).__name__}: {error}"]))[-1500:]
         stderr = getattr(error, "stderr", None)
         if stderr:
             record["stderr"] = stderr[-1500:]
@@ -714,6 +715,10 @@ def trial(args):
             except Exception as error:  # the row is written all the same
                 record.setdefault("error", f"stopping: {type(error).__name__}: {error}"[-1500:])
         record["loadavg"] = os.getloadavg()
+    off = {name: nice for name, nice in record.get("nice", {}).items()
+           if nice is not None and nice != PLAN["required_nice"]}
+    if off and args.kind in ("run", "confirm", "sizing") and not args.survey and not os.environ.get("SCORE_SMOKE"):
+        record.setdefault("invalid", f"not at nice {PLAN['required_nice']}: {off}")
     # The warm-up pass fixes the plan, so it is kept apart from what the plan's hash covers.
     with open(s["out"] / ("warmup.jsonl" if args.kind == "warmup" else "results.jsonl"), "a") as out:
         out.write(json.dumps(record) + "\n")
@@ -846,16 +851,17 @@ def invalid_holds(rows, workload, rep, kind="run", engine=None):
 
 def paired(rows, workload, engines, rep):
     """The run rows of one repetition that may be compared: those of one hold,
-    a valid one if there is one, then the latest with Java and the most engines."""
+    one with every wanted engine first, then a valid one, then the latest with Java
+    and the most engines."""
     holds = {}
     for engine in engines:
         for row in find(rows, workload, engine, "run", rep):
             holds.setdefault((row.get("cpu"), row.get("hold")), {})[engine] = row
     if not holds:
         return {}
-    ranked = [(not any("invalid" in row for row in group.values()), "java" in group, len(group), index, group)
-              for index, group in enumerate(holds.values())]
-    return max(ranked, key=lambda entry: entry[:4])[4]
+    ranked = [(len(group) == len(engines), not any("invalid" in row for row in group.values()), "java" in group,
+               len(group), index, group) for index, group in enumerate(holds.values())]
+    return max(ranked, key=lambda entry: entry[:5])[5]
 
 
 def rate_of(row):
@@ -961,7 +967,10 @@ def run_all(args):
                 else:
                     chosen[engine] = max(tried, key=lambda r: ("invalid" not in r, rate_of(r),
                                          r.get("closed", {}).get("ok_per_second", 0)))["candidate"] if tried else None
+            decided = False  # not measurable here: further holds could change nothing
             for rep in rounds:
+                if decided:
+                    break
                 # A ratio needs Java and Neura from one hold: the machine's speed moves
                 # by tens of percent between holds. One Neura engine per hold, so that
                 # warming up all of them fits a hold.
@@ -1008,6 +1017,11 @@ def run_all(args):
                         take(*trials)
                         if invalid_holds(results(s), workload, rep, engine=group[-1]) == before:
                             break
+                    why = unmeasurable(results(s), workload)  # after the retries, not between them
+                    if why:
+                        print(f"{workload}: not measurable on this machine, left: {why}")
+                        decided = True
+                        break
 
     rounds = range(1, min(args.reps, PLAN["repetitions"]) + 1)
     measure_rounds(rounds)
@@ -1160,18 +1174,24 @@ def unmeasurable(rows, workload):
         return None
     for row in rows:
         if row["workload"] == workload and row["kind"] == "unsized":
-            return f"sizing lost every attempt to the generator: {row['reason'][:300]}"
+            return f"sizing lost every attempt: {row['reason'][:300]}"
     if workload == "w6" and unmeasurable(rows, "w1"):
         return "its rate and recovery gate are W1's, which is not measurable"
     for engine in ("neura-inproc", "neura-oneshot"):
         for pair in pairs_of(rows, workload, engine):
             for row in pair.values():
                 control = row.get("control")
-                if control and not control["passed"]:
+                if not control:
+                    if "invalid" in row or "error" in row:
+                        continue  # reported as that
+                    return f"no control: {row['engine']} rep {row['rep']} was measured without a trivial server"
+                if not control["passed"]:
                     window = control.get("window") or (control.get("discarded") or [{}])[-1]
                     return (f"no passing control: trivial server at {control['rate']:.0f}/s, response p99 "
                             f"{window.get('p99_ms', '-')} ms (limit {control.get('p99_limit_ms')}), dispatch p99 "
-                            f"{window.get('dispatch_p99_ms', '-')} ms, steal {window.get('steal_ms', '-')} ms")
+                            f"{window.get('dispatch_p99_ms', '-')} ms, steal {window.get('steal_ms', '-')} ms, "
+                            f"CPUs used outside {window.get('outside_cpus', '-')}, counter snapshot in the window "
+                            f"{window.get('snapshot_in_window', '-')}")
     return None
 
 
@@ -1480,15 +1500,27 @@ def report(args):
 
 
 def w1_information(rows):
-    """W1's cost and closed-loop throughput: information, never part of a score."""
+    """W1's cost and closed-loop throughput of the configuration that is compared
+    (information, never part of a score): its runs, valid holds if there are any,
+    or without runs the sizing trial that would have chosen it."""
     for engine in ("java", "neura-inproc", "neura-oneshot"):
-        closed = [r["closed"] for r in rows if r["workload"] == "w1" and r["engine"] == engine
-                  and r["kind"] in ("run", "sizing") and "closed" in r]
-        if closed:
+        found = [r for r in rows if r["workload"] == "w1" and r["engine"] == engine and "closed" in r]
+        runs = [r for r in found if r["kind"] == "run"]
+        source = "runs"
+        if runs:
+            valid = [r for r in runs if "invalid" not in r]
+            runs, source = (valid, "valid runs") if valid else (runs, "runs, all in invalid holds")
+        else:
+            sizing = [r for r in found if r["kind"] == "sizing"]
+            runs = [max(sizing, key=lambda r: ("invalid" not in r, rate_of(r),
+                                                r["closed"]["ok_per_second"]))] if sizing else []
+            source = "the best sizing trial"
+        if runs:
+            closed = [r["closed"] for r in runs]
             cpu = median_of(closed, ["service_cpu_ms_per_request"])
-            print(f"W1 information, outside the score: {engine} closed loop "
+            print(f"W1 information, outside the score: {engine} [{runs[-1]['candidate']}] closed loop "
                   f"{spread([w['ok_per_second'] for w in closed])} /s, service CPU {cell(cpu, 4)} ms per request "
-                  f"({len(closed)} windows, sizing candidates included)")
+                  f"({source})")
 
 
 def confirm(args):

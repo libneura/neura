@@ -82,7 +82,8 @@ cold start stops the run.
 
 A latency workload counts only with a passing control, a trivial server in
 the same hold. Without one, or when the generator loses its sizing, it is
-"not measurable on this machine" for both sides (W6 follows W1). The score
+"not measurable on this machine" for both sides (W6 follows W1). That stays for the whole
+`--out`: to try again, use a new one. The score
 is then printed as incomplete, naming those workloads and weights, nothing is
 claimed, and the result over the measurable ones is printed separately, not
 as the target of design section 14. A window in which the generator read its

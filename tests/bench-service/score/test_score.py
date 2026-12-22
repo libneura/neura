@@ -28,14 +28,16 @@ class FakeLoad:
 
 
 class TrialAlwaysWritesItsRow(unittest.TestCase):
+    nice = -10
+
     def row(self, engines=(("poll", "a"),), control=None):
         load = type("Load", (FakeLoad,), dict(engines=set(engines)))
         control = control or (lambda *_: dict(passed=True, rate=1))
         with tempfile.TemporaryDirectory() as out, \
                 mock.patch.multiple(score, Load=load, control_check=control, warm=lambda *_: ([1], True),
-                                    measure=lambda *_: dict(closed={}, ladder=[], sustained=None),
+                                    measure=lambda *_: dict(closed=dict(ok_per_second=1, p99_ms=1, failure_fraction=0), ladder=[], sustained=None),
                                     identity=lambda *_: {}, cpu_model=lambda: "c"), \
-                mock.patch.object(score.signal, "signal"), mock.patch.object(score.os, "getpriority", lambda *_: 0), \
+                mock.patch.object(score.signal, "signal"), mock.patch.object(score.os, "getpriority", lambda *_: self.nice), \
                 contextlib.redirect_stdout(io.StringIO()):
             score.trial(types.SimpleNamespace(
                 out=out, workload="w1", engine="java", kind="run", rep=1, candidates="G1", survey=False,
@@ -43,6 +45,11 @@ class TrialAlwaysWritesItsRow(unittest.TestCase):
             lines = (Path(out) / "results.jsonl").read_text().splitlines()
         self.assertEqual(len(lines), 1)
         return json.loads(lines[0])
+
+    def test_priority_not_applied(self):
+        self.assertNotIn("invalid", self.row())
+        self.nice = 0
+        self.assertIn("not at nice -10", self.row()["invalid"])
 
     def test_engine_changed_within_the_trial(self):
         row = self.row(engines=(("poll", "a"), ("net", "b")))
@@ -129,6 +136,22 @@ class Measurability(unittest.TestCase):
         rows = [r for r in self.rows(True) if r["workload"] != "w4"]
         rows.append(dict(rows[0], workload="w4", kind="unsized", rep=0, reason="java [G1]: late"))
         self.assertIn("w4 (weight 0.10)", self.report(rows))
+
+    def test_missing_control_claims_nothing(self):
+        for without in (lambda r: True, lambda r: r["workload"] == "w3"):
+            rows = self.rows(True)
+            for row in rows:
+                if without(row):
+                    row.pop("control", None)
+            text = self.report(rows)
+            self.assertIn("NOT QUALIFIED", text)
+            self.assertNotIn("CLAIMED", text)
+
+    def test_a_complete_hold_before_a_valid_partial_one(self):
+        rows = self.rows(False)
+        rows.append(dict(rows[0], hold="other", control=dict(passed=True, rate=1)))
+        rows[-1].pop("invalid", None)
+        self.assertTrue(score.unmeasurable(rows, "w1"))
 
     def test_snapshot_in_the_window(self):
         self.assertTrue(score.precise("w1", dict(dispatch_p99_ms=0.1)))

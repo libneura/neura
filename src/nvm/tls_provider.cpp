@@ -283,9 +283,9 @@ TlsStep step_tls(SSL* ssl, Operation operation) {
 // Repeats an SSL operation until it completes, waiting for the socket as it asks.
 template<typename Operation>
 int drive(SSL* ssl, NativeSocket descriptor, Clock::time_point deadline, std::uint32_t& error, Operation operation,
-          const std::atomic<bool>* cancelled = nullptr) {
+          client_socket::Cancellation* cancellation = nullptr) {
     for (;;) {
-        if (cancelled && cancelled->load()) {
+        if (cancellation && cancellation->requested()) {
             error = host_error::cancelled;
             return 0;
         }
@@ -298,8 +298,8 @@ int drive(SSL* ssl, NativeSocket descriptor, Clock::time_point deadline, std::ui
             error = step.error;
             return step.result;
         }
-        if (cancelled) {
-            if (client_socket::wait(descriptor, step.events, deadline, error, cancelled) <= 0) return 0;
+        if (cancellation) {
+            if (client_socket::wait(descriptor, step.events, deadline, error, cancellation) <= 0) return 0;
         } else {
             const int ready = wait_for(descriptor, step.events, deadline);
             if (ready > 0) continue;
@@ -444,7 +444,7 @@ using ConnectResult = std::variant<HostCompletion, std::unique_ptr<TlsStream>>;
 
 ConnectResult open_client(const HostRequest& request, const Capabilities& capabilities,
                           const std::vector<ResolvedPath>& prefixes, Clock::time_point deadline,
-                          bool retain_deadline, const std::atomic<bool>* cancelled = nullptr) {
+                          bool retain_deadline, client_socket::Cancellation* cancellation = nullptr) {
     const auto& args = request.arguments;
     const auto& host = args.at(0).bytes;
     const auto port = as_int32(args.at(1));
@@ -462,15 +462,15 @@ ConnectResult open_client(const HostRequest& request, const Capabilities& capabi
     if (!usable_text(host) || !usable_text(name) || port < 1 || port > 65535 || timeout < 0 || !alpn ||
         !valid_versions(low, high) || certificate.empty() != key.empty()) return fail(host_error::invalid_input);
     if (const auto error = permitted_paths(capabilities, prefixes, {&ca_file, &certificate, &key})) return fail(error);
-    if (!cancelled) deadline = deadline_of(timeout == 0 ? default_transfer_timeout : timeout);
+    if (!cancellation) deadline = deadline_of(timeout == 0 ? default_transfer_timeout : timeout);
     auto stream = std::make_unique<TlsStream>();
-    stream->overlapping = cancelled != nullptr;
+    stream->overlapping = cancellation != nullptr;
     if (timeout > 0) stream->write_timeout = timeout;
     if (!init_context(*stream, false, low, high, kernel)) return fail(host_error::other);
     SSL_CTX_set_verify(stream->context, SSL_VERIFY_PEER, nullptr);
     // Reading the certificates takes milliseconds and cannot be interrupted:
     // a cancelled connect does not begin it.
-    const auto stopped = [cancelled] { return cancelled && cancelled->load(); };
+    const auto stopped = [cancellation] { return cancellation && cancellation->requested(); };
     if (stopped()) return fail(host_error::cancelled);
     if (!load_trust(stream->context, ca_file)) {
         if (ca_file.empty()) return fail(host_error::other);
@@ -479,7 +479,7 @@ ConnectResult open_client(const HostRequest& request, const Capabilities& capabi
     if (!certificate.empty() && !load_identity(stream->context, certificate, key)) return fail(host_error::invalid_input);
     if (stopped()) return fail(host_error::cancelled);
     std::uint32_t error = 0;
-    stream->descriptor = client_socket::connect(host, port, deadline, error, cancelled);
+    stream->descriptor = client_socket::connect(host, port, deadline, error, cancellation);
     if (stream->descriptor == invalid_native_socket) return fail(error);
     if (!attach_socket(*stream)) return fail(host_error::other);
     if (!set_identity_check(stream->ssl, name)) return fail(host_error::invalid_input);
@@ -487,7 +487,7 @@ ConnectResult open_client(const HostRequest& request, const Capabilities& capabi
                                             static_cast<unsigned int>(alpn->size())) != 0) {
         return fail(host_error::invalid_input);
     }
-    if (drive(stream->ssl, stream->descriptor, deadline, error, [&] { return SSL_connect(stream->ssl); }, cancelled) <= 0) {
+    if (drive(stream->ssl, stream->descriptor, deadline, error, [&] { return SSL_connect(stream->ssl); }, cancellation) <= 0) {
         if (SSL_get_verify_result(stream->ssl) != X509_V_OK) return fail(host_error::permission_denied);
         return fail(error ? error : host_error::connection_reset);
     }
@@ -496,7 +496,7 @@ ConnectResult open_client(const HostRequest& request, const Capabilities& capabi
 }
 
 struct TlsConnectState {
-    std::atomic<bool> cancelled{false};
+    client_socket::Cancellation cancellation;
     std::atomic<bool> finished{false};
     std::shared_ptr<ExternalSignal> signal = std::make_shared<ExternalSignal>();
     std::mutex mutex;
@@ -505,7 +505,7 @@ struct TlsConnectState {
     void finish(ConnectResult answer) {
         {
             std::lock_guard lock(mutex);
-            if (!cancelled.load()) result = std::move(answer);
+            if (!cancellation.requested()) result = std::move(answer);
         }
         signal->signal();
         finished.store(true);
@@ -517,7 +517,7 @@ struct TlsConnectState {
     }
 
     void cancel() {
-        cancelled.store(true);
+        cancellation.request();
         // Discard even a successful open if cancellation won before the VM took it.
         auto discarded = take();
     }
@@ -651,7 +651,7 @@ void add_tls_services(const Adder& add, const OverlapAdder& cancellable, Standar
         if (state->tls.size() >= max_open_ids) return fail(host_error::other);
         const auto timeout = as_int64(request.arguments.at(2));
         if (overlapping && timeout <= 0) return fail(host_error::invalid_input);
-        const std::atomic<bool> running{false};
+        client_socket::Cancellation running;
         return finish_connect(open_client(request, *granted, *allowed_paths, deadline_of(timeout), retain_deadline,
                                           overlapping ? &running : nullptr));
     };
@@ -691,7 +691,7 @@ void add_tls_services(const Adder& add, const OverlapAdder& cancellable, Standar
                     job.worker = std::jthread([=, work = ticket->state, owned = request] {
                         ConnectResult result = fail(host_error::other);
                         try {
-                            result = open_client(owned, *granted, *allowed_paths, deadline, false, &work->cancelled);
+                            result = open_client(owned, *granted, *allowed_paths, deadline, false, &work->cancellation);
                         } catch (...) {
                             // Keep the worker boundary exception-safe for the VM.
                         }

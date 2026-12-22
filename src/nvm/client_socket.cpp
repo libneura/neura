@@ -4,6 +4,7 @@
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #ifdef _WIN32
@@ -15,6 +16,7 @@
 #include <netinet/in.h>
 #include <pthread.h>
 #include <sys/socket.h>
+#include <unistd.h>
 #endif
 
 namespace neura::nvm::provider::client_socket {
@@ -26,27 +28,70 @@ std::uint32_t error_code(int error) {
 #endif
 }
 
+namespace {
+std::uint64_t process_id() {
+#ifdef _WIN32
+    return ::GetCurrentProcessId();
+#else
+    return static_cast<std::uint64_t>(::getpid());
+#endif
+}
+// Cancellations end a wait themselves. This is for a system on which a
+// connection that is still being opened cannot be shut down.
+constexpr int cancellation_interval = 50;
+} // namespace
+
+Cancellation::Cancellation() : owner_(process_id()) {}
+
+void Cancellation::request() {
+    requested_.store(true);
+    // A fork child has none of its parent's waits. It would end the parent's,
+    // whose socket it shares, or find the mutex locked for good.
+    if (owner_ != process_id()) return;
+    std::lock_guard lock(mutex_);
+    if (wake_) wake_();
+}
+
+Cancellation::Wait::Wait(Cancellation* cancellation, std::function<void()> wake) : cancellation_(cancellation) {
+    if (!cancellation_) return;
+    std::lock_guard lock(cancellation_->mutex_);
+    cancellation_->wake_ = std::move(wake);
+}
+Cancellation::Wait::~Wait() {
+    if (!cancellation_) return;
+    std::lock_guard lock(cancellation_->mutex_);
+    cancellation_->wake_ = nullptr;
+}
+
 int wait(NativeSocket descriptor, short events, Clock::time_point deadline, std::uint32_t& error,
-         const std::atomic<bool>* cancelled) {
-    for (;;) {
-        if (cancelled && cancelled->load()) {
-            error = host_error::cancelled;
-            return -1;
-        }
-        const auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - Clock::now()).count();
-        if (left <= 0) {
-            error = host_error::timed_out;
-            return 0;
-        }
-        const auto timeout = cancelled ? std::min(timeout_milliseconds(left), 50) : timeout_milliseconds(left);
-        platform::PollItem item{descriptor, events, 0};
-        const auto ready = platform::poll({&item, 1}, timeout);
-        if (ready > 0) return ready;
-        if (ready < 0 && !platform::last_socket_error().interrupted()) {
-            error = error_code(platform::last_socket_error().code);
-            return -1;
+         Cancellation* cancellation) {
+    int ready = 0;
+    {
+        // Only while this thread polls: at any other time it could take the
+        // shut connection for the end of the peer's data.
+        const Cancellation::Wait waiting(cancellation, [descriptor] { platform::shutdown_socket(descriptor); });
+        while (ready <= 0) {
+            if (cancellation && cancellation->requested()) break;
+            const auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - Clock::now()).count();
+            if (left <= 0) {
+                error = host_error::timed_out;
+                return 0;
+            }
+            const auto timeout =
+                cancellation ? std::min(timeout_milliseconds(left), cancellation_interval) : timeout_milliseconds(left);
+            platform::PollItem item{descriptor, events, 0};
+            ready = platform::poll({&item, 1}, timeout);
+            if (ready < 0 && !platform::last_socket_error().interrupted()) {
+                error = error_code(platform::last_socket_error().code);
+                return -1;
+            }
         }
     }
+    if (cancellation && cancellation->requested()) {
+        error = host_error::cancelled;
+        return -1;
+    }
+    return ready;
 }
 
 namespace {
@@ -168,7 +213,7 @@ ResolverPool* resolver_pool() {
 }
 
 std::shared_ptr<Resolution> resolve(const std::string& host, std::int32_t port, Clock::time_point deadline,
-                                    std::uint32_t& error, const std::atomic<bool>* cancelled) {
+                                    std::uint32_t& error, Cancellation* cancellation) {
     constexpr unsigned max_jobs = 4;
     auto* pool = resolver_pool();
     if (!pool) {
@@ -181,9 +226,14 @@ std::shared_ptr<Resolution> resolve(const std::string& host, std::int32_t port, 
     const auto dns_deadline = std::min(deadline, Clock::now() + std::chrono::seconds(30));
     // A saturated pool queues callers under their own deadline. Numeric
     // addresses and localhost bypass the pool entirely.
+    std::optional<Cancellation::Wait> waiting;
+    waiting.emplace(cancellation, [pool] {
+        { std::lock_guard lock(pool->mutex); }
+        pool->available.notify_all();
+    });
     std::unique_lock slot_lock(pool->mutex);
     for (;;) {
-        if (cancelled && cancelled->load()) {
+        if (cancellation && cancellation->requested()) {
             error = host_error::cancelled;
             return {};
         }
@@ -195,9 +245,10 @@ std::shared_ptr<Resolution> resolve(const std::string& host, std::int32_t port, 
             ++pool->active;
             break;
         }
-        pool->available.wait_until(slot_lock, std::min(dns_deadline, Clock::now() + std::chrono::milliseconds(50)));
+        pool->available.wait_until(slot_lock, std::min(dns_deadline, Clock::now() + std::chrono::milliseconds(cancellation_interval)));
     }
     slot_lock.unlock();
+    waiting.reset();
     try {
         std::thread([resolution, pool, host, service = std::to_string(port)] {
             addrinfo hints{};
@@ -219,9 +270,13 @@ std::shared_ptr<Resolution> resolve(const std::string& host, std::int32_t port, 
         error = host_error::other;
         return {};
     }
+    waiting.emplace(cancellation, [found = resolution.get()] {
+        { std::lock_guard lock(found->mutex); }
+        found->ready.notify_all();
+    });
     std::unique_lock lock(resolution->mutex);
     while (!resolution->done) {
-        if (cancelled && cancelled->load()) {
+        if (cancellation && cancellation->requested()) {
             error = host_error::cancelled;
             return {};
         }
@@ -229,9 +284,9 @@ std::shared_ptr<Resolution> resolve(const std::string& host, std::int32_t port, 
             error = host_error::timed_out;
             return {};
         }
-        resolution->ready.wait_until(lock, std::min(dns_deadline, Clock::now() + std::chrono::milliseconds(50)));
+        resolution->ready.wait_until(lock, std::min(dns_deadline, Clock::now() + std::chrono::milliseconds(cancellation_interval)));
     }
-    if (cancelled && cancelled->load()) {
+    if (cancellation && cancellation->requested()) {
         error = host_error::cancelled;
         return {};
     }
@@ -249,12 +304,12 @@ std::shared_ptr<Resolution> resolve(const std::string& host, std::int32_t port, 
 }
 
 NativeSocket connect(const std::string& host, std::int32_t port, Clock::time_point deadline, std::uint32_t& error,
-                     const std::atomic<bool>* cancelled, const AddressFilter& allowed_address) {
+                     Cancellation* cancellation, const AddressFilter& allowed_address) {
     if (const auto start = platform::ensure_sockets()) {
         error = error_code(start.value());
         return invalid_native_socket;
     }
-    if (cancelled && cancelled->load()) {
+    if (cancellation && cancellation->requested()) {
         error = host_error::cancelled;
         return invalid_native_socket;
     }
@@ -292,7 +347,7 @@ NativeSocket connect(const std::string& host, std::int32_t port, Clock::time_poi
             error = host_error::not_found;
             return invalid_native_socket;
         }
-        resolution = resolve(host, port, deadline, error, cancelled);
+        resolution = resolve(host, port, deadline, error, cancellation);
         if (!resolution) return invalid_native_socket;
         found = resolution->addresses;
 #endif
@@ -300,7 +355,7 @@ NativeSocket connect(const std::string& host, std::int32_t port, Clock::time_poi
     error = host_error::connection_refused;
     bool rejected_address = false, allowed_candidate = false;
     for (const auto* entry = found; entry; entry = entry->ai_next) {
-        if (cancelled && cancelled->load()) {
+        if (cancellation && cancellation->requested()) {
             error = host_error::cancelled;
             break;
         }
@@ -333,7 +388,7 @@ NativeSocket connect(const std::string& host, std::int32_t port, Clock::time_poi
             const auto problem = platform::last_socket_error();
             error = error_code(problem.code);
             if (problem.would_block()) {
-                const int ready = wait(descriptor, platform::poll_out, deadline, error, cancelled);
+                const int ready = wait(descriptor, platform::poll_out, deadline, error, cancellation);
                 int pending_error = 0;
 #ifdef _WIN32
                 int length = sizeof pending_error;

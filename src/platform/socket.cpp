@@ -55,6 +55,7 @@ std::error_code ensure_sockets() noexcept {
 bool close_socket(native_socket socket) noexcept {
     return ::closesocket(socket) == 0;
 }
+void shutdown_socket(native_socket socket) noexcept { (void)::shutdown(socket, SD_BOTH); }
 
 bool set_nonblocking(native_socket socket, bool nonblocking) noexcept {
     u_long mode = nonblocking ? 1 : 0;
@@ -265,6 +266,7 @@ std::error_code ensure_sockets() noexcept {
 bool close_socket(native_socket socket) noexcept {
     return ::close(socket) == 0;
 }
+void shutdown_socket(native_socket socket) noexcept { (void)::shutdown(socket, SHUT_RDWR); }
 
 bool set_nonblocking(native_socket socket, bool nonblocking) noexcept {
     const int flags = ::fcntl(socket, F_GETFL);

@@ -471,21 +471,21 @@ struct Response {
 class Connection {
     NativeSocket socket_ = invalid_native_socket;
     Clock::time_point deadline_;
-    const std::atomic<bool>& cancelled_;
+    client_socket::Cancellation& cancellation_;
 #ifdef NEURA_NVM_TLS
     SSL_CTX* context_ = nullptr;
     SSL* ssl_ = nullptr;
 #endif
     void wait(short events) {
         std::uint32_t error = 0;
-        if (client_socket::wait(socket_, events, deadline_, error, &cancelled_) <= 0) reject(error);
+        if (client_socket::wait(socket_, events, deadline_, error, &cancellation_) <= 0) reject(error);
     }
 
   public:
     bool h2 = false;
-    Connection(const Url& url, Clock::time_point deadline, const std::atomic<bool>& cancelled,
+    Connection(const Url& url, Clock::time_point deadline, client_socket::Cancellation& cancellation,
                const Origins& origins)
-        : deadline_(deadline), cancelled_(cancelled) {
+        : deadline_(deadline), cancellation_(cancellation) {
         if (url.secure) {
 #ifndef NEURA_NVM_TLS
             reject(host_error::unsupported);
@@ -500,7 +500,7 @@ class Connection {
                 permitted_address |= allowed;
                 return allowed;
             });
-        socket_ = client_socket::connect(url.host, url.port, deadline, error, &cancelled, observe);
+        socket_ = client_socket::connect(url.host, url.port, deadline, error, &cancellation, observe);
         if (socket_ == invalid_native_socket) {
             if (filter && !permitted_address && error == host_error::permission_denied) deny_origin(url);
             reject(error);
@@ -575,7 +575,7 @@ class Connection {
         }
     }
     void check() const {
-        if (cancelled_.load()) reject(host_error::cancelled);
+        if (cancellation_.requested()) reject(host_error::cancelled);
         if (Clock::now() >= deadline_) reject(host_error::timed_out);
     }
 #ifdef NEURA_NVM_TLS
@@ -994,14 +994,14 @@ class H2 {
 };
 #endif
 
-HostCompletion exchange(Request request, Clock::time_point deadline, const std::atomic<bool>& cancelled,
+HostCompletion exchange(Request request, Clock::time_point deadline, client_socket::Cancellation& cancellation,
                         const Origins& origins) {
     [[maybe_unused]] SocketWrites protection;
     std::set<std::pair<std::string, std::string>> visited;
     for (int redirects = 0;; ++redirects) {
         const auto url = parse_url(request.url);
         if (redirects > 10 || !visited.emplace(request.method, url.origin() + url.target).second) reject(unknown);
-        Connection connection(url, deadline, cancelled, origins);
+        Connection connection(url, deadline, cancellation, origins);
         Response response;
 #ifdef NEURA_NVM_HTTP2
         if (connection.h2)
@@ -1058,7 +1058,7 @@ HostCompletion exchange(Request request, Clock::time_point deadline, const std::
 struct FetchState {
     std::mutex mutex;
     std::condition_variable ready;
-    std::atomic<bool> cancelled{false};
+    client_socket::Cancellation cancellation;
     std::atomic<bool> finished{false};
     std::shared_ptr<ExternalSignal> signal = std::make_shared<ExternalSignal>();
     std::optional<HostCompletion> answer;
@@ -1107,14 +1107,13 @@ struct FetchJobs {
     void cancel() {
         std::lock_guard lock(mutex);
         for (auto& slot : slots)
-            if (slot.state) slot.state->cancelled.store(true);
+            if (slot.state) slot.state->cancellation.request();
     }
 
-    // Cancels and joins every exchange. An exchange that waits looks at its
-    // flag at least every 50 ms, also while its name is resolved on another
-    // thread (client_socket.cpp), so this does not wait for a peer or a
-    // resolver. It does wait for a step that computes, of which reading the
-    // system's CA certificates is the longest.
+    // Cancels and joins every exchange. The cancellation ends a wait for the
+    // network or for a resolver thread at once, so this does not wait for a
+    // peer or a resolver. It does wait for a step that computes, of which
+    // reading the system's CA certificates is the longest.
     void stop() {
         cancel();
         std::lock_guard lock(mutex);
@@ -1223,7 +1222,7 @@ std::shared_ptr<FetchState> start_fetch(const HostRequest& host, bool allowed, b
         available->thread = std::thread([state, request = std::move(request), origins, detailed]() mutable {
             HostCompletion answer;
             try {
-                answer = exchange(std::move(request), state->deadline, state->cancelled, *origins);
+                answer = exchange(std::move(request), state->deadline, state->cancellation, *origins);
                 if (detailed) answer.value.elements.push_back(bytes_value(""));
             } catch (const Failure& failure) {
                 answer = fetch_error(failure.code, detailed, failure.origin);
@@ -1248,7 +1247,7 @@ std::shared_ptr<FetchState> start_fetch(const HostRequest& host, bool allowed, b
 struct FetchOwner {
     std::shared_ptr<FetchState> state;
     explicit FetchOwner(std::shared_ptr<FetchState> value) : state(std::move(value)) {}
-    ~FetchOwner() { state->cancelled.store(true); }
+    ~FetchOwner() { state->cancellation.request(); }
 };
 } // namespace
 
@@ -1277,7 +1276,7 @@ void add_http_fetch_services(const OverlapAdder& add, StandardServices::Tables& 
                 const auto state = start_fetch(request, allowed, detailed, configured, *run);
                 std::unique_lock lock(state->mutex);
                 if (!state->ready.wait_until(lock, state->deadline, [&] { return state->answer.has_value(); })) {
-                    state->cancelled.store(true);
+                    state->cancellation.request();
                     return fetch_error(host_error::timed_out, detailed);
                 }
                 return std::move(*state->answer);
@@ -1295,7 +1294,7 @@ void add_http_fetch_services(const OverlapAdder& add, StandardServices::Tables& 
                 try {
                     owner = std::make_shared<FetchOwner>(state);
                 } catch (...) {
-                    state->cancelled.store(true);
+                    state->cancellation.request();
                     throw;
                 }
                 PendingOperation pending;
@@ -1308,13 +1307,13 @@ void add_http_fetch_services(const OverlapAdder& add, StandardServices::Tables& 
                     std::lock_guard lock(state.mutex);
                     if (state.answer) return std::move(*state.answer);
                     if (cancelled) {
-                        state.cancelled.store(true);
+                        state.cancellation.request();
                         return cancelled_answer();
                     }
                     return std::nullopt;
                 };
                 pending.expire = [owner, detailed] {
-                    owner->state->cancelled.store(true);
+                    owner->state->cancellation.request();
                     return fetch_error(host_error::timed_out, detailed);
                 };
                 return pending;

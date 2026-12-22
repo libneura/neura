@@ -473,6 +473,9 @@ jobs:
       # backend-concurrency, backend-fleet, backend-placement, image-fuzz-corpus,
       # program-fuzz, stdlib-concurrent, stdlib-net-http-native-fetch,
       # stdlib-http-fetch, http-fetch-runs and server-worker-channel.
+      # client-resolver is left out on purpose: it starts threads in a forked
+      # child of a process with threads, where ThreadSanitizer ends the child.
+      # http-fetch-runs has the cancelled lookups of the same code.
       - name: Test
         run: |
           ulimit -s 1048576

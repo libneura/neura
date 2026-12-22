@@ -86,6 +86,7 @@
 
 #ifdef __linux__
 #include <sched.h>
+#include <sys/epoll.h>
 #include <sys/syscall.h>
 #endif
 
@@ -558,10 +559,32 @@ struct Worker {
     std::size_t requests = 0;
 };
 #else
+// An owned file descriptor, or -1.
+class Descriptor {
+public:
+    Descriptor() = default;
+    explicit Descriptor(int descriptor) : descriptor_(descriptor) {}
+    Descriptor(Descriptor&& other) noexcept : descriptor_(std::exchange(other.descriptor_, -1)) {}
+    Descriptor& operator=(Descriptor&& other) noexcept {
+        std::swap(descriptor_, other.descriptor_);
+        return *this;
+    }
+    ~Descriptor() {
+        if (descriptor_ >= 0) ::close(descriptor_);
+    }
+    int get() const { return descriptor_; }
+
+private:
+    int descriptor_ = -1;
+};
+
 struct Worker {
     pid_t pid = -1;
     std::unique_ptr<Channel> channel;
     std::size_t requests = 0;
+    // Readable once the worker exits, or -1 where the system has no such
+    // descriptor. The reaper waits on it.
+    Descriptor pidfd{};
 };
 #endif
 
@@ -707,6 +730,15 @@ public:
         for (const int end : wake_) {
             ::fcntl(end, F_SETFD, FD_CLOEXEC);
             ::fcntl(end, F_SETFL, ::fcntl(end, F_GETFL) | O_NONBLOCK);
+        }
+#endif
+#ifdef __linux__
+        reap_epoll_ = ::epoll_create1(EPOLL_CLOEXEC);
+        epoll_event wake{};
+        wake.events = EPOLLIN;
+        wake.data.fd = wake_[0];
+        if (reap_epoll_ < 0 || ::epoll_ctl(reap_epoll_, EPOLL_CTL_ADD, wake_[0], &wake) != 0) {
+            throw std::runtime_error("cannot create the reaper's event set");
         }
 #endif
         reaper_ = std::jthread([this](std::stop_token stop) { reap(stop); });
@@ -948,7 +980,11 @@ public:
 #endif
         }
         worker->channel.reset();
+#ifdef _WIN32
         hand_to_reaper(pid, request.request_id, outcome.done, peer);
+#else
+        hand_to_reaper(pid, std::move(worker->pidfd), request.request_id, outcome.done, peer);
+#endif
         slot_held = false;
         finish_handle_outcome(request, outcome, cancelled.load(), writer);
     }
@@ -1637,9 +1673,13 @@ private:
 
     std::optional<Worker> spawn() {
         int pair[2];
-#ifdef SOCK_CLOEXEC
-        if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) != 0) return std::nullopt;
+#if defined(SOCK_CLOEXEC) && defined(SOCK_NONBLOCK)
+        // Both ends nonblocking from the start: neither side's channel then
+        // has to ask and set it.
+        constexpr bool nonblocking = true;
+        if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, pair) != 0) return std::nullopt;
 #else
+        constexpr bool nonblocking = false;
         if (::socketpair(AF_UNIX, SOCK_STREAM, 0, pair) != 0) return std::nullopt;
         ::fcntl(pair[0], F_SETFD, FD_CLOEXEC);
         ::fcntl(pair[1], F_SETFD, FD_CLOEXEC);
@@ -1664,7 +1704,10 @@ private:
             live_.insert(pid);
         }
         ++metrics_.starts;
-        Worker worker{pid, std::make_unique<Channel>(pair[0], worker::PeerRole::Host, worker::server_identity(image_digest_))};
+        Worker worker{pid, std::make_unique<Channel>(pair[0], worker::PeerRole::Host,
+                                                     worker::server_identity(image_digest_), nonblocking)};
+        // Here, off the request path when the worker is started ahead.
+        worker.pidfd = Descriptor(open_pidfd(pid));
         worker::Hello hello;
         hello.role = worker::PeerRole::Host;
         hello.identity = worker::server_identity(image_digest_);
@@ -1793,8 +1836,13 @@ private:
             return is_sql_call(call) ? SqlHost::answer(sql_session.get(), call) : answer_call(call);
         };
         const auto assign = worker::encode_assign(sessions_.assignment(request));
-        if (channel.send(FrameKind::Assign, assign, deadline) != Channel::Status::Ok) {
-            outcome.unassigned = channel.status() != Channel::Status::TimedOut;
+        // A request without a body is assigned and ended in one write. Only
+        // a worker that was not given the whole Assign cannot have run it.
+        const bool no_body = request.body_length == 0;
+        bool assigned = false;
+        if ((no_body ? channel.send_without_body(assign, deadline, assigned)
+                     : channel.send(FrameKind::Assign, assign, deadline)) != Channel::Status::Ok) {
+            outcome.unassigned = !assigned && channel.status() != Channel::Status::TimedOut;
             return failed();
         }
         // While the body streams, the worker's calls are answered as they
@@ -1846,7 +1894,7 @@ private:
             if (!stashed && channel_readable() && !answer_ready_calls()) return failed();
         }
         if (body) body->wake_on(http::no_wake);
-        if (channel.send(FrameKind::BodyEnd, {}, deadline) != Channel::Status::Ok) return failed();
+        if (!no_body && channel.send(FrameKind::BodyEnd, {}, deadline) != Channel::Status::Ok) return failed();
         bool started = false;
         bool history = false;
         bool discard_body = false;
@@ -2713,17 +2761,31 @@ private:
         bool answered;
         std::string peer; // The client whose S-1 slot it holds until it is reaped.
         Clock::time_point kill_at;
-        int pidfd = -1;
+        Descriptor pidfd;
+        bool watched = false; // The reaper wakes when the pidfd is readable.
         bool killed = false;
     };
 
-    void hand_to_reaper(pid_t pid, std::string id, bool answered, std::string peer) {
+    void hand_to_reaper(pid_t pid, Descriptor pidfd, std::string id, bool answered, std::string peer) {
+        bool watched = false;
         {
             std::lock_guard lock(reap_mutex_);
-            exiting_.push_back({pid, std::move(id), answered, std::move(peer), Clock::now() + options_.grace});
+#ifdef __linux__
+            // The reaper's next wake is then the worker's exit: it need not
+            // be woken now to start watching. Added under the lock, so the
+            // reaper cannot yet have closed the descriptor.
+            if (pidfd.get() >= 0) {
+                epoll_event event{};
+                event.events = EPOLLIN;
+                event.data.fd = pidfd.get();
+                watched = ::epoll_ctl(reap_epoll_, EPOLL_CTL_ADD, pidfd.get(), &event) == 0;
+            }
+#endif
+            exiting_.push_back({pid, std::move(id), answered, std::move(peer), Clock::now() + options_.grace,
+                                std::move(pidfd), watched});
         }
 
-        wake_reaper();
+        if (!watched) wake_reaper();
     }
 
     void wake_reaper() {
@@ -2732,11 +2794,11 @@ private:
     }
 
     // A descriptor that becomes readable when `pid` exits, or -1 where the
-    // system has none (the reaper then looks every 2 ms).
+    // system has none (the reaper then looks every 2 ms). It is always
+    // close-on-exec.
     static int open_pidfd(pid_t pid) {
 #if defined(__linux__) && defined(SYS_pidfd_open)
         const long descriptor = ::syscall(SYS_pidfd_open, pid, 0);
-        if (descriptor >= 0) ::fcntl(static_cast<int>(descriptor), F_SETFD, FD_CLOEXEC);
         return descriptor >= 0 ? static_cast<int>(descriptor) : -1;
 #else
         (void)pid;
@@ -2749,14 +2811,16 @@ private:
     // not exit within the grace period is killed.
     void reap(std::stop_token stop) {
         std::vector<Exiting> pending;
+        // A worker handed over while the reaper sleeps does not wake it, so
+        // no sleep is longer than the grace period it must be killed after.
+        const auto longest = std::clamp<Clock::duration>(options_.grace, 10ms, 1s);
+#ifndef __linux__
         std::vector<pollfd> watched;
+#endif
         for (;;) {
             {
                 std::lock_guard lock(reap_mutex_);
-                for (auto& entry : exiting_) {
-                    entry.pidfd = open_pidfd(entry.pid);
-                    pending.push_back(std::move(entry));
-                }
+                for (auto& entry : exiting_) pending.push_back(std::move(entry));
                 exiting_.clear();
             }
             const bool stopping = stop.stop_requested();
@@ -2770,21 +2834,33 @@ private:
                     }
                     return false;
                 }
-                if (entry.pidfd >= 0) ::close(entry.pidfd);
+                // Removed by hand, not by the close: a descriptor a child
+                // of the host still shared would keep the watch.
+#ifdef __linux__
+                if (entry.watched) (void)::epoll_ctl(reap_epoll_, EPOLL_CTL_DEL, entry.pidfd.get(), nullptr);
+#endif
                 return true;
             });
-            watched.assign(1, pollfd{wake_[0], POLLIN, 0});
-            auto next = now + 1s;
+            auto next = now + longest;
             bool unwatched = false;
             for (const auto& entry : pending) {
-                if (entry.pidfd >= 0) watched.push_back({entry.pidfd, POLLIN, 0});
-                else unwatched = true;
+                if (!entry.watched) unwatched = true;
                 if (!entry.killed) next = std::min(next, entry.kill_at);
             }
             auto timeout = std::chrono::ceil<std::chrono::milliseconds>(next - Clock::now()).count();
             if (unwatched) timeout = std::min<long long>(timeout, 2);
-            (void)::poll(watched.data(), watched.size(), static_cast<int>(std::max<long long>(0, timeout)));
-            if (watched[0].revents != 0) {
+            const int wait = static_cast<int>(std::max<long long>(0, timeout));
+            bool woken = false;
+#ifdef __linux__
+            epoll_event events[64];
+            const int ready = ::epoll_wait(reap_epoll_, events, 64, wait);
+            for (int i = 0; i < ready; ++i) woken = woken || events[i].data.fd == wake_[0];
+#else
+            watched.assign(1, pollfd{wake_[0], POLLIN, 0});
+            (void)::poll(watched.data(), watched.size(), wait);
+            woken = watched[0].revents != 0;
+#endif
+            if (woken) {
                 char drain[64];
                 while (::read(wake_[0], drain, sizeof drain) > 0) {}
             }
@@ -2861,6 +2937,9 @@ private:
     std::mutex reap_mutex_;
     std::vector<Exiting> exiting_;
     int wake_[2] = {-1, -1};
+#ifdef __linux__
+    int reap_epoll_ = -1; // The reaper's wake pipe and the exiting workers' pidfds.
+#endif
 
     std::vector<std::string> worker_arguments_;
     std::vector<std::pair<std::string, std::string>> worker_environment_;

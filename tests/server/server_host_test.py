@@ -547,6 +547,53 @@ def slow_body(port, size, pause, pieces):
         sock.close()
 
 
+def test_stopped_worker(args, image):
+    # A worker that does not exit after its answer is killed when its grace
+    # period (5 s) ends, and only then is its slot free again: the one slot
+    # here, which the next request waits for. The preload stops the first
+    # worker to get to its exit.
+    if not args.fault_preload:
+        print("--", "test_stopped_worker skipped: needs --fault-preload", flush=True)
+        return
+    marker = Path(args.work).resolve() / "stopped-worker"
+    marker.unlink(missing_ok=True)
+    env = dict(os.environ, LD_PRELOAD=args.fault_preload, NEURA_HOST_STOP_AT_EXIT=str(marker))
+    host = Host(args, image, "--max-workers", "1", "--max-client-workers", "1", "--ready-workers", "0",
+                "--no-startup-check", "--allow-env", env=env)
+
+    def state(pid):
+        try:
+            return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+        except (OSError, IndexError):
+            return None
+
+    stopped = []
+    try:
+        status, _, _ = request(host.port, "GET", "/hello")
+        check(status == 200, f"the request of the worker to be stopped: {status}")
+        deadline = time.time() + 2
+        while not stopped and time.time() < deadline:
+            stopped = [pid for pid in host.children() if state(pid) == "T"]
+            time.sleep(0.01)
+        check(len(stopped) == 1, f"one worker stopped at its exit: {stopped}")
+        started = time.time()
+        status, _, _ = request(host.port, "GET", "/hello")
+        waited = time.time() - started
+        # It waited for the slot, so the grace period, and not much longer.
+        check(status == 200 and 1 < waited < 15, f"the request after a stopped worker: {status} after {waited:.1f} s")
+        deadline = time.time() + 5  # The second request's worker is reaped too.
+        while host.children() and time.time() < deadline:
+            time.sleep(0.05)
+        check(not host.children(), f"children left: {host.children()}")
+    except Exception as error:  # noqa: BLE001 - reported as a failure
+        check(False, f"a worker stopped at its exit: {error!r}")
+    finally:
+        for pid in stopped:
+            if pid in host.children():
+                os.kill(pid, signal.SIGKILL)
+        host.stop()
+
+
 def test_slow_bodies(args, image):
     if PROTOCOL == "h2c":
         return  # The HTTP/2 body pace has its own tests (server-http-connection).
@@ -1085,6 +1132,73 @@ def test_dead_ready_worker(args, image):
     finally:
         host.stop()
     check("a ready worker had ended" in host.stderr(), "the discarded worker is logged")
+
+
+APPEND_SERVER = """
+import Std.App as app;
+import Std.Program as program;
+import Std.Core.Result as results;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as fspath;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+let Append = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode => app.run(serve);
+
+    let serve = func(context: app.Context) -> Result<Unit> =>
+        context.serve_streamed(app.streaming_handler_of(
+            new func(request: app.Request, body: app.BodyReader) -> Result<app.Response> => append(request)));
+
+    let append = func(request: app.Request) -> Result<app.Response> {
+        if (request.path == "/append") {
+            match (fs.append_text(fspath.of(request.query), "ran\\n")) {
+                Result.Err(problem) => {
+                    return Result<app.Response>.Err(problem);
+                },
+                Result.Ok(_) => {},
+            }
+        }
+        return Result<app.Response>.Ok(app.text(200, "appended\\n"));
+    };
+);
+"""
+
+
+def test_cut_assignment(args, image):
+    # A bodyless request's Assign and BodyEnd are one write. Cut before the
+    # whole Assign frame, the worker has run nothing and another one answers;
+    # cut after it, the worker may have run the request: it is never run
+    # again, and the client gets an error.
+    if not args.fault_preload:
+        print("--", "test_cut_assignment skipped: needs --fault-preload", flush=True)
+        return
+    directory = Path(args.work).resolve() / "cut"
+    directory.mkdir(exist_ok=True)
+    source = directory / "append-server.nra"
+    source.write_text(APPEND_SERVER)
+    built = directory / "append-server.nvr"
+    build = subprocess.run([args.neura, "build", str(source), "-o", str(built)], capture_output=True, text=True)
+    if build.returncode != 0:
+        check(False, "the append server does not build: " + build.stdout + build.stderr)
+        return
+    for cut in ("before", "after"):
+        record = directory / cut
+        record.write_text("")
+        env = dict(os.environ, LD_PRELOAD=args.fault_preload, NEURA_HOST_CUT_ASSIGN=cut)
+        if cut == "after":  # The worker runs the request before the write fails.
+            env["NEURA_HOST_CUT_WAIT"] = str(record)
+        host = Host(args, built, f"--allow-fs={directory}", "--no-startup-check", "--ready-workers", "0",
+                    "--admin-listen", "127.0.0.1:0", env=env)
+        try:
+            status, _, _ = request(host.port, "GET", "/append?" + str(record))
+            retries = metric(host.ports["admin"], "neura_worker_retries_total")
+        finally:
+            host.stop()
+        ran = len(record.read_text().splitlines())
+        expected = (200, 1, 1) if cut == "before" else (500, 0, 1)
+        check((status, retries, ran) == expected,
+              f"write cut {cut} the end of the Assign: status, retries, runs {(status, retries, ran)}, not {expected}")
 
 
 def test_refused_assignment(args, image):
@@ -2170,7 +2284,7 @@ def main():
         print(build.stdout + build.stderr)
         return 1
     tests = [test_basic, test_worker_reset, test_limits, test_step_limit, test_streaming, test_streamed_request_body,
-             test_stream_before_body, test_http_body_adapters, test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_zygote_restart,
+             test_stream_before_body, test_http_body_adapters, test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_cut_assignment, test_stopped_worker, test_zygote_restart,
              test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check, test_host_memory_failure,
              test_in_process_resolver, test_in_process_deadline, test_in_process_static_arrays,
              test_in_process_connections_end, test_in_process_slots, test_in_process_trap_then_close,
@@ -2189,6 +2303,7 @@ def main():
     linux_only = {"test_in_process_resolver", "test_in_process_executors", "test_in_process_admission",
                   "test_in_process_waits_in_native_code",
                   "test_dead_ready_worker", "test_zygote_restart", "test_process_bound", "test_refused_assignment",
+                  "test_stopped_worker",
                   "test_slow_bodies", "test_out_of_descriptors", "test_confinement"}
     # Windows finds the workers in a process snapshot instead of /proc.
     windows_too = {"test_dead_ready_worker", "test_process_bound"}

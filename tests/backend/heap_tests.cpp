@@ -1307,6 +1307,44 @@ NEURA_TEST(heap, the_first_chunks_of_a_heap_lie_side_by_side) {
     }
 }
 
+// Every allocation that a growing heap makes may fail: the entry is not
+// made, and the heap stays consistent and goes on. The second group of
+// chunks is among them.
+NEURA_TEST(heap, a_heap_goes_on_after_any_refused_allocation) {
+    if (!Heap::native_allocation()) return;
+    const std::size_t entries = (Heap::chunks_in_group() + 2) * Heap::chunk_size() / Heap::object_block_bytes(200);
+    bool later_group = false;
+    for (std::size_t nth = 1; nth < 10000; ++nth) {
+        std::size_t made = 0, refused = 0, found = 0;
+        bool fired = false;
+        std::string state;
+        // A thread of its own has no groups left from another heap.
+        std::thread([&] {
+            Heap heap;
+            AllocationFault fault(nth);
+            for (std::size_t i = 0; i < entries; ++i) {
+                try {
+                    heap.create_object(1, 200);
+                    ++made;
+                } catch (const std::bad_alloc&) {
+                    ++refused;
+                    if (made * Heap::object_block_bytes(200) > (Heap::chunks_in_group() - 1) * Heap::chunk_size()) later_group = true;
+                }
+            }
+            fired = fault.fired();
+            fault.disarm();
+            heap.for_each([&](std::uint64_t, Heap::Ref) { ++found; });
+            state = heap.check();
+        }).join();
+        const auto label = "allocation " + std::to_string(nth) + ": ";
+        check_equal(refused, static_cast<std::size_t>(fired ? 1 : 0), label + "one refusal");
+        check_equal(found, made, label + "the heap has the entries it made");
+        check(state.empty(), label + "consistent: " + state);
+        if (!fired) break;
+    }
+    check(later_group, "the group after the first was refused too");
+}
+
 namespace {
 
 // Entries of every kind and of sizes on both sides of the pool's largest

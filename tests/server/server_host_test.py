@@ -1646,9 +1646,7 @@ def test_in_process_connections_end(args, image):
     # The state a connection's last request left goes when the connection
     # does. That must neither harm the host, whatever ran before on the
     # connection, nor leave memory behind.
-    host = Host(args, image, "--isolation=in-process", "--no-startup-check")
-
-    def connect(*paths):
+    def connect(host, *paths):
         connection = http.client.HTTPConnection("127.0.0.1", host.port, timeout=30)
         answers = []
         for path in paths:
@@ -1663,16 +1661,31 @@ def test_in_process_connections_end(args, image):
         return [int(line.split()[1]) >> 10 for line in status.splitlines() if line.startswith(("VmRSS:", "VmSize:"))]
 
     hello = (200, b"hello from http\n")
+
+    # A request cut off at its deadline leaves no state, as a trap does.
+    host = Host(args, image, "--isolation=in-process", "--no-startup-check", "--request-timeout", "1",
+                "--max-steps", "100000000000")
+    try:
+        late, after = connect(host, "/spin-forever", "/hello")
+        check((late[0], after) == (504, hello), f"after a deadline: {late}, {after}")
+        time.sleep(0.05)
+        check(host.process.poll() is None and connect(host, "/hello") == [hello],
+              f"another client after a connection with a deadline closed: {host.stderr()[-300:]}")
+    finally:
+        code = host.stop()
+    check(code == 0, f"the host's end after a deadline: {code}")
+
+    host = Host(args, image, "--isolation=in-process", "--no-startup-check")
     try:
         for n in range(10):
-            check(connect("/trap", "/hello")[1] == hello, f"after a trap, connection {n}")
+            check(connect(host, "/trap", "/hello")[1] == hello, f"after a trap, connection {n}")
             time.sleep(0.05)
-            check(host.process.poll() is None and connect("/hello") == [hello],
+            check(host.process.poll() is None and connect(host, "/hello") == [hello],
                   f"another client after connection {n} trapped and closed: {host.stderr()[-300:]}")
         if LINUX:
             virtual, resident = memory()
             for _ in range(600):
-                check(connect("/hello") == [hello], "one of many connections")
+                check(connect(host, "/hello") == [hello], "one of many connections")
             virtual_after, resident_after = memory()
             check(resident_after - resident < 16, f"600 connections: resident {resident} -> {resident_after} MB")
             check(virtual_after - virtual < 20000, f"600 connections: virtual {virtual} -> {virtual_after} MB")

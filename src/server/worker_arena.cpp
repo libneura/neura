@@ -64,7 +64,14 @@ bool in_region(const void* memory) {
     return at >= region_begin && at < region_end;
 }
 
-bool inherited(const void* memory) { return reinterpret_cast<std::uintptr_t>(memory) < inherited_break; }
+// Whether a block outside the region was allocated before activation in the
+// heap the program break ends, which starts above the program's own data.
+// Blocks glibc maps lie above that heap, or, in the kernel's legacy layout
+// (an unlimited stack), below the program; neither is one of these.
+bool inherited(const void* memory) {
+    const auto at = reinterpret_cast<std::uintptr_t>(memory);
+    return at > reinterpret_cast<std::uintptr_t>(&next_free) && at < inherited_break;
+}
 
 std::size_t& size_of(void* block) { return *(static_cast<std::size_t*>(block) - 2); }
 
@@ -113,7 +120,7 @@ void* allocate_aligned(std::size_t alignment, std::size_t size) {
 }
 
 void release(void* memory) {
-    if (active() && (memory == nullptr || in_region(memory) || inherited(memory))) return;
+    if (memory == nullptr || (active() && (in_region(memory) || inherited(memory)))) return;
     __libc_free(memory);
 }
 

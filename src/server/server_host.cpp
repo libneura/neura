@@ -2569,7 +2569,11 @@ private:
                     }
                     return false;
                 }
-                // Closing the pidfd, its only descriptor, ends the watch.
+                // Removed by hand, not by the close: a descriptor a child
+                // of the host still shared would keep the watch.
+#ifdef __linux__
+                if (entry.watched) (void)::epoll_ctl(reap_epoll_, EPOLL_CTL_DEL, entry.pidfd.get(), nullptr);
+#endif
                 return true;
             });
             auto next = now + longest;

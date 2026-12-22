@@ -124,7 +124,7 @@ let TestServer = module:program.Entry (
         if (request.path == "/config-named") {
             // Keys the image names, which a zygote's workers answer themselves.
             last hidden = optional.value_or<string>(context.config("auth.test.secret"), "unset");
-            last held = optional.value_or<string>(context.config("db_password"), "unset");
+            last held = optional.value_or<string>(context.config("auth.test.token"), "unset");
             last named = optional.value_or<string>(context.config("named_setting"), "unset");
             last absent = optional.value_or<string>(context.config("absent_setting"), "unset");
             return Result<app.Response>.Ok(app.text(200, hidden + "|" + held + "|" + named + "|" + absent));

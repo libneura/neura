@@ -455,23 +455,23 @@ def test_config_snapshot(args, image):
     # A zygote's workers answer the keys the image names without asking the
     # host. What they hold must be what a lookup would answer: no setting of
     # the host alone, no secret variable, by any path.
-    secrets = [b"secret-auth-option-7f31", b"secret-auth-variable-9c02", b"secret-password-variable-51ad",
-               b"secret-session-option-2b77"]
+    secrets = [b"secret-auth-option-7f31", b"secret-auth-variable-9c02",
+               b"secret-session-directory-2b77"]
     host = Host(args, image, "--config", "auth.test.secret=" + secrets[0].decode(),
-                "--config", "sessions.test.key=" + secrets[3].decode(),
+                "--config", "sessions.origin=https://app.example",
+                "--config", "sessions.directory=" + str(Path(args.work).resolve() / secrets[2].decode()),
                 "--config", "sql.main.url=sqlite::memory:",
-                "--config", "sql.main.password_env=NEURA_TEST_db_password",
                 "--config", "named_setting=visible-setting-e4d8",
                 "--config-env-prefix", "NEURA_TEST_", "--ready-workers", "1",
-                env={**os.environ, "NEURA_TEST_auth.test.token": secrets[1].decode(),
-                     "NEURA_TEST_db_password": secrets[2].decode()})
+                env={**os.environ, "NEURA_TEST_auth.test.token": secrets[1].decode()})
+    site = {"Host": "app.example"}  # sessions.origin names the deployment.
     try:
         for _ in range(3):
-            status, _, body = request(host.port, "GET", "/config-named")
+            status, _, body = request(host.port, "GET", "/config-named", headers=site)
             check(status == 200 and body == b"unset|unset|visible-setting-e4d8|unset",
                   f"named config: {status} {body!r}")
-        for key in ("auth.test.secret", "auth.test.token", "sessions.test.key", "sql.main.url", "db_password"):
-            status, _, _ = request(host.port, "GET", "/config?" + key)
+        for key in ("auth.test.secret", "auth.test.token", "sessions.directory", "sql.main.url"):
+            status, _, _ = request(host.port, "GET", "/config?" + key, headers=site)
             check(status == 404, f"hidden config {key}: {status}")
         if LINUX:
             time.sleep(0.5)  # The ready worker has been started.

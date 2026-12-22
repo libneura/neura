@@ -11,6 +11,8 @@
 #include <malloc.h>
 #include <set>
 #include <string>
+#include <sys/personality.h>
+#include <unistd.h>
 #include <thread>
 #include <vector>
 
@@ -44,7 +46,10 @@ bool filled(const void* memory, unsigned char byte, std::size_t size) {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    // Once more in the legacy layout, where glibc's mapped blocks lie below
+    // the heap (as with an unlimited stack).
+    const bool legacy = argc > 1;
     constexpr std::size_t capacity = 4 << 20;
     char* before = static_cast<char*>(kept(std::malloc(100)));
     char* before_grown = static_cast<char*>(kept(std::malloc(100)));
@@ -112,9 +117,13 @@ int main() {
     void* unused = nullptr;
     check(::posix_memalign(&unused, 24, 8) == EINVAL, "posix_memalign refuses a bad alignment");
 
-    void* big = kept(std::malloc(neura::server::worker_arena_large));
+    const auto mapped = ::mallinfo2().hblks;
+    // Above the largest threshold glibc raises to, so it is mapped.
+    void* big = kept(std::malloc(std::size_t{40} << 20));
     check(big != nullptr && !in_worker_arena(big), "a large block comes from glibc");
+    check(::mallinfo2().hblks == mapped + 1, "glibc maps the large block");
     std::free(big);
+    check(::mallinfo2().hblks == mapped, "and takes it back");
 
     std::vector<std::thread> threads;
     std::vector<std::vector<void*>> blocks(4);
@@ -154,6 +163,14 @@ int main() {
     check(text.size() == 100, "allocation after the churn");
 
     if (failures != 0) return 1;
-    std::puts("worker arena tests passed");
+    std::printf("worker arena tests passed%s\n", legacy ? " (legacy layout)" : "");
+    std::fflush(stdout);
+    if (!legacy && ::personality(ADDR_COMPAT_LAYOUT | static_cast<unsigned long>(::personality(0xffffffff))) != -1) {
+        char again[] = "--legacy";
+        char* arguments[] = {argv[0], again, nullptr};
+        ::execv("/proc/self/exe", arguments);
+        std::perror("execv");
+        return 1;
+    }
     return 0;
 }

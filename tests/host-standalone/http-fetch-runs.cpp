@@ -15,19 +15,62 @@
 #undef NDEBUG
 #endif
 #include <cassert>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <filesystem>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <thread>
 #include <vector>
+#ifdef NEURA_TEST_TLS
+#include <openssl/ssl.h>
+#endif
 
 using namespace neura::nvm;
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
+
+// Linked with --wrap: a thread that is not the process's first waits here,
+// before it closes its socket, until this many of them do.
+namespace {
+std::atomic<int> closes_wanted{0};
+std::atomic<int> closing{0};
+} // namespace
+extern "C" int __real_close(int);
+extern "C" int __wrap_close(int descriptor) {
+    if (closes_wanted.load() && ::gettid() != ::getpid()) {
+        ++closing;
+        while (closing.load() < closes_wanted.load()) std::this_thread::sleep_for(1ms);
+    }
+    return __real_close(descriptor);
+}
+
+#ifdef NEURA_TEST_TLS
+// Linked with --wrap: every TLS exchange and connect makes a context, then
+// reads the system's CA certificates.
+namespace {
+std::atomic<bool> hold_contexts{false};
+std::atomic<int> held_contexts{0};
+std::atomic<int> certificate_reads{0};
+} // namespace
+extern "C" SSL_CTX* __real_SSL_CTX_new(const SSL_METHOD*);
+extern "C" SSL_CTX* __wrap_SSL_CTX_new(const SSL_METHOD* method) {
+    ++held_contexts;
+    while (hold_contexts.load()) std::this_thread::sleep_for(1ms);
+    --held_contexts;
+    return __real_SSL_CTX_new(method);
+}
+extern "C" int __real_SSL_CTX_set_default_verify_paths(SSL_CTX*);
+extern "C" int __wrap_SSL_CTX_set_default_verify_paths(SSL_CTX* context) {
+    ++certificate_reads;
+    return __real_SSL_CTX_set_default_verify_paths(context);
+}
+#endif
 
 namespace {
 constexpr int limit = 16;
@@ -307,7 +350,49 @@ void tls_connects() {
     assert(peer.wait_open(limit));
     one = connect(first);
     assert(peer.wait_open(2 * limit));
+    first.services.end_run();
+    second.services.end_run();
+    assert(peer.wait_open(0));
+    // The same for exchanges in their handshake, and before it.
+    const auto secure = "https://127.0.0.1:" + std::to_string(peer.port) + "/";
+    for (const bool wait : {true, false}) {
+        std::vector<PendingOperation> left;
+        for (int i = 0; i < limit; ++i) {
+            auto operation = first.fetch(secure);
+            assert(operation);
+            left.push_back(std::move(*operation));
+        }
+        if (wait) assert(peer.wait_open(limit));
+        first.services.end_run();
+        assert(peer.wait_open(0));
+    }
 }
+
+#ifdef NEURA_TEST_TLS
+// An exchange or connect that is cancelled before it reads the certificates
+// never does, so the end of its run does not wait for the read.
+void cancelled_before_certificates() {
+    Peer peer;
+    State state;
+    const auto secure = "https://127.0.0.1:" + std::to_string(peer.port) + "/";
+    for (const bool exchange : {true, false}) {
+        hold_contexts = true;
+        const auto reads = certificate_reads.load();
+        std::vector<PendingOperation> operations;
+        for (int i = 0; i < limit; ++i) {
+            auto operation = exchange ? state.fetch(secure) : state.connect(peer.port);
+            assert(operation);
+            operations.push_back(std::move(*operation));
+        }
+        assert(eventually([] { return held_contexts.load() == limit; }));
+        for (auto& operation : operations) assert(operation.attempt(true));
+        operations.clear();
+        hold_contexts = false;
+        state.services.end_run();
+        assert(certificate_reads.load() == reads);
+    }
+}
+#endif
 
 #ifndef __SANITIZE_THREAD__
 // ThreadSanitizer does not support threads in the child of a process that
@@ -336,6 +421,77 @@ void fork_child() {
     peer.release();
     finish(left);
 }
+
+// A process that ends by _exit does not wait for its last run's exchanges:
+// they are cancelled, and their threads are left running.
+void leave_at_exit() {
+    Peer peer;
+    int in_flight[2];
+    assert(::pipe(in_flight) == 0);
+    const auto child = ::fork();
+    assert(child >= 0);
+    if (child == 0) {
+        ::alarm(60);
+        const auto threads = [] {
+            const std::filesystem::directory_iterator tasks("/proc/self/task");
+            return std::distance(begin(tasks), end(tasks));
+        };
+        {
+            State state;
+            const auto left = start(state, peer, "/left", limit);
+            char told = 0;
+            assert(::read(in_flight[0], &told, 1) == 1);
+            // No exchange can end before the gate opens.
+            closes_wanted = limit + 1;
+            state.services.leave_exchanges();
+            state.services.end_run();
+            assert(threads() == limit + 1);
+            assert(eventually([] { return closing.load() == limit; }));
+            closes_wanted = 0;
+        }
+        // They end by themselves, as far as the process lives on.
+        assert(eventually([&] { return threads() == 1; }));
+        ::_exit(0);
+    }
+    assert(peer.wait_open(limit) && ::write(in_flight[1], "", 1) == 1);
+    int status = 0;
+    assert(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    assert(peer.wait_open(0));
+    ::close(in_flight[0]);
+    ::close(in_flight[1]);
+}
+
+// The exit handler cancels the exchanges of all runs before it waits for any,
+// so many live runs do not add up their waits of up to 50 ms. Here no exchange
+// ends until all of them are cancelled: an exit that ended one run after the
+// other would never get past the first.
+void many_live_at_exit() {
+    constexpr int states = 32;
+    Peer peer;
+    int in_flight[2];
+    assert(::pipe(in_flight) == 0);
+    const auto child = ::fork();
+    assert(child >= 0);
+    if (child == 0) {
+        ::alarm(60);
+        for (int i = 0; i < states; ++i) {
+            auto* left = new Operations(start(*new State, peer, "/left", limit));
+            assert(left->size() == limit);
+        }
+        char told = 0;
+        assert(::read(in_flight[0], &told, 1) == 1);
+        closes_wanted = states * limit;
+        std::exit(0);
+    }
+    assert(peer.wait_open(states * limit) && ::write(in_flight[1], "", 1) == 1);
+    const auto told = Clock::now();
+    int status = 0;
+    assert(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    std::cout << "exit with " << states << " live runs: "
+              << std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - told).count() << " ms\n";
+    ::close(in_flight[0]);
+    ::close(in_flight[1]);
+}
 #endif
 
 // The exit handler ends the exchanges of a state that is never destroyed.
@@ -350,11 +506,16 @@ void live_at_exit() {
 int main() {
 #ifndef __SANITIZE_THREAD__
     fork_child();
+    leave_at_exit();
+    many_live_at_exit();
 #endif
     separate_budgets();
     next_run_of_a_state();
     concurrent_states();
     tls_connects();
+#ifdef NEURA_TEST_TLS
+    cancelled_before_certificates();
+#endif
     live_at_exit();
     std::cout << "ok" << std::endl;
 }

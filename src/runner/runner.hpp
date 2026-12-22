@@ -69,6 +69,9 @@ struct RunOptions {
     // lives, as `neura run` and a built executable do. A server's hosts and
     // workers leave it off.
     bool background_proofs = false;
+    // The process leaves with _exit after this run, so the run does not wait
+    // for the threads of cancelled HTTP exchanges.
+    bool leaves_at_once = false;
     std::optional<std::chrono::steady_clock::time_point> started{};
     // Receives how the run ended, when set: whether it trapped, and the
     // class of the trap (docs/design/Service030.md, "States and records").

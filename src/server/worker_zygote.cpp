@@ -48,12 +48,14 @@ void ZygoteClient::stop() { control_ = -1; }
 #include <iostream>
 #include <poll.h>
 #include <spawn.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #ifdef __linux__
 #include "nvm/tier1.hpp"
+#include "server/worker_arena.hpp"
 
 #include <dirent.h>
 #include <link.h>
@@ -289,6 +291,22 @@ int run_worker_zygote(const WorkerOptions& options) {
     release_free_memory();
     const unsigned char loaded = 'R';
     if (!send_all(control, &loaded, 1)) return 70;
+    // NEURA_WORKER_ARENA=off leaves workers on glibc's allocator; =report
+    // has each say what it took. NEURA_WORKER_ARENA_BYTES sizes the region.
+    const char* mode = std::getenv("NEURA_WORKER_ARENA");
+    // The region, reserved whole, counts against a data or address-space
+    // limit, so that a request that fits under the limit without it could
+    // fail with it: under either limit there is none.
+    const auto unlimited = [](int resource) {
+        rlimit limit{};
+        return ::getrlimit(resource, &limit) == 0 && limit.rlim_cur == RLIM_INFINITY;
+    };
+    const bool arena = options.activate_arena != nullptr && !options.reuse &&
+                       (mode == nullptr || std::string_view(mode) != "off") && unlimited(RLIMIT_DATA) &&
+                       unlimited(RLIMIT_AS);
+    const bool report = arena && mode != nullptr && std::string_view(mode) == "report";
+    const char* sized = std::getenv("NEURA_WORKER_ARENA_BYTES");
+    const std::size_t capacity = sized != nullptr ? std::strtoull(sized, nullptr, 10) : worker_arena_bytes;
     for (;;) {
         unsigned char flags = 0;
         iovec io{&flags, 1};
@@ -325,11 +343,17 @@ int run_worker_zygote(const WorkerOptions& options) {
                 // The host's socketpair is SOCK_NONBLOCK on both ends.
                 worker_options.channel_nonblocking = true;
                 worker_options.refuse_assign = (flags & ZygoteClient::refuse_assign_flag) != 0;
+                // A worker that ends after its request need not reuse what it
+                // frees. A reusable one must, so it keeps glibc's allocator.
+                const bool activated = arena && options.activate_arena(capacity);
                 int status = 1;
                 try {
                     status = serve_assignment(worker_options, *prepared, tiers ? &*tiers : nullptr);
                 } catch (const std::exception& error) {
                     std::cerr << "neura-server-host: " << error.what() << '\n';
+                }
+                if (report && activated) {
+                    std::cerr << "neura-server-host: worker arena: " << options.arena_used() << " bytes\n";
                 }
                 flush_output();
                 ::_exit(status);

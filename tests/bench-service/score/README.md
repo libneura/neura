@@ -40,6 +40,23 @@ A workload counts only if neither side failed a gate in any repetition
 (commit audit, recovery, wrong answers, a crash, no passing rate). The
 report prints a North Star score only when all ten workloads count.
 
+A measured window counts only if the generator sent it on time (dispatch
+p99 at most 10% of the workload's p99 limit); a late one is repeated at
+most twice. At the end of each trial the same generator drives a server
+that does nothing at 1.5 times the highest rate used, which must answer
+with a p99 within a quarter of the limit. Otherwise the workload has no
+ratio. These are failures of the generator, not of a service.
+
+One-shot has one round, the other engines three (more while the interval
+of the in-process score is wider than +/-7%). The interval uses Student's t
+with Welch-Satterthwaite degrees of freedom on the log ratios. Machine
+noise biases a ratio upwards, in Neura's favour: about 0.3% on a quiet
+machine, 2-3% at the noise of the surveys, 4-5% at 20-50% noise.
+
+Known difference: the Java services send a 35-byte Date header and Neura's
+do not. W1's request validation is the same on both sides
+(`../test_w1_equal.py`).
+
 `confirm --workloads w1 --engines java,neura-inproc` holds each engine at
 its sustained rate for 15 minutes (design 14.7). It is separate because of
 machine time and does not fit a lock that stops a hold at 10 minutes. A

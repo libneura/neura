@@ -5,13 +5,15 @@
     "gates": "a failed commit audit, a failed W6 recovery gate, wrong answers at or above the failure limit (closed loop, sustained step, W6 phases), no passing rate, or a crash or error of Neura's service in any repetition makes that workload's ratio 0; the same on the Java side makes the workload invalid and there is no score until it is fixed",
     "headline": "a North Star score and its geomean are printed only when all ten workloads have a valid ratio (design 14.12); otherwise NOT QUALIFIED, the table, and at most a geomean over the valid workloads marked not a score",
     "identity": "every result carries hashes of the host binaries, images, Java classes and jars, JDK version, generator, runner, plan and CPU model; report and resume refuse mixed sets (Java sizing need not match on the Neura part)",
-    "ratio": "geometric mean of the per-hold ratios, with min and max, and a 95% bootstrap interval of the score resampling holds (it needs fewer holds than the median for the same interval, reviewer's simulation)",
+    "ratio": "geometric mean of the per-hold ratios with min and max; 95% interval of the score from Student's t on the weighted mean log ratio with Welch-Satterthwaite degrees of freedom (a bootstrap over 3 holds is too narrow)",
     "ladder": "after the first passing and failing rates, bisection until they are within 5%; a step whose windows disagree on the latency target is measured again; search above the top rung",
     "java_jdbc": "W2 and W7 Java use the JDBC driver's default prepareThreshold instead of 0: turning a default off handicapped Java",
     "one_hold": "Java, in-process and one-shot of a repetition run in one hold",
     "unchanged": "weights, latency targets, deadlines, failure limit, CPUs, connections, window length, candidates",
-    "holds": "3 per workload; further rounds only by repetition_rule",
-    "wrong_answers": "the wrong-answer gate covers closed loop, sustained step and W6 phases; explicit refusals (429, 502, 503, 504) are failures under the failure limit of the sustained step, not wrong answers, because an overloaded closed loop may refuse (small-scale check: W10 Java 504 from its 80 ms fan-out deadline, W10 and W3 in-process 502)"
+    "holds": "3 per workload; further rounds only by repetition_rule; one-shot 1 round",
+    "wrong_answers": "the wrong-answer gate covers closed loop, sustained step and W6 phases; explicit refusals (429, 502, 503, 504) are failures under the failure limit of the sustained step, not wrong answers, because an overloaded closed loop may refuse (small-scale check: W10 Java 504 from its 80 ms fan-out deadline, W10 and W3 in-process 502)",
+    "window_validity": "a window whose generator dispatch p99 exceeds 10% of the workload's p99 limit is neither pass nor fail and is repeated at most twice; in the same hold a trivial server is measured at 1.5x the highest rate used and its p99 must be at most 25% of the limit; otherwise the workload has no ratio and the score is NOT QUALIFIED",
+    "equal_work": "Neura's W1, W5 and W6 image is tests/bench-service/w1/info.nra, which validates the request as TomcatInfo does, instead of the server host's test fixture"
   },
   "changes_in_v2": {
     "when": "2026-12-21. W1 results under v1 (Java and Neura sizing, one Java and one Neura ladder) had been seen; no other workload had been compared. All v1 results are void and kept in results-void-v1.jsonl.",
@@ -78,6 +80,10 @@
   "warmup_seconds": 1,
   "measure_seconds": 5,
   "windows_per_step": 3,
+  "max_dispatch_over_limit": 0.1,
+  "window_retries": 2,
+  "control_rate_factor": 1.5,
+  "control_p99_over_limit": 0.25,
   "step_rule": "a step passes if the median of the windows' p99 meets the target and every window meets the failure limit and the achieved-over-offered floor (for W9, the median of each class's p99); its rate is the median successful rate. If some of the first windows_per_step windows miss the latency target and others meet it, as many again are measured and the step is decided on all of them (not W9). A step is abandoned as soon as it can no longer pass. The same for every engine.",
   "closed_loop": "one window after the prewarm, same service instance; reported as peak, never as the sustainable rate",
   "ladder_fractions_of_own_closed_loop": [
@@ -101,9 +107,10 @@
   "confirm_seconds": 900,
   "ladder_rule": "open loop, latency from scheduled arrival, descending from the fractions of the own closed-loop peak; then bisection between the highest passing and lowest failing rate until within ladder_resolution, and a search above the top rung if it passes; the sustainable throughput of a run is the successful rate of the highest passing step; a run with no passing step sustains no rate under the SLO",
   "repetitions": 3,
+  "oneshot_repetitions": 1,
   "max_repetitions": 7,
   "interval_half_width": 0.07,
-  "repetition_rule": "3 rounds; if the 95% interval of the score is then wider than +/-7% of the score, one further round over all ten workloads at a time, at most 7; only the width decides, never the score. The report uses only rounds that every workload has completed",
+  "repetition_rule": "3 rounds; if the 95% interval of the in-process score is then wider than +/-7% of it, one further round over all ten workloads at a time, at most 7; only the width decides, never the score. One-shot has oneshot_repetitions rounds, its own score line, and never causes further rounds. The report uses only rounds that every workload has completed",
   "statistic": "per hold, the ratio Neura/Java; a workload's ratio is the geometric mean of its per-hold ratios, printed with min and max; engine order alternates",
   "ratio": "geometric mean over holds of the per-hold ratio of sustainable rates, per Neura engine",
   "aggregate": {
@@ -193,6 +200,7 @@
     "JDK 21, not 25; PostgreSQL 16 server, not 18.7",
     "W3 origins are a Go server admitting 1024 active requests, not the 16+32 Python fixture, so the dependency is not the limit",
     "W10 is a rate ladder, not the 24 h soak",
-    "W5 connection levels above 10,000 cannot be opened here: the container's hard descriptor limit is 20,000 and cannot be raised, so the score comes from the largest level both engines complete"
+    "W5 connection levels above 10,000 cannot be opened here: the container's hard descriptor limit is 20,000 and cannot be raised, so the score comes from the largest level both engines complete",
+    "the Java services send a Date header (35 bytes) that Neura's do not"
   ]
 }

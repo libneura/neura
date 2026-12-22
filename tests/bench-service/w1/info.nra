@@ -1,0 +1,44 @@
+// W1's Neura service: GET /info?n=<1-9 digits>, validated as TomcatInfo (Info.valid) does.
+import Std.App as app;
+import Std.Core.Int32 as integers;
+import Std.Text.Strings as strings;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+let InfoService = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode => app.run(serve);
+
+    let serve = func(context: app.Context) -> Result<Unit> {
+        return context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> {
+            if (request.path != "/info") {
+                return Result<app.Response>.Ok(app.text(404, ""));
+            }
+            return info(request);
+        }));
+    };
+
+    let info = func(request: app.Request) -> Result<app.Response> {
+        last query = request.query;
+        if (request.method != "GET" || !valid(query)) {
+            return Result<app.Response>.Ok(app.text(400, ""));
+        }
+        return Result<app.Response>.Ok(app.json(200, "{\"method\":\"GET\",\"query\":\"" + query
+            + "\",\"client\":\"" + request.client + "\",\"id\":\"" + request.request_id + "\"}"));
+    };
+
+    /// @brief True for "n=" followed by one to nine decimal digits.
+    let valid = func(query: string) -> bool {
+        last count = query.byte_length;
+        if (count < 3 || count > 11 || !strings.starts_with(query, "n=")) {
+            return false;
+        }
+        for (let i = 2; i < count; i++) {
+            last b = query.byte_at(i);
+            if (b < 48 || b > 57) {
+                return false;
+            }
+        }
+        return true;
+    };
+);

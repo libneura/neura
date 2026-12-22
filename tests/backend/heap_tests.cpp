@@ -1333,6 +1333,14 @@ private:
     std::uint64_t random_;
 };
 
+// Whether the entry of a live handle carries the flag of an old one.
+bool is_old(Heap& heap, std::uint64_t handle) {
+    std::uint64_t entry = 0;
+    std::memcpy(&entry, static_cast<const void*>(heap.handle_table()->flat + handle), sizeof entry);
+    const auto* flags = reinterpret_cast<const std::uint8_t*>(static_cast<std::uintptr_t>(entry)) + Heap::flags_offset();
+    return (*flags & Heap::old_gen_flag_mask()) != 0;
+}
+
 } // namespace
 
 // A collection that marks in the pages leaves the heap, its free lists
@@ -1384,6 +1392,14 @@ NEURA_TEST(heap, a_collection_by_page_marks_is_one_by_entry_marks) {
             check_equal(pages.heap.check(), std::string(), text + "consistent");
             check_equal(entries.heap.check(), std::string(), text + "consistent, read");
             check(pages.heap.snapshot() == entries.heap.snapshot(), text + "the heaps end alike");
+            // Which entries are old, which a snapshot leaves out: a write to
+            // one that has lost its flag is hidden from the next minor
+            // collection.
+            for (auto h = pages.heap.next_live(0); h != 0; h = pages.heap.next_live(h)) {
+                const auto old = is_old(pages.heap, h);
+                check(old == is_old(entries.heap, h), text + "the same entries are old");
+                check(old == (h <= frontier), text + "the entries up to the frontier are old");
+            }
         }
     }
 }

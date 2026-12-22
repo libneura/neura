@@ -35,14 +35,11 @@ std::uint32_t decode_metric(std::span<const std::uint8_t> body, MetricTable& met
     return apply_metric(name, kind, value, metrics, metrics_mutex);
 }
 
-// The host's answer to a Call for `key`.
-std::optional<std::string> answer_config(const std::string& key, const ConfigLookup& lookup) {
-    // SQL and authentication settings stay in the host. Never let a NUL
-    // truncate the key when it reaches an environment lookup.
-    if (key.starts_with("sql.") || key.starts_with("auth.") || key.starts_with("sessions.") ||
-        key.find('\0') != key.npos)
-        return std::nullopt;
-    return lookup(key);
+// SQL and authentication settings stay in the host. Never let a NUL
+// truncate a key when it reaches an environment lookup.
+bool hidden_config(std::string_view key) {
+    return key.starts_with("sql.") || key.starts_with("auth.") || key.starts_with("sessions.") ||
+           key.find('\0') != key.npos;
 }
 
 } // namespace
@@ -54,10 +51,11 @@ ConfigSnapshot config_snapshot(const nvr::Image& image, const ConfigLookup& look
     std::size_t value_bytes = 0;
     const auto add = [&](std::string key) {
         // An environment lookup reads a name only up to "=".
+        // A hidden key has no entry at all: it is not even looked up.
         if (key.empty() || key.size() > max_key || key.find('=') != key.npos || snapshot.size() >= max_keys ||
-            key.find('\0') != key.npos)
+            hidden_config(key))
             return;
-        auto value = answer_config(key, lookup);
+        auto value = lookup(key);
         if (value) {
             if (value->size() > max_value_bytes - value_bytes) return;
             value_bytes += value->size();
@@ -169,7 +167,7 @@ std::vector<std::uint8_t> answer_call(std::span<const std::uint8_t> body, const 
         return out;
     }
     const auto key = text_at(body, 12);
-    const auto value = answer_config(key, lookup);
+    const auto value = hidden_config(key) ? std::nullopt : lookup(key);
     put32(out, 0);
     out.push_back(value ? 1 : 0);
     put32(out, value ? static_cast<std::uint32_t>(value->size()) : 0);

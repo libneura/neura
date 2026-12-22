@@ -37,7 +37,7 @@ PLAN_HASH = hashlib.sha256((SOURCE / "plan.json").read_bytes()).hexdigest()[:16]
 if os.environ.get("SCORE_SMOKE"):  # wiring check only: tiny windows, its own plan hash
     PLAN.update(prewarm_window_seconds=1, prewarm_min_seconds=12, prewarm_max_seconds=14, max_outside_cpus=1000, prewarm_max_rise=1000,
                 warmup_seconds=0.5, measure_seconds=1, windows_per_step=2, ladder_fractions_of_own_closed_loop=[0.2],
-                w5_levels=[1000], connections=16, w9_connections=16,
+                w5_level=1000, w5_warmup_seconds=1, connections=16, w9_connections=16,
                 max_dispatch_over_limit=1000, control_p99_over_limit=1000)  # a busy machine is expected
     PLAN_HASH = "smoke"
 SURVEY = "survey, 1 repetition, not a score"
@@ -321,9 +321,9 @@ def command_for(args, s, workload, engine, candidate, work, database, origins):
         env.update(json.loads(s["passwords"].read_text()))
     ports = origins.ports if origins else []
     if engine == "java":
-        collector = "Parallel" if candidate.startswith("Parallel") else "G1"
+        collector = candidate.split("-")[0]
         client = "blocking" if candidate.endswith("-blocking") else "http"
-        heap = ["-Xms32m", "-Xmx1g"] if workload == "w5" else ["-Xms512m", "-Xmx512m", "-XX:+AlwaysPreTouch"]
+        heap = ["-Xms8m", "-Xmx" + candidate.split("-")[1]] if workload == "w5" else ["-Xms512m", "-Xmx512m", "-XX:+AlwaysPreTouch"]
         tail = [0, 200000 if workload == "w5" else PLAN["sizing"]["java_tomcat"]["max_connections"],
                 PLAN["sizing"]["java_tomcat"]["accept_count"], work / "instance"]
         (work / "instance").mkdir()
@@ -342,7 +342,9 @@ def command_for(args, s, workload, engine, candidate, work, database, origins):
     host = args.pg_host if workload in ("w2", "w7") else args.host
     loops = int(candidate[5:]) if candidate.startswith("loops") else 0
     group = "io" if workload in PLAN["sizing"]["io_workloads"] else "cpu"
-    workers = max(PLAN["sizing"]["neura_inproc_workers"][group]) if loops else int(candidate)
+    threads = PLAN["sizing"]["w5_neura_inproc_workers"] if workload == "w5" else (
+        PLAN["sizing"]["neura_inproc_workers"][group])
+    workers = max(threads) if loops else int(candidate)
     command = [host, "--listen", "127.0.0.1:0", "--max-workers", workers, "--max-client-workers", workers,
                "--max-queue", PLAN["sizing"]["neura_max_queue"]]
     if engine == "neura-inproc":
@@ -607,11 +609,14 @@ def trial(args):
         record.update(candidate=candidate, ready_s=load.ready_s, command=load.command)
         try:
             try:
-                curve, warmed = warm(load, workload)
-                record["prewarm"] = curve
-                if not warmed:
-                    raise Invalid(f"not warm after {sum(1 for _ in curve)} windows: the last were "
-                                  f"{[round(rate) for rate in curve[-6:]]}/s")
+                if workload == "w5":  # no throughput part: a light load, so no heap is grown for it
+                    load.generate(rate=PLAN["w5_warmup_rate"], warmup=0, duration=PLAN["w5_warmup_seconds"])
+                else:
+                    curve, warmed = warm(load, workload)
+                    record["prewarm"] = curve
+                    if not warmed:
+                        raise Invalid(f"not warm after {len(curve)} windows: the last were "
+                                      f"{[round(rate) for rate in curve[-6:]]}/s")
                 if args.kind == "capacity":  # the longer deadline is for the measurement only
                     PLAN["deadline_ms"] = dict.fromkeys(PLAN["deadline_ms"], CAPACITY_TIMEOUT_MS)
                 if workload == "w5":
@@ -672,19 +677,13 @@ def trial(args):
 
 def idle(load, s):
     resource.setrlimit(resource.RLIMIT_NOFILE, (max(resource.getrlimit(resource.RLIMIT_NOFILE)),) * 2)
-    levels = []
-    for level in PLAN["w5_levels"]:
-        command = ["taskset", "-c", PLAN["cpus"]["generator_and_dependencies"], s["loadgen"], "-mode", "idle",
-                   "-addr", load.address, "-level", level, "-service-pid", load.service.pid, "-timeout", "1s"]
-        try:
-            result = json.loads(run(command, capture_output=True, text=True, timeout=60).stdout)
-        except subprocess.SubprocessError as error:
-            levels.append(dict(level=level, error=str(error)[-600:]))
-            break
-        levels.append(result)
-        if result["failures"]:
-            break
-        time.sleep(1)
+    level = PLAN["w5_level"]
+    command = ["taskset", "-c", PLAN["cpus"]["generator_and_dependencies"], s["loadgen"], "-mode", "idle",
+               "-addr", load.address, "-level", level, "-service-pid", load.service.pid, "-timeout", "1s"]
+    try:
+        levels = [json.loads(run(command, capture_output=True, text=True, timeout=300).stdout)]
+    except subprocess.SubprocessError as error:
+        levels = [dict(level=level, error=str(error)[-600:])]
     return dict(levels=levels)
 
 
@@ -750,6 +749,16 @@ def has_event_loops(host):
 def candidates_for(workload, engine, host=None):
     sizing = PLAN["sizing"]
     group = "io" if workload in sizing["io_workloads"] else "cpu"
+    if workload == "w5":  # sized for the smallest total memory, not W1's choice
+        if engine == "java":
+            return [f"{collector}-{heap}" for collector in sizing["w5_java_collectors"]
+                    for heap in sizing["w5_java_heaps"]]
+        if engine == "neura-oneshot":
+            return [str(n) for n in sizing["w5_neura_oneshot_workers"]]
+        found = [str(n) for n in sizing["w5_neura_inproc_workers"]]
+        if host and has_event_loops(host):
+            found += [f"loops{n}" for n in sizing["neura_inproc_event_loops"]]
+        return found
     if engine == "java":
         clients = ["", "-blocking"] if workload in ("w3", "w10") else [""]
         return [collector + client for collector in ("G1", "Parallel") for client in clients]
@@ -818,8 +827,8 @@ def run_all(args):
 
     def measure_rounds(rounds):
         for workload in args.workloads.split(","):
-            sized = "w1" if workload in ("w5", "w6") else workload
-            if workload not in ("w5", "w6"):
+            sized = "w1" if workload == "w6" else workload
+            if workload != "w6":
                 sizing = [["--workload", workload, "--engine", engine, "--kind", "sizing", "--rep", 0,
                            "--candidates", candidate]
                           for engine in engines for candidate in candidates_for(workload, engine,
@@ -842,8 +851,13 @@ def run_all(args):
             chosen = {}
             for engine in engines:
                 tried = find(results(s), sized, engine, "sizing")
-                chosen[engine] = max(tried, key=lambda r: ("invalid" not in r, rate_of(r),
-                                     r.get("closed", {}).get("ok_per_second", 0)))["candidate"] if tried else None
+                if workload == "w5":  # the smallest total that holds the level
+                    held = [r for r in tried if w5_total(r)]
+                    chosen[engine] = min(held, key=w5_total)["candidate"] if held else (
+                        tried[-1]["candidate"] if tried else None)
+                else:
+                    chosen[engine] = max(tried, key=lambda r: ("invalid" not in r, rate_of(r),
+                                         r.get("closed", {}).get("ok_per_second", 0)))["candidate"] if tried else None
             for rep in rounds:
                 # A ratio needs Java and Neura from one hold: the machine's speed moves
                 # by tens of percent between holds. One Neura engine per hold, so that
@@ -904,13 +918,21 @@ def run_all(args):
 
 # ------------------------------------------------------------------ report
 
+def w5_total(row):
+    """Total PSS (KiB) of the service's process tree holding every connection of
+    the level, or None if it did not hold them all."""
+    for level in row.get("levels", []):
+        if level["level"] == PLAN["w5_level"] and level.get("failures") == 0 and level.get("pss_idle_kib", 0) > 0:
+            return level["pss_idle_kib"]
+    return None
+
+
 def value(workload, row, field):
     """One engine's score of one trial: field is 'sustained' or 'peak'."""
     if workload == "w6":
         return row["overload"]["phases"][1]["ok_per_second"]
     if workload == "w5":
-        good = {level["level"]: level for level in row["levels"] if level.get("failures") == 0}
-        return good
+        return w5_total(row)
     if workload == "w9" and field == "sustained":
         return row["sustained"]["offered"] if row["sustained"] else 0.0
     if field == "sustained":
@@ -1019,8 +1041,10 @@ def gate_failures(workload, rows, engine):
             continue  # a late generator proves neither pass nor fail
         if phases and not passes("w1", [phases[2]]):
             reasons.append(f"recovery gate failed ({rep})")
-        if workload == "w5" and not value("w5", row, ""):
-            reasons.append(f"no connection level without failures ({rep})")
+        if workload == "w5" and not w5_total(row):
+            reasons.append(f"did not hold all {PLAN['w5_level']:,} idle connections ({rep})")
+        if workload == "w6" and phases and phases[1]["ok_per_second"] <= 0:
+            reasons.append(f"no successful request under overload ({rep})")
         if workload not in ("w5", "w6") and not best:
             reasons.append(f"no passing rate ({rep})")
     return reasons
@@ -1043,17 +1067,8 @@ def invalid_reasons(workload, rows, engines):
 def pair_ratios(workload, pairs, engine):
     """Neura/Java of each repetition, both from one hold; (sustained, peak) lists."""
     both = [(p["java"], p[engine]) for p in pairs if "java" in p and engine in p]
-    if workload == "w5":
-        levels = [set(value("w5", row, "")) for pair in both for row in pair]
-        common = set.intersection(*levels) if levels else set()
-        if not common:
-            return [], [], None
-        level = max(common)
-
-        def per_gib(row):
-            found = value("w5", row, "")[level]
-            return level * 1048576 / max(1, found["pss_idle_kib"] - found["pss_before_kib"])
-        return [per_gib(n) / per_gib(j) for j, n in both], [], level
+    if workload == "w5":  # less memory is better: Java's total over Neura's
+        return [w5_total(j) / w5_total(n) for j, n in both if w5_total(j) and w5_total(n)], [], PLAN["w5_level"]
     ratios = {"sustained": [], "peak": []}
     for java, neura in both:
         for field in ("sustained",) if workload == "w6" else ("sustained", "peak"):
@@ -1206,14 +1221,18 @@ def report(args):
                 refused[engine].append(f"{workload} {result}")
             else:
                 valid[engine][workload] = sustained
-                result = "valid" + (f", level {level}" if level else "")
+                result = "valid" + (f", total PSS at {level:,} connections" if level else "")
             numbers = [r for r in found if "closed" in r]
             rates = ([value(workload, r, "sustained") for r in found if "invalid" not in r]
                      if workload != "w5" else [])
+            memory = [(w5_total(r), r) for r in found if workload == "w5" and w5_total(r)]
+            total = (f"total {statistics.median(x for x, _ in memory) / 1024:,.0f} MiB, increment "
+                     f"{statistics.median(x - r['levels'][0]['pss_before_kib'] for x, r in memory) / 1024:,.0f} MiB"
+                     if memory else None)
             candidate = found[-1]["candidate"] if found else "-"
             cpu_ms = median_of(numbers, ["closed", "service_cpu_ms_per_request"])
             ratio = ratio_spread(sustained) if result.startswith("valid") else "0" if result == "ratio 0" else "-"
-            print(f"| {workload} | {engine} | {len(found)} | {candidate} | {spread(rates)} | "
+            print(f"| {workload} | {engine} | {len(found)} | {candidate} | {total or spread(rates)} | "
                   f"{spread([r['closed']['ok_per_second'] for r in numbers])} | {cell(cpu_ms, 4)} | {ratio} | "
                   f"{ratio_spread(peak)} | {result} |")
     print("\nRatios are Neura/Java. Simulated bias from machine noise: it favours whichever engine sustains the "

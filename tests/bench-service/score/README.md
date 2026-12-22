@@ -47,13 +47,17 @@ in the result. A hold has Java and one Neura engine and may take 1200 s.
 
 A measured window counts only if the generator sent it on time (dispatch
 p99 at most 10% of the workload's p99 limit) and other processes used at
-most 0.1 CPU during it; otherwise it is repeated at most twice. At the end
+most 0.25 CPU during it; otherwise it is repeated at most twice. At the end
 of each trial the same generator drives a server that does nothing, at one
 rate per workload fixed from sizing and the same for every engine, which
 must answer with a p99 within a quarter of the limit. Otherwise the
 workload has no ratio. None of these is a failure of a service. A hold in
 which that happened is repeated whole, at most twice, whatever its numbers
 were; the report marks and counts such holds.
+
+W5 has no prewarm, only a light load: it holds 10,000 idle connections and
+scores the total memory of the service's process tree (Java's over
+Neura's), each side sized on W5 itself for the smallest total.
 
 W9 has its own warmup (3 s) and window (6 s), longer than a paced stream.
 In-process is also sized with 1 and 2 event loops where the host has

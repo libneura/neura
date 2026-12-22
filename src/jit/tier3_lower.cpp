@@ -568,6 +568,77 @@ private:
         return v;
     }
 
+    // Whether the bits of an integer op's result are those of its operand: a
+    // mask, an index or a conversion that the operand's width or a proof of
+    // the passes makes an identity. The two are then one value here.
+    bool copies_its_operand(const t3::Inst& in) const {
+        if ((in.op != Op::Mask && in.op != Op::Lift) || (in.flags & t3::Checked) != 0) return false;
+        const auto from = in.operands[0];
+        if (from == t3::none || in.type.type != t3::Type::Int) return false;
+        const auto& source = f_.insts[from];
+        if (source.type.type != t3::Type::Int) return false;
+        // Constants, the counters and the entry flags have rules of their own.
+        if (source.op == Op::Const || source.op == Op::EntryFlag || source.op == Op::EntryCounter ||
+            source.op == Op::CounterAdd) {
+            return false;
+        }
+        const unsigned width = width_of(from);
+        if (in.op == Op::Mask) return width <= in.imm;
+        const auto& op = in.lifted;
+        if (op.op == lift::Opcode::Index) return true;
+        if (op.op != lift::Opcode::ConvertInteger || width > op.width) return false;
+        return op.is_signed ? op.to_width == op.width : op.to_width >= width;
+    }
+
+    // Whether the CheckIndex that reads the checked signed Index `id` can
+    // report its failure too. A negative operand, sign-extended to 64 bits,
+    // is at least 2^63 as the unsigned word the check compares, and so not
+    // below the length of an entry or a nonnegative constant. Both deoptimize
+    // before any effect to one frame state, which replays the block and fails
+    // where the program does. Nothing reads the index before the check, and
+    // after it the operand is nonnegative and the two extensions are equal.
+    bool sign_checked_by_bounds(std::uint32_t id, const t3::Inst& in) {
+        if (in.lifted.op != lift::Opcode::Index || !in.lifted.is_signed || (in.flags & t3::Checked) == 0) return false;
+        const auto& insts = f_.blocks[block_of_[id]].insts;
+        for (auto it = std::next(std::find(insts.begin(), insts.end(), id)); it != insts.end(); ++it) {
+            const auto& next = f_.insts[*it];
+            if (next.op == Op::CheckIndex && next.operands[0] == id) {
+                const auto length = canon(next.operands[1]);
+                const bool bounded = f_.insts[length].op == Op::LoadLength ||
+                                     (known(length) && (known_value(length) >> 63) == 0);
+                return bounded && same_state(in.state, next.state);
+            }
+            bool reads = false;
+            for_each_value_use(next, [&](std::uint32_t v) { reads = reads || v == id; });
+            if (reads || t3::detail::is_effect(next)) return false;
+            if (next.state != t3::none && !same_state(in.state, next.state)) return false;
+        }
+        return false;
+    }
+
+    // Whether two frame states describe the same frames, slot for slot.
+    bool same_state(std::uint32_t x, std::uint32_t y) const {
+        for (std::uint32_t depth = 0; x != y; ++depth) {
+            if (x == t3::none || y == t3::none || depth > 64) return false;
+            const auto& a = f_.states[x];
+            const auto& b = f_.states[y];
+            if (a.function != b.function || a.block != b.block || a.program != b.program ||
+                a.return_slot != b.return_slot || a.return_block != b.return_block || a.blocks != b.blocks ||
+                a.kernel_steps != b.kernel_steps || a.loop_preflight != b.loop_preflight ||
+                !std::ranges::equal(a.slots, b.slots, [](const auto& s, const auto& t) {
+                    return s.kind == t.kind && s.value == t.value;
+                }) ||
+                !std::ranges::equal(a.flags, b.flags, [](const auto& s, const auto& t) {
+                    return s.kind == t.kind && s.value == t.value;
+                })) {
+                return false;
+            }
+            x = a.caller;
+            y = b.caller;
+        }
+        return true;
+    }
+
     // A loop head that is an entry joins each value with the entry's load;
     // in a unit without that entry, or in the entry's own unit without the
     // code before the loop, the phi has one value (as the builder's removal
@@ -575,6 +646,16 @@ private:
     void simplify_phis() {
         canon_.resize(f_.insts.size());
         for (std::uint32_t v = 0; v < canon_.size(); ++v) canon_[v] = v;
+        for (const auto b : order_) {
+            for (const auto id : f_.blocks[b].insts) {
+                if (!copies_its_operand(f_.insts[id])) continue;
+                // Every use of the copy is one of the operand; the copy's own
+                // use of it goes.
+                const auto from = canon(f_.insts[id].operands[0]);
+                canon_[id] = from;
+                uses_[from] += uses_[id] - 1;
+            }
+        }
         for (bool changed = true; changed;) {
             changed = false;
             for (const auto b : order_) {
@@ -1307,7 +1388,7 @@ private:
         }
         case Op::Phi: return;
         case Op::Lift: {
-            if (fused_[id]) return;
+            if (fused_[id] || canon(id) != id) return;
             if (const auto x = t3::detail::abs_operand(f_, in); x != t3::none) {
                 const auto operand = use_as(x, mir::RegClass::Xmm);
                 Step step;
@@ -1332,13 +1413,14 @@ private:
                 return;
             }
             auto step = lift_step(id);
+            step.sign_index = sign_checked_by_bounds(id, in);
             const auto shape = lift_shape(in.lifted, step);
             const bool checked = (in.flags & t3::Checked) != 0;
             step.reason = static_cast<std::uint8_t>(t3::Reason::Checks);
             const auto uses = lift_uses(in, shape);
             auto& inst = emit(std::move(step));
             attach_lift(inst, in, shape, uses, true);
-            if (checked) add_state(inst, in.state);
+            if (checked && !out_.steps[inst.opcode].sign_index) add_state(inst, in.state);
             if (!inst.defs.empty() && inst.defs[0].vreg.cls != file(shape.def_xmm)) {
                 // A result made in the other register file (lift::evaluate's
                 // bits of a float): copied into the value's own.
@@ -1375,6 +1457,7 @@ private:
             return;
         }
         case Op::Mask: {
+            if (canon(id) != id) return;
             const auto operand = use_as(in.operands[0], mir::RegClass::Gpr);
             Step step;
             step.kind = Kind::Mask;
@@ -2541,8 +2624,11 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
     case Opcode::And:
     case Opcode::Or:
     case Opcode::Not:
-    case Opcode::BitNot:
-    case Opcode::Index: shape.def = D::SameAsA; return shape;
+    case Opcode::BitNot: shape.def = D::SameAsA; return shape;
+    case Opcode::Index:
+        // movsxd reads its operand from another register than it writes.
+        shape.def = step.sign_index && w == 32 ? D::Register : D::SameAsA;
+        return shape;
     case Opcode::BitAnd:
     case Opcode::BitOr:
     case Opcode::BitXor:

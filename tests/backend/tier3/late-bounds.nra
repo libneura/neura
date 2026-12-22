@@ -1,0 +1,169 @@
+// Loops left at `bound != i`, with the bound as the first operand, that fail
+// before they reach it. The bound is a constant, which the passes of tier 3
+// find only after the check elimination has put a guard in front of the loop
+// (docs/runtime/NVM.md, "Execution tiers"): the test's operands then change
+// places, and what it says about the loop's variable must not. With that the
+// wrong way round, every check in the loop goes: the results are wrong, and
+// the elements are read and written past the end of the list. Arguments: the
+// case, where the counter starts, how many calls to make with a selector the
+// functions refuse, and the selector of the last call (261 runs the loop).
+// tests/backend/tier3_pass_tests.cpp and tests/backend/tier3/fast-paths.py
+// run it.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Program as program;
+import Std.Collections.Lists as lists;
+
+let Tier3LateBounds = module:program.Entry (
+    // The product overflows at i = 43, the bound is 50.
+    let product = func(start: int32, selector: int32, turns: int32, data: List<int64>) -> int64 {
+        if (selector != 261) {
+            return 0;
+        }
+        let low: uint8 = (selector & 255) as uint8;
+        let total: int64 = 0;
+        for (let j: int32 = 0; j < turns; j = j + 1) {
+            total = total + data[j];
+        }
+        let bound: int32 = (low as int32) + 45;
+        let i: int32 = start & 7;
+        while (true) {
+            let scaled: int32 = i * 50000000;
+            total = total ^ (scaled as int64);
+            if (bound != i) {
+                i = i + 1;
+            } else {
+                break;
+            }
+        }
+        return total;
+    };
+
+    // The divisor is zero at i = 20.
+    let quotient = func(start: int32, selector: int32, turns: int32, data: List<int64>) -> int64 {
+        if (selector != 261) {
+            return 0;
+        }
+        let low: uint8 = (selector & 255) as uint8;
+        let total: int64 = 0;
+        for (let j: int32 = 0; j < turns; j = j + 1) {
+            total = total + data[j];
+        }
+        let bound: int32 = (low as int32) + 45;
+        let i: int32 = start & 7;
+        while (true) {
+            total = total + ((1000 / (20 - i)) as int64);
+            if (bound != i) {
+                i = i + 1;
+            } else {
+                break;
+            }
+        }
+        return total;
+    };
+
+    // The list has 30 elements.
+    let element = func(start: int32, selector: int32, turns: int32, data: List<int64>) -> int64 {
+        if (selector != 261) {
+            return 0;
+        }
+        let low: uint8 = (selector & 255) as uint8;
+        let total: int64 = 0;
+        for (let j: int32 = 0; j < turns; j = j + 1) {
+            total = total + data[j];
+        }
+        let bound: int32 = (low as int32) + 45;
+        let i: int32 = start & 7;
+        while (true) {
+            total = total + data[i];
+            if (bound != i) {
+                i = i + 1;
+            } else {
+                break;
+            }
+        }
+        return total;
+    };
+
+    // The same list, written behind a test of its length.
+    let store = func(start: int32, selector: int32, turns: int32, data: List<int64>) -> int64 {
+        if (selector != 261) {
+            return 0;
+        }
+        let low: uint8 = (selector & 255) as uint8;
+        let total: int64 = 0;
+        for (let j: int32 = 0; j < turns; j = j + 1) {
+            total = total + data[j];
+        }
+        let bound: int32 = (low as int32) + 45;
+        let i: int32 = start & 7;
+        while (true) {
+            if (data.length > 8) {
+                data[i] = total;
+            }
+            if (bound != i) {
+                i = i + 1;
+            } else {
+                break;
+            }
+        }
+        return total;
+    };
+
+    // Counts down to -50; the product overflows at i = -43.
+    let down = func(start: int32, selector: int32, turns: int32, data: List<int64>) -> int64 {
+        if (selector != 261) {
+            return 0;
+        }
+        let low: uint8 = (selector & 255) as uint8;
+        let total: int64 = 0;
+        for (let j: int32 = 0; j < turns; j = j + 1) {
+            total = total + data[j];
+        }
+        let bound: int32 = -45 - (low as int32);
+        let i: int32 = start & 7;
+        while (true) {
+            let scaled: int32 = i * 50000000;
+            total = total ^ (scaled as int64);
+            if (bound != i) {
+                i = i - 1;
+            } else {
+                break;
+            }
+        }
+        return total;
+    };
+
+    let run = func(mode: string, start: int32, selector: int32, data: List<int64>) -> int64 {
+        if (mode == "product") {
+            return product(start, selector, 20, data);
+        }
+        if (mode == "quotient") {
+            return quotient(start, selector, 20, data);
+        }
+        if (mode == "element") {
+            return element(start, selector, 20, data);
+        }
+        if (mode == "store") {
+            return store(start, selector, 20, data);
+        }
+        return down(start, selector, 20, data);
+    };
+
+    let number = func(text: string) -> int32 {
+        return result.value_or<int32>(int32s.parse(text), 0);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let data = lists.filled<int64>(30, 1);
+        let start = number(args[1]);
+        let total: int64 = 0;
+        for (let call: int32 = 0; call < number(args[2]); call = call + 1) {
+            total = total + run(args[0], start, 5, data);
+        }
+        total = total + run(args[0], start, number(args[3]), data);
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

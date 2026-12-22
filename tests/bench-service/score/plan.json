@@ -1,5 +1,15 @@
 {
-  "plan": "neura-vs-java-score-v1",
+  "plan": "neura-vs-java-score-v2",
+  "changes_in_v2": {
+    "when": "2026-12-21. W1 results under v1 (Java and Neura sizing, one Java and one Neura ladder) had been seen; no other workload had been compared. All v1 results are void and kept in results-void-v1.jsonl.",
+    "java_pool_caps": "removed jdk.virtualThreadScheduler.parallelism/maxPoolSize: JDK defaults cannot be called a handicap. Measured effect: none found (W1, 4 fresh JVM starts each: closed-loop peak median 96,200/s capped, 94,700/s uncapped; p99 at 46,000/s median 1.9 ms both). An earlier single-start difference did not reproduce",
+    "pairing": "Java and neura-inproc trials of one repetition run back to back under one hold of the machine, whose speed moves by tens of percent between holds",
+    "java_heap": "-XX:+AlwaysPreTouch added (not W5), as the W1 baseline script uses it",
+    "windows": "one 8 s window per step became three 5 s windows: repeated windows at one rate gave p99 from 1.9 to 91 ms",
+    "sizing": "candidates are chosen by sustained rate, the scored quantity, not by closed-loop peak; fewer worker candidates to bound the run time",
+    "generator": "the socket deadline runs from the send (v1 runner could collapse into reconnects under overload)",
+    "unchanged": "weights, latency targets, deadlines, failure limit, CPUs, connections, ladder fractions, repetitions, workload scores"
+  },
   "declared": "2026-12-21, before any comparison measurement; changing this file voids results collected under it",
   "north_star": "weighted geometric mean of sustainable successful throughput ratios Neura/Java over W1-W10 >= 1.50 (docs/design/NVMMulticoreScheduler.md 14.1, 14.11, 14.12)",
   "weights": {
@@ -15,8 +25,10 @@
   "connections": 64,
   "w9_connections": 512,
   "prewarm_seconds": 20,
-  "warmup_seconds": 2,
-  "measure_seconds": 8,
+  "warmup_seconds": 1,
+  "measure_seconds": 5,
+  "windows_per_step": 3,
+  "step_rule": "a step passes if the median of the windows' p99 meets the target and every window meets the failure limit and the achieved-over-offered floor (for W9, the median of each class's p99); its rate is the median successful rate. A step is abandoned as soon as it can no longer pass. The same for every engine.",
   "closed_loop": "one window after the prewarm, same service instance; reported as peak, never as the sustainable rate",
   "ladder_fractions_of_own_closed_loop": [1.05, 0.95, 0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.25, 0.15, 0.08, 0.04],
   "ladder_rule": "open loop, latency from scheduled arrival, descending; the sustainable throughput of a run is the successful rate of the first passing step; a run with no passing step sustains no rate under the SLO",
@@ -38,12 +50,12 @@
   "engines": {
     "neura-inproc": "--isolation=in-process, experimental: no process isolation between requests",
     "neura-oneshot": "default: one forked worker process per request",
-    "java": "Tomcat 11.0.30, virtual threads, ActiveProcessorCount=2, 2 carriers"
+    "java": "Tomcat 11.0.30, virtual threads, ActiveProcessorCount=2, JDK scheduler pool defaults"
   },
   "sizing": {
-    "rule": "per workload and engine, one closed-loop run of each candidate before the repetitions; the fastest candidate is used; S-1 and S-16 are set to the same value",
-    "neura_inproc_workers": {"cpu": [2, 4, 8, 64], "io": [2, 8, 64, 256]},
-    "neura_oneshot_workers": {"cpu": [3, 8], "io": [3, 8, 64]},
+    "rule": "per workload and engine, one full ladder of each candidate before the repetitions; the candidate with the highest sustained rate is used (closed-loop peak only if none sustains a rate); S-1 and S-16 are set to the same value",
+    "neura_inproc_workers": {"cpu": [2, 8, 64], "io": [8, 64, 256]},
+    "neura_oneshot_workers": {"cpu": [3, 8], "io": [8, 64]},
     "w5_java": "G1 -Xms32m -Xmx1g, so that idle connections and not a preallocated heap are measured",
     "java_tomcat": {"max_connections": 8192, "accept_count": 4096},
     "neura_max_queue": 1024,

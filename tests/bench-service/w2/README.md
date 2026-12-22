@@ -81,7 +81,6 @@ build/neura-server-host --listen 127.0.0.1:18081 --request-timeout 2 \
 
 # Second endpoint, after stopping the first:
 java -Xms512m -Xmx512m -XX:+UseG1GC -XX:ActiveProcessorCount=2 \
-  -Djdk.virtualThreadScheduler.parallelism=2 -Djdk.virtualThreadScheduler.maxPoolSize=2 \
   -cp 'build/w2-java/classes:build/w2-java/*' TomcatRecord 18082 128 128 "$(mktemp -d)" "$DB_PORT"
 ```
 

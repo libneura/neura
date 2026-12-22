@@ -184,8 +184,6 @@ directory must exist and be empty.
 ```sh
 instance=$(mktemp -d)
 java -Xms512m -Xmx512m -XX:+UseG1GC -XX:ActiveProcessorCount=2 \
-  -Djdk.virtualThreadScheduler.parallelism=2 \
-  -Djdk.virtualThreadScheduler.maxPoolSize=2 \
   -cp 'build/w1-java/classes:build/w1-java/*' TomcatInfo 18082 128 128 "$instance"
 ```
 
@@ -195,12 +193,16 @@ pipelining; the per-connection request limit is disabled on the Java
 side and the idle/read timeout is 5 s. Match the connection policy on
 Neura or record a separate named profile. A bounded number of TCP
 connections is not itself a general-purpose request queue bound.
-[Carrier settings](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Thread.html)
-bound the JVM's virtual-thread scheduler, not the entire JVM: GC,
-compiler, socket poller and server host threads must all still be
-charged to the same cgroup. Heap size is not the physical memory
-limit. Do not set Tomcat platform-thread `maxThreads` and assume it
-controls a virtual-thread executor.
+The JVM's virtual-thread scheduler pool is left at its defaults.
+Earlier versions of this command and of the W2-W10 commands set
+`jdk.virtualThreadScheduler.parallelism` and `maxPoolSize` to 2. The caps
+were removed as a precaution, since defaults cannot be called a handicap.
+No effect was found when measured (W1, JDK 21, four fresh JVM starts
+each: closed-loop peak and p99 at 46,000 requests/s did not differ). CPU affinity or the cgroup quota
+bounds the service; GC, compiler, poller and server threads are charged
+to the same budget. Heap size is not the physical memory limit. Do not
+set Tomcat platform-thread `maxThreads` and assume it controls a
+virtual-thread executor.
 
 Run the low-rate wire check before taking any measurements:
 

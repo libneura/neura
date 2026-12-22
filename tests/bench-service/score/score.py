@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 import resource
 import secrets
+import shlex
 import shutil
 import signal
 import socket
@@ -33,7 +34,7 @@ ROOT = BENCH.parent.parent
 PLAN = json.loads((SOURCE / "plan.json").read_text())
 PLAN_HASH = hashlib.sha256((SOURCE / "plan.json").read_bytes()).hexdigest()[:16]
 if os.environ.get("SCORE_SMOKE"):  # wiring check only: tiny windows, its own plan hash
-    PLAN.update(prewarm_seconds=1, warmup_seconds=0.5, measure_seconds=1, ladder_fractions_of_own_closed_loop=[0.2],
+    PLAN.update(prewarm_seconds=1, warmup_seconds=0.5, measure_seconds=1, windows_per_step=2, ladder_fractions_of_own_closed_loop=[0.2],
                 w9_grid_streams_per_s=[2], w5_levels=[1000], connections=16, w9_connections=16)
     PLAN_HASH = "smoke"
 WORKLOADS = [f"w{i}" for i in range(1, 11)]
@@ -215,7 +216,7 @@ def command_for(args, s, workload, engine, candidate, work, database, origins):
     ports = origins.ports if origins else []
     if engine == "java":
         collector = "Parallel" if candidate.startswith("Parallel") else "G1"
-        heap = ["-Xms32m", "-Xmx1g"] if workload == "w5" else ["-Xms512m", "-Xmx512m"]
+        heap = ["-Xms32m", "-Xmx1g"] if workload == "w5" else ["-Xms512m", "-Xmx512m", "-XX:+AlwaysPreTouch"]
         tail = [0, 200000 if workload == "w5" else PLAN["sizing"]["java_tomcat"]["max_connections"],
                 PLAN["sizing"]["java_tomcat"]["accept_count"], work / "instance"]
         (work / "instance").mkdir()
@@ -228,7 +229,6 @@ def command_for(args, s, workload, engine, candidate, work, database, origins):
         elif workload in ("w2", "w7"):
             tail.append(database.port)
         return ["java", *heap, f"-XX:+Use{collector}GC", "-XX:ActiveProcessorCount=2",
-                "-Djdk.virtualThreadScheduler.parallelism=2", "-Djdk.virtualThreadScheduler.maxPoolSize=2",
                 "-Djava.net.preferIPv4Stack=true", "-cp", f"{s['java']}/classes:{s['java']}/*",
                 SERVLETS[workload], *tail], env
     host = args.pg_host if workload in ("w2", "w7") else args.host
@@ -304,43 +304,61 @@ class Load:
         self.service.stop()
 
 
-def passes(workload, step):
-    """The SLO gate of one open-loop window."""
-    limit = PLAN["max_failure_fraction_exclusive"]
-    if step["failure_fraction"] >= limit:
-        return False
-    if step["ok_per_second"] < PLAN["min_achieved_over_offered"] * step["offered"]:
-        return False
+def sound(window):
+    """The limits every window of a step has to meet."""
+    return (window["failure_fraction"] < PLAN["max_failure_fraction_exclusive"]
+            and window["ok_per_second"] >= PLAN["min_achieved_over_offered"] * window["offered"])
+
+
+def latency_gates(workload, window):
+    """(value, limit) of each latency target in one window."""
     if workload == "w9":
+        gates = []
         for name, completion in (("fast", 1200), ("paced", 5000)):
-            part = step.get(name)
-            if part and (part["p99_ms"] > completion or part["first_byte_p99_ms"] > 150):
-                return False
-        return True
-    return step["p99_ms"] <= PLAN["p99_ms"][workload]
+            part = window.get(name)
+            if part:
+                gates += [(part["p99_ms"], completion), (part["first_byte_p99_ms"], 150)]
+        return gates
+    return [(window["p99_ms"], PLAN["p99_ms"][workload])]
+
+
+def passes(workload, windows):
+    """plan.json step_rule."""
+    if not all(sound(w) for w in windows):
+        return False
+    columns = zip(*[latency_gates(workload, w) for w in windows])
+    return all(statistics.median(v for v, _ in column) <= column[0][1] for column in columns)
+
+
+def run_step(load, workload, rate):
+    count = PLAN["windows_per_step"]
+    windows = []
+    for _ in range(count):
+        windows.append(load.generate(rate=rate))
+        over = sum(any(v > limit for v, limit in latency_gates(workload, w)) for w in windows)
+        if not sound(windows[-1]) or (workload != "w9" and over > count // 2):
+            break
+    median = lambda key: statistics.median(w[key] for w in windows if w.get(key) is not None)
+    return dict(offered=rate, ok_per_second=median("ok_per_second"), p99_ms=median("p99_ms"),
+                failure_fraction=max(w["failure_fraction"] for w in windows),
+                dispatch_p99_ms=median("dispatch_p99_ms"),
+                passed=len(windows) == count and passes(workload, windows), windows=windows)
 
 
 def measure(load, workload):
-    record = {}
     closed = load.generate()
-    record["closed"] = closed
+    record = dict(closed=closed, ladder=[], sustained=None)
     peak = closed["ok_per_second"]
     if workload == "w9":
         rates = PLAN["w9_grid_streams_per_s"]
     else:
         rates = [round(peak * f, 1) for f in PLAN["ladder_fractions_of_own_closed_loop"] if peak * f >= 1]
-    record["ladder"] = []
-    record["sustained"] = None
     for rate in rates:
-        step = load.generate(rate=rate)
-        step["passed"] = passes(workload, step)
+        step = run_step(load, workload, rate)
         record["ladder"].append(step)
-        if workload == "w9":
-            if not step["passed"]:
-                break
+        if step["passed"]:
             record["sustained"] = step
-        elif step["passed"]:
-            record["sustained"] = step
+        if step["passed"] != (workload == "w9"):
             break
     return record
 
@@ -348,7 +366,6 @@ def measure(load, workload):
 def trial(args):
     s = settings(args)
     workload, engine = args.workload, args.engine
-    candidates = args.candidates.split(",")
     work = Path(tempfile.mkdtemp(prefix=f"trial-{workload}-", dir=s["out"]))
     record = dict(plan=PLAN_HASH, workload=workload, engine=engine, kind=args.kind, rep=args.rep,
                   host=str(args.pg_host if workload in ("w2", "w7") else args.host))
@@ -362,42 +379,25 @@ def trial(args):
                 database.psql("w7", "TRUNCATE bench_w7.audit, bench_w7.receipts; CHECKPOINT;")
         if workload in ("w3", "w10"):
             origins = Origins(s)
-        if args.kind == "sizing":
-            record["candidates"] = {}
-            for candidate in candidates:
-                directory = work / candidate.replace(" ", "_")
-                directory.mkdir()
-                try:
-                    load = Load(args, s, workload, engine, candidate, database, origins, directory)
-                    try:
-                        load.generate(warmup=PLAN["prewarm_seconds"], duration=0.1)
-                        record["candidates"][candidate] = load.generate()
-                    finally:
-                        load.stop()
-                except (RuntimeError, subprocess.SubprocessError) as error:
-                    record["candidates"][candidate] = dict(error=str(error)[-600:], ok_per_second=0)
-            best = max(record["candidates"], key=lambda c: record["candidates"][c]["ok_per_second"])
-            record["best"] = best
-        else:
-            candidate = candidates[0]
-            load = Load(args, s, workload, engine, candidate, database, origins, work)
-            record.update(candidate=candidate, ready_s=load.ready_s, command=load.command)
-            try:
-                if workload == "w5":
-                    record.update(idle(load, s))
+        candidate = args.candidates
+        load = Load(args, s, workload, engine, candidate, database, origins, work)
+        record.update(candidate=candidate, ready_s=load.ready_s, command=load.command)
+        try:
+            if workload == "w5":
+                record.update(idle(load, s))
+            else:
+                load.generate(warmup=PLAN["prewarm_seconds"], duration=0.1)
+                if workload == "w6":
+                    c = args.capacity
+                    phases = f"{0.8 * c:.1f}:20,{2 * c:.1f}:20,{0.8 * c:.1f}:20"
+                    record["capacity"] = c
+                    record["overload"] = load.generate("-phases", phases)
                 else:
-                    load.generate(warmup=PLAN["prewarm_seconds"], duration=0.1)
-                    if workload == "w6":
-                        c = args.capacity
-                        phases = f"{0.8 * c:.1f}:20,{2 * c:.1f}:20,{0.8 * c:.1f}:20"
-                        record["capacity"] = c
-                        record["overload"] = load.generate("-phases", phases)
-                    else:
-                        record.update(measure(load, workload))
-                if workload == "w7":
-                    record["audit"] = database.audit_writes(load.confirmed, load.uncertain)
-            finally:
-                load.stop()
+                    record.update(measure(load, workload))
+            if workload == "w7":
+                record["audit"] = database.audit_writes(load.confirmed, load.uncertain)
+        finally:
+            load.stop()
     except (RuntimeError, subprocess.SubprocessError, OSError) as error:
         record["error"] = str(error)[-1500:]
         stderr = getattr(error, "stderr", None)
@@ -434,12 +434,9 @@ def idle(load, s):
 
 
 def summarise(record):
-    head = f"{record['workload']} {record['engine']} {record['kind']} rep {record['rep']}"
+    head = f"{record['workload']} {record['engine']} [{record.get('candidate')}] {record['kind']} rep {record['rep']}"
     if "error" in record:
         return f"{head}: ERROR {record['error'][:400]}"
-    if record["kind"] == "sizing":
-        parts = [f"{c}={r['ok_per_second']:.0f}" for c, r in record["candidates"].items()]
-        return f"{head}: {' '.join(parts)} -> {record['best']}"
     if "levels" in record:
         return head + ": " + " ".join(f"{level['level']}:{level.get('failures', 'err')}" for level in record["levels"])
     if "overload" in record:
@@ -491,36 +488,46 @@ def run_all(args):
     base = [sys.executable, str(Path(__file__).resolve()), "trial", "--out", args.out, "--host", args.host,
             "--pg-host", args.pg_host, "--neura", args.neura]
 
-    def take(*extra):
-        subprocess.run([*lock, *base, *map(str, extra)], check=True)
+    def take(*trials):
+        """One hold of the machine; the trials in it run back to back."""
+        script = "; ".join(shlex.join([*base, *map(str, extra)]) for extra in trials)
+        subprocess.run([*lock, "sh", "-c", script], check=True)
 
     for workload in args.workloads.split(","):
-        if workload in ("w5", "w6"):
-            chosen = {e: find(results(s), "w1", e, "sizing") for e in engines}
-        else:
+        sized = "w1" if workload in ("w5", "w6") else workload
+        if workload not in ("w5", "w6"):
             for engine in engines:
-                if not find(results(s), workload, engine, "sizing"):
-                    take("--workload", workload, "--engine", engine, "--kind", "sizing", "--rep", 0,
-                         "--candidates", ",".join(candidates_for(workload, engine)))
-            chosen = {e: find(results(s), workload, e, "sizing") for e in engines}
+                for candidate in candidates_for(workload, engine):
+                    if not any(r["candidate"] == candidate for r in find(results(s), workload, engine, "sizing")):
+                        take(["--workload", workload, "--engine", engine, "--kind", "sizing", "--rep", 0,
+                              "--candidates", candidate])
+        chosen = {}
+        for engine in engines:
+            tried = find(results(s), sized, engine, "sizing")
+            chosen[engine] = max(tried, key=lambda r: (rate_of(r), r["closed"]["ok_per_second"]))["candidate"] if tried else None
         for rep in range(1, min(args.reps, PLAN["repetitions"]) + 1):
-            for engine in engines if rep % 2 else list(reversed(engines)):
-                if find(results(s), workload, engine, "run", rep):
-                    continue
-                if not chosen[engine]:
-                    print(f"{workload} {engine}: no sizing result, skipped")
-                    continue
-                candidate = chosen[engine][-1]["best"]
-                extra = []
-                if workload == "w6":
-                    measured = [rate_of(r) for r in find(results(s), "w1", engine, "run")]
-                    capacity = statistics.median(measured) if measured else 0
-                    if not capacity:
-                        print(f"w6 {engine}: no W1 sustainable rate, not run")
+            # Java and the in-process host share a hold: the machine's speed
+            # moves by tens of percent between holds.
+            for group in (("java", "neura-inproc"), ("neura-oneshot",)):
+                trials = []
+                for engine in group if rep % 2 else reversed(group):
+                    if engine not in engines or find(results(s), workload, engine, "run", rep):
                         continue
-                    extra = ["--capacity", capacity]
-                take("--workload", workload, "--engine", engine, "--kind", "run", "--rep", rep,
-                     "--candidates", candidate, *extra)
+                    if not chosen[engine]:
+                        print(f"{workload} {engine}: no sizing result, skipped")
+                        continue
+                    extra = []
+                    if workload == "w6":
+                        measured = [rate_of(r) for r in find(results(s), "w1", engine, "run")]
+                        capacity = statistics.median(measured) if measured else 0
+                        if not capacity:
+                            print(f"w6 {engine}: no W1 sustainable rate, not run")
+                            continue
+                        extra = ["--capacity", capacity]
+                    trials.append(["--workload", workload, "--engine", engine, "--kind", "run", "--rep", rep,
+                                   "--candidates", chosen[engine], *extra])
+                if trials:
+                    take(*trials)
 
 
 # ------------------------------------------------------------------ report
@@ -603,7 +610,7 @@ def report(args):
                     reference_value = {f: statistics.median(value(workload, r, f) for r in base) for f in fields}
                 spread = [value(workload, r, "sustained") for r in found]
                 if workload == "w6":
-                    gate = all(passes("w1", r["overload"]["phases"][2]) for r in found)
+                    gate = all(passes("w1", [r["overload"]["phases"][2]]) for r in found)
                     p99 = statistics.median(r["overload"]["phases"][1]["p99_ms"] for r in found)
                     line = [workload, engine, str(len(found)), f"recovery {'pass' if gate else 'FAIL'}",
                             f"{cell(values['sustained'])} ({cell(min(spread))}-{cell(max(spread))})",

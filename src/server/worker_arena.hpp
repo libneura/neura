@@ -22,7 +22,7 @@
 
 namespace neura::server {
 
-inline constexpr std::size_t worker_arena_bytes = std::size_t{32} << 20;
+inline constexpr std::size_t worker_arena_bytes = std::size_t{4} << 20;
 inline constexpr std::size_t worker_arena_large = std::size_t{128} << 10;
 
 // Starts serving from a region of `capacity` bytes. Only for a process that

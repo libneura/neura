@@ -57,6 +57,15 @@ public:
     // Linux plain-HTTP-only mode. Its observer is owned by the responder
     // call, never shared with an independent reactor.
     ServeResult serve_observed(const ObservedTcpResponder&, std::stop_token close) &&;
+
+    // For an event loop that serves the connection itself (http_reactor.hpp).
+    // Whether it speaks only HTTP/1.1 over plain TCP.
+    bool plain_http1() const;
+    // The connection's limits, valid while this object lives.
+    const ConnectionLimits& limits() const;
+    // Gives up the non-blocking socket. This object keeps the S-4 slot until
+    // it is destroyed, which the caller does after closing the socket.
+    platform::native_socket release_socket();
 #endif
 
 private:

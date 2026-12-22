@@ -683,7 +683,8 @@ if(UNIX AND NOT EMSCRIPTEN)
     target_include_directories(neura_server_http PUBLIC src)
     neura_target_defaults(neura_server_http)
 
-    add_library(neura_server_listeners STATIC EXCLUDE_FROM_ALL src/server/http_listener.cpp)
+    # http_reactor.cpp is empty outside Linux.
+    add_library(neura_server_listeners STATIC EXCLUDE_FROM_ALL src/server/http_listener.cpp src/server/http_reactor.cpp)
     target_include_directories(neura_server_listeners PUBLIC src)
     target_link_libraries(neura_server_listeners PRIVATE neura_server_http)
     neura_target_defaults(neura_server_listeners)
@@ -2559,6 +2560,14 @@ if(BUILD_TESTING AND NEURA_SDK)
             set_tests_properties(server-http-tls PROPERTIES TIMEOUT 15)
         endif()
 
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_executable(neura_http_reactor_tests tests/server/http_reactor_tests.cpp)
+            target_link_libraries(neura_http_reactor_tests PRIVATE neura_server_listeners neura_server_http Threads::Threads)
+            neura_target_defaults(neura_http_reactor_tests)
+            add_test(NAME server-http-reactor COMMAND neura_http_reactor_tests)
+            set_tests_properties(server-http-reactor PROPERTIES TIMEOUT 120)
+        endif()
+
         add_executable(neura_http_listener_foreground tests/server/http_listener_foreground.cpp)
         target_link_libraries(neura_http_listener_foreground PRIVATE neura_server_listeners Threads::Threads)
         neura_target_defaults(neura_http_listener_foreground)
@@ -3020,6 +3029,20 @@ if(BUILD_TESTING AND NEURA_SDK)
             --source "${CMAKE_CURRENT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/server-host-test"
             ${NEURA_SERVER_HOST_TEST_OPTIONS})
         set_tests_properties(server-host PROPERTIES TIMEOUT 300)
+        # The wire, limit, deadline and drain tests again, served in process
+        # from one event loop and from three.
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            foreach(executors 1 3)
+                add_test(NAME server-host-executors-${executors} COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/server_host_test.py"
+                    --neura "$<TARGET_FILE:neura>" --host "$<TARGET_FILE:neura-server-host>"
+                    --source "${CMAKE_CURRENT_SOURCE_DIR}"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/server-host-executors-${executors}-test"
+                    "--host-options=--isolation=in-process --in-process-executors=${executors}"
+                    --only "test_basic,test_limits,test_step_limit,test_streaming,test_streamed_request_body,test_http_body_adapters,test_deadline_from_head,test_keep_alive_latency,test_admin,test_drain_waiting,test_drain_completes_responses,test_startup_check,test_in_process_deadline,test_in_process_slots,test_slow_bodies,test_out_of_descriptors")
+                set_tests_properties(server-host-executors-${executors} PROPERTIES TIMEOUT 300)
+            endforeach()
+        endif()
 
         if(TARGET neura_worker_mux_loop_tests)
             add_test(NAME server-mux-bodyless-app COMMAND "${Python3_EXECUTABLE}"

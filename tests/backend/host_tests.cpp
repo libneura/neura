@@ -802,6 +802,17 @@ NEURA_TEST(host, file_ids_are_limited_and_released_when_a_run_ends) {
     check_equal(open_descriptors(), baseline, "descriptors released");
     check_equal(as_i64(host.call("neura.fs.open", {text(dir / "f"), i32(0)}).value), std::int64_t{1},
                 "IDs restart in the next run");
+    // Also after a run that closed its files itself: the next run may be
+    // another client's, and must not learn how many this one opened.
+    host.services.end_run();
+    for (std::int64_t id = 1; id <= 3; ++id) {
+        expect_ok(host.call("neura.fs.open", {text(dir / "f"), i32(0)}), "open and close");
+        expect_ok(host.call("neura.fs.close", {i64(id)}), "close by the run");
+    }
+    host.services.end_run();
+    check_equal(as_i64(host.call("neura.fs.open", {text(dir / "f"), i32(0)}).value), std::int64_t{1},
+                "IDs start again after a run that left nothing open");
+    host.services.end_run();
 }
 
 // Connects a client to a fresh listener and accepts it; returns the

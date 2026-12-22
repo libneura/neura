@@ -118,7 +118,7 @@
             tier_steps_.region += count;
             region_counts_.program_steps += count;
             native_counts_.steps += count;
-            if (context.region) {
+            if (context.region && tier_->options().record_statistics) {
                 // The plan of the program last flushed to, kept: a block plan
                 // does not move once made.
                 if (context.region != tier3_plan_region_) {
@@ -1159,15 +1159,15 @@
         }
     }
 
-    // A native program entered at entries[entry_index] by the dispatcher: the
-    // checks run_program makes, then the IR runs until it ends. At every
-    // ending every frame is as tier 1 would have it, the innermost frame's
-    // block is where the run goes on, and the steps are in the run's.
-    RegionOutcome run_native_program(const tier3::Program& published, std::uint32_t entry_index, std::uint64_t allowance) {
+    // The code of `published` at entries[entry_index], once the innermost
+    // frame passes the checks run_program makes, or null when it does not.
+    // The code of an entry is made now if it is made on first use; an entry
+    // without machine code (`address` null, where native code runs) is
+    // refused.
+    bool tier3_admit(const tier3::Program& published, std::uint32_t entry_index, bool float_default,
+                     tier3::Program::EntryCode& selected) {
         const auto& initial = published.for_entry(entry_index);
-        tier3::Program::EntryCode selected{&initial, nullptr, entry_index};
-        // The code of the entry, made now if it is made on first use;
-        // an entry without it is refused.
+        selected = {&initial, nullptr, entry_index};
         if (tier3_native_ && initial.machine) {
             std::uint64_t bytes = 0;
             std::string failure;
@@ -1181,39 +1181,102 @@
         }
         const auto& code = *selected.program;
         const auto& entered = *code.ir.region;
-        const auto* address = selected.address;
-        const bool float_default = lift::float_environment_is_default();
-        {
-            auto frame = frames_.back();
-            const auto& entry = entered.entries[entry_index];
-            // Native float code (the program's, or an inline sqrt's) runs only
-            // in the default floating-point environment.
-            bool refuse = (entered.uses_float || code.ir.uses_float) && !float_default;
-            refuse = refuse || (tier3_native_ && code.machine && address == nullptr);
-            for (const auto slot : entry.reads) refuse = refuse || !frame.initialized[slot];
-            // The machine code of a function program's entry 0 takes the
-            // initialized flag of every slot but a parameter as 0, as a call
-            // leaves the callee's frame (jit/tier3_lower.cpp, simplify_phis).
-            if (tier3_native_ && code.machine && entered.program && entry.block == 0 && !refuse) {
-                refuse = tier3_any_initialized(frame.initialized, entered.parameter_count, entered.slot_widths.size());
-            }
-            // Every initialized slot narrower than 64 lanes fits its width
-            // (Region::narrow_slots); a 64-lane slot always does.
-            for (const auto& [slot, width] : entered.narrow_slots) {
-                if (refuse) break;
-                refuse = frame.initialized[slot] && (frame.slots[slot] >> width) != 0;
-            }
-            // NEURA_TIER3_VERIFY=1: the flags the image proves at this block
-            // (Region::Entry::flags) are the frame's.
-            if (code.verify && tier3_native_ && code.machine) tier3_check_flag_facts(entered, entry, frame.initialized);
-            refuse = refuse || frames_.size() + code.ir.max_inline_depth > limits_.max_frames;
-            refuse = refuse || !tier3_clean_entry(code.ir, selected.index, frame.slots, frame.initialized);
-            if (refuse) {
-                ++region_counts_.refused;
-                ++native_counts_.refused;
-                return {0, true};
-            }
+        auto frame = frames_.back();
+        const auto& entry = entered.entries[entry_index];
+        // Native float code (the program's, or an inline sqrt's) runs only
+        // in the default floating-point environment.
+        bool refuse = (entered.uses_float || code.ir.uses_float) && !float_default;
+        refuse = refuse || (tier3_native_ && code.machine && selected.address == nullptr);
+        for (const auto slot : entry.reads) refuse = refuse || !frame.initialized[slot];
+        // The machine code of a function program's entry 0 takes the
+        // initialized flag of every slot but a parameter as 0, as a call
+        // leaves the callee's frame (jit/tier3_lower.cpp, simplify_phis).
+        if (tier3_native_ && code.machine && entered.program && entry.block == 0 && !refuse) {
+            refuse = tier3_any_initialized(frame.initialized, entered.parameter_count, entered.slot_widths.size());
         }
+        // Every initialized slot narrower than 64 lanes fits its width
+        // (Region::narrow_slots); a 64-lane slot always does.
+        for (const auto& [slot, width] : entered.narrow_slots) {
+            if (refuse) break;
+            refuse = frame.initialized[slot] && (frame.slots[slot] >> width) != 0;
+        }
+        // NEURA_TIER3_VERIFY=1: the flags the image proves at this block
+        // (Region::Entry::flags) are the frame's.
+        if (code.verify && tier3_native_ && code.machine) tier3_check_flag_facts(entered, entry, frame.initialized);
+        refuse = refuse || frames_.size() + code.ir.max_inline_depth > limits_.max_frames;
+        return !refuse && tier3_clean_entry(code.ir, selected.index, frame.slots, frame.initialized);
+    }
+
+    // The native code of `function`'s program and the entry it has at
+    // `block`, or null: for a program that will not be formed again, which is
+    // most of what a warm image runs. It reads only what every run of the
+    // image shares (TierCache::final_program, the program's entries, its
+    // native code), so that a run's own block plans, one table per function
+    // and execution, are read for the blocks that run outside native code.
+    // The other programs are looked up in the plans, which count the arrivals
+    // that form them.
+    const tier3::Program* tier3_final_code(std::uint32_t function, std::uint32_t block, std::uint32_t& entry_index) {
+        const auto* program = tier_->final_program(function);
+        if (program == nullptr) return nullptr;
+        const auto* entry = program->entry_at(block);
+        if (entry == nullptr) return nullptr;
+        const auto* published = tier3_code(*program, false);
+        if (published == nullptr) return nullptr;
+        // As region_for does where it finds the program: the calls of the
+        // run enter this version from here on.
+        if (function >= function_programs_.size() || function_programs_[function] != program) use_program(function, *program);
+        entry_index = static_cast<std::uint32_t>(entry - program->entries.data());
+        return published;
+    }
+
+    // After an activation left native code: whether the run goes on in
+    // machine code at the innermost frame's block without a round of the
+    // dispatcher (run_regions), which would enter the same code. `selected`
+    // is that code. It asks what the dispatcher's loop asks before it enters
+    // a program: blocks left in the allowance (a request's next clock read),
+    // no open call budget, a program at this block with native code, and the
+    // entry's checks. The step limit is the entry's own checkpoint's, as it
+    // is there.
+    bool tier3_go_on(tier3::Context& context, tier3::Program::EntryCode& selected) {
+        if (context.C >= context.allowance || !tier3_shared_lookup() || finished_ || pending_ || tier0_workspace_.block) {
+            return false;
+        }
+        // A host request can have changed the floating-point environment;
+        // the dispatcher publishes the new one (tier3_publish).
+        if (lift::float_environment_is_default() != context.float_default) return false;
+        const auto frame = frames_.back();
+        std::uint32_t index = 0;
+        const auto* published = tier3_final_code(frame.function, frame.block, index);
+        return published && tier3_admit(*published, index, context.float_default, selected) && selected.program->machine;
+    }
+
+    // Whether native code may be entered by tier3_final_code: function
+    // programs run, whole chains of them (region_for's single-frame regions
+    // serve call budgets and fleets), and no check or scheduler looks at
+    // each activation.
+    bool tier3_shared_lookup() const {
+        return tier3_ && programs_ && !tier_check_ && !scheduler_ && frames_.budgets.empty();
+    }
+
+    // A native program entered at entries[entry_index] by the dispatcher: the
+    // checks run_program makes, then the code runs until it ends. An
+    // activation that ends by leaving, at a return into a caller without an
+    // activation or at a callee it could not enter, goes on in the native
+    // code there when it can (tier3_go_on): the machine stack is back where
+    // it was, and C, K and the room go on counting. At every ending every
+    // frame is as tier 1 would have it, the innermost frame's block is where
+    // the run goes on, and the steps are in the run's.
+    RegionOutcome run_native_program(const tier3::Program& published, std::uint32_t entry_index, std::uint64_t allowance) {
+        const bool float_default = lift::float_environment_is_default();
+        tier3::Program::EntryCode selected{};
+        if (!tier3_admit(published, entry_index, float_default, selected)) {
+            ++region_counts_.refused;
+            ++native_counts_.refused;
+            return {0, true};
+        }
+        const auto& initial = published.for_entry(entry_index);
+        const auto& code = *selected.program;
+        const auto& entered = *code.ir.region;
         ++region_counts_.entries;
         ++native_counts_.entered;
         if (selected.program != &initial) ++native_counts_.osr_entries;
@@ -1233,24 +1296,30 @@
         if (tier3_native_ && code.machine) {
             // The machine code, from the trampoline; an activation the
             // dispatcher entered ends its Return as a Leave.
-            context.native_depth = 1;
-            context.program = &code;
             context.run_constants = const_values_.data();
             context.functions = tier3_native_helpers_;
-            context.status = 0;
             context.frames = frames_.record();
             context.max_frames = limits_.max_frames;
             context.inline_calls = 0;
             context.inline_returns = 0;
-            context.native_frames = 0;
             context.sync_frames = &State::tier3_native_sync;
-            tier3_values(context, code);
-            tier3_native_frame(&context);
-            code.enter(context, address);
+            for (;;) {
+                const auto& running = *selected.program;
+                context.native_depth = 1;
+                context.native_frames = 0;
+                context.status = 0;
+                context.program = &running;
+                context.region = running.ir.region;
+                tier3_values(context, running);
+                tier3_native_frame(&context);
+                running.enter(context, selected.address);
+                result.outcome = static_cast<tier3::Outcome>(context.outcome);
+                if (result.outcome == tier3::Outcome::Return) result.outcome = tier3::Outcome::Leave;
+                if (result.outcome != tier3::Outcome::Leave || !tier3_go_on(context, selected)) break;
+                ++native_counts_.continued;
+            }
             region_counts_.calls += context.inline_calls;
             region_counts_.returns += context.inline_returns;
-            result.outcome = static_cast<tier3::Outcome>(context.outcome);
-            if (result.outcome == tier3::Outcome::Return) result.outcome = tier3::Outcome::Leave;
         } else {
             result = tier3::interpret(context, code, selected.index, false);
         }
@@ -1283,12 +1352,14 @@
         case tier3::Outcome::Return: throw std::logic_error("tier 3: the first activation returned a value");
         }
         const auto frame = frames_.back();
-        auto& ended = block_plan(frame.function, frame.block);
-        ++(deoptimized ? ended.region_deopts : ended.region_leaves);
-        // Per-block deoptimizations feed only the cache's statistics
-        // (TierCache::add_native_events), which drops them when it records
-        // none: no map node is made then.
-        if (deoptimized && tier_->options().record_statistics) ++native_deopts_[{frame.function, frame.block}];
+        // What each block did feeds only the cache's statistics
+        // (TierCache::add_region_events and add_native_events), which drops it
+        // when it records none: no plan is read and no map node is made then.
+        if (tier_->options().record_statistics) {
+            auto& ended = block_plan(frame.function, frame.block);
+            ++(deoptimized ? ended.region_deopts : ended.region_leaves);
+            if (deoptimized) ++native_deopts_[{frame.function, frame.block}];
+        }
         return {blocks, deoptimized};
     }
 

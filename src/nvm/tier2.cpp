@@ -2028,8 +2028,7 @@ void TierCache::add_region_events(const RegionCounts& counts, std::span<const Re
 
 TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint64_t arrivals) {
     if (const auto* fast = fast_programs_[function].load(std::memory_order_acquire); fast != nullptr) {
-        const auto* settled_null = reinterpret_cast<const tier2::Region*>(std::uintptr_t{1});
-        return {fast == settled_null ? nullptr : fast, true, 0};
+        return {fast == no_program() ? nullptr : fast, true, 0};
     }
     // With deferred proofs a program is checked again at arrivals that grow
     // by an eighth, and formed again only when an idle proof has settled one
@@ -2121,8 +2120,7 @@ TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint
                                                        : 0;
         if (!formation.region) {
             if (found.refresh_at == 0) {
-                fast_programs_[function].store(found.region ? found.region.get()
-                                                            : reinterpret_cast<const tier2::Region*>(std::uintptr_t{1}),
+                fast_programs_[function].store(found.region ? found.region.get() : no_program(),
                                                std::memory_order_release);
             }
             return {found.region.get(), true, found.refresh_at};
@@ -2169,8 +2167,7 @@ TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint
         return result;
     };
     if (!formation.region) {
-        fast_programs_[function].store(reinterpret_cast<const tier2::Region*>(std::uintptr_t{1}),
-                                       std::memory_order_release);
+        fast_programs_[function].store(no_program(), std::memory_order_release);
         ++statistics_.program_rejections[formation.reason];
         return settled({nullptr, true, 0});
     }

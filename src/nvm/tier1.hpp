@@ -244,6 +244,10 @@ struct NativeCounts {
     // Of the calls from cells, those made with native frames
     // (on unless NEURA_TIER3_NATIVE_FRAMES=0).
     std::uint64_t native_calls = 0;
+    // Activations that went on in native code where one before them left,
+    // without the dispatcher (State::tier3_go_on). `entered` and `left` do
+    // not count them.
+    std::uint64_t continued = 0;
 };
 
 struct TierStatistics {
@@ -429,6 +433,12 @@ public:
     // Only when TierOptions::programs is set.
     RegionResolution program(std::uint32_t function, std::uint64_t arrivals);
     bool programs() const { return options_.programs == TierOptions::Programs::On; }
+    // The program of `function` once it will not be formed again; null
+    // before that, and for a function that has none. Takes no lock.
+    const tier2::Region* final_program(std::uint32_t function) const {
+        const auto* found = fast_programs_[function].load(std::memory_order_acquire);
+        return found == no_program() ? nullptr : found;
+    }
 
     // Tier 3 (tier3.hpp). The mode the cache was made with, and the
     // checkpoint arrivals of a program (Region::program_id) counted so far:
@@ -596,6 +606,9 @@ private:
     std::unique_ptr<std::atomic<const tier2::Region*>[]> fast_regions_;
     // Function programs, by function, and the next program number.
     std::vector<RegionEntry> programs_;
+    // The programs that will not be formed again, or no_program(); null
+    // before that.
+    static const tier2::Region* no_program() { return reinterpret_cast<const tier2::Region*>(std::uintptr_t{1}); }
     std::unique_ptr<std::atomic<const tier2::Region*>[]> fast_programs_;
     std::atomic<bool> native_noted_{false};
     std::atomic<bool> jit_noted_{false};

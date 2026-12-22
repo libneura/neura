@@ -750,6 +750,22 @@ private:
                 }
             }
         }
+        // A host request served in place can wait, and its answer can collect:
+        // what the run needs then is what the frame holds. V7 checks that the
+        // request's state names every live reference; this, that the state is
+        // in the frame: nothing between its write-back and the request writes
+        // the frame or the heap, and both are in one block.
+        for (std::uint32_t b = 0; b < f_.blocks.size(); ++b) {
+            if (!reachable(b)) continue;
+            std::uint32_t written = none;  // the state in the frame since the block's last effect
+            for (const auto id : f_.blocks[b].insts) {
+                const auto& in = f_.insts[id];
+                if (host_request(in) && (written == none || written != in.state)) {
+                    fail("V3", at(id) + " is a host request without the write-back of its state before it");
+                }
+                if (effect(in)) written = in.op == Op::WriteBack ? in.state : none;
+            }
+        }
         for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
             const auto& in = f_.insts[id];
             if (block_of_[id] == none || !reachable(block_of_[id])) continue;

@@ -19,9 +19,12 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <optional>
+#include <thread>
 #ifndef _WIN32
+#include <sys/socket.h>
 #include <unistd.h>
 #endif
 
@@ -416,6 +419,137 @@ NEURA_TEST(tier3, only_a_plain_run_serves_host_requests_in_place) {
     check_equal(bench.run(2, &bench.native, true).error, std::string("a callback during a host request served in place"),
                 "no callback runs over native code");
 }
+
+// The check that follows an answer (the start of the next advance()) comes
+// before a trap that native code raises itself: a run cancelled while a
+// service answers ends as cancelled, wherever the next limit lies.
+NEURA_TEST(tier3, a_cancelled_host_request_served_in_place_comes_before_the_next_trap) {
+    Bench bench(native_host(environment));
+    std::atomic<bool> cancelled{false};
+    bench.warm();
+    bench.rounds = 3;
+    bench.prepare = [&] { cancelled = false; };
+    const auto whole = bench.run(0, nullptr, false);
+    std::size_t stopped = 0;
+    for (std::size_t at = 0; at < whole.requests.size(); ++at) {
+        bench.host.before = [&](std::uint64_t request, const HostRequest&) -> std::optional<HostCompletion> {
+            if (request == at) cancelled = true;
+            return std::nullopt;
+        };
+        for (std::uint64_t cells = 1; cells <= whole.result.peak_heap_cells; cells += 1 + cells / 25) {
+            const auto ended = bench.compare("cancelled in request " + std::to_string(at) + ", " + std::to_string(cells) + " cells",
+                                             [&](nvm::RunLimits& limits) {
+                                                 limits.request_cancelled = &cancelled;
+                                                 limits.max_heap_cells = cells;
+                                             });
+            stopped += ended.error == "request cancelled";
+        }
+    }
+    check(stopped > whole.requests.size(), "runs were cancelled");
+}
+
+// The handle limit, which the limits test above leaves out: arguments,
+// answers and the program's own allocations reach it.
+NEURA_TEST(tier3, host_requests_served_in_place_end_where_the_handle_limit_does) {
+    Bench bench(native_host(environment));
+    bench.warm();
+    bench.rounds = 3;
+    for (std::uint64_t handles = 1; handles <= 400; handles += 1 + handles / 60) {
+        bench.compare(std::to_string(handles) + " handles", [&](nvm::RunLimits& limits) { limits.max_handles = handles; });
+    }
+}
+
+#ifdef __linux__
+// The processor time, in nanoseconds, of every thread of the process but
+// `mine` and `client`; nothing where the kernel does not count it.
+std::optional<std::uint64_t> time_of_others(pid_t mine, pid_t client) {
+    std::uint64_t total = 0;
+    std::error_code gone;
+    for (const auto& task : fs::directory_iterator("/proc/self/task", gone)) {
+        const auto id = std::stol(task.path().filename().string());
+        if (id == mine || id == client) continue;
+        std::uint64_t spent = 0;
+        if (!(std::ifstream(task.path() / "schedstat") >> spent)) return std::nullopt;
+        total += spent;
+    }
+    return total;
+}
+
+// A request served in place can wait for a client for longer than a
+// collection takes. The concurrent collector's thread goes on meanwhile, with
+// copies the run made before, and nothing asks the waiting thread for
+// anything; the roots are read by the run itself at its next collection. So
+// what the program holds over the wait, in the frame that made the request
+// and in its callers', is there after it, as at tier 0.
+NEURA_TEST(tier3, a_collection_goes_on_while_a_host_request_served_in_place_waits) {
+    Bench bench(native_host(environment, true, "waits.nra"));
+    int ends[2];
+    check(::socketpair(AF_UNIX, SOCK_STREAM, 0, ends) == 0, "a socket pair");
+    std::atomic<pid_t> client_id{0};
+    // Asked for a number of bytes, it stalls, sends half, and stalls again.
+    std::thread client([&, end = ends[1]] {
+        client_id = ::gettid();
+        std::uint8_t wanted = 0;
+        while (::read(end, &wanted, 1) == 1) {
+            const std::string bytes(wanted, static_cast<char>('a' + wanted));
+            for (const std::size_t part : {bytes.size() / 2, bytes.size() - bytes.size() / 2}) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                if (::write(end, bytes.data(), part) != static_cast<ssize_t>(part)) return;
+            }
+        }
+    });
+    struct Join {
+        std::thread& client;
+        int* ends;
+        ~Join() {
+            ::close(ends[0]);
+            client.join();
+            ::close(ends[1]);
+        }
+    } const join{client, ends};
+    std::size_t waits = 0, worked = 0;
+    bool counted = true;
+    bench.host.before = [&](std::uint64_t at, const HostRequest& request) -> std::optional<HostCompletion> {
+        if (request.arguments.size() != 1) return std::nullopt;  // the write at the end of a round
+        const auto before = time_of_others(::gettid(), client_id);
+        const auto size = static_cast<std::uint8_t>(6 + at % 7);
+        std::string bytes(size, '\0');
+        check(::write(ends[0], &size, 1) == 1, "the client is asked");
+        check(::recv(ends[0], bytes.data(), size, MSG_WAITALL) == size, "the client answers");
+        const auto after = time_of_others(::gettid(), client_id);
+        ++waits;
+        counted = counted && before && after;
+        worked += before && after && *after > *before;
+        return HostCompletion::ok(text(std::move(bytes)));
+    };
+    bench.rounds = 24;
+    const Adjust concurrent = [](nvm::RunLimits& limits) { limits.gc = nvm::GCMode::Concurrent; };
+    for (int i = 0; i < 3; ++i) {
+        bench.run(2, &bench.native, false, concurrent);
+        bench.run(2, &bench.interpreted, false, concurrent);
+    }
+    const auto serial = bench.run(0, nullptr, false);
+    check(serial.error.empty() && serial.result.completed, "the program ends: " + serial.error);
+    const auto expected = bench.compare("concurrent collection", concurrent);
+    check_same(expected, serial, "concurrent against serial collection");
+    waits = worked = 0;
+    const auto served = bench.served();
+    check_same(bench.run(2, &bench.native, true, concurrent), serial, "waiting in native code");
+    if (native_runs()) check(bench.served() - served >= waits, "the waits were in native code");
+    if (counted) check(worked > 0, "the collector's thread worked in one of " + std::to_string(waits) + " waits");
+    // Timing a run makes its requests leave, and tells what its collector did.
+    nvm::TierTimes times(nvm::TierTimes::Clock::now());
+    check_same(bench.run(2, &bench.native, true, [&](nvm::RunLimits& limits) {
+        concurrent(limits);
+        limits.tier_times = &times;
+    }), serial, "timed");
+    const auto report = times.describe(nvm::TierTimes::Clock::now());
+    if (native_runs()) {
+        check(report.find("tier: concurrent GC: started ") != std::string::npos && report.find(", adopted 0,") == std::string::npos,
+              "collections used what the collector's thread had marked: " + report);
+    }
+}
+#endif
 
 NEURA_TEST(tier3, a_reused_execution_serves_host_requests_in_place) {
     Bench bench(native_host(environment));

@@ -1865,6 +1865,62 @@ def test_in_process_executors(args, image):
         host.stop()
 
 
+def test_in_process_waits_in_native_code(args, image):
+    # Reading a body and writing a response are served from inside native code
+    # (NVM.md, "Host requests in native code"), also when they wait for the
+    # client. The only event loop must change hands before such a wait.
+    if PROTOCOL == "h2c":
+        return  # Its connections keep a thread each.
+    host = Host(args, image, "--isolation=in-process", "--in-process-executors", "1", "--max-workers", "4",
+                "--max-client-workers", "4", "--config", "streamed_body=yes", "--no-startup-check",
+                "--admin-listen", "127.0.0.1:0", env={**os.environ, "NEURA_TIER3_COUNTS": "1"})
+
+    def begin(path, size, sent):
+        sock = socket.create_connection(("127.0.0.1", host.port), timeout=30)
+        sock.sendall(f"POST {path} HTTP/1.1\r\nHost: t\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n".encode())
+        sock.sendall(b"b" * sent)
+        return sock
+
+    def finish(sock, left):
+        sock.sendall(b"b" * left)
+        with sock:
+            return b"".join(iter(lambda: sock.recv(1 << 16), b""))
+
+    def handoffs():
+        return labelled_metric(host.ports["admin"], 'neura_inproc_executor_handoffs_total{cause="wait"}')
+
+    try:
+        for n in range(8):
+            answer = finish(begin("/upload", 300_000, 0), 300_000)
+            check(b"received 300000 in " in answer, f"upload {n}: {answer[-80:]}")
+        # Half a body, and a response of 4 MB that its client does not read.
+        for path, size, sent in (("/upload", 700_000, 350_000), ("/stream-first", 5, 5)):
+            before = handoffs()
+            sock = begin(path, size, sent)
+            deadline = time.time() + 5
+            while handoffs() == before and time.time() < deadline:
+                time.sleep(0.005)
+            check(handoffs() > before, f"{path}: the loop did not change hands before the wait")
+            times = []
+            for _ in range(20):
+                asked = time.time()
+                check(request(host.port, "POST", "/early", body=b"")[2] == b"early\n", f"beside a waiting {path}")
+                times.append(time.time() - asked)
+            check(max(times) < 1, f"requests waited behind {path}: {times}")
+            answer = finish(sock, size - sent)
+            wanted = b"received 700000 in " if path == "/upload" else b"read 5"
+            check(wanted in answer, f"{path} after its wait: {answer[-80:]}")
+    finally:
+        host.stop()
+    # A count of nearly every read and write says that the waiting ones, in
+    # the middle, were served in place too. Few other requests make so many.
+    served = sorted(int(line.rsplit("HostCalls=", 1)[1]) for line in host.stderr().splitlines() if "HostCalls=" in line)
+    if not served:
+        print("SKIP: this build runs no native code that could serve a request", flush=True)
+        return
+    check(served[-1] >= 3900 and any(650 <= count <= 1500 for count in served), f"requests served in place: {served}")
+
+
 def test_parallel_isolation(args, image):
     with tempfile.TemporaryDirectory(dir=args.work) as directory:
         host = Host(args, image, "--scheduler=parallel", "--scheduler-workers=2", "--isolation=in-process",
@@ -2224,7 +2280,8 @@ def main():
              test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check, test_host_memory_failure,
              test_in_process_resolver, test_in_process_deadline, test_in_process_static_arrays,
              test_in_process_connections_end, test_in_process_slots, test_in_process_trap_then_close,
-             test_in_process_admission, test_in_process_executors, test_parallel_isolation, test_record_replay, test_without_host, test_tls,
+             test_in_process_admission, test_in_process_executors,
+             test_in_process_waits_in_native_code, test_parallel_isolation, test_record_replay, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
              test_slow_bodies, test_out_of_descriptors, test_hostile_worker, test_worker_answers,
              test_confinement, test_worker_arena]
@@ -2235,6 +2292,7 @@ def main():
     # send succeeds and the request waits for its deadline (504). The retry
     # it checks is the host's own code, the same on every system.
     linux_only = {"test_in_process_resolver", "test_in_process_executors", "test_in_process_admission",
+                  "test_in_process_waits_in_native_code",
                   "test_dead_ready_worker", "test_zygote_restart", "test_process_bound", "test_refused_assignment",
                   "test_stopped_worker",
                   "test_slow_bodies", "test_out_of_descriptors", "test_confinement",

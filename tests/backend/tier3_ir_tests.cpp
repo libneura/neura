@@ -1154,12 +1154,6 @@ NEURA_TEST(tier3, the_verifier_rejects_a_crafted_violation_of_each_rule) {
     }
 }
 
-// V10 and V12 tie each heap access to the checks that make it safe
-// (docs/design/MemorySafety031.md, gaps 2 to 4): an element access or a
-// widening store names the bounds check of its own index against the length
-// of the entry it accesses, and a read or write at a fixed offset of an entry
-// has a dominating kind check of that entry whose test admits only entries
-// with those words.
 NEURA_TEST(tier3, the_verifier_ties_a_host_request_to_its_test_and_its_answer) {
     const auto all = everything(environment);
     const auto request = [](const t3::Function& ir, const t3::Inst& in) {
@@ -1208,6 +1202,75 @@ NEURA_TEST(tier3, the_verifier_ties_a_host_request_to_its_test_and_its_answer) {
     });
 }
 
+// A request served in place can wait for its client, and the collection its
+// answer can cause takes the run's references from the frames (V7): the
+// request's state has to be in the frame.
+NEURA_TEST(tier3, the_verifier_wants_the_frame_written_before_a_host_request) {
+    const auto all = everything(environment);
+    const auto request = [](const t3::Function& ir) {
+        return locate(ir, [&](const t3::Inst& in) {
+            return in.op == t3::Op::Helper && ir.exits.at(in.aux)->kind == nvr::ExitKind::Host;
+        });
+    };
+    const auto found = find_ir(all, [&](const t3::Function& ir) { return request(ir).found(); });
+    check(found.ir != nullptr, "an IR with a host request");
+    const auto at = request(*found.ir);
+    const auto write_back = [&](const t3::Function& ir) {
+        const auto& insts = ir.blocks[at.block].insts;
+        for (auto k = static_cast<std::size_t>(at.index); k-- > 0;) {
+            if (ir.insts[insts[k]].op == t3::Op::WriteBack) return k;
+        }
+        throw std::runtime_error("no write-back before the request");
+    };
+    const auto reported = [&](const std::string& label, const std::function<void(t3::Function&)>& change) {
+        auto copy = *found.ir;
+        change(copy);
+        const auto violations = t3::verify(*found.image, copy);
+        const bool found_it = std::ranges::any_of(violations, [](const std::string& violation) {
+            return violation.starts_with("V3") && violation.find("a host request without the write-back") != std::string::npos;
+        });
+        return std::pair{found_it, label + (violations.empty() ? ": nothing reported" : ": " + violations.front())};
+    };
+    const auto rejected = [&](const std::string& label, const std::function<void(t3::Function&)>& change) {
+        const auto [found_it, text] = reported(label, change);
+        check(found_it, text);
+    };
+    check(t3::verify(*found.image, *found.ir).empty(), "the unmodified IR verifies");
+    rejected("no write-back", [&](t3::Function& broken) {
+        auto& insts = broken.blocks[at.block].insts;
+        insts.erase(insts.begin() + static_cast<std::ptrdiff_t>(write_back(broken)));
+    });
+    rejected("a write-back after the request", [&](t3::Function& broken) {
+        auto& insts = broken.blocks[at.block].insts;
+        const auto from = insts.begin() + static_cast<std::ptrdiff_t>(write_back(broken));
+        std::rotate(from, from + 1, insts.begin() + static_cast<std::ptrdiff_t>(at.index) + 1);
+    });
+    rejected("the write-back of another state", [&](t3::Function& broken) {
+        const auto back = broken.blocks[at.block].insts[write_back(broken)];
+        auto other = broken.states[broken.insts[back].state];
+        broken.insts[back].state = static_cast<std::uint32_t>(broken.states.size());
+        broken.states.push_back(std::move(other));
+    });
+    rejected("a state operation in between", [&](t3::Function& broken) {
+        auto operation = broken.insts[at.id];
+        operation.op = t3::Op::StateCall;
+        insert(broken, at.block, at.index, std::move(operation));
+    });
+    const auto [refused, text] = reported("a constant in between", [&](t3::Function& changed) {
+        t3::Inst constant;
+        constant.op = t3::Op::Const;
+        constant.type = {t3::Type::Int, 64};
+        insert(changed, at.block, at.index, std::move(constant));
+    });
+    check(!refused, text);
+}
+
+// V10 and V12 tie each heap access to the checks that make it safe
+// (docs/design/MemorySafety031.md, gaps 2 to 4): an element access or a
+// widening store names the bounds check of its own index against the length
+// of the entry it accesses, and a read or write at a fixed offset of an entry
+// has a dominating kind check of that entry whose test admits only entries
+// with those words.
 NEURA_TEST(tier3, the_verifier_ties_each_heap_access_to_its_own_checks) {
     const auto all = everything(environment);
     const auto checked_element = [](const t3::Function& ir, const t3::Inst& in) {

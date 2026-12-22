@@ -249,8 +249,13 @@ func TestBusyConnectionIsCounted(t *testing.T) {
 			addr, stop := controlServer(t, "-control-delay-every", "1", "-control-delay", "10ms")
 			m := generate(t, addr, engine, "-conns", "1", "-warmup", "0", "-duration", "0.5", "-rate", "200", "-timeout", "60s")
 			// Slot i (0..99) is due at 5i ms and answered at 10(i+1) ms: latency 10+5i ms.
-			for key, want := range map[string]float64{"p50_ms": 10 + 5*49, "p99_ms": 10 + 5*98, "conn_wait_max_ms": 5 * 99} {
-				if got := num(t, m, key); got < want*0.99 || got > want*slack()+1 {
+			// Every exchange before it adds its own wake-ups, for which 1 ms is allowed.
+			for key, slot := range map[string]float64{"p50_ms": 49, "p99_ms": 98, "conn_wait_max_ms": 99} {
+				want := 10 + 5*slot
+				if key == "conn_wait_max_ms" {
+					want = 5 * slot
+				}
+				if got := num(t, m, key); got < want*0.99 || got > want+(slot+1)*(slack()-0.05) {
 					t.Errorf("%s = %v, want %v", key, got, want)
 				}
 			}

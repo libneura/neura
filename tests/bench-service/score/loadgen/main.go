@@ -390,7 +390,7 @@ func (cfg *config) chooseEngine() error {
 	stream := cfg.workload == "w9" || cfg.workload == "w10"
 	switch cfg.engine {
 	case "auto":
-		cfg.engine = map[string]string{"w1": "poll", "w4": "poll", "w8": "poll", "w2": "wait", "w3": "wait", "w7": "wait"}[cfg.workload]
+		cfg.engine = map[string]string{"w1": "poll", "w2": "poll", "w3": "net", "w4": "poll", "w7": "wait", "w8": "poll"}[cfg.workload]
 		if cfg.engine == "" {
 			cfg.engine = "net"
 		}

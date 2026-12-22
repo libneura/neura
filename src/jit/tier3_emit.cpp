@@ -2340,7 +2340,7 @@ private:
         }
         if (test.types.size() == 1) {
             a_.alu(Alu::cmp, S32, Mem::at(e, static_cast<std::int32_t>(H::type_offset())), imm32(test.types.front()));
-            a_.jcc(Cond::ne, fail);
+            a_.jcc((std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 19) ? Cond::b : Cond::ne, fail);
             return;
         }
         a_.mov(S32, t, Mem::at(e, static_cast<std::int32_t>(H::type_offset())));
@@ -3319,7 +3319,7 @@ private:
             a_.mov(S32, w, Mem::at(s));
             a_.mov(S32, page, Mem::at(s, n, 1, -4));
             a_.mov(S32, Mem::at(e), w);
-            a_.mov(S32, Mem::at(e, n, 1, -4), page);
+            if (!(std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 18)) a_.mov(S32, Mem::at(e, n, 1, -4), page);
             a_.jmp(copied);
             // One to three: the first, the middle and the last byte.
             a_.bind(tiny);
@@ -3330,7 +3330,7 @@ private:
             a_.mov(S64, page, n);
             a_.shift(Shift::shr, S64, page, Imm8{1});
             a_.movzx(S32, w, S8, Mem::at(s, page, 1, 0));
-            a_.mov(S8, Mem::at(e, page, 1, 0), w);
+            if (!(std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 17)) a_.mov(S8, Mem::at(e, page, 1, 0), w);
             a_.movzx(S32, w, S8, Mem::at(s, n, 1, -1));
             a_.mov(S8, Mem::at(e, n, 1, -1), w);
             a_.bind(copied);
@@ -3750,7 +3750,7 @@ private:
                         a_.imul(size, d, d, imm32(step.b_value));
                     }
                 }
-                if (w != 32) mask(d, w);
+                if (w != 32 && !(std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 16)) mask(d, w);
                 return;
             case Opcode::Negate:
                 a_.neg(S64, d);
@@ -3939,7 +3939,7 @@ private:
         case Opcode::ShiftRight: return shift(in, step, o, fail);
         case Opcode::Index:
             if (step.sign_index) {
-                if (w == 32) a_.movsxd(d, o.a);
+                if (w == 32) { if ((std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 20)) { a_.mov(S32, d, o.a); a_.alu(Alu::and_, S32, d, Imm32{0x7FFFFFFF}); } else a_.movsxd(d, o.a); }
                 else sign_extend(d, w, fits_a);
                 return;
             }
@@ -4263,7 +4263,7 @@ private:
             const auto count = Imm8{static_cast<std::uint8_t>(c)};
             if (left) {
                 if (w == 32) {
-                    shift_left(S32, d, count.value);
+                    shift_left((std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 21) ? S64 : S32, d, count.value);
                     return;
                 }
                 if (c != 0) a_.shift(Shift::shl, S64, d, count);

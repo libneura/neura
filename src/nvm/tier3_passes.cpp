@@ -458,6 +458,8 @@ bool commutes(lift::Opcode op) {
     case Opcode::BitAnd:
     case Opcode::BitOr:
     case Opcode::BitXor: return true;
+    case Opcode::Subtract: return (std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 15);
+    case Opcode::Less: return (std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 15);
     default: return false;
     }
 }
@@ -470,7 +472,7 @@ bool commutes(lift::Opcode op) {
 bool commute(Inst& in) {
     if (in.op != Op::Lift || in.operands[1] == none || !commutes(in.lifted.op)) return false;
     std::swap(in.operands[0], in.operands[1]);
-    if (in.lifted.op == lift::Opcode::NotEqual && in.guard != none) in.imm ^= 1U;
+    if (in.lifted.op == lift::Opcode::NotEqual && in.guard != none && !(std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 100)) in.imm ^= 1U;
     return true;
 }
 

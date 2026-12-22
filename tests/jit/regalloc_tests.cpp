@@ -444,6 +444,73 @@ void state_only_phis_take_registers_left_over_test(RegClass cls) {
     expect(exit_stores == kState, name + "the exit stores each value once, not " + std::to_string(exit_stores) + " values");
 }
 
+// Values that a loop with a call keeps in memory, each redefined on one side
+// of a branch and passed on by the other: the merge's phi, the loop's phi and
+// their inputs never live at once, so they share a native slot and neither
+// the merge nor the back edge copies memory to memory.
+void phis_in_memory_share_a_slot_test(RegClass cls) {
+    Builder b;
+    const auto entry = b.block(), header = b.block(1), side = b.block(1);
+    // `past` and `latch` split the edges past the side block and to the head.
+    const auto past = b.block(1), merge = b.block(1), latch = b.block(1), exit = b.block();
+    b.edge(entry, header);
+    b.edge(header, side);
+    b.edge(header, past);
+    b.edge(past, merge);
+    b.edge(side, merge);
+    b.edge(merge, latch);
+    b.edge(latch, header);
+    b.edge(merge, exit);
+    constexpr std::size_t kValues = 6;
+    std::vector<VReg> initial, phis, next, merged;
+    for (std::size_t i = 0; i < kValues; ++i) {
+        initial.push_back(b.value(cls));
+        phis.push_back(b.value(cls));
+        next.push_back(b.value(cls));
+        merged.push_back(b.value(cls));
+        b.inst(entry, {reg(initial[i])}, {});
+        b.phi(header, phis[i], {initial[i], merged[i]});
+        b.phi(merge, merged[i], {phis[i], next[i]});
+    }
+    std::vector<Operand> states, after;
+    for (std::size_t i = 0; i < kValues; ++i) {
+        states.push_back(any(phis[i]));
+        after.push_back(any(merged[i]));
+    }
+    const auto calls = [&](std::uint32_t block, const std::vector<Operand>& state) {
+        auto& call = b.inst(block, {}, {}, state);
+        call.clobbers_gpr = kDesignGpr;
+        call.clobbers_xmm = kDesignXmm;
+    };
+    calls(header, states);
+    for (std::size_t i = 0; i < kValues; ++i) b.inst(side, {reg(next[i])}, {});
+    // The call keeps the new values in memory too, within a hole of the phis'
+    // lifetimes.
+    std::vector<Operand> redefined;
+    for (const auto v : next) redefined.push_back(any(v));
+    calls(side, redefined);
+    b.inst(past, {}, {});
+    b.inst(latch, {}, {});
+    calls(merge, after);
+    // A frame state is all that names the values: where an instruction read
+    // them, behind the loop too, the scan would give the phis registers.
+    b.inst(exit, {}, {}, after);
+    const std::string name = cls == RegClass::Gpr ? "phis in memory, gpr: " : "phis in memory, xmm: ";
+    const auto a = verified(b.f, name + "allocation");
+    if (a.blocks.size() != 7) return;
+    std::size_t reads = 0;
+    const auto count = [&](const std::vector<Move>& moves) {
+        reads += static_cast<std::size_t>(std::count_if(moves.begin(), moves.end(), [](const Move& m) {
+            return m.from.kind != LocKind::Reg;
+        }));
+    };
+    for (const auto block : {header, side, past, merge, latch}) {
+        for (const auto& edge : a.blocks[block].edges) count(edge);
+    }
+    expect(reads == 0, name + "the loop's edges read memory " + std::to_string(reads) + " times");
+    expect(a.stack_slots == kValues, name + std::to_string(a.stack_slots) + " native slots");
+}
+
 // (a, b) = (b, a) around a loop, and (a, b, c) = (b, c, a): the back edge's
 // moves form a cycle that goes through the scratch register.
 void cycle_test(RegClass cls, std::size_t length) {
@@ -2216,6 +2283,8 @@ int main(int argc, char** argv) {
     loop_carried_test();
     stored_once_test();
     state_only_phis_leave_the_loop_registers_test();
+    phis_in_memory_share_a_slot_test(RegClass::Gpr);
+    phis_in_memory_share_a_slot_test(RegClass::Xmm);
     state_only_phis_take_registers_left_over_test(RegClass::Gpr);
     state_only_phis_take_registers_left_over_test(RegClass::Xmm);
     cycle_test(RegClass::Gpr, 2);

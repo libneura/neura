@@ -72,7 +72,7 @@ public final class TomcatRecord extends HttpServlet {
         if (password == null || password.isEmpty()) throw new IllegalArgumentException("NEURA_W2_PASSWORD required");
         var settings = new HikariConfig();
         settings.setJdbcUrl("jdbc:postgresql://127.0.0.1:" + dbPort
-                + "/w2?sslmode=disable&prepareThreshold=0&connectTimeout=1&socketTimeout=2");
+                + "/w2?sslmode=disable&connectTimeout=1&socketTimeout=2");
         settings.setUsername("w2_reader");
         settings.setPassword(password);
         settings.setReadOnly(true);

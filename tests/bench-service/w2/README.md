@@ -64,11 +64,13 @@ build/neura build tests/bench-service/w2/record.nra -o build/w2-record.nvr
 Java keeps Tomcat and virtual-thread settings from W1. The reference
 uses JDBC 42.7.15 and HikariCP 7.0.2 plus their locked runtime
 dependencies. The pool admits up to 8 active and 64 waiting DB
-requests, with a 1 s acquire timeout. It disables cross-request query
-preparation via the driver's `prepareThreshold=0`. Neura uses the
-native SQL pool; pin provider and record lease/reset/driver round
-trips. Those differences are measured service behavior, not grounds
-for silently changing budgets. With 64 generator lanes the additional
+requests, with a 1 s acquire timeout. The JDBC driver runs with its
+default `prepareThreshold`, so it prepares a statement on the server
+after repeated use; earlier versions set 0, which turned a default off
+and handicapped Java. Neura uses the native SQL pool as it ships; pin
+providers and record lease/reset/driver round trips. Those differences
+are measured service behavior, not grounds for silently changing
+budgets. With 64 generator lanes the additional
 pool waiter cap is a safety fence, not a normal throttling goal.
 
 ```sh

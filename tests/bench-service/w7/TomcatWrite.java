@@ -110,7 +110,7 @@ public final class TomcatWrite extends HttpServlet {
         if (password == null || password.isEmpty()) throw new IllegalArgumentException("NEURA_W7_PASSWORD required");
         var settings = new HikariConfig();
         settings.setJdbcUrl("jdbc:postgresql://127.0.0.1:" + dbPort
-                + "/w7?sslmode=disable&prepareThreshold=0&connectTimeout=1&socketTimeout=2");
+                + "/w7?sslmode=disable&connectTimeout=1&socketTimeout=2");
         settings.setUsername("w7_writer");
         settings.setPassword(password);
         settings.setReadOnly(false);

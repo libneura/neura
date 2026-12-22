@@ -29,6 +29,22 @@ one hold of one machine (a few minutes each; a scheduler may stop a hold
 at 10). Run the same command again to resume: recorded sizing is kept, a
 repetition is skipped only if one hold has all its engines, and a ratio is
 never taken across holds or CPUs.
+
+Every result records hashes of the host binaries, images, Java classes and
+jars, the JDK version, the generator, the runner, the plan and the CPU
+model. `run` and `report` refuse a set that mixes them. Java's sizing does
+not depend on the Neura part, so it can be done before a merge
+(`run --sizing-only --engines java`).
+
+A workload counts only if neither side failed a gate in any repetition
+(commit audit, recovery, wrong answers, a crash, no passing rate). The
+report prints a North Star score only when all ten workloads count.
+
+`confirm --workloads w1 --engines java,neura-inproc` holds each engine at
+its sustained rate for 15 minutes (design 14.7). It is separate because of
+machine time and does not fit a lock that stops a hold at 10 minutes. A
+public claim needs it; an internal score does not.
+
 W2 and W7 need PostgreSQL 16 binaries in `/usr/lib/postgresql/16/bin`; the
 runner creates its own cluster under `OUT/pg` with default durability.
 

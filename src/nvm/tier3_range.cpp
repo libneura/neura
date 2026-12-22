@@ -1008,51 +1008,63 @@ Round eliminate(Function& f, const Cfg& cfg, const Analysis& analysis, Counts& c
                 }
                 // Fall through to check strength-reduction of now-unchecked ops.
             }
-            if (in.op == Op::Lift && (in.flags & Checked) == 0 && in.lifted.op == lift::Opcode::Divide &&
-                in.lifted.is_signed && in.operands[0] != none && in.operands[1] != none &&
-                f.insts[in.operands[1]].op == Op::Const) {
-                const auto d = f.insts[in.operands[1]].imm;
+            // A signed division, remainder or right shift of values that are
+            // never negative is the unsigned one, which needs no correction
+            // for the sign; by a power of two it is a shift or a mask.
+            if (in.op == Op::Lift && (in.flags & Checked) == 0 && in.lifted.is_signed &&
+                in.lifted.format == lift::FloatType::None && in.operands[0] != none &&
+                in.operands[1] != none &&
+                (in.lifted.op == lift::Opcode::Divide || in.lifted.op == lift::Opcode::Remainder ||
+                 in.lifted.op == lift::Opcode::ShiftRight)) {
+                const bool shifts = in.lifted.op == lift::Opcode::ShiftRight;
+                const bool divides = in.lifted.op == lift::Opcode::Divide;
                 const auto w = in.lifted.width;
-                if (d >= 2 && (d & (d - 1)) == 0 && d < (std::uint64_t{1} << (w - 1))) {
-                    const auto x = analysis.refined(in.operands[0], node);
-                    const auto dx = declared_width(f, in.operands[0]);
-                    const auto sx = signed_view(x, dx, w);
-                    if (sx && sx->lo >= 0) {
-                        const auto shift = static_cast<std::uint64_t>(std::countr_zero(d));
-                        Inst k;
-                        k.op = Op::Const;
-                        k.type = {Type::Int, static_cast<std::uint8_t>(w)};
-                        k.imm = shift;
-                        k.origin_block = in.origin_block;
-                        k.origin_function = in.origin_function;
-                        const auto k_id = static_cast<std::uint32_t>(f.insts.size());
-                        f.insts.push_back(std::move(k));
-                        repl.grow(f.insts.size());
-                        gone.push_back(0);
-                        inserted_consts.emplace_back(b, id, k_id);
-                        // Re-fetch `in` since f.insts may have reallocated.
-                        auto& div_inst = f.insts[id];
-                        div_inst.lifted.op = lift::Opcode::ShiftRight;
-                        div_inst.lifted.is_signed = false;
-                        div_inst.operands[1] = k_id;
-                        ++counts["strength.sdiv_pow2"];
-                        round.changed = true;
-                    }
+                const auto view = [&](std::uint32_t v) {
+                    return signed_view(analysis.refined(v, node), declared_width(f, v), w);
+                };
+                const auto x = view(in.operands[0]);
+                const auto y = shifts ? std::nullopt : view(in.operands[1]);
+                if (!x || x->lo < 0 || (!shifts && (!y || y->lo < 1))) continue;
+                round.changed = true;
+                in.lifted.is_signed = false;
+                const auto& by = f.insts[in.operands[1]];
+                if (shifts || by.op != Op::Const || !std::has_single_bit(by.imm)) {
+                    ++counts["strength.unsigned"];
+                    continue;
                 }
+                Inst k;
+                k.op = Op::Const;
+                k.type = {Type::Int, static_cast<std::uint8_t>(w)};
+                k.imm = divides ? static_cast<std::uint64_t>(std::countr_zero(by.imm)) : by.imm - 1;
+                k.origin_block = in.origin_block;
+                k.origin_function = in.origin_function;
+                const auto k_id = static_cast<std::uint32_t>(f.insts.size());
+                f.insts.push_back(std::move(k));
+                repl.grow(f.insts.size());
+                gone.push_back(0);
+                inserted_consts.emplace_back(b, id, k_id);
+                // f.insts may have moved: no use of `in` from here on.
+                auto& out = f.insts[id];
+                out.lifted.op = divides ? lift::Opcode::ShiftRight : lift::Opcode::BitAnd;
+                out.operands[1] = k_id;
+                ++counts[divides ? "strength.sdiv_pow2" : "strength.srem_pow2"];
                 continue;
             }
-            // An unchecked unsigned conversion of a value that already fits
-            // its target, or a low-bit mask that keeps every bit the value
-            // can have, leaves the word as it was: use the operand. Unsigned
-            // values are held zero-extended, so the bits are the same at
+            // An unchecked conversion of a value that is not negative and
+            // already fits its target, or a low-bit mask that keeps every bit
+            // the value can have, leaves the word as it was: use the operand.
+            // Values are held zero-extended, so the bits are the same at
             // either width.
             if (in.op == Op::Lift && (in.flags & Checked) == 0 && tracked(in) && in.operands[0] != none &&
                 f.insts[in.operands[0]].type.type == Type::Int) {
                 std::uint32_t same = none;
-                if (in.lifted.op == lift::Opcode::ConvertInteger && !in.lifted.is_signed && !in.lifted.to_signed &&
-                    in.lifted.to_width != 0) {
+                if (in.lifted.op == lift::Opcode::ConvertInteger && in.lifted.to_width != 0) {
                     const auto x = analysis.refined(in.operands[0], node);
-                    if (!x.bottom && x.u.lo >= 0 && x.u.hi <= umax(in.lifted.to_width)) same = in.operands[0];
+                    const auto value = in.lifted.is_signed
+                                           ? signed_view(x, declared_width(f, in.operands[0]), in.lifted.width)
+                                           : x.bottom ? std::nullopt : std::optional<Iv>(x.u);
+                    const auto most = in.lifted.to_signed ? smax(in.lifted.to_width) : umax(in.lifted.to_width);
+                    if (value && value->lo >= 0 && value->hi <= most) same = in.operands[0];
                 } else if (in.lifted.op == lift::Opcode::BitAnd && in.operands[1] != none &&
                            f.insts[in.operands[1]].type.type == Type::Int) {
                     for (unsigned side = 0; side < 2 && same == none; ++side) {

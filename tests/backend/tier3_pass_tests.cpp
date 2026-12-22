@@ -1290,6 +1290,50 @@ NEURA_TEST(tier3, a_low_word_mask_of_a_wrapping_sum_of_two_words_becomes_the_32_
     check_equal(ir.count_of("narrow.wrapping"), std::uint64_t{2}, "two folds are counted");
 }
 
+NEURA_TEST(tier3, signed_operations_on_values_that_are_never_negative_take_their_unsigned_forms) {
+    Straight s(2, 32);
+    auto& ir = s.ir;
+    const auto x = s.entry.slot[0];
+    const auto y = s.entry.slot[1];
+    const auto positive = masked(ir, s.body, x, 0x7fffffffU);
+    const auto divisor = ir.lift(s.body, Opcode::BitOr, false, masked(ir, s.body, y, 0xff), ir.konst(s.body, 1));
+    const auto by = [&](Opcode op, std::uint32_t a, std::uint32_t b) { return ir.lift(s.body, op, true, a, b); };
+    const auto divide = by(Opcode::Divide, positive, ir.konst(s.body, 10));
+    const auto remainder = by(Opcode::Remainder, positive, divisor);
+    const auto shift = by(Opcode::ShiftRight, positive, ir.konst(s.body, 3));
+    const auto divide_by_8 = by(Opcode::Divide, positive, ir.konst(s.body, 8));
+    const auto remainder_by_8 = by(Opcode::Remainder, positive, ir.konst(s.body, 8));
+    // x can be negative; -8 is; 2^31 is the minimum.
+    const auto any_divide = by(Opcode::Divide, x, ir.konst(s.body, 10));
+    const auto any_remainder = by(Opcode::Remainder, x, ir.konst(s.body, 8));
+    const auto any_shift = by(Opcode::ShiftRight, x, ir.konst(s.body, 3));
+    const auto by_negative = by(Opcode::Remainder, positive, ir.konst(s.body, 0xfffffff8U));
+    const auto by_minimum = by(Opcode::Divide, positive, ir.konst(s.body, 0x80000000U));
+    // A conversion keeps the word of a value that is not negative and fits;
+    // not of one that can be negative, and not of one past the target.
+    const auto widened = ir.convert(s.body, 32, true, 64, true, positive, false, t3::none);
+    const auto reads_widened = ir.lift(s.body, Opcode::BitXor, false, widened, widened, false, t3::none, 64);
+    const auto any_widened = ir.convert(s.body, 32, true, 64, true, x, false, t3::none);
+    const auto truncated = ir.convert(s.body, 32, true, 8, true, masked(ir, s.body, y, 0xff), false, t3::none);
+    end_straight(s);
+    ir.expect_valid("before");
+    run_elimination(ir);
+    const auto is = [&](std::uint32_t id, Opcode op, bool is_signed) {
+        return ir.f.insts[id].lifted.op == op && ir.f.insts[id].lifted.is_signed == is_signed;
+    };
+    const auto constant = [&](std::uint32_t id) { return ir.f.insts[ir.f.insts[id].operands[1]].imm; };
+    check(is(divide, Opcode::Divide, false) && is(remainder, Opcode::Remainder, false) &&
+              is(shift, Opcode::ShiftRight, false), "the three operations on values that are never negative are unsigned");
+    check(is(divide_by_8, Opcode::ShiftRight, false) && constant(divide_by_8) == 3, "a division by 8 is a shift by 3");
+    check(is(remainder_by_8, Opcode::BitAnd, false) && constant(remainder_by_8) == 7, "a remainder by 8 is a mask of 7");
+    check(is(any_divide, Opcode::Divide, true) && is(any_remainder, Opcode::Remainder, true) &&
+              is(any_shift, Opcode::ShiftRight, true), "a dividend that can be negative keeps the signed forms");
+    check(is(by_negative, Opcode::Remainder, true) && is(by_minimum, Opcode::Divide, true),
+          "and so does a divisor that is negative");
+    check(!ir.present(widened) && ir.f.insts[reads_widened].operands[0] == positive, "a widened value is its operand");
+    check(ir.present(any_widened) && ir.present(truncated), "a conversion that changes the word stays");
+}
+
 NEURA_TEST(tier3, a_division_by_a_variable_keeps_both_checks_and_one_by_a_value_that_excludes_them_loses_them) {
     Straight s(2, 32);
     auto& ir = s.ir;

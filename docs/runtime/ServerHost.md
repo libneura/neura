@@ -217,15 +217,18 @@ A request leases a runner slot for its run: the service registry, the image's bi
 
 #### Event loops
 
-By default each connection has a thread, which sleeps and wakes once per request. With `--in-process-executors` a plain HTTP/1.1 connection belongs to one of N event loops for its life. The loop's thread waits for all its connections at once and runs a request to the end of its response before the next. HTTPS connections, and every connection under `--h2c`, keep a thread each.
+By default each connection has a thread, which sleeps and wakes once per request. With `--in-process-executors` a plain HTTP/1.1 connection belongs to one of N event loops. The loop's thread waits for all its connections at once and runs a request to the end of its response before the next. HTTPS connections, and every connection under `--h2c`, keep a thread each.
 
 One request does not hold up the others of its loop:
 
-- Before a wait (a request body that has not arrived, a client that does not read, an S-1 slot, a commit or a write on an SQLite pool, any statement on a PostgreSQL pool, a sleep, a file or network service), its thread hands the loop to another thread and goes on with that request alone. A request of an image with tasks, of the parallel scheduler, or with `--record-dir` does so before it runs.
+- Before a wait (a request body that has not arrived, a client that does not read, a commit or a write on an SQLite pool, any statement on a PostgreSQL pool, a sleep, a file or network service), its thread hands the loop to another thread and goes on with that request alone. A request of an image with tasks, of the parallel scheduler, or with `--record-dir` does so before it runs.
 - A monitor hands over the loop of a request that has run for one to two milliseconds while other connections of the loop have input.
-- Each connection gets one request per turn of its loop, however many it has pipelined.
+- The clients (addresses) that have complete requests are served in turn, one request each. Within a client the connections take turns too, however many requests one has pipelined.
+- A loop that has more to do than it gets done gives connections to a loop that sleeps. They stay there. A connection moves only between its requests.
 
-A request never moves to another thread, and requests of one connection stay in order. The limits and deadlines are those of the default; an idle connection holds no thread, so the threads are bounded by the loops, the requests being served or waiting for admission or a body, and a few spares. `neura_inproc_executor_connections`, `neura_inproc_executor_threads` and `neura_inproc_executor_handoffs_total` (by `cause`, `wait` or `long`) are on `/metrics`.
+The limits and deadlines are those of the default. The loop asks for a request's S-1 slot when a thread of the default mode would: when its head is complete, or with a body when that begins, and not when its turn comes. So a request in a loop's queue holds one of the S-1 slots and counts against S-16, or it waits in S-3 (without a thread) until a slot is free or S-8 has passed, or it is answered 503. S-3 is one queue for all loops and threads, first come, first served except for a client at S-16. While a loop runs a request it does not read, so a request that arrives meanwhile is counted when the loop next looks, which it does between requests at least every quarter of a millisecond, and through the monitor when one request takes longer.
+
+A request that has begun never moves to another thread, and requests of one connection stay in order. An idle connection holds no thread, so the threads are bounded by the loops, the requests being served or waiting for a body, and a few spares. `neura_inproc_executor_connections`, `neura_inproc_executor_threads`, `neura_inproc_executor_handoffs_total` (by `cause`, `wait` or `long`) and `neura_inproc_executor_moves_total` are on `/metrics`.
 
 For network-enabled task images importing TCP connect or system resolution, the host attaches a shared DNS pool after forking. Four workers serve up to 256 admitted jobs. A waiting task yields to its siblings. Version 1 of `neura.net.resolve` retains its non-cancellable task contract. A resolver call can finish after a request ends, using its own copies of the inputs. See [host services](NVM.md#host-services) for limits and failures.
 

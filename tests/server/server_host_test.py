@@ -1703,6 +1703,48 @@ def test_in_process_trap_then_close(args, image):
         host.stop()
 
 
+def test_in_process_late_answer(args, image):
+    if PROTOCOL == "h2c":
+        return  # About keeping an HTTP/1.1 connection.
+    # The host's deadline is 50 ms before S-8. An answer whose last byte
+    # leaves between the two is complete, and unless it says "Connection:
+    # close" the client's next request on the connection is answered. The
+    # client reads nothing until then, so the host is still writing.
+    size = 12_000_000
+    for loops in ([], ["--in-process-executors", "1"]) if LINUX else ([],):
+        host = Host(args, image, "--isolation=in-process", "--request-timeout", "2", *loops,
+                    "--max-response-bytes", str(size))
+        late = 0
+        try:
+            check(len(request(host.port, "GET", f"/big?{size}")[2]) == size, f"{loops}: a large answer")
+            for attempt in range(30):
+                with socket.socket() as client:
+                    client.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
+                    client.settimeout(30)
+                    client.connect(("127.0.0.1", host.port))
+                    start = time.monotonic()
+                    client.sendall(f"GET /big?{size} HTTP/1.1\r\nHost: 127.0.0.1:{host.port}\r\n\r\n".encode())
+                    time.sleep(max(0, start + 1.952 + attempt % 5 * 0.006 - time.monotonic()))
+                    try:
+                        status, body = read_response(client)
+                    except ConnectionError:
+                        continue  # Past S-8, cut short.
+                    if status != 200 or len(body) != size:
+                        continue
+                    late += 1
+                    try:
+                        client.sendall(f"GET /hello HTTP/1.1\r\nHost: 127.0.0.1:{host.port}\r\n\r\n".encode())
+                        answer = read_response(client)
+                    except ConnectionError as error:
+                        answer = error
+                    check(answer == (200, b"hello from http\n"), f"{loops}: after a late answer: {answer}")
+                if late == 3:
+                    break
+            check(late == 3, f"{loops}: {late} late answers of 3")
+        finally:
+            host.stop()
+
+
 def test_in_process_admission(args, image):
     # S-1, S-3 and S-16 admit, queue and refuse the same requests with a
     # thread per connection and with event loops, and leave another client
@@ -2280,6 +2322,7 @@ def main():
              test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check, test_host_memory_failure,
              test_in_process_resolver, test_in_process_deadline, test_in_process_static_arrays,
              test_in_process_connections_end, test_in_process_slots, test_in_process_trap_then_close,
+             test_in_process_late_answer,
              test_in_process_admission, test_in_process_executors,
              test_in_process_waits_in_native_code, test_parallel_isolation, test_record_replay, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,

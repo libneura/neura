@@ -2131,7 +2131,7 @@ private:
                     }
                 }
             }
-            return complete ? close_body_unlocked() : 0;
+            return complete ? close_body_unlocked(true) : 0;
         }
 
         std::uint32_t write_body(std::string_view bytes) override {
@@ -2224,13 +2224,18 @@ private:
         }
 
     private:
-        std::uint32_t close_body_unlocked() {
+        // `sent`: the whole answer has been written, with its length. The
+        // client has all of it, so a deadline that passed meanwhile does not
+        // undo it: the connection would close without having said so.
+        std::uint32_t close_body_unlocked(bool sent = false) {
             if (closed_) return 0;
             closed_ = true;
-            if (cancelled_.load(std::memory_order_acquire)) return neura::nvm::host_error::connection_reset;
-            if (Clock::now() >= deadline_) {
-                outcome_.timed_out = true;
-                return neura::nvm::host_error::timed_out;
+            if (!sent || history_) {
+                if (cancelled_.load(std::memory_order_acquire)) return neura::nvm::host_error::connection_reset;
+                if (Clock::now() >= deadline_) {
+                    outcome_.timed_out = true;
+                    return neura::nvm::host_error::timed_out;
+                }
             }
             if (!started_) return neura::nvm::host_error::invalid_input;
             if (history_) {

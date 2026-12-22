@@ -311,6 +311,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
     bool has_list_bounds = false;
     std::vector<std::uint64_t> fields;
     std::vector<std::uint64_t> globals;
+    std::vector<std::uint32_t> safepoint_states;
     for (const auto b : loop.body) {
         for (const auto id : f.blocks[b].insts) {
             const auto& in = f.insts[id];
@@ -321,6 +322,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
             if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall || in.op == Op::AllocObject ||
                 in.op == Op::Append || in.op == Op::FastOp) {
                 safepoint = true;
+                safepoint_states.push_back(in.state);
                 if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall) frees = true;
             }
             else if (in.op == Op::Widen) widens = true;
@@ -356,6 +358,26 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                    });
         });
     };
+    // An object keeps its initialized fields initialized while it lives. The
+    // inline allocation, append and fast ops free no entry a frame names, so
+    // once the preheader knows that every layout of the entry has the field,
+    // its flag holds for the whole loop. A loop that writes the field may be
+    // what initializes it.
+    const auto lasting_init = [&](const Inst& in) {
+        return in.op == Op::CheckInit && !frees && layout_contains(in) && !written(fields, in.imm);
+    };
+    // Whether a frame names `v` at every safepoint of the loop (rule V7): a
+    // reference from the preheader is then a root wherever the loop collects.
+    const auto held_in_loop = [&](std::uint32_t v) {
+        return std::ranges::all_of(safepoint_states, [&](std::uint32_t state) {
+            for (; state != none; state = f.states[state].caller) {
+                for (const auto& slot : f.states[state].slots) {
+                    if (slot.kind == StateSlot::Kind::Value && slot.value == v) return true;
+                }
+            }
+            return false;
+        });
+    };
     for (std::uint32_t id = 0; id < f.insts.size(); ++id) {
         const auto& in = f.insts[id];
         const auto b = places.block[id];
@@ -382,7 +404,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
         // its original checks, as does any path that never reaches a use.
         const bool preflight_identity =
             !frees && on_every_path && !loop_preflight_disabled(f, loop, checked_loops) &&
-            (in.op == Op::CheckNotNil || in.op == Op::Lookup || in.op == Op::CheckKind);
+            (in.op == Op::CheckNotNil || in.op == Op::Lookup || in.op == Op::CheckKind || lasting_init(in));
         const bool preflight = (stable_for_preflight && has_list_bounds && !safepoint && !widens &&
                                 (in.op == Op::CheckNotNil || in.op == Op::Lookup || in.op == Op::CheckKind ||
                                  in.op == Op::CheckInit || in.op == Op::CheckIndex)) ||
@@ -426,11 +448,12 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
             } else if (is_heap_check(in.op)) {
                 // A check of values (nil, bounds) holds wherever they are the
                 // same; one of which entry a handle names or of that entry's
-                // kind, while nothing in the loop frees an entry a frame
-                // names; one of an entry's flags, or of a global's flag,
+                // kind, or of a field's flag in an entry whose kind is known,
+                // while nothing in the loop frees an entry a frame names;
+                // one of a global's flag, or of a field of an unknown entry,
                 // while the loop has no safepoint at all.
                 const bool of_values = in.op == Op::CheckNotNil || in.op == Op::CheckIndex;
-                const bool of_identity = in.op == Op::Lookup || in.op == Op::CheckKind;
+                const bool of_identity = in.op == Op::Lookup || in.op == Op::CheckKind || lasting_init(in);
                 if (const auto reason = check_refusal(in, on_every_path, effect_seen)) {
                     refuse(reason);
                 } else if (!of_values && (of_identity ? frees : safepoint)) {
@@ -449,7 +472,10 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                 bool moves = true;
                 switch (in.op) {
                 case Op::LoadField:
-                    moves = (!safepoint || (in.type.type != Type::Ref && (!has_soft_cells || in.imm >= soft_cell_fields))) &&
+                    // A collection inside the loop changes only the fields of
+                    // soft cells. A reference must stay a root across it.
+                    moves = (!safepoint || (in.type.type != Type::Ref ? !has_soft_cells || in.imm >= soft_cell_fields
+                                                                      : !has_soft_cells && held_in_loop(id))) &&
                             !written(fields, in.imm) && layout_contains(in);
                     break;
                 case Op::LoadVersion: moves = !safepoint && kind_checked[in.operands[0]] != 0; break;

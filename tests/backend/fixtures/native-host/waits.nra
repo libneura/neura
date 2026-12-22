@@ -1,0 +1,85 @@
+// Host requests that wait for a client while a collection is under way
+// (tests/backend/tier3_host_tests.cpp): around every request live objects that
+// only locals name, in the function that makes it and in its callers, and
+// enough garbage that the soft collections fall before, between and after the
+// requests at another place in each round. The number of arguments is the
+// number of rounds.
+import Std.Probe.NativeHost as native;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    let Node = class (
+        export let value: int64 = 0;
+        export let next: Node? = nil;
+    );
+
+    let chain = func(length: int64, start: int64) -> Node {
+        let first = new Node();
+        first.value = start;
+        let at = first;
+        for (let i: int64 = 1; i < length; i = i + 1) {
+            let node = new Node();
+            node.value = start + i;
+            at.next = node;
+            at = node;
+        }
+        return first;
+    };
+
+    let weigh = func(first: Node) -> int64 {
+        let total: int64 = 0;
+        let at: Node? = first;
+        while (at != nil) {
+            total = total * 3 % 1000003 + at.value;
+            at = at.next;
+        }
+        return total;
+    };
+
+    // Reads `most` bytes, whatever each answer brings.
+    let receive = func(most: int, round: int64) -> int64 {
+        let bytes: List<uint8> = new;
+        let kept = chain(3, round);
+        let total: int64 = 0;
+        while (bytes.length < most) {
+            let before = chain(20 + (bytes.length as int64), round);
+            match (native.read(most)) {
+                native.BytesOutcome.Ok(chunk) => {
+                    for (let i = 0; i < chunk.length; i = i + 1) {
+                        bytes.append(chunk[i]);
+                    }
+                    // Written after the wait, into an object from before it.
+                    before.next = kept.next;
+                    kept.next = before;
+                },
+                native.BytesOutcome.Error(code) => {
+                    return 0 - (code as int64);
+                },
+            }
+            total = total + weigh(chain(150, round)) + weigh(before);
+        }
+        for (let i = 0; i < bytes.length; i = i + 1) {
+            total = total * 7 % 1000003 + (bytes[i] as int64);
+        }
+        return total + weigh(kept);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let rounds = args.length as int64;
+        let total: int64 = 0;
+        for (let round: int64 = 0; round < rounds; round = round + 1) {
+            let held = chain(900 + round * 90 % 700, round);
+            let passed = weigh(chain(round * 53 % 400 + 1, 1));
+            let name = "round " + round.to_string();
+            let other = chain(40, passed);
+            total = total + receive(40, round) + weigh(held) + weigh(other);
+            match (native.write(name + " " + total.to_string(), round + 1 == rounds)) {
+                native.DoneOutcome.Ok => {},
+                native.DoneOutcome.Error(code) => {
+                    total = total + (code as int64);
+                },
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

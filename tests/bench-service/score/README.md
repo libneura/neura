@@ -85,6 +85,9 @@ that sustains under 10% of its own closed-loop peak blocks the claim until
 `OUT/explanations.json` (`{"w3/java": "why"}`) explains it. The report
 prints the score without each workload in turn.
 
+The queue runs a hold at nice -10 with everything it starts, for Java and
+Neura alike; each row records the service's and the database's nice value.
+
 Each row records the generator's engine and engine mode. The trivial-server
 check uses the same, and two sides driven differently are not compared.
 

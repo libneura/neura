@@ -619,6 +619,8 @@ def trial(args):
         candidate = args.candidates
         load = Load(args, s, workload, engine, candidate, database, origins, work)
         record.update(candidate=candidate, ready_s=load.ready_s, command=load.command)
+        record["nice"] = dict(service=os.getpriority(os.PRIO_PROCESS, int(load.service.pid)),
+                              database=database and os.getpriority(os.PRIO_PROCESS, int(database.pid)))
         try:
             try:
                 if args.kind == "warmup":

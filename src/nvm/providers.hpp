@@ -377,6 +377,10 @@ public:
     // has its own class.
     void register_all(HostRegistry& registry);
     void end_run();
+    // Before the last end_run() of a process that ends by _exit: cancels the
+    // HTTP exchanges still running, so that end_run() and the destructor do
+    // not wait for them. No run may follow.
+    void leave_exchanges();
     // Counts this state's HTTP exchanges toward the limit of `run`, which
     // must outlive it: for a module session, a part of its host's run.
     void share_exchanges(StandardServices& run);

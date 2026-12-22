@@ -1644,6 +1644,8 @@ void StandardServices::end_run() {
     t.native.next_library = 1;
 }
 
+void StandardServices::leave_exchanges() { leave_fetches(*tables_); }
+
 void StandardServices::share_exchanges(StandardServices& run) { tables_->exchanges_of = run.tables_.get(); }
 
 std::size_t StandardServices::open_files() const { return tables_->files.size(); }

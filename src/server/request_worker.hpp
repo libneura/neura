@@ -46,6 +46,9 @@ struct WorkerOptions {
     bool no_core = false;
     // The host may initiate a fresh channel sequence after a clean run.
     bool reuse = false;
+    // The process leaves with _exit once serve_assignment returns, so its
+    // last run does not wait for the threads of cancelled exchanges.
+    bool leaves_at_once = false;
     nvm::SchedulerMode scheduler_mode = nvm::SchedulerMode::Reference;
     std::size_t scheduler_workers = 0;
 };

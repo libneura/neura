@@ -617,6 +617,10 @@ int run(const nvr::Image& image, Host& host, std::span<const std::string> argume
     if (options.tier_stats && times_runs(options.limits)) {
         times.emplace(options.started.value_or(std::chrono::steady_clock::now()));
     }
+    const auto finish = [&] {
+        if (options.leaves_at_once) host.services.leave_exchanges();
+        end_run(host);
+    };
     auto limits = options.limits;
     std::optional<TaskDumps> dumps;
     if (!limits.task_dump) {
@@ -719,7 +723,7 @@ int run(const nvr::Image& image, Host& host, std::span<const std::string> argume
             const auto bindings = nvm::bind(image, host.registry);
             begin();
             result = nvm::run(image, bindings, arguments, limits, clock);
-            end_run(host);
+            finish();
             const auto file = recorder.host_snapshot();
             const auto refusal = !result.completed && limits.request_deadline != nvm::PendingOperation::no_deadline
                 ? std::optional<std::string>("failed or timed out in-process request") : parallel_refusal(image, file);
@@ -735,7 +739,7 @@ int run(const nvr::Image& image, Host& host, std::span<const std::string> argume
             const auto bindings = nvm::bind(image, host.registry);
             begin();
             auto trace = nvm::record(image, bindings, arguments, limits, clock);
-            end_run(host);
+            finish();
             if (const auto refusal = recording_refusal(trace)) {
                 if (options.record_refused) options.record_refused(*refusal);
                 else std::cerr << "neura: --record wrote no trace to " << options.record->string() << ": " << *refusal << '\n';
@@ -749,7 +753,7 @@ int run(const nvr::Image& image, Host& host, std::span<const std::string> argume
         const auto bindings = nvm::bind(image, host.registry);
         begin();
         result = nvm::run(image, bindings, arguments, limits, clock);
-        end_run(host);
+        finish();
     }
     if (options.stats) {
         std::cerr << "stats: steps " << result.steps << ", peak heap cells " << result.peak_heap_cells

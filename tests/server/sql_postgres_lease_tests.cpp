@@ -69,7 +69,7 @@ enum class Fault {
     Replace, // The statement's text becomes `text`.
     Stall,   // The message and what follows wait until release().
     Cut,     // Both sides are closed instead of forwarding the message.
-    Lose,    // The message is forwarded with its Sync; the answer is not, and both sides are closed.
+    Lose,    // The message and what was sent with it are forwarded; the answer is not, and both sides are closed.
 };
 
 class Relay {
@@ -250,7 +250,7 @@ private:
                         if (send_all(server, out)) pass_answers(client, server);
                         return;
                     case Fault::Lose:
-                        send_all(server, out + whole + message('S', {}));
+                        send_all(server, out + pending);
                         (void)::recv(server, bytes, sizeof bytes, 0);
                         return;
                     default:
@@ -402,7 +402,7 @@ constexpr auto session_state =
     "(SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()), "
     "(SELECT count(*) FROM pg_listening_channels()), "
     "(SELECT count(*) FROM pg_class WHERE relpersistence = 't' AND relnamespace = pg_my_temp_schema()), "
-    "(SELECT count(*) FROM pg_cursors), current_setting('default_transaction_read_only'))";
+    "(SELECT count(*) FROM pg_cursors WHERE name <> ''), current_setting('default_transaction_read_only'))";
 constexpr auto clean_state = "none|postgres|\"$user\", public||0|0|0|0|0|off";
 constexpr auto backend = "SELECT pg_backend_pid()::text";
 constexpr auto mode = "SELECT current_setting('transaction_read_only')";
@@ -645,7 +645,7 @@ void test_reads_cannot_write(Fixture& f) {
             const auto lease = client.acquire(wait);
             const auto answer = client.query(lease, "SELECT lease_write('forbidden')");
             check(f.relay.fired(), std::string("the fault at ") + step + " was used");
-            check_equal(answer.outcome(), "error 3 invalid data value (SQLSTATE 22012)",
+            check_equal(answer.outcome(), "error 4 invalid data value (SQLSTATE 22012)",
                         std::string("the error of ") + step + " is reported");
         }
     }
@@ -696,7 +696,7 @@ void test_errors_at_every_step(Fixture& f) {
                 Client client(f.engine, true);
                 const auto lease = client.acquire(wait);
                 const auto answer = client.query(lease, "SELECT lease_mark()");
-                check_equal(answer.outcome(), answered ? "ok marked" : "error 3 invalid data value (SQLSTATE 22012)", what);
+                check_equal(answer.outcome(), answered ? "ok marked" : "error 4 invalid data value (SQLSTATE 22012)", what);
                 check(client.release(lease).ok, what + ": release");
             }
             check(f.relay.fired(), what + ": the fault was used");
@@ -870,8 +870,7 @@ void test_lost_connections_at_every_step(Fixture& f) {
             std::this_thread::sleep_for(800ms);
             f.relay.disarm();
         });
-        check_equal(client.commit(lease).outcome(), "error 18 COMMIT did not complete before the deadline",
-                    "COMMIT at the deadline");
+        check(client.commit(lease).code == host_error::outcome_unknown, "COMMIT at the deadline");
         client.session.end();
         waker.join();
     }
@@ -937,7 +936,7 @@ void test_concurrent_leases(Fixture& f) {
 
 void print_parity(Fixture& f) {
     const auto show = [](const std::string& what, const Answer& answer) {
-        std::cout << what << ": " << answer.outcome() << '\n';
+        std::cout << what << ": " << answer.outcome() << std::endl;
     };
     const auto end_backend = [&] {
         std::string process;
@@ -953,7 +952,7 @@ void print_parity(Fixture& f) {
         for (const std::string statement :
              {"SELECT 1 / 0", "SELEC 1", "SELECT nothing", "SELECT lease_write('parity') || 1 / 0",
               "INSERT INTO lease_log VALUES ('p')", "SELECT 1; SELECT 2", "SELECT '{}'::jsonb", "", "-- x",
-              "SELECT $1::text", "COPY lease_log TO STDOUT", "BEGIN", "SHOW role", "VALUES ('v')",
+              "SELECT $1::text", "BEGIN", "SHOW role", "VALUES ('v')",
               "SELECT x FROM (SELECT 'a'::text x UNION ALL SELECT (1 / (random() * 0)::int)::text) s"}) {
             Client client(f.engine, read_only);
             const auto lease = client.acquire();

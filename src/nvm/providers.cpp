@@ -1632,6 +1632,14 @@ void StandardServices::end_run() {
         !t.native.global.libraries.empty()) {
         close_native(t);
     }
+    // Everything is closed. The next run may be another client's, and its
+    // handles must not tell how many this one opened and closed.
+    t.next_file = 1;
+    t.next_socket = 1;
+    t.next_tls = 1;
+    t.next_ebpf = 1;
+    t.native.next_arena = 1;
+    t.native.next_library = 1;
 }
 
 std::size_t StandardServices::open_files() const { return tables_->files.size(); }

@@ -213,7 +213,7 @@ response; with one request per worker no such frame can reach another request.
 
 The experimental `--isolation=in-process` mode keeps a separate execution and service state for each request. It checks cancellation and elapsed time at execution checkpoints and before host effects. Process isolation remains the default. A handler writes to its client itself: one that sends a large response before it reads a large body and a client that sends the whole body before it reads wait for each other until S-8, which does not happen with a worker process.
 
-A request leases a runner slot for its run: the service registry, the image's bindings and an initialized NVM. At most S-1 slots exist, whatever the number of connections, and requests of different clients use the same slot one after another. Between them the host ends the run (open files, sockets, secrets and modules), detaches the request's exchanges and resets the heap, globals and counters. A slot whose run trapped, passed its deadline or threw is destroyed. No proof covers the reset, and slots share one address space: use process isolation where that matters. `/metrics` counts the slots as `neura_inproc_runner_slots_built` and `neura_inproc_runner_slots_busy`.
+A request leases a runner slot for its run: the service registry, the image's bindings and an initialized NVM. At most S-1 slots exist, whatever the number of connections, and requests of different clients use the same slot one after another. Between them the host ends the run (open files, sockets, secrets and modules), detaches the request's exchanges and resets the heap, globals and counters. A slot is kept only when its run ended normally. One whose run was ended by a trap, the step limit or the request's deadline, or that threw, is destroyed; a run that ends normally although its deadline has passed keeps its slot. No proof covers the reset, and slots share one address space: use process isolation where that matters. `/metrics` counts the slots as `neura_inproc_runner_slots_built` and `neura_inproc_runner_slots_busy`.
 
 #### Event loops
 
@@ -222,7 +222,7 @@ By default each connection has a thread, which sleeps and wakes once per request
 One request does not hold up the others of its loop:
 
 - Before a wait (a request body that has not arrived, a client that does not read, a commit or a write on an SQLite pool, any statement on a PostgreSQL pool, a sleep, a file or network service), its thread hands the loop to another thread and goes on with that request alone. A request of an image with tasks, of the parallel scheduler, or with `--record-dir` does so before it runs.
-- A monitor hands over the loop of a request that has run for one to two milliseconds while other connections of the loop have input.
+- A monitor hands over the loop of a request that has run for one to two milliseconds while other connections of the loop have input. Until then they wait: a quick request that arrives behind a long one can start one to two milliseconds late, where a thread per connection would let the kernel share the CPU at once. A server whose quick requests must stay quick beside long ones is better off without loops.
 - The clients (addresses) that have complete requests are served in turn, one request each. Within a client the connections take turns too, however many requests one has pipelined.
 - A loop that has more to do than it gets done gives connections to a loop that sleeps. They stay there. A connection moves only between its requests.
 

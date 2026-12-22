@@ -1265,10 +1265,12 @@ private:
         if (const auto verdict = admit_locked(peer); verdict != Verdict::Handler) return verdict == Verdict::Admitted;
         SlotWaiter self(peer);
         const auto place = slot_waiters_.insert(slot_waiters_.end(), &self);
-        // In the queue, so the slot can be granted meanwhile.
-        lock.unlock();
-        neura::platform::before_blocking();
-        lock.lock();
+        if (neura::platform::blocking_hook != nullptr) {
+            // In the queue, so the slot can be granted meanwhile.
+            lock.unlock();
+            neura::platform::before_blocking();
+            lock.lock();
+        }
         for (;;) {
             if (self.granted || draining.load(std::memory_order_acquire)) break;
             if (self.wake.wait_until(lock, deadline) == std::cv_status::timeout) break;

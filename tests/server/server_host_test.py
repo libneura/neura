@@ -1536,6 +1536,39 @@ def labelled_metric(port, sample):
     return None
 
 
+def check_threads_beside_executors(args, image):
+    # A connection under --h2c keeps a thread, whichever protocol its client
+    # then speaks: the loops hold none, and every request is answered.
+    host = Host(args, image, "--isolation=in-process", "--in-process-executors", "1", "--max-workers", "4",
+                "--max-client-workers", "4", "--request-timeout", "3", "--admin-listen", "127.0.0.1:0")
+    connections = []
+    try:
+        admin = host.ports["admin"]
+        before = len(os.listdir(f"/proc/{host.process.pid}/task"))
+        for n in range(20):
+            check(request(host.port, "GET", f"/isolation?{n}")[2] == f"/{n}".encode(), "HTTP/2 beside executors")
+        for n in range(20):
+            connection = http.client.HTTPConnection("127.0.0.1", host.port, timeout=30)
+            connections.append(connection)
+            connection.request("GET", f"/isolation?{n}")
+            check(connection.getresponse().read() == f"/{n}".encode(), "HTTP/1.1 on an h2c listener")
+        held = metric(admin, "neura_inproc_executor_connections")
+        threads = len(os.listdir(f"/proc/{host.process.pid}/task"))
+        check(held == 0 and threads >= before + 20, f"h2c connections: {held} held by loops, {before} to {threads} threads")
+        slow = []
+        thread = threading.Thread(target=lambda: slow.append(request(host.port, "GET", "/sleep")[0]))
+        thread.start()
+        while metric(admin, "neura_workers_running") != 1 and thread.is_alive():
+            time.sleep(0.005)
+        check(request(host.port, "GET", "/isolation?beside")[2] == b"/beside" and thread.is_alive(), "beside /sleep")
+        thread.join()
+        check(slow == [504], f"/sleep over HTTP/2: {slow}")
+    finally:
+        for connection in connections:
+            connection.close()
+        host.stop()
+
+
 def test_in_process_executors(args, image):
     # One event loop for every connection: a request that waits or computes
     # for long must not hold up another connection's, and an idle connection
@@ -1544,6 +1577,8 @@ def test_in_process_executors(args, image):
                              capture_output=True, text=True, timeout=30)
     check(refused.returncode == 1 and "requires --isolation=in-process" in refused.stderr,
           f"executors without in-process mode: {refused.returncode} {refused.stderr[-200:]}")
+    if PROTOCOL == "h2c":
+        return check_threads_beside_executors(args, image)
     host = Host(args, image, "--isolation=in-process", "--in-process-executors", "1", "--max-workers", "4",
                 "--max-client-workers", "4", "--max-steps", "100000000000", "--request-timeout", "3",
                 "--admin-listen", "127.0.0.1:0")

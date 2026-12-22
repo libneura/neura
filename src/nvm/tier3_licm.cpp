@@ -236,6 +236,7 @@ bool hoistable_pure(const Inst& in) {
     switch (in.op) {
     case Op::Const: return in.type.type == Type::F32 || in.type.type == Type::F64;
     case Op::RunConst:
+    case Op::HostReady:
     case Op::Mask:
     case Op::Gather: return true;
     case Op::Lift:

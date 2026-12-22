@@ -244,6 +244,8 @@ struct NativeCounts {
     // Of the calls from cells, those made with native frames
     // (on unless NEURA_TIER3_NATIVE_FRAMES=0).
     std::uint64_t native_calls = 0;
+    // Host requests served from inside native code.
+    std::uint64_t host_calls = 0;
 };
 
 struct TierStatistics {

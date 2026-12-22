@@ -450,8 +450,10 @@
             case tier2::Code::Return:
             case tier2::Code::Dispatch:
             case tier2::Code::Helper:
-                // Calls, returns, dispatches and helpers are ops of function
-                // programs only (run_program).
+            case tier2::Code::HostReady:
+            case tier2::Code::Host:
+                // Calls, returns, dispatches, helpers and host requests are
+                // ops of function programs only (run_program).
                 deopt(op.block, region_counts_.exits);
                 running = false;
                 break;
@@ -796,6 +798,13 @@
                 pc = op.target;
                 break;
             }
+            case tier2::Code::HostReady:
+                // Requests leave through step(): only native code serves one
+                // in place.
+                pc = op.other;
+                break;
+            case tier2::Code::Host:
+                throw std::logic_error("tier 2: a host request in the region interpreter");
             case tier2::Code::Return: {
                 // commit_exit's Return for a frame that is neither the last of
                 // its task nor a callback's: anything else is tier 1's.

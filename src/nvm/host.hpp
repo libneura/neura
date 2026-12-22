@@ -245,6 +245,12 @@ public:
     // The provider's background work, if it has any; several services may
     // share one object, which the driver runs once per check.
     virtual BackgroundWork* background() const { return nullptr; }
+    // Whether native code may have a request answered by invoke() from inside
+    // itself (tier 3, docs/runtime/NVM.md "Host requests in native code"), in
+    // a run where nothing else watches the request. The service then promises
+    // that invoke() returns promptly, makes no callback, and never asks the
+    // execution anything. A wrapper that records or replays keeps the default.
+    virtual bool in_place() const { return false; }
 };
 
 // The services a runner offers, keyed by name and interface version.

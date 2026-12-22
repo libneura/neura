@@ -484,10 +484,17 @@ void phis_in_memory_share_a_slot_test(RegClass cls) {
     };
     calls(header, states);
     for (std::size_t i = 0; i < kValues; ++i) b.inst(side, {reg(next[i])}, {});
+    // The call keeps the new values in memory too, within a hole of the phis'
+    // lifetimes.
+    std::vector<Operand> redefined;
+    for (const auto v : next) redefined.push_back(any(v));
+    calls(side, redefined);
     b.inst(past, {}, {});
     b.inst(latch, {}, {});
     calls(merge, after);
-    b.inst(exit, {}, after);
+    // A frame state is all that names the values: where an instruction read
+    // them, behind the loop too, the scan would give the phis registers.
+    b.inst(exit, {}, {}, after);
     const std::string name = cls == RegClass::Gpr ? "phis in memory, gpr: " : "phis in memory, xmm: ";
     const auto a = verified(b.f, name + "allocation");
     if (a.blocks.size() != 7) return;

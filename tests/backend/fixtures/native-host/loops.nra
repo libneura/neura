@@ -1,0 +1,204 @@
+// Hot loops that make a host request in every turn, with what the passes of
+// tier 3 move, merge or leave out on both sides of it: an index checked
+// before the request and used again after it, an element read that a bounds
+// check in front of the loop could cover, a field and a reference read again
+// after the request, an inner loop whose reads leave it, short slices, narrow
+// arithmetic, a sum that overflows, and an exit out of the middle of the
+// loop. Arguments: the case, where the loop starts, where it ends, and how
+// many calls come before with a selector the case refuses.
+// tests/backend/tier3_host_tests.cpp serves the services of probe/.
+import Std.Collections.Lists as lists;
+import Std.Core.Int64 as int64s;
+import Std.Core.Result as result;
+import Std.Probe.NativeHost as native;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    let Node = class (
+        export let value: int64 = 0;
+        export let weight: int32 = 1;
+        export let next: Node? = nil;
+    );
+
+    let ring = func(length: int64) -> Node {
+        let first = new Node();
+        let at = first;
+        for (let i: int64 = 1; i < length; i = i + 1) {
+            let node = new Node();
+            node.value = i;
+            node.weight = (i as int32) + 1;
+            at.next = node;
+            at = node;
+        }
+        at.next = first;
+        return first;
+    };
+
+    // The index is checked before the request, which sees the element; after
+    // it the same index reads both lists again, and one is written. The loop
+    // ends at `i != end`.
+    let index = func(start: int32, end: int32, data: List<int64>, other: List<int64>, names: List<string>) -> int64 {
+        let total: int64 = 0;
+        let i = start;
+        while (i != end) {
+            let before = data[i];
+            match (native.count(before, names)) {
+                native.CountOutcome.Ok(value) => {
+                    total = total + value + data[i] * 8;
+                },
+                native.CountOutcome.Error(code) => {
+                    total = total + (code as int64) + other[i];
+                },
+            }
+            other[i] = total;
+            i = i + 1;
+        }
+        return total;
+    };
+
+    // The bound turns constant late (see tier3/late-bounds.nra); the product
+    // overflows at i = 43, behind a request.
+    let late = func(start: int32, selector: int32, turns: int32, names: List<string>) -> int64 {
+        if (selector != 261) {
+            return 0;
+        }
+        let low: uint8 = (selector & 255) as uint8;
+        let total: int64 = 0;
+        for (let j: int32 = 0; j < turns; j = j + 1) {
+            total = total + (j as int64);
+        }
+        let bound: int32 = (low as int32) + 45;
+        let i: int32 = start & 7;
+        while (bound != i) {
+            match (native.count(i as int64, names)) {
+                native.CountOutcome.Ok(value) => {
+                    total = total + value;
+                },
+                native.CountOutcome.Error(code) => {
+                    total = total - (code as int64);
+                },
+            }
+            total = total + ((i * 50000000) as int64);
+            i = i + 1;
+        }
+        return total;
+    };
+
+    // References live across the request: the node, the one after it, the
+    // answer's own text and slices of it. An inner loop reads fields nothing
+    // in it writes, and allocates. An error or a long total leaves the loop
+    // from its middle.
+    let walk = func(start: int32, end: int32, first: Node, names: List<string>) -> int64 {
+        let total: int64 = 0;
+        let at = first;
+        let kept: List<string> = new;
+        for (let i = start; i < end; i = i + 1) {
+            let next = at.next;
+            let before = at.weight;
+            let found = "";
+            match (native.lookup("n" + i.to_string())) {
+                native.LookupOutcome.Ok(answer) => {
+                    found = answer[1];
+                    if (answer[0]) {
+                        kept.append(answer[1]);
+                    }
+                },
+                native.LookupOutcome.Error(code) => {
+                    total = total + (code as int64);
+                    if (i > 40) {
+                        return total;
+                    }
+                },
+            }
+            for (let k: int32 = 0; k < 6; k = k + 1) {
+                let fresh = new Node();
+                fresh.value = at.value + ((before << 3) as int64);
+                fresh.next = at.next;
+                total = total + fresh.value + (at.weight as int64);
+                if (fresh.next == nil) {
+                    total = total + 1;
+                }
+            }
+            if (found.byte_length > 2) {
+                kept.append(found.slice(0, 1 + (i & 1)));
+                kept.append(found.slice(found.byte_length - 2, found.byte_length));
+            }
+            if (next != nil) {
+                at = next;
+            }
+            if (kept.length > 60) {
+                break;
+            }
+        }
+        for (let j: int32 = 0; j < kept.length; j = j + 1) {
+            total = total * 3 + (kept[j].byte_length as int64);
+            names.append(kept[j]);
+        }
+        return total % 1000003;
+    };
+
+    // Bytes of each answer go into a list the loop grows, and are read back.
+    let bytes = func(start: int32, end: int32) -> int64 {
+        let total: int64 = 0;
+        let held: List<uint8> = new;
+        let i = start;
+        while (i < end) {
+            match (native.read(end - i)) {
+                native.BytesOutcome.Ok(chunk) => {
+                    if (chunk.length == 0) {
+                        i = i + 1;
+                    }
+                    for (let k: int32 = 0; k < chunk.length; k = k + 1) {
+                        held.append(chunk[k]);
+                    }
+                    if (held.length > 0) {
+                        total = total + (held[held.length - 1] as int64);
+                    }
+                },
+                native.BytesOutcome.Error(code) => {
+                    total = total + (code as int64) * 1000;
+                },
+            }
+            i = i + 1;
+        }
+        for (let k: int32 = 0; k < held.length; k = k + 1) {
+            total = total + (held[k] as int64) * (k as int64);
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let number = func(at: int32) -> int32 {
+            return result.value_or<int64>(int64s.parse(args[at]), 0) as int32;
+        };
+        let mode = args[0];
+        let start = number(1);
+        let end = number(2);
+        let names: List<string> = new;
+        names.append("first");
+        let data = lists.filled<int64>(30, 5);
+        let other = lists.filled<int64>(30, 1);
+        let first = ring(5);
+        let total: int64 = 0;
+        for (let r: int32 = 0; r < number(3); r = r + 1) {
+            total = total + late(start, end, 20, names);
+        }
+        if (mode == "index") {
+            total = total + index(start, end, data, other, names) + other[7];
+        }
+        if (mode == "late") {
+            total = total + late(start, 261, 20, names);
+        }
+        if (mode == "walk") {
+            total = total + walk(start, end, first, names) + (names.length as int64);
+        }
+        if (mode == "bytes") {
+            total = total + bytes(start, end);
+        }
+        match (native.write(total.to_string(), true)) {
+            native.DoneOutcome.Ok => {},
+            native.DoneOutcome.Error(code) => {},
+        }
+        return if (total % 2 == 0) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

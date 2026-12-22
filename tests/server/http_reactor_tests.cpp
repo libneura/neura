@@ -316,6 +316,7 @@ void write_backpressure() {
     }, 1, limits);
     const Client reader(server.port(), 4096);
     const Client other(server.port());
+    other.ask("/first", "before a large response"); // A new connection is work, for which the monitor takes the loop.
     reader.send(get("/large"));
     server.wait_until([](const auto& stats) { return stats.handed_over == 1; }, "a full socket kept its loop");
     other.ask("/other", "beside a client that does not read");

@@ -25,6 +25,7 @@
 #include "server/sessions.hpp"
 #include "server/sql_host.hpp"
 #include "server/web_bundle.hpp"
+#include "server/worker_arena.hpp"
 #include "server/worker_calls.hpp"
 #include "server/worker_messages.hpp"
 #include "server/worker_zygote.hpp"
@@ -3503,7 +3504,12 @@ int main(int argc, char** argv) {
         }
         if (argc >= 2 && std::string_view(argv[1]) == "--zygote") {
             // The workers it forks keep what it sets here.
-            const auto worker = read_worker_options(argc, argv);
+            auto worker = read_worker_options(argc, argv);
+#ifndef _WIN32
+            // Its forked workers may serve malloc from a region of their own.
+            worker.activate_arena = &activate_worker_arena;
+            worker.arena_used = &worker_arena_used;
+#endif
             confinement::confine_worker(worker.no_core);
             return run_worker_zygote(worker);
         }

@@ -70,5 +70,69 @@ class Explanations(unittest.TestCase):
                 self.assertFalse(self.claimed(empty))
 
 
+class Measurability(unittest.TestCase):
+    def rows(self, passed):
+        identity = dict(cpu="c", plan=score.PLAN_HASH, generator="g", java="j", neura="n")
+        found = []
+        for workload in score.WORKLOADS:
+            for rep in (1, 2, 3):
+                for engine, rate in (("java", 1000.0), ("neura-inproc", 2000.0)):
+                    row = dict(plan=score.PLAN_HASH, workload=workload, engine=engine, kind="run", rep=rep,
+                               hold=f"{workload}{rep}", cpu="c", host="h", candidate="x", identity=identity)
+                    window = dict(ok=10, sent=10, ok_per_second=rate, offered=rate, p99_ms=1, failure_fraction=0,
+                                  statuses={}, incorrect=0, timeouts=0, errors=0, dispatch_p99_ms=0.1,
+                                  service_cpu_ms_per_request=0.1, outside_cpus=0)
+                    if workload == "w5":
+                        row["levels"] = [dict(level=score.PLAN["w5_level"], failures=0, pss_before_kib=1,
+                                              pss_idle_kib=int(1000000 / rate))]
+                    elif workload == "w6":
+                        row["overload"] = dict(window, phases=[window] * 3)
+                    else:
+                        row.update(closed=window, ladder=[], sustained=dict(window, windows=[window], passed=True))
+                    if workload != "w5":
+                        ok = passed or workload != "w1"
+                        row["control"] = dict(passed=ok, rate=5000.0, p99_limit_ms=0.5, window=dict(p99_ms=3.0))
+                        if not ok:
+                            row["invalid"] = "the generator against a trivial server is late"
+                    if workload == "w7":
+                        row["audit"] = dict(ok=True)
+                    found.append(row)
+        return found
+
+    def report(self, rows):
+        with tempfile.TemporaryDirectory() as out:
+            (Path(out) / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+            text = io.StringIO()
+            with contextlib.redirect_stdout(text):
+                score.report(types.SimpleNamespace(out=out, survey=False))
+        return text.getvalue()
+
+    def test_every_control_passed(self):
+        text = self.report(self.rows(True))
+        self.assertIn("neura-inproc: North Star score 2.000", text)
+        self.assertIn("W1 information, outside the score", text)
+        self.assertNotIn("NOT MEASURABLE", text)
+
+    def test_no_passing_control(self):
+        rows = self.rows(False)
+        self.assertTrue(score.unmeasurable(rows, "w6"))  # follows W1
+        text = self.report(rows)
+        self.assertIn("INCOMPLETE, NOT QUALIFIED, nothing is claimed", text)
+        self.assertIn("w1 (weight 0.15), w6 (weight 0.05); together 0.20", text)
+        self.assertIn("renormalised from 0.80, NOT the target of design section 14: 2.000", text)
+        self.assertNotIn("CLAIMED", text)
+        self.assertNotIn("Java service or setup is at fault", text)
+        self.assertIn("W1 information, outside the score: java", text)
+
+    def test_sizing_lost_to_the_generator(self):
+        rows = [r for r in self.rows(True) if r["workload"] != "w4"]
+        rows.append(dict(rows[0], workload="w4", kind="unsized", rep=0, reason="java [G1]: late"))
+        self.assertIn("w4 (weight 0.10)", self.report(rows))
+
+    def test_snapshot_in_the_window(self):
+        self.assertTrue(score.precise("w1", dict(dispatch_p99_ms=0.1)))
+        self.assertFalse(score.precise("w1", dict(dispatch_p99_ms=0.1, snapshot_in_window=True)))
+
+
 if __name__ == "__main__":
     unittest.main()

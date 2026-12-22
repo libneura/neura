@@ -489,7 +489,8 @@ def precise(workload, window):
     and others left the machine alone."""
     dispatch = window.get("dispatch_p99_ms")
     return ((dispatch is None or dispatch <= PLAN["max_dispatch_over_limit"] * timing_limit(workload))
-            and window.get("outside_cpus", 0) <= PLAN["max_outside_cpus"])
+            and window.get("outside_cpus", 0) <= PLAN["max_outside_cpus"]
+            and not window.get("snapshot_in_window"))  # the generator read CPU counters while measuring
 
 
 def valid_window(workload, make, discarded):
@@ -504,7 +505,8 @@ def valid_window(workload, make, discarded):
 
 def flaws(windows):
     return (f"dispatch p99 {[w.get('dispatch_p99_ms') for w in windows]} ms, "
-            f"CPUs used outside {[w.get('outside_cpus') for w in windows]}")
+            f"CPUs used outside {[w.get('outside_cpus') for w in windows]}, "
+            f"counter snapshot in the window {[bool(w.get('snapshot_in_window')) for w in windows]}")
 
 
 class Invalid(Exception):
@@ -681,15 +683,15 @@ def trial(args):
             record["outside_cpus_max"] = load.outside_max
             exited = load.service.process.poll()
             load.stop()  # the control server takes the service's CPUs
-            if args.kind in ("run", "confirm") and args.control_rate and "invalid" not in record:
+            if args.kind in ("run", "confirm") and args.control_rate:
                 if len(load.engines) > 1:
                     raise Invalid(f"the generator changed engine within the trial: {sorted(load.engines)}")
                 used = sorted(load.engines)[0] if load.engines else None
                 record["generator_engine"] = used and list(used)
                 record["control"] = control_check(s, workload, args.control_rate, used and used[0])
                 if not record["control"]["passed"]:
-                    record["invalid"] = ("the generator against a trivial server at "
-                                         f"{record['control']['rate']}/s is late, slow or disturbed")
+                    record.setdefault("invalid", "the generator against a trivial server at "
+                                      f"{record['control']['rate']}/s is late, slow or disturbed")
             if workload == "w7":
                 record["audit"] = database.audit_writes(load.confirmed, load.uncertain)
         finally:
@@ -936,6 +938,14 @@ def run_all(args):
                 of_it = [r for r in tried if (r["engine"], r["candidate"]) == name]
                 if not any("invalid" not in r and "error" not in r for r in of_it):
                     lost.append(f"{name[0]} [{name[1]}]: {[r['invalid'] for r in of_it if 'invalid' in r][-1]}")
+            if lost and not args.survey and not any("not warm" in one for one in lost):
+                # No passing control, so not measurable here: left out for both sides and named.
+                with open(s["out"] / "results.jsonl", "a") as out:
+                    out.write(json.dumps(dict(plan=PLAN_HASH, workload=workload, engine="java", kind="unsized", rep=0,
+                                              host=str(args.host), cpu=cpu_model(), identity=identity(args, s),
+                                              reason="; ".join(lost))) + "\n")
+                print(f"{workload}: not measurable on this machine, sizing lost every attempt of {'; '.join(lost)}")
+                continue
             if lost and not args.survey:
                 sys.exit(f"{workload}: sizing lost every attempt of {'; '.join(lost)}. Nothing is measured until "
                          "that is fixed (a prewarm maximum in plan.json, or the generator); then use a new --out.")
@@ -1143,6 +1153,28 @@ def gate_failures(workload, rows, engine):
     return reasons
 
 
+def unmeasurable(rows, workload):
+    """Why this machine cannot measure a latency workload, for both sides, or None:
+    a trivial server, driven alike in the same hold, did not pass either."""
+    if workload == "w5":  # memory only
+        return None
+    for row in rows:
+        if row["workload"] == workload and row["kind"] == "unsized":
+            return f"sizing lost every attempt to the generator: {row['reason'][:300]}"
+    if workload == "w6" and unmeasurable(rows, "w1"):
+        return "its rate and recovery gate are W1's, which is not measurable"
+    for engine in ("neura-inproc", "neura-oneshot"):
+        for pair in pairs_of(rows, workload, engine):
+            for row in pair.values():
+                control = row.get("control")
+                if control and not control["passed"]:
+                    window = control.get("window") or (control.get("discarded") or [{}])[-1]
+                    return (f"no passing control: trivial server at {control['rate']:.0f}/s, response p99 "
+                            f"{window.get('p99_ms', '-')} ms (limit {control.get('p99_limit_ms')}), dispatch p99 "
+                            f"{window.get('dispatch_p99_ms', '-')} ms, steal {window.get('steal_ms', '-')} ms")
+    return None
+
+
 def pairs_of(rows, workload, engine):
     """One dict of Java and `engine` per repetition, from one hold each."""
     reps = sorted({r["rep"] for r in rows if r["workload"] == workload and r["kind"] == "run"})
@@ -1235,7 +1267,7 @@ def valid_ratios(rows, engines, engine, needed):
     """The per-hold sustained ratios of the workloads that count for an engine."""
     found = {}
     for workload in WORKLOADS:
-        if (gate_failures(workload, rows, "java") or gate_failures(workload, rows, engine)
+        if (unmeasurable(rows, workload) or gate_failures(workload, rows, "java") or gate_failures(workload, rows, engine)
                 or invalid_reasons(workload, rows, ("java", engine))):
             continue
         ratios = pair_ratios(workload, pairs_of(rows, workload, engine), engine)[0]
@@ -1258,7 +1290,7 @@ def more_rounds_needed(rows, engines):
     only the in-process score's (one-shot has one round)."""
     if "neura-inproc" in engines:
         ratios = valid_ratios(rows, engines, "neura-inproc", PLAN["repetitions"])
-        if len(ratios) == len(WORKLOADS):
+        if ratios and len(ratios) == sum(not unmeasurable(rows, w) for w in WORKLOADS):
             g, low, high = score_interval(ratios)
             return (high - low) / 2 > PLAN["interval_half_width"] * g
     return False
@@ -1325,8 +1357,15 @@ def report(args):
     valid = {e: {} for e in engines[1:]}
     refused = {e: [] for e in engines[1:]}
     invalid, notes = [], []
+    missing = {w: why for w in WORKLOADS if (why := unmeasurable(rows, w))}
     for workload in WORKLOADS:
         java_bad = gate_failures(workload, rows, "java")
+        if workload in missing:  # neither service did anything wrong by being slow here
+            notes.append(f"{workload} NOT MEASURABLE ON THIS MACHINE, for both sides: {missing[workload]}")
+            java_bad = [x for x in java_bad if not x.startswith("no passing rate")]
+            if java_bad:
+                notes.append(f"{workload} java also: {'; '.join(java_bad[:4])}")
+            java_bad = []
         if java_bad:
             invalid.append(workload)
             notes.append(f"{workload} INVALID, our Java service or setup is at fault: {'; '.join(java_bad[:4])}")
@@ -1341,13 +1380,18 @@ def report(args):
                 found = [p[engine] for p in pairs if engine in p]
             bad = gate_failures(workload, rows, engine) if engine != "java" else java_bad
             if not found and not bad:
-                if engine != "java":
+                if engine != "java" and workload not in missing:
                     refused[engine].append(f"{workload} not run")
                 continue
             late = invalid_reasons(workload, rows, engines if engine == "java" else (engine,))
             usable = [p for p in pairs if not any("invalid" in row for row in p.values())]
             sustained, peak, level = pair_ratios(workload, usable, engine) if engine != "java" else ([], [], None)
-            if engine == "java":
+            if workload in missing:
+                result = "NOT MEASURABLE ON THIS MACHINE"
+                wrong = [x for x in bad if not x.startswith("no passing rate")]
+                if wrong and engine != "java":
+                    notes.append(f"{workload} {engine} also: {'; '.join(wrong[:4])}")
+            elif engine == "java":
                 result = "INVALID" if java_bad else "not measured" if late else "reference"
             elif workload in invalid:
                 result = "INVALID (Java)"
@@ -1392,6 +1436,7 @@ def report(args):
           f"{', '.join(repeated) or 'none'}.")
     window_table(rows)
     failures_table(rows)
+    w1_information(rows)
     for r in rows:
         if r["kind"] == "confirm" and "window" in r:
             print(f"- confirmation {r['workload']} {r['engine']}: {r['window']['offered']:.0f}/s for "
@@ -1411,6 +1456,16 @@ def report(args):
                     and more_rounds_needed(rows, engines)
                     and min(map(len, have.values())) < PLAN["max_repetitions"]):
                 line += f"; INTERVAL WIDER than +/-{PLAN['interval_half_width']:.0%}: run again for more rounds"
+        if missing:
+            print(f"{engine}: North Star score INCOMPLETE, NOT QUALIFIED, nothing is claimed. Not measurable on "
+                  "this machine: " + ", ".join(f"{w} (weight {PLAN['weights'][w]:.2f})" for w in missing)
+                  + f"; together {sum(PLAN['weights'][w] for w in missing):.2f} of the score.")
+            if refused[engine]:
+                print(f"{engine}: also without a ratio: {' | '.join(refused[engine])}")
+            if have:
+                print(f"{engine}: over the measurable workloads with a ratio ({', '.join(have)}), weights "
+                      f"renormalised from {weight:.2f}, NOT the target of design section 14: {line}")
+            continue
         if len(have) == len(WORKLOADS) and not args.survey:
             note = s["out"] / "explanations.json"  # {"w3/java": "why", ...}, written by hand
             met, lines = claim(rows, have, engine, json.loads(note.read_text()) if note.exists() else {})
@@ -1422,6 +1477,18 @@ def report(args):
         if have:
             print(f"{engine}: over the {len(have)} valid workloads ({', '.join(have)}), weight {weight:.2f}, "
                   f"not a score: {line}")
+
+
+def w1_information(rows):
+    """W1's cost and closed-loop throughput: information, never part of a score."""
+    for engine in ("java", "neura-inproc", "neura-oneshot"):
+        closed = [r["closed"] for r in rows if r["workload"] == "w1" and r["engine"] == engine
+                  and r["kind"] in ("run", "sizing") and "closed" in r]
+        if closed:
+            cpu = median_of(closed, ["service_cpu_ms_per_request"])
+            print(f"W1 information, outside the score: {engine} closed loop "
+                  f"{spread([w['ok_per_second'] for w in closed])} /s, service CPU {cell(cpu, 4)} ms per request "
+                  f"({len(closed)} windows, sizing candidates included)")
 
 
 def confirm(args):

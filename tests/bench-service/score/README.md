@@ -77,8 +77,17 @@ do not. W1's request validation is the same on both sides
 
 Before sizing, `run --warmup-only` records every candidate's warm-up curve
 in `OUT/warmup.jsonl`; set the prewarm maxima from it, commit the plan, and
-size in a new directory. A candidate that loses every sizing attempt to the
-generator or a cold start stops the run.
+size in a new directory. A candidate that loses every sizing attempt to a
+cold start stops the run.
+
+A latency workload counts only with a passing control, a trivial server in
+the same hold. Without one, or when the generator loses its sizing, it is
+"not measurable on this machine" for both sides (W6 follows W1). The score
+is then printed as incomplete, naming those workloads and weights, nothing is
+claimed, and the result over the measurable ones is printed separately, not
+as the target of design section 14. A window in which the generator read its
+CPU counters is invalid. W1's closed-loop throughput and CPU per request are
+printed as information.
 
 1.50x is claimed only if it also holds with every ratio capped at 3. A side
 that sustains under 10% of its own closed-loop peak blocks the claim until

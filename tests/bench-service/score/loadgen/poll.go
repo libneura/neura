@@ -407,23 +407,30 @@ func (l *lane) run() {
 // poll returns the number of ready connections, at once or, for a sleepy
 // lane, after at most wait ns.
 func (l *lane) poll(wait int64) int {
-	var n uintptr
-	var e syscall.Errno
-	events, room := uintptr(unsafe.Pointer(unsafe.SliceData(l.events))), uintptr(len(l.events))
-	if l.sleepy && wait > 2000 {
-		spec := syscall.NsecToTimespec(wait)
-		const epollPwait2 = 441
-		n, _, e = syscall.RawSyscall6(epollPwait2, uintptr(l.ep), events, room, uintptr(unsafe.Pointer(&spec)), 0, 0)
-	} else {
-		n, _, e = syscall.RawSyscall6(syscall.SYS_EPOLL_WAIT, uintptr(l.ep), events, room, 0, 0, 0)
+	if !l.sleepy {
+		wait = 0
 	}
+	n, e := awaitEvents(l.ep, l.events, wait)
 	if e != 0 {
 		if e != syscall.EINTR && l.err == nil {
 			l.err = e
 		}
 		return 0
 	}
-	return int(n)
+	return n
+}
+
+// awaitEvents is epoll_wait with a limit in ns; it only looks if that is too
+// short to be worth a sleep.
+func awaitEvents(ep int, events []syscall.EpollEvent, wait int64) (int, syscall.Errno) {
+	const epollPwait2 = 441
+	var limit syscall.Timespec
+	if wait > 2000 {
+		limit = syscall.NsecToTimespec(wait)
+	}
+	n, _, e := syscall.RawSyscall6(epollPwait2, uintptr(ep), uintptr(unsafe.Pointer(unsafe.SliceData(events))),
+		uintptr(len(events)), uintptr(unsafe.Pointer(&limit)), 0, 0)
+	return int(n), e
 }
 
 // ownCPUs prepares the runtime for n goroutines that never wait: no spare

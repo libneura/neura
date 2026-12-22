@@ -519,7 +519,9 @@ func main() {
 		runClients(cfg, clients, lost)
 		sampler.Wait()
 	}
-	after = takeSnapshot(cfg, cpus) // every answer is in
+	// Every answer is in, which can be a little before the end of the window.
+	time.Sleep(time.Duration(cfg.wEnd - mono()))
+	after = takeSnapshot(cfg, cpus)
 	runtime.ReadMemStats(&memAfter)
 	var pss int64
 	if cfg.servicePID > 0 {
@@ -554,7 +556,7 @@ func main() {
 		confirmed += c.tot.confirmed
 		uncertain += c.tot.uncertain
 	}
-	out := []kv{{"workload", cfg.workload}, {"conns", cfg.conns}, {"engine", cfg.engine}, {"engine_mode", engineModes[cfg.engine]}, {"warmup_s", warmup}, {"seconds", seconds}}
+	out := []kv{{"workload", cfg.workload}, {"conns", cfg.conns}, {"engine", cfg.engine}, {"engine_mode", engineModes[cfg.engine]}, {"gen_threads", cfg.lanes}, {"warmup_s", warmup}, {"seconds", seconds}}
 	for _, k := range []string{"offered", "sent", "ok", "ok_per_second", "rejected", "errors", "timeouts", "expired",
 		"overflow", "incorrect", "late", "statuses", "p50_ms", "p99_ms", "p999_ms", "max_ms", "failure_fraction",
 		"dispatch_p50_ms", "dispatch_p99_ms", "dispatch_max_ms", "conn_wait_p99_ms", "conn_wait_max_ms", "fast", "paced"} {
@@ -591,8 +593,8 @@ func main() {
 		}
 	}
 	out = append(out, kv{"steal_ms", after.steal - before.steal}, kv{"snapshots_ms", [2][2]float64{ // from the start of the window
-			{round3(float64(before.began-cfg.wStart) / 1e6), round3(float64(before.ended-cfg.wStart) / 1e6)},
-			{round3(float64(after.began-cfg.wStart) / 1e6), round3(float64(after.ended-cfg.wStart) / 1e6)}}},
+		{round3(float64(before.began-cfg.wStart) / 1e6), round3(float64(before.ended-cfg.wStart) / 1e6)},
+		{round3(float64(after.began-cfg.wStart) / 1e6), round3(float64(after.ended-cfg.wStart) / 1e6)}}},
 		kv{"snapshot_in_window", before.ended > cfg.wStart || after.began < cfg.wEnd},
 		kv{"gen_gc_runs", memAfter.NumGC - memBefore.NumGC}, kv{"gen_gc_pause_ms", round3(float64(memAfter.PauseTotalNs-memBefore.PauseTotalNs) / 1e6)})
 	own := (after.gen - before.gen).Seconds() * inWindow

@@ -14,7 +14,6 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
-	"unsafe"
 )
 
 // faults are delays the control server adds on purpose, to check that the
@@ -25,9 +24,11 @@ type faults struct {
 	pause, pauseEvery time.Duration // stand still for pause at the start of every pauseEvery
 }
 
-// control is a W1-conformant server that does nothing: one polling loop per
-// CPU, so that what the generator measures against it is the generator, the
-// kernel and the machine. On SIGTERM it prints its own counts.
+// control is a W1-conformant server that does nothing: one loop per CPU, so
+// that what the generator measures against it is the generator, the kernel and
+// the machine. It sleeps between requests as a service does; spinning, it would
+// leave no CPU to the rest of the machine, which then interrupts the generator.
+// On SIGTERM it prints its own counts.
 func control(addr string, f faults) error {
 	ln, err := net.Listen("tcp4", addr)
 	if err != nil {
@@ -110,7 +111,8 @@ func (a *answerer) run(lanes []*answerer, stop *atomic.Bool) {
 		pauseAt = mono()/int64(a.pauseEvery)*int64(a.pauseEvery) + int64(a.pauseEvery)
 	}
 	for !stop.Load() {
-		if now := mono(); now >= pauseAt {
+		now := mono()
+		if now >= pauseAt {
 			for mono() < pauseAt+int64(a.pause) {
 			}
 			pauseAt += int64(a.pauseEvery)
@@ -119,7 +121,11 @@ func (a *answerer) run(lanes []*answerer, stop *atomic.Bool) {
 			a.answer(a.late[0])
 			a.late = a.late[1:]
 		}
-		n, _, e := syscall.RawSyscall6(syscall.SYS_EPOLL_WAIT, uintptr(a.ep), uintptr(unsafe.Pointer(&events[0])), uintptr(len(events)), 0, 0, 0)
+		wake := min(pauseAt, now+100e6) // to see stop
+		if len(a.late) > 0 {
+			wake = min(wake, a.late[0].due)
+		}
+		n, e := awaitEvents(a.ep, events, wake-mono())
 		if e != 0 {
 			continue
 		}

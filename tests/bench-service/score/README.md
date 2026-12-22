@@ -8,6 +8,7 @@ voids the results collected under it (each result records its hash).
   loop, latency from the scheduled arrival, every response checked against
   its own oracle. `-mode control` calibrates it, `-mode origins` serves the
   W3 downstreams, `-mode idle` is the W5 epoch.
+  See "The generator" below.
 - `score.py`: `prepare`, `run`, `report`.
 
 ```sh
@@ -46,6 +47,38 @@ most twice. At the end of each trial the same generator drives a server
 that does nothing at 1.5 times the highest rate used, which must answer
 with a p99 within a quarter of the limit. Otherwise the workload has no
 ratio. These are failures of the generator, not of a service.
+
+### The generator
+
+`-engine` selects how it drives the connections; the output names it
+(`engine`, `engine_mode`), and both sides of a comparison must use the same.
+There is one loop, or for `net` one scheduler slot, per CPU that the process
+may use (`gen_threads`):
+
+- `poll`: one loop per CPU owns its connections and never sleeps.
+- `wait`: the same loop, but it sleeps in `epoll_pwait2` until the next slot
+  is due or an answer arrives, which leaves the CPU to a dependency.
+- `net`: a goroutine per connection (paced readers, streams, W9 and W10).
+
+Every slot is counted: answered, wrong, refused, timed out, or expired before
+it could be sent. The run fails if planned and counted slots differ. Latency
+runs from the scheduled time. What is not the service's doing is shown apart:
+
+- `dispatch_p50/p99/max_ms`: from the moment the slot was due and its
+  connection free to the send.
+- `conn_wait_p99/max_ms`: how long due slots waited for a busy connection.
+- `read_delay_p99/max_ms`: upper bound of how late an answer was read.
+- `gen_loop_max_ms`: longest turn of the loop, that is, its longest absence.
+- `steal_ms`, `gen_gc_runs`, `gen_gc_pause_ms`.
+- `snapshots_ms`: begin and end of the two readings of the CPU counters, from
+  the start of the window. They take milliseconds, so they lie outside it;
+  `snapshot_in_window` is true if one did not. The CPU figures are scaled to
+  the window.
+
+`-mode control` is a W1 server that does nothing and sleeps between requests. It can be told to be
+slow (`-control-delay`, `-control-delay-every`, `-control-pause`,
+`-control-pause-every`), so that the generator's figures can be checked
+against known delays; on SIGTERM it prints how many requests it served.
 
 One-shot has one round, the other engines three (more while the interval
 of the in-process score is wider than +/-7%). The interval uses Student's t

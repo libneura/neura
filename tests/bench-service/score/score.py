@@ -576,6 +576,21 @@ def cell(x, digits=0):
     return "-" if x is None else f"{x:,.{digits}f}"
 
 
+def window_table(rows):
+    """Peak, sustained rate and every window's p99 side by side, per run."""
+    print("\n| W | engine | rep | peak /s | peak p99 | sustained /s | window p99 ms at that rate | lowest failing rate | its window p99 ms |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    p99s = lambda step: " ".join(cell(w["p99_ms"], 2) for w in step["windows"]) if step else "-"
+    for r in rows:
+        if r["kind"] != "run" or "ladder" not in r:
+            continue
+        failing = next((step for step in reversed(r["ladder"]) if not step["passed"]), None)  # just above
+        best = r["sustained"]
+        print(f"| {r['workload']} | {r['engine']} | {r['rep']} | {cell(r['closed']['ok_per_second'])} | "
+              f"{cell(r['closed']['p99_ms'], 2)} | {cell(best['ok_per_second'] if best else 0)} | {p99s(best)} | "
+              f"{cell(failing['offered'] if failing else None)} | {p99s(failing)} |")
+
+
 def report(args):
     s = settings(args)
     rows = results(s)
@@ -604,6 +619,14 @@ def report(args):
                 continue
             values = {}
             line = []
+            broken = max((r["closed"]["failure_fraction"] for r in found if "closed" in r), default=0)
+            if args.survey and broken >= PLAN["max_failure_fraction_exclusive"]:
+                print("| " + " | ".join([workload, engine, str(len(found)), found[-1]["candidate"],
+                                         f"FAILS: {broken:.1%} of responses at closed loop wrong or missing",
+                                         "-", "-", "-", "-", "-", "-"]) + " |")
+                if engine != "java":
+                    ratios[engine]["sustained"][workload] = ratios[engine]["peak"][workload] = 0
+                continue
             if workload == "w5":
                 common = set.intersection(*[set(value("w5", r, "")) for r in found])
                 reference = set.intersection(*[set(value("w5", r, "")) for r in base]) if base else set()
@@ -646,6 +669,7 @@ def report(args):
             audits = [r["audit"] for r in found if "audit" in r]
             if audits and not all(a["ok"] for a in audits):
                 notes.append(f"{workload} {engine}: COMMIT AUDIT FAILED {audits}")
+    window_table(rows)
     print()
     for engine in engines[1:]:
         for field, title in (("sustained", "sustainable"), ("peak", "closed-loop peak (diagnostic)")):

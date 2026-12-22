@@ -29,6 +29,8 @@ inline constexpr native_socket invalid_socket = -1;
 std::error_code ensure_sockets() noexcept;
 
 bool close_socket(native_socket socket) noexcept;
+// Ends both directions, so that a poll of the socket on another thread returns.
+void shutdown_socket(native_socket socket) noexcept;
 bool set_nonblocking(native_socket socket, bool nonblocking = true) noexcept;
 // Keeps child processes from inheriting the socket (FD_CLOEXEC,
 // HANDLE_FLAG_INHERIT).

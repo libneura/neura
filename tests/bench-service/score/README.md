@@ -23,8 +23,12 @@ where the gap is largest; its report is labelled "survey, 1 repetition,
 not a score" and no result of it is the score. Use a separate `--out`
 for a survey and for each tree measured.
 
-`run` holds the lock for one sizing candidate at a time, and for the Java
-and in-process trials of one repetition together (a few minutes).
+`run` holds the lock for one sizing candidate at a time, and for the runs
+of all engines of one repetition together, so that every ratio comes from
+one hold of one machine (a few minutes each; a scheduler may stop a hold
+at 10). Run the same command again to resume: recorded sizing is kept, a
+repetition is skipped only if one hold has all its engines, and a ratio is
+never taken across holds or CPUs.
 W2 and W7 need PostgreSQL 16 binaries in `/usr/lib/postgresql/16/bin`; the
 runner creates its own cluster under `OUT/pg` with default durability.
 

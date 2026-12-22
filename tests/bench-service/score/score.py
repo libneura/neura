@@ -505,6 +505,19 @@ def same_hold(row, reference):
     return all(row.get(key) == reference.get(key) for key in ("cpu", "hold"))
 
 
+def paired(rows, workload, engines, rep):
+    """The run rows of one repetition that may be compared: those of one hold,
+    the latest of the holds with Java and the most engines."""
+    holds = {}
+    for engine in engines:
+        for row in find(rows, workload, engine, "run", rep):
+            holds.setdefault((row.get("cpu"), row.get("hold")), {})[engine] = row
+    if not holds:
+        return {}
+    ranked = [(("java" in group), len(group), index, group) for index, group in enumerate(holds.values())]
+    return max(ranked, key=lambda entry: entry[:3])[3]
+
+
 def rate_of(row):
     return row["sustained"]["ok_per_second"] if row.get("sustained") else 0.0
 
@@ -541,13 +554,15 @@ def run_all(args):
         for rep in range(1, min(args.reps, PLAN["repetitions"]) + 1):
             # Java and the in-process host share a hold: the machine's speed
             # moves by tens of percent between holds.
-            groups = (("java", "neura-inproc"), ("neura-oneshot",))
-            if "neura-inproc" not in engines:
-                groups = (("java", "neura-oneshot"),)
+            # One hold has every engine, so that each ratio is measured in it. A
+            # survey keeps one-shot apart, to leave a short hold for the others.
+            groups = (tuple(engines),)
+            if args.survey and "neura-inproc" in engines:
+                groups = (("java", "neura-inproc"), ("neura-oneshot",))
             for group in groups:
                 trials = []
                 for engine in group if rep % 2 else reversed(group):
-                    if engine not in engines or find(results(s), workload, engine, "run", rep):
+                    if engine not in engines:
                         continue
                     if not chosen[engine]:
                         print(f"{workload} {engine}: no sizing result, skipped")
@@ -562,6 +577,10 @@ def run_all(args):
                         extra = ["--capacity", capacity]
                     trials.append(["--workload", workload, "--engine", engine, "--kind", "run", "--rep", rep,
                                    "--candidates", chosen[engine], *extra])
+                # A hold that was cut off is measured again as a whole.
+                wanted = {trial[3] for trial in trials}
+                if wanted <= set(paired(results(s), workload, engines, rep)):
+                    continue
                 if "neura-oneshot" in group and workload not in ("w5", "w6", "w9"):
                     trials += [["--workload", workload, "--engine", engine, "--kind", "capacity", "--rep", rep,
                                 "--candidates", chosen[engine]]
@@ -658,7 +677,10 @@ def report(args):
     ratios = {e: {"sustained": {}, "peak": {}} for e in engines[1:]}
     notes = []
     for workload in WORKLOADS:
-        data = {e: find(rows, workload, e, "run") for e in engines}
+        data = {e: [] for e in engines}
+        for rep in sorted({r["rep"] for r in rows if r["workload"] == workload and r["kind"] == "run"}):
+            for engine, row in paired(rows, workload, engines, rep).items():
+                data[engine].append(row)
         for engine in engines:
             errors = [r for r in rows if r["workload"] == workload and r["engine"] == engine and "error" in r]
             if errors:

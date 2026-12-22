@@ -21,9 +21,9 @@ program reads its size from the first argument and a fault mask from the second:
 with the mask zero a program runs to the end without a trap and prints a
 checksum; each bit of the mask turns on one failure path (an overflow, an index
 out of bounds, the unwrap of an absent optional, a use after destroy, a slice
-inside a character, a NaN converted to an integer, a division by zero, a
-recursion past the frame limit, a trap in a task), so that the run ends in that
-trap after the work before it.
+inside a character, a NaN converted to an integer, a negative value converted to
+an unsigned type, a division by zero, a recursion past the frame limit, a trap
+in a task), so that the run ends in that trap after the work before it.
 
 `run` builds each program once, runs it at `--tier=0` for the reference
 (`--stats`, `--profile`, exit status, standard output and error), and compares
@@ -103,7 +103,7 @@ FEATURES = [
     "int-widths", "loops", "recursion", "mutual-recursion", "classes", "absent-optional", "destroy",
     "interfaces", "closures", "arrays", "lists", "index-fault", "text", "slice", "kernel", "floats", "nan",
     "tasks", "channels", "fault-path", "nan-payloads", "nan-stores", "nan-to-bits", "nan-negate-abs",
-    "sqrt-special", "tuples", "enums", "any", "expressions",
+    "sqrt-special", "tuples", "enums", "any", "expressions", "counters",
 ]
 
 
@@ -1212,6 +1212,69 @@ const s${k}_run = func(size: int32, faults: int32) -> int64 {
     p.calls.append(k)
 
 
+def section_counters(p, k):
+    """Loops whose signed counter starts below zero: at -1, at -n, or next to the smallest value of its type, counting
+    up or down to an exclusive or inclusive end, with the operations that are simpler for a value that is never
+    negative (division, remainder and shift by powers of two, masks, conversions). A second loop converts one of its
+    two counters to an unsigned type, which fails for a negative start: on the fault path, after calls that do not."""
+    p.feature("counters")
+    name, low, high, _ = p.pick([entry for entry in INTS if entry[1] < 0])
+    turns = p.between(20, 50)
+    kinds = [
+        ("<", "+", [("-1", "n"), ("0 - n", "n"), ("low", "low + n"), ("0", "n")]),
+        ("<=", "+", [("-1", "n"), ("0 - n", "-1"), ("low", "low + n"), ("0", "n")]),
+        ("!=", "+", [("-1", "n"), ("0 - n", "n"), ("low", "low + n"), ("0", "n")]),
+        (">", "-", [("n", "0 - n"), ("-1", "0 - n"), ("low + n", "low"), ("n", "0")]),
+        (">=", "-", [("n", "0 - n"), ("-1", "0 - n"), ("low + n", "low + 1"), ("n", "1")]),
+    ]
+    parts = ["i / $d", "i % $d", "i >> $s", "i & $m", "i", "(i / $d) - (i >> $s)", "(i % $d) * 3",
+             "(i & $m) + (i / $d)"]
+    functions, calls = [], []
+    for index in range(3):
+        test, step, ends = kinds[0] if index == 0 else p.pick(kinds)
+        terms = "\n        ".join(
+            f"total = (total + (({fill(part, d=1 << p.between(1, 5), s=p.between(1, 4), m=(1 << p.between(1, 6)) - 1)})"
+            " as int64)) & Mask;" for part in p.random.sample(parts, p.between(1, 3)))
+        functions.append(fill("""const s${k}_count$index = func(start: $T, stop: $T) -> int64 {
+    let total: int64 = 0;
+    for (let i: $T = start; i $test stop; i = i $step 1) {
+        $terms
+    }
+    return total;
+};
+""", k=k, index=index, T=name, test=test, step=step, terms=terms))
+        for start, stop in ends:
+            calls.append(f"value = mix(value, s{k}_count{index}({start}, {stop}));")
+    bit = p.fault("negative-conversion")
+    counters = ["let i: $T = start;", "let j: $T = other;"]
+    tests = ["i < stop", "j < 100"]
+    if p.chance(50):
+        counters.reverse()
+        tests.reverse()
+    functions.append(fill("\n".join([
+        "const s${k}_convert = func(start: $T, other: $T, stop: $T) -> int64 {",
+        "    let total: int64 = 0;", "    " + counters[0], "    " + counters[1],
+        "    while (" + " && ".join(tests) + ") {",
+        "        total = (total + ((i as $U) as int64)) & Mask;", "        i = i + 1;", "        j = j + 1;", "    }",
+        "    return total;", "};", ""]), k=k, T=name, U=p.pick([entry[0] for entry in INTS if entry[1] == 0])))
+    p.declarations.append("\n".join(functions) + fill("""
+const s${k}_run = func(size: int32, faults: int32) -> int64 {
+    let n: $T = $turns;
+    let low: $T = $low;
+    let value: int64 = size as int64;
+    $calls
+    for (let turn: int32 = 0; turn < 4; turn++) {
+        value = mix(value, s${k}_convert(0, 0, n) + s${k}_convert(1, 2, n));
+    }
+    console.println("s$k counters {}", value);
+    value = mix(value, s${k}_convert(if ($fault) -$below else 3, 1, n));
+    return value;
+};
+""", k=k, T=name, turns=turns, low=low, calls="\n    ".join(calls), fault=fault_test(bit), below=p.between(1, 9)))
+    p.calls.append(k)
+    return bit
+
+
 def build_program(seed, *, any_values=True):
     """The program for a seed: its source text and the argument list to run it with."""
     p = Program(seed)
@@ -1279,6 +1342,19 @@ def build_program(seed, *, any_values=True):
         section_expressions(p, k)
         p.calls.remove(k)
         p.calls.insert(0, k)
+    # Counters that start below zero, from their own random stream. Their call comes last and may take a fault of its
+    # own; where an earlier section has the fault, it comes first, so that it runs at all.
+    p.random = random.Random(f"counters {seed}")
+    if p.chance(75):
+        k = p.next_id
+        p.next_id += 1
+        bit = section_counters(p, k)
+        if faults:
+            p.calls.remove(k)
+            p.calls.insert(0, k)
+        elif p.chance(50):
+            faults = 1 << bit
+            p.feature("fault-path")
     imports = "\n".join(f"import {IMPORTS[alias]} as {alias};" for alias in p.imports)
     calls = "\n".join(
         f"        check = mix(check, s{k}_run(size, faults));" for k in p.calls)

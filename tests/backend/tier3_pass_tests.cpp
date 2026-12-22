@@ -2653,6 +2653,23 @@ NEURA_TEST(tier3, a_loop_handed_to_native_code_in_its_middle_runs_the_guard_and_
     check(traps.statistics().native.guards > 0, "the guard failed before the trap");
 }
 
+// A guard that the pass tried and took out again proves nothing: neither for a
+// rewrite that removes no check, nor for a check whose removal named another
+// guard. NEURA_TIER3_AFTER makes the loops native later, with the same results.
+NEURA_TEST(tier3, nothing_rests_on_a_guard_that_was_taken_out_again) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "guard-facts.nra"});
+    for (const auto after : {1U, 7U}) {
+        for (const auto* mode : {"rewrites", "first", "second"}) {
+            for (const auto* start : {"-2147483648", "-41", "-1", "0", "5"}) {
+                nvm::TierCache cache(image, native_options(after, true));
+                compare_with_tier_0(image, cache, std::string(mode) + " from " + start + " after " + std::to_string(after),
+                                    {mode, start, "60"});
+            }
+        }
+    }
+}
+
 NEURA_TEST(tier3, a_loop_that_ends_on_not_equal_and_starts_past_its_bound_deoptimizes_at_its_guard) {
     // NEURA_TIER3_PASSES=0 turns the guards off for every cache.
     if (!programs_run() || !t3::passes_enabled()) return;

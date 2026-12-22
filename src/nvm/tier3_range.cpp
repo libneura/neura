@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <map>
 #include <optional>
 
 // Range analysis and check elimination (docs/runtime/NVM.md, "Execution
@@ -910,6 +911,8 @@ struct Round {
     bool changed = false;
     std::vector<std::uint32_t> removed;
     std::vector<std::uint32_t> constants;
+    // On a trial, the checked operations as they were before.
+    std::vector<std::pair<std::uint32_t, Inst>> dropped;
 };
 
 // Rewrites `id`, an unchecked 64-bit BitAnd of a 64-bit wrapping sum or
@@ -958,9 +961,12 @@ bool narrow_wrapping(Function& f, const Analysis& analysis, std::uint32_t node, 
 
 // Applies what `analysis` proves: removes the checks that cannot fail, the
 // masks that do nothing, and folds what has one value. `guards` are the
-// guards of this round (instructions that rely on one name it).
+// guards of this round (instructions that rely on one name it). With `trial`
+// some of those guards may still go: only checks of arithmetic are removed,
+// which prune_guards proves again. Every other rewrite would rest on a guard
+// that nothing records.
 Round eliminate(Function& f, const Cfg& cfg, const Analysis& analysis, Counts& counts,
-                const std::vector<std::pair<std::uint32_t, std::uint32_t>>& guards, bool prove_bounds) {
+                const std::vector<std::pair<std::uint32_t, std::uint32_t>>& guards, bool prove_bounds, bool trial = false) {
     Round round;
     Replacements repl(f.insts.size());
     std::vector<std::uint8_t> gone(f.insts.size(), 0);
@@ -1000,6 +1006,7 @@ Round eliminate(Function& f, const Cfg& cfg, const Analysis& analysis, Counts& c
                 const auto dx = in.operands[0] == none ? 64U : declared_width(f, in.operands[0]);
                 const auto dy = in.operands[1] == none ? 64U : declared_width(f, in.operands[1]);
                 if (const auto* kind = removable_kind(in.lifted, dx, dy, in.operands[1] != none, x, y)) {
+                    if (trial) round.dropped.emplace_back(id, in);
                     drop_check(in);
                     in.guard = guard_for(b, local_guard);
                     ++counts[kind];
@@ -1008,6 +1015,7 @@ Round eliminate(Function& f, const Cfg& cfg, const Analysis& analysis, Counts& c
                 }
                 // Fall through to check strength-reduction of now-unchecked ops.
             }
+            if (trial) continue;
             if (in.op == Op::Lift && (in.flags & Checked) == 0 && in.lifted.op == lift::Opcode::Divide &&
                 in.lifted.is_signed && in.operands[0] != none && in.operands[1] != none &&
                 f.insts[in.operands[1]].op == Op::Const) {
@@ -1502,26 +1510,79 @@ Made make_guards(Function& f, const Loop& loop, const std::vector<Candidate>& li
     return made;
 }
 
+// Whether `analysis`, of a graph without the checks in `dropped`, proves that
+// each of them passes.
+bool proves(const Function& f, const Cfg& cfg, const Analysis& analysis,
+            const std::vector<std::pair<std::uint32_t, Inst>>& dropped) {
+    std::map<std::uint32_t, const Inst*> before;
+    for (const auto& [id, in] : dropped) before.emplace(id, &in);
+    for (const auto b : cfg.rpo) {
+        auto node = analysis.start_node(b);
+        for (const auto id : f.blocks[b].insts) {
+            if (f.insts[id].op == Op::Guard) node = analysis.after(node, id);
+            const auto found = before.find(id);
+            if (found == before.end()) continue;
+            const auto& in = *found->second;
+            const auto range = [&](std::uint32_t v) { return v == none ? Range{} : analysis.refined(v, node); };
+            const auto width = [&](std::uint32_t v) { return v == none ? 64U : declared_width(f, v); };
+            if (removable_kind(in.lifted, width(in.operands[0]), width(in.operands[1]), in.operands[1] != none,
+                               range(in.operands[0]), range(in.operands[1])) == nullptr) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 // Takes out the guards nothing relies on, with the comparison and the
-// constant they read.
-void prune_guards(Function& f, const Made& made, Counts& counts) {
+// constant they read. An instruction names one guard, the nearest, but its
+// proof may rest on others, also on one that does not dominate it (through a
+// phi): the checks that went have to be proved again without the guards that
+// go, or all guards stay.
+void prune_guards(Function& f, const Made& made, const Round& round, Counts& counts) {
     std::vector<std::uint8_t> named(f.insts.size(), 0);
     for (const auto& in : f.insts) {
         if (in.guard != none && in.guard < named.size()) named[in.guard] = 1;
     }
+    std::vector<std::uint8_t> goes(f.insts.size(), 0);
+    std::vector<const char*> kinds;
     for (const auto& [g, kind] : made) {
         if (named[g]) continue;
-        const auto compare = f.insts[g].operands[0];
-        for (auto& block : f.blocks) {
-            std::vector<std::uint32_t> kept;
-            for (const auto id : block.insts) {
-                if (id != g && id != compare) kept.push_back(id);
-            }
-            block.insts = std::move(kept);
+        goes[g] = goes[f.insts[g].operands[0]] = 1;
+        kinds.push_back(kind);
+    }
+    if (kinds.empty()) return;
+    std::vector<std::pair<std::uint32_t, std::vector<std::uint32_t>>> before;
+    for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+        auto& insts = f.blocks[b].insts;
+        if (std::none_of(insts.begin(), insts.end(), [&](std::uint32_t id) { return goes[id] != 0; })) continue;
+        before.emplace_back(b, insts);
+        std::erase_if(insts, [&](std::uint32_t id) { return goes[id] != 0; });
+    }
+    if (!round.dropped.empty()) {
+        const Cfg cfg(f);
+        Analysis analysis(f, cfg);
+        if (!analysis.run() || !proves(f, cfg, analysis, round.dropped)) {
+            for (auto& [b, insts] : before) f.blocks[b].insts = std::move(insts);
+            ++counts["guard.kept"];
+            return;
         }
+    }
+    for (const auto* kind : kinds) {
         --counts[kind];
         ++counts["guard.pruned"];
     }
+}
+
+// Every guard with its block.
+std::vector<std::pair<std::uint32_t, std::uint32_t>> guards_of(const Function& f, const Cfg& cfg) {
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> guards;
+    for (const auto b : cfg.rpo) {
+        for (const auto id : f.blocks[b].insts) {
+            if (f.insts[id].op == Op::Guard) guards.emplace_back(id, b);
+        }
+    }
+    return guards;
 }
 
 } // namespace
@@ -1638,13 +1699,7 @@ bool eliminate_checks(const nvr::Image&, Function& f, Counts& counts) {
         Cfg cfg(f);
         Analysis analysis(f, cfg);
         if (!analysis.run()) return false;
-        std::vector<std::pair<std::uint32_t, std::uint32_t>> existing_guards;
-        for (const auto b : cfg.rpo) {
-            for (const auto id : f.blocks[b].insts) {
-                if (f.insts[id].op == Op::Guard) existing_guards.emplace_back(id, b);
-            }
-        }
-        any = eliminate(f, cfg, analysis, counts, existing_guards, true).changed;
+        any = eliminate(f, cfg, analysis, counts, guards_of(f, cfg), true).changed;
     }
     // Guards of induction variables: facts about the value a loop starts
     // with, which an entry from the interpreter gives from the frame.
@@ -1684,10 +1739,15 @@ bool eliminate_checks(const nvr::Image&, Function& f, Counts& counts) {
         }
         // The heap-preheader pass records the exact guard covering an
         // access. Bounds proved here can depend on several induction guards.
-        const auto result = eliminate(f, cfg2, with_guards, counts, guards, false);
-        prune_guards(f, made_all, counts);
+        const auto result = eliminate(f, cfg2, with_guards, counts, guards, false, true);
+        prune_guards(f, made_all, result, counts);
         if (!result.changed) return any;
         any = true;
+        // The guards that are left stay, so every rewrite may use them.
+        const Cfg cfg3(f);
+        Analysis settled(f, cfg3);
+        if (!settled.run()) return any;
+        eliminate(f, cfg3, settled, counts, guards_of(f, cfg3), false);
     }
     return any;
 }

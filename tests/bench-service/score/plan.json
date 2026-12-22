@@ -270,5 +270,5 @@
     "the Java services send a Date header (35 bytes) that Neura's do not",
     "W5: design section 14 asks for 100,000 idle connections; the descriptor limit of this machine is 20,000, so the level is 10,000 and the score is total memory at that level"
   ],
-  "priority_rule": "a hold runs at nice -10 with everything it starts (service, generator, database, origins), the same for Java and Neura; every row records the service's and the database's nice value"
+  "priority_rule": "a hold runs at nice -10 with everything it starts (service, generator, database, origins), the same for Java and Neura; every row records the service's and the database's nice value; kernel.sched_autogroup_enabled must be 0, or nice has no effect on services started in their own sessions: run and confirm refuse to start when it is 1, every row records it, and a row measured with 1 cannot qualify"
 }

@@ -222,6 +222,21 @@ def die_with_parent():
     ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
 
 
+def autogroup():
+    """kernel.sched_autogroup_enabled: with 1 the kernel shares the CPUs by session
+    first, so nice does not work across the sessions servers are started in."""
+    try:
+        return int(Path("/proc/sys/kernel/sched_autogroup_enabled").read_text())
+    except OSError:
+        return 0
+
+
+def refuse_autogroup():
+    if autogroup() and not os.environ.get("SCORE_SMOKE"):
+        sys.exit("kernel.sched_autogroup_enabled is 1: the priority a hold runs at has no effect on the "
+                 "services it starts. Set it to 0 before scoring.")
+
+
 def cpu_sample():
     """(busy ticks of all CPUs, {pid: (parent, own ticks with reaped children)})."""
     fields = Path("/proc/stat").read_text().split("\n", 1)[0].split()
@@ -618,7 +633,7 @@ def trial(args):
             origins = Origins(s)
         candidate = args.candidates
         load = Load(args, s, workload, engine, candidate, database, origins, work)
-        record.update(candidate=candidate, ready_s=load.ready_s, command=load.command)
+        record.update(candidate=candidate, ready_s=load.ready_s, command=load.command, sched_autogroup=autogroup())
         record["nice"] = dict(service=os.getpriority(os.PRIO_PROCESS, int(load.service.pid)),
                               database=database and os.getpriority(os.PRIO_PROCESS, int(database.pid)))
         try:
@@ -867,6 +882,8 @@ def warmup_pass(args, s, take):
 
 
 def run_all(args):
+    if not args.survey:
+        refuse_autogroup()
     s = settings(args)
     engines = args.engines.split(",")
     lock = args.lock.split() if args.lock else []
@@ -1134,7 +1151,10 @@ def invalid_reasons(workload, rows, engines):
              f"and {neura} as {pair[neura].get('generator_engine')}"
              for neura in engines if neura != "java" for pair in pairs_of(rows, workload, neura)
              if "java" in pair and neura in pair and not same_generator(pair["java"], pair[neura])]
-    return mixed + [f"{engine} rep {pair[engine]['rep']}: {pair[engine]['invalid']}"
+    grouped = [f"{r['engine']} rep {r['rep']}: measured with sched_autogroup_enabled=1"
+               for r in rows if r["workload"] == workload and r["engine"] in engines
+               and r["kind"] == "run" and r.get("sched_autogroup")]
+    return mixed + grouped + [f"{engine} rep {pair[engine]['rep']}: {pair[engine]['invalid']}"
             for neura in engines if neura != "java" for pair in pairs_of(rows, workload, neura)
             for engine in pair if "invalid" in pair[engine]]
 
@@ -1402,6 +1422,7 @@ def confirm(args):
 
     It takes over half an hour per workload, so it is not run by `run` and
     does not fit a scheduler that stops a hold at 10 minutes."""
+    refuse_autogroup()
     s = settings(args)
     rows = results(s)
     check_identity(rows, identity(args, s))

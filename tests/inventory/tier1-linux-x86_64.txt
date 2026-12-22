@@ -308,7 +308,9 @@ server-decoder-fuzz-worker-messages
 server-decoder-fuzz-worker-wire
 server-endpoint-replay
 server-endpoints
+server-endpoints-executors
 server-sessions
+server-sessions-executors
 server-host
 server-host-executors-1
 server-host-executors-3
@@ -320,6 +322,7 @@ server-http-tls
 server-http-wire
 server-jobs-storage
 server-sql
+server-sql-executors
 server-sql-islands
 server-sql-postgres
 server-worker-call-fuzz

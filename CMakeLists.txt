@@ -3488,6 +3488,24 @@ if(BUILD_TESTING AND NEURA_SDK)
                 "$<TARGET_FILE:neura>" "$<TARGET_FILE:neura-server-host>"
                 "$<$<BOOL:${NEURA_ENABLE_SERVER_TLS}>:${NEURA_SERVER_TEST_OPENSSL}>")
             set_tests_properties(server-sessions PROPERTIES TIMEOUT 180)
+            # The three suites again, served in process from event loops.
+            if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+                add_test(NAME server-sql-executors COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/sql_host_test.py"
+                    --neura "$<TARGET_FILE:neura>" --host "$<TARGET_FILE:neura-server-host>"
+                    --source "${CMAKE_CURRENT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/server-sql-executors-test"
+                    ${NEURA_SQL_TEST_OPTIONS})
+                add_test(NAME server-endpoints-executors COMMAND "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/endpoints.py"
+                    "$<TARGET_FILE:neura>" "$<TARGET_FILE:neura-server-host>" "${CMAKE_CURRENT_SOURCE_DIR}")
+                add_test(NAME server-sessions-executors COMMAND "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/sessions.py"
+                    "$<TARGET_FILE:neura>" "$<TARGET_FILE:neura-server-host>"
+                    "$<$<BOOL:${NEURA_ENABLE_SERVER_TLS}>:${NEURA_SERVER_TEST_OPENSSL}>")
+                set_tests_properties(server-sql-executors server-endpoints-executors server-sessions-executors
+                    PROPERTIES TIMEOUT 300
+                    ENVIRONMENT "NEURA_TEST_HOST_OPTIONS=--isolation=in-process --in-process-executors=2")
+            endif()
             find_program(NEURA_TEST_NODE node)
             if(NEURA_TEST_NODE)
                 add_test(NAME server-endpoint-replay COMMAND "${Python3_EXECUTABLE}" -B

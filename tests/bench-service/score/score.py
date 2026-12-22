@@ -37,6 +37,10 @@ if os.environ.get("SCORE_SMOKE"):  # wiring check only: tiny windows, its own pl
     PLAN.update(prewarm_seconds=1, warmup_seconds=0.5, measure_seconds=1, windows_per_step=2, ladder_fractions_of_own_closed_loop=[0.2],
                 w9_grid_streams_per_s=[2], w5_levels=[1000], connections=16, w9_connections=16)
     PLAN_HASH = "smoke"
+SURVEY = "survey, 1 repetition, not a score"
+# A survey only shortens candidate sizing; the measured trials follow the plan.
+SURVEY_SIZING = dict(prewarm_seconds=8, warmup_seconds=1, measure_seconds=3, windows_per_step=1,
+                     ladder_fractions_of_own_closed_loop=[0.75, 0.45, 0.25, 0.12, 0.05])
 WORKLOADS = [f"w{i}" for i in range(1, 11)]
 IMAGES = {"w1": ROOT / "tests/server/fixtures/test-server.nra", "w2": BENCH / "w2/record.nra",
           "w3": BENCH / "w3/fanout.nra", "w4": BENCH / "w4/digest.nra", "w7": BENCH / "w7/write.nra",
@@ -366,6 +370,8 @@ def measure(load, workload):
 def trial(args):
     s = settings(args)
     workload, engine = args.workload, args.engine
+    if args.survey and args.kind == "sizing":
+        PLAN.update(SURVEY_SIZING)
     work = Path(tempfile.mkdtemp(prefix=f"trial-{workload}-", dir=s["out"]))
     record = dict(plan=PLAN_HASH, workload=workload, engine=engine, kind=args.kind, rep=args.rep,
                   host=str(args.pg_host if workload in ("w2", "w7") else args.host))
@@ -486,7 +492,7 @@ def run_all(args):
     engines = args.engines.split(",")
     lock = args.lock.split() if args.lock else []
     base = [sys.executable, str(Path(__file__).resolve()), "trial", "--out", args.out, "--host", args.host,
-            "--pg-host", args.pg_host, "--neura", args.neura]
+            "--pg-host", args.pg_host, "--neura", args.neura, *(["--survey"] if args.survey else [])]
 
     def take(*trials):
         """One hold of the machine; the trials in it run back to back."""
@@ -569,6 +575,9 @@ def cell(x, digits=0):
 def report(args):
     s = settings(args)
     rows = results(s)
+    if args.survey:
+        print(f"**{SURVEY}**. Geomeans below only summarise the survey.\n")
+    print(f"server hosts: {', '.join(sorted({r['host'] for r in rows if r['engine'] != 'java'}))}")
     engines = ["java", "neura-inproc", "neura-oneshot"]
     print(f"plan {PLAN_HASH}. neura-inproc gives NO process isolation between requests; neura-oneshot is the default.\n")
     print("| W | engine | n | sizing | sustainable /s (min-max) | p99 ms | peak /s | peak p99 | CPU ms/req | ratio sust. | ratio peak |")
@@ -582,6 +591,7 @@ def report(args):
             if errors:
                 notes.append(f"{workload} {engine}: {len(errors)} failed trial(s), last: {errors[-1]['error'][:300]}")
         if not any(data.values()):
+            notes.append(f"{workload}: not run")
             continue
         base = data["java"]
         for engine in engines:
@@ -642,7 +652,7 @@ def report(args):
                 continue
             failed = [w for w, r in have.items() if r == 0 and w in PLAN["mandatory"]]
             zero = [w for w, r in have.items() if r == 0]
-            label = "North Star score" if not missing and field == "sustained" else "PARTIAL geomean"
+            label = "North Star score" if not missing and field == "sustained" and not args.survey else "PARTIAL geomean"
             if failed:
                 print(f"{engine} {title}: NOT QUALIFIED, no rate meets the SLO on {', '.join(failed)}")
                 have = {w: r for w, r in have.items() if r > 0}
@@ -670,6 +680,7 @@ def main():
     parser.add_argument("--workloads", default=",".join(WORKLOADS))
     parser.add_argument("--engines", default="java,neura-inproc,neura-oneshot")
     parser.add_argument("--reps", type=int, default=PLAN["repetitions"])
+    parser.add_argument("--survey", action="store_true", help="one repetition, short sizing; not a score")
     parser.add_argument("--workload")
     parser.add_argument("--engine")
     parser.add_argument("--kind")
@@ -678,6 +689,8 @@ def main():
     parser.add_argument("--capacity", type=float)
     args = parser.parse_args()
     args.pg_host = args.pg_host or args.host
+    if args.survey:
+        args.reps = 1
     dict(prepare=prepare, run=run_all, trial=trial, report=report)[args.command](args)
 
 

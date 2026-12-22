@@ -2849,9 +2849,15 @@ NEURA_TEST(tier3, nothing_rests_on_a_guard_that_was_taken_out_again) {
     for (const auto after : {1U, 7U}) {
         for (const auto* mode : {"rewrites", "first", "second"}) {
             for (const auto* start : {"-2147483648", "-41", "-1", "0", "5"}) {
-                nvm::TierCache cache(image, native_options(after, true));
-                compare_with_tier_0(image, cache, std::string(mode) + " from " + start + " after " + std::to_string(after),
-                                    {mode, start, "60"});
+                // A program with a profile's block counts is not the one a
+                // run without them gets.
+                for (const bool profile : {false, true}) {
+                    nvm::TierCache cache(image, native_options(after, true));
+                    compare_with_tier_0(image, cache,
+                                        std::string(mode) + " from " + start + " after " + std::to_string(after) +
+                                            (profile ? " with a profile" : ""),
+                                        {mode, start, "60"}, [&](nvm::RunLimits& limits) { limits.profile = profile; });
+                }
             }
         }
     }

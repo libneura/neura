@@ -165,7 +165,8 @@ At a dispatch or closure site that has multiple table entries, the interpreter r
 
 - a **call** to a function (a direct call, an interface call through its dispatch block, a closure call): the block's assignments commit, the call block is one step charged to the caller, and the frame is pushed with the checks and the heap charge of tier 1 (a task image charges the frame's cells). The program then goes on in the callee's program when it has one whose entry checks pass, and otherwise **leaves** so that tier 1 runs the callee. A return goes on in the program the call came from, at the call's resume block, without entry checks; a return from the last frame of a task or a run, from a callback, or out of an open scope is left to tier 1. A dispatch block whose tag matches no case is left to tier 1, which raises the invalid-dispatch trap.
 - a **helper**, for every state operation a region does not run: allocation (`AllocateObject`, `AllocateCollection`, `RepeatCollection`), `AppendElement`, `RemoveElement`, `FreeObject`, `ClassHash`, `ClassText`, `ConstructText`, `TextSlice`, `TextFromUtf8`, `ScalarText` of one value, and `Kernel`. The block commits its assignments, is charged its step, and the executor's own state-operation code runs with the arguments read before the commit: the limits, the order in which they are checked, the handles, the heap cells, the collections, and the traps are those of tier 1, because the code is the same. A fault there is the run's trap **in place**: the program ends, the block's step has been charged, the frame's block is the helper's block, and the caller list is the one tier 0 builds, so nothing is run again. A collection inside a helper sees the same frames as tier 1's. A kernel charges steps the checkpoints did not count, so its resume block is a checkpoint.
-- any other exit, a host request, a scheduler operation, a trap, or a message trap, is a **deoptimization**: tier 1 runs the block, and the entry at its resume block takes the program up again.
+- a **host request**, which native code can have served without leaving ([below](#host-requests-in-native-code)); in every other run it is a deoptimization, taken before the block commits;
+- any other exit, a scheduler operation, a trap, or a message trap, is a **deoptimization**: tier 1 runs the block, and the entry at its resume block takes the program up again.
 
 A block that tier 1 does not run lifted, wired, or empty when the program is formed is a **stub**: its code is a deoptimization at the block (after the checkpoint's budget check when the block has one). Formation proves at most 32 hinted blocks that never ran, so that cold blocks are not left out; a program formed while some blocks were still pending is formed again, as a region is (at four times the arrivals, at most four times), and the earlier version stays alive for the frames that return into it.
 
@@ -186,6 +187,22 @@ The other twelve are within 0.9% either way, which is what two runs of the same 
 
 
 `--tier-stats` prints a line `tier: programs P (B blocks, S stubs, E entries); calls C, returns R, helpers H, traps in place T; steps in programs N` once a program has formed, and a line `tier: no program N: reason` for each reason a function got none. The count of steps run "in regions" includes the steps of programs.
+
+#### Host requests in native code
+
+Outside native code a host request is an event: `advance()` returns it, the runner's loop asks the service and calls `complete()`, and the next `advance()` goes on at the continuation. A run that a request leaves and enters again pays for the deoptimization, the frames of its callers and the entry each time. Tier 3 can serve the request where it is made instead.
+
+A block that ends in a host request begins its exit with a test, `HostReady`, of one byte of the run for the import. When the byte is 0 the block deoptimizes before it commits, as it did before there was such a test. When it is 1 the block commits, is charged its step and writes its frame back, and a runtime function (`State::tier3_host`) does what the loop does around the event, in the same order: the cancellation and deadline check, the request's sequence number, the conversion of the arguments, the service, the conversion of the answer with its limits and its shape checks, a pending dump request, and the check with which `advance()` begins. Native code goes on at the success or the error continuation with the answer in a register. A refused answer traps at the frame and step where it would have trapped, a process exit ends the run, and an exception of the service or of a check ends the run with that exception.
+
+The byte is a property of the run, because compiled code is shared between runs. It is 1 only when all of this holds:
+
+- `run` or `ReusableRunner` drives the run to its end. An `Execution` that its owner advances returns every request as an event.
+- The run is plain: the image has no tasks, the scheduler is the reference one, and nothing observes, profiles, records, checks or shadows it. A run with an observer, `--profile`, `NEURA_TIER_CHECK` or `NEURA_TIER_SHADOW` sees every request leave.
+- The service says that it can be asked there (`HostService::in_place()`, false unless it is set). Such a service calls nothing of the run: it makes no callback. The run fails when one does. The App services other than sessions say so; standard output, SQL, files, the network, clocks and sleeping do not.
+
+Two kinds of request always leave: one whose answer or error is directly a binary floating-point value, and one in a callee that was inlined, which has no frame to make it from. The inliner does not take a callee that cannot return without a request.
+
+`--tier-stats` prints the number of requests served this way (`native host requests served in place N`), and `NEURA_TIER3_HOST_CALLS=0` makes every request leave, to compare. `tests/backend/tier3_host_tests.cpp` compares the two and tier 0: requests, sequence numbers, steps, heap cells and outcomes, at every kind of limit and with refused, late and failing answers.
 
 #### Native compilation
 

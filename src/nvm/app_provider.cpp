@@ -99,8 +99,15 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
     const auto add = [this](HostSignature signature, FunctionService::Handler handler) {
         services_.push_back(std::make_unique<FunctionService>(std::move(signature), std::move(handler)));
     };
+    // A service native code may have answered from inside itself: it reads or
+    // changes the exchange and calls nothing of the run (HostService::in_place).
+    const auto add_in_place = [this](HostSignature signature, FunctionService::Handler handler) {
+        auto service = std::make_unique<FunctionService>(std::move(signature), std::move(handler));
+        service->set_in_place(true);
+        services_.push_back(std::move(service));
+    };
 
-    add(signature("neura.http.server.next", {},
+    add_in_place(signature("neura.http.server.next", {},
                   tuple({uint32(), text(), text(), text(), header_list(), int64(), text(), text(), int64()})),
         [state](const HostRequest&) {
             if (!state->http_server) return denied();
@@ -136,7 +143,7 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
                 int64_value(request->deadline)}));
         });
 
-    add(signature("neura.http.server.body.read", {int32()}, byte_list()), [state](const HostRequest& request) {
+    add_in_place(signature("neura.http.server.body.read", {int32()}, byte_list()), [state](const HostRequest& request) {
         if (!state->http_server) return denied();
         if (!state->assigned) return fail(host_error::invalid_input);
         const auto max = as_int32(request.arguments.at(0));
@@ -151,7 +158,7 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
     // A complete body is the buffered response of S-7.
     const auto admit = [state](std::size_t bytes) { return bytes <= state->response_bytes; };
 
-    add(signature("neura.http.server.respond", {uint32(), header_list(), byte_list(), boolean()}, void_type()),
+    add_in_place(signature("neura.http.server.respond", {uint32(), header_list(), byte_list(), boolean()}, void_type()),
         [state, admit](const HostRequest& request) {
             if (!state->http_server) return denied();
             if (!state->assigned || state->response != State::Response::None) return fail(host_error::invalid_input);
@@ -166,7 +173,7 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
             return code == 0 ? HostCompletion::ok() : fail(code);
         });
 
-    add(signature("neura.http.server.body.write", {byte_list()}, void_type()),
+    add_in_place(signature("neura.http.server.body.write", {byte_list()}, void_type()),
         [state](const HostRequest& request) {
             if (!state->http_server) return denied();
             if (state->response != State::Response::Head) return fail(host_error::invalid_input);
@@ -175,7 +182,7 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
             return code == 0 ? HostCompletion::ok() : fail(code);
         });
 
-    add(signature("neura.http.server.body.close", {}, void_type()), [state](const HostRequest&) {
+    add_in_place(signature("neura.http.server.body.close", {}, void_type()), [state](const HostRequest&) {
         if (!state->http_server) return denied();
         if (state->response != State::Response::Head) return fail(host_error::invalid_input);
         state->response = State::Response::Ended;
@@ -183,7 +190,7 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
         return code == 0 ? HostCompletion::ok() : fail(code);
     });
 
-    add(signature("neura.app.config", {text()}, tuple({boolean(), text()})), [state](const HostRequest& request) {
+    add_in_place(signature("neura.app.config", {text()}, tuple({boolean(), text()})), [state](const HostRequest& request) {
         if (!state->app) return denied();
         auto value = state->exchange->config(request.arguments.at(0).bytes);
         // A value that is not UTF-8 (an environment variable) is an error, not a trap.
@@ -207,7 +214,7 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
         return HostCompletion::ok(bytes_value(std::move(principal)));
     });
 
-    add(signature("neura.app.log", {uint32(), text(), header_list()}, void_type()),
+    add_in_place(signature("neura.app.log", {uint32(), text(), header_list()}, void_type()),
         [state](const HostRequest& request) {
             if (!state->app) return denied();
             const auto level = static_cast<std::uint32_t>(request.arguments.at(0).bits);
@@ -225,7 +232,7 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
             return HostCompletion::ok();
         });
 
-    add(signature("neura.app.metric", {text(), uint32(), int64()}, void_type()), [state](const HostRequest& request) {
+    add_in_place(signature("neura.app.metric", {text(), uint32(), int64()}, void_type()), [state](const HostRequest& request) {
         if (!state->app) return denied();
         const auto& name = request.arguments.at(0).bytes;
         const auto kind = static_cast<std::uint32_t>(request.arguments.at(1).bits);

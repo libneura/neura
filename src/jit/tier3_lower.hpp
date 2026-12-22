@@ -91,6 +91,7 @@ enum class Kind : std::uint8_t {
     // defs[0] (in the register of uses[0], the counter) = the counter plus the lesser of its distance to
     // uses[1] at `width` bits and 1 + ((room - C - imm) >> index); uses[2]: K, in a function with inline kernels
     LoopBound,
+    HostReady,       // defs[0] = whether the run serves import `index` in place
 };
 
 struct Step {

@@ -1160,6 +1160,47 @@ NEURA_TEST(tier3, the_verifier_rejects_a_crafted_violation_of_each_rule) {
 // of the entry it accesses, and a read or write at a fixed offset of an entry
 // has a dominating kind check of that entry whose test admits only entries
 // with those words.
+NEURA_TEST(tier3, the_verifier_ties_a_host_request_to_its_test_and_its_answer) {
+    const auto all = everything(environment);
+    const auto request = [](const t3::Function& ir, const t3::Inst& in) {
+        return in.op == t3::Op::Helper && ir.exits.at(in.aux)->kind == nvr::ExitKind::Host;
+    };
+    const auto answer = [&](const t3::Function& ir) {
+        return locate(ir, [&](const t3::Inst& in) {
+            return in.op == t3::Op::ResultWord && request(ir, ir.insts.at(in.operands[0]));
+        });
+    };
+    const auto found = find_ir(all, [&](const t3::Function& ir) { return answer(ir).found(); });
+    check(found.ir != nullptr, "an IR with a host request that has an answer");
+    const auto& ir = *found.ir;
+    const auto test = locate(ir, [](const t3::Inst& in) { return in.op == t3::Op::HostReady; });
+    check(test.found(), "the request has its run-time test");
+    // The test decides a branch of its block, whose other side deoptimizes
+    // before the request's block commits.
+    const auto& tested = ir.blocks[test.block];
+    const auto& branch = ir.insts[tested.insts.back()];
+    check(branch.op == t3::Op::Branch && branch.operands[0] == test.id, "the test decides the block's branch");
+    check(ir.insts[ir.blocks[tested.succs.at(1)].insts.back()].op == t3::Op::Deopt, "a run that may not serve deoptimizes");
+    expect_rejected(*found.image, ir, "V2", "an import the image does not have", [&](t3::Function& broken) {
+        broken.insts[test.id].imm = found.image->imports.size();
+    });
+    expect_rejected(*found.image, ir, "V2", "a third word of an answer", [&](t3::Function& broken) {
+        broken.insts[answer(broken).id].imm = 3;
+    });
+    expect_rejected(*found.image, ir, "V2", "an answer read in another block", [&](t3::Function& broken) {
+        const auto at = answer(broken);
+        auto& block = broken.blocks[at.block];
+        block.insts.erase(block.insts.begin() + static_cast<std::ptrdiff_t>(at.index));
+        const auto next = block.succs.at(0);
+        auto& moved = broken.blocks[next].insts;
+        moved.insert(moved.begin(), at.id);
+    });
+    expect_rejected(*found.image, ir, "V2", "the answer of another helper", [&](t3::Function& broken) {
+        auto& word = broken.insts[answer(broken).id];
+        word.operands[0] = test.id;
+    });
+}
+
 NEURA_TEST(tier3, the_verifier_ties_each_heap_access_to_its_own_checks) {
     const auto all = everything(environment);
     const auto checked_element = [](const t3::Function& ir, const t3::Inst& in) {

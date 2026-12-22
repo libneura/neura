@@ -1,0 +1,252 @@
+// Loops whose counter may start below zero. A pass of tier 3 tries a guard in
+// front of such a loop that says it does not, and takes the guard out again
+// when nothing needs it (docs/runtime/NVM.md, "Execution tiers"): nothing may
+// still rest on it then. Arguments: the case, where the counter starts, and
+// how many turns it takes. tests/backend/tier3_pass_tests.cpp and
+// tests/backend/tier3/fast-paths.py run it.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Program as program;
+
+let Tier3GuardFacts = module:program.Entry (
+    // Each loop has one operation that is simpler for a value that is never
+    // negative, and no check that needs the guard: the addition of one to the
+    // total stays checked, which is what makes the pass look at the loop.
+    let quotient32 = func(start: int32, end: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = start; i < end; i = i + 1) {
+            total = (total ^ ((i / 4) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let remainder32 = func(start: int32, end: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = start; i < end; i = i + 1) {
+            total = (total ^ ((i % 8) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let shift32 = func(start: int32, end: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = start; i < end; i = i + 1) {
+            total = (total ^ ((i >> 3) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let mask32 = func(start: int32, end: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = start; i < end; i = i + 1) {
+            total = (total ^ ((i & 255) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let widened32 = func(start: int32, end: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = start; i < end; i = i + 1) {
+            total = (total ^ ((i) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let sign32 = func(start: int32, end: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = start; i < end; i = i + 1) {
+            total = (total ^ ((i >> 31) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let inclusive32 = func(start: int32, end: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = start; i <= end; i = i + 1) {
+            total = (total ^ ((i / 4) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let until32 = func(start: int32, end: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = start; i != end; i = i + 1) {
+            total = (total ^ ((i / 4) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let down32 = func(start: int32, end: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = end; i > start; i = i - 1) {
+            total = (total ^ ((i / 4) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let down_to32 = func(start: int32, end: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = end; i >= start; i = i - 1) {
+            total = (total ^ ((i % 8) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let quotient64 = func(start: int64, end: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = start; i < end; i = i + 1) {
+            total = (total ^ ((i / 4) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let remainder64 = func(start: int64, end: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = start; i < end; i = i + 1) {
+            total = (total ^ ((i % 8) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let shift64 = func(start: int64, end: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = start; i < end; i = i + 1) {
+            total = (total ^ ((i >> 3) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let mask64 = func(start: int64, end: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = start; i < end; i = i + 1) {
+            total = (total ^ ((i & 255) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let widened64 = func(start: int64, end: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = start; i < end; i = i + 1) {
+            total = (total ^ ((i) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let sign64 = func(start: int64, end: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = start; i < end; i = i + 1) {
+            total = (total ^ ((i >> 63) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let inclusive64 = func(start: int64, end: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = start; i <= end; i = i + 1) {
+            total = (total ^ ((i / 4) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let until64 = func(start: int64, end: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = start; i != end; i = i + 1) {
+            total = (total ^ ((i / 4) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let down64 = func(start: int64, end: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = end; i > start; i = i - 1) {
+            total = (total ^ ((i / 4) as int64)) + 1;
+        }
+        return total;
+    };
+
+    let down_to64 = func(start: int64, end: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = end; i >= start; i = i - 1) {
+            total = (total ^ ((i % 8) as int64)) + 1;
+        }
+        return total;
+    };
+
+    // The conversion fails for a negative `i`; `j` has a guard of its own,
+    // which says nothing about `i`. The two orders put each guard last once.
+    let convert_first = func(start: int32, end: int32, other: int32) -> uint64 {
+        let total: uint64 = 0;
+        let i = start;
+        let j = other;
+        while (i < end && j < 100000000) {
+            total = total + ((i as uint32) as uint64);
+            i = i + 1;
+            j = j + 1;
+        }
+        return total;
+    };
+
+    let convert_second = func(start: int32, end: int32, other: int32) -> uint64 {
+        let total: uint64 = 0;
+        let j = other;
+        let i = start;
+        while (j < 100000000 && i < end) {
+            j = j + 1;
+            total = total + ((i as uint32) as uint64);
+            i = i + 1;
+        }
+        return total;
+    };
+
+    let report = func(name: string, value: int64) {
+        console.print_line(name + " " + value.to_string());
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let start = result.value_or<int32>(int32s.parse(args[1]), 0);
+        let turns = result.value_or<int32>(int32s.parse(args[2]), 40);
+        if (args[0] == "rewrites") {
+            report("quotient32", quotient32(start, start + turns));
+            report("remainder32", remainder32(start, start + turns));
+            report("shift32", shift32(start, start + turns));
+            report("mask32", mask32(start, start + turns));
+            report("widened32", widened32(start, start + turns));
+            report("sign32", sign32(start, start + turns));
+            report("inclusive32", inclusive32(start, start + turns));
+            report("until32", until32(start, start + turns));
+            report("down32", down32(start, start + turns));
+            report("down_to32", down_to32(start + 1, start + turns));
+            // The smallest int32 stands for the smallest int64 here.
+            let first: int64 = start as int64;
+            if (start < -2147483647) {
+                first = -9223372036854775808;
+            }
+            let last_turn = first + (turns as int64);
+            report("quotient64", quotient64(first, last_turn));
+            report("remainder64", remainder64(first, last_turn));
+            report("shift64", shift64(first, last_turn));
+            report("mask64", mask64(first, last_turn));
+            report("widened64", widened64(first, last_turn));
+            report("sign64", sign64(first, last_turn));
+            report("inclusive64", inclusive64(first, last_turn));
+            report("until64", until64(first, last_turn));
+            report("down64", down64(first, last_turn));
+            report("down_to64", down_to64(first + 1, last_turn));
+            return program.ExitCode.Ok;
+        }
+        // Starts that no conversion fails for, so that the loops are native
+        // code when the given start arrives.
+        let sum: uint64 = 0;
+        for (let k = 0; k < 20; k = k + 1) {
+            sum = sum + convert_first(k, turns, k) + convert_second(k, turns, k);
+        }
+        console.print_line(sum.to_string());
+        if (args[0] == "first") {
+            console.print_line(convert_first(start, turns, 3).to_string());
+        } else {
+            console.print_line(convert_second(start, turns, 3).to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

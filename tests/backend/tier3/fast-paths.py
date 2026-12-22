@@ -71,6 +71,15 @@ with tempfile.TemporaryDirectory() as directory:
             for frames in (25, 255, 256, 257):
                 compare(image, args, ["--max-frames", str(frames)])
 
+    # Counters that start below zero, in loops hot enough for the default
+    # settings: a guard the range pass took out again proves nothing.
+    image = build("guard-facts")
+    for start in ("-2147483648", "-20000", "-1", "0"):
+        compare(image, ["rewrites", start, "40000"])
+    for mode in ("first", "second"):
+        compare(image, [mode, "0", "20000"])
+        compare(image, [mode, "-5", "20000"], trap=b"arithmetic")
+
     # Alternate valid and invalid bytes. Check the slow fallback when
     # either the text or the two-field result is the last allocation.
     image = build("../tier/program-helpers")

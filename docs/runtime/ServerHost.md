@@ -128,6 +128,7 @@ neura-server-host [options] <image.nvr>
 | `--scheduler-workers N` | Threads per parallel execution, from 1 to 1,024. Independent of request process count. | available CPUs |
 | `--worker-tier 0\|1\|2`, `--worker-jit off\|on\|auto` | The highest execution tier and the native compilation of each worker, as `neura run --tier` and `--jit` | 2, auto |
 | `--worker-requests N` | Maximum assignments per worker process (1 to 1,000,000). A value above one needs a nonzero `--ready-workers`, and gives up per-request process isolation ([below](#reusing-worker-processes)) | 1 |
+| `--in-process-executors N\|auto` | Linux, with `--isolation=in-process`: serve plain HTTP/1.1 connections from N event loops instead of one thread per connection ([below](#event-loops)); `auto` is one per CPU, and more than S-1 are not used | 0, off |
 | `--worker-start zygote\|exec` | How workers start (below): forked from a zygote that loaded the image once, or each with `exec` | `zygote` on Linux, `exec` elsewhere |
 | `--admin-listen <address>:<port>` | The admin listener (below). Repeatable; give it a loopback address | none |
 | `--allow-fs[=prefix,...]`, `--allow-net`, `--allow-http-client[=origin,...]`, `--deny-http-client`, `--allow-env` | Grant the workers the named group. With `--allow-env` a worker's environment is the host's without its secrets ([Worker environment](#worker-environment)). HTTP client access enables outgoing `neura.http.fetch` requests, to the listed origins only when a list is given ([HTTP client origins](NVM.md#http-client-services)) | denied |
@@ -210,9 +211,21 @@ response; with one request per worker no such frame can reach another request.
 
 ### In-process execution on Linux
 
-The experimental `--isolation=in-process` mode keeps a separate execution and service state for each request. It checks cancellation and elapsed time at execution checkpoints and before host effects. Process isolation remains the default.
+The experimental `--isolation=in-process` mode keeps a separate execution and service state for each request. It checks cancellation and elapsed time at execution checkpoints and before host effects. Process isolation remains the default. A handler writes to its client itself: one that sends a large response before it reads a large body and a client that sends the whole body before it reads wait for each other until S-8, which does not happen with a worker process.
 
 A request leases a runner slot for its run: the service registry, the image's bindings and an initialized NVM. At most S-1 slots exist, whatever the number of connections, and requests of different clients use the same slot one after another. Between them the host ends the run (open files, sockets, secrets and modules), detaches the request's exchanges and resets the heap, globals and counters. A slot whose run trapped, passed its deadline or threw is destroyed. No proof covers the reset, and slots share one address space: use process isolation where that matters. `/metrics` counts the slots as `neura_inproc_runner_slots_built` and `neura_inproc_runner_slots_busy`.
+
+#### Event loops
+
+By default each connection has a thread, which sleeps and wakes once per request. With `--in-process-executors` a plain HTTP/1.1 connection belongs to one of N event loops for its life. The loop's thread waits for all its connections at once and runs a request to the end of its response before the next. HTTPS connections, and every connection under `--h2c`, keep a thread each.
+
+One request does not hold up the others of its loop:
+
+- Before a wait (a request body that has not arrived, a client that does not read, an S-1 slot, a commit or a write on an SQLite pool, any statement on a PostgreSQL pool, a sleep, a file or network service), its thread hands the loop to another thread and goes on with that request alone. A request of an image with tasks, of the parallel scheduler, or with `--record-dir` does so before it runs.
+- A monitor hands over the loop of a request that has run for one to two milliseconds while other connections of the loop have input.
+- Each connection gets one request per turn of its loop, however many it has pipelined.
+
+A request never moves to another thread, and requests of one connection stay in order. The limits and deadlines are those of the default; an idle connection holds no thread, so the threads are bounded by the loops, the requests being served or waiting for admission or a body, and a few spares. `neura_inproc_executor_connections`, `neura_inproc_executor_threads` and `neura_inproc_executor_handoffs_total` (by `cause`, `wait` or `long`) are on `/metrics`.
 
 For network-enabled task images importing TCP connect or system resolution, the host attaches a shared DNS pool after forking. Four workers serve up to 256 admitted jobs. A waiting task yields to its siblings. Version 1 of `neura.net.resolve` retains its non-cancellable task contract. A resolver call can finish after a request ends, using its own copies of the inputs. See [host services](NVM.md#host-services) for limits and failures.
 

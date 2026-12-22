@@ -102,8 +102,8 @@ public:
 
     int port() const { return port_; }
 
-    // Acts once, at the statement whose text is `at` ("Sync" for a Sync,
-    // "CopyFail" for the end of a COPY without data), after `skip` earlier ones.
+    // Acts once, at the statement whose text is `at` ("Sync" for a Sync),
+    // after `skip` earlier ones.
     void arm(Fault fault, std::string at, std::string text = {}, int skip = 0) {
         std::lock_guard lock(mutex_);
         fault_ = fault;
@@ -288,7 +288,6 @@ private:
         if (whole[0] == 'P') at = whole.find('\0', at) + 1;
         if (whole[0] == 'P' || whole[0] == 'Q') statement = whole.c_str() + at;
         else if (whole[0] == 'S') statement = "Sync";
-        else if (whole[0] == 'f') statement = "CopyFail";
         else return Fault::None;
         std::lock_guard lock(mutex_);
         if (statement != "Sync") reset_completed_ = false;
@@ -944,6 +943,97 @@ void test_lost_connections_at_every_step(Fixture& f) {
     f.next_lease_is_clean("COMMIT at the deadline");
 }
 
+// A statement of `repeat_statements` and how its lease is taken.
+struct Repeated {
+    std::int64_t wait;
+    std::string statement;
+    bool ok;
+    bool transaction = false;
+};
+
+// Runs each statement 200 times on the pool's one connection, without the
+// relay, whose own delays would hide a race. After each of them three leases
+// ask for a value of their own, so an answer too many or too few shows up as
+// a wrong one.
+void repeat_statements(Fixture& f, const std::string& what, bool read_only, const std::vector<Repeated>& statements) {
+    int unexpected = 0;
+    int wrong = 0;
+    std::string first;
+    for (int round = 0; round < 200; ++round) {
+        for (const auto& [wait, statement, ok, transaction] : statements) {
+            Client client(f.direct, read_only);
+            const auto lease = client.acquire(wait);
+            if (transaction) check(client.begin(lease).ok, what + ": begin");
+            auto answer = client.query(lease, statement);
+            if (transaction && answer.ok) answer = client.commit(lease);
+            if (answer.ok != ok && unexpected++ == 0) first = statement + ": " + answer.outcome();
+            client.session.end();
+            for (int i = 0; i < 3; ++i) {
+                Client next(f.direct, i != 1);
+                const auto value = std::to_string(round) + "-" + std::to_string(i);
+                const auto own = next.query(next.acquire(i == 2 ? for_statement : open_lease), "SELECT '" + value + "'");
+                if (own.outcome() != "ok " + value && wrong++ == 0) first = "after " + statement + ": " + own.outcome();
+            }
+        }
+    }
+    check(unexpected == 0 && wrong == 0, what + ", repeated: " + std::to_string(unexpected) + " unexpected outcomes, " +
+                                             std::to_string(wrong) + " wrong later answers; first " + first);
+}
+
+// Every Sync the host sends is answered by one ReadyForQuery, however the
+// statements before it end.
+void test_answers_stay_with_their_statements(Fixture& f) {
+    f.observe("CREATE OR REPLACE FUNCTION lease_raise() RETURNS text LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'raised'; END $$");
+    f.observe("CREATE OR REPLACE FUNCTION lease_notice() RETURNS text LANGUAGE plpgsql AS "
+              "$$ BEGIN RAISE NOTICE 'noticed'; RAISE WARNING 'warned'; RETURN 'x'; END $$");
+    f.observe("DELETE FROM lease_log");
+    std::vector<Repeated> reads;
+    for (const auto wait : {open_lease, for_statement}) {
+        for (const auto& [statement, ok] : std::vector<std::pair<std::string, bool>>{
+                 {"SELECT 'x'", true},
+                 {"SELECT v FROM missing_table", false},
+                 {"SELECT lease_raise()", false},
+                 {"SELECT lease_notice()", true},
+                 {"SELECT pg_terminate_backend(pg_backend_pid())::text", false},
+                 {"SELECT (10 / (3 - g))::text FROM generate_series(1, 5) AS g WHERE g > 0", true}, // Fails after the first row.
+                 {"SELECT lease_write('x')", false},
+                 {"SELEC 1", false},
+                 {"SELECT 'x'; SELECT 'y'", false},
+                 {"SELECT repeat('x', 1000) FROM generate_series(1, 200)", true}}) {
+            reads.push_back({wait, statement, ok});
+        }
+    }
+    repeat_statements(f, "reads", true, reads);
+    const std::string twice = "INSERT INTO lease_log VALUES ('twice'), ('twice') RETURNING v"; // Fails at COMMIT.
+    repeat_statements(f, "transactions", false,
+                      {{for_transaction, "SELECT 'x'", true, true}, {for_transaction, twice, false, true},
+                       {for_transaction, "SELECT lease_raise()", false, true}, {open_lease, twice, false, true},
+                       {open_lease, "INSERT INTO missing_table VALUES (1)", false}});
+}
+
+// A statement that ends its own session: a clear error, and a new connection
+// for the next lease.
+void test_a_session_that_ends_itself(Fixture& f) {
+    const std::string statement = "SELECT pg_terminate_backend(pg_backend_pid())::text";
+    for (const bool read_only : {true, false}) {
+        for (const auto wait : {open_lease, for_statement}) {
+            const auto what = std::string("a session that ends itself in a ") + (read_only ? "read" : "write") + " (wait " +
+                              std::to_string(wait) + ")";
+            const auto before = f.next_lease_is_clean("before " + what);
+            {
+                Client client(f.engine, read_only);
+                const auto lease = client.acquire(wait);
+                const auto answer = client.query(lease, statement);
+                check_equal(answer.outcome(), "error 11 terminating connection due to administrator command", what);
+                const auto next = client.query(lease, "SELECT 'x'");
+                check_equal(next.outcome(), "error 11 the connection was lost", what + ": the next statement");
+                check(client.release(lease).ok, what + ": release");
+            }
+            check(f.next_lease_is_clean(what) != before, what + ": the connection was kept");
+        }
+    }
+}
+
 // COPY from or to the client, whose data nothing carries. libpq repeats its
 // result until the data is transferred, so a loop over results would not end.
 void test_copy_is_refused(Fixture& f) {
@@ -952,7 +1042,6 @@ void test_copy_is_refused(Fixture& f) {
     for (const auto wait : {open_lease, for_transaction}) {
         for (const std::string& statement : {std::string("COPY lease_log TO STDOUT"), endless,
                                              std::string("COPY lease_log FROM STDIN")}) {
-            const bool in = statement.ends_with("STDIN");
             for (const bool cursor : {false, true}) {
                 for (const bool transaction : {false, true}) {
                     const auto what = statement + (cursor ? ", by cursor" : "") + (transaction ? ", in a transaction" : "") +
@@ -971,22 +1060,18 @@ void test_copy_is_refused(Fixture& f) {
                               what + ": " + answer.outcome());
                         // Not OutcomeUnknown at COMMIT: it was never sent, with
                         // or without a statement in between.
-                        const auto later = in ? host_error::invalid_input : host_error::connection_reset;
                         if (!cursor) {
                             const auto next = client.execute(lease, "INSERT INTO lease_log VALUES ('copied')");
-                            check(transaction || !in ? next.code == later : next.ok,
-                                  what + ": the next statement: " + next.outcome());
+                            check(next.code == host_error::connection_reset, what + ": the next statement: " + next.outcome());
                         }
                         if (transaction) {
                             const auto committed = client.commit(lease);
-                            check(committed.code == later, what + ": COMMIT: " + committed.outcome());
+                            check(committed.code == host_error::connection_reset, what + ": COMMIT: " + committed.outcome());
                         }
                         check(client.release(lease).ok, what + ": release");
                     }
                     check(sql::Clock::now() - started < 10s, what + ": it ended at once");
-                    // The server ends a COPY FROM as it ends any failed
-                    // statement; the data of a COPY TO is not read to its end.
-                    check_equal(f.next_lease_is_clean(what) == before, in, what + ": the connection was kept");
+                    check(f.next_lease_is_clean(what) != before, what + ": the connection was kept");
                     if (transaction)
                         check_equal(f.observe("SELECT count(*)::text FROM lease_log WHERE v = 'copied'"), "ok 0",
                                     what + ": nothing was committed");
@@ -995,39 +1080,16 @@ void test_copy_is_refused(Fixture& f) {
             }
         }
     }
-    // The server is told that no data comes, but its answer is late, or never
-    // comes: the connection's state is then not known, so it goes.
-    for (const auto fault : {Fault::Stall, Fault::Cut, Fault::Lose}) {
-        for (const bool transaction : {false, true}) {
-            const auto what = "COPY FROM without an answer to its end, fault " + std::to_string(static_cast<int>(fault)) +
-                              (transaction ? ", in a transaction" : "");
-            const auto before = f.next_lease_is_clean("before " + what);
-            const auto started = sql::Clock::now();
-            {
-                Client client(f.engine, false, fault == Fault::Stall ? 500ms : 20s);
-                const auto lease = client.acquire();
-                if (transaction) {
-                    check(client.begin(lease).ok, what + ": begin");
-                    check(client.execute(lease, "INSERT INTO lease_log VALUES ('copied')").ok, what + ": insert");
-                }
-                f.relay.arm(fault, "CopyFail");
-                const auto answer = client.execute(lease, "COPY lease_log FROM STDIN");
-                check(answer.code == host_error::unsupported, what + ": " + answer.outcome());
-                check(f.relay.fired(), what + ": the fault was used");
-                check(sql::Clock::now() - started < 3s, what + ": it ended with the deadline");
-                // From here on the late answer may arrive.
-                f.relay.disarm();
-                const auto next = client.execute(lease, "INSERT INTO lease_log VALUES ('copied')");
-                if (fault != Fault::Stall) check(next.code == host_error::connection_reset, what + ": then " + next.outcome());
-                if (transaction) {
-                    const auto committed = client.commit(lease);
-                    check(committed.code == host_error::connection_reset, what + ": COMMIT: " + committed.outcome());
-                }
-            }
-            check(f.next_lease_is_clean(what) != before, what + ": the connection was kept");
-            check_equal(f.observe("SELECT count(*)::text FROM lease_log WHERE v = 'copied'"), "ok 0",
-                        what + ": nothing was committed");
-        }
+    // The server fails these by itself after it began the COPY. A race
+    // decides what it has sent by then, so it is repeated; every later
+    // statement must get its own answer.
+    f.observe("CREATE OR REPLACE VIEW lease_view AS SELECT 'x'::text AS v");
+    f.observe("CREATE TABLE IF NOT EXISTS lease_trigger (v text)");
+    f.observe("CREATE OR REPLACE FUNCTION lease_refuse() RETURNS trigger LANGUAGE plpgsql AS "
+              "$$ BEGIN RAISE EXCEPTION 'refused'; END $$");
+    f.observe("CREATE OR REPLACE TRIGGER lease_refuse BEFORE INSERT ON lease_trigger EXECUTE FUNCTION lease_refuse()");
+    for (const std::string& statement : {std::string("COPY lease_view FROM STDIN"), std::string("COPY lease_trigger FROM STDIN")}) {
+        repeat_statements(f, statement, false, {{open_lease, statement, false}});
     }
     // A migration script is a simple query of several statements.
     for (const auto* statement : {"COPY lease_log TO STDOUT", "COPY lease_log FROM STDIN"}) {
@@ -1170,6 +1232,8 @@ int main(int argc, char** argv) try {
         {"a failed reset drops the connection", test_a_failed_reset_drops_the_connection},
         {"deadlines and cancellation at every step", test_deadlines_and_cancellation_at_every_step},
         {"lost connections at every step", test_lost_connections_at_every_step},
+        {"answers stay with their statements", test_answers_stay_with_their_statements},
+        {"a session that ends itself", test_a_session_that_ends_itself},
         {"COPY is refused", test_copy_is_refused},
         {"large statements and rows", test_large_statements_and_rows},
         {"concurrent leases", test_concurrent_leases},

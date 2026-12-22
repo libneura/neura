@@ -10,7 +10,7 @@
 //   GET or POST /mark?WAY  PostgreSQL: calls lease_mark(), which leaves session state behind (sql_host_test.py),
 //                     by query_one, query_page, a committed transaction or one that is left open
 //   GET or POST /state     PostgreSQL: the session state the request finds
-//   POST /copy?WAY    PostgreSQL: a COPY that would carry data (out, in, long, wait): the error. With
+//   POST /copy?WAY    PostgreSQL: a COPY that would carry data (out, in, view, trigger, long, wait): the error. With
 //                     transaction-out or transaction-in after an INSERT in a transaction: the errors of the
 //                     COPY, of the next statement and of COMMIT
 //   GET  /count       the number of rows in probe
@@ -251,6 +251,8 @@ let SqlProbe = module:program.Entry (
     /// @brief Runs a COPY from or to the client, which no program can serve.
     let copy = func(pool: sql.Pool, way: string) -> Result<app.Response> {
         last statement = if (way == "in" || way == "transaction-in") "COPY probe FROM STDIN"
+            else if (way == "view") "COPY probe_view FROM STDIN"
+            else if (way == "trigger") "COPY probe_trigger FROM STDIN"
             else if (way == "long") "COPY (SELECT repeat('x', 1000), generate_series(1, 1000000000)) TO STDOUT"
             else if (way == "wait") "COPY (SELECT pg_sleep(60)) TO STDOUT"
             else "COPY probe TO STDOUT";

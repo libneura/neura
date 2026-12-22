@@ -16,9 +16,14 @@
     "equal_work": "Neura's W1, W5 and W6 image is tests/bench-service/w1/info.nra, which validates the request as TomcatInfo does, instead of the server host's test fixture",
     "invalid_holds": "a hold with an invalid step or a failed trivial-server check is repeated whole at most twice, decided by validity only; invalid holds stay in the results, marked and counted; crashes, audit failures and wrong answers in them still count; three invalid holds: no ratio",
     "w9_windows": "W9 warmup 3 s and window 6 s, both longer than one paced stream (about 2.7 s on either service): with shorter windows a closed loop counts no stream that started in them",
-    "prewarm": "replaces the fixed 20 s: Java's W3 client was still at a tenth of its rate after it (review)",
+    "prewarm": "6 windows against 6 and at least 60 s; 3 against 3 could stop early (reviewer's synthetic curves)",
     "java_services": "W3 and W10 size java.net.http (virtual-thread executor) and a blocking HttpURLConnection client, same checks and deadline, the better one scored (candidate suffix -blocking); W8 Java clones one keyed Mac per principal instead of looking the provider up per request",
-    "w9_ladder": "W9 uses the same descending ladder as the other workloads instead of an ascending grid: with longer windows the grid did not fit a 600 s hold"
+    "w9_ladder": "W9 uses the same descending ladder as the other workloads instead of an ascending grid: with longer windows the grid did not fit a 600 s hold",
+    "control_rate": "fixed per workload: a rate following each engine's top rung threw out more trials of the faster engine",
+    "bias": "the bias favours whichever engine sustains the larger share of its own peak, not always Neura",
+    "outside_cpu": "windows during which other processes used more than 0.1 CPU are invalid (a disturbed survey hold)",
+    "event_loops": "in-process event loops are sizing candidates",
+    "hold_limit": "score holds may take 900 s"
   },
   "changes_in_v2": {
     "when": "2026-12-21. W1 results under v1 (Java and Neura sizing, one Java and one Neura ladder) had been seen; no other workload had been compared. All v1 results are void and kept in results-void-v1.jsonl.",
@@ -82,10 +87,11 @@
   "connections": 64,
   "w9_connections": 512,
   "prewarm_window_seconds": 5,
-  "prewarm_min_seconds": 30,
+  "prewarm_min_seconds": 60,
   "prewarm_max_seconds": 180,
+  "prewarm_max_seconds_by_workload": {},
   "prewarm_max_rise": 0.05,
-  "prewarm_rule": "closed-loop windows with the plan's deadline until the mean of the last three is at most 5% above the mean of the three before, at least 30 s and at most 180 s, the same for every engine; the curve is recorded; still rising at 180 s: the hold is invalid. The peak and the ladder are measured anew afterwards",
+  "prewarm_rule": "closed-loop windows with the plan's deadline until the mean of the last six is at most 5% above the mean of the six before, at least 60 s and at most 180 s (or the workload's entry in prewarm_max_seconds_by_workload), the same for every engine; the curve is recorded. A candidate still rising at the maximum stops the run during sizing: the maximum of that workload is raised, for every engine, before any score; in a measured hold it makes the hold invalid. The peak and the ladder are measured anew afterwards",
   "warmup_seconds": 1,
   "measure_seconds": 5,
   "windows_per_step": 3,
@@ -95,6 +101,12 @@
   "w9_warmup_seconds": 3,
   "w9_measure_seconds": 6,
   "control_rate_factor": 1.5,
+  "control_rate_rule": "one rate per workload, fixed from sizing and the same for every engine: the factor times the highest rate any candidate sustained (twice that for W6, which offers twice the capacity)",
+  "max_outside_cpus": 0.1,
+  "outside_cpu_rule": "CPU time of processes outside the hold (not kernel threads) during a generator run, in CPUs; above the maximum the window is invalid",
+  "hold_limit_seconds": 900,
+  "bias_allowance": 0.04,
+  "target": 1.5,
   "control_p99_over_limit": 0.25,
   "step_rule": "a step passes if the median of the windows' p99 meets the target and every window meets the failure limit and the achieved-over-offered floor (for W9, the median of each class's p99); its rate is the median successful rate. If some of the first windows_per_step windows miss the latency target and others meet it, as many again are measured and the step is decided on all of them (not W9). A step is abandoned as soon as it can no longer pass. The same for every engine.",
   "closed_loop": "one window after the prewarm, same service instance; reported as peak, never as the sustainable rate",
@@ -189,7 +201,12 @@
     "database_pool": {
       "max_connections": 8,
       "max_waiting": 64
-    }
+    },
+    "neura_inproc_event_loops": [
+      1,
+      2
+    ],
+    "event_loops_rule": "in-process is also sized with --in-process-executors 1 and 2 (candidates loops1, loops2; S-1 and S-16 at the largest thread candidate of the workload); this needs a host that has the option, the report says if it did not, and names the scored configuration"
   },
   "deviations_from_design": [
     "5 s windows after about 20 s of prewarm, not 15 minutes at the operating point after 120 s (design 14.7), because of machine time; `score.py confirm` holds a workload at its sustained rate for 15 minutes on both sides, which a public claim needs and the internal score does not",

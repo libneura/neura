@@ -41,26 +41,31 @@ A workload counts only if neither side failed a gate in any repetition
 report prints a North Star score only when all ten workloads count.
 
 Every service is warmed before it is measured: 5 s closed-loop windows
-until the mean of the last three is at most 5% above the three before (30
-to 180 s). The curve is kept in the result; a service still rising at 180 s
-makes the hold invalid. A hold has Java and one Neura engine.
+until the mean of the last six is at most 5% above the six before (60 to
+180 s; a workload may be given more for both engines). The curve is kept
+in the result. A hold has Java and one Neura engine and may take 900 s.
 
 A measured window counts only if the generator sent it on time (dispatch
-p99 at most 10% of the workload's p99 limit); a late one is repeated at
-most twice. At the end of each trial the same generator drives a server
-that does nothing at 1.5 times the highest rate used, which must answer
-with a p99 within a quarter of the limit. Otherwise the workload has no
-ratio. These are failures of the generator, not of a service. A hold in
+p99 at most 10% of the workload's p99 limit) and other processes used at
+most 0.1 CPU during it; otherwise it is repeated at most twice. At the end
+of each trial the same generator drives a server that does nothing, at one
+rate per workload fixed from sizing and the same for every engine, which
+must answer with a p99 within a quarter of the limit. Otherwise the
+workload has no ratio. None of these is a failure of a service. A hold in
 which that happened is repeated whole, at most twice, whatever its numbers
 were; the report marks and counts such holds.
 
 W9 has its own warmup (3 s) and window (6 s), longer than a paced stream.
+In-process is also sized with 1 and 2 event loops where the host has
+`--in-process-executors`.
 
 One-shot has one round, the other engines three (more while the interval
 of the in-process score is wider than +/-7%). The interval uses Student's t
 with Welch-Satterthwaite degrees of freedom on the log ratios. Machine
-noise biases a ratio upwards, in Neura's favour: about 0.3% on a quiet
-machine, 2-3% at the noise of the surveys, 4-5% at 20-50% noise.
+noise biases a ratio in favour of whichever engine sustains the larger
+share of its own peak (+1.7% to -1.5% at the noise of the surveys, up to
++-4% at 20-50% noise), so 1.50x is claimed only if the lower end of the
+interval, less 4%, is above it.
 
 Known difference: the Java services send a 35-byte Date header and Neura's
 do not. W1's request validation is the same on both sides
@@ -68,7 +73,7 @@ do not. W1's request validation is the same on both sides
 
 `confirm --workloads w1 --engines java,neura-inproc` holds each engine at
 its sustained rate for 15 minutes (design 14.7). It is separate because of
-machine time and does not fit a lock that stops a hold at 10 minutes. A
+machine time and does not fit a lock that stops a hold at 15 minutes. A
 public claim needs it; an internal score does not.
 
 W2 and W7 need PostgreSQL 16 binaries in `/usr/lib/postgresql/16/bin`; the

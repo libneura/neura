@@ -11,6 +11,7 @@ already recorded is not repeated. Nothing here changes the plan.
 """
 
 import argparse
+import ctypes
 import hashlib
 import json
 import math
@@ -34,7 +35,7 @@ ROOT = BENCH.parent.parent
 PLAN = json.loads((SOURCE / "plan.json").read_text())
 PLAN_HASH = hashlib.sha256((SOURCE / "plan.json").read_bytes()).hexdigest()[:16]
 if os.environ.get("SCORE_SMOKE"):  # wiring check only: tiny windows, its own plan hash
-    PLAN.update(prewarm_window_seconds=1, prewarm_min_seconds=6, prewarm_max_seconds=8, prewarm_max_rise=1000,
+    PLAN.update(prewarm_window_seconds=1, prewarm_min_seconds=12, prewarm_max_seconds=14, max_outside_cpus=1000, prewarm_max_rise=1000,
                 warmup_seconds=0.5, measure_seconds=1, windows_per_step=2, ladder_fractions_of_own_closed_loop=[0.2],
                 w5_levels=[1000], connections=16, w9_connections=16,
                 max_dispatch_over_limit=1000, control_p99_over_limit=1000)  # a busy machine is expected
@@ -188,6 +189,11 @@ class Postgres:
                 self.psql(database, (BENCH / database / "seed.sql").read_text())
 
     def __enter__(self):
+        if (self.dir / "postmaster.pid").exists():  # left by a hold that was cut off
+            try:
+                self.__exit__()
+            except subprocess.CalledProcessError:
+                pass
         self.as_postgres(["taskset", "-c", PLAN["cpus"]["generator_and_dependencies"], PG_BIN / "pg_ctl", "-D",
                           self.dir, "-w", "-l", self.dir / "server.log", "-o",
                           f"-p {self.port} -c listen_addresses=127.0.0.1 -k {self.dir}", "start"],
@@ -211,11 +217,60 @@ class Postgres:
 
 # ------------------------------------------------------------------ service
 
+def die_with_parent():
+    """For the servers, which run in their own session: kill them when the runner goes."""
+    ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
+
+
+def cpu_sample():
+    """{(pid, start): (parent, kernel thread, CPU ticks with reaped children)} of every process."""
+    found = {}
+    for entry in os.listdir("/proc"):
+        if entry.isdigit():
+            try:
+                fields = Path(f"/proc/{entry}/stat").read_text().rsplit(")", 1)[1].split()
+            except OSError:
+                continue
+            found[int(entry), fields[19]] = (int(fields[1]), bool(int(fields[6]) & 0x200000),
+                                             sum(map(int, fields[11:15])))
+    return found
+
+
+def outside_cpus(before, after, seconds, roots):
+    """CPUs used between two samples by processes that are not below `roots`."""
+    parents = {pid: entry[0] for (pid, _), entry in [*before.items(), *after.items()]}
+
+    def ours(pid):
+        while pid > 1:
+            if pid in roots:
+                return True
+            pid = parents.get(pid, 0)
+        return False
+    ticks = 0
+    for key, (_, kernel, total) in after.items():
+        if not kernel and not ours(key[0]):
+            ticks += total - before.get(key, (0, False, 0))[2]
+    # A process that ended is in its parent's count with all it ever used.
+    ticks -= sum(total for key, (_, kernel, total) in before.items()
+                 if key not in after and not kernel and not ours(key[0]))
+    return max(0, ticks) / os.sysconf("SC_CLK_TCK") / seconds
+
+
+def generator_run(command, timeout, database=None):
+    """One generator run, with the CPU that others used during it."""
+    before, start = cpu_sample(), time.monotonic()
+    result = json.loads(run(command, capture_output=True, text=True, timeout=timeout).stdout)
+    roots = {os.getpid()} | ({database.pid} if database else set())
+    result["outside_cpus"] = round(outside_cpus(before, cpu_sample(), time.monotonic() - start, roots), 3)
+    return result
+
+
 class Service:
     def __init__(self, command, env, work, cpus):
         self.log = open(work / "service.log", "w+b")
         self.process = subprocess.Popen(["taskset", "-c", cpus, *map(str, command)], env=env, stdout=self.log,
-                                        stderr=subprocess.STDOUT, start_new_session=True)
+                                        stderr=subprocess.STDOUT, start_new_session=True,
+                                        preexec_fn=die_with_parent)
         self.pid = self.process.pid
 
     def address(self, neura):
@@ -250,7 +305,8 @@ class Service:
 class Origins:
     def __init__(self, s):
         self.process = subprocess.Popen(["taskset", "-c", PLAN["cpus"]["generator_and_dependencies"],
-                                         str(s["loadgen"]), "-mode", "origins"], stdout=subprocess.PIPE, text=True)
+                                         str(s["loadgen"]), "-mode", "origins"], stdout=subprocess.PIPE, text=True,
+                                        preexec_fn=die_with_parent)
         self.ports = self.process.stdout.readline().split()
 
     def stop(self):
@@ -284,11 +340,15 @@ def command_for(args, s, workload, engine, candidate, work, database, origins):
                 "-Djava.net.preferIPv4Stack=true", "-cp", f"{s['java']}/classes:{s['java']}/*",
                 SERVLETS[workload], *tail], env
     host = args.pg_host if workload in ("w2", "w7") else args.host
-    workers = int(candidate)
+    loops = int(candidate[5:]) if candidate.startswith("loops") else 0
+    group = "io" if workload in PLAN["sizing"]["io_workloads"] else "cpu"
+    workers = max(PLAN["sizing"]["neura_inproc_workers"][group]) if loops else int(candidate)
     command = [host, "--listen", "127.0.0.1:0", "--max-workers", workers, "--max-client-workers", workers,
                "--max-queue", PLAN["sizing"]["neura_max_queue"]]
     if engine == "neura-inproc":
         command.append("--isolation=in-process")
+    if loops:
+        command += ["--in-process-executors", loops]
     if workload in ("w3", "w10"):
         command.append("--allow-http-client=" + ",".join(f"http://127.0.0.1:{p}" for p in ports))
         for index, port in enumerate(ports):
@@ -329,6 +389,7 @@ class Load:
         self.s, self.workload, self.database, self.origins = s, workload, database, origins
         self.command = [str(c) for c in command]
         self.next_key = 0
+        self.outside_max = 0
         self.confirmed = self.uncertain = 0
         started = time.monotonic()
         self.service = Service(command, env, work, PLAN["cpus"]["service"])
@@ -358,7 +419,8 @@ class Load:
         if self.origins:
             command += ["-dep-pid", self.origins.process.pid]
         seconds = sum(float(command[command.index(flag) + 1]) for flag in ("-warmup", "-duration"))
-        result = json.loads(run(command, capture_output=True, text=True, timeout=120 + seconds).stdout)
+        result = generator_run(command, 120 + seconds, self.database)
+        self.outside_max = max(self.outside_max, result["outside_cpus"])
         self.next_key += keys_used(result, rate, float(command[command.index("-warmup") + 1]),
                                    float(command[command.index("-duration") + 1]))
         self.confirmed += result.get("confirmed_all", 0)
@@ -396,20 +458,26 @@ def passes(workload, windows):
 
 
 def precise(workload, window):
-    """The generator sent this window on time (closed loop has no dispatch time)."""
+    """The generator sent this window on time (closed loop has no dispatch time)
+    and others left the machine alone."""
     dispatch = window.get("dispatch_p99_ms")
-    return dispatch is None or dispatch <= PLAN["max_dispatch_over_limit"] * PLAN["p99_ms"][workload]
+    return ((dispatch is None or dispatch <= PLAN["max_dispatch_over_limit"] * PLAN["p99_ms"][workload])
+            and window.get("outside_cpus", 0) <= PLAN["max_outside_cpus"])
 
 
 def valid_window(workload, make, discarded):
     """make() until the window is valid, at most window_retries times more; else None."""
     for _ in range(1 + PLAN["window_retries"]):
         window = make()
-        phases = window.get("phases", [window])
-        if all(precise(workload, phase) for phase in phases):
+        if all(precise(workload, part) for part in [window, *window.get("phases", [])]):
             return window
         discarded.append(window)
     return None
+
+
+def flaws(windows):
+    return (f"dispatch p99 {[w.get('dispatch_p99_ms') for w in windows]} ms, "
+            f"CPUs used outside {[w.get('outside_cpus') for w in windows]}")
 
 
 class Invalid(Exception):
@@ -424,8 +492,7 @@ def run_step(load, workload, rate):
     while len(windows) < total:
         window = valid_window(workload, lambda: load.generate(rate=rate), discarded)
         if window is None:
-            raise Invalid(f"no valid window at {rate}/s: dispatch p99 "
-                          f"{[w.get('dispatch_p99_ms') for w in discarded]} ms")
+            raise Invalid(f"no valid window at {rate}/s: {flaws(discarded)}")
         windows.append(window)
         if not sound(windows[-1]):
             break
@@ -453,7 +520,7 @@ def control_check(s, workload, rate):
                    service.address(False), "-workload", "w1", "-conns", PLAN["connections"], "-timeout",
                    f"{deadline}ms", "-warmup", PLAN["warmup_seconds"], "-duration", PLAN["measure_seconds"],
                    "-rate", round(rate, 1), "-service-pid", service.pid]
-        make = lambda: json.loads(run(command, capture_output=True, text=True, timeout=120).stdout)
+        make = lambda: generator_run(command, 120)
         discarded = []
         window = valid_window(workload, make, discarded)
     finally:
@@ -466,22 +533,27 @@ def control_check(s, workload, rate):
 
 
 def warm(load, workload):
-    """Closed-loop windows until the mean of the last three is at most
-    prewarm_max_rise above that of the three before. Returns the rate of every
+    """Closed-loop windows until the mean of the last six is at most
+    prewarm_max_rise above that of the six before. Returns the rate of every
     window; raises Invalid if it is still rising after prewarm_max_seconds."""
     seconds = PLAN["w9_measure_seconds"] if workload == "w9" else PLAN["prewarm_window_seconds"]
+    limit, half = PLAN["prewarm_max_seconds_by_workload"].get(workload, PLAN["prewarm_max_seconds"]), 6
     curve = []
-    while len(curve) * seconds < PLAN["prewarm_max_seconds"]:
+    while len(curve) * seconds < limit:
         curve.append(load.generate(warmup=0, duration=seconds)["ok_per_second"])
-        if len(curve) >= 6 and len(curve) * seconds >= PLAN["prewarm_min_seconds"] and (
-                statistics.fmean(curve[-3:]) <= (1 + PLAN["prewarm_max_rise"]) * statistics.fmean(curve[-6:-3])):
+        if len(curve) >= 2 * half and len(curve) * seconds >= PLAN["prewarm_min_seconds"] and (
+                statistics.fmean(curve[-half:])
+                <= (1 + PLAN["prewarm_max_rise"]) * statistics.fmean(curve[-2 * half:-half])):
             return curve, True
     return curve, False
 
 
 def measure(load, workload):
-    closed = load.generate()
-    record = dict(closed=closed, ladder=[], sustained=None)
+    discarded = []
+    closed = valid_window(workload, load.generate, discarded)
+    if closed is None:
+        raise Invalid(f"no valid closed-loop window: {flaws(discarded)}")
+    record = dict(closed=closed, ladder=[], sustained=None, discarded_closed=discarded)
     peak = closed["ok_per_second"]
     rates = [round(peak * f, 1) for f in PLAN["ladder_fractions_of_own_closed_loop"] if peak * f >= 1] or [1.0]
     low = high = None  # highest passing and lowest failing rate found
@@ -511,6 +583,7 @@ def measure(load, workload):
 
 
 def trial(args):
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so that services and the database are stopped
     s = settings(args)
     workload, engine = args.workload, args.engine
     if args.survey and args.kind == "sizing":
@@ -537,7 +610,7 @@ def trial(args):
                 curve, warmed = warm(load, workload)
                 record["prewarm"] = curve
                 if not warmed:
-                    raise Invalid(f"not warm after {PLAN['prewarm_max_seconds']} s: last windows "
+                    raise Invalid(f"not warm after {sum(1 for _ in curve)} windows: the last were "
                                   f"{[round(rate) for rate in curve[-6:]]}/s")
                 if args.kind == "capacity":  # the longer deadline is for the measurement only
                     PLAN["deadline_ms"] = dict.fromkeys(PLAN["deadline_ms"], CAPACITY_TIMEOUT_MS)
@@ -566,15 +639,14 @@ def trial(args):
                     record.update(measure(load, workload))
             except Invalid as problem:
                 record["invalid"] = str(problem)
+            record["outside_cpus_max"] = load.outside_max
             exited = load.service.process.poll()
             load.stop()  # the control server takes the service's CPUs
-            rates = [step["offered"] for step in record.get("ladder", [])]
-            rates += [2 * args.capacity] if workload == "w6" else [args.capacity] if args.kind == "confirm" else []
-            if args.kind in ("run", "confirm") and rates and "invalid" not in record:
-                record["control"] = control_check(s, workload, PLAN["control_rate_factor"] * max(rates))
+            if args.kind in ("run", "confirm") and args.control_rate and "invalid" not in record:
+                record["control"] = control_check(s, workload, args.control_rate)
                 if not record["control"]["passed"]:
                     record["invalid"] = ("the generator against a trivial server at "
-                                         f"{record['control']['rate']}/s is late or slow")
+                                         f"{record['control']['rate']}/s is late, slow or disturbed")
             if workload == "w7":
                 record["audit"] = database.audit_writes(load.confirmed, load.uncertain)
         finally:
@@ -659,14 +731,33 @@ def sized_enough(rows, workload, engine, candidate):
     return any("invalid" not in r for r in found) or len(found) > PLAN["hold_retries"]
 
 
-def candidates_for(workload, engine):
+def control_rate(rows, workload):
+    """The trivial-server check's rate: fixed from sizing, the same for every engine."""
+    if workload == "w5":
+        return None
+    sized = "w1" if workload == "w6" else workload
+    top = [r["sustained"]["offered"] for r in rows if r["workload"] == sized and r["kind"] == "sizing"
+           and r.get("sustained") and "invalid" not in r]
+    factor = PLAN["control_rate_factor"] * (2 if workload == "w6" else 1)  # W6 offers twice the capacity
+    return round(factor * max(top), 1) if top else None
+
+
+def has_event_loops(host):
+    done = subprocess.run([str(host), "--help"], capture_output=True, text=True, timeout=30)
+    return "--in-process-executors" in done.stdout + done.stderr
+
+
+def candidates_for(workload, engine, host=None):
     sizing = PLAN["sizing"]
     group = "io" if workload in sizing["io_workloads"] else "cpu"
     if engine == "java":
         clients = ["", "-blocking"] if workload in ("w3", "w10") else [""]
         return [collector + client for collector in ("G1", "Parallel") for client in clients]
     key = "neura_inproc_workers" if engine == "neura-inproc" else "neura_oneshot_workers"
-    return [str(n) for n in sizing[key][group]]
+    found = [str(n) for n in sizing[key][group]]
+    if engine == "neura-inproc" and host and has_event_loops(host):
+        found += [f"loops{n}" for n in sizing["neura_inproc_event_loops"]]
+    return found
 
 
 def cpu_model():
@@ -722,7 +813,8 @@ def run_all(args):
         tag = "export SCORE_TAG=java-sizing; " if filler else ""
         script = tag + f"export SCORE_HOLD={os.getpid()}-{time.time_ns()}; " + "; ".join(
             shlex.join([*base, *map(str, extra)]) for extra in trials)
-        subprocess.run([*lock, "sh", "-c", script], check=True)
+        subprocess.run([*lock, "sh", "-c", script], check=True,
+                       env=dict(os.environ, SCHED_BENCH_LIMIT=str(PLAN["hold_limit_seconds"])))
 
     def measure_rounds(rounds):
         for workload in args.workloads.split(","):
@@ -730,7 +822,8 @@ def run_all(args):
             if workload not in ("w5", "w6"):
                 sizing = [["--workload", workload, "--engine", engine, "--kind", "sizing", "--rep", 0,
                            "--candidates", candidate]
-                          for engine in engines for candidate in candidates_for(workload, engine)
+                          for engine in engines for candidate in candidates_for(workload, engine,
+                                                          args.pg_host if workload in ("w2", "w7") else args.host)
                           if not sized_enough(results(s), workload, engine, candidate)]
                 # A survey's short ladders share one hold; full ladders take one each.
                 for trials in [sizing] if args.survey else [[one] for one in sizing]:
@@ -739,6 +832,11 @@ def run_all(args):
                         trials = [one for one in trials
                                   if not sized_enough(results(s), workload, one[3], one[9])
                                   and find(results(s), workload, one[3], "sizing")]
+            cold = [f"{r['engine']} [{r['candidate']}]" for r in results(s) if r["workload"] == workload
+                    and r["kind"] == "sizing" and r.get("invalid", "").startswith("not warm")]
+            if cold and not args.survey:
+                sys.exit(f"{workload}: still rising at the prewarm maximum: {', '.join(cold)}. Raise "
+                         "prewarm_max_seconds_by_workload in plan.json for this workload and use a new --out.")
             if args.sizing_only:
                 continue
             chosen = {}
@@ -770,6 +868,8 @@ def run_all(args):
                                 print(f"w6 {engine}: no W1 sustainable rate, not run")
                                 continue
                             extra = ["--capacity", capacity]
+                        rate = control_rate(results(s), workload)
+                        extra += ["--control-rate", rate] if rate else []
                         trials.append(["--workload", workload, "--engine", engine, "--kind", "run", "--rep", rep,
                                        "--candidates", chosen[engine], *extra])
                     # A hold that was cut off is measured again as a whole.
@@ -1116,9 +1216,13 @@ def report(args):
             print(f"| {workload} | {engine} | {len(found)} | {candidate} | {spread(rates)} | "
                   f"{spread([r['closed']['ok_per_second'] for r in numbers])} | {cell(cpu_ms, 4)} | {ratio} | "
                   f"{ratio_spread(peak)} | {result} |")
-    print("\nRatios are Neura/Java. Simulated bias of a ratio from machine noise, always upwards (in Neura's "
-          "favour): 0.2-0.3% quiet, 2-3% at the noise seen in surveys, 4-5% at 20-50% noise. The Java services "
-          "send a 35-byte Date header that Neura's do not.")
+    print("\nRatios are Neura/Java. Simulated bias from machine noise: it favours whichever engine sustains the "
+          "larger share of its own closed-loop peak, +1.7% to -1.5% of the ratio at the noise seen in surveys, "
+          f"up to +-4% at 20-50% noise. {PLAN['target']:.2f}x is claimed only if the lower end of the interval, "
+          f"less {PLAN['bias_allowance']:.0%}, is above it. The Java services send a 35-byte Date header that "
+          "Neura's do not.")
+    if not any(r["engine"] == "neura-inproc" and str(r.get("candidate")).startswith("loops") for r in rows):
+        print("Event loops were not sized: the host has no --in-process-executors.")
     repeated = [f"{w} {sum(len(invalid_holds(rows, w, rep)) for rep in {r['rep'] for r in rows})}"
                 for w in WORKLOADS if any(invalid_holds(rows, w, r["rep"]) for r in rows)]
     print(f"Invalid holds (generator or not warm), repeated at most {PLAN['hold_retries']} times each: "
@@ -1145,7 +1249,9 @@ def report(args):
                     and min(map(len, have.values())) < PLAN["max_repetitions"]):
                 line += f"; INTERVAL WIDER than +/-{PLAN['interval_half_width']:.0%}: run again for more rounds"
         if len(have) == len(WORKLOADS) and not args.survey:
-            print(f"{engine}: North Star score {line}, target 1.50; closed-loop peaks are diagnostic only")
+            met = low is not None and low / (1 + PLAN["bias_allowance"]) > PLAN["target"]
+            print(f"{engine}: North Star score {line}, target {PLAN['target']:.2f}: "
+                  f"{'CLAIMED' if met else 'not claimed'}; closed-loop peaks are diagnostic only")
             continue
         print(f"{engine}: NOT QUALIFIED. {' | '.join(refused[engine]) or 'no results'}")
         if have:
@@ -1171,10 +1277,12 @@ def confirm(args):
                 print(f"{workload} {engine}: no sustained rate to confirm")
                 continue
             rate = statistics.median(value(workload, r, "sustained") for r in found)
+            check = control_rate(rows, workload)
             subprocess.run([*lock, sys.executable, str(Path(__file__).resolve()), "trial", "--out", args.out,
                             "--host", args.host, "--pg-host", args.pg_host, "--neura", args.neura,
                             "--workload", workload, "--engine", engine, "--kind", "confirm",
-                            "--candidates", found[-1]["candidate"], "--capacity", str(rate)], check=True)
+                            "--candidates", found[-1]["candidate"], "--capacity", str(rate),
+                            *(["--control-rate", str(check)] if check else [])], check=True)
 
 
 def main():
@@ -1197,6 +1305,7 @@ def main():
     parser.add_argument("--rep", type=int, default=0)
     parser.add_argument("--candidates")
     parser.add_argument("--capacity", type=float)
+    parser.add_argument("--control-rate", type=float)
     args = parser.parse_args()
     args.pg_host = args.pg_host or args.host
     if args.survey:

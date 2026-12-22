@@ -1,6 +1,7 @@
 #pragma once
 
 #include "nvm/providers.hpp"
+#include "server/worker_calls.hpp"
 #include "nvr/format.hpp"
 #include "platform/socket.hpp"
 #include "server/worker_wire.hpp"
@@ -49,6 +50,8 @@ struct WorkerOptions {
     // The channel's socket is known to be nonblocking: the host made it so.
     // The zygote's workers set it; other workers ask and set.
     bool channel_nonblocking = false;
+    // Configuration answers the zygote was sent (worker_calls.hpp), or null.
+    const worker::ConfigSnapshot* config = nullptr;
     nvm::SchedulerMode scheduler_mode = nvm::SchedulerMode::Reference;
     std::size_t scheduler_workers = 0;
 };

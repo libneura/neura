@@ -696,7 +696,12 @@ public:
         wake_[1] = pair[1];
         for (const auto end : wake_) (void)neura::platform::set_nonblocking(end);
 #else
-        if (options_.zygote) start_zygote();
+        if (options_.zygote) {
+            const auto lookup = [this](const std::string& key) { return lookup_config(key); };
+            config_snapshot_ =
+                worker::encode_config_snapshot(worker::config_snapshot(neura::nvr::load(bytes), lookup));
+            start_zygote();
+        }
         if (::pipe(wake_) != 0) throw std::runtime_error("cannot create the reaper's wake pipe");
         for (const int end : wake_) {
             ::fcntl(end, F_SETFD, FD_CLOEXEC);
@@ -1474,7 +1479,7 @@ private:
     // Called with zygote_mutex_ held, or before any other thread runs.
     void start_zygote() {
         std::string problem;
-        zygote_ = ZygoteClient::start(executable_, worker_arguments_, worker_environ_.data(), problem);
+        zygote_ = ZygoteClient::start(executable_, worker_arguments_, worker_environ_.data(), config_snapshot_, problem);
         if (!zygote_) log(4, {}, "the worker zygote did not start; starting workers with exec", {{"reason", problem}});
     }
 
@@ -2685,6 +2690,8 @@ private:
     std::vector<char*> worker_environ_;
     std::mutex zygote_mutex_;
     std::unique_ptr<ZygoteClient> zygote_;
+    // What the zygote's workers answer Context.config from, encoded.
+    std::vector<std::uint8_t> config_snapshot_;
     int zygote_restarts_ = 0;
 #endif
     std::atomic<long> refusals_left_{0};

@@ -341,6 +341,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Fixed
 
+- A program that itself sends PostgreSQL's `COPY ... TO STDOUT` or `COPY ... FROM STDIN` in a request that may write no longer hangs. The request ran past its deadline, used a processor core, kept its database connection and stopped the host from shutting down. `Std.Data.Sql` cannot carry the data of a `COPY`, so the statement now fails at once with `Unsupported`, in migrations too. Programs that send no such `COPY` were not affected ([SQL](docs/runtime/Sql.md)).
 - A hot loop whose counter starts below zero could compute a signed division by a power of two as if the counter were not negative, or convert a negative counter to an unsigned type without the trap. Both give the interpreter's result again.
 - Automatic garbage collection keeps newly stored references alive when a background worker releases dead blocks and a later collection scans only young objects.
 - The address services refuse a dotted IPv4 address with a padded octet, such as `127.000.0.1` or the dotted suffix of `::ffff:127.0.0.01`, as a host that no name service answers (NotFound), as `Std.Net.Core.Ipv4Addr` refuses it. Darwin's `inet_pton` accepted such text as decimal, so on macOS a connect, a listen or a lookup could reach an address that the library's parser rejects. An IPv6 address with a zone keeps working. [Providers](docs/runtime/Providers.md)

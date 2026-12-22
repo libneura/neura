@@ -12,8 +12,9 @@ startup check.
 PostgreSQL (--postgres): the same CRUD example and probes against servers 16,
 17 and 18 in Docker with host networking on 127.0.0.1, the PostgreSQL test
 file under `neura test`, cancellation of a running statement, and the
-connection string rules. Exits 77 (skipped) when Docker or the PostgreSQL
-build is missing.
+connection string rules.
+--postgres-bin runs them on servers installed on this machine instead of
+Docker. Exits 77 (skipped) when Docker or the PostgreSQL build is missing.
 """
 
 import argparse
@@ -499,6 +500,54 @@ def make_certificates(openssl, directory, ca_name="neura-sql-test-ca"):
         os.chmod(directory / name, 0o644)
 
 
+class LocalPostgres:
+    """A throwaway cluster of the server programs in one directory."""
+
+    def __init__(self, version, programs, certificates=None):
+        self.port = free_port()
+        self.programs = Path(programs)
+        # Not below --work: the server runs as another user when this is root.
+        self.directory = Path(tempfile.mkdtemp(prefix="neura-sql-pg-"))
+        self.as_server = []
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            shutil.chown(self.directory, "postgres", "postgres")
+            self.as_server = ["runuser", "-u", "postgres", "--"]
+        password = self.directory / "password"
+        password.write_text(PG_PASSWORD)
+        os.chmod(password, 0o644)
+        data = self.directory / "data"
+        self.run("initdb", "-D", data, "-U", "postgres", "--pwfile", password, "--auth=scram-sha-256",
+                 "--no-instructions")
+        options = f"-p {self.port} -c listen_addresses=127.0.0.1 -k {self.directory}"
+        if certificates:
+            for name in ("server.crt", "server.key"):
+                shutil.copyfile(certificates / name, data / name)
+                if self.as_server:
+                    shutil.chown(data / name, "postgres", "postgres")
+                os.chmod(data / name, 0o600)
+            options += " -c ssl=on"
+        self.run("pg_ctl", "-D", data, "-w", "-l", self.directory / "log", "-o", options, "start")
+
+    def run(self, program, *arguments):
+        # pg_ctl leaves the server running with its standard streams.
+        result = subprocess.run([*self.as_server, str(self.programs / program), *map(str, arguments)],
+                                cwd="/", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+        if result.returncode != 0:
+            raise RuntimeError(f"{program} failed in {self.directory}: {result.returncode}")
+
+    def url(self, database="postgres"):
+        return f"postgresql://postgres@127.0.0.1:{self.port}/{database}?sslmode=disable"
+
+    def psql(self, sql, database="postgres"):
+        return subprocess.run([str(self.programs / "psql"), "-X", "-h", "127.0.0.1", "-p", str(self.port), "-U",
+                               "postgres", "-d", database, "-At", "-c", sql], capture_output=True, text=True,
+                              timeout=60, env={**os.environ, "PGPASSWORD": PG_PASSWORD})
+
+    def stop(self):
+        self.run("pg_ctl", "-D", self.directory / "data", "-m", "immediate", "-w", "stop")
+        shutil.rmtree(self.directory)
+
+
 class Postgres:
     def __init__(self, version, image, certificates=None):
         self.port = free_port()
@@ -576,6 +625,71 @@ def postgres_migrations_and_uploads(args, server, env, upload, worker):
         host.stop()
 
 
+def copy_journey(args, server, env, probe, label):
+    """COPY from or to the client fails at once and holds neither its request, the pool's place nor the host."""
+    refused = b"COPY ... FROM STDIN and COPY ... TO STDOUT are not supported"
+    options = ["--request-timeout", str(PROBE_DEADLINE), "--sql-pool", f"main={server.url('copies')}",
+               "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD", "--config", "sql.main.max_connections=1",
+               "--config", "sql.main.acquire_timeout=1", "--config", "probe.db=postgresql"]
+    server.psql("CREATE DATABASE copies")
+    limit = PROBE_DEADLINE + 10
+
+    def ask(host, method, path):
+        try:
+            return call(args, host.port, method, path, timeout=limit)
+        except OSError as error:
+            return 0, repr(error).encode()
+
+    for isolation in ("process", "in-process") if sys.platform.startswith("linux") else ("process",):
+        # One host per case, so that a statement that does not end fails its
+        # own checks only.
+        for way in ("out", "in", "long", "transaction-out", "transaction-in"):
+            what = f"{label} {isolation}: /copy?{way}"
+            server.psql("DROP TABLE IF EXISTS probe", "copies")
+            host = Host(args, probe, f"--isolation={isolation}", *options, env=env)
+            try:
+                check(ask(host, "POST", "/setup")[0] == 200, f"{what}: setup")
+                check(ask(host, "POST", "/insert?before")[0] == 200, f"{what}: insert")
+                started = time.monotonic()
+                status, body = ask(host, "POST", f"/copy?{way}")
+                elapsed = time.monotonic() - started
+                lines = body.split(b"\n")
+                in_transaction = way.startswith("transaction")
+                check(status == 200 and refused in lines[1 if in_transaction else 0], f"{what}: {status} {body[:300]!r}")
+                check(elapsed < PROBE_DEADLINE, f"{what} ended before its deadline: {elapsed:.1f} s")
+                if in_transaction:
+                    check(len(lines) == 4 and lines[0] == b"1" and lines[2] != b"1" and lines[3] != b"committed",
+                          f"{what}: the transaction failed: {body[:600]!r}")
+                # The only connection of the pool works again, or a new one does.
+                check(ask(host, "GET", "/count") == (200, b"1"), f"{what}: the next request")
+                check(ask(host, "POST", "/insert?after")[0] == 200, f"{what}: the next write")
+                running = server.psql("SELECT count(*) FROM pg_stat_activity WHERE datname = 'copies' AND "
+                                      "state <> 'idle' AND query LIKE 'COPY%'")
+                check(running.stdout.strip() == "0", f"{what}: the server ended the COPY: {running.stdout!r}")
+                started = time.monotonic()
+                code = host.stop()
+                check(code == 0 and time.monotonic() - started < 15, f"{what}: SIGTERM stopped the host: {code}")
+            finally:
+                host.stop()
+        # SIGTERM while a COPY whose server sends nothing yet is running.
+        host = Host(args, probe, f"--isolation={isolation}", *options, env=env)
+        try:
+            waiting = threading.Thread(target=ask, args=(host, "POST", "/copy?wait"))
+            waiting.start()
+            for _ in range(200):
+                if server.psql("SELECT count(*) FROM pg_stat_activity WHERE query LIKE 'COPY (SELECT pg_sleep%'"
+                               ).stdout.strip() == "1":
+                    break
+                time.sleep(0.05)
+            started = time.monotonic()
+            code = host.stop()
+            check(code == 0 and time.monotonic() - started < PROBE_DEADLINE + 10,
+                  f"{label} {isolation}: SIGTERM during a COPY stopped the host: {code}")
+            waiting.join()
+        finally:
+            host.stop()
+
+
 def test_postgres(args):
     env = {**os.environ, "NEURA_SQL_TEST_PASSWORD": PG_PASSWORD}
     parts = build(args, "examples/server/parts-sql.nra", "parts-sql.nvr")
@@ -593,10 +707,15 @@ def test_postgres(args):
     source = checked / "console.nra"
     shutil.copyfile(Path(args.source) / "tests/server/fixtures/sql-islands.nra", source)
     islands = build(args, source, "checked-parts.nvr")
-    for version, image in PG_IMAGES.items():
+    servers = [(version, Postgres, image) for version, image in PG_IMAGES.items()]
+    if args.postgres_bin:
+        servers = [(subprocess.run([Path(programs) / "postgres", "--version"], capture_output=True,
+                                   text=True).stdout.split()[2], LocalPostgres, programs)
+                   for programs in args.postgres_bin]
+    for version, start_server, image in servers:
         label = f"postgresql {version}"
         print("--", label, flush=True)
-        server = Postgres(version, image)
+        server = start_server(version, image)
         try:
             server.psql("CREATE DATABASE parts")
             server.psql("CREATE DATABASE probe")
@@ -614,6 +733,7 @@ def test_postgres(args):
                                     capture_output=True, text=True, env=env, timeout=300)
             check(result.returncode == 0, f"{label} neura test:\n{result.stdout}{result.stderr}")
             postgres_migrations_and_uploads(args, server, env, upload, worker)
+            copy_journey(args, server, env, probe, label)
 
             host = Host(args, parts, "--sql-pool", f"main={server.url('parts')}",
                         "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD",
@@ -694,7 +814,7 @@ def test_postgres(args):
         make_certificates(args.openssl, certificates)
         make_certificates(args.openssl, unrelated_ca, "neura-sql-unrelated-ca")
         make_certificates(args.openssl, same_subject_ca)
-        server = Postgres(version, image, certificates)
+        server = start_server(version, image, certificates)
         try:
             for host_name, ca in (("localhost", certificates), ("127.0.0.1", certificates),
                                   ("localhost", unrelated_ca), ("localhost", same_subject_ca)):
@@ -739,6 +859,8 @@ def main():
     parser.add_argument("--openssl", help="makes certificates for the PostgreSQL TLS checks")
     parser.add_argument("--postgres", action="store_true", help="run the PostgreSQL tests instead")
     parser.add_argument("--postgres-build", action="store_true", help="the host has the PostgreSQL provider")
+    parser.add_argument("--postgres-bin", action="append",
+                        help="use the PostgreSQL server programs in this directory instead of Docker (repeatable)")
     parser.add_argument("--only")
     args = parser.parse_args()
     os.makedirs(args.work, exist_ok=True)
@@ -746,7 +868,8 @@ def main():
         if not args.postgres_build:
             print("SKIP: the build has no PostgreSQL provider (NEURA_ENABLE_POSTGRES)")
             return SKIP
-        if not shutil.which("docker") or subprocess.run(["docker", "info"], capture_output=True).returncode != 0:
+        if not args.postgres_bin and (not shutil.which("docker") or
+                                      subprocess.run(["docker", "info"], capture_output=True).returncode != 0):
             print("SKIP: Docker is not available")
             return SKIP
         tests = [test_postgres]

@@ -589,6 +589,11 @@ public:
         for (;;) {
             if (!PQisBusy(connection_)) {
                 PGresult* result = PQgetResult(connection_);
+                if (starts_copy(result)) {
+                    const auto refused = refuse_copy(result, wait);
+                    if (status.ok()) status = refused;
+                    return nullptr;
+                }
                 if (!result && PQstatus(connection_) != CONNECTION_OK) {
                     broken_ = true;
                     if (status.ok()) status = lost("the connection was lost").status;
@@ -674,10 +679,51 @@ private:
                                "the connection failed after COMMIT was sent; the outcome is unknown");
     }
 
+    // COPY from or to the client. libpq answers PQgetResult with this same
+    // result until the data has been transferred, so no loop over results
+    // may see it.
+    static bool starts_copy(const PGresult* result) {
+        const auto kind = PQresultStatus(result);
+        return kind == PGRES_COPY_OUT || kind == PGRES_COPY_IN || kind == PGRES_COPY_BOTH;
+    }
+
+    // Ends a COPY that has begun; the library has no way to carry its data.
+    // Told that none comes, the server fails a COPY FROM STDIN like any other
+    // statement, and the connection stays once it has answered. What COPY TO STDOUT still sends has
+    // no bound, so it is cancelled and the connection is not used again:
+    // closing it rolls back a transaction, even when the COPY ended first.
+    Status refuse_copy(PGresult* result, const Wait& wait) {
+        const auto kind = PQresultStatus(result);
+        PQclear(result);
+        if (kind == PGRES_COPY_IN) {
+            Wait after = wait;
+            after.deadline = std::min(wait.deadline, Clock::now() + std::chrono::seconds(5));
+            if (PQputCopyEnd(connection_, "the client sends no COPY data") == 1 && flush(after)) {
+                while (PGresult* rest = next_until(after)) PQclear(rest);
+                // Only a server that is ready for the next command is.
+                const auto state = PQtransactionStatus(connection_);
+                if (state != PQTRANS_IDLE && state != PQTRANS_INERROR) broken_ = true;
+            } else {
+                broken_ = true;
+            }
+        } else {
+            cancel();
+            broken_ = true;
+        }
+        return Status::failure(host_error::unsupported,
+                               "COPY ... FROM STDIN and COPY ... TO STDOUT are not supported: a statement carries no COPY data");
+    }
+
     PGresult* next_until(const Wait& wait) {
         Status ignored;
         for (;;) {
-            if (!PQisBusy(connection_)) return PQgetResult(connection_);
+            if (!PQisBusy(connection_)) {
+                PGresult* result = PQgetResult(connection_);
+                if (!starts_copy(result)) return result;
+                PQclear(result);
+                broken_ = true;
+                return nullptr;
+            }
             if (wait_socket(connection_, platform::poll_in, wait) <= 0 || !PQconsumeInput(connection_)) {
                 broken_ = true;
                 return nullptr;

@@ -140,9 +140,7 @@
         return nullptr;
     }
 
-    // The run's record of a function's program: the program a call enters,
-    // and the register image of the program (its constants and immediates,
-    // loaded once, and its temporaries).
+    // The run's record of a function's program: the program a call enters.
     void use_program(std::uint32_t function, const tier2::Region& program) {
         if (function_programs_.size() != image_.functions.size()) function_programs_.resize(image_.functions.size());
 #ifndef NEURA_WASM_RUNTIME
@@ -151,10 +149,11 @@
         if (function_programs_[function] != &program && function < tier3_cells_.size()) tier3_cells_[function] = {};
 #endif
         function_programs_[function] = &program;
-        program_image(program);
     }
 
-    // The register image of `program`, made when the run first uses it.
+    // The register image of `program` (its constants and immediates, loaded
+    // once, and its temporaries), made when the interpreter first enters it
+    // in this run: native code has no use for it.
     void program_image(const tier2::Region& program) {
         if (program_images_.size() <= program.program_id) program_images_.resize(program.program_id + 1);
         auto& image = program_images_[program.program_id];

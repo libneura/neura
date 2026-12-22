@@ -2233,6 +2233,8 @@ public:
     }
     static constexpr std::size_t chunk_size() { return Blocks::chunk_bytes; }
 
+    static constexpr std::size_t chunks_in_group() { return Blocks::group_chunks; }
+
     // Only the untouched allocation crosses threads. The owner chooses the
     // size class and publishes its bump range at an ordinary refill.
     struct ChunkDelete {
@@ -2407,10 +2409,11 @@ private:
     // blocks of one size class; a freed block goes on its class's free list
     // and is the next one that class hands out. Larger blocks come from
     // malloc and go back to free; one that grows is reallocated, which can
-    // move its pages rather than copy them. Chunks are
-    // kept until the heap is destroyed: a chunk is returned to the system
-    // only then, when all of its blocks are free, so freeing never walks a
-    // chunk and no block of a live entry is ever moved. Under
+    // move its pages rather than copy them. Chunks come in groups, which
+    // are kept until the heap is destroyed: a group is returned to the
+    // system (or left to the thread's next heap) only then, when all of its
+    // blocks are free, so freeing never walks a chunk and no block of a
+    // live entry is ever moved. Under
     // AddressSanitizer every block comes from malloc instead, unless
     // NEURA_HEAP_POOL_UNDER_SANITIZERS is defined; the pool then poisons the
     // blocks it holds.
@@ -2422,21 +2425,16 @@ private:
         ~Blocks() {
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
             if (pooled) {
-                auto& tls = tls_chunk_cache();
-                for (auto* chunk : chunks_) {
-                    if (tls.chunks.size() < max_tls_chunks) {
-                        tls.chunks.push_back(chunk);
-                    } else {
-                        delete_chunk(chunk);
-                    }
+                auto& cache = tls_group_cache();
+                for (auto* group : groups_) {
+                    if (cache.count < cache.groups.size()) cache.groups[cache.count++] = group;
+                    else delete_group(group);
                 }
                 return;
             }
 #endif
-            for (auto* chunk : chunks_) {
-                unpoison(chunk, chunk_bytes);
-                delete_chunk(chunk);
-            }
+            for (auto* chunk : chunks_) unpoison(chunk, chunk_bytes);
+            for (auto* group : groups_) delete_group(group);
         }
 
         // The bytes a block allocated for `bytes` holds.
@@ -2634,15 +2632,16 @@ private:
         static constexpr std::size_t largest = 2048;
         static constexpr std::size_t chunk_bytes = std::size_t{64} * 1024;
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
-        static constexpr std::size_t max_tls_chunks = 24;
-        struct TlsChunkCache {
-            std::vector<unsigned char*> chunks;
-            ~TlsChunkCache() {
-                for (auto* chunk : chunks) delete_chunk(chunk);
+        // Groups that ended heaps leave to the next heap of the thread.
+        struct TlsGroupCache {
+            std::array<unsigned char*, 2> groups{};
+            std::size_t count = 0;
+            ~TlsGroupCache() {
+                while (count != 0) delete_group(groups[--count]);
             }
         };
-        static TlsChunkCache& tls_chunk_cache() noexcept {
-            static thread_local TlsChunkCache cache;
+        static TlsGroupCache& tls_group_cache() noexcept {
+            static thread_local TlsGroupCache cache;
             return cache;
         }
 #endif
@@ -2673,11 +2672,32 @@ private:
             const auto at = reinterpret_cast<std::uintptr_t>(block);
             return *reinterpret_cast<const std::uint32_t*>(at - at % chunk_bytes);
         }
-        static unsigned char* new_chunk() {
-            return static_cast<unsigned char*>(::operator new(chunk_bytes, std::align_val_t{chunk_bytes}));
+
+        // Chunks are allocated a group at a time and handed out in address
+        // order; a chunk not handed out yet is untouched. Allocated one by
+        // one, an aligned chunk costs a mapping of its own and two page
+        // faults for the allocator's words around it. WebAssembly's memory
+        // is not provided on first touch, so a group there is one chunk.
+#if defined(NEURA_WASM_RUNTIME)
+        static constexpr std::size_t group_chunks = 1;
+#else
+        static constexpr std::size_t group_chunks = 12;
+#endif
+        static unsigned char* new_group() {
+            return static_cast<unsigned char*>(::operator new(group_chunks * chunk_bytes, std::align_val_t{chunk_bytes}));
         }
-        static void delete_chunk(unsigned char* chunk) noexcept {
-            ::operator delete(chunk, std::align_val_t{chunk_bytes});
+        static void delete_group(unsigned char* group) noexcept {
+            ::operator delete(group, std::align_val_t{chunk_bytes});
+        }
+        void add_group() {
+            ChunkReserve group;
+#if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
+            if (auto& cache = tls_group_cache(); cache.count != 0) group.reset(cache.groups[--cache.count]);
+#endif
+            if (!group) group.reset(new_group());
+            groups_.push_back(group.get());
+            group_next_ = group.release();
+            group_end_ = group_next_ + group_chunks * chunk_bytes;
         }
 
         // A class's free list is a list of runs, each of one or more free
@@ -2726,20 +2746,16 @@ private:
 
         void add_chunk(std::size_t c) {
             const bool hit = static_cast<bool>(reserve_);
-            ChunkReserve storage;
+            unsigned char* chunk = nullptr;
             if (hit) {
-                storage = std::move(reserve_);
+                reserved_.push_back(std::move(reserve_));
+                chunk = reserved_.back().get();
             } else {
-#if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
-                if (auto& tls = tls_chunk_cache(); !tls.chunks.empty()) {
-                    storage.reset(tls.chunks.back());
-                    tls.chunks.pop_back();
-                }
-#endif
-                if (!storage) storage.reset(new_chunk());
+                if (group_next_ == group_end_) add_group();
+                chunk = group_next_;
+                group_next_ += chunk_bytes;
             }
-            chunks_.push_back(storage.get());
-            auto* chunk = storage.release();
+            chunks_.push_back(chunk);
             if (reserve_enabled_) {
                 ++stats_.chunk_refills;
                 if (hit) ++stats_.reserve_hits;
@@ -2783,8 +2799,12 @@ private:
 
         alignas(8) static inline unsigned char empty_[8]{};
 
-        std::vector<unsigned char*> chunks_;
+        std::vector<unsigned char*> chunks_;  // in use, whatever they came from
+        std::vector<unsigned char*> groups_;
+        unsigned char* group_next_ = nullptr;  // the untouched chunks of the last group
+        unsigned char* group_end_ = nullptr;
         ChunkReserve reserve_;
+        std::vector<ChunkReserve> reserved_;  // the chunks taken from the reserve
         AllocationStats stats_;
         bool reserve_enabled_ = false;
 

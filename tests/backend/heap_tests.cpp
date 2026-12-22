@@ -1285,6 +1285,28 @@ NEURA_TEST(heap, a_heap_over_several_chunks_checks_consistent) {
     check(heap.check().empty(), "consistent at the end: " + heap.check());
 }
 
+// A heap's chunks are cut from groups, in address order, so a short run
+// that uses a few size classes takes one mapping from the system and not
+// one per class. The next heap of the thread takes the group again.
+NEURA_TEST(heap, the_first_chunks_of_a_heap_lie_side_by_side) {
+    if (!Heap::native_allocation() || Heap::chunks_in_group() == 1) return;
+    std::uintptr_t before = 0;
+    for (int run = 0; run < 3; ++run) {
+        Heap heap;
+        std::uintptr_t first = 0;
+        for (std::size_t i = 0; i < Heap::chunks_in_group(); ++i) {
+            const auto c = Heap::allocator_class_of(Heap::object_block_bytes(i + 1));
+            heap.create_object(1, i + 1);
+            const auto chunk = reinterpret_cast<std::uintptr_t>(heap.native_allocator()->next[c]) / Heap::chunk_size();
+            if (i == 0) first = chunk;
+            check_equal(chunk - first, static_cast<std::uintptr_t>(i), "chunk " + std::to_string(i) + " follows the one before");
+        }
+        if (run == 1) before = first;
+        if (run == 2) check_equal(first, before, "the next heap takes the group the last one left");
+        check(heap.check().empty(), "consistent: " + heap.check());
+    }
+}
+
 namespace {
 
 // Entries of every kind and of sizes on both sides of the pool's largest

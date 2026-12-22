@@ -256,6 +256,16 @@ public:
     // Whether a response has been written and no byte of the next head received.
     bool after_response() const { return after_response_; }
 
+    enum class BodyStep {
+        Started,   // Its first byte has been received, or the request has no body.
+        NeedInput, // As HeadStep's. serve_request() may come instead, and waits for it.
+        Broken,    // It broke a rule: serve_request() answers.
+    };
+    const RequestHead& request() const { return decoder_.head(); } // From Ready until serve_request() returns.
+    // Whether the body of a Ready head has begun, from the bytes received so
+    // far; never reads or waits.
+    BodyStep advance_body();
+
     ConnectionEnd reject(ConnectionStream& stream);
     // Serves the request whose head is Ready, whose S-8 deadline runs from
     // `now`. Returns how the connection ended, or nothing when it stays open:
@@ -271,6 +281,7 @@ private:
     RequestDecoder decoder_;
     ConnectionClock::time_point head_deadline_;
     std::string_view unread_; // Within buffer_.
+    std::optional<ReadResult> body_start_; // What advance_body() decoded, for serve_request().
     std::string pending_;     // The writer's, kept for its capacity.
     int rejection_ = 0;
     bool after_response_ = false;

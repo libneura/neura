@@ -13,6 +13,9 @@
 #include <future>
 #include <iostream>
 #include <latch>
+#include <list>
+#include <map>
+#include <mutex>
 #include <netinet/in.h>
 #include <optional>
 #include <poll.h>
@@ -47,7 +50,8 @@ string ok(string_view body, bool close = false) {
 
 class Client {
 public:
-    explicit Client(std::uint16_t port, int receive_buffer = 0) : socket_(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) {
+    // `from` is the last byte of the client's address, 127.0.0.`from`.
+    explicit Client(std::uint16_t port, int receive_buffer = 0, unsigned from = 1) : socket_(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) {
         check(socket_ >= 0, "no client socket");
         const timeval timeout{10, 0};
         ::setsockopt(socket_, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
@@ -55,6 +59,8 @@ public:
         if (receive_buffer != 0) ::setsockopt(socket_, SOL_SOCKET, SO_RCVBUF, &receive_buffer, sizeof receive_buffer);
         sockaddr_in address{};
         address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK - 1 + from);
+        check(::bind(socket_, reinterpret_cast<const sockaddr*>(&address), sizeof address) == 0, "bind failed");
         address.sin_port = htons(port);
         address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         check(::connect(socket_, reinterpret_cast<const sockaddr*>(&address), sizeof address) == 0, "connect failed");
@@ -112,15 +118,133 @@ private:
     int socket_;
 };
 
+void answer(ResponseWriter& writer, string_view body, int status = 200) {
+    if (writer.start(status, {}, body.size()) != StreamStatus::Ready) return;
+    if (writer.write(body) != StreamStatus::Ready) return;
+    (void)writer.finish();
+}
+
+// S-1, S-3 and S-16 as the server host keeps them, with every call counted.
+class Limits final : public Admission {
+public:
+    Limits(std::size_t slots, std::size_t queue, std::size_t each) : slots_(slots), queue_(queue), each_(each) {}
+
+    struct Counts {
+        int received = 0, admitted = 0, waited = 0, refused = 0, withdrawn = 0, abandoned = 0;
+        std::size_t running = 0, waiting = 0, in_flight = 0;
+        std::size_t most_running = 0, most_waiting = 0, most_of_one = 0;
+    };
+    Counts counts() const {
+        std::lock_guard lock(mutex_);
+        auto counts = counts_;
+        counts.running = running_;
+        counts.waiting = queued_.size();
+        counts.in_flight = in_flight_;
+        return counts;
+    }
+    void received() override {
+        std::lock_guard lock(mutex_);
+        ++counts_.received;
+        ++in_flight_;
+    }
+    void finished() {
+        std::lock_guard lock(mutex_);
+        check(in_flight_-- != 0, "a request ended twice");
+    }
+    std::optional<Verdict> admit(const RequestHead&, const string& peer, Waiter& waiter) override {
+        std::lock_guard lock(mutex_);
+        if (take(peer)) return Verdict::Admitted;
+        if (queued_.size() >= queue_) {
+            ++counts_.refused;
+            return Verdict::Refused;
+        }
+        ++counts_.waited;
+        queued_.push_back({&peer, &waiter});
+        counts_.most_waiting = std::max(counts_.most_waiting, queued_.size());
+        return std::nullopt;
+    }
+    bool withdraw(Waiter& waiter) override {
+        std::lock_guard lock(mutex_);
+        const bool waited = std::erase_if(queued_, [&](const auto& entry) { return entry.waiter == &waiter; }) != 0;
+        counts_.withdrawn += waited;
+        return waited;
+    }
+    void abandon(const string& peer, Verdict verdict) override {
+        if (verdict == Verdict::Admitted) release(peer);
+        finished();
+        std::lock_guard lock(mutex_);
+        ++counts_.abandoned;
+    }
+    void release(const string& peer) {
+        std::lock_guard lock(mutex_);
+        check(running_-- != 0 && held_[peer]-- != 0, "a slot was given back twice");
+        for (auto entry = queued_.begin(); entry != queued_.end(); ++entry) {
+            if (!take(*entry->peer)) continue;
+            auto* const waiter = entry->waiter;
+            queued_.erase(entry);
+            waiter->decided(Verdict::Admitted);
+            return;
+        }
+    }
+    void refuse_all() { // A drain.
+        std::lock_guard lock(mutex_);
+        for (auto& entry : std::exchange(queued_, {})) entry.waiter->decided(Verdict::Refused);
+    }
+    template <typename Condition>
+    void wait_until(Condition condition, string_view what) const {
+        for (const auto end = ConnectionClock::now() + 10s; !condition(counts());) {
+            check(ConnectionClock::now() < end, what);
+            std::this_thread::sleep_for(200us);
+        }
+    }
+
+private:
+    struct Entry {
+        const string* peer;
+        Waiter* waiter;
+    };
+    bool take(const string& peer) {
+        auto& held = held_[peer];
+        if (running_ >= slots_ || held >= each_) return false;
+        ++held;
+        ++running_;
+        ++counts_.admitted;
+        counts_.most_running = std::max(counts_.most_running, running_);
+        counts_.most_of_one = std::max(counts_.most_of_one, held);
+        return true;
+    }
+
+    const std::size_t slots_, queue_, each_;
+    mutable std::mutex mutex_;
+    std::map<string, std::size_t> held_;
+    std::list<Entry> queued_;
+    std::size_t running_ = 0;
+    std::size_t in_flight_ = 0;
+    Counts counts_;
+};
+
 // A listener, its accept loop and a reactor, as the server host has them.
 class Server {
 public:
-    explicit Server(Responder respond, std::size_t executors = 1, ListenerLimits limits = {})
-        : listeners_(std::array{ListenEndpoint{"127.0.0.1", 0, std::nullopt}}, limits),
-          reactor_(std::in_place, Reactor::Options{executors, 1ms},
-                   [respond = std::move(respond)](const RequestHead& head, RequestBody& body, ResponseWriter& writer,
-                                                  ConnectionClock::time_point deadline, const string& peer) {
-                       check(peer == "127.0.0.1", "wrong peer address");
+    explicit Server(Responder respond, std::size_t executors = 1, ListenerLimits limits = {},
+                    Limits* admission = nullptr, std::chrono::microseconds stall_tick = 1ms)
+        : listeners_(std::array{ListenEndpoint{"127.0.0.1", 0, std::nullopt}}, counted(limits, admission)),
+          reactor_(std::in_place, Reactor::Options{executors, stall_tick, admission},
+                   [respond = std::move(respond), admission](
+                       const RequestHead& head, RequestBody& body, ResponseWriter& writer,
+                       ConnectionClock::time_point deadline, const string& peer, Admission::Verdict verdict) {
+                       check(peer.starts_with("127.0.0."), "wrong peer address");
+                       if (admission == nullptr) {
+                           check(verdict == Admission::Verdict::Handler, "a verdict without an admission");
+                           return respond(head, body, writer, deadline);
+                       }
+                       if (verdict == Admission::Verdict::Refused) return answer(writer, "", 503);
+                       if (verdict == Admission::Verdict::Handler) return answer(writer, "undecided");
+                       struct Slot {
+                           Limits& limits;
+                           const string& peer;
+                           ~Slot() { limits.release(peer); }
+                       } slot{*admission, peer};
                        respond(head, body, writer, deadline);
                    }),
           accept_([this](std::stop_token stop) {
@@ -152,16 +276,15 @@ public:
     std::atomic<int> refused{0};
 
 private:
+    static ListenerLimits counted(ListenerLimits limits, Limits* admission) {
+        if (admission != nullptr) limits.http.response_finished = [admission] { admission->finished(); };
+        return limits;
+    }
+
     ListenerSet listeners_;
     std::optional<Reactor> reactor_;
     std::jthread accept_;
 };
-
-void answer(ResponseWriter& writer, string_view body) {
-    if (writer.start(200, {}, body.size()) != StreamStatus::Ready) return;
-    if (writer.write(body) != StreamStatus::Ready) return;
-    (void)writer.finish();
-}
 
 const Responder echo = [](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
     answer(writer, head.target);
@@ -486,6 +609,361 @@ void shutdown() {
     check(detached.rest() == ok("/detached") && inline_run.rest() == ok("/inline"), "a running request was cut off");
 }
 
+const string refusal = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n";
+
+string post(string_view target, string_view framing) {
+    return "POST " + string(target) + " HTTP/1.1\r\nHost: test\r\n" + string(framing) + "\r\n\r\n";
+}
+
+// Holds the requests for /hold until it is opened, and lists all in the order
+// they began.
+struct Gate {
+    std::atomic<bool> open{false};
+    std::atomic<int> held{0};
+    std::mutex mutex;
+    std::vector<string> begun;
+
+    std::vector<string> served() {
+        std::lock_guard lock(mutex);
+        return begun;
+    }
+    Responder responder(bool blocks) {
+        return [this, blocks](const RequestHead& head, RequestBody& body, ResponseWriter& writer,
+                              ConnectionClock::time_point) {
+            {
+                std::lock_guard lock(mutex);
+                begun.push_back(head.target);
+            }
+            if (head.target.starts_with("/hold")) {
+                if (blocks) before_blocking();
+                ++held;
+                while (!open) std::this_thread::sleep_for(100us);
+            }
+            string text = head.target;
+            for (;;) {
+                const auto piece = body.read();
+                if (piece.status != RequestBody::Status::Data) break;
+                text += piece.data;
+            }
+            answer(writer, text);
+        };
+    }
+};
+
+// Requests that a client sends while its share of the slots is taken wait in
+// S-3 or are refused as they arrive, and another address gets a slot.
+void admission_limits() {
+    Limits limits(3, 3, 2);
+    Gate gate;
+    Server server(gate.responder(true), 1, {}, &limits);
+    std::vector<Client> flood;
+    for (int i = 0; i < 9; ++i) {
+        flood.emplace_back(server.port());
+        flood.back().send(get("/hold" + std::to_string(i)));
+        limits.wait_until([&](const auto& counts) { return counts.admitted + counts.waited + counts.refused == i + 1; },
+                          "a request was not counted while others ran");
+    }
+    auto counts = limits.counts();
+    check(counts.admitted == 2 && counts.waiting == 3 && counts.refused == 4, "wrong admissions for one address");
+    check(counts.in_flight >= 5, "requests that wait are not in flight");
+    for (int i = 5; i < 9; ++i) flood[static_cast<std::size_t>(i)].expect(refusal, "a request over S-3");
+    const Client other(server.port(), 0, 2);
+    other.ask("/other", "another address beside one at S-16");
+    other.ask("/other2", "another address beside one at S-16, again");
+    check(limits.counts().waiting == 3, "another address's requests changed the first one's");
+    check(server.stats().threads <= 5, "a request that waits for a slot holds a thread");
+    // One at a time, so that the order of service is that of the slots.
+    gate.open = true;
+    for (int i = 0; i < 5; ++i) {
+        flood[static_cast<std::size_t>(i)].expect(ok("/hold" + std::to_string(i)), "an admitted request");
+    }
+    flood[8].ask("/after", "a connection after its refusal");
+    limits.wait_until([](const auto& c) { return c.running == 0 && c.in_flight == 0; }, "a slot was not given back");
+    counts = limits.counts();
+    check(counts.most_running == 3 && counts.most_of_one == 2 && counts.most_waiting == 3, "a limit was passed");
+    const std::vector<string> first{"/hold0", "/hold1", "/other", "/other2", "/hold2"};
+    const auto served = gate.served();
+    check(std::equal(first.begin(), first.end(), served.begin()), "wrong order of service");
+}
+
+// What is ready while the loop is busy: every request counts before the next
+// one runs, and the addresses take turns.
+void admission_of_queued_requests() {
+    Limits limits(8, 4, 6);
+    Gate gate;
+    Server server(gate.responder(false), 1, {}, &limits, 1h); // No monitor: the gate holds the loop.
+    std::vector<Client> flood;
+    for (int i = 0; i < 20; ++i) flood.emplace_back(server.port());
+    const Client other(server.port(), 0, 2);
+    server.wait_until([](const auto& stats) { return stats.connections == 21; }, "connections were not adopted");
+    flood[0].send(get("/hold"));
+    while (gate.held == 0) std::this_thread::yield();
+    for (int i = 1; i < 20; ++i) flood[static_cast<std::size_t>(i)].send(get("/" + std::to_string(i)));
+    other.send(get("/other"));
+    std::this_thread::sleep_for(20ms); // Delivered: loopback needs no time, a loaded machine might.
+    gate.open = true;
+    flood[0].expect(ok("/hold"), "the request that held the loop");
+    other.expect(ok("/other"), "another address");
+    for (std::size_t i = 1; i < 20; ++i) {
+        // Six slots and four places were free when the loop came back.
+        flood[i].expect(i <= 10 ? ok("/" + std::to_string(i)) : refusal, "a request of a burst");
+    }
+    limits.wait_until([](const auto& c) { return c.running == 0 && c.in_flight == 0; }, "a slot was not given back");
+    const auto counts = limits.counts();
+    check(counts.received == 21 && counts.refused == 9 && counts.waited == 4, "wrong admissions for a burst");
+    check(counts.most_of_one == 6 && counts.most_running == 7, "wrong slots for a burst");
+    const auto served = gate.served();
+    check(served[1] == "/other" || served[2] == "/other", "a burst went before another address");
+    for (std::size_t i = 1, at = 1; i <= 10; ++i, ++at) {
+        if (served[at] == "/other") ++at;
+        check(served[at] == "/" + std::to_string(i), "a burst was not served in order");
+    }
+}
+
+// A request that arrives while the loop works through a burst from another
+// address does not wait for the end of the burst.
+void looks_during_a_burst() {
+    std::atomic<bool> burst_sent{false};
+    std::atomic<bool> at_third{false};
+    std::atomic<bool> other_sent{false};
+    std::mutex mutex;
+    std::vector<string> served;
+    Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        {
+            std::lock_guard lock(mutex);
+            served.push_back(head.target);
+        }
+        if (head.target == "/0") while (!burst_sent) std::this_thread::sleep_for(100us);
+        if (head.target == "/3") {
+            at_third = true;
+            while (!other_sent) std::this_thread::sleep_for(100us);
+            std::this_thread::sleep_for(60ms); // Past the time after which the loop looks again.
+        }
+        answer(writer, head.target);
+    }, 1, {}, nullptr, 200ms); // Longer than a request, or the monitor would take the loop.
+    std::vector<Client> burst;
+    for (int i = 0; i < 20; ++i) burst.emplace_back(server.port());
+    const Client other(server.port(), 0, 2);
+    server.wait_until([](const auto& stats) { return stats.connections == 21; }, "connections were not adopted");
+    for (int i = 0; i < 20; ++i) burst[static_cast<std::size_t>(i)].send(get("/" + std::to_string(i)));
+    burst_sent = true;
+    while (!at_third) std::this_thread::sleep_for(100us);
+    other.send(get("/other"));
+    other_sent = true;
+    other.expect(ok("/other"), "another address during a burst");
+    for (int i = 0; i < 20; ++i) burst[static_cast<std::size_t>(i)].expect(ok("/" + std::to_string(i)), "a burst");
+    std::lock_guard lock(mutex);
+    const auto third = std::ranges::find(served, "/3");
+    check(std::ranges::find(served, "/other") - third <= 2, "a request waited for the end of a burst");
+}
+
+// A request with a body asks for its slot when the body begins, and one whose
+// wait or connection ends gives everything back.
+void admission_of_bodies_and_ends() {
+    Limits limits(1, 2, 1);
+    Gate gate;
+    ListenerLimits listener;
+    listener.http.request_timeout = 700ms;
+    std::optional<Server> server(std::in_place, gate.responder(true), 1, listener, &limits);
+    const Client posts(server->port());
+    const std::pair<string, string> bodies[] = {
+        {post("/a", "Content-Length: 3") + "xyz", "/axyz"},
+        {post("/b", "Transfer-Encoding: chunked") + "2\r\nxy\r\n1\r\nz\r\n0\r\n\r\n", "/bxyz"},
+        {post("/c", "Transfer-Encoding: chunked") + "0\r\n\r\n", "/c"},
+        {post("/d", "Content-Length: 0"), "/d"},
+    };
+    int admitted = 0;
+    for (const auto& [wire, wanted] : bodies) {
+        posts.send(wire);
+        posts.expect(ok(wanted), "a body sent with its head");
+        check(limits.counts().admitted == ++admitted, "a request whose body has begun was not admitted by its loop");
+    }
+    // Neither of these bodies has begun, so their handler has to ask.
+    for (const char* wire : {"Content-Length: 1", "Transfer-Encoding: chunked"}) {
+        const Client client(server->port());
+        client.send(post("/e", wire));
+        client.expect(ok("undecided").substr(0, 30), "a head without its body");
+        check(limits.counts().admitted == admitted, "a head without its body took a slot");
+    }
+    const Client broken(server->port());
+    broken.send(post("/f", "Transfer-Encoding: chunked") + "zz\r\n");
+    (void)broken.rest();
+    check(limits.counts().admitted == admitted, "a broken body took a slot");
+
+    const Client holder(server->port());
+    holder.send(get("/hold"));
+    while (gate.held == 0) std::this_thread::yield();
+    const Client late(server->port());
+    const Client gone(server->port());
+    late.send(get("/late"));
+    gone.send(get("/gone") + get("/next"));
+    limits.wait_until([](const auto& c) { return c.waiting == 2; }, "requests did not wait for the slot");
+    late.expect(refusal, "a wait for a slot past S-8");
+    gone.expect(refusal, "a second wait for a slot past S-8");
+    limits.wait_until([](const auto& c) { return c.waiting == 1 || c.withdrawn == 3; }, "a wait past S-8 went on");
+    limits.refuse_all();
+    gone.expect(refusal, "a wait for a slot when the server drains");
+    // The end of the reactor with two requests waiting, one of which gets the
+    // slot of the last request that runs: the one the reactor comes to last,
+    // so the other must not be left to get it from there.
+    gone.send(get("/gone"));
+    limits.wait_until([](const auto& c) { return c.waiting == 1; }, "a request did not wait for the slot");
+    late.send(get("/late"));
+    limits.wait_until([](const auto& c) { return c.waiting == 2; }, "requests did not wait for the slot");
+    const auto opened = std::async(std::launch::async, [&] {
+        std::this_thread::sleep_for(50ms);
+        gate.open = true;
+    });
+    server.reset();
+    const auto counts = limits.counts();
+    check(counts.running == 0 && counts.waiting == 0 && counts.in_flight == 0, "the reactor left requests behind");
+}
+
+// Everything at once: no limit is passed and nothing is lost.
+void admission_churn() {
+    Limits limits(4, 6, 3);
+    std::atomic<unsigned> count{0};
+    std::optional<Server> server(std::in_place, [&](const RequestHead& head, RequestBody& body, ResponseWriter& writer,
+                                                    ConnectionClock::time_point) {
+        const auto n = count.fetch_add(1, std::memory_order_relaxed);
+        if (n % 5 == 0) before_blocking();
+        if (n % 11 == 0) std::this_thread::sleep_for(300us);
+        if (n % 97 == 0) throw std::runtime_error("the handler failed on purpose");
+        while (body.read().status == RequestBody::Status::Data) {}
+        answer(writer, head.target);
+    }, 3, ListenerLimits{}, &limits);
+    std::vector<std::future<void>> clients;
+    for (unsigned c = 0; c < 12; ++c) {
+        clients.push_back(std::async(std::launch::async, [&, c] {
+            std::minstd_rand random(c + 1);
+            for (int i = 0; i < 400; ++i) {
+                Client client(server->port(), 0, 1 + c % 3);
+                switch (random() % 5) {
+                case 0:
+                    client.send(get("/gone") + get("/gone"));
+                    break;
+                case 1: // The 100 Continue often meets a closed connection.
+                    client.send(post("/expect", "Expect: 100-continue\r\nContent-Length: 2") + "xy");
+                    break;
+                case 2:
+                    client.send(post("/body", "Content-Length: 4") + "ab");
+                    if (random() % 2) client.send("cd");
+                    break;
+                default:
+                    client.send(get("/stays"));
+                    (void)client.closed_within(1000ms);
+                }
+                client.reset();
+            }
+        }));
+    }
+    for (auto& client : clients) client.get();
+    server->wait_until([](const auto& stats) { return stats.connections == 0; }, "connections leaked");
+    limits.wait_until([](const auto& c) { return c.running == 0 && c.waiting == 0 && c.in_flight == 0; },
+                      "a slot, a wait or a request was lost");
+    const auto counts = limits.counts();
+    check(counts.most_running <= 4 && counts.most_waiting <= 6 && counts.most_of_one <= 3, "a limit was passed");
+}
+
+// A loop that finds several requests behind a long one gives half to a loop
+// that sleeps, whichever connections they came on.
+void queued_requests_move() {
+    Gate gate;
+    std::array<std::atomic<int>, 2> stage{};
+    Limits limits(16, 16, 16);
+    Server server([&, respond = gate.responder(false)](const RequestHead& head, RequestBody& body, ResponseWriter& writer,
+                                                       ConnectionClock::time_point deadline) {
+        // Neither of these two ends before the other has begun.
+        if (head.target == "/first" || head.target == "/second") {
+            ++stage[head.target == "/first" ? 0 : 1];
+            for (const auto end = ConnectionClock::now() + 5s; stage[0] == 0 || stage[1] == 0;) {
+                if (ConnectionClock::now() > end) break;
+            }
+        }
+        respond(head, body, writer, deadline);
+    }, 2, {}, &limits, 1h); // Neither the monitor nor a long streak of work.
+    std::vector<Client> clients;
+    for (int i = 0; i < 6; ++i) {
+        clients.emplace_back(server.port());
+        clients.back().ask("/warm", "a first request"); // Every other one goes to the same loop.
+    }
+    clients[0].send(get("/hold"));
+    while (gate.held == 0) std::this_thread::yield();
+    clients[2].send(get("/first"));
+    clients[4].send(get("/second") + get("/third"));
+    std::this_thread::sleep_for(20ms);
+    gate.open = true;
+    clients[0].expect(ok("/hold"), "the request that held the loop");
+    const auto start = ConnectionClock::now();
+    clients[2].expect(ok("/first"), "one queued request");
+    clients[4].expect(ok("/second") + ok("/third"), "the other queued request and its connection's next");
+    check(ConnectionClock::now() - start < 4s, "two queued requests waited for one another");
+    check(server.stats().moved == 1 && server.stats().connections == 6, "one of two queued requests did not move");
+    for (const auto& client : clients) client.ask("/again", "after a move");
+    limits.wait_until([](const auto& c) { return c.running == 0 && c.in_flight == 0; }, "a move lost a slot");
+}
+
+// Two loops, and all the busy connections on one of them: they spread, with
+// neither a response lost nor two of a connection's requests at once.
+void busy_loops_share() {
+    std::atomic<int> running{0};
+    std::atomic<int> most{0};
+    std::atomic<bool> crossed{false};
+    std::array<std::atomic<int>, 8> busy{};
+    // Eight with 300 us requests put the loop behind. Two with 10 us requests do not, but never leave it a pause.
+    for (const std::size_t active : {8, 2}) {
+        const auto length = active == 2 ? 10us : 300us;
+        const int pipelined = active == 2 ? 100 : 2;
+        most = 0;
+        Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+            if (head.target != "/warm") {
+                auto& mine = busy[static_cast<std::size_t>(head.target[1] - '0')];
+                if (mine++ != 0) crossed = true;
+                const int now = ++running;
+                for (int seen = most; now > seen && !most.compare_exchange_weak(seen, now);) {}
+                for (const auto end = ConnectionClock::now() + length; ConnectionClock::now() < end;) {}
+                --running;
+                --mine;
+            }
+            answer(writer, head.target);
+        }, 2, {}, nullptr, active == 2 ? 2ms : 100ms); // No request lasts a tick, so the monitor does not hide it.
+        std::vector<Client> clients;
+        for (std::size_t i = 0; i < 2 * active; ++i) {
+            clients.emplace_back(server.port());
+            clients.back().ask("/warm", "a first request"); // Every other one goes to the same loop.
+        }
+        std::vector<std::future<void>> senders;
+        std::atomic<bool> done{false};
+        for (std::size_t i = 0; i < active; ++i) {
+            senders.push_back(std::async(std::launch::async, [&, i] {
+                for (int n = 0; !done; ++n) {
+                    string requests;
+                    string answers;
+                    for (int j = 0; j < pipelined; ++j) {
+                        const auto name = "/" + std::to_string(i) + "-" + std::to_string(n) + "-" + std::to_string(j);
+                        requests += get(name);
+                        answers += ok(name);
+                    }
+                    clients[2 * i].send(requests);
+                    clients[2 * i].expect(answers, "a request on a busy loop");
+                }
+            }));
+        }
+        string problem;
+        try {
+            server.wait_until([&](const auto& stats) { return stats.moved != 0 && most >= 2; },
+                              "a busy loop kept its connections while another slept");
+        } catch (const std::exception& error) {
+            problem = error.what();
+        }
+        done = true;
+        for (auto& sender : senders) sender.get();
+        check(problem.empty(), problem);
+        check(!crossed, "two requests of a connection ran at once");
+        check(server.stats().connections == 2 * active, "a moved connection was miscounted");
+    }
+}
+
 } // namespace
 
 // With an argument, runs only the cases whose names contain it.
@@ -503,6 +981,13 @@ int main(int argc, char** argv) {
         {"churn", churn},
         {"bounded threads and slots", bounded_threads_and_slots},
         {"shutdown", shutdown},
+        {"admission limits", admission_limits},
+        {"admission of queued requests", admission_of_queued_requests},
+        {"looks during a burst", looks_during_a_burst},
+        {"admission of bodies and ends", admission_of_bodies_and_ends},
+        {"admission churn", admission_churn},
+        {"queued requests move", queued_requests_move},
+        {"busy loops share", busy_loops_share},
     };
     const string_view only = argc > 1 ? argv[1] : "";
     int failures = 0;

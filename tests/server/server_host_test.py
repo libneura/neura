@@ -1543,6 +1543,58 @@ def test_in_process_trap_then_close(args, image):
         host.stop()
 
 
+def test_in_process_admission(args, image):
+    # S-1, S-3 and S-16 admit, queue and refuse the same requests with a
+    # thread per connection and with event loops, and leave another client
+    # its share. The held requests sleep until S-8, far longer than this
+    # takes; every step waits for the host's own counters.
+    for loops in ([], ["--in-process-executors", "1"], ["--in-process-executors", "2"]):
+        host = Host(args, image, "--isolation=in-process", "--max-workers", "3", "--max-client-workers", "2",
+                    "--max-queue", "3", "--request-timeout", "20", "--admin-listen", "127.0.0.1:0", *loops)
+        connections = []
+
+        def connect(address):
+            connections.append(http.client.HTTPConnection("127.0.0.1", host.port, timeout=30,
+                                                          source_address=(address, 0)))
+            return connections[-1]
+
+        def counts():
+            text = request(host.ports["admin"], "GET", "/metrics")[2].decode()
+            values = dict(line.rsplit(" ", 1) for line in text.splitlines() if not line.startswith("#"))
+            return tuple(int(values[name]) for name in ("neura_workers_running", "neura_requests_waiting",
+                                                        "neura_http_rejected_total"))
+
+        try:
+            start = counts()
+            check(start == (0, 0, 0), f"{loops}: before any request: {start}")
+            for n in range(9):
+                connect("127.0.0.1").request("GET", "/sleep")
+                deadline = time.time() + 10
+                while sum(counts()) != n + 1 and time.time() < deadline:
+                    time.sleep(0.002)
+            check(counts() == (2, 3, 4), f"{loops}: running, waiting and refused of nine: {counts()}")
+            for connection in connections[5:9]:
+                response = connection.getresponse()
+                check((response.status, response.getheader("Retry-After"), response.read()) ==
+                      (503, "1", b'{"error":"unavailable"}'), f"{loops}: a request over S-3: {response.status}")
+            other = connect("127.0.0.2")
+            for n in range(5):
+                other.request("GET", f"/isolation?{n}")
+                check(other.getresponse().read() == f"/{n}".encode(), f"{loops}: another client beside one at S-16")
+            # S-3 is full, so the first client's next requests are refused, bodies or not.
+            again = connect("127.0.0.1")
+            for method, body in (("GET", None), ("POST", b"body"), ("POST", iter([b"chunked"]))):
+                again.request(method, "/echo", body=body)
+                response = again.getresponse()
+                check((response.status, response.read()) == (503, b'{"error":"unavailable"}'),
+                      f"{loops}: {method} over S-3: {response.status}")
+            check(counts() == (2, 3, 7), f"{loops}: after the other client: {counts()}")
+        finally:
+            host.stop(KILL)
+            for connection in connections:
+                connection.close()
+
+
 def labelled_metric(port, sample):
     for line in request(port, "GET", "/metrics")[2].decode().splitlines():
         if line.startswith(sample + " "):
@@ -2012,8 +2064,7 @@ def main():
              test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check, test_host_memory_failure,
              test_in_process_resolver, test_in_process_deadline, test_in_process_static_arrays,
              test_in_process_connections_end, test_in_process_slots, test_in_process_trap_then_close,
-             test_in_process_executors,
-             test_parallel_isolation, test_record_replay, test_without_host, test_tls,
+             test_in_process_admission, test_in_process_executors, test_parallel_isolation, test_record_replay, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
              test_slow_bodies, test_out_of_descriptors, test_hostile_worker, test_worker_answers,
              test_confinement]
@@ -2023,7 +2074,7 @@ def main():
     # makes the host's send of the Assign fail on Linux only: on macOS the
     # send succeeds and the request waits for its deadline (504). The retry
     # it checks is the host's own code, the same on every system.
-    linux_only = {"test_in_process_resolver", "test_in_process_executors",
+    linux_only = {"test_in_process_resolver", "test_in_process_executors", "test_in_process_admission",
                   "test_dead_ready_worker", "test_zygote_restart", "test_process_bound", "test_refused_assignment",
                   "test_slow_bodies", "test_out_of_descriptors", "test_confinement"}
     # Windows finds the workers in a process snapshot instead of /proc.

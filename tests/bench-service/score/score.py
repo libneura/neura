@@ -502,11 +502,15 @@ def run_all(args):
     for workload in args.workloads.split(","):
         sized = "w1" if workload in ("w5", "w6") else workload
         if workload not in ("w5", "w6"):
-            for engine in engines:
-                for candidate in candidates_for(workload, engine):
-                    if not any(r["candidate"] == candidate for r in find(results(s), workload, engine, "sizing")):
-                        take(["--workload", workload, "--engine", engine, "--kind", "sizing", "--rep", 0,
-                              "--candidates", candidate])
+            sizing = [["--workload", workload, "--engine", engine, "--kind", "sizing", "--rep", 0,
+                       "--candidates", candidate]
+                      for engine in engines for candidate in candidates_for(workload, engine)
+                      if not any(r["candidate"] == candidate
+                                 for r in find(results(s), workload, engine, "sizing"))]
+            # A survey's short ladders share one hold; full ladders take one each.
+            for trials in [sizing] if args.survey else [[one] for one in sizing]:
+                if trials:
+                    take(*trials)
         chosen = {}
         for engine in engines:
             tried = find(results(s), sized, engine, "sizing")

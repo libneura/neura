@@ -231,7 +231,7 @@ Direction inbound(PeerRole role) {
 
 } // namespace
 
-Channel::Channel(platform::native_socket descriptor, PeerRole role, WorkerIdentity expected)
+Channel::Channel(platform::native_socket descriptor, PeerRole role, WorkerIdentity expected, bool nonblocking)
     : descriptor_(descriptor), role_(role), sequence_(std::move(expected)), decoder_(inbound(role)) {
     // send(2) and recv(2) below must never block: a full socket waits in
     // poll, with the deadline, and the worker reads meanwhile. MSG_DONTWAIT
@@ -243,6 +243,7 @@ Channel::Channel(platform::native_socket descriptor, PeerRole role, WorkerIdenti
     // A worker's channel is the first socket it uses, so Winsock starts here.
     if (platform::ensure_sockets() || !platform::set_nonblocking(descriptor_)) status_ = Status::Failed;
 #else
+    if (nonblocking) return;
     if (const int flags = ::fcntl(descriptor_, F_GETFL); flags >= 0 && !(flags & O_NONBLOCK)) {
         (void)::fcntl(descriptor_, F_SETFL, flags | O_NONBLOCK);
     }
@@ -274,6 +275,41 @@ Channel::Status Channel::send(FrameKind kind, std::span<const std::uint8_t> body
         frame.insert(frame.end(), body.begin(), body.end());
         wire = frame;
     }
+    return write_all(wire, deadline);
+}
+
+Channel::Status Channel::send_complete_response(std::span<const std::uint8_t> head,
+                                                std::span<const std::uint8_t> body, Clock::time_point deadline) {
+    if (status_ != Status::Ok) return status_;
+    std::vector<std::uint8_t> wire;
+    wire.reserve(head.size() + body.size() + 32);
+    if (!append_frame(wire, FrameKind::Head, head)) return status_ = Status::Failed;
+    if (!body.empty() && !append_frame(wire, FrameKind::BodyChunk, body)) return status_ = Status::Failed;
+    if (!append_frame(wire, FrameKind::BodyEnd, {}) || !append_frame(wire, FrameKind::Done, {}))
+        return status_ = Status::Failed;
+    return write_all(wire, deadline);
+}
+
+Channel::Status Channel::send_without_body(std::span<const std::uint8_t> assign, Clock::time_point deadline) {
+    if (status_ != Status::Ok) return status_;
+    std::vector<std::uint8_t> wire;
+    wire.reserve(assign.size() + 16);
+    if (!append_frame(wire, FrameKind::Assign, assign) || !append_frame(wire, FrameKind::BodyEnd, {}))
+        return status_ = Status::Failed;
+    return write_all(wire, deadline);
+}
+
+bool Channel::append_frame(std::vector<std::uint8_t>& wire, FrameKind kind, std::span<const std::uint8_t> payload) {
+    const FrameHeader header{kind, payload.size()};
+    if (sequence_.accept(outbound(role_), header, {}).error != ProtocolError::None) return false;
+    const auto encoded = encode_header(outbound(role_), header);
+    if (encoded.error != FrameError::None) return false;
+    wire.insert(wire.end(), encoded.bytes.begin(), encoded.bytes.end());
+    if (!payload.empty()) wire.insert(wire.end(), payload.begin(), payload.end());
+    return true;
+}
+
+Channel::Status Channel::write_all(std::span<const std::uint8_t> wire, Clock::time_point deadline) {
     std::size_t offset = 0;
     while (offset < wire.size()) {
         // Never block inside send(2): a full socket waits in poll below, with
@@ -291,10 +327,7 @@ Channel::Status Channel::send(FrameKind kind, std::span<const std::uint8_t> body
                 if (ready == 0) return status_ = Status::TimedOut;
                 if (ready < 0) return status_ = Status::Failed;
                 if (entry.revents & POLLIN) {
-                    std::uint8_t chunk[64 * 1024];
-                    const auto got = receive_now(descriptor_, chunk, sizeof chunk);
-                    if (got > 0) buffer_.insert(buffer_.end(), chunk, chunk + got);
-                    else if (got == 0) peer_closed_ = true;
+                    if (receive_more() == 0) peer_closed_ = true;
                 }
                 continue;
             }
@@ -308,53 +341,14 @@ Channel::Status Channel::send(FrameKind kind, std::span<const std::uint8_t> body
     return Status::Ok;
 }
 
-Channel::Status Channel::send_complete_response(std::span<const std::uint8_t> head,
-                                                std::span<const std::uint8_t> body, Clock::time_point deadline) {
-    if (status_ != Status::Ok) return status_;
-    std::vector<std::uint8_t> wire;
-    wire.reserve(head.size() + body.size() + 32);
-    const auto append = [&](FrameKind kind, std::span<const std::uint8_t> payload) -> bool {
-        const FrameHeader header{kind, payload.size()};
-        if (sequence_.accept(outbound(role_), header, {}).error != ProtocolError::None) return false;
-        const auto encoded = encode_header(outbound(role_), header);
-        if (encoded.error != FrameError::None) return false;
-        wire.insert(wire.end(), encoded.bytes.begin(), encoded.bytes.end());
-        if (!payload.empty()) wire.insert(wire.end(), payload.begin(), payload.end());
-        return true;
-    };
-    if (!append(FrameKind::Head, head)) return status_ = Status::Failed;
-    if (!body.empty() && !append(FrameKind::BodyChunk, body)) return status_ = Status::Failed;
-    if (!append(FrameKind::BodyEnd, {}) || !append(FrameKind::Done, {})) return status_ = Status::Failed;
-    std::size_t offset = 0;
-    while (offset < wire.size()) {
-        const auto written = send_now(descriptor_, wire.data() + offset, wire.size() - offset);
-        if (written > 0) {
-            offset += static_cast<std::size_t>(written);
-            continue;
-        }
-        if (written < 0 && interrupted()) continue;
-        if (written < 0 && would_block()) {
-            if (read_while_sending_ && !peer_closed_) {
-                pollfd entry{descriptor_, POLLOUT | POLLIN, 0};
-                const int ready = poll_until(entry, deadline);
-                if (ready == 0) return status_ = Status::TimedOut;
-                if (ready < 0) return status_ = Status::Failed;
-                if (entry.revents & POLLIN) {
-                    std::uint8_t chunk[64 * 1024];
-                    const auto got = receive_now(descriptor_, chunk, sizeof chunk);
-                    if (got > 0) buffer_.insert(buffer_.end(), chunk, chunk + got);
-                    else if (got == 0) peer_closed_ = true;
-                }
-                continue;
-            }
-            const int ready = wait_for(descriptor_, POLLOUT, deadline);
-            if (ready == 0) return status_ = Status::TimedOut;
-            if (ready < 0) return status_ = Status::Failed;
-            continue;
-        }
-        return status_ = Status::Failed;
-    }
-    return Status::Ok;
+long Channel::receive_more() {
+    // On the heap, and not cleared: a buffer on the stack is probed a page at
+    // a time on entry, which costs each one-shot worker 16 page faults for
+    // the few bytes it receives.
+    if (!scratch_) scratch_ = std::make_unique_for_overwrite<std::uint8_t[]>(receive_bytes);
+    const auto got = receive_now(descriptor_, scratch_.get(), receive_bytes);
+    if (got > 0) buffer_.insert(buffer_.end(), scratch_.get(), scratch_.get() + got);
+    return static_cast<long>(got);
 }
 
 Channel::Status Channel::fill(Clock::time_point deadline, bool wait) {
@@ -363,13 +357,9 @@ Channel::Status Channel::fill(Clock::time_point deadline, bool wait) {
         offset_ = 0;
     }
     if (peer_closed_) return Status::Closed;
-    std::uint8_t chunk[64 * 1024];
     for (;;) {
-        const auto got = receive_now(descriptor_, chunk, sizeof chunk);
-        if (got > 0) {
-            buffer_.insert(buffer_.end(), chunk, chunk + got);
-            return Status::Ok;
-        }
+        const auto got = receive_more();
+        if (got > 0) return Status::Ok;
         if (got == 0) return Status::Closed;
         if (interrupted()) continue;
         if (!would_block()) return Status::Failed;

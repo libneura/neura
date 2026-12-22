@@ -106,8 +106,9 @@ type lane struct {
 	busy     int64 // ns of the turns that had something to do
 	did      bool
 	err      error
-	atStart  func()
-	atEnd    func()
+	atStart  func() // called at startAt, during the warmup
+	startAt  int64
+	atEnd    func() // called when every slot of the lane is finished
 }
 
 // memory feeds received bytes to the client's parser; its EOF means "more to come".
@@ -350,6 +351,10 @@ func (l *lane) run() {
 		upcoming()
 	}
 	l.pin()
+	if l.atStart != nil && l.startAt <= cfg.start { // no warmup to hide it in
+		l.atStart()
+		l.atStart = nil
+	}
 	for mono() < cfg.start {
 	}
 	if l.plan == nil {
@@ -368,13 +373,9 @@ func (l *lane) run() {
 			}
 		}
 		last, l.did = now, false
-		if l.atStart != nil && now >= cfg.wStart-3e6 { // over before the first counted slot
+		if l.atStart != nil && now >= l.startAt {
 			l.atStart()
 			l.atStart = nil
-		}
-		if l.atEnd != nil && now >= cfg.wEnd {
-			l.atEnd()
-			l.atEnd = nil
 		}
 		if now >= check {
 			l.pin()
@@ -438,8 +439,11 @@ func ownCPUs(n int) {
 	runtime.GOMAXPROCS(n)
 }
 
-// runLanes drives the clients to the end of the last phase. The callbacks run
-// on one lane at the two ends of the window.
+// runLanes drives the clients to the end of the last phase. One lane reads the
+// CPU counters itself: another thread would take its CPU at a time nobody
+// chose. Walking /proc takes milliseconds in which that lane sends nothing, so
+// it starts cfg.lead early, to be over before the first counted slot, and ends
+// the measurement after the last answer.
 func runLanes(cfg *config, clients []*client, cpus []int, atStart, atEnd func()) ([]*lane, error) {
 	addr, err := net.ResolveTCPAddr("tcp4", cfg.addr)
 	if err != nil {
@@ -473,10 +477,13 @@ func runLanes(cfg *config, clients []*client, cpus []int, atStart, atEnd func())
 		c.st = l.links[0].c.st // one set of counters per lane: fewer pages to touch
 	}
 	lanes[0].atStart, lanes[0].atEnd = atStart, atEnd
+	lanes[0].startAt = cfg.wStart - cfg.lead
 	ownCPUs(cfg.lanes)
 	var wg sync.WaitGroup
 	for _, l := range lanes {
 		l.events = make([]syscall.EpollEvent, len(l.links)+1)
+		l.read.touch()
+		l.turns.touch()
 		wg.Add(1)
 		go func() { defer wg.Done(); l.run() }()
 	}

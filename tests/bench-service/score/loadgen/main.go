@@ -51,6 +51,7 @@ type config struct {
 	quantum    time.Duration
 	engine     string
 	lanes      int
+	lead       int64 // ns before the window at which a lane reads the CPU counters
 
 	start, wStart, wEnd int64
 }
@@ -67,7 +68,13 @@ type stats struct {
 	}
 }
 
-func newStats() *stats { return &stats{statuses: map[int]int64{}} }
+func newStats() *stats {
+	s := &stats{statuses: map[int]int64{}}
+	for _, h := range []*hist{&s.lat, &s.disp, &s.wait} {
+		h.touch()
+	}
+	return s
+}
 
 func (s *stats) merge(o *stats) {
 	s.sent += o.sent
@@ -295,9 +302,11 @@ type snapshot struct {
 	service int64
 	dep     int64
 	steal   int64 // ms over all CPUs of the machine
+	took    int64 // ns to read all this
 }
 
 func takeSnapshot(cfg *config, cpus []int) snapshot {
+	began := mono()
 	s := snapshot{gen: rusageSelf()}
 	s.busy, s.total = cpuTicks(cpus)
 	s.steal = stealMillis()
@@ -307,6 +316,7 @@ func takeSnapshot(cfg *config, cpus []int) snapshot {
 	for _, p := range cfg.depPIDs {
 		s.dep += sampleTree(p).total
 	}
+	s.took = mono() - began
 	return s
 }
 
@@ -473,7 +483,12 @@ func main() {
 			fatal(clients[i].connect(0))
 		}
 	}
-	cfg.start = mono() + int64(20*time.Millisecond)
+	var memBefore, memAfter runtime.MemStats
+	runtime.ReadMemStats(&memBefore)
+	cpus := parseCPUList(allowedCPUs())
+	// Twice what reading the CPU counters takes, by a rehearsal, and a bit.
+	cfg.lead = 2*takeSnapshot(cfg, cpus).took + 3e6
+	cfg.start = mono() + int64(20*time.Millisecond) + cfg.lead
 	cfg.wStart = cfg.start + int64(cfg.warmup)
 	at := cfg.wStart
 	for _, p := range cfg.phases {
@@ -482,7 +497,6 @@ func main() {
 	}
 	cfg.wEnd = at
 
-	cpus := parseCPUList(allowedCPUs())
 	var before, after snapshot
 	lost := []*stats{}
 	for range cfg.phases {
@@ -507,6 +521,7 @@ func main() {
 		runClients(cfg, clients, lost)
 		sampler.Wait()
 	}
+	runtime.ReadMemStats(&memAfter)
 	var pss int64
 	if cfg.servicePID > 0 {
 		pss = treePSS(cfg.servicePID)
@@ -574,7 +589,8 @@ func main() {
 				kv{"gen_work_fraction", round3(float64(busy) / 1e9 / seconds / float64(len(lanes)))})
 		}
 	}
-	out = append(out, kv{"steal_ms", after.steal - before.steal})
+	out = append(out, kv{"steal_ms", after.steal - before.steal}, kv{"snapshot_ms", round3(float64(before.took) / 1e6)},
+		kv{"gen_gc_runs", memAfter.NumGC - memBefore.NumGC}, kv{"gen_gc_pause_ms", round3(float64(memAfter.PauseTotalNs-memBefore.PauseTotalNs) / 1e6)})
 	own := (after.gen - before.gen).Seconds()
 	out = append(out, kv{"gen_cpu_cores", round3(own / seconds)},
 		kv{"gen_cpus_busy", round3(float64(after.busy-before.busy) / float64(max(1, after.total-before.total)))})

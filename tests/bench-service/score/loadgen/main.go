@@ -57,7 +57,8 @@ type stats struct {
 	sent, completed, ok, rejected, errors, timeouts, expired, overflow, incorrect, late int64
 	statuses                                                                            map[int]int64
 	lat                                                                                 hist
-	disp                                                                                hist
+	disp                                                                                hist // the generator's own delay
+	wait                                                                                hist // due, but the connection was busy
 	class                                                                               [3]struct {
 		sent, ok  int64
 		lat, ttfb hist
@@ -82,6 +83,7 @@ func (s *stats) merge(o *stats) {
 	}
 	s.lat.merge(&o.lat)
 	s.disp.merge(&o.disp)
+	s.wait.merge(&o.wait)
 	for i := range s.class {
 		s.class[i].sent += o.class[i].sent
 		s.class[i].ok += o.class[i].ok
@@ -103,10 +105,15 @@ func (c *client) exchange(n int64, due int64, index int) {
 	// The socket deadline runs from the send: a slot sent late is counted as
 	// late from its due time below, without losing the connection.
 	resp, res := c.roundTrip(&k, time.Now().Add(cfg.timeout))
-	end := mono()
+	c.account(&k, &resp, res, due, mono(), index)
+}
+
+// account checks the answer to a slot and counts it; index < 0 marks warmup.
+func (c *client) account(k *kind, resp *response, res outcome, due, end int64, index int) {
+	cfg := c.cfg
 	good := false
 	if res == resOK {
-		good, _ = c.verify(&k, &resp)
+		good, _ = c.verify(k, resp)
 	}
 	if k.write {
 		if res == resOK && resp.status == 201 {
@@ -180,26 +187,32 @@ type slot struct {
 func openLoop(c *client, slots <-chan slot) {
 	cfg := c.cfg
 	for s := range slots {
-		now := mono()
-		if now-s.due >= int64(cfg.timeout) {
-			if s.index >= 0 {
-				st := c.st[s.index]
-				st.sent++
-				st.expired++
-				st.lat.add(now - s.due)
-				// Which class the slot belonged to is not needed: an expired
-				// slot already fails the run.
-			}
-			c.freeAt = now
-			continue
+		if now := mono(); c.dispatch(s, now) {
+			c.exchange(s.n, s.due, s.index)
 		}
-		ready := max(s.due, c.freeAt)
-		if s.index >= 0 {
-			c.st[s.index].disp.add(now - ready)
-		}
-		c.exchange(s.n, s.due, s.index)
 	}
 	c.drop()
+}
+
+// dispatch counts how late slot s leaves: the time its connection was still
+// busy (the service's doing) and the generator's own delay. It reports false
+// for a slot whose deadline has passed, which is counted and never sent.
+func (c *client) dispatch(s slot, now int64) bool {
+	expired := now-s.due >= int64(c.cfg.timeout)
+	if s.index >= 0 {
+		st := c.st[s.index]
+		ready := max(s.due, c.freeAt)
+		st.wait.add(ready - s.due)
+		st.disp.add(now - ready)
+		if expired {
+			st.sent++
+			st.expired++
+			st.lat.add(now - s.due)
+			// Which class the slot belonged to is not needed: an expired
+			// slot already fails the run.
+		}
+	}
+	return !expired
 }
 
 // pacer releases slot n to connection n % conns at its due time. It waits on a

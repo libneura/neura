@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <iterator>
@@ -49,6 +50,17 @@ extern "C" int __wrap_close(int descriptor) {
     }
     return __real_close(descriptor);
 }
+
+// A forked child has none of its parent's threads, so what they own (their start
+// arguments, what only their stacks point to) is a leak to LeakSanitizer there.
+// Such a child says so, and the leak check at its end is left out. Its exit
+// handlers and static destructors run as ever, under AddressSanitizer too, and
+// the check of the test's own process stays. Nothing else calls this function.
+namespace {
+bool forked_child = false;
+} // namespace
+extern "C" __attribute__((visibility("default"), used)) int __lsan_is_turned_off();
+extern "C" int __lsan_is_turned_off() { return forked_child ? 1 : 0; }
 
 #ifdef NEURA_TEST_TLS
 // Linked with --wrap: every TLS exchange and connect makes a context, then
@@ -405,6 +417,7 @@ void fork_child() {
     const auto child = ::fork();
     assert(child >= 0);
     if (child == 0) {
+        forked_child = true;
         ::alarm(60);
         state.services.end_run();
         // The parent's peer holds these, so all 16 are in flight at the 17th.
@@ -473,6 +486,7 @@ void many_live_at_exit() {
     const auto child = ::fork();
     assert(child >= 0);
     if (child == 0) {
+        forked_child = true;
         ::alarm(60);
         for (int i = 0; i < states; ++i) {
             auto* left = new Operations(start(*new State, peer, "/left", limit));
@@ -494,11 +508,12 @@ void many_live_at_exit() {
 }
 #endif
 
-// The exit handler ends the exchanges of a state that is never destroyed.
+// The exit handler ends the exchanges of a state that is never destroyed. The
+// static pointers keep it reachable at exit: it is left on purpose, no leak.
 void live_at_exit() {
-    auto* peer = new Peer;
-    auto* state = new State;
-    auto* left = new Operations(start(*state, *peer, "/left", limit));
+    static auto* const peer = new Peer;
+    static auto* const state = new State;
+    static auto* const left = new Operations(start(*state, *peer, "/left", limit));
     assert(left->size() == limit && peer->wait_open(limit));
 }
 } // namespace

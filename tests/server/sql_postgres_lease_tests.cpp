@@ -709,6 +709,17 @@ void test_errors_at_every_step(Fixture& f) {
     }
 }
 
+void test_a_failed_read_leaves_no_transaction(Fixture& f) {
+    for (const auto wait : {open_lease, for_statement}) {
+        Client client(f.engine, true);
+        const auto lease = client.acquire(wait);
+        const auto process = client.query(lease, backend).value;
+        check(!client.query(lease, "SELECT (1 / 0)::text").ok, "the read fails");
+        check_equal(f.observe("SELECT state FROM pg_stat_activity WHERE pid = " + process), "ok idle",
+                    "a failed read left its transaction open (wait " + std::to_string(wait) + ")");
+    }
+}
+
 void test_a_failed_reset_drops_the_connection(Fixture& f) {
     // The reset that travels with the statement is skipped by a failing
     // read, and the full reset after it fails.
@@ -753,7 +764,7 @@ void test_deadlines_and_cancellation_at_every_step(Fixture& f) {
                 if (reset && wait == open_lease) continue; // Its own trip, below.
                 const auto what = std::string(cancelled ? "a cancellation" : "a deadline") + " at " + at + " (wait " +
                                   std::to_string(wait) + ")";
-                f.next_lease_is_clean("before " + what);
+                const auto before = f.next_lease_is_clean("before " + what);
                 f.relay.arm(Fault::Stall, at);
                 {
                     Client client(f.engine, true, cancelled ? 60s : 300ms);
@@ -775,7 +786,11 @@ void test_deadlines_and_cancellation_at_every_step(Fixture& f) {
                     client.session.end();
                     waker.join();
                 }
-                f.next_lease_is_clean(what);
+                // The statement's answers were read to their end, so the
+                // connection stays; without the answer of ROLLBACK it goes.
+                const bool dropped = std::strcmp(at, "ROLLBACK") == 0;
+                check_equal(f.next_lease_is_clean(what) != before, dropped,
+                            what + ": whether the connection was dropped");
             }
         }
     }
@@ -999,6 +1014,7 @@ int main(int argc, char** argv) try {
         {"reads cannot write", test_reads_cannot_write},
         {"statements after the announced end", test_statements_after_the_announced_end},
         {"errors at every step", test_errors_at_every_step},
+        {"a failed read leaves no transaction", test_a_failed_read_leaves_no_transaction},
         {"a failed reset drops the connection", test_a_failed_reset_drops_the_connection},
         {"deadlines and cancellation at every step", test_deadlines_and_cancellation_at_every_step},
         {"lost connections at every step", test_lost_connections_at_every_step},

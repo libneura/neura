@@ -36,6 +36,15 @@ enum class SqlOperation : std::uint32_t {
 
 inline constexpr std::uint32_t sql_operation_count = 11;
 
+// Two waits of neura.sql.acquire that also announce when the lease ends:
+// after its first statement (Pool.execute, query_one, query_page), or with
+// the commit of its transaction (Pool.begin). They wait the pool's S-10 like
+// every value that is not positive, so a host that does not know them
+// serves them as 0. The announcement only lets the host reset the
+// connection earlier; it grants nothing.
+inline constexpr std::int64_t sql_acquire_for_statement = INT64_MIN + 1;
+inline constexpr std::int64_t sql_acquire_for_transaction = INT64_MIN + 2;
+
 // The answer of one SQL call: the completion and, for a failure, the detail
 // text (a constraint, column or type name, or the database's message, never
 // row data). The library reads the detail with neura.sql.detail.
@@ -72,7 +81,8 @@ inline constexpr std::uint8_t bytes = 5;
 } // namespace sql_kind
 
 // neura.sql.pool(string name) -> void                          NotFound when the host has no such pool
-// neura.sql.acquire(string pool, int64 wait_nanos) -> int64    0 waits the pool's S-10
+// neura.sql.acquire(string pool, int64 wait_nanos) -> int64    0 or less waits the pool's S-10;
+//                                                              see sql_acquire_for_statement
 // neura.sql.release(int64 connection) -> void
 // neura.sql.begin / commit / rollback(int64 connection) -> void
 // neura.sql.execute(int64 connection, string sql, values) -> int64 affected rows

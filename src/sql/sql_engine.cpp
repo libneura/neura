@@ -455,6 +455,8 @@ SqlAnswer Session::call(SqlOperation operation, const std::vector<HostValue>& ar
                 return answer(made);
             }
         }
+        if (requested == nvm::sql_acquire_for_statement) connection->set_use(LeaseUse::Statement);
+        if (requested == nvm::sql_acquire_for_transaction) connection->set_use(LeaseUse::Transaction);
         const auto handle = next_handle_++;
         leases_[handle] = Lease{pool, std::move(connection), false, 0};
         return answer_value(HostValue{static_cast<std::uint64_t>(handle), {}, {}});

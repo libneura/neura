@@ -525,11 +525,13 @@ public:
         return Status::success();
     }
 
+    void set_use(LeaseUse use) override { use_ = use; }
+
     Status commit(const Wait& wait) override {
         if (!settle(wait)) return lost("the connection was lost");
         explicit_read_ = false;
         const bool failed = PQtransactionStatus(connection_) == PQTRANS_INERROR;
-        if (!send_simple("COMMIT")) return lost_commit();
+        if (!(use_ == LeaseUse::Transaction ? send_commit_and_reset() : send_simple("COMMIT"))) return lost_commit();
         Status status;
         std::string tag;
         bool answered = false;
@@ -579,9 +581,14 @@ public:
 
     bool reset(const Wait& wait) override {
         if (open_cursor_ || broken_ || PQstatus(connection_) != CONNECTION_OK || !settle(wait)) return false;
-        if (PQtransactionStatus(connection_) != PQTRANS_IDLE && !command("ROLLBACK", wait).ok()) return false;
-        if (!command("DISCARD ALL", wait).ok()) return false;
-        read_only_ = explicit_read_ = false;
+        // A DISCARD ALL that went out with the lease's last statement counts
+        // only when the server confirmed it and nothing was sent since.
+        if (!discarded_ || PQtransactionStatus(connection_) != PQTRANS_IDLE) {
+            if (PQtransactionStatus(connection_) != PQTRANS_IDLE && !command("ROLLBACK", wait).ok()) return false;
+            if (!command("DISCARD ALL", wait).ok()) return false;
+        }
+        read_only_ = explicit_read_ = discarded_ = false;
+        use_ = LeaseUse::Open;
         return PQtransactionStatus(connection_) == PQTRANS_IDLE;
     }
 
@@ -618,6 +625,9 @@ public:
                 } else {
                     (void)settle(after);
                 }
+                // The cancellation may have reached the server late: only a
+                // reset sent from here on counts.
+                discarded_ = false;
                 return nullptr;
             }
             if (!PQconsumeInput(connection_)) {
@@ -709,8 +719,8 @@ private:
         return true;
     }
 
-    // Reads and discards the answers up to the next Sync, and notes whether
-    // the host's own ROLLBACK succeeded. False when the
+    // Reads and discards the answers up to the next Sync, and notes which of
+    // the host's own ROLLBACK and DISCARD ALL succeeded. False when the
     // segment could not be read to its end; the connection is then broken.
     bool read_segment(const Wait& wait) {
         for (bool ended = false;;) {
@@ -727,7 +737,11 @@ private:
             }
             ended = false;
             const auto kind = PQresultStatus(result);
-            if (kind == PGRES_COMMAND_OK && std::string_view(PQcmdStatus(result)) == "ROLLBACK") rolled_back_ = true;
+            if (kind == PGRES_COMMAND_OK) {
+                const std::string_view tag = PQcmdStatus(result);
+                if (tag == "ROLLBACK") rolled_back_ = true;
+                if (tag == "DISCARD ALL") discarded_ = true;
+            }
             PQclear(result);
             if (kind == PGRES_PIPELINE_SYNC) break;
         }
@@ -742,6 +756,14 @@ private:
             if (!read_segment(wait)) return false;
         }
         return true;
+    }
+
+    // COMMIT, and in a segment of its own the reset of the lease that ends
+    // with it. The server answers COMMIT before it starts on DISCARD ALL.
+    bool send_commit_and_reset() {
+        discarded_ = false;
+        return PQenterPipelineMode(connection_) == 1 && queue("COMMIT") && queue_sync() && queue("DISCARD ALL") &&
+               queue_sync() && flush(Wait{Clock::now() + std::chrono::seconds(30), nullptr});
     }
 
     // The answers to BEGIN READ ONLY and SELECT 1, which precede a read in
@@ -772,6 +794,7 @@ private:
     }
 
     bool send_simple(const std::string& sql) {
+        discarded_ = false;
         if (!PQsendQuery(connection_, sql.c_str())) return false;
         return flush(Wait{Clock::now() + std::chrono::seconds(30), nullptr});
     }
@@ -889,7 +912,7 @@ private:
         if (own_transaction && PQtransactionStatus(connection_) != PQTRANS_IDLE) {
             if (auto status = rollback(wait); !status.ok()) return status;
         }
-        rolled_back_ = false;
+        discarded_ = rolled_back_ = false;
         const std::string text(sql);
         const auto post = [&] {
             return PQsendQueryParams(connection_, text.c_str(), static_cast<int>(parameters.size()), types.data(),
@@ -899,9 +922,13 @@ private:
             // One trip for the whole read. No Sync stands between BEGIN READ
             // ONLY and the application's statement: when BEGIN or the first
             // snapshot fails, the server skips the statement, so it never
-            // runs outside the read-only transaction.
-            const bool queued = PQenterPipelineMode(connection_) == 1 && queue("BEGIN READ ONLY") && queue("SELECT 1") &&
+            // runs outside the read-only transaction. A lease that ends with
+            // this statement sends its reset along, in a segment of its own:
+            // some server versions refuse DISCARD ALL behind other commands
+            // of a segment, and after a failed statement it fails visibly.
+            bool queued = PQenterPipelineMode(connection_) == 1 && queue("BEGIN READ ONLY") && queue("SELECT 1") &&
                           post() && queue("ROLLBACK") && queue_sync();
+            if (queued && use_ == LeaseUse::Statement) queued = queue("DISCARD ALL") && queue_sync();
             if (!queued) return lost(trimmed(PQerrorMessage(connection_)));
             if (!flush(wait)) return lost("cannot send the statement");
             if (auto status = read_begun(wait); !status.ok()) return status;
@@ -922,8 +949,10 @@ private:
     bool open_cursor_ = false;
     bool read_only_ = false;
     bool explicit_read_ = false;
+    LeaseUse use_ = LeaseUse::Open;
     int segments_ = 0;          // Pipeline segments whose answers are still to be read.
     bool rolled_back_ = false;  // The ROLLBACK sent with the last read succeeded.
+    bool discarded_ = false;    // DISCARD ALL succeeded, and nothing was sent since.
 };
 
 PostgresCursor::~PostgresCursor() {

@@ -75,6 +75,12 @@ public:
                          bool& more) = 0;
 };
 
+// What ends a lease, as far as its holder announced it with
+// neura.sql.acquire: nothing, its first statement, or the end of its
+// transaction. A provider may send the reset of an announced end along with
+// it; what follows on the lease anyway then runs on the reset connection.
+enum class LeaseUse { Open, Statement, Transaction };
+
 class Connection {
 public:
     virtual ~Connection() = default;
@@ -88,6 +94,9 @@ public:
     // Makes every later statement and transaction of this lease read-only
     // at the database (a GET or HEAD request's lease); reset() undoes it.
     virtual Status set_read_only(const Wait& wait) = 0;
+    // What this lease is for; reset() undoes it. A hint: a provider that
+    // gains nothing from it ignores it.
+    virtual void set_use(LeaseUse) {}
     // OutcomeUnknown when the connection failed after COMMIT was sent.
     virtual Status commit(const Wait& wait) = 0;
     virtual Status rollback(const Wait& wait) = 0;

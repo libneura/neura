@@ -909,6 +909,18 @@ export let Sql = module (
     /// @brief The statement of `query_one`: at most one row is read.
     let one = 1;
 
+    /// @brief Waits of `host_acquire` that mean the pool's S-10 and tell the host when the lease ends: after its
+    /// first statement, or with the commit of its transaction. The host can then reset the connection in the
+    /// same round trip.
+    let for_statement: int64 = -9223372036854775807;
+    let for_transaction: int64 = -9223372036854775806;
+
+    /// @brief Leases a connection of the pool `name`; `wait` is 0 or one of the two values above.
+    let lease_of = func(name: string, wait: int64) -> Result<Connection> => match (host_acquire(name, wait)) {
+        NumberOutcome.Ok(handle) => Result<Connection>.Ok(new Connection(name, handle)),
+        NumberOutcome.Error(code) => Result<Connection>.Err(host_failure(code, "acquire")),
+    };
+
     // ---------------------------------------------------------------------------------------------------
     // Pools, connections, transactions and cursors
 
@@ -927,18 +939,13 @@ export let Sql = module (
         /// @brief Leases a connection, waiting at most the pool's S-10 timeout. PoolExhausted when too many
         /// acquires already wait, TimedOut after the wait.
         .NoDiscard
-        export const acquire = func -> Result<Connection> {
-            return match (host_acquire(name, 0)) {
-                NumberOutcome.Ok(handle) => Result<Connection>.Ok(new Connection(name, handle)),
-                NumberOutcome.Error(code) => Result<Connection>.Err(host_failure(code, "acquire")),
-            };
-        };
+        export const acquire = func -> Result<Connection> => lease_of(name, 0);
 
         /// @brief Leases a connection and begins a transaction on it; closing the transaction also returns
         /// the connection.
         .NoDiscard
         export const begin = func -> Result<Transaction> {
-            return match (acquire()) {
+            return match (lease_of(name, for_transaction)) {
                 Result.Err(problem) => Result<Transaction>.Err(problem),
                 Result.Ok(connection) => start_transaction(connection.handle(), name, true),
             };
@@ -949,7 +956,7 @@ export let Sql = module (
         export const execute = func(text: string, parameters: ...) -> Result<int64> {
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<int64>.Err(problem),
-                Result.Ok(values) => match (acquire()) {
+                Result.Ok(values) => match (lease_of(name, for_statement)) {
                     Result.Err(problem) => Result<int64>.Err(problem),
                     Result.Ok(connection) => release_after<int64>(connection,
                         run_execute(connection.handle(), text, values)),
@@ -962,7 +969,7 @@ export let Sql = module (
         export const query_one = func(text: string, parameters: ...) -> Result<Row> {
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<Row>.Err(problem),
-                Result.Ok(values) => match (acquire()) {
+                Result.Ok(values) => match (lease_of(name, for_statement)) {
                     Result.Err(problem) => Result<Row>.Err(problem),
                     Result.Ok(connection) => release_after<Row>(connection,
                         first_row(run_query(connection.handle(), text, values, one, "query_one"))),
@@ -977,7 +984,7 @@ export let Sql = module (
             -> Result<immutable.ImmutableList<Row>> {
             return match (values_of(parameters)) {
                 Result.Err(problem) => Result<immutable.ImmutableList<Row>>.Err(problem),
-                Result.Ok(values) => match (acquire()) {
+                Result.Ok(values) => match (lease_of(name, for_statement)) {
                     Result.Err(problem) => Result<immutable.ImmutableList<Row>>.Err(problem),
                     Result.Ok(connection) => release_after<immutable.ImmutableList<Row>>(connection,
                         page_of(run_query(connection.handle(), text, values, limit, "query_page"))),

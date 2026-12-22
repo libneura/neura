@@ -12,8 +12,9 @@ startup check.
 PostgreSQL (--postgres): the same CRUD example and probes against servers 16,
 17 and 18 in Docker with host networking on 127.0.0.1, the PostgreSQL test
 file under `neura test`, cancellation of a running statement, and the
-connection string rules. Exits 77 (skipped) when Docker or the PostgreSQL
-build is missing.
+connection string rules; with --lease-tests also sql_postgres_lease_tests.cpp.
+--postgres-bin runs them on servers installed on this machine instead of
+Docker. Exits 77 (skipped) when Docker or the PostgreSQL build is missing.
 """
 
 import argparse
@@ -499,6 +500,54 @@ def make_certificates(openssl, directory, ca_name="neura-sql-test-ca"):
         os.chmod(directory / name, 0o644)
 
 
+class LocalPostgres:
+    """A throwaway cluster of the server programs in one directory."""
+
+    def __init__(self, version, programs, certificates=None):
+        self.port = free_port()
+        self.programs = Path(programs)
+        # Not below --work: the server runs as another user when this is root.
+        self.directory = Path(tempfile.mkdtemp(prefix="neura-sql-pg-"))
+        self.as_server = []
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            shutil.chown(self.directory, "postgres", "postgres")
+            self.as_server = ["runuser", "-u", "postgres", "--"]
+        password = self.directory / "password"
+        password.write_text(PG_PASSWORD)
+        os.chmod(password, 0o644)
+        data = self.directory / "data"
+        self.run("initdb", "-D", data, "-U", "postgres", "--pwfile", password, "--auth=scram-sha-256",
+                 "--no-instructions")
+        options = f"-p {self.port} -c listen_addresses=127.0.0.1 -k {self.directory}"
+        if certificates:
+            for name in ("server.crt", "server.key"):
+                shutil.copyfile(certificates / name, data / name)
+                if self.as_server:
+                    shutil.chown(data / name, "postgres", "postgres")
+                os.chmod(data / name, 0o600)
+            options += " -c ssl=on"
+        self.run("pg_ctl", "-D", data, "-w", "-l", self.directory / "log", "-o", options, "start")
+
+    def run(self, program, *arguments):
+        # pg_ctl leaves the server running with its standard streams.
+        result = subprocess.run([*self.as_server, str(self.programs / program), *map(str, arguments)],
+                                cwd="/", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+        if result.returncode != 0:
+            raise RuntimeError(f"{program} failed in {self.directory}: {result.returncode}")
+
+    def url(self, database="postgres"):
+        return f"postgresql://postgres@127.0.0.1:{self.port}/{database}?sslmode=disable"
+
+    def psql(self, sql, database="postgres"):
+        return subprocess.run([str(self.programs / "psql"), "-X", "-h", "127.0.0.1", "-p", str(self.port), "-U",
+                               "postgres", "-d", database, "-At", "-c", sql], capture_output=True, text=True,
+                              timeout=60, env={**os.environ, "PGPASSWORD": PG_PASSWORD})
+
+    def stop(self):
+        self.run("pg_ctl", "-D", self.directory / "data", "-m", "immediate", "-w", "stop")
+        shutil.rmtree(self.directory)
+
+
 class Postgres:
     def __init__(self, version, image, certificates=None):
         self.port = free_port()
@@ -576,6 +625,74 @@ def postgres_migrations_and_uploads(args, server, env, upload, worker):
         host.stop()
 
 
+# Session state that a function leaves on its connection; the statement that
+# calls it does not show it.
+LEASE_FUNCTIONS = """
+CREATE FUNCTION lease_mark() RETURNS text LANGUAGE plpgsql AS $$ BEGIN
+  PERFORM set_config('lease.mark', 'x', false), set_config('default_transaction_read_only', 'on', false);
+  EXECUTE 'PREPARE kept AS SELECT 1'; EXECUTE 'LISTEN kept'; PERFORM pg_advisory_lock(4711);
+  IF current_setting('transaction_read_only') = 'off' THEN CREATE TEMP TABLE kept_table (v int); END IF;
+  PERFORM set_config('role', 'lease_role', false); RETURN 'marked'; END $$;
+CREATE FUNCTION lease_state() RETURNS text LANGUAGE sql AS $$ SELECT concat_ws('|', pg_backend_pid(),
+  current_setting('role'), coalesce(current_setting('lease.mark', true), ''),
+  current_setting('default_transaction_read_only'), (SELECT count(*) FROM pg_prepared_statements),
+  (SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()),
+  (SELECT count(*) FROM pg_listening_channels()),
+  (SELECT count(*) FROM pg_class WHERE relpersistence = 't' AND relnamespace = pg_my_temp_schema())) $$;
+"""
+
+
+def lease_journey(args, server, env, probe, label):
+    """No request finds another's session state, whatever way its lease ended."""
+    server.psql("CREATE ROLE lease_role")
+    created = server.psql(LEASE_FUNCTIONS, "probe")
+    check(created.returncode == 0, f"{label}: the lease functions: {created.stderr}")
+    options = ["--sql-pool", f"main={server.url('probe')}", "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD",
+               "--config", "sql.main.max_connections=1", "--config", "probe.db=postgresql"]
+    for isolation in ("process", "in-process") if sys.platform.startswith("linux") else ("process",):
+        host = Host(args, probe, f"--isolation={isolation}", *options, env=env)
+        try:
+            backends = set()
+            for method in ("GET", "POST"):
+                for way in ("one", "page", "commit", "leave"):
+                    what = f"{label} {isolation}: {method} /mark?{way}"
+                    status, body = call(args, host.port, method, f"/mark?{way}")
+                    check((status, body) == (200, b"marked"), f"{what}: {status} {body!r}")
+                    for reader in ("GET", "POST"):
+                        status, body = call(args, host.port, reader, "/state")
+                        backend, _, state = body.partition(b"|")
+                        backends.add(backend)
+                        check(status == 200 and state == b"none||off|0|0|0|0",
+                              f"{what} reached the next request ({reader}): {status} {body!r}")
+            check(len(backends) == 1, f"{label} {isolation}: one connection served every request: {backends}")
+        finally:
+            host.stop()
+    traces = Path(args.work) / "postgres-traces"
+    shutil.rmtree(traces, ignore_errors=True)
+    traces.mkdir()
+    host = Host(args, probe, "--record-dir", str(traces), "--no-startup-check", "--ready-workers", "0", *options, env=env)
+    try:
+        for way in ("one", "commit"):
+            check(call(args, host.port, "GET", f"/mark?{way}") == (200, b"marked"), f"{label}: recording {way}")
+    finally:
+        host.stop()
+    recorded = sorted(traces.glob("*.trace"))
+    check(len(recorded) == 2, f"{label}: one trace per request: {recorded}")
+    for trace in recorded:
+        result = subprocess.run([args.neura, "run", "--replay", str(trace), str(probe)], capture_output=True, text=True,
+                                timeout=60)
+        check(result.returncode == 0, f"{label}: replay of a lease with an announced end: {result.stderr}")
+
+
+def lease_tests(args, server, env, label):
+    if not args.lease_tests:
+        return
+    server.psql("CREATE DATABASE leases")
+    result = subprocess.run([args.lease_tests, server.url("leases")], capture_output=True, text=True, env=env,
+                            timeout=300 * TIMEOUT_SCALE)
+    check(result.returncode == 0, f"{label} leases:\n{result.stdout}{result.stderr}")
+
+
 def test_postgres(args):
     env = {**os.environ, "NEURA_SQL_TEST_PASSWORD": PG_PASSWORD}
     parts = build(args, "examples/server/parts-sql.nra", "parts-sql.nvr")
@@ -593,10 +710,15 @@ def test_postgres(args):
     source = checked / "console.nra"
     shutil.copyfile(Path(args.source) / "tests/server/fixtures/sql-islands.nra", source)
     islands = build(args, source, "checked-parts.nvr")
-    for version, image in PG_IMAGES.items():
+    servers = [(version, Postgres, image) for version, image in PG_IMAGES.items()]
+    if args.postgres_bin:
+        servers = [(subprocess.run([Path(programs) / "postgres", "--version"], capture_output=True,
+                                   text=True).stdout.split()[2], LocalPostgres, programs)
+                   for programs in args.postgres_bin]
+    for version, start_server, image in servers:
         label = f"postgresql {version}"
         print("--", label, flush=True)
-        server = Postgres(version, image)
+        server = start_server(version, image)
         try:
             server.psql("CREATE DATABASE parts")
             server.psql("CREATE DATABASE probe")
@@ -614,6 +736,8 @@ def test_postgres(args):
                                     capture_output=True, text=True, env=env, timeout=300)
             check(result.returncode == 0, f"{label} neura test:\n{result.stdout}{result.stderr}")
             postgres_migrations_and_uploads(args, server, env, upload, worker)
+            lease_tests(args, server, env, label)
+            lease_journey(args, server, env, probe, label)
 
             host = Host(args, parts, "--sql-pool", f"main={server.url('parts')}",
                         "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD",
@@ -694,7 +818,7 @@ def test_postgres(args):
         make_certificates(args.openssl, certificates)
         make_certificates(args.openssl, unrelated_ca, "neura-sql-unrelated-ca")
         make_certificates(args.openssl, same_subject_ca)
-        server = Postgres(version, image, certificates)
+        server = start_server(version, image, certificates)
         try:
             for host_name, ca in (("localhost", certificates), ("127.0.0.1", certificates),
                                   ("localhost", unrelated_ca), ("localhost", same_subject_ca)):
@@ -739,6 +863,9 @@ def main():
     parser.add_argument("--openssl", help="makes certificates for the PostgreSQL TLS checks")
     parser.add_argument("--postgres", action="store_true", help="run the PostgreSQL tests instead")
     parser.add_argument("--postgres-build", action="store_true", help="the host has the PostgreSQL provider")
+    parser.add_argument("--postgres-bin", action="append",
+                        help="use the PostgreSQL server programs in this directory instead of Docker (repeatable)")
+    parser.add_argument("--lease-tests", help="the program built from sql_postgres_lease_tests.cpp")
     parser.add_argument("--only")
     args = parser.parse_args()
     os.makedirs(args.work, exist_ok=True)
@@ -746,7 +873,8 @@ def main():
         if not args.postgres_build:
             print("SKIP: the build has no PostgreSQL provider (NEURA_ENABLE_POSTGRES)")
             return SKIP
-        if not shutil.which("docker") or subprocess.run(["docker", "info"], capture_output=True).returncode != 0:
+        if not args.postgres_bin and (not shutil.which("docker") or
+                                      subprocess.run(["docker", "info"], capture_output=True).returncode != 0):
             print("SKIP: Docker is not available")
             return SKIP
         tests = [test_postgres]

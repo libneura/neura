@@ -7,6 +7,9 @@
 //   POST /leak        acquires a connection, begins a transaction, inserts "leaked", and answers without
 //                     committing or closing anything
 //   GET or POST /access    PostgreSQL: transaction and session default read-only settings
+//   GET or POST /mark?WAY  PostgreSQL: calls lease_mark(), which leaves session state behind (sql_host_test.py),
+//                     by query_one, query_page, a committed transaction or one that is left open
+//   GET or POST /state     PostgreSQL: the session state the request finds
 //   GET  /count       the number of rows in probe
 //   GET  /slow        a statement that does not end by itself (probe.db=postgresql: pg_sleep(60))
 //   GET  /pool?NAME   200 when the host has the pool NAME, 404 otherwise
@@ -88,6 +91,12 @@ let SqlProbe = module:program.Entry (
                     Result.Ok(value) => Result<app.Response>.Ok(app.text(200, value)),
                 },
             };
+        }
+        if (request.path == "/mark") {
+            return mark(pool, request.query);
+        }
+        if (request.path == "/state") {
+            return first_text(pool.query_one("SELECT lease_state()::text AS v"));
         }
         if (request.path == "/count") {
             return match (pool.query_one("SELECT count(*) AS n FROM probe")) {
@@ -191,6 +200,44 @@ let SqlProbe = module:program.Entry (
             };
         }
         return Result<app.Response>.Ok(app.text(404, "not found"));
+    };
+
+    /// @brief Leaves session state behind on a lease taken in the given way.
+    let mark = func(pool: sql.Pool, way: string) -> Result<app.Response> {
+        last statement = "SELECT lease_mark() AS v";
+        if (way == "one") {
+            return first_text(pool.query_one(statement));
+        }
+        if (way == "page") {
+            return match (pool.query_page(10, statement)) {
+                Result.Err(problem) => Result<app.Response>.Err(problem),
+                Result.Ok(page) => Result<app.Response>.Ok(app.text(200, "marked")),
+            };
+        }
+        return match (pool.begin()) {
+            Result.Err(problem) => Result<app.Response>.Err(problem),
+            Result.Ok(transaction) => {
+                last answered = first_text(transaction.query_one(statement));
+                if (way == "commit") {
+                    match (transaction.commit()) {
+                        Result.Ok(_) => {},
+                        Result.Err(problem) => {
+                            return Result<app.Response>.Err(problem);
+                        },
+                    }
+                }
+                return answered;
+            },
+        };
+    };
+
+    /// @brief 200 with the column v of a row.
+    let first_text = func(outcome: Result<sql.Row>) -> Result<app.Response> => match (outcome) {
+        Result.Err(problem) => Result<app.Response>.Err(problem),
+        Result.Ok(row) => match (row.text("v")) {
+            Result.Err(problem) => Result<app.Response>.Err(problem),
+            Result.Ok(value) => Result<app.Response>.Ok(app.text(200, value)),
+        },
     };
 
     /// @brief Reads every row of `statement` through a cursor in pages of 1,000: the count, or the error.

@@ -104,6 +104,44 @@ windows per engine in rotated order, and nothing measured on Neura or Java:
 One engine per workload, the same for every service. `steal_ms` is published
 per window; no window is dropped for it.
 
+What it gave, from two holds of eight windows each (dispatch from the first;
+the dependency's p99 from the second, medians in ms; first row: no generator):
+
+| | W2, PostgreSQL read | W3, origins | W7, PostgreSQL write |
+| --- | ---: | ---: | ---: |
+| none | 1.5 | 3.4 | 4.5 |
+| `net` | 1.1 | 2.4 | 4.8 |
+| `wait` | 1.4 | 3.1 | 4.8 |
+| `poll` | 4.3 | 5.9 | 9.3 |
+
+W3 takes `net` (`poll` against `net`: p = 0.005). W7 takes `wait`: all three
+passed the first step and no pair differed significantly. W4 and W8 take
+`poll`, the only one on time in all eight windows. W2 would take `poll`,
+because `net` was late in one window of eight (1.7 ms, limit 1 ms).
+
+#### Amended for W2, after the second hold had been seen
+
+Written on 22 December 2026, before the hold it is applied to. In the second
+hold `net` was on time in eight of eight windows and `poll` in seven, 15 of 16
+each over both. So a single window had decided the first step and kept the
+second from counting what `poll` costs PostgreSQL. The change was made
+knowing these numbers, and it is not neutral in effect: `net` probably helps
+Neura more than Java as long as Neura needs more round trips per request (four
+against one on the build measured). Both services always get the same engine.
+
+1. One new hold: `net`, `poll` and no generator beside PostgreSQL, 16 windows
+   each, in alternating order, no service under test. Nothing from the two
+   earlier holds is used again.
+2. An engine qualifies with at most 2 late windows of 16. If a window exceeds
+   the plan's limit for CPU used outside the hold, that round is repeated for
+   all three rows, never for one alone; after eight repeats the hold is
+   invalid. The plan has no such limit for steal, which is only reported.
+3. Among those that qualify, the lower median p99 of PostgreSQL wins if
+   p < 0.05 (Mann-Whitney); otherwise `poll` stays. If none qualifies, W2 is
+   open.
+4. One run. Its result stands, whichever it is, unless the hold was invalid by
+   point 2.
+
 ### Can this machine measure it? Run the control first
 
 The control answers how late a server that does nothing already is. If it

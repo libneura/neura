@@ -1291,6 +1291,7 @@ private:
             step.index = static_cast<std::uint32_t>(in.imm);
             auto& inst = emit(std::move(step));
             inst.defs.push_back(in.op == Op::EntryLoad ? any(vreg(id)) : reg(vreg(id)));
+            inst.frame_load = in.op == Op::EntryLoad;
             return;
         }
         case Op::EntryCounter: {

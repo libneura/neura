@@ -110,6 +110,22 @@ inline ElementWidth element_width(const nvr::Type& element) {
 
 class WorkerArrayArena;
 
+namespace detail {
+// This thread's `Cache`, or null once the thread has destroyed it. An object
+// of the thread that is older than the cache, such as a thread_local owner of
+// a heap, is destroyed after it and must free what it would have cached.
+template<typename Cache>
+Cache* thread_cache() noexcept {
+    static thread_local bool ended = false; // Has no destructor: readable until the thread is gone.
+    struct Owner : Cache {
+        ~Owner() { ended = true; }
+    };
+    if (ended) [[unlikely]] return nullptr;
+    static thread_local Owner owner;
+    return &owner;
+}
+} // namespace detail
+
 class Heap {
     struct Entry;
     struct Page;
@@ -194,9 +210,9 @@ public:
 #endif
         release_all();
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
-        auto& tls = tls_page_cache();
+        auto* tls = detail::thread_cache<TlsPageCache>();
         for (auto* page : free_pages_) {
-            if (tls.pages.size() < max_tls_pages) tls.pages.push_back(page);
+            if (tls && tls->pages.size() < max_tls_pages) tls->pages.push_back(page);
             else delete page;
         }
 #else
@@ -2319,10 +2335,10 @@ private:
         ~Blocks() {
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
             if (pooled) {
-                auto& tls = tls_chunk_cache();
+                auto* tls = detail::thread_cache<TlsChunkCache>();
                 for (auto* chunk : chunks_) {
-                    if (tls.chunks.size() < max_tls_chunks) {
-                        tls.chunks.push_back(chunk);
+                    if (tls && tls->chunks.size() < max_tls_chunks) {
+                        tls->chunks.push_back(chunk);
                     } else {
                         ::operator delete(chunk);
                     }
@@ -2366,9 +2382,9 @@ private:
                     storage = std::move(reserve_);
                 } else {
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
-                    if (auto& tls = tls_chunk_cache(); !tls.chunks.empty()) {
-                        storage.reset(tls.chunks.back());
-                        tls.chunks.pop_back();
+                    if (auto* tls = detail::thread_cache<TlsChunkCache>(); tls && !tls->chunks.empty()) {
+                        storage.reset(tls->chunks.back());
+                        tls->chunks.pop_back();
                     } else {
                         storage.reset(static_cast<unsigned char*>(::operator new(chunk_bytes)));
                     }
@@ -2523,10 +2539,6 @@ private:
                 for (auto* chunk : chunks) ::operator delete(chunk);
             }
         };
-        static TlsChunkCache& tls_chunk_cache() noexcept {
-            static thread_local TlsChunkCache cache;
-            return cache;
-        }
 #endif
         static constexpr std::array<std::uint16_t, allocator_class_count> sizes{
             8,   16,  24,  32,  40,  48,  56,  64,  72,   80,   88,   96,   104,  112,  120,  128,  144,  160,
@@ -2788,13 +2800,9 @@ private:
             table = nullptr;
         }
     };
-    static TlsFlatCache& tls_flat_cache() noexcept {
-        static thread_local TlsFlatCache cache;
-        return cache;
-    }
     static void* acquire_flat_table() noexcept {
-        if (auto& tls = tls_flat_cache(); tls.table != nullptr) {
-            return std::exchange(tls.table, nullptr);
+        if (auto* tls = detail::thread_cache<TlsFlatCache>(); tls && tls->table != nullptr) {
+            return std::exchange(tls->table, nullptr);
         }
         {
             auto& pool = flat_table_pool();
@@ -2826,9 +2834,9 @@ private:
     static void release_flat_table(Entry** table, std::uint64_t written) noexcept {
         const auto bytes = written * sizeof(Entry*);
         if (bytes <= max_pooled_flat_bytes) {
-            if (auto& tls = tls_flat_cache(); tls.table == nullptr) {
+            if (auto* tls = detail::thread_cache<TlsFlatCache>(); tls && tls->table == nullptr) {
                 std::memset(table, 0, static_cast<std::size_t>(bytes));
-                tls.table = table;
+                tls->table = table;
                 return;
             }
             auto& pool = flat_table_pool();
@@ -2856,10 +2864,6 @@ private:
             for (auto* page : pages) delete page;
         }
     };
-    static TlsPageCache& tls_page_cache() noexcept {
-        static thread_local TlsPageCache cache;
-        return cache;
-    }
 #endif
 
     Page* acquire_page() {
@@ -2869,9 +2873,9 @@ private:
             return page;
         }
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
-        if (auto& tls = tls_page_cache(); !tls.pages.empty()) {
-            auto* page = tls.pages.back();
-            tls.pages.pop_back();
+        if (auto* tls = detail::thread_cache<TlsPageCache>(); tls && !tls->pages.empty()) {
+            auto* page = tls->pages.back();
+            tls->pages.pop_back();
             return page;
         }
 #endif
@@ -3109,7 +3113,7 @@ private:
 
     void release_all() {
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
-        auto& tls = tls_page_cache();
+        auto* tls = detail::thread_cache<TlsPageCache>();
 #endif
         for (std::size_t page = 0; page < pages_.size(); ++page) {
             auto* stored = pages_[page];
@@ -3128,8 +3132,8 @@ private:
 #endif
             }
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
-            if (tls.pages.size() < max_tls_pages) {
-                tls.pages.push_back(stored);
+            if (tls && tls->pages.size() < max_tls_pages) {
+                tls->pages.push_back(stored);
                 continue;
             }
 #endif

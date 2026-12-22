@@ -341,6 +341,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Fixed
 
+- With `--isolation=in-process`, which is experimental and off by default, the server host could end after a client closed a connection, for example one on which a request had trapped or reached its deadline, and lost memory with each closed connection. It now does neither. The default isolation was not affected.
 - With `--isolation=in-process`, which is experimental and off by default, a request that used a static array could fail because of a static array of an earlier request on the same connection. Each request now makes its own.
 - A hot loop whose counter starts below zero could compute a signed division by a power of two as if the counter were not negative, or convert a negative counter to an unsigned type without the trap. Both give the interpreter's result again.
 - Automatic garbage collection keeps newly stored references alive when a background worker releases dead blocks and a later collection scans only young objects.

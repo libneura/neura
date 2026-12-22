@@ -496,6 +496,37 @@ NEURA_TEST(tier3, inline_allocations_and_appends_leave_the_heap_the_reference_le
     }
 }
 
+// An inline slice copies its bytes in words, halves or single bytes by its
+// length: every short length, start and end leaves the heap tier 0 leaves,
+// the bytes next to the slice included (tests/backend/tier3/slices.nra). A
+// slice's block is always a fresh one, so source and target never overlap.
+NEURA_TEST(tier3, inline_slices_leave_the_heap_the_reference_leaves_word_for_word) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "slices.nra"});
+    for (const std::uint64_t cells : {std::uint64_t{1} << 26, std::uint64_t{12000}}) {
+        auto reference_limits = heap_limits(0);
+        reference_limits.max_heap_cells = cells;
+        const auto reference = heap_after(image, reference_limits);
+        std::uint64_t interpreted = 0;
+        in_each_mode([&] {
+            const auto label = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter") +
+                               " with " + std::to_string(cells) + " cells";
+            nvm::TierCache cache(image, heap_options());
+            auto limits = heap_limits(2, &cache);
+            limits.max_heap_cells = cells;
+            const auto actual = heap_after(image, limits);
+            check(actual.second == reference.second, label + ": the run ends as tier 0's");
+            check_equal(actual.first.size(), reference.first.size(), label + ": heap words");
+            const auto differ = std::mismatch(actual.first.begin(), actual.first.end(), reference.first.begin(), reference.first.end());
+            check(differ.first == actual.first.end(),
+                  label + ": the heaps differ at word " + std::to_string(differ.first - actual.first.begin()));
+            const auto fast = cache.statistics().native.fast_allocations;
+            if (nvm::Heap::native_allocation()) check(fast > 800, label + ": most slices took the fast path");
+            if (heap_mode == nvm::TierOptions::Tier3::Interp) interpreted = fast;
+            else check_equal(fast, interpreted, label + ": the fast path ran as often as on the IR interpreter");
+        });
+    }
+}
+
 // Two heaps, one allocated by the heap's own operations and the executor's
 // count (what state() does), the other by the fast paths on its published
 // records, the same sequence each: the same words after every step, and at

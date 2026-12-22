@@ -1,0 +1,64 @@
+// Slices of texts of every short length, for the inline slice of tier 3
+// (docs/runtime/NVM.md, "Execution tiers"): from every start up to one past a
+// machine word, up to the last byte of the source, of a slice of a slice, and
+// around the longest length that stays inline. Three rounds, so that later
+// slices take blocks that hold the bytes of dropped ones. It writes nothing:
+// tests/backend/tier3_heap_tests.cpp compares the heaps the runs leave, word
+// for word.
+import Std.Program as program;
+
+let Tier3Slices = module:program.Entry (
+    // No byte value repeats within a word's distance.
+    const Letters: string =
+        "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-*/=<>()[]{}.,:;!?#%&@_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ";
+
+    let kept: List<string> = new;
+
+    let from_every_start = func(source: string, longest: int32) -> int64 {
+        let total: int64 = 0;
+        for (let length = 0; length <= longest; length = length + 1) {
+            for (let start = 0; start <= 9; start = start + 1) {
+                if (start + length <= source.byte_length) {
+                    let piece = source.slice(start, start + length);
+                    kept.append(piece);
+                    total = total + (piece.byte_length as int64);
+                }
+            }
+        }
+        return total;
+    };
+
+    // Sources of 0 to 17 bytes, each cut so that the slice ends where the
+    // source does; the source is a slice itself, in a block next to it.
+    let up_to_the_end = func() -> int64 {
+        let total: int64 = 0;
+        for (let size = 0; size <= 17; size = size + 1) {
+            let source = Letters.slice(size, size + size);
+            for (let length = 0; length <= size; length = length + 1) {
+                let piece = source.slice(size - length, size);
+                kept.append(piece);
+                total = total + (piece.byte_length as int64);
+            }
+        }
+        return total;
+    };
+
+    let around_the_inline_limit = func() -> int64 {
+        let total: int64 = 0;
+        for (let length = 100; length <= 108; length = length + 1) {
+            let piece = Letters.slice(3, 3 + length);
+            kept.append(piece);
+            total = total + (piece.byte_length as int64);
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let total: int64 = 0;
+        for (let round = 0; round < 3; round = round + 1) {
+            kept = new;
+            total = total + from_every_start(Letters, 20) + up_to_the_end() + around_the_inline_limit();
+        }
+        return program.ExitCode.Ok;
+    };
+);

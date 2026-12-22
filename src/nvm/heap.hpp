@@ -975,6 +975,15 @@ public:
             if (recycled_any) compact_pages();
             blocks_.native.last = keep_through;
         }
+        // free() may have released pages whose indices are still listed. Their
+        // handles are assigned again, and each page must then be listed once
+        // and in order: the empty pages kept above them go too.
+        if (released_pages_ != 0) {
+            for (const auto page : live_pages_) {
+                if (page > keep_through >> page_bits) recycle_page(std::exchange(pages_[page], nullptr));
+            }
+            compact_pages();
+        }
         clear_old_gen_dirty();
         storage_revision_ = 0;
         swept_pages_ = 0;

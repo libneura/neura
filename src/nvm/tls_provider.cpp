@@ -468,11 +468,16 @@ ConnectResult open_client(const HostRequest& request, const Capabilities& capabi
     if (timeout > 0) stream->write_timeout = timeout;
     if (!init_context(*stream, false, low, high, kernel)) return fail(host_error::other);
     SSL_CTX_set_verify(stream->context, SSL_VERIFY_PEER, nullptr);
+    // Reading the certificates takes milliseconds and cannot be interrupted:
+    // a cancelled connect does not begin it.
+    const auto stopped = [cancelled] { return cancelled && cancelled->load(); };
+    if (stopped()) return fail(host_error::cancelled);
     if (!load_trust(stream->context, ca_file)) {
         if (ca_file.empty()) return fail(host_error::other);
         return fail(extended ? host_error::invalid_input : host_error::not_found);
     }
     if (!certificate.empty() && !load_identity(stream->context, certificate, key)) return fail(host_error::invalid_input);
+    if (stopped()) return fail(host_error::cancelled);
     std::uint32_t error = 0;
     stream->descriptor = client_socket::connect(host, port, deadline, error, cancelled);
     if (stream->descriptor == invalid_native_socket) return fail(error);

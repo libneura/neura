@@ -177,12 +177,12 @@ void ModuleServices::set_trusted_archives(std::set<std::string> sha256) {
 ModuleServices::~ModuleServices() = default;
 
 ModuleServices::ModuleServices(nvm::ConsoleSink& output, nvm::ConsoleSink& err, nvm::ConsoleSource& input,
-                               const nvm::Capabilities& capabilities)
+                               const nvm::Capabilities& capabilities, nvm::StandardServices& run)
     : state_(std::make_unique<State>()) {
     const auto add = [&](nvm::HostSignature sig, nvm::FunctionService::Handler handler) {
         services_.push_back(std::make_unique<nvm::FunctionService>(std::move(sig), std::move(handler)));
     };
-    const auto open = [this, &output, &err, &input, capabilities](const HostRequest& request) {
+    const auto open = [this, &output, &err, &input, &run, capabilities](const HostRequest& request) {
         const auto& args = request.arguments;
         const auto steps = as_int64(args[3]);
         const auto cells = as_int64(args[4]);
@@ -221,6 +221,7 @@ ModuleServices::ModuleServices(nvm::ConsoleSink& output, nvm::ConsoleSink& err, 
             auto image = nvr::load(archive.image);
             modules::check_image(image, archive.capabilities);
             auto session = std::make_unique<Session>(std::move(image), limits, output, err, input, caps);
+            session->services.share_exchanges(run);
             if (args.size() == 6) {
                 const auto profiles = proof::Json::parse(args[5].bytes);
                 session->methods = profiles[archive.contract]["methods"];

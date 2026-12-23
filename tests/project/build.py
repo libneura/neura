@@ -66,6 +66,9 @@ def http_client_operator_arguments(first):
         os.link(run_tool, tools / 'neura-run')
     except OSError:
         shutil.copy2(run_tool, tools / 'neura-run')
+    # A build with shared libraries has them in lib/neura beside the tool.
+    if (NEURA.parent / 'lib/neura').is_dir():
+        (tools / 'lib').symlink_to(NEURA.parent / 'lib')
     host = tools / 'neura-server-host'
     host.write_text('#!/bin/sh\nfor argument in "$@"; do printf "%s\\n" "$argument"; done\n')
     host.chmod(0o755)

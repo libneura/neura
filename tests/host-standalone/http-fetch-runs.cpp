@@ -1349,6 +1349,8 @@ void reset_during_a_request() {
             const int stream = ::accept4(listener, nullptr, nullptr, SOCK_CLOEXEC);
             char block[4096];
             assert(stream >= 0 && __real_recv(stream, block, sizeof block, 0) > 0);
+            // A reset after the end of the peer's bytes is what sends SIGPIPE.
+            assert(::shutdown(stream, SHUT_WR) == 0);
             const linger at_once{1, 0};
             assert(::setsockopt(stream, SOL_SOCKET, SO_LINGER, &at_once, sizeof at_once) == 0);
             ::close(stream);

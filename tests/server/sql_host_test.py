@@ -12,7 +12,7 @@ startup check.
 PostgreSQL (--postgres): the same CRUD example and probes against servers 16,
 17 and 18 in Docker with host networking on 127.0.0.1, the PostgreSQL test
 file under `neura test`, cancellation of a running statement, and the
-connection string rules.
+connection string rules; with --lease-tests also sql_postgres_lease_tests.cpp.
 --postgres-bin runs them on servers installed on this machine instead of
 Docker. Exits 77 (skipped) when Docker or the PostgreSQL build is missing.
 """
@@ -940,6 +940,74 @@ def late_cancel(args, server, env, probe, label):
         proxy.close()
 
 
+# Session state that a function leaves on its connection; the statement that
+# calls it does not show it.
+LEASE_FUNCTIONS = """
+CREATE FUNCTION lease_mark() RETURNS text LANGUAGE plpgsql AS $$ BEGIN
+  PERFORM set_config('lease.mark', 'x', false), set_config('default_transaction_read_only', 'on', false);
+  EXECUTE 'PREPARE kept AS SELECT 1'; EXECUTE 'LISTEN kept'; PERFORM pg_advisory_lock(4711);
+  IF current_setting('transaction_read_only') = 'off' THEN CREATE TEMP TABLE kept_table (v int); END IF;
+  PERFORM set_config('role', 'lease_role', false); RETURN 'marked'; END $$;
+CREATE FUNCTION lease_state() RETURNS text LANGUAGE sql AS $$ SELECT concat_ws('|', pg_backend_pid(),
+  current_setting('role'), coalesce(current_setting('lease.mark', true), ''),
+  current_setting('default_transaction_read_only'), (SELECT count(*) FROM pg_prepared_statements),
+  (SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()),
+  (SELECT count(*) FROM pg_listening_channels()),
+  (SELECT count(*) FROM pg_class WHERE relpersistence = 't' AND relnamespace = pg_my_temp_schema())) $$;
+"""
+
+
+def lease_journey(args, server, env, probe, label):
+    """No request finds another's session state, whatever way its lease ended."""
+    server.psql("CREATE ROLE lease_role")
+    created = server.psql(LEASE_FUNCTIONS, "probe")
+    check(created.returncode == 0, f"{label}: the lease functions: {created.stderr}")
+    options = ["--sql-pool", f"main={server.url('probe')}", "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD",
+               "--config", "sql.main.max_connections=1", "--config", "probe.db=postgresql"]
+    for isolation in ("process", "in-process") if sys.platform.startswith("linux") else ("process",):
+        host = Host(args, probe, f"--isolation={isolation}", *options, env=env)
+        try:
+            backends = set()
+            for method in ("GET", "POST"):
+                for way in ("one", "page", "commit", "leave"):
+                    what = f"{label} {isolation}: {method} /mark?{way}"
+                    status, body = call(args, host.port, method, f"/mark?{way}")
+                    check((status, body) == (200, b"marked"), f"{what}: {status} {body!r}")
+                    for reader in ("GET", "POST"):
+                        status, body = call(args, host.port, reader, "/state")
+                        backend, _, state = body.partition(b"|")
+                        backends.add(backend)
+                        check(status == 200 and state == b"none||off|0|0|0|0",
+                              f"{what} reached the next request ({reader}): {status} {body!r}")
+            check(len(backends) == 1, f"{label} {isolation}: one connection served every request: {backends}")
+        finally:
+            host.stop()
+    traces = Path(args.work) / "postgres-traces"
+    shutil.rmtree(traces, ignore_errors=True)
+    traces.mkdir()
+    host = Host(args, probe, "--record-dir", str(traces), "--no-startup-check", "--ready-workers", "0", *options, env=env)
+    try:
+        for way in ("one", "commit"):
+            check(call(args, host.port, "GET", f"/mark?{way}") == (200, b"marked"), f"{label}: recording {way}")
+    finally:
+        host.stop()
+    recorded = sorted(traces.glob("*.trace"))
+    check(len(recorded) == 2, f"{label}: one trace per request: {recorded}")
+    for trace in recorded:
+        result = subprocess.run([args.neura, "run", "--replay", str(trace), str(probe)], capture_output=True, text=True,
+                                timeout=60)
+        check(result.returncode == 0, f"{label}: replay of a PostgreSQL request: {result.stderr}")
+
+
+def lease_tests(args, server, env, label):
+    if not args.lease_tests:
+        return
+    server.psql("CREATE DATABASE leases")
+    result = subprocess.run([args.lease_tests, server.url("leases")], capture_output=True, text=True, env=env,
+                            timeout=300 * TIMEOUT_SCALE)
+    check(result.returncode == 0, f"{label} leases:\n{result.stdout}{result.stderr}")
+
+
 def test_postgres(args):
     env = {**os.environ, "NEURA_SQL_TEST_PASSWORD": PG_PASSWORD}
     parts = build(args, "examples/server/parts-sql.nra", "parts-sql.nvr")
@@ -985,6 +1053,8 @@ def test_postgres(args):
             postgres_migrations_and_uploads(args, server, env, upload, worker)
             copy_journey(args, server, env, probe, label)
             cancel_journey(args, server, env, probe, label)
+            lease_tests(args, server, env, label)
+            lease_journey(args, server, env, probe, label)
 
             host = Host(args, parts, "--sql-pool", f"main={server.url('parts')}",
                         "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD",
@@ -1112,6 +1182,7 @@ def main():
     parser.add_argument("--postgres-build", action="store_true", help="the host has the PostgreSQL provider")
     parser.add_argument("--postgres-bin", action="append",
                         help="use the PostgreSQL server programs in this directory instead of Docker (repeatable)")
+    parser.add_argument("--lease-tests", help="the program built from sql_postgres_lease_tests.cpp")
     parser.add_argument("--only")
     args = parser.parse_args()
     os.makedirs(args.work, exist_ok=True)

@@ -902,7 +902,7 @@ def test_streamed_request_body(args, image):
 
 
 def test_stream_before_body(args, image):
-    """The worker streams 4 MB back before it reads a 4 MB body: neither side may block the other.
+    """The worker streams 8 MB back before it reads a 4 MB body: neither side may block the other.
 
     Not for --isolation=in-process: a handler writes to its client itself there, so this one and a
     client that sends its whole body first wait for each other until S-8.
@@ -913,7 +913,7 @@ def test_stream_before_body(args, image):
         connection.request("POST", "/stream-first", body=b"x" * 4_000_000)
         response = connection.getresponse()
         data = response.read()
-        check(response.status == 200 and len(data) == 4_000_000 + len(b"read 4000000")
+        check(response.status == 200 and len(data) == 8_000_000 + len(b"read 4000000")
               and data.endswith(b"read 4000000"), f"stream before the body: {response.status} {len(data)} {data[-20:]!r}")
         connection.close()
     finally:
@@ -1779,7 +1779,7 @@ def test_in_process_waits_in_native_code(args, image):
             if n < 4:
                 answer = finish(begin("/stream-first", 5, 5), 0)
                 check(b"read 5" in answer, f"stream {n}: {answer[-80:]}")
-        # Half a body, and a response of 4 MB that its client does not read.
+        # Half a body, and a response of 8 MB that its client does not read.
         for path, size, sent in (("/upload", 700_000, 350_000), ("/stream-first", 5, 5)):
             before = handoffs()
             sock = begin(path, size, sent)

@@ -56,15 +56,16 @@ let TestServer = module:program.Entry (
             return Result<app.Response>.Ok(app.text(200, "early\n"));
         }
         if (request.path == "/stream-first") {
-            // 4 MB of response before any of the body is read: the worker
-            // blocks sending while the host still sends it the body.
+            // 8 MB of response before any of the body is read: the worker
+            // blocks sending while the host still sends it the body. Linux
+            // takes over 4 MB for a client that reads nothing.
             last fields: List<(string, string)> = new;
             return Result<app.Response>.Ok(app.stream(200, fields, new func(writer: app.BodyWriter) -> Result<Unit> {
                 last chunk: List<uint8> = new;
                 for (let i = 0; i < 1000; i++) {
                     chunk.append(98 as uint8);
                 }
-                for (let n = 0; n < 4000; n++) {
+                for (let n = 0; n < 8000; n++) {
                     match (writer.write(chunk)) {
                         Result.Err(problem) => {
                             return Result<Unit>.Err(problem);

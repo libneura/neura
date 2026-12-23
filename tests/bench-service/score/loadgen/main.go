@@ -486,9 +486,11 @@ func main() {
 	var memBefore, memAfter runtime.MemStats
 	runtime.ReadMemStats(&memBefore)
 	cpus := parseCPUList(allowedCPUs())
-	// Twice what reading the CPU counters takes, by a rehearsal, and a bit.
+	// Twice what reading the CPU counters takes, by a rehearsal, and a bit. The
+	// rehearsal meets an idle service: under load the same read took 16 ms
+	// where the rehearsal took 2, so the lead is at least 40 ms.
 	rehearsal := takeSnapshot(cfg, cpus)
-	cfg.lead = 2*(rehearsal.ended-rehearsal.began) + 3e6
+	cfg.lead = max(2*(rehearsal.ended-rehearsal.began)+3e6, int64(40*time.Millisecond))
 	cfg.start = mono() + int64(20*time.Millisecond) + cfg.lead
 	cfg.wStart = cfg.start + int64(cfg.warmup)
 	at := cfg.wStart

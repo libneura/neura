@@ -1299,6 +1299,8 @@ private:
             step.index = static_cast<std::uint32_t>(in.imm);
             auto& inst = emit(std::move(step));
             inst.defs.push_back(in.op == Op::EntryLoad ? any(vreg(id)) : reg(vreg(id)));
+            inst.frame_load = in.op == Op::EntryLoad;
+            inst.loaded_slot = static_cast<std::uint32_t>(in.imm);
             return;
         }
         case Op::EntryCounter: {
@@ -2107,11 +2109,16 @@ private:
     //    see it. This is a forward dataflow over the frame slots from every
     //    definition of a value with home r other than r's entry load, with
     //    nothing that ends it; a slot where it reaches a state that says the
-    //    slot is unchanged (or a Leave) keeps no home but its entry values.
+    //    slot is unchanged (or a Leave) keeps no home but its entry values;
+    // 5. no load of r's entry value can run after its definition, unless it
+    //    is that value: the allocator may spill it between the two, and the
+    //    load would read the spilled value. The entry blocks load one slot
+    //    after another, so a value that moves to a slot loaded later (two
+    //    variables that swap) is where this happens.
     //
     // Rule 1 is "r's current SSA value is this value wherever it is live",
     // read from the frame states; rules 2 to 4 keep every state's unchanged
-    // entries true of the frame.
+    // entries true of the frame, and rule 5 the entry loads.
     void assign_homes() {
         auto& fn = out_.function;
         const auto nv = fn.vreg_count;
@@ -2299,8 +2306,10 @@ private:
             return static_cast<std::uint32_t>(home);
         };
         Bits violated(slot_words, 0);
+        std::vector<std::uint8_t> precedes_load(nv, 0);  // rule 5, inside one block
         const auto run = [&](std::uint32_t b, Bits dirty, bool record) {
             const auto& block = fn.blocks[b];
+            const auto before = dirty;
             for (const auto& phi : block.phis) {
                 if (const auto r = dirt(phi.def.id); r != t3::none) set(dirty, r);
             }
@@ -2316,6 +2325,18 @@ private:
                 }
                 if (record && step.kind == Kind::Leave) {
                     for (std::size_t w = 0; w < slot_words; ++w) violated[w] |= dirty[w];
+                }
+                if (record && step.kind == Kind::EntryLoad && has(dirty, step.index)) {
+                    // Only the values defined before the load lose the home
+                    // when no other block wrote the slot.
+                    if (has(before, step.index)) set(violated, step.index);
+                    const auto lose = [&](std::uint32_t v) {
+                        if (dirt(v) == step.index) precedes_load[v] = 1;
+                    };
+                    for (const auto& phi : block.phis) lose(phi.def.id);
+                    for (const auto* earlier = block.insts.data(); earlier != &inst; ++earlier) {
+                        for (const auto& d : earlier->defs) lose(d.vreg.id);
+                    }
                 }
                 for (const auto& d : inst.defs) {
                     if (const auto r = dirt(d.vreg.id); r != t3::none) set(dirty, r);
@@ -2341,7 +2362,7 @@ private:
         for (std::uint32_t b = 0; b < nb; ++b) run(b, dirty_in[b], true);
         for (std::uint32_t v = 0; v < nv; ++v) {
             const auto r = dirt(v);
-            if (r != t3::none && has(violated, r)) fn.spill_home[v] = -1;
+            if (r != t3::none && (has(violated, r) || precedes_load[v])) fn.spill_home[v] = -1;
         }
     }
 };

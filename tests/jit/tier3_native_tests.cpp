@@ -919,6 +919,86 @@ NEURA_TEST(jit, tier_3_inline_gc_barriers) {
     }
 }
 
+// A type test accepts the entries of its kind that have one of its types, and
+// no other: every kind of entry against every kind of test, with a type on
+// either side of the accepted ones, as a result (TestKind) and as a
+// deoptimization (CheckKind). The bytes around the entry's kind are set, so
+// a wider read of it shows.
+NEURA_TEST(jit, tier_3_type_tests_accept_exactly_their_kind_and_types) {
+    if (!native_runs()) return;
+    using H = nvm::Heap;
+    constexpr auto kinds = static_cast<unsigned>(nvm::EntryKind::Bytes) + 1;
+    std::vector<t3::TypeTest> tests;
+    for (unsigned kind = 0; kind < kinds; ++kind) {
+        for (const std::vector<std::uint32_t>& types :
+             {std::vector<std::uint32_t>{}, {0}, {1}, {127}, {128}, {255}, {256}, {70000}, {6, 7}, {6, 7, 8}, {6, 8}, {5, 9, 300}}) {
+            t3::TypeTest test;
+            test.kind = static_cast<std::uint8_t>(kind);
+            test.types = types;
+            tests.push_back(test);
+        }
+        t3::TypeTest any;
+        any.kind = static_cast<std::uint8_t>(kind);
+        any.any_type = true;
+        tests.push_back(any);
+    }
+    for (const auto& test : tests) {
+        Builder b(2);
+        b.f.type_tests.push_back(test);
+        const auto entry = b.value(0, t3::Op::EntryLoad, 64, 0);
+        b.f.insts[entry].type = b.f.slot_types[0] = {t3::Type::Ptr, 0};
+        const auto c = b.value(0, t3::Op::EntryCounter, 64);
+        t3::Inst jump;
+        jump.op = t3::Op::Jump;
+        b.add(0, jump);
+        const auto result = b.value(1, t3::Op::TestKind, 1, 0, entry);
+        t3::Inst back;
+        back.op = t3::Op::WriteBack;
+        back.flags = t3::Effect;
+        back.state = b.state(c, 5);
+        b.f.states[back.state].slots[1] = {t3::StateSlot::Kind::Value, result};
+        b.add(1, back);
+        t3::Inst kind;
+        kind.op = t3::Op::CheckKind;
+        kind.operands[0] = entry;
+        kind.flags = t3::Checked;
+        kind.state = b.state(c, 3);
+        b.add(1, kind);
+        t3::Inst leave;
+        leave.op = t3::Op::Leave;
+        leave.operands[0] = c;
+        leave.imm = 9;
+        b.add(1, leave);
+        const auto compiled = compile(std::move(b.f));
+        check(compiled.program != nullptr, "a type test compiles: " + compiled.failure);
+        std::set<std::uint32_t> types{0, 1, 0x7FFFFFFF};
+        for (const auto type : test.types) {
+            types.insert(type);
+            types.insert(type + 1);
+            if (type > 0) types.insert(type - 1);
+        }
+        for (unsigned held = 0; held < kinds; ++held) {
+            for (const auto type : types) {
+                std::array<std::uint64_t, 8> words;
+                words.fill(~std::uint64_t{0});
+                auto* bytes = reinterpret_cast<unsigned char*>(words.data());
+                bytes[H::kind_offset()] = static_cast<unsigned char>(held);
+                std::memcpy(bytes + H::type_offset(), &type, sizeof(type));
+                const auto fake = run(*compiled.program, {reinterpret_cast<std::uintptr_t>(bytes), 0x77});
+                const bool accepted = held == test.kind &&
+                    (test.any_type || std::find(test.types.begin(), test.types.end(), type) != test.types.end());
+                const auto label = "a test of kind " + std::to_string(test.kind) + " and " + std::to_string(test.types.size()) +
+                                   " types on an entry of kind " + std::to_string(held) + " and type " + std::to_string(type);
+                check_equal(fake.slots[1], std::uint64_t{accepted}, label + ": the result");
+                check_equal(fake.left_at, accepted ? 9U : t3::none, label + ": runs on only if accepted");
+            }
+        }
+        const auto nothing = run(*compiled.program, {0, 0x77});
+        check_equal(nothing.slots[1], std::uint64_t{0}, "no entry is of no type");
+        check_equal(nothing.left_at, 9U, "a check lets nil through");
+    }
+}
+
 NEURA_TEST(jit, tier_3_float_heap_field_and_global_moves_preserve_raw_words) {
     if (!native_runs()) return;
     using jit::mir::RegClass;

@@ -793,14 +793,15 @@ def read_response(sock):
         if not chunk:
             return 0, data
         data += chunk
-    head, _, body = data.partition(b"\r\n\r\n")
+    head, _, start = data.partition(b"\r\n\r\n")
     length = [int(line.split(b":")[1]) for line in head.split(b"\r\n") if line.lower().startswith(b"content-length:")]
+    body = bytearray(start)  # Grows in place: a test's deadline must not wait for copies of a large body.
     while length and len(body) < length[0]:
         chunk = sock.recv(65536)
         if not chunk:
             break
         body += chunk
-    return status_of(head), body
+    return status_of(head), bytes(body)
 
 
 def test_worker_answers(args, image):
@@ -1948,6 +1949,9 @@ def test_in_process_waits_in_native_code(args, image):
         for n in range(8):
             answer = finish(begin("/upload", 300_000, 0), 300_000)
             check(b"received 300000 in " in answer, f"upload {n}: {answer[-80:]}")
+            if n < 4:
+                answer = finish(begin("/stream-first", 5, 5), 0)
+                check(b"read 5" in answer, f"stream {n}: {answer[-80:]}")
         # Half a body, and a response of 4 MB that its client does not read.
         for path, size, sent in (("/upload", 700_000, 350_000), ("/stream-first", 5, 5)):
             before = handoffs()
@@ -1965,6 +1969,14 @@ def test_in_process_waits_in_native_code(args, image):
             answer = finish(sock, size - sent)
             wanted = b"received 700000 in " if path == "/upload" else b"read 5"
             check(wanted in answer, f"{path} after its wait: {answer[-80:]}")
+        # A runner writes its last run's counts when it is used again: one
+        # request at a time would leave the runners of the waits idle.
+        together = [begin("/upload", 2000, 1000) for _ in range(4)]
+        until = time.time() + 10
+        while metric(host.ports["admin"], "neura_workers_running") < 4 and time.time() < until:
+            time.sleep(0.005)
+        for sock in together:
+            finish(sock, 1000)
     finally:
         host.stop()
     # A count of nearly every read and write says that the waiting ones, in

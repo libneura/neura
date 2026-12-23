@@ -472,7 +472,7 @@ private:
             if (slot >= program->parameter_count) return reject("callee entry reads non-parameters");
         }
         if (uses_storage_regions(image_.functions.at(function))) return reject("callee uses storage regions");
-        if (always_requests(image_.functions.at(function))) return reject("callee always makes a host request");
+        if (makes_requests(image_.functions.at(function))) return reject("callee makes a host request");
         const auto base = size_of(*program);
         if (base.blocks > max_blocks) return reject("callee block limit");
         if (base.ops > max_callee_ops) return reject("callee operation limit");
@@ -522,32 +522,15 @@ private:
         });
     }
 
-    // Whether no path of the function returns without a host request. Such a
-    // request needs a frame of its own to be served in place (Op::HostReady);
-    // inlined, the function would only ever deoptimize.
-    static bool always_requests(const nvr::Function& function) {
-        std::vector<std::uint8_t> seen(function.blocks.size(), 0);
-        std::vector<std::uint32_t> work{0};
-        seen[0] = 1;
-        bool requests = false;
-        while (!work.empty()) {
-            const auto b = work.back();
-            work.pop_back();
-            for (const auto& exit : function.blocks[b].exits) {
-                switch (exit.kind) {
-                case nvr::ExitKind::Return: return false;
-                case nvr::ExitKind::Host: requests = true; break;
-                case nvr::ExitKind::Trap:
-                case nvr::ExitKind::MessageTrap: break;
-                default:
-                    if (exit.resume < seen.size() && !seen[exit.resume]) {
-                        seen[exit.resume] = 1;
-                        work.push_back(exit.resume);
-                    }
-                }
-            }
-        }
-        return requests;
+    // Whether the function makes a host request in any block. Such a request
+    // needs a frame of its own to be served in place (Op::HostReady); inlined,
+    // it would deoptimize every time. In practice these are the standard
+    // library's wrappers of one import, also those that return early for an
+    // empty argument: their callers stay out by the call that is left.
+    static bool makes_requests(const nvr::Function& function) {
+        return std::ranges::any_of(function.blocks, [](const nvr::Block& block) {
+            return std::ranges::any_of(block.exits, [](const nvr::Exit& exit) { return exit.kind == nvr::ExitKind::Host; });
+        });
     }
 
     // The callee's code from entry 0 never writes a frame, never calls, and

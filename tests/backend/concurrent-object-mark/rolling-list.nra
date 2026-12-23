@@ -9,6 +9,15 @@ const churn = func(holder: Holder, count: int) -> int {
     }
     return holder.edge.id;
 };
+// Computes without an allocation, so without a collection: the marker's
+// thread finishes the epoch it was given, and the next collection finds it idle.
+const settle = func(turns: int) -> int {
+    let value = 1;
+    for (let i = 0; i < turns; i += 1) {
+        value = (value * 31 + i) % 10007;
+    }
+    return value;
+};
 export let Main = module : program.Entry (
     export let main = func(args: string[]) -> program.ExitCode {
         last holder: Holder = new Holder(new Node(0));
@@ -18,9 +27,14 @@ export let Main = module : program.Entry (
 
         last before: int = churn(holder,106);
         nodes.append(new Node(3));
+        let settled = 0;
+        for (let round = 0; round < 8; round += 1) {
+            settled += settle(1000) % 2;
+            let ignored = churn(holder,200);
+        }
         last after: int = churn(holder,620);
         return if (nodes.length == 3 && nodes[0].id == 1 &&
-                   nodes[1].id == 2 && nodes[2].id == 3 && before == 105 && after == 619)
+                   nodes[1].id == 2 && nodes[2].id == 3 && before == 105 && after == 619 && settled >= 0)
             program.ExitCode.Ok else program.ExitCode.Failure;
     };
 );

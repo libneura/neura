@@ -226,6 +226,24 @@ NEURA_TEST(tier3, a_count_kept_on_one_path_of_a_loop_matches_tier_0) {
     sweep(image, "counts", {"4"});
 }
 
+NEURA_TEST(tier3, an_entry_loads_every_slot_before_another_value_is_spilled_there) {
+    // Two variables change places after the loop. The unit that enters at
+    // the loop head loads both from the frame, under register pressure.
+    const auto image = build_program({backend_dir(environment) / "tier3" / "entry-homes.nra"});
+    for (const auto& arguments :
+         std::vector<std::vector<std::string>>{{"60", "0"}, {"60", "5000"}, {"3", "7"}, {"1", "9"}}) {
+        for (const auto after : {1U, 2U, 7U}) {
+            auto options = machine_options();
+            options.native_after = after;
+            nvm::TierCache cache(image, options);
+            compare(image, cache, "entry-homes " + arguments[0] + " " + arguments[1] + " after " + std::to_string(after),
+                    arguments);
+            if (after == 1 && machine_code_runs()) check(cache.statistics().native.steps > 0, "machine code ran");
+        }
+    }
+    sweep(image, "entry-homes", {"4", "7"});
+}
+
 NEURA_TEST(tier3, a_loop_head_entry_gets_machine_code_when_the_interpreter_hands_the_loop_over) {
     // The loop runs 4000 iterations; its program becomes native after 1000
     // checkpoint arrivals, at the loop head, whose code (a unit of its own,

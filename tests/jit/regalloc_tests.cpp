@@ -1641,6 +1641,75 @@ void planted_test() {
     }
 }
 
+// A frame load reads what the frame held when the function was entered: no
+// other value may have been written to its slot before, by a move, a def or
+// on one way to it.
+void frame_load_test() {
+    const auto G = RegClass::Gpr;
+    const auto load = [](Builder& b, std::uint32_t block, VReg v, std::uint32_t slot) {
+        auto& inst = b.inst(block, {any(v)}, {});
+        inst.frame_load = true;
+        inst.loaded_slot = slot;
+    };
+    {
+        Builder b;
+        const auto e = b.block();
+        const auto v = b.gpr(1), w = b.gpr(1);  // v is slot 0's value and moves to slot 1
+        load(b, e, v, 0);
+        load(b, e, w, 1);
+        b.inst(e, {}, {reg(v), reg(w)});
+        auto a = shaped(b.f);
+        a.blocks[0].insts[0].defs = {in_reg(rax)};
+        a.blocks[0].insts[1].defs = {in_reg(rcx)};
+        a.blocks[0].insts[2].uses = {in_reg(rax), in_reg(rcx)};
+        expect_accepted(b.f, a, "frame load: two values in registers");
+        a.blocks[0].insts[0].after = {{in_reg(rax), in_frame(1), G}};
+        expect_refused(b.f, a, "frame load: after a move into its slot");
+        a.blocks[0].insts[0].after = {};
+        a.blocks[0].insts[0].defs = {in_frame(1)};
+        a.blocks[0].insts[1].after = {{in_frame(1), in_reg(rax), G}};
+        expect_refused(b.f, a, "frame load: after a def in its slot");
+        a.blocks[0].insts[0].defs = {in_reg(rax)};
+        a.blocks[0].insts[1].after = {{in_reg(rax), in_frame(1), G}};
+        expect_accepted(b.f, a, "frame load: before the move into its slot");
+    }
+    {
+        // Its own value may be written to the slot and loaded again.
+        Builder b;
+        const auto e = b.block();
+        const auto v = b.gpr(1), w = b.gpr(1);
+        load(b, e, v, 1);
+        load(b, e, w, 1);
+        b.inst(e, {}, {reg(v), reg(w)});
+        auto a = shaped(b.f);
+        a.blocks[0].insts[0].defs = {in_reg(rax)};
+        a.blocks[0].insts[0].after = {{in_reg(rax), in_frame(1), G}};
+        a.blocks[0].insts[1].defs = {in_reg(rcx)};
+        a.blocks[0].insts[2].uses = {in_reg(rax), in_reg(rcx)};
+        expect_accepted(b.f, a, "frame load: after its own value");
+    }
+    {
+        // One of two ways to the load writes the slot.
+        Builder b;
+        const auto entry = b.block(), left = b.block(), right = b.block(), join = b.block();
+        b.edge(entry, left);
+        b.edge(entry, right);
+        b.edge(left, join);
+        b.edge(right, join);
+        const auto v = b.gpr(0), w = b.gpr();
+        b.inst(entry, {reg(v)}, {});
+        load(b, join, w, 0);
+        b.inst(join, {}, {reg(v), reg(w)});
+        auto a = shaped(b.f);
+        a.blocks[entry].insts[0].defs = {in_reg(rax)};
+        a.blocks[join].insts[0].defs = {in_reg(rcx)};
+        a.blocks[join].insts[1].uses = {in_reg(rax), in_reg(rcx)};
+        expect_accepted(b.f, a, "frame load: no way writes its slot");
+        a.blocks[left].edges[0] = {{in_reg(rax), in_frame(0), G}};
+        expect_refused(b.f, a, "frame load: one way writes its slot");
+    }
+}
+
 // A copy of a value made on an earlier pass through a loop does not hold the
 // value the next pass defines. Each case is refused; the cases the allocation
 // gets right are accepted.
@@ -2100,6 +2169,7 @@ int main(int argc, char** argv) {
     sequencer_test();
     planted_test();
     stale_copy_test();
+    frame_load_test();
     planted_random_test(first, std::min<std::uint64_t>(seeds, 2000));
 
     const auto stats = random_test(first, seeds, true);

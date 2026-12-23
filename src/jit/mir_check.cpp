@@ -13,6 +13,7 @@ namespace neura::jit::mir {
 namespace {
 
 constexpr std::uint32_t kEmpty = std::numeric_limits<std::uint32_t>::max();
+constexpr std::uint32_t kIntact = kEmpty - 1;  // no vreg: a frame slot still holds its entry value
 constexpr std::size_t kInvalid = std::numeric_limits<std::size_t>::max();
 constexpr std::size_t kLimit = 32;
 
@@ -40,7 +41,16 @@ public:
         for (const auto home : f_.spill_home) {
             if (home >= 0) frames_ = std::max(frames_, static_cast<std::uint32_t>(home) + 1);
         }
-        size_ = 32 + static_cast<std::size_t>(a_.stack_slots) + frames_;
+        entry_slot_.assign(f_.vreg_count, kEmpty);
+        for (const auto& block : f_.blocks) {
+            for (const auto& inst : block.insts) {
+                if (!inst.frame_load) continue;
+                frames_ = std::max(frames_, inst.loaded_slot + 1);
+                for (const auto& d : inst.defs) entry_slot_[d.vreg.id] = inst.loaded_slot;
+            }
+        }
+        intact_ = 32 + static_cast<std::size_t>(a_.stack_slots) + frames_;
+        size_ = intact_ + frames_;
         const auto n = f_.blocks.size();
         for (std::size_t b = 0; b < n; ++b) {
             for (const auto s : f_.blocks[b].succs) {
@@ -58,6 +68,7 @@ public:
         for (std::size_t b = 0; b < n; ++b) {
             if (f_.blocks[b].preds.empty()) {
                 entry[b].assign(size_, kEmpty);
+                std::fill(entry[b].begin() + static_cast<std::ptrdiff_t>(intact_), entry[b].end(), kIntact);
                 seen[b] = true;
                 work.insert(b);
             }
@@ -103,6 +114,10 @@ private:
     std::vector<std::string> errors_;
     bool report_ = true;
     std::uint32_t frames_ = 0;
+    std::vector<std::uint32_t> entry_slot_;  // by vreg: the frame slot whose entry value it is, or kEmpty
+    // A state holds the vreg of every location, and from here on, for every
+    // frame slot, kIntact while nothing but its entry value was written to it.
+    std::size_t intact_ = 0;
     std::size_t size_ = 0;
 
     bool reporting() const { return report_ && errors_.size() < kLimit; }
@@ -227,6 +242,11 @@ private:
         }
     }
 
+    // Vreg v is written to frame slot `slot`.
+    void write_frame(State& s, std::uint32_t slot, std::uint32_t v) const {
+        if (v == kEmpty || entry_slot_[v] != slot) s[intact_ + slot] = kEmpty;
+    }
+
     // Runs a move list. On an edge, `frame_writes` collects the frame slots it
     // writes, whose homes are checked once the phis hold their values.
     template <typename Where>
@@ -266,6 +286,7 @@ private:
                     });
                 }
             }
+            if (m.to.kind == LocKind::FrameSlot) write_frame(s, m.to.index, v);
             s[to] = v;
         }
         kill_scratch(s);
@@ -320,6 +341,13 @@ private:
                 fail([&] { return what() + "has the def-only constraint SameAsUse"; });
                 break;
             }
+        }
+
+        if (inst.frame_load && s[intact_ + inst.loaded_slot] != kIntact) {
+            fail([&] {
+                return where() + "loads the entry value of frame slot " + std::to_string(inst.loaded_slot) +
+                       ", where another vreg may have been written";
+            });
         }
 
         // Temps.
@@ -404,6 +432,7 @@ private:
             if (l.kind == LocKind::FrameSlot && f_.spill_home[op.vreg.id] != static_cast<std::int32_t>(l.index)) {
                 fail([&] { return what() + "is written to a frame slot that is not its home"; });
             }
+            if (l.kind == LocKind::FrameSlot) write_frame(s, l.index, op.vreg.id);
             instances.push_back({kk, op.vreg.id});
         }
         for (const auto& instance : instances) forget(s, instance.second);

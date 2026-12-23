@@ -194,9 +194,6 @@
         while (charged() < allowance) {
             if (finished_ || pending_ || tier0_workspace_.block || !started_ || frames_.empty()) break;
             if (scheduler_ && scheduler_->deciding) break;
-            // A dump names the block each frame is at, which a region or a
-            // program writes back when it ends: tier 1 runs to the poll.
-            if (scheduler_ && limits_.task_dump && limits_.task_dump->waiting()) break;
             auto frame = frames_.back();
 #ifndef NEURA_WASM_RUNTIME
             if (shared_lookup && frames_.budgets.empty()) {
@@ -293,11 +290,11 @@
         return 0;
     }
 
-    static std::uint64_t jit_poll(jit::Context* context, std::uint32_t, std::uint64_t, std::uint64_t) {
+    static std::uint64_t jit_poll(jit::Context* context, std::uint32_t resume, std::uint64_t, std::uint64_t) {
         auto& self = *static_cast<State*>(context->owner);
         try {
             // As poll(), with the quantum out of reach (Budget).
-            self.serve_dump_request();
+            self.serve_dump_request_at(resume);
             ++self.scheduler_->polls;
             context->status = 0;
         } catch (...) {
@@ -447,7 +444,7 @@
             case tier2::Code::Poll:
                 if (scheduler_) {
                     // As poll(), with the quantum out of reach (Budget).
-                    serve_dump_request();
+                    serve_dump_request_at(op.index);
                     ++scheduler_->polls;
                 }
                 break;
@@ -719,7 +716,7 @@
             case tier2::Code::Poll:
                 if (scheduler_) {
                     // As poll(), with the quantum out of reach (Budget).
-                    serve_dump_request();
+                    serve_dump_request_at(op.index);
                     ++scheduler_->polls;
                 }
                 break;

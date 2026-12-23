@@ -94,7 +94,8 @@ enum class Code : std::uint8_t {
     // deoptimize to `block` when it traps. The operation is one of
     // inline_state_operation's.
     State,
-    // One poll of a continue exit (counted toward the scheduler's quantum).
+    // One poll of a continue exit (counted toward the scheduler's quantum);
+    // the exit resumes at the image's block `index`, which a task dump names.
     Poll,
     // `block` committed: one step.
     Complete,

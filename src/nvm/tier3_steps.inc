@@ -118,7 +118,9 @@
             tier_steps_.region += count;
             region_counts_.program_steps += count;
             native_counts_.steps += count;
-            if (context.region && tier_->options().record_statistics) {
+            // Only the cache's statistics read a plan's steps; a run without
+            // a cache (Execution::tier3_run, for tests) has none to feed.
+            if (context.region && tier_ && tier_->options().record_statistics) {
                 // The plan of the program last flushed to, kept: a block plan
                 // does not move once made.
                 if (context.region != tier3_plan_region_) {

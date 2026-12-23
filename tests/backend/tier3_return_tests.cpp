@@ -143,6 +143,9 @@ NEURA_TEST(tier3, a_return_past_the_native_depth_goes_on_in_native_code) {
     const auto entered = after.entered - before.entered;
     const auto continued = after.continued - before.continued;
     check(continued > 3 * 400, "returns went on in native code: " + std::to_string(continued));
+    // Each activation that goes on nests 256 calls again, so only a return into
+    // a caller without an activation, and every 256th call, ends one.
+    check(continued < 3 * 600, "calls stayed in native code: " + std::to_string(continued));
     check(entered < 60, "the dispatcher entered native code " + std::to_string(entered) + " times");
 }
 

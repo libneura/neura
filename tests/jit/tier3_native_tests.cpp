@@ -1526,6 +1526,65 @@ NEURA_TEST(jit, tier_3_a_bounds_check_refuses_a_negative_index_in_place_of_the_i
     }
 }
 
+// The index keeps its sign test when an effect comes before the bounds check:
+// a negative index must stop the program before the effect.
+NEURA_TEST(jit, tier_3_an_index_keeps_its_sign_test_when_an_effect_comes_before_the_bounds_check) {
+    if (!native_runs()) return;
+    for (const bool between : {false, true}) {
+        Builder b(3);
+        const auto a = b.value(0, t3::Op::EntryLoad, 32, 0);
+        const auto c = b.value(0, t3::Op::EntryCounter, 64, 0);
+        t3::Inst jump;
+        jump.op = t3::Op::Jump;
+        b.add(0, jump);
+        const auto mark = b.value(1, t3::Op::Const, 64, 0x99);
+        t3::Inst index;
+        index.op = t3::Op::Lift;
+        index.type = {t3::Type::Int, 64};
+        index.lifted.op = Opcode::Index;
+        index.lifted.width = 32;
+        index.lifted.is_signed = true;
+        index.operands[0] = a;
+        index.flags = t3::Checked;
+        index.state = b.state(c, 3);
+        const auto i = b.add(1, index);
+        const auto write = [&] {
+            t3::Inst back;
+            back.op = t3::Op::WriteBack;
+            back.flags = t3::Effect;
+            back.state = b.state(c, 3);
+            b.f.states[back.state].slots[1] = {t3::StateSlot::Kind::Value, mark};
+            b.add(1, back);
+        };
+        if (between) write();
+        t3::Inst bounds;
+        bounds.op = t3::Op::CheckIndex;
+        bounds.operands[0] = i;
+        bounds.operands[1] = b.value(1, t3::Op::Const, 64, 10);
+        bounds.flags = t3::Checked;
+        bounds.state = b.state(c, 3);
+        b.add(1, bounds);
+        if (!between) write();
+        const auto c1 = b.value(1, t3::Op::CounterAdd, 64, 1, c);
+        t3::Inst leave;
+        leave.op = t3::Op::Leave;
+        leave.operands[0] = c1;
+        leave.imm = 9;
+        b.add(1, leave);
+        const std::string what = between ? "effect before the check" : "effect behind the check";
+        const auto lowered = jit::native::lower(b.f, {0});
+        const auto joined = std::count_if(lowered.steps.begin(), lowered.steps.end(),
+                                          [](const auto& step) { return step.sign_index; });
+        check_equal(joined, between ? 0L : 1L, what + ": one check only when nothing happens in between");
+        const auto compiled = compile(std::move(b.f));
+        check(compiled.program != nullptr, what + " compiles: " + compiled.failure);
+        const auto fake = run(*compiled.program, {0xFFFFFFFFU, 0x55, 0x77});
+        check_equal(fake.left_at, t3::none, what + ": a negative index deoptimizes");
+        check_equal(fake.slots[1], std::uint64_t{0x55}, what + ": and writes nothing");
+        check_equal(run(*compiled.program, {3, 0x55, 0x77}).slots[1], std::uint64_t{0x99}, what + ": a good index runs on");
+    }
+}
+
 // An unchecked index, conversion or mask that keeps every bit is its operand:
 // no code copies it, and a use of the copy counts as one of the operand, so
 // that a shift a rotate takes in is still made when a frame names its copy.

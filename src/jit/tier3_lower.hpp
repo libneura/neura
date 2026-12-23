@@ -116,6 +116,10 @@ struct Step {
     // passes proved that lift::evaluate reports no failure for its operands)
     // computes evaluate's result only.
     bool checked = true;
+    // Lift of a checked Index whose failure the CheckIndex that reads it
+    // reports (Lowering::sign_checked_by_bounds): its result is the operand
+    // sign-extended to 64 bits, which no length exceeds when it is negative.
+    bool sign_index = false;
     // StoreField, StoreElement, Append: whether the written field/element can hold a reference.
     bool ref_write = false;
     // Gather: one run of lanes for each use (gather_runs.hpp).

@@ -443,6 +443,37 @@ void make_constant(Inst& in, std::uint64_t bits) {
     in.aux = none;
 }
 
+// Integer operations whose result and failure do not depend on the order of
+// their operands. (A float's NaN payload may.)
+bool commutes(lift::Opcode op) {
+    using lift::Opcode;
+    switch (op) {
+    case Opcode::Add:
+    case Opcode::AddWrapping:
+    case Opcode::Multiply:
+    case Opcode::Equal:
+    case Opcode::NotEqual:
+    case Opcode::And:
+    case Opcode::Or:
+    case Opcode::BitAnd:
+    case Opcode::BitOr:
+    case Opcode::BitXor: return true;
+    default: return false;
+    }
+}
+
+// Exchanges the operands of a Lift for which the order makes no difference;
+// false when it does. Every exchange of a Lift's operands goes through here:
+// its result, check, frame state and origin belong to the operation as a
+// whole, but a NotEqual that names a guard also says which operand holds the
+// loop's variable (Inst::guard), and that moves with it.
+bool commute(Inst& in) {
+    if (in.op != Op::Lift || in.operands[1] == none || !commutes(in.lifted.op)) return false;
+    std::swap(in.operands[0], in.operands[1]);
+    if (in.lifted.op == lift::Opcode::NotEqual && in.guard != none) in.imm ^= 1U;
+    return true;
+}
+
 // Folds the instructions whose operands are constants, in place. A Lift whose
 // evaluation fails stays.
 bool fold_values(Function& f, const Cfg& cfg, Counts& counts) {
@@ -455,6 +486,13 @@ bool fold_values(Function& f, const Cfg& cfg, Counts& counts) {
             case Op::Lift: {
                 const auto arity_a = in.operands[0];
                 const auto arity_b = in.operands[1];
+                if (arity_a != none && arity_b != none && is_const(f, arity_a) && !is_const(f, arity_b) && commute(in)) {
+                    // The code generator takes the second operand as an
+                    // immediate, and value numbering sees one order.
+                    ++counts["fold.commute"];
+                    changed = true;
+                    break;
+                }
                 if ((arity_a != none && !is_const(f, arity_a)) || (arity_b != none && !is_const(f, arity_b))) break;
                 if (lift::float_opcode(in.lifted.op) && !float_default) break;
                 bool failed = false;
@@ -765,6 +803,19 @@ using Key = std::vector<std::uint64_t>;
 // The key of a value that may be numbered: the pure ops and the lifted ops
 // (a checked one stands for its own check: after it nothing the same can
 // fail). The operands are read through `repl`.
+//
+// The guard an op names is not part of the key. A checked op whose check a
+// guard replaced has the operands and so the value of any equal one. A
+// NotEqual that names a guard also claims an order on its true edge
+// (Inst::guard), and one that claims "first below second, unsigned" has the
+// `imm` of a NotEqual that claims nothing. Merging the two is sound both
+// ways. If the plain one stays, a claim is lost. If the other stays, the
+// claim holds for the uses it takes over: it is a fact about two SSA values,
+// that the variable has not passed the bound, which the guard establishes at
+// the loop's entry and every turn keeps; the guard dominates the op that
+// stays, and that dominates the one it replaces. The guard is still there:
+// the range pass takes out only guards that nothing names, in the call that
+// made them, and a NotEqual names its guard from the start.
 bool value_key(const Function& f, const Inst& in, Replacements& repl, bool checked, Key& key) {
     switch (in.op) {
     case Op::Const:
@@ -884,8 +935,7 @@ public:
             kill(storage);
             kill(ref_reads);
             if (has_soft_cells) {
-                kill(field(0));
-                kill(field(2));
+                for (std::uint64_t i = 0; i < soft_cell_fields; ++i) kill(field(i));
             }
             break;
         case Op::Append:
@@ -896,8 +946,7 @@ public:
             kill(ref_reads);
             for (const std::uint64_t w : {1, 2, 4, 8}) kill(elements(w));
             if (has_soft_cells) {
-                kill(field(0));
-                kill(field(2));
+                for (std::uint64_t i = 0; i < soft_cell_fields; ++i) kill(field(i));
             }
             break;
         case Op::StateCall:

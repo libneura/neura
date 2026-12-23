@@ -282,6 +282,34 @@ void live_cursor() {
           "sparse restored tail");
 }
 
+// The serial sweep counts a page's subtotal anew from its survivors. A list
+// stays out of it, as everywhere else: the list can grow afterwards, and a
+// later detached sweep must credit the cells it has then.
+void charges_after_a_serial_sweep() {
+    Heap heap;
+    heap.track_gc_writes();
+    for (int i = 0; i < 300; ++i) heap.create_object(1, 1);
+    const std::vector<std::uint64_t> cells(100, 7);
+    const auto id = heap.create_collection(EntryKind::List, 2, ElementWidth::W8, cells);
+    const auto dead = heap.create_object(1, 1);
+    for (int i = 0; i < 300; ++i) heap.create_object(1, 1);
+    const auto last = heap.create_object(1, 1);
+    for (std::uint64_t h = 1; h <= last; ++h) {
+        if (h != dead) heap.mark(heap.find(h));
+    }
+    std::uint64_t dropped = 0;
+    heap.sweep_young(0, [&](std::uint64_t, std::uint64_t count) { dropped += count; });
+    check(dropped == 2 && !heap.find(dead), "serial sweep");
+    check(heap.check().empty(), "page charge after a serial sweep");
+    const auto list = heap.find(id);
+    for (int i = 0; i < 1000; ++i) heap.append(list, 7);
+    Heap::SweepBatch batch;
+    check(heap.sweep_pages(batch) == 601 * 2 + 1 + 1100, "credit for a list that grew after a serial sweep");
+    batch.sweep();
+    batch.merge(heap);
+    check(heap.check().empty(), "invariants after both sweeps");
+}
+
 void page_boundaries() {
     for (unsigned count : {1, 254, 255, 256, 257, 511, 512, 513}) {
         Heap heap;
@@ -307,6 +335,7 @@ int main() {
     page_sweep();
     live_cursor();
     page_boundaries();
+    charges_after_a_serial_sweep();
     fallback_charges();
     verify_free_chains();
 }

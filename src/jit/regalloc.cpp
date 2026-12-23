@@ -144,6 +144,8 @@ public:
         build_intervals();
         scan(RegClass::Gpr);
         scan(RegClass::Xmm);
+        fill_loops(RegClass::Gpr);
+        fill_loops(RegClass::Xmm);
         assign_stack();
         return resolve();
     }
@@ -1367,6 +1369,104 @@ private:
         push(split(a, split_position(start, next)), start);
     }
 
+    // ---- registers left over ----------------------------------------------
+
+    // The scan sends a value to memory without knowing which registers the
+    // rest of its loop leaves free: one that only frame states read goes
+    // there at once (used_in_loop), and would be stored on every iteration.
+    // After the scan, each part in memory that starts inside a loop, and is
+    // all of the vreg that the loop keeps in memory, takes a register that
+    // nothing else uses where the part lives in that loop. The part of its
+    // life after the loop stays in memory, so the value is stored where the
+    // loop is left. Inner loops choose first. No value that has a register
+    // loses it.
+    void fill_loops(RegClass cls) {
+        struct Want {
+            std::uint32_t depth;
+            Pos start;
+            std::uint32_t id;
+        };
+        std::vector<Want> wanted;
+        for (std::uint32_t id = 0; id < intervals_.size(); ++id) {
+            const auto& it = intervals_[id];
+            if (it.cls != cls || !it.spilled || it.vreg == kNone || it.ranges.empty()) continue;
+            const auto def = def_inst_[it.vreg];
+            if (def >= 0 && f_.blocks[def_block_[it.vreg]].insts[static_cast<std::size_t>(def)].frame_load) continue;
+            const auto depth = depth_[block_containing(it.start())];
+            if (depth != 0) wanted.push_back({depth, it.start(), id});
+        }
+        if (wanted.empty()) return;
+        std::sort(wanted.begin(), wanted.end(), [](const Want& a, const Want& b) {
+            if (a.depth != b.depth) return a.depth > b.depth;
+            return a.start != b.start ? a.start < b.start : a.id < b.id;
+        });
+
+        cls_ = cls;
+        std::array<std::vector<Range>, 16> taken;
+        const auto by_start = [](const Range& a, const Range& b) { return a.from < b.from; };
+        for (const auto& it : intervals_) {
+            if (it.cls != cls || it.reg < 0) continue;
+            auto& ranges = taken[static_cast<std::size_t>(it.reg)];
+            ranges.insert(ranges.end(), it.ranges.begin(), it.ranges.end());
+        }
+        for (const auto r : regs_mask(cls)) {
+            const auto& fixed = fixed_ranges(r);
+            taken[r].insert(taken[r].end(), fixed.begin(), fixed.end());
+            std::sort(taken[r].begin(), taken[r].end(), by_start);
+        }
+
+        for (const auto& want : wanted) {
+            const Pos start = want.start;
+            const Pos loop_end = innermost_loop_end(start);
+            if (other_part_in_memory(want.id)) continue;
+            std::vector<Range> ranges;
+            for (const auto& range : intervals_[want.id].ranges) {
+                if (range.from >= loop_end) break;
+                ranges.push_back({range.from, std::min(range.to, loop_end)});
+            }
+            const auto free = [&](std::uint8_t r) { return intersection(taken[r], ranges, start) == kNever; };
+            int reg = hint_for(want.id);
+            if (reg < 0 || !free(static_cast<std::uint8_t>(reg))) {
+                reg = -1;
+                for (const auto r : regs_mask(cls)) {
+                    if (free(r)) {
+                        reg = r;
+                        break;
+                    }
+                }
+            }
+            if (reg < 0) continue;
+            if (intervals_[want.id].end() > loop_end) intervals_[split(want.id, loop_end)].spilled = true;
+            intervals_[want.id].spilled = false;
+            intervals_[want.id].reg = reg;
+            auto& own = taken[static_cast<std::size_t>(reg)];
+            own.insert(own.end(), ranges.begin(), ranges.end());
+            std::sort(own.begin(), own.end(), by_start);
+        }
+    }
+
+    // Whether the vreg of part `id` is in memory elsewhere in the innermost
+    // loop around the part's start, or right before it (a call that destroys
+    // the registers makes such parts): a register for this part alone would
+    // cost a load or a store in the loop and save none.
+    bool other_part_in_memory(std::uint32_t id) const {
+        const auto& it = intervals_[id];
+        const Loop& loop = *innermost_loop(it.start());
+        const Pos begin = start_[loop.body.front()], end = start_[loop.body.back() + 1];
+        return std::any_of(parts_[it.vreg].begin(), parts_[it.vreg].end(), [&](std::uint32_t p) {
+            const auto& other = intervals_[p];
+            return p != id && other.spilled && ((other.start() < end && other.end() > begin) || other.end() == it.start());
+        });
+    }
+
+    std::vector<std::uint8_t> regs_mask(RegClass cls) const {
+        std::vector<std::uint8_t> regs;
+        for (std::uint8_t r = 0; r < 16; ++r) {
+            if ((allocatable(f_, cls) >> r) & 1U) regs.push_back(r);
+        }
+        return regs;
+    }
+
     // ---- stack locations --------------------------------------------------
 
     void assign_stack() {
@@ -1411,30 +1511,83 @@ private:
             has_stack_[v] = true;
         }
 
-        // Native slots by lifetime hull: a slot is free again once the hull of
-        // its last vreg has ended.
-        std::sort(native.begin(), native.end(), [&](std::uint32_t a, std::uint32_t b) {
-            const Pos sa = life_[a].front().from, sb = life_[b].front().from;
+        // The vregs left for native slots, and the phis among them. A phi and
+        // an input whose lifetimes never overlap share a slot, so the edge
+        // between them needs no copy from memory to memory: first the phis
+        // of the edges that run most often. Every vreg of a web has a
+        // lifetime apart from all the others of the web, as those that share
+        // a frame slot have.
+        std::vector<std::uint32_t> web(f_.vreg_count, kNone);  // a vreg that stands for its web, by links
+        std::unordered_map<std::uint32_t, std::map<Pos, Pos>> lives;  // by that vreg
+        for (const auto v : native) {
+            web[v] = v;
+            auto& life = lives[v];
+            for (const auto& r : life_[v]) life.emplace_hint(life.end(), r.from, r.to);
+        }
+        const auto web_of = [&](std::uint32_t v) {
+            while (web[v] != v) {
+                web[v] = web[web[v]];
+                v = web[v];
+            }
+            return v;
+        };
+        const auto overlap = [](const std::map<Pos, Pos>& a, const std::map<Pos, Pos>& b) {
+            return std::any_of(a.begin(), a.end(), [&](const auto& r) {
+                const auto next = b.lower_bound(r.first);
+                return (next != b.end() && next->first < r.second) ||
+                       (next != b.begin() && std::prev(next)->second > r.first);
+            });
+        };
+        struct Copy {
+            std::uint32_t depth, phi, input;
+        };
+        std::vector<Copy> copies;
+        for (std::uint32_t b = 0; b < n_; ++b) {
+            for (const auto& phi : f_.blocks[b].phis) {
+                if (web[phi.def.id] == kNone) continue;
+                for (std::size_t k = 0; k < phi.inputs.size(); ++k) {
+                    const auto input = phi.inputs[k].id;
+                    if (web[input] == kNone || input == phi.def.id) continue;
+                    copies.push_back({std::min(depth_[f_.blocks[b].preds[k]], depth_[b]), phi.def.id, input});
+                }
+            }
+        }
+        std::stable_sort(copies.begin(), copies.end(), [](const Copy& a, const Copy& b) { return a.depth > b.depth; });
+        for (const auto& copy : copies) {
+            auto into = web_of(copy.phi), from = web_of(copy.input);
+            if (into == from) continue;
+            if (lives[into].size() < lives[from].size()) std::swap(into, from);
+            auto& kept = lives[into];
+            auto& moved = lives[from];
+            if (overlap(moved, kept)) continue;
+            kept.merge(moved);
+            lives.erase(from);
+            web[from] = into;
+        }
+
+        // Each web, by its first position, takes the first slot no web in it
+        // is live with. A web's holes hold other webs, so sharing does not
+        // make the native frame grow the way the hulls of webs would.
+        std::vector<std::uint32_t> webs;
+        for (const auto v : native) {
+            if (web_of(v) == v) webs.push_back(v);
+        }
+        std::sort(webs.begin(), webs.end(), [&](std::uint32_t a, std::uint32_t b) {
+            const Pos sa = lives[a].begin()->first, sb = lives[b].begin()->first;
             return sa != sb ? sa < sb : a < b;
         });
-        using Busy = std::pair<Pos, std::uint32_t>;
-        std::priority_queue<Busy, std::vector<Busy>, std::greater<Busy>> busy;
-        std::priority_queue<std::uint32_t, std::vector<std::uint32_t>, std::greater<std::uint32_t>> free;
+        std::vector<std::map<Pos, Pos>> slots;
+        std::vector<std::uint32_t> slot_of(f_.vreg_count, kNone);
+        for (const auto w : webs) {
+            std::uint32_t slot = 0;
+            while (slot < slots.size() && overlap(lives[w], slots[slot])) ++slot;
+            if (slot == slots.size()) slots.emplace_back();
+            slots[slot].merge(lives[w]);
+            slot_of[w] = slot;
+        }
+        stack_slots_ = static_cast<std::uint32_t>(slots.size());
         for (const auto v : native) {
-            const Pos from = life_[v].front().from;
-            while (!busy.empty() && busy.top().first <= from) {
-                free.push(busy.top().second);
-                busy.pop();
-            }
-            std::uint32_t slot;
-            if (free.empty()) {
-                slot = stack_slots_++;
-            } else {
-                slot = free.top();
-                free.pop();
-            }
-            busy.push({life_[v].back().to, slot});
-            stack_loc_[v] = {LocKind::Stack, slot};
+            stack_loc_[v] = {LocKind::Stack, slot_of[web_of(v)]};
             has_stack_[v] = true;
         }
     }
@@ -1638,6 +1791,10 @@ private:
                     if (parts_[d].empty()) continue;
                     const auto from = location_at(phi.inputs[pred_index_[b][k]].id, edge);
                     const auto to = location_at(d, entry);
+                    // An input stored at its definition is in the phi's slot
+                    // already when the two share one.
+                    const auto input = phi.inputs[pred_index_[b][k]].id;
+                    if (stored_once[input] && to == stack_loc_[input]) continue;
                     if (!(from == to)) moves.push_back({from, to, phi.def.cls, d});
                 }
                 out.edges.push_back(ordered(moves, spare, spare_used));

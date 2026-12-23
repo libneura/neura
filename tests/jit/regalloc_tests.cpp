@@ -383,6 +383,134 @@ void state_only_phis_leave_the_loop_registers_test() {
     expect(state_in_register == 0, "state-only phis: no phi that only a state and the exit read is in a register");
 }
 
+// The same values around a body that leaves registers free: the loop keeps
+// each of them in a register, reads and writes no memory, and they are stored
+// where the loop is left, since a call after it destroys every register. One
+// is computed in the loop and read by a frame state and the phi alone.
+void state_only_phis_take_registers_left_over_test(RegClass cls) {
+    Builder b;
+    const auto entry = b.block(), header = b.block(1), body = b.block(1), exit = b.block();
+    b.edge(entry, header);
+    b.edge(header, body);
+    b.edge(header, exit);
+    b.edge(body, header);
+    constexpr std::size_t kState = 3;
+    std::vector<VReg> initial, phis, next;
+    for (std::size_t i = 0; i < kState; ++i) {
+        initial.push_back(b.value(cls));
+        phis.push_back(b.value(cls, static_cast<std::int32_t>(i)));
+        next.push_back(b.value(cls));
+        b.inst(entry, {reg(initial[i])}, {});
+    }
+    const auto n0 = b.gpr(), n = b.gpr(), n1 = b.gpr();
+    b.inst(entry, {reg(n0)}, {});
+    for (std::size_t i = 0; i < kState; ++i) b.phi(header, phis[i], {initial[i], next[i]});
+    b.phi(header, n, {n0, n1});
+    std::vector<Operand> states, after;
+    for (std::size_t i = 0; i < kState; ++i) {
+        states.push_back(any(phis[i]));
+        after.push_back(any(phis[i]));
+    }
+    b.inst(header, {}, {reg(n)}, states);
+    for (std::size_t i = 0; i < kState; ++i) b.inst(body, {reg(next[i])}, {reg(n)}, states);
+    b.inst(body, {reg(n1)}, {reg(n)});
+    auto& call = b.inst(exit, {}, {}, states);
+    call.clobbers_gpr = kDesignGpr;
+    call.clobbers_xmm = kDesignXmm;
+    b.inst(exit, {}, after);
+    const std::string name = cls == RegClass::Gpr ? "left over gpr: " : "left over xmm: ";
+    const auto a = verified(b.f, name + "allocation");
+    if (a.blocks.size() != 4) return;
+    std::size_t loop_memory = 0, exit_stores = 0;
+    const auto count = [](const std::vector<Move>& moves) {
+        return static_cast<std::size_t>(std::count_if(moves.begin(), moves.end(), [](const Move& m) {
+            return m.from.kind != LocKind::Reg || m.to.kind != LocKind::Reg;
+        }));
+    };
+    for (const auto block : {header, body}) {
+        for (const auto& inst : a.blocks[block].insts) {
+            loop_memory += count(inst.before) + count(inst.after);
+            for (const auto& l : inst.defs) loop_memory += l.kind != LocKind::Reg ? 1 : 0;
+        }
+    }
+    loop_memory += count(a.blocks[body].edges[0]) + count(a.blocks[header].edges[0]);
+    const auto stores = [](const std::vector<Move>& moves) {
+        return static_cast<std::size_t>(
+            std::count_if(moves.begin(), moves.end(), [](const Move& m) { return m.to.kind != LocKind::Reg; }));
+    };
+    exit_stores = stores(a.blocks[header].edges[1]);
+    for (const auto& inst : a.blocks[exit].insts) exit_stores += stores(inst.before);
+    expect(loop_memory == 0, name + "the loop reads or writes memory " + std::to_string(loop_memory) + " times");
+    expect(exit_stores == kState, name + "the exit stores each value once, not " + std::to_string(exit_stores) + " values");
+}
+
+// Values that a loop with a call keeps in memory, each redefined on one side
+// of a branch and passed on by the other: the merge's phi, the loop's phi and
+// their inputs never live at once, so they share a native slot and neither
+// the merge nor the back edge copies memory to memory.
+void phis_in_memory_share_a_slot_test(RegClass cls) {
+    Builder b;
+    const auto entry = b.block(), header = b.block(1), side = b.block(1);
+    // `past` and `latch` split the edges past the side block and to the head.
+    const auto past = b.block(1), merge = b.block(1), latch = b.block(1), exit = b.block();
+    b.edge(entry, header);
+    b.edge(header, side);
+    b.edge(header, past);
+    b.edge(past, merge);
+    b.edge(side, merge);
+    b.edge(merge, latch);
+    b.edge(latch, header);
+    b.edge(merge, exit);
+    constexpr std::size_t kValues = 6;
+    std::vector<VReg> initial, phis, next, merged;
+    for (std::size_t i = 0; i < kValues; ++i) {
+        initial.push_back(b.value(cls));
+        phis.push_back(b.value(cls));
+        next.push_back(b.value(cls));
+        merged.push_back(b.value(cls));
+        b.inst(entry, {reg(initial[i])}, {});
+        b.phi(header, phis[i], {initial[i], merged[i]});
+        b.phi(merge, merged[i], {phis[i], next[i]});
+    }
+    std::vector<Operand> states, after;
+    for (std::size_t i = 0; i < kValues; ++i) {
+        states.push_back(any(phis[i]));
+        after.push_back(any(merged[i]));
+    }
+    const auto calls = [&](std::uint32_t block, const std::vector<Operand>& state) {
+        auto& call = b.inst(block, {}, {}, state);
+        call.clobbers_gpr = kDesignGpr;
+        call.clobbers_xmm = kDesignXmm;
+    };
+    calls(header, states);
+    for (std::size_t i = 0; i < kValues; ++i) b.inst(side, {reg(next[i])}, {});
+    // The call keeps the new values in memory too, within a hole of the phis'
+    // lifetimes.
+    std::vector<Operand> redefined;
+    for (const auto v : next) redefined.push_back(any(v));
+    calls(side, redefined);
+    b.inst(past, {}, {});
+    b.inst(latch, {}, {});
+    calls(merge, after);
+    // A frame state is all that names the values: where an instruction read
+    // them, behind the loop too, the scan would give the phis registers.
+    b.inst(exit, {}, {}, after);
+    const std::string name = cls == RegClass::Gpr ? "phis in memory, gpr: " : "phis in memory, xmm: ";
+    const auto a = verified(b.f, name + "allocation");
+    if (a.blocks.size() != 7) return;
+    std::size_t reads = 0;
+    const auto count = [&](const std::vector<Move>& moves) {
+        reads += static_cast<std::size_t>(std::count_if(moves.begin(), moves.end(), [](const Move& m) {
+            return m.from.kind != LocKind::Reg;
+        }));
+    };
+    for (const auto block : {header, side, past, merge, latch}) {
+        for (const auto& edge : a.blocks[block].edges) count(edge);
+    }
+    expect(reads == 0, name + "the loop's edges read memory " + std::to_string(reads) + " times");
+    expect(a.stack_slots == kValues, name + std::to_string(a.stack_slots) + " native slots");
+}
+
 // (a, b) = (b, a) around a loop, and (a, b, c) = (b, c, a): the back edge's
 // moves form a cycle that goes through the scratch register.
 void cycle_test(RegClass cls, std::size_t length) {
@@ -1641,6 +1769,75 @@ void planted_test() {
     }
 }
 
+// A frame load reads what the frame held when the function was entered: no
+// other value may have been written to its slot before, by a move, a def or
+// on one way to it.
+void frame_load_test() {
+    const auto G = RegClass::Gpr;
+    const auto load = [](Builder& b, std::uint32_t block, VReg v, std::uint32_t slot) {
+        auto& inst = b.inst(block, {any(v)}, {});
+        inst.frame_load = true;
+        inst.loaded_slot = slot;
+    };
+    {
+        Builder b;
+        const auto e = b.block();
+        const auto v = b.gpr(1), w = b.gpr(1);  // v is slot 0's value and moves to slot 1
+        load(b, e, v, 0);
+        load(b, e, w, 1);
+        b.inst(e, {}, {reg(v), reg(w)});
+        auto a = shaped(b.f);
+        a.blocks[0].insts[0].defs = {in_reg(rax)};
+        a.blocks[0].insts[1].defs = {in_reg(rcx)};
+        a.blocks[0].insts[2].uses = {in_reg(rax), in_reg(rcx)};
+        expect_accepted(b.f, a, "frame load: two values in registers");
+        a.blocks[0].insts[0].after = {{in_reg(rax), in_frame(1), G}};
+        expect_refused(b.f, a, "frame load: after a move into its slot");
+        a.blocks[0].insts[0].after = {};
+        a.blocks[0].insts[0].defs = {in_frame(1)};
+        a.blocks[0].insts[1].after = {{in_frame(1), in_reg(rax), G}};
+        expect_refused(b.f, a, "frame load: after a def in its slot");
+        a.blocks[0].insts[0].defs = {in_reg(rax)};
+        a.blocks[0].insts[1].after = {{in_reg(rax), in_frame(1), G}};
+        expect_accepted(b.f, a, "frame load: before the move into its slot");
+    }
+    {
+        // Its own value may be written to the slot and loaded again.
+        Builder b;
+        const auto e = b.block();
+        const auto v = b.gpr(1), w = b.gpr(1);
+        load(b, e, v, 1);
+        load(b, e, w, 1);
+        b.inst(e, {}, {reg(v), reg(w)});
+        auto a = shaped(b.f);
+        a.blocks[0].insts[0].defs = {in_reg(rax)};
+        a.blocks[0].insts[0].after = {{in_reg(rax), in_frame(1), G}};
+        a.blocks[0].insts[1].defs = {in_reg(rcx)};
+        a.blocks[0].insts[2].uses = {in_reg(rax), in_reg(rcx)};
+        expect_accepted(b.f, a, "frame load: after its own value");
+    }
+    {
+        // One of two ways to the load writes the slot.
+        Builder b;
+        const auto entry = b.block(), left = b.block(), right = b.block(), join = b.block();
+        b.edge(entry, left);
+        b.edge(entry, right);
+        b.edge(left, join);
+        b.edge(right, join);
+        const auto v = b.gpr(0), w = b.gpr();
+        b.inst(entry, {reg(v)}, {});
+        load(b, join, w, 0);
+        b.inst(join, {}, {reg(v), reg(w)});
+        auto a = shaped(b.f);
+        a.blocks[entry].insts[0].defs = {in_reg(rax)};
+        a.blocks[join].insts[0].defs = {in_reg(rcx)};
+        a.blocks[join].insts[1].uses = {in_reg(rax), in_reg(rcx)};
+        expect_accepted(b.f, a, "frame load: no way writes its slot");
+        a.blocks[left].edges[0] = {{in_reg(rax), in_frame(0), G}};
+        expect_refused(b.f, a, "frame load: one way writes its slot");
+    }
+}
+
 // A copy of a value made on an earlier pass through a loop does not hold the
 // value the next pass defines. Each case is refused; the cases the allocation
 // gets right are accepted.
@@ -2086,6 +2283,10 @@ int main(int argc, char** argv) {
     loop_carried_test();
     stored_once_test();
     state_only_phis_leave_the_loop_registers_test();
+    phis_in_memory_share_a_slot_test(RegClass::Gpr);
+    phis_in_memory_share_a_slot_test(RegClass::Xmm);
+    state_only_phis_take_registers_left_over_test(RegClass::Gpr);
+    state_only_phis_take_registers_left_over_test(RegClass::Xmm);
     cycle_test(RegClass::Gpr, 2);
     cycle_test(RegClass::Xmm, 2);
     cycle_test(RegClass::Gpr, 3);
@@ -2100,6 +2301,7 @@ int main(int argc, char** argv) {
     sequencer_test();
     planted_test();
     stale_copy_test();
+    frame_load_test();
     planted_random_test(first, std::min<std::uint64_t>(seeds, 2000));
 
     const auto stats = random_test(first, seeds, true);

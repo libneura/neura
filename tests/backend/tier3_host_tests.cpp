@@ -139,6 +139,7 @@ struct Bench {
     nvm::TierCache interpreted;
     TestHost host;
     std::size_t rounds = 8;
+    std::vector<std::string> arguments;  // in place of the rounds, when there are any
     // Reset before each run.
     std::function<void()> prepare;
 
@@ -153,10 +154,10 @@ struct Bench {
         host.in_place(in_place);
         if (prepare) prepare();
         const auto bindings = nvm::bind(image, host.registry);
-        const std::vector<std::string> arguments(rounds, "x");
+        const auto given = arguments.empty() ? std::vector<std::string>(rounds, "x") : arguments;
         Ended ended;
         try {
-            ended.result = runner ? runner(image, bindings, arguments, limits) : nvm::run(image, bindings, arguments, limits);
+            ended.result = runner ? runner(image, bindings, given, limits) : nvm::run(image, bindings, given, limits);
         } catch (const std::exception& error) {
             ended.error = error.what();
         }
@@ -562,6 +563,120 @@ NEURA_TEST(tier3, a_reused_execution_serves_host_requests_in_place) {
         const auto before = bench.served();
         check_same(bench.run(2, &bench.native, i % 2 == 0, {}, reuse), reference, "reuse " + std::to_string(i));
         if (native_runs()) check_equal(bench.served() != before, i % 2 == 0, "served in place when allowed");
+    }
+}
+
+// --- Loops around requests -------------------------------------------------------------------
+
+// The passes that move, merge or leave out checks and reads of a loop, and
+// the code generator's choice of registers, slots and block order, with a
+// request in every turn (fixtures/native-host/loops.nra).
+struct LoopCase {
+    const char* mode;
+    // A start and an end, and whether the run traps. The program is warmed
+    // up with the first.
+    struct Range {
+        std::int64_t start, end;
+        bool traps;
+    };
+    std::vector<Range> ranges;
+};
+
+const std::vector<LoopCase>& loop_cases() {
+    static const std::vector<LoopCase> cases{
+        {"index",
+         {{0, 30, false}, {3, 31, true}, {-1, 10, true}, {-2147483648LL, 3, true}, {29, 33, true}, {5, 4, true}, {4, 4, false}}},
+        {"late", {{3, 20, true}, {0, 20, true}, {7, 20, true}}},
+        {"walk", {{0, 60, false}, {38, 60, false}, {0, 1, false}, {5, 0, false}}},
+        {"bytes", {{0, 50, false}, {-3, 9, false}, {2, 2, false}}},
+    };
+    return cases;
+}
+
+void set_range(Bench& bench, const LoopCase& loop, const LoopCase::Range& range) {
+    bench.arguments = {loop.mode, std::to_string(range.start), std::to_string(range.end), "20"};
+}
+
+NEURA_TEST(tier3, loops_around_requests_in_place_keep_their_checks_reads_and_exits) {
+    for (const bool optimize : {true, false}) {
+        const auto image = native_host(environment, optimize, "loops.nra");
+        for (const auto& loop : loop_cases()) {
+            Bench bench(image);
+            set_range(bench, loop, loop.ranges.front());
+            bench.warm();
+            for (const auto& range : loop.ranges) {
+                set_range(bench, loop, range);
+                const auto label = std::string(loop.mode) + " from " + std::to_string(range.start) + " to " +
+                                   std::to_string(range.end) + (optimize ? "" : ", not optimized");
+                const auto ended = bench.compare(label);
+                check_equal(!ended.result.completed, range.traps, label + " traps");
+            }
+            set_range(bench, loop, loop.ranges.front());
+            const auto before = bench.served();
+            const auto requests = bench.run(2, &bench.native, true).requests.size();
+            if (native_runs()) {
+                check((bench.served() - before) * 10 >= requests * 7,
+                      std::string(loop.mode) + ": most requests are served in place: " + std::to_string(bench.served() - before) +
+                          " of " + std::to_string(requests));
+            }
+        }
+    }
+}
+
+NEURA_TEST(tier3, loops_around_requests_in_place_stop_inside_a_request) {
+    std::atomic<bool> cancelled{false};
+    for (const auto& loop : loop_cases()) {
+        Bench bench(native_host(environment, true, "loops.nra"));
+        set_range(bench, loop, loop.ranges.front());
+        bench.warm();
+        bench.prepare = [&] { cancelled = false; };
+        const auto watched = [&](nvm::RunLimits& limits) { limits.request_cancelled = &cancelled; };
+        const auto count = bench.compare(std::string(loop.mode) + ", watched", watched).requests.size();
+        check(count > 1, std::string(loop.mode) + " makes requests in its loop");
+        for (const std::size_t at : {std::size_t{0}, std::size_t{1}, count / 2, count - 1}) {
+            const auto label = std::string(loop.mode) + ", request " + std::to_string(at);
+            bench.host.before = [&](std::uint64_t request, const HostRequest&) -> std::optional<HostCompletion> {
+                if (request == at) cancelled = true;
+                return std::nullopt;
+            };
+            check_equal(bench.compare(label + " cancels", watched).error, std::string("request cancelled"), label + " stops the run");
+            // No service of the fixture answers with three elements.
+            bench.host.before = [&](std::uint64_t request, const HostRequest&) -> std::optional<HostCompletion> {
+                if (request != at) return std::nullopt;
+                return HostCompletion::ok(HostValue{0, {}, {word(1), word(1), word(1)}});
+            };
+            const auto refused = bench.compare(label + " has a refused answer");
+            check(!refused.result.completed && refused.result.trap.kind == nvm::TrapKind::InvalidCompletion, label + " traps");
+            bench.host.before = [&](std::uint64_t request, const HostRequest&) -> std::optional<HostCompletion> {
+                if (request == at) throw std::runtime_error("the service failed");
+                return std::nullopt;
+            };
+            check_equal(bench.compare(label + " throws").error, std::string("the service failed"), label + " ends the run");
+        }
+    }
+}
+
+NEURA_TEST(tier3, loops_around_requests_in_place_keep_their_references_over_collections_and_limits) {
+    for (const auto& loop : loop_cases()) {
+        Bench bench(native_host(environment, true, "loops.nra"));
+        set_range(bench, loop, loop.ranges.front());
+        bench.warm();
+        const auto whole = bench.compare(loop.mode);
+        // A small window collects inside most requests and allocations.
+        for (const std::uint64_t window : {1, 8, 40, 300}) {
+            bench.compare(std::string(loop.mode) + ", window " + std::to_string(window),
+                          [&](nvm::RunLimits& limits) { limits.soft_heap_window = window; });
+        }
+        for (std::uint64_t part = 1; part <= 24; ++part) {
+            const auto cells = whole.result.peak_heap_cells * part / 24 + part % 3;
+            bench.compare(std::string(loop.mode) + ", " + std::to_string(cells) + " cells", [&](nvm::RunLimits& limits) {
+                limits.max_heap_cells = cells;
+                limits.soft_heap_window = 8;
+            });
+            const auto steps = whole.result.steps * part / 24 + part % 5;
+            bench.compare(std::string(loop.mode) + ", " + std::to_string(steps) + " steps",
+                          [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
     }
 }
 

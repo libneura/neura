@@ -913,6 +913,11 @@ struct TaskDumpRequest {
     // touches this process-lifetime flag, never an execution or its sink.
     std::atomic_flag* process_signal = nullptr;
 
+    bool waiting() const {
+        const auto order = std::memory_order_relaxed;
+        return requested.load(order) || (process_signal && process_signal->test(order));
+    }
+
     bool take_requested() {
         const auto order = std::memory_order_relaxed;
         const bool local = requested.load(order) && requested.exchange(false, order);

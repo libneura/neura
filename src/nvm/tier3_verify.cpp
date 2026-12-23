@@ -95,6 +95,7 @@ bool needs_state(const Inst& in) {
     case Op::Helper:
     case Op::Call:
     case Op::Return:
+    case Op::FrameEnter:
     case Op::Deopt: return true;
     case Op::Lift: return (in.flags & Checked) != 0;
     default: return heap_check(in.op) || fast_path(in.op);
@@ -111,6 +112,8 @@ bool effect(const Inst& in) {
     case Op::Call:
     case Op::Return:
     case Op::Leave:
+    case Op::FrameEnter:
+    case Op::FrameLeave:
     case Op::Deopt: return true;
     default: return false;
     }
@@ -124,6 +127,8 @@ bool commits(const Inst& in) {
     case Op::StateCall: return (in.flags & CheckReference) == 0;
     case Op::WriteBack:
     case Op::Helper:
+    case Op::FrameEnter:
+    case Op::FrameLeave:
     case Op::Call: return true;
     default: return false;
     }
@@ -143,8 +148,8 @@ const char* name_of(Op op) {
                                   "loadelement", "loadversion", "loadglobal", "select", "storefield", "storeelement",
                                   "storeglobal", "widen", "allocobject", "append", "canon",     "sqrt",
                                   "resultword", "textequal", "textkernel", "fastop", "loopbound", "budgetheld",
-                                  "hostready"};
-    static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(Op::HostReady) + 1);
+                                  "hostready", "frameenter", "frameleave"};
+    static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(Op::FrameLeave) + 1);
     return names[static_cast<int>(op)];
 }
 
@@ -181,6 +186,7 @@ public:
         guards();
         regions();
         entries();
+        frame_cells();
         return violations_;
     }
 
@@ -1593,6 +1599,7 @@ private:
     // --- V8: budgets --------------------------------------------------------------------
 
     void budgets() {
+        const bool tasks = task_variant(f_.variant);
         const auto n = f_.blocks.size();
         std::vector<std::uint64_t> weight(n, 0);
         std::vector<std::uint8_t> starts(n, 0);
@@ -1624,9 +1631,10 @@ private:
                 if (next == succs.size()) {
                     std::uint64_t best = 0;
                     for (const auto s : succs) {
-                        if (!starts[s] && state[s] == 2) best = std::max(best, longest[s]);
+                        if (starts[s] || state[s] != 2) continue;
+                        best = tasks ? packed::larger(best, longest[s]) : std::max(best, longest[s]);
                     }
-                    longest[b] = weight[b] + best;
+                    longest[b] = tasks ? packed::run(weight[b], best) : weight[b] + best;
                     state[b] = 2;
                     stack.pop_back();
                     continue;
@@ -1645,9 +1653,72 @@ private:
             if (!reachable(b)) continue;
             for (const auto id : f_.blocks[b].insts) {
                 const auto& in = f_.insts[id];
-                if ((in.op == Op::Budget || in.op == Op::BudgetHeld) && in.imm < longest[b]) {
+                const auto short_of = [&](std::uint64_t p) {
+                    return tasks ? packed::larger(p, longest[b]) != p : p < longest[b];
+                };
+                if (tasks && in.op == Op::TextKernel && short_of(in.aux)) {
+                    fail("V8", at(id) + " covers less than the longest run to the next Budget");
+                }
+                if ((in.op == Op::Budget || in.op == Op::BudgetHeld) && short_of(in.imm)) {
                     fail("V8", at(id) + " covers " + std::to_string(in.imm) + " blocks, the longest run to the next Budget is " +
                                    std::to_string(longest[b]));
+                }
+            }
+        }
+    }
+
+    // --- V14: the cells of inlined frames ---------------------------------------------------
+    //
+    // In the Tasks variant the live cells hold those of every frame that a
+    // deoptimization would leave on the stack. So on every path from an entry
+    // the FrameEnters less the FrameLeaves come to the cells of the inlined
+    // frames of each state the path reaches, and to nothing at a Return.
+    // Other variants have neither op. A FrameEnter without Charged stands
+    // before a call that is not inlined yet, and charges nothing.
+    void frame_cells() {
+        const auto n = f_.blocks.size();
+        constexpr auto unseen = ~std::uint64_t{0};
+        std::vector<std::uint64_t> at_start(n, unseen);
+        std::vector<std::uint32_t> work;
+        for (const auto& entry : f_.entries) {
+            at_start[entry.ir_block] = 0;
+            work.push_back(entry.ir_block);
+        }
+        while (!work.empty()) {
+            const auto b = work.back();
+            work.pop_back();
+            auto cells = at_start[b];
+            for (const auto id : f_.blocks[b].insts) {
+                const auto& in = f_.insts[id];
+                if ((in.op == Op::FrameEnter || in.op == Op::FrameLeave) && !task_variant(f_.variant)) {
+                    fail("V14", at(id) + " accounts for cells in a run without tasks");
+                }
+                if (task_variant(f_.variant) && in.state != none && in.state < f_.states.size()) {
+                    std::uint64_t held = 0;
+                    std::uint32_t depth = 0;
+                    for (auto s = in.state; f_.states[s].caller != none && ++depth <= 64; s = f_.states[s].caller) {
+                        const auto function = f_.states[s].function;
+                        if (function < image_.functions.size()) held += 1 + image_.functions[function].frame_types.size();
+                        if (f_.states[s].caller >= f_.states.size()) break;
+                    }
+                    if (held != cells) {
+                        fail("V14", at(id) + " has inlined frames of " + std::to_string(held) + " cells where " +
+                                        std::to_string(cells) + " are counted");
+                    }
+                }
+                if (in.op == Op::FrameEnter && (in.flags & Charged) != 0) cells += in.imm;
+                if (in.op == Op::FrameLeave) {
+                    if (in.imm > cells) fail("V14", at(id) + " takes off cells that no frame has");
+                    cells -= std::min(cells, in.imm);
+                }
+            }
+            for (const auto s : f_.blocks[b].succs) {
+                if (at_start[s] == unseen) {
+                    at_start[s] = cells;
+                    work.push_back(s);
+                } else if (at_start[s] != cells) {
+                    fail("V14", "block " + std::to_string(s) + " is reached with " + std::to_string(cells) + " and " +
+                                    std::to_string(at_start[s]) + " cells of inlined frames");
                 }
             }
         }

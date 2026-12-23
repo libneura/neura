@@ -228,6 +228,17 @@ enum class Op : std::uint8_t {
     // The code of a host exit starts with a Branch on it, before anything of
     // its block commits, and its 0 side is the Deopt a host exit always was.
     HostReady,
+    // The heap cells of an inlined frame (Variant::Tasks), as push_frame and
+    // a return account for them. FrameEnter stands in the call block before
+    // its commit: it deoptimizes to the block's entry when `imm` cells do not
+    // fit below the collection threshold (tier 1 then makes the push, with its
+    // collection or its trap), else it adds them to the live cells and the
+    // peak. The builder puts one before every call; the inliner marks those
+    // of the calls it inlines (Charged) and drops the others, whose push
+    // accounts for itself. FrameLeave takes `imm` cells off again, at an
+    // inlined return.
+    FrameEnter,
+    FrameLeave,
 };
 
 enum class FastOpKind : std::uint8_t {
@@ -260,6 +271,7 @@ enum Flag : std::uint16_t {
     Deferred = 16,
     BoundsProven = 32,   // Element access whose bounds were proved without a guard.
     RefWrite = 64,       // Heap write/append whose target field or element can hold a reference.
+    Charged = 128,       // FrameEnter: its call is inlined, so the op stands for the push.
 };
 
 struct Inst {
@@ -409,9 +421,60 @@ struct Entry {
 // per program version and variant. Standard inlines; Profile (--profile)
 // and Checkable (NEURA_TIER_CHECK=1) do not, so that every frame is the
 // reference's at every call and return. Journal keeps its own cache entry:
-// a standard program could overwrite a reference without logging it.
-enum class Variant : std::uint8_t { Standard, Profile, Checkable, SparseFrames, Journal, Concurrent, ConcurrentSparse };
-inline constexpr unsigned variant_count = 7;
+// a standard program could overwrite a reference without logging it. Tasks
+// is for a run with a scheduler (docs/runtime/NVM.md, "Tier 3 with tasks"):
+// its counter C also counts polls, and it accounts for the frames' cells.
+enum class Variant : std::uint8_t {
+    Standard, Profile, Checkable, SparseFrames, Journal, Concurrent, ConcurrentSparse, Tasks
+};
+inline constexpr unsigned variant_count = 8;
+
+constexpr bool task_variant(Variant variant) { return variant == Variant::Tasks; }
+
+// The counter of the Tasks variant: the blocks in the low `step_bits` bits
+// and the polls they made above. The two counts of one activation chain are
+// added, compared and stored as one word: a block that polls adds step + poll.
+//
+// A chain counts at most `chain_steps` blocks before a Budget ends it, so the
+// steps never carry into the polls. A room is one more step than may come,
+// and the polls that may come. The difference d = C + P - room then borrows
+// from the polls when the steps are within the room, which sets d's `guard`
+// bit, and is negative when the polls are too. That needs
+// C + (K - context.K) + P < guard, which `chain_steps`, `run_steps` (the most
+// steps of a P) and `kernel_steps` (the most a TextKernel charges) keep.
+namespace packed {
+inline constexpr unsigned step_bits = 20;
+inline constexpr std::uint64_t poll = std::uint64_t{1} << step_bits;
+inline constexpr std::uint64_t step_mask = poll - 1;
+inline constexpr std::uint64_t guard = poll >> 1;
+inline constexpr std::uint64_t chain_steps = guard >> 1;
+inline constexpr std::uint64_t kernel_steps = guard >> 3;
+inline constexpr std::uint64_t run_steps = guard >> 3;
+// The most polls of a P (an immediate of the machine code holds P), and of
+// the room of a task that no poll can stop.
+inline constexpr std::uint64_t run_polls = std::uint64_t{1} << 10;
+inline constexpr std::uint64_t unbounded_polls = std::uint64_t{1} << 40;
+constexpr std::uint64_t steps(std::uint64_t counter) { return counter & step_mask; }
+constexpr std::uint64_t polls(std::uint64_t counter) { return counter >> step_bits; }
+constexpr std::uint64_t room(std::uint64_t steps, std::uint64_t polls) { return steps + 1 + (polls << step_bits); }
+constexpr bool fits(std::uint64_t used, std::uint64_t room) {
+    const auto difference = used - room;
+    return (difference >> 63) != 0 && (difference & guard) != 0;
+}
+// The larger of each count.
+constexpr std::uint64_t larger(std::uint64_t a, std::uint64_t b) {
+    const auto s = steps(a) > steps(b) ? steps(a) : steps(b);
+    const auto p = polls(a) > polls(b) ? polls(a) : polls(b);
+    return s + (p << step_bits);
+}
+// The counts of a run of blocks: `first`, then `rest`. More steps than the
+// field holds stay at its end, which no budget accepts (run_steps).
+constexpr std::uint64_t run(std::uint64_t first, std::uint64_t rest) {
+    const auto s = steps(first) + steps(rest);
+    return (s < step_mask ? s : step_mask) + ((polls(first) + polls(rest)) << step_bits);
+}
+static_assert(chain_steps + kernel_steps + 2 * run_steps < guard);
+} // namespace packed
 
 constexpr bool concurrent_variant(Variant variant) {
     return variant == Variant::Concurrent || variant == Variant::ConcurrentSparse;
@@ -429,19 +492,19 @@ constexpr bool standard_variant(Variant variant) {
 // only a data pointer, so they invalidate every copied sequence row.
 // Widen uses the typed helper and globals are rescanned at every cut.
 constexpr bool inline_overwrites(Variant variant) {
-    return standard_variant(variant) || concurrent_variant(variant);
+    return standard_variant(variant) || concurrent_variant(variant) || task_variant(variant);
 }
 
 // A fresh object and the new last element of a list have no old edge to log.
 // This does not authorize inline stores into existing fields or elements.
 constexpr bool inline_insertions(Variant variant) {
-    return standard_variant(variant) || variant == Variant::Journal || concurrent_variant(variant);
+    return standard_variant(variant) || variant == Variant::Journal || concurrent_variant(variant) || task_variant(variant);
 }
 
 // Journal does not observe frame traffic. Callees must use the caller's
 // variant, including nested clones, so stores keep the caller's policy.
 constexpr bool fast_calls(Variant variant) {
-    return standard_variant(variant) || variant == Variant::Journal || concurrent_variant(variant);
+    return standard_variant(variant) || variant == Variant::Journal || concurrent_variant(variant) || task_variant(variant);
 }
 
 #ifdef NEURA_TEST_FRAME_HOOKS
@@ -518,7 +581,9 @@ struct Function {
     // Whether the function has an EnterRegion exit (NVR 1.7; from the image,
     // lifted or not, tier2::Region::enters_region): its frame may own storage
     // regions, so its Return goes through the return helper, which releases
-    // them, and native code never pops its frame in place.
+    // them, and native code never pops its frame in place. In the Tasks variant
+    // also a function with a scope-enter exit: the helper refuses a return
+    // with a scope open.
     bool enters_region = false;
     // By SSA value, after place_canons (tier3_float.cpp): 32 or 64 for a
     // value whose bits a frame write canonicalizes in that format (a

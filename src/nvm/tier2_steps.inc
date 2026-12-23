@@ -194,6 +194,9 @@
         while (charged() < allowance) {
             if (finished_ || pending_ || tier0_workspace_.block || !started_ || frames_.empty()) break;
             if (scheduler_ && scheduler_->deciding) break;
+            // A dump names the block each frame is at, which a region or a
+            // program writes back when it ends: tier 1 runs to the poll.
+            if (scheduler_ && limits_.task_dump && limits_.task_dump->waiting()) break;
             auto frame = frames_.back();
             auto& plan = block_plan(frame.function, frame.block);
             const auto* region = region_for(frame.function, frame.block, plan, fleet_admission || !frames_.budgets.empty());

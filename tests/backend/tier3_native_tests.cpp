@@ -165,9 +165,10 @@ NEURA_TEST(tier3, machine_code_of_region_programs_matches_tier_0_under_every_lim
     }
 }
 
-NEURA_TEST(tier3, task_programs_stay_off_machine_code_and_match_tier_0) {
-    // Task images run their programs on the program interpreter (tier 3
-    // never runs with a scheduler).
+NEURA_TEST(tier3, task_programs_under_a_profile_stay_off_machine_code_and_match_tier_0) {
+    // The runs of this file take a profile, under which a run with a
+    // scheduler stays on the program interpreter (tier3_task_tests.cpp has
+    // those that do not).
     for (const auto* name : {"program-tasks", "program-task-alloc"}) {
         const auto image = build_program({tier_program(environment, name)});
         nvm::TierCache cache(image, machine_options());

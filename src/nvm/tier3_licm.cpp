@@ -314,7 +314,9 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
     for (const auto b : loop.body) {
         for (const auto id : f.blocks[b].insts) {
             const auto& in = f.insts[id];
-            if (is_effect(in) && in.op != Op::StoreElement) stable_for_preflight = false;
+            // An inlined frame's cells are no heap entry's.
+            const bool frame_cells = in.op == Op::FrameEnter || in.op == Op::FrameLeave;
+            if (is_effect(in) && in.op != Op::StoreElement && !frame_cells) stable_for_preflight = false;
             if (in.op == Op::CheckIndex && in.operands[1] != none && f.insts[in.operands[1]].op == Op::LoadLength) {
                 has_list_bounds = true;
             }

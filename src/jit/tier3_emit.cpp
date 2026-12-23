@@ -213,7 +213,9 @@ public:
         saved_program_ = spill_base_ + 8 * alloc_.stack_slots;
         std::uint64_t need = std::uint64_t{saved_program_} + 8;
 #if defined(__linux__) && defined(__x86_64__) && !defined(NEURA_TEST_FRAME_HOOKS)
-        if (t3::inline_overwrites(f_.variant) && !f_.inline_kernels && need + 48 <= max_frame_bytes) {
+        // (The table adds steps to C without the polls among them.)
+        if (t3::inline_overwrites(f_.variant) && !t3::task_variant(f_.variant) && !f_.inline_kernels &&
+            need + 48 <= max_frame_bytes) {
             for (std::uint32_t h = 1; h < blocks.size() && !memo_; ++h) memo_ = recurrence(h);
             if (memo_) {
                 need += 32;
@@ -392,7 +394,9 @@ private:
 #ifdef NEURA_TEST_FRAME_HOOKS
         return false;
 #endif
-        if (!t3::inline_overwrites(f_.variant) || f_.uses_float || f_.enters_region || f_.inline_kernels ||
+        // (A probe pushes no frame, whose cells a task's peak must hold.)
+        if (!t3::inline_overwrites(f_.variant) || t3::task_variant(f_.variant) || f_.uses_float || f_.enters_region ||
+            f_.inline_kernels ||
             f_.check_heap || count_operations_ || f_.slot_count > 32 || f_.parameter_count > 8 ||
             f_.max_inline_depth || l_.steps.size() > 256 || !f_.call_widths.contains(f_.function) ||
             f_.call_widths.at(f_.function).size() != f_.parameter_count ||
@@ -1212,6 +1216,27 @@ private:
         }
     }
 
+    // To `fail` unless the count in `scratch` is within the room, which for
+    // the Tasks variant holds the steps and the polls (t3::packed::fits).
+    void check_room(Label fail) {
+        if (t3::task_variant(f_.variant)) {
+            a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::room));
+            a_.jcc(Cond::ns, fail);
+            a_.test(S32, scratch, imm32(t3::packed::guard));
+            a_.jcc(Cond::e, fail);
+            return;
+        }
+        a_.alu(Alu::cmp, S64, scratch, Mem::at(context, off::room));
+        a_.jcc(Cond::a, fail);
+    }
+
+    // The cells of this function's frame off the live cells, as it is popped
+    // (Tasks variant). `scratch` is destroyed.
+    void leave_cells(std::uint64_t cells) {
+        a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::live_cells));
+        a_.alu(Alu::sub, S64, Mem::at(scratch), imm32(cells));
+    }
+
     // value = Canon(value) in `width` bits: ucomis finds a NaN (unordered
     // with itself), and the cold fix loads the canonical NaN.
     void canonicalize(Xmm value, unsigned width) {
@@ -1613,8 +1638,7 @@ private:
                 if (kernel) a_.alu(Alu::add, S64, scratch, gpr(ia.uses[0]));
             }
             if (kernel) a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::K));
-            a_.alu(Alu::cmp, S64, scratch, Mem::at(context, off::room));
-            a_.jcc(Cond::a, stub(inst, ia));
+            check_room(stub(inst, ia));
 #ifdef NEURA_TEST_FRAME_HOOKS
             if (frame_replay_seed_) {
                 // Sample by original continuation and executed block count. The
@@ -1633,6 +1657,12 @@ private:
 #endif
             return;
         }
+        case Kind::FrameEnter: {
+            const Gpr t{ia.temps_gpr.at(0)}, live{ia.temps_gpr.at(1)};
+            enter_cells(step.imm, t, live, stub(inst, ia));
+            return;
+        }
+        case Kind::FrameLeave: leave_cells(step.imm); return;
         case Kind::SwitchCheck: {
             const auto label = stub(inst, ia);
             if (step.imm == 0) {
@@ -1952,6 +1982,7 @@ private:
         a_.lea(S64, end, Mem::at(base, static_cast<std::int32_t>(slots)));
         a_.alu(Alu::cmp, S64, end, Mem::at(record, frame_off::slot_capacity));
         a_.jcc(Cond::a, slow);
+        if (t3::task_variant(f_.variant)) enter_cells(std::uint64_t{slots} + 1, t, header, slow);
         a_.lea(S64, header, Mem::at(size, size, 4));
         a_.shift(Shift::shl, S64, header, Imm8{3});
         a_.alu(Alu::add, S64, header, Mem::at(record, frame_off::headers));
@@ -2016,6 +2047,7 @@ private:
             const auto stacked = a_.label();
             a_.alu(Alu::cmp, S64, frame, Mem::at(context, off::slots));
             a_.jcc(Cond::e, stacked);
+            if (t3::task_variant(f_.variant)) leave_cells(std::uint64_t{f_.slot_count} + 1);
             a_.alu(Alu::add, S64, counter, Imm32{1});
             a_.mov(S64, x64::rax, x64::rsi);
             a_.mov(S64, frame, Mem::at(frame, -16));
@@ -2040,6 +2072,7 @@ private:
         a_.alu(Alu::add, S64, header, Mem::at(record, frame_off::headers));
         a_.alu(Alu::cmp, S8, Mem::at(header, frame_off::boundary), Imm32{0});
         a_.jcc(Cond::ne, slow);
+        if (t3::task_variant(f_.variant)) leave_cells(std::uint64_t{f_.slot_count} + 1);
         a_.mov(S64, t, Mem::at(header, frame_off::base));
         a_.mov(S64, Mem::at(record, frame_off::slot_size), t);
         a_.alu(Alu::sub, S64, size, Imm32{1});
@@ -2258,6 +2291,7 @@ private:
         a_.lea(S64, x64::r9, Mem::at(x64::rsi, static_cast<std::int32_t>(8 * slots)));
         a_.alu(Alu::cmp, S64, x64::r9, Mem::at(context, off::slot_end));
         a_.jcc(Cond::a, fallback);
+        if (t3::task_variant(f_.variant)) enter_cells(std::uint64_t{slots} + 1, x64::r8, x64::rdi, fallback);
         a_.alu(Alu::add, S64, x64::rcx, Imm32{1});
         a_.mov(S64, Mem::at(context, off::native_frames), x64::rcx);
         // The links.
@@ -2590,6 +2624,16 @@ private:
         a_.bind(kept);
     }
 
+    // The cells of a frame that is pushed, as push_frame charges them in a
+    // run with a scheduler: `slow` when they do not fit below the collection
+    // threshold. They take from what small allocations share, whose
+    // allowance ends.
+    void enter_cells(std::uint64_t cells, Gpr t, Gpr live_ptr, Label slow) {
+        cells_fit(cells, t, slow, live_ptr);
+        count_cells(cells, t, live_ptr);
+        discard_object_limit();
+    }
+
     void heap(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
         namespace o3 = nvm::tier3::offsets;
         switch (step.kind) {
@@ -2900,6 +2944,14 @@ private:
         const auto d = gpr(ia.defs[0]);
         const Gpr t1{ia.temps_gpr.at(0)}, t2{ia.temps_gpr.at(1)};
         const auto fail = stub(inst, ia);
+        if (t3::task_variant(f_.variant)) {
+            // The kernel's own steps, which may be many, must not carry into
+            // the polls.
+            a_.mov(S64, scratch, k_next);
+            a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::K));
+            a_.alu(Alu::cmp, S64, scratch, imm32(t3::packed::kernel_steps));
+            a_.jcc(Cond::a, fail);
+        }
         const auto add_p = static_cast<std::uint64_t>(step.index) + pending_;
         if (add_p <= 0x7FFFFFFFULL) {
             a_.lea(S64, scratch, Mem::at(counter, k_next, 1, static_cast<std::int32_t>(add_p)));
@@ -2909,8 +2961,7 @@ private:
             a_.alu(Alu::add, S64, scratch, k_next);
         }
         a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::K));
-        a_.alu(Alu::cmp, S64, scratch, Mem::at(context, off::room));
-        a_.jcc(Cond::a, fail);
+        check_room(fail);
         const auto base_off = static_cast<std::int32_t>(H::inline_data_offset());
         const auto loop = a_.label();
         const auto done = a_.label();
@@ -4529,8 +4580,8 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
                     "LoadLength", "LoadData", "LoadStorage", "LoadElement", "LoadVersion", "LoadGlobal", "Select",
                     "StoreField", "StoreElement", "StoreGlobal", "Widen", "AllocObject", "Append", "Convert",
                     "KernelLoad", "KernelAdd", "Canon", "Sqrt", "Abs", "RotateRight", "ResultWord", "TextEqual", "TextKernel",
-                    "FastOp", "LoopBound", "HostReady"};
-                static_assert(std::size(kind_names) == static_cast<std::size_t>(Kind::HostReady) + 1,
+                    "FastOp", "LoopBound", "HostReady", "FrameEnter", "FrameLeave"};
+                static_assert(std::size(kind_names) == static_cast<std::size_t>(Kind::FrameLeave) + 1,
                               "one name for every step kind");
                 const auto text = mir::describe(lowered.function, allocation, [&](std::uint32_t op) {
                     const auto& step = lowered.steps[op];

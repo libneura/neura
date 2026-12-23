@@ -336,6 +336,11 @@ public:
         f_->variant = variant_;
         f_->inline_kernels = carry_kernel_steps;
         if (!region_.program) return refuse("not a function program");
+        // So that the blocks of no path, those of inlined callees among them,
+        // carry into the polls (packed).
+        if (task_variant(variant_) && image_.functions.at(region_.function).blocks.size() > packed::run_steps) {
+            return refuse("too many blocks to count beside their polls");
+        }
         prepare();
         if (!error_.empty()) return refuse(error_);
         analyse();
@@ -393,6 +398,15 @@ private:
         f_->parameter_count = region_.parameter_count;
         f_->uses_float = region_.uses_float;
         f_->enters_region = region_.enters_region;
+        if (task_variant(variant_)) {
+            // A return with a scope open is tier 1's to refuse. Only a frame
+            // that entered a scope can hold one.
+            for (const auto& block : fn.blocks) {
+                for (const auto& exit : block.exits) {
+                    f_->enters_region |= exit.kind == nvr::ExitKind::Scheduler && exit.scheduler == nvr::SchedulerOp::ScopeEnter;
+                }
+            }
+        }
         // A function with an inline kernel keeps K as an SSA value, and its
         // native code depends on the floating-point environment.
         for (const auto& op : region_.code) {
@@ -862,8 +876,13 @@ private:
         return emit(std::move(in));
     }
 
+    // One completed block and, in the Tasks variant, the poll its exit made.
+    std::uint64_t block_charge(bool polls) const { return 1 + (polls && task_variant(variant_) ? packed::poll : 0); }
+
     void complete_block() {
-        const auto c = counter_add(read(c_var(), cur_), 1);
+        // The program's Poll stands right before the op that completes the
+        // block, which nothing between them can leave.
+        const auto c = counter_add(read(c_var(), cur_), block_charge(std::exchange(polled_, false)));
         def_[cur_][c_var()] = c;
     }
 
@@ -1534,7 +1553,7 @@ private:
             if (op.dst != none) write(op.dst, id, false);
             return false;
         }
-        case Code::Poll: return false;
+        case Code::Poll: polled_ = true; return false;
         case Code::Complete: complete_block(); return false;
         case Code::Leave:
             if (op.flags & tier2::completes) complete_block();
@@ -1695,8 +1714,18 @@ private:
                 }
             }
             if (!call && fast_path(op, exit, arguments)) return true;
+            if (call && task_variant(variant_)) {
+                // Kept only where the call is inlined (Op::FrameEnter).
+                Inst cells;
+                cells.op = Op::FrameEnter;
+                cells.imm = 1 + image_.functions.at(op.a).frame_types.size();
+                cells.flags = Checked | Effect;
+                cells.state = entry_state(op.block);
+                emit(std::move(cells));
+            }
             // The block's step, the commit, and the frame the reference sees.
-            const auto charged = counter_add(read(c_var(), cur_), 1);
+            // A call polls after its push; the callee's counts follow it.
+            const auto charged = counter_add(read(c_var(), cur_), block_charge(call && exit.poll));
             def_[cur_][c_var()] = charged;
             const auto state = commit_state(op.block, charged);
             Inst back;
@@ -2165,6 +2194,7 @@ private:
     // next Budget, or to the end of the activation. Back edges end at a
     // Budget, so every cycle without one is an error.
     void compute_budgets() {
+        const bool tasks = task_variant(variant_);
         const auto n = f_->blocks.size();
         std::vector<std::uint64_t> weight(n, 0);
         std::vector<std::uint8_t> starts(n, 0);
@@ -2193,9 +2223,9 @@ private:
                 if (next == succs.size()) {
                     std::uint64_t best = 0;
                     for (const auto s : succs) {
-                        if (!starts[s]) best = std::max(best, longest[s]);
+                        if (!starts[s]) best = tasks ? packed::larger(best, longest[s]) : std::max(best, longest[s]);
                     }
-                    longest[b] = weight[b] + best;
+                    longest[b] = tasks ? packed::run(weight[b], best) : weight[b] + best;
                     state[b] = 2;
                     stack.pop_back();
                     continue;
@@ -2268,6 +2298,7 @@ private:
     std::uint32_t cur_ = 0;
     std::uint32_t image_block_ = 0;
     std::uint32_t seq_ = 0;
+    bool polled_ = false;
     std::map<std::uint32_t, std::uint64_t> immediates_;
     std::map<std::uint32_t, tier2::Region::Constant> constants_;
     std::vector<std::uint8_t> assigned_;
@@ -2409,7 +2440,7 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
         // A rebuilt loop can cost more to run even when its graph is
         // smaller. Publish only when the specialized loop hoists a heap
         // preflight. Otherwise the generic code retains the loop checks.
-        if (osr && std::ranges::any_of(osr->ir.states, &FrameState::loop_preflight)) {
+        if (osr && detail::budgets_fit(osr->ir) && std::ranges::any_of(osr->ir.states, &FrameState::loop_preflight)) {
             auto generated = jit::native::generate(osr->ir, verify);
             if (generated.failure.empty()) osr->machine = jit::Program::load(generated.code.bytes, generated.failure);
             if (osr->machine) {
@@ -2647,7 +2678,9 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             auto& original = built.program->ir;
             const bool verify = tier3::verify_enabled();
             original.check_heap = verify;
-            original.loop_bounds = options_.loop_bounds || tier3::loop_bounds_enabled();
+            tier3::detail::drop_call_cells(original);
+            // A bound counts turns against a room of steps alone.
+            original.loop_bounds = !tier3::task_variant(variant) && (options_.loop_bounds || tier3::loop_bounds_enabled());
             if (options_.native_passes && tier3::passes_enabled()) {
                 if (machine_code_ && tier3::inline_overwrites(variant) && original.entries.size() > 1) {
                     built.program->function_entry = tier3::specialize_entry(image_, original, 0, verify, checked_loops);
@@ -2664,6 +2697,12 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                 tier3::optimize(image_, original, verify, checked_loops);
             }
             tier3::place_canons(image_, original, verify);
+            if (!tier3::detail::budgets_fit(original)) {
+                built.reason = "a run of blocks between checkpoints is too long to count its polls";
+                built.program.reset();
+            } else if (auto& entry = built.program->function_entry; entry && !tier3::detail::budgets_fit(entry->ir)) {
+                entry.reset();
+            }
         }
         if (built.program && machine_code_) {
             auto& native = *built.program;

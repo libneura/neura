@@ -308,12 +308,24 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
             case Op::CounterAdd: values[id] = operand(0) + in.imm; break;
             case Op::Canon: values[id] = canonical_nan(operand(0), in.type.width); break;
             case Op::Sqrt: values[id] = square_root(operand(0), (in.flags & Deferred) != 0); break;
-            case Op::Budget:
+            case Op::Budget: {
                 // C, the kernel steps charged since the room was computed, and P.
-                if (operand(0) + (in.operands[1] != none ? operand(1) - context.K : 0) + in.imm > context.room) {
+                const auto used = operand(0) + (in.operands[1] != none ? operand(1) - context.K : 0) + in.imm;
+                if (task_variant(fn.variant) ? !packed::fits(used, context.room) : used > context.room) {
                     return deoptimize(in, Reason::Budget);
                 }
                 break;
+            }
+            case Op::FrameEnter: {
+                if ((in.flags & Charged) == 0) throw std::logic_error("tier 3: a call that is not inlined charges its frame's cells");
+                const auto live = *context.live_cells;
+                const auto next = *context.next_collection;
+                if (live > next || in.imm > next - live) return deoptimize(in, Reason::Exits);
+                *context.live_cells = live + in.imm;
+                if (*context.peak_cells < live + in.imm) *context.peak_cells = live + in.imm;
+                break;
+            }
+            case Op::FrameLeave: *context.live_cells -= in.imm; break;
             case Op::BudgetHeld:
                 // A Budget that the loop's LoopBound has shown to hold.
                 if (operand(0) + (in.operands[1] != none ? operand(1) - context.K : 0) + in.imm > context.room) {
@@ -599,7 +611,9 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 const auto entry = operand(1);
                 const auto k_next = operand(2);
                 const auto total = c + (k_next - context.K) + in.aux;
-                if (total > context.room) {
+                if (task_variant(fn.variant)
+                        ? k_next - context.K > packed::kernel_steps || !packed::fits(total, context.room)
+                        : total > context.room) {
                     return deoptimize(in, Reason::Budget);
                 }
                 const auto len = static_cast<std::size_t>(load(entry + Heap::length_offset(), 8));

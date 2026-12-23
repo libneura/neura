@@ -1450,6 +1450,26 @@ private:
         case Op::BudgetHeld:
             // A Budget that holds (tier3_chunk.cpp): nothing to test.
             return;
+        case Op::FrameEnter: {
+            if ((in.flags & t3::Charged) == 0) refuse("the cells of a call that is not inlined");
+            Step step;
+            step.kind = Kind::FrameEnter;
+            step.inst = id;
+            step.imm = in.imm;
+            step.reason = static_cast<std::uint8_t>(t3::Reason::Exits);
+            auto& inst = emit(std::move(step));
+            inst.temps_gpr = 2;
+            add_state(inst, in.state);
+            return;
+        }
+        case Op::FrameLeave: {
+            Step step;
+            step.kind = Kind::FrameLeave;
+            step.inst = id;
+            step.imm = in.imm;
+            emit(std::move(step));
+            return;
+        }
         case Op::LoopBound: {
             const auto counter = use_as(in.operands[2], mir::RegClass::Gpr);
             const auto limit = use_as(in.operands[3], mir::RegClass::Gpr);

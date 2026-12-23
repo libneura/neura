@@ -247,6 +247,7 @@ public:
         total_ = own.ops;
         std::vector<std::uint32_t> chain{root.function};
         inline_into(root, chain, 0, own);
+        detail::drop_call_cells(root);
         detail::remove_unreachable(root);
         detail::compact(root);
         detail::compute_budgets(root);
@@ -775,8 +776,15 @@ private:
         replace_pred(f.blocks[first], entry + ob, x);
 
         // The call block jumps into the callee.
+        std::uint64_t cells = 0;
         {
             auto& insts = f.blocks[x].insts;
+            for (const auto id : insts) {
+                if (f.insts[id].op != Op::FrameEnter) continue;
+                f.insts[id].flags |= Charged;
+                cells = f.insts[id].imm;
+            }
+            if (cells == 0 && task_variant(f.variant)) throw std::logic_error("tier 3: an inlined call without its frame's cells");
             std::erase_if(insts, [&](std::uint32_t id) {
                 return id == site.write_back || id == site.call || id == site.reload || id == site.jump ||
                        id == site.kernel_reload || std::find(site.words.begin(), site.words.end(), id) != site.words.end();
@@ -834,6 +842,17 @@ private:
             add.state = none;
             results.push_back(value);
             counts.push_back(ret);
+            if (cells != 0) {
+                Inst leave;
+                leave.op = Op::FrameLeave;
+                leave.imm = cells;
+                leave.flags = Effect;
+                leave.origin_block = f.insts[ret].origin_block;
+                leave.origin_function = f.insts[ret].origin_function;
+                leave.origin_seq = f.insts[ret].origin_seq;
+                const auto leave_id = add_inst(f, std::move(leave));
+                f.blocks[b].insts.insert(f.blocks[b].insts.end() - 1, leave_id);
+            }
             const auto jump_id = add_inst(f, std::move(jump));
             for (const auto id : made_here) f.blocks[b].insts.push_back(id);
             f.blocks[b].insts.push_back(jump_id);

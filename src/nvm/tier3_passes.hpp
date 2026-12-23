@@ -135,6 +135,12 @@ void compact(Function& f);
 // Recomputes the P of every Budget on the final graph. Throws when a loop has
 // no Budget.
 void compute_budgets(Function& f);
+// Whether the P of every Budget and TextKernel is one the packed counter of
+// the Tasks variant can hold (packed::run_steps, run_polls); true for the
+// other variants.
+bool budgets_fit(const Function& f);
+// Drops the FrameEnter of every call that was not inlined.
+void drop_call_cells(Function& f);
 // Counted loops whose turns run against a bound in place of a Budget
 // (tier3_chunk.cpp): the last pass before compute_budgets.
 bool chunk_counted_loops(Function& f, Counts& counts);

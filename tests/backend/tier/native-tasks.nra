@@ -1,0 +1,185 @@
+// Small programs of tasks whose functions run as native programs
+// (docs/runtime/NVM.md, "Tier 3 with tasks"): loops that poll, calls that are
+// inlined and calls that are not, recursion, allocation beside the frames'
+// cells, returns out of a scope, guards, cancellation, and traps in an inlined
+// callee. The argument chooses one. tests/backend/tier3_task_tests.cpp runs
+// each under many quanta, and every step limit and heap limit.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Guarded as guards;
+
+let Box = class (
+    export let n: int = 0;
+    export let next: Box? = nil;
+);
+
+const mix = func(value: int) -> int => (value * 31 + 7) % 1009;
+
+const twice = func(value: int) -> int {
+    let first = mix(value);
+    return first + mix(first);
+};
+
+const fib = func(n: int) -> int {
+    if (n < 2) { return n; }
+    return fib(n - 1) + fib(n - 2);
+};
+
+const spin = func(start: int, rounds: int) -> int {
+    let total = start;
+    for (let i: int = 0; i < rounds; i++) {
+        total = (total + twice(i)) % 100003;
+    }
+    return total;
+};
+
+const climb = func(rounds: int) -> int {
+    let total = 0;
+    for (let i: int = 0; i < rounds; i++) {
+        total = total + fib(i % 6);
+    }
+    return total;
+};
+
+const boxes = func(rounds: int) -> int {
+    let kept: List<int> = new;
+    let total = 0;
+    for (let i: int = 0; i < rounds; i++) {
+        let box = new Box();
+        box.n = twice(i);
+        kept.append(box.n);
+        total = (total + box.n + kept[i / 2]) % 100003;
+    }
+    return total;
+};
+
+const quotient = func(value: int, by: int) -> int => value / by;
+
+const failing = func(rounds: int, bad: int) -> int {
+    let total = 0;
+    for (let i: int = 0; i < rounds; i++) {
+        total = total + quotient(1000, bad - i);
+    }
+    return total;
+};
+
+const early = func(value: int) -> int {
+    scope {
+        let child = spawn twice(value);
+        if (value % 2 == 0) { return child.join(); }
+    }
+    return mix(value);
+};
+
+const bump = func(guard: guards.Guarded<Box>, rounds: int) -> void {
+    for (let i: int = 0; i < rounds; i++) {
+        guard.with<bool>(func(state: Box) -> bool {
+            let before = state.n;
+            let ignored = spin(before, 3);
+            state.n = before + 1;
+            return true;
+        });
+    }
+};
+
+const until_cancelled = func(rounds: int) -> int {
+    let done = 0;
+    for (let i: int = 0; i < rounds; i++) {
+        if (cancellation.requested()) { return done; }
+        done = done + twice(i) % 7;
+    }
+    return done;
+};
+
+const send_all = func(out: channels.Sender<int>, count: int) -> void {
+    for (let i: int = 0; i < count; i++) {
+        out.send(twice(i));
+    }
+};
+
+const value_of = func(r: channels.Received<int>) -> int => match (r) {
+    channels.Received.Value(value) => mix(value),
+    channels.Received.Closed => -1,
+    channels.Received.Cancelled => -2,
+};
+
+const receive_all = func(incoming: channels.Receiver<int>, count: int) -> int {
+    let total = 0;
+    for (let i: int = 0; i < count; i++) {
+        total = total + value_of(incoming.receive());
+    }
+    return total;
+};
+
+const run_mode = func(mode: string) -> int {
+    let answer = 0;
+    if (mode == "loops") {
+        scope {
+            let a = spawn spin(1, 14);
+            let b = spawn spin(2, 9);
+            answer = spin(3, 12) + a.join() * 3 + b.join() * 5;
+        }
+    } else if (mode == "alone") {
+        answer = spin(1, 25) + climb(12);
+    } else if (mode == "recursion") {
+        scope {
+            let a = spawn climb(9);
+            let b = spawn climb(7);
+            answer = fib(7) + a.join() * 3 + b.join() * 5;
+        }
+    } else if (mode == "heap") {
+        scope {
+            let a = spawn boxes(12);
+            let b = spawn climb(6);
+            answer = boxes(9) + a.join() * 3 + b.join() * 5;
+        }
+    } else if (mode == "spawns") {
+        for (let i: int = 0; i < 6; i++) {
+            scope {
+                let a = spawn twice(i);
+                let b = spawn fib(i);
+                answer = answer + a.join() + b.join() + mix(i);
+            }
+        }
+    } else if (mode == "scopes") {
+        for (let i: int = 0; i < 8; i++) {
+            answer = answer + early(i);
+        }
+    } else if (mode == "guards") {
+        let guard = guards.create<Box>(func -> Box => new Box());
+        scope {
+            spawn bump(guard, 4);
+            spawn bump(guard, 3);
+            answer = spin(1, 8);
+        }
+        answer = answer + guard.with<int>(func(state: Box) -> int => state.n);
+    } else if (mode == "channels") {
+        let (out, incoming, closer) = channels.open<int>(2);
+        scope {
+            spawn send_all(out, 12);
+            answer = receive_all(incoming, 12);
+        }
+    } else if (mode == "cancel") {
+        scope (group) {
+            let a = spawn until_cancelled(40);
+            answer = spin(1, 6);
+            group.cancel();
+            answer = answer + a.join();
+        }
+    } else if (mode == "trap") {
+        scope {
+            let a = spawn failing(20, 7);
+            answer = spin(1, 30) + a.join();
+        }
+    }
+    return answer;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(args[0] + " " + run_mode(args[0]).to_string());
+        return program.ExitCode.Ok;
+    };
+);

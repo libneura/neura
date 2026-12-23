@@ -1,6 +1,7 @@
 #include "client_socket.hpp"
 #include "platform/socket.hpp"
 #include <algorithm>
+#include <cerrno>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -39,6 +40,12 @@ std::uint64_t process_id() {
 // Cancellations end a wait themselves. This is for a system on which a
 // connection that is still being opened cannot be shut down.
 constexpr int cancellation_interval = 50;
+// The code of a socket call for an address family that this machine lacks.
+#ifdef _WIN32
+constexpr int family_unsupported = WSAEAFNOSUPPORT;
+#else
+constexpr int family_unsupported = EAFNOSUPPORT;
+#endif
 } // namespace
 
 Cancellation::Cancellation() : owner_(process_id()) {}
@@ -353,7 +360,7 @@ NativeSocket connect(const std::string& host, std::int32_t port, Clock::time_poi
 #endif
     }
     error = host_error::connection_refused;
-    bool rejected_address = false, allowed_candidate = false;
+    bool rejected_address = false, allowed_candidate = false, attempted = false;
     for (const auto* entry = found; entry; entry = entry->ai_next) {
         if (cancellation && cancellation->requested()) {
             error = host_error::cancelled;
@@ -380,9 +387,12 @@ NativeSocket connect(const std::string& host, std::int32_t port, Clock::time_poi
         }
         const auto descriptor = ::socket(entry->ai_family, SOCK_STREAM, 0);
         if (descriptor == invalid_native_socket) {
-            error = error_code(platform::last_socket_error().code);
+            // A family that this machine lacks must not hide why another address failed.
+            const auto code = platform::last_socket_error().code;
+            if (!attempted || code != family_unsupported) error = error_code(code);
             continue;
         }
+        attempted = true;
         if (prepare_socket(descriptor)) {
             if (::connect(descriptor, entry->ai_addr, static_cast<int>(entry->ai_addrlen)) == 0) return descriptor;
             const auto problem = platform::last_socket_error();

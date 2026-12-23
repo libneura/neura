@@ -342,6 +342,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Fixed
 
+- On a machine without IPv6, a connection to `localhost` that fails reports why `127.0.0.1` failed, such as `ConnectionRefused`. It reported `InvalidInput`, the error of the IPv6 address that could not be tried. HTTP client fetches do the same.
 - With `--isolation=in-process`, which is experimental and off by default, the server host could end after a client closed a connection, for example one on which a request had trapped or reached its deadline, and lost memory with each closed connection. It now does neither. The default isolation was not affected.
 - With `--isolation=in-process`, which is experimental and off by default, a request that used a static array could fail because of a static array of an earlier request on the same connection. Each request now makes its own.
 - With `neura-server-host --isolation=in-process`, each request has its own limit of 16 overlapping HTTP client fetches, as in a worker process. All requests shared one limit, so handlers that fetch in parallel got `Busy` under load. Overlapped TLS connects that an ended request left unfinished no longer count against a later one.

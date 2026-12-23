@@ -1097,6 +1097,13 @@ int new_socket(int family) {
     return descriptor;
 }
 
+// Sets the error of a connection attempt that got no socket. On a machine
+// without IPv6 the "::1" of "localhost" must not hide why 127.0.0.1 failed:
+// `error` is not_found until an address has failed.
+void note_socket_failure(std::uint32_t& error) {
+    if (errno != EAFNOSUPPORT || error == host_error::not_found) error = host_error::from_errno(errno);
+}
+
 bool drain_zerocopy_notices(int descriptor);
 
 // Waits for `events` on `descriptor`. Returns 1 when ready, 0 on timeout,
@@ -1136,7 +1143,7 @@ int connect_one(const addrinfo& address, std::chrono::steady_clock::time_point d
                 std::uint32_t& error) {
     const int descriptor = new_socket(address.ai_family);
     if (descriptor < 0) {
-        error = host_error::from_errno(errno);
+        note_socket_failure(error);
         return -1;
     }
     if (!set_blocking(descriptor, false)) {
@@ -1294,7 +1301,7 @@ Started start_next(Connecting& connecting) {
         connecting.next = connecting.next->ai_next;
         const int descriptor = new_socket(address.ai_family);
         if (descriptor < 0) {
-            connecting.error = host_error::from_errno(errno);
+            note_socket_failure(connecting.error);
             continue;
         }
         if (!set_blocking(descriptor, false)) {

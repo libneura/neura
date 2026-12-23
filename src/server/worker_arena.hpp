@@ -1,10 +1,10 @@
 #pragma once
 
-// A bump allocator for the life of a one-shot request worker (Linux with
-// glibc). The worker runs one request and exits, so what it frees need not be
-// reused: after activation an allocation advances a pointer in a private
-// region and free does nothing, and glibc's locks, bins and the copies of the
-// zygote's written heap pages they cause are not paid for.
+// An allocator for the life of a one-shot request worker (Linux with glibc).
+// The worker runs one request and exits, so its memory need not go back: after
+// activation an allocation takes a block of its size that the thread freed, or
+// advances a pointer in a private region, and glibc's locks, bins and the
+// copies of the zygote's written heap pages they cause are not paid for.
 //
 // The program that links worker_arena.cpp has its own malloc family, which
 // the shared libraries use too. Until activate_worker_arena it only forwards
@@ -12,9 +12,9 @@
 //
 // After activation:
 //  - an allocation below worker_arena_large bytes comes from the region, at
-//    most worker_arena_bytes in all; past that, and for large ones, from
-//    glibc, and freeing those works as before, so a request that churns
-//    holds at most the region more than before;
+//    most worker_arena_bytes in all, and freeing it keeps it for the thread's
+//    next allocation of its size class; past the region, and for large ones,
+//    glibc serves, and freeing those works as before;
 //  - freeing a block allocated before activation does nothing: the worker
 //    has no use for the memory, and writing it would copy the zygote's page.
 

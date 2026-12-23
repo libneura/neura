@@ -35,6 +35,7 @@
 #include "nvm/tier3.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <optional>
 #include <span>
 #include <cstdio>
@@ -3726,9 +3727,20 @@ private:
             // checked code below, whose failure branches go to unreachable().
             switch (in.op) {
             case Opcode::Multiply:
-                if (o.has_b) a_.imul(S64, d, o.b);
-                else a_.imul(S64, d, d, imm32(step.b_value));
-                mask(d, w);
+                // The low half of a product depends on the operands' low
+                // halves alone, and a 32-bit result clears the rest.
+                {
+                    const auto size = w == 32 ? S32 : S64;
+                    if (o.has_b) {
+                        a_.imul(size, d, o.b);
+                    } else if (std::has_single_bit(step.b_value)) {
+                        const auto count = static_cast<std::uint8_t>(std::countr_zero(step.b_value));
+                        if (count != 0 || size == S32) shift_left(size, d, count);
+                    } else {
+                        a_.imul(size, d, d, imm32(step.b_value));
+                    }
+                }
+                if (w != 32) mask(d, w);
                 return;
             case Opcode::Negate:
                 a_.neg(S64, d);
@@ -3916,6 +3928,11 @@ private:
         case Opcode::ShiftLeft:
         case Opcode::ShiftRight: return shift(in, step, o, fail);
         case Opcode::Index:
+            if (step.sign_index) {
+                if (w == 32) a_.movsxd(d, o.a);
+                else sign_extend(d, w, fits_a);
+                return;
+            }
             if (signed_op && step.checked) {
                 a_.bit(Bit::bt, S64, d, Imm8{static_cast<std::uint8_t>(w - 1)});
                 a_.jcc(Cond::b, fail());
@@ -4213,6 +4230,13 @@ private:
         mask(d, w);
     }
 
+    // r <<= count at `size`; the 32-bit form clears the upper half, a count
+    // of 0 included.
+    void shift_left(Size size, Gpr r, std::uint8_t count) {
+        if (count != 0) a_.shift(Shift::shl, size, r, Imm8{count});
+        else a_.mov(size, r, r);
+    }
+
     template <typename Fail>
     void shift(const lift::Instruction& in, const Step& step, const Operands& o, const Fail& fail) {
         const unsigned w = in.width;
@@ -4228,6 +4252,10 @@ private:
             const auto d = o.d;
             const auto count = Imm8{static_cast<std::uint8_t>(c)};
             if (left) {
+                if (w == 32) {
+                    shift_left(S32, d, count.value);
+                    return;
+                }
                 if (c != 0) a_.shift(Shift::shl, S64, d, count);
                 mask(d, w);
             } else if (!in.is_signed) {

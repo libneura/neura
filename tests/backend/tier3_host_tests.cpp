@@ -680,4 +680,89 @@ NEURA_TEST(tier3, loops_around_requests_in_place_keep_their_references_over_coll
     }
 }
 
+// --- Going on after a return, around requests ------------------------------------------------
+
+// The callers of a call that left native code go on in it one after the
+// other (State::tier3_go_on) and make requests of their own there
+// (fixtures/native-host/chain.nra). A request in such a caller is answered,
+// refused, cancelled, late or failed as at tier 0.
+NEURA_TEST(tier3, callers_that_go_on_in_native_code_make_requests_as_the_reference_does) {
+    Bench bench(native_host(environment, true, "chain.nra"));
+    std::atomic<bool> cancelled{false};
+    bench.prepare = [&] { cancelled = false; };
+    bench.warm();
+    const auto continued = [&] { return bench.native.statistics().native.continued; };
+    bench.rounds = 3;
+    const auto before = continued();
+    const auto served = bench.served();
+    const auto whole = bench.compare("no limit");
+    if (native_runs()) {
+        check(bench.served() > served, "requests are served in place");
+        check(continued() - before > 2 * 3 * 7 / 2, "callers go on: " + std::to_string(continued() - before));
+    }
+    const Adjust concurrent = [](nvm::RunLimits& limits) { limits.gc = nvm::GCMode::Concurrent; };
+    for (int i = 0; i < 3; ++i) check_same(bench.compare("concurrent collection", concurrent), whole, "the collector's mode");
+    const Adjust watched = [&](nvm::RunLimits& limits) { limits.request_cancelled = &cancelled; };
+    const auto count = whole.requests.size();
+    for (std::uint64_t at = 0; at < count; ++at) {
+        const auto name = " request " + std::to_string(at);
+        const auto answer = [&](const std::function<void()>& act) {
+            bench.host.before = [&, act](std::uint64_t request, const HostRequest&) -> std::optional<HostCompletion> {
+                if (request == at) act();
+                return std::nullopt;
+            };
+        };
+        answer([&] { cancelled = true; });
+        check_equal(bench.compare("cancelled in" + name, watched).error, std::string("request cancelled"), "the run stops");
+        answer([] { throw std::runtime_error("the service failed"); });
+        check_equal(bench.compare("a failure in" + name).error, std::string("the service failed"), "the run fails");
+        answer([] { std::fesetround(FE_UPWARD); });
+        bench.compare("rounding changed in" + name);
+        bench.host.before = [&](std::uint64_t request, const HostRequest&) -> std::optional<HostCompletion> {
+            return request == at ? std::optional(HostCompletion::ok(text("bytes"))) : std::nullopt;
+        };
+        bench.compare("a refused answer to" + name);
+    }
+    bench.host.before = nullptr;
+    bench.rounds = 1;
+    const auto one = bench.compare("one round");
+    for (std::uint64_t steps = 1; steps <= one.result.steps + 1; ++steps) {
+        bench.compare(std::to_string(steps) + " steps", [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+    }
+    for (std::uint64_t cells = 1; cells <= one.result.peak_heap_cells + 1; cells += 1 + cells / 40) {
+        bench.compare(std::to_string(cells) + " cells", [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
+    }
+    for (std::uint64_t handles = 1; handles <= 120; ++handles) {
+        bench.compare(std::to_string(handles) + " handles", [&](nvm::RunLimits& limits) { limits.max_handles = handles; });
+    }
+}
+
+// An execution that is used again starts from the image's state, whether the
+// run before it ended or stopped in a caller that had gone on.
+NEURA_TEST(tier3, a_reused_execution_goes_on_in_native_code) {
+    Bench bench(native_host(environment, true, "chain.nra"));
+    std::atomic<bool> cancelled{false};
+    bench.prepare = [&] { cancelled = false; };
+    bench.warm();
+    nvm::ReusableRunner runner;
+    const Runner reuse = [&](const nvr::Image& image, const nvm::Bindings& bindings, std::span<const std::string>,
+                             const nvm::RunLimits& limits) { return runner.run(image, bindings, limits); };
+    const Adjust watched = [&](nvm::RunLimits& limits) { limits.request_cancelled = &cancelled; };
+    bench.rounds = 0;  // the runner passes no arguments: five rounds
+    const auto reference = bench.run(0, nullptr, false, watched);
+    check(reference.error.empty() && reference.requests.size() > 8, "the program ends: " + reference.error);
+    for (std::uint64_t i = 0; i < 12; ++i) {
+        const auto before = bench.native.statistics().native.continued;
+        bench.host.before = nullptr;
+        check_same(bench.run(2, &bench.native, i % 3 != 0, watched, reuse), reference, "reuse " + std::to_string(i));
+        if (native_runs()) check(bench.native.statistics().native.continued > before, "the reused run goes on");
+        bench.host.before = [&](std::uint64_t request, const HostRequest&) -> std::optional<HostCompletion> {
+            if (request == i) cancelled = true;
+            return std::nullopt;
+        };
+        const auto stopped = bench.run(0, nullptr, false, watched);
+        check_same(bench.run(2, &bench.native, i % 3 != 0, watched, reuse), stopped, "stopped " + std::to_string(i));
+    }
+}
+
 } // namespace neura::testing

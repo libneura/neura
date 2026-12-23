@@ -432,7 +432,11 @@ std::vector<std::string> shut_down(const Installation& installation, const std::
     for (;;) {
         still.clear();
         for (const auto& generation : waiting) {
-            if (running(installation, generation)) still.push_back(generation);
+            // A supervisor stops answering some milliseconds before it exits;
+            // it holds its lock to the end.
+            if (running(installation, generation) || supervisor_holds_lock(installation, generation)) {
+                still.push_back(generation);
+            }
         }
         if (still.empty() || Clock::now() >= deadline) break;
         std::this_thread::sleep_for(Millis(50));

@@ -188,7 +188,7 @@ Every failure is an `Error.Custom` whose detail is an `SqlError`: its `kind`, th
 | `ConnectionFailed` | A connection could not be opened |
 | `ConnectionLost` | The connection failed during a statement |
 | `TimedOut` | The request's deadline interrupted the statement, or an acquire waited S-10 |
-| `Unsupported` | A column type that does not convert; a PostgreSQL pool in a build without the provider |
+| `Unsupported` | A column type that does not convert; a PostgreSQL `COPY` from or to the client; a PostgreSQL pool in a build without the provider |
 | `CapabilityDenied` | No host pools: `neura run` without `--sql-pool`, or a host without pools |
 | `TooLarge` | A page above S-11 rows, or a page or a statement above the channel's 1 MiB; a value, parameter or statement text above the pool's bound on one value, or a statement that needs more memory than SQLite may hold in the host ([Memory bounds](#memory-bounds)) |
 | `Busy` | SQLite's lock is held past the busy timeout; PostgreSQL is out of resources |
@@ -203,9 +203,17 @@ Retrying is the application's decision; the library and the host retry nothing.
 
 ## Deadlines and leases
 
-Each statement runs on a host thread with the request's deadline. SQLite's busy timeout is the time left until the deadline (60 s under `neura run` and `neura test`, which have no deadline), and a progress handler interrupts a running statement when it passes. PostgreSQL statements are sent with libpq in non-blocking mode; at the deadline the host sends `PQcancel` (`PQcancelBlocking`) and reads what the server still sends. Either way the call fails with `TimedOut` and the host answers the request with 504.
+Each statement runs on a host thread with the request's deadline. SQLite's busy timeout is the time left until the deadline (60 s under `neura run` and `neura test`, which have no deadline), and a progress handler interrupts a running statement when it passes. PostgreSQL statements are sent with libpq in non-blocking mode; at the deadline the host asks the server to cancel the statement, over a connection of its own as PostgreSQL's protocol requires, and closes the statement's connection. Either way the call fails with `TimedOut` and the host answers the request with 504.
+
+The cancel request has one second in all. When the server does not confirm it in that time, because its host or a proxy no longer answers, the host waits no longer. The statement can then run on at the server, where the host cannot reach it: set the server's `statement_timeout` for the pool's role to bound it there. `connect_timeout` in the pool's URL limits connecting, and does not lengthen this second.
+
+A connection is not used again after a cancel request, also when the server confirmed it. The request names a server process and not a statement, and a pooler or proxy may confirm it before the server has it; it would then end a statement of the next request. Its place in the pool is free at once, the next lease opens a connection, and later calls on the interrupted lease fail with `ConnectionLost`.
 
 The host keeps a session per request. When the request ends, by a response, an error, a trap or the deadline, the host closes the request's cursors, rolls back its open transactions, resets each connection (`DISCARD ALL` on PostgreSQL; on SQLite, no statement left and no transaction) and returns it to its pool. A connection whose state is unknown, one that failed after `COMMIT`, and an SQLite connection a lease left with session state (see below) are closed instead. Calls a program makes after its response has been sent fail with `ConnectionLost`, because the request's channel is closed by then.
+
+On PostgreSQL the reset travels with the statement that ends the lease, when the library knows which one that is: `Pool.query_one` and `Pool.query_page` in a read-only request announce their only statement, and `Pool.begin` announces that the lease ends with the commit. `DISCARD ALL` then goes out in the same round trip, after a synchronization point of its own, so the server answers the statement or the `COMMIT` before it starts on the reset, and an error before that point does not hide the reset's own result. The connection returns to its pool only when the server has confirmed that `DISCARD ALL` and nothing was sent after it; otherwise the host sends the full reset in its own round trips, as for every other lease, and closes the connection when that fails. A statement sent on the lease after the announced end finds a reset session with the same access rights.
+
+The announcement is a value of the wait argument of `neura.sql.acquire` that the library passes and no member of `Std.Data.Sql` lets a program choose. An image made by hand can pass it, and gains nothing but an earlier reset of its own lease: the wait is the pool's S-10, a read-only lease stays read-only before and after the reset, and the host alone decides, from the server's answers, whether the connection may serve another request.
 
 A handle is a number valid in one execution; a number the session did not hand out, or one already released, is `InvalidInput`.
 
@@ -219,7 +227,9 @@ the connection when the lease ends.
 
 On PostgreSQL the host starts each standalone query and each explicit transaction with
 `BEGIN READ ONLY` and takes the first snapshot before submitting application SQL. PostgreSQL
-then fixes the transaction's access mode. The extended protocol accepts one statement, beginning
+then fixes the transaction's access mode. A standalone query travels in one pipeline segment with
+its `BEGIN READ ONLY`, its first snapshot and its `ROLLBACK`: when the transaction cannot be
+started, the server skips the query. The extended protocol accepts one statement, beginning
 with `SELECT`, `WITH`, `VALUES`, `TABLE` or `SHOW` after whitespace and comments. Use the SQL
 transaction API rather than transaction-control statements. Standalone reads roll back after the
 result is consumed or closed; reset discards session state before reuse. Read-only transactions
@@ -244,6 +254,8 @@ An SQLite pool reaches one file: the database its URL names, with its `-wal` and
 A refused statement fails with `PermissionDenied` and SQLite's text, `not authorized` or `authorization denied`, which names no file.
 
 On PostgreSQL, what a statement reaches is the server's: `COPY ... FROM PROGRAM`, `COPY ... TO` a file and the server's file functions run on the database server, as its operating-system user, and only for roles the server allows; they never reach the host's files. Grant a pool's role no more than its program needs.
+
+`COPY ... FROM STDIN` and `COPY ... TO STDOUT` move data between the server and the client's connection, and a statement of this library has no way to carry that data. They fail with `Unsupported` when the server announces the transfer, in a migration too, or with `TimedOut` when the deadline comes first; use `INSERT`, `query_page` or a cursor. The host then gives the connection up, since what the server still sends for a `COPY` cannot be told apart safely from the answer to a later statement: later calls on that lease fail with `ConnectionLost`, an open transaction is rolled back, and the next lease gets another connection. `COPY ... FROM STDIN` stores nothing. `COPY ... TO STDOUT` is cancelled first; outside a transaction, a query with side effects inside it may have finished before that.
 
 A connection is lent to one lease at a time, and a lease must not leave state behind for the next. A statement that changes session state marks its connection: a pragma that writes (such as `PRAGMA foreign_keys = OFF`; the pragmas that take an argument only to read, `table_info`, `table_xinfo`, `table_list`, `index_info`, `index_xinfo`, `index_list`, `foreign_key_list`, `foreign_key_check`, `integrity_check` and `quick_check`, do not), or a temporary table, index, view, trigger or virtual table. When the lease ends, the pool closes a marked connection instead of keeping it, and the next lease gets a fresh one with WAL mode and `foreign_keys` on. A statement is marked when it is prepared, so one that then fails marks its connection too. Migrations run on the same connections under the same rules.
 
@@ -287,7 +299,7 @@ The SQL services are host services like any other: with `--record-dir` each requ
 | Service | Arguments | Success |
 | --- | --- | --- |
 | `neura.sql.pool` | Pool name | none; `NotFound` (1) without such a pool |
-| `neura.sql.acquire` | Pool name, wait in nanoseconds (`int64`; 0 or less: the pool's S-10) | Connection handle (`int64`) |
+| `neura.sql.acquire` | Pool name, wait in nanoseconds (`int64`; 0 or less: the pool's S-10; -2^63+1 and -2^63+2 also announce that the lease ends with its first statement or with the commit of its transaction) | Connection handle (`int64`) |
 | `neura.sql.release` | Connection handle | none |
 | `neura.sql.begin`, `commit`, `rollback` | Connection handle | none |
 | `neura.sql.execute` | Connection handle, SQL text, values | Affected rows (`int64`) |
@@ -307,7 +319,7 @@ SQLite 3.54.1 is compiled in by default (`NEURA_ENABLE_SQL`, on). The build take
 
 The PostgreSQL provider needs `-DNEURA_ENABLE_POSTGRES=ON` with `NEURA_ENABLE_SERVER_TLS`, `-DNEURA_LIBPQ_SOURCE=<postgresql-18.7>` and `-DNEURA_LIBPQ_BUILD=<its configured build tree>`, which holds the static `libpq.a`, `libpgcommon_shlib.a` and `libpgport_shlib.a` built against the pinned OpenSSL. Without it a PostgreSQL pool fails the start with `Unsupported`. The release archives of every target have the provider; [`packaging/build-server-components.sh`](https://github.com/libneura/neura/blob/main/packaging/build-server-components.sh) builds the three static libraries over its OpenSSL, with the configure options [the server host page](Server-Host#release-archives) lists.
 
-The `server-sql` test runs the example backend with curl and the lease, deadline, migration and replay probes on SQLite. `server-sql-postgres` runs them against PostgreSQL 16, 17 and 18 in Docker, by image digest, with host networking on 127.0.0.1; it exists only in a build with the provider (`-DNEURA_ENABLE_POSTGRES=ON`) and is skipped there without Docker.
+The `server-sql` test runs the example backend with curl and the lease, deadline, migration and replay probes on SQLite. `server-sql-postgres` runs them against PostgreSQL 16, 17 and 18 in Docker, by image digest, with host networking on 127.0.0.1; it exists only in a build with the provider (`-DNEURA_ENABLE_POSTGRES=ON`) and is skipped there without Docker. `tests/server/sql_host_test.py --postgres --postgres-bin <directory>` runs them against the server programs in a directory instead. They include `neura_sql_postgres_lease_tests`, which puts an error, a delay and a lost connection at every step of a lease. No test in the repository puts a connection pooler between the host and the server. A pooler must support pipelined extended-protocol messages, as PgBouncer 1.22 does, and must use session pooling: with transaction pooling, `DISCARD ALL` can reach another server session than the statements before it.
 
 ## Not in 0.3.1
 

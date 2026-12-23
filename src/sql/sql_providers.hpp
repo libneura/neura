@@ -12,8 +12,11 @@ bool bound_sqlite_memory();
 // returns a failure.
 Status open_sqlite(const PoolConfig& config, const Wait& wait, std::unique_ptr<Connection>& connection);
 // The same for postgresql:// URLs and key=value strings. In a build without
-// NEURA_ENABLE_POSTGRES it answers Unsupported.
-Status open_postgres(const PoolConfig& config, const Wait& wait, std::unique_ptr<Connection>& connection);
+// NEURA_ENABLE_POSTGRES it answers Unsupported. When `wait` ends after the
+// server was reached, the unfinished connection is left in `connecting`; a
+// call that is given one goes on with it. It is empty after every other end.
+Status open_postgres(const PoolConfig& config, const Wait& wait, std::unique_ptr<Connecting>& connecting,
+                     std::unique_ptr<Connection>& connection);
 // Checks a PostgreSQL connection string without connecting: it parses, it
 // holds no password, and it lowers sslmode only for a loopback host.
 Status check_postgres_url(const PoolConfig& config);

@@ -135,89 +135,89 @@ The following public declarations are taken from the module source; each links t
   Combines the names and values. Tagged `.Pure`.
 - **Sql.Row** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L840)
   The columns and values, such as "Row(id=7, name='bolt')". Tagged `.Pure`.
-- **Sql** · [`export const Pool = class`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L918)
+- **Sql** · [`export const Pool = class`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L930)
   A pool the host declares, by name. Pools come from `pool(name)` or `Std.App.Context.sql_pool`; the connections stay in the host. Since 0.3.0.
-- **Sql.Pool** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L920)
+- **Sql.Pool** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L932)
   The pool's name in the host's configuration.
-- **Sql.Pool** · [`export const init = func(pool_name: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L923)
+- **Sql.Pool** · [`export const init = func(pool_name: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L935)
   Names a pool; use `pool(name)`, which checks that the host has it.
-- **Sql.Pool** · [`export const acquire = func -> Result<Connection>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L930)
+- **Sql.Pool** · [`export const acquire = func -> Result<Connection>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L942)
   Leases a connection, waiting at most the pool's S-10 timeout. PoolExhausted when too many acquires already wait, TimedOut after the wait. Tagged `.NoDiscard`.
-- **Sql.Pool** · [`export const begin = func -> Result<Transaction>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L940)
+- **Sql.Pool** · [`export const begin = func -> Result<Transaction>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L947)
   Leases a connection and begins a transaction on it; closing the transaction also returns the connection. Tagged `.NoDiscard`.
-- **Sql.Pool** · [`export const execute = func(text: string, parameters: ...) -> Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L949)
+- **Sql.Pool** · [`export const execute = func(text: string, parameters: ...) -> Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L956)
   Runs one statement on a connection of its own and returns the affected row count. Tagged `.NoDiscard`.
-- **Sql.Pool** · [`export const query_one = func(text: string, parameters: ...) -> Result<Row>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L962)
+- **Sql.Pool** · [`export const query_one = func(text: string, parameters: ...) -> Result<Row>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L969)
   The first row of a query on a connection of its own, or NotFound. Tagged `.NoDiscard`.
-- **Sql.Pool** · [`export const query_page = func(text: string, limit: int, parameters: ...) -> Result<immutable.ImmutableList<Row>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L976)
+- **Sql.Pool** · [`export const query_page = func(text: string, limit: int, parameters: ...) -> Result<immutable.ImmutableList<Row>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L983)
   At most `limit` rows of a query on a connection of its own. A limit above the pool's page (S-11) is TooLarge. Tagged `.NoDiscard`.
-- **Sql.Pool** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L990)
+- **Sql.Pool** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L997)
   The pool's name, such as "Pool(main)"; the host keeps its URL and password. Tagged `.Pure`.
-- **Sql.Pool** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L994)
+- **Sql.Pool** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1001)
   Equal names. Tagged `.Pure`.
-- **Sql.Pool** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1003)
+- **Sql.Pool** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1010)
   The name's hash. Tagged `.Pure`.
-- **Sql** · [`export let pool = func(name: string) -> Result<Pool>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1008)
+- **Sql** · [`export let pool = func(name: string) -> Result<Pool>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1015)
   The pool named `name`, or NotFound when the host has none; CapabilityDenied without a host. Tagged `.NoDiscard`.
-- **Sql** · [`export const Connection = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1052)
+- **Sql** · [`export const Connection = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1059)
   A leased connection. `close` returns it to the pool, rolling back any transaction left open; after close every operation fails with InvalidInput. Statements run one at a time; while a cursor is open on the connection, other statements fail with InvalidInput. Made by `Pool.acquire`; its constructor is internal. Tagged `.NoDiscard(reason: "a connection must be closed")`, `.NotThreadSafe`. Since 0.3.0.
-- **Sql.Connection** · [`export last pool_name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1054)
+- **Sql.Connection** · [`export last pool_name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1061)
   The pool's name.
-- **Sql.Connection** · [`export const is_open = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1073)
+- **Sql.Connection** · [`export const is_open = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1080)
   Whether `close` has not been called. Tagged `.Pure`.
-- **Sql.Connection** · [`export const execute = func(text: string, parameters: ...) -> Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1077)
+- **Sql.Connection** · [`export const execute = func(text: string, parameters: ...) -> Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1084)
   Runs one statement and returns the affected row count (0 for a query). Tagged `.NoDiscard`.
-- **Sql.Connection** · [`export const execute_values = func(text: string, values: List<Value>) -> Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1087)
+- **Sql.Connection** · [`export const execute_values = func(text: string, values: List<Value>) -> Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1094)
   Runs one statement with a list of parameter values. Tagged `.NoDiscard`.
-- **Sql.Connection** · [`export const query_one = func(text: string, parameters: ...) -> Result<Row>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1094)
+- **Sql.Connection** · [`export const query_one = func(text: string, parameters: ...) -> Result<Row>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1101)
   The first row of a query, or NotFound. Tagged `.NoDiscard`.
-- **Sql.Connection** · [`export const query_page = func(text: string, limit: int, parameters: ...) -> Result<immutable.ImmutableList<Row>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1105)
+- **Sql.Connection** · [`export const query_page = func(text: string, limit: int, parameters: ...) -> Result<immutable.ImmutableList<Row>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1112)
   At most `limit` rows of a query. A limit of 0 runs it and returns no row; a limit above the pool's page (S-11) is TooLarge. Tagged `.NoDiscard`.
-- **Sql.Connection** · [`export const query_page_values = func(text: string, limit: int, values: List<Value>) -> Result<immutable.ImmutableList<Row>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1116)
+- **Sql.Connection** · [`export const query_page_values = func(text: string, limit: int, values: List<Value>) -> Result<immutable.ImmutableList<Row>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1123)
   At most `limit` rows of a query with a list of parameter values. Tagged `.NoDiscard`.
-- **Sql.Connection** · [`export const open_cursor = func(text: string, parameters: ...) -> Result<Cursor>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1124)
+- **Sql.Connection** · [`export const open_cursor = func(text: string, parameters: ...) -> Result<Cursor>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1131)
   Runs a query whose rows are fetched in pages through the cursor, which must be closed. Tagged `.NoDiscard`.
-- **Sql.Connection** · [`export const begin = func -> Result<Transaction>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1135)
+- **Sql.Connection** · [`export const begin = func -> Result<Transaction>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1142)
   Begins a transaction on this connection; closing the transaction leaves the connection open. A second transaction while one is open is InvalidInput. Tagged `.NoDiscard`.
-- **Sql.Connection** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1141)
+- **Sql.Connection** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1148)
   Returns the connection to its pool. Closing again does nothing and returns Ok.
-- **Sql.Connection** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1152)
+- **Sql.Connection** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1159)
   The pool and state, such as "Connection(main, open)"; never the URL or a password. Tagged `.Pure`.
-- **Sql** · [`export const Transaction = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1161)
+- **Sql** · [`export const Transaction = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1168)
   A transaction. It ends by `commit` or by `close`: `close` without a commit rolls back; after a commit that returned Ok, `close` only releases. A failed commit has rolled back, except OutcomeUnknown: the connection failed after COMMIT was sent, nothing is retried, and the connection is discarded. After the end every statement fails with InvalidInput. Tagged `.NoDiscard(reason: "a transaction must be closed")`, `.NotThreadSafe`. Since 0.3.0.
-- **Sql.Transaction** · [`export last pool_name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1165)
+- **Sql.Transaction** · [`export last pool_name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1172)
   The pool's name.
-- **Sql.Transaction** · [`export const is_active = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1183)
+- **Sql.Transaction** · [`export const is_active = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1190)
   Whether neither commit, rollback nor close has ended it. Tagged `.Pure`.
-- **Sql.Transaction** · [`export const execute = func(text: string, parameters: ...) -> Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1187)
+- **Sql.Transaction** · [`export const execute = func(text: string, parameters: ...) -> Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1194)
   Runs one statement and returns the affected row count. Tagged `.NoDiscard`.
-- **Sql.Transaction** · [`export const query_one = func(text: string, parameters: ...) -> Result<Row>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1197)
+- **Sql.Transaction** · [`export const query_one = func(text: string, parameters: ...) -> Result<Row>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1204)
   The first row of a query, or NotFound. Tagged `.NoDiscard`.
-- **Sql.Transaction** · [`export const query_page = func(text: string, limit: int, parameters: ...) -> Result<immutable.ImmutableList<Row>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1207)
+- **Sql.Transaction** · [`export const query_page = func(text: string, limit: int, parameters: ...) -> Result<immutable.ImmutableList<Row>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1214)
   At most `limit` rows of a query. Tagged `.NoDiscard`.
-- **Sql.Transaction** · [`export const open_cursor = func(text: string, parameters: ...) -> Result<Cursor>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1218)
+- **Sql.Transaction** · [`export const open_cursor = func(text: string, parameters: ...) -> Result<Cursor>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1225)
   A cursor over a query's rows, within the transaction. Tagged `.NoDiscard`.
-- **Sql.Transaction** · [`export const commit = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1229)
+- **Sql.Transaction** · [`export const commit = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1236)
   Commits. Err means the transaction rolled back, or for OutcomeUnknown that its outcome is unknown; either way it has ended. Tagged `.NoDiscard`.
-- **Sql.Transaction** · [`export const rollback = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1240)
+- **Sql.Transaction** · [`export const rollback = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1247)
   Rolls back. Tagged `.NoDiscard`.
-- **Sql.Transaction** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1251)
+- **Sql.Transaction** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1258)
   Rolls back unless it was committed or rolled back, and returns the connection when the transaction came from `Pool.begin`. Closing again does nothing and returns Ok.
-- **Sql.Transaction** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1278)
+- **Sql.Transaction** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1285)
   The pool and state, such as "Transaction(main, active)". Tagged `.Pure`.
-- **Sql** · [`export let in_transaction = func<T>(on: Pool, body: func(Transaction) -> Result<T>) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1285)
+- **Sql** · [`export let in_transaction = func<T>(on: Pool, body: func(Transaction) -> Result<T>) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1292)
   Runs `body` in a transaction of its own connection: commits when it returns Ok, rolls back when it returns Err, and returns the connection either way. The commit's error replaces an Ok. Tagged `.NoDiscard`.
-- **Sql** · [`export const Cursor = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1325)
+- **Sql** · [`export const Cursor = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1332)
   The rows of a query read in pages. `close` ends the statement; the connection takes other statements only after it. Tagged `.NoDiscard(reason: "a cursor must be closed")`, `.NotThreadSafe`. Since 0.3.0.
-- **Sql.Cursor** · [`export last columns: Columns`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1329)
+- **Sql.Cursor** · [`export last columns: Columns`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1336)
   The column names.
-- **Sql.Cursor** · [`export const has_more = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1344)
+- **Sql.Cursor** · [`export const has_more = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1351)
   Whether rows may remain to fetch. Tagged `.Pure`.
-- **Sql.Cursor** · [`export const fetch = func(max: int) -> Result<immutable.ImmutableList<Row>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1349)
+- **Sql.Cursor** · [`export const fetch = func(max: int) -> Result<immutable.ImmutableList<Row>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1356)
   Up to `max` further rows; an empty list at the end. A `max` above the pool's page (S-11) is TooLarge. Tagged `.NoDiscard`.
-- **Sql.Cursor** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1368)
+- **Sql.Cursor** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1375)
   Ends the statement. Closing again does nothing and returns Ok.
-- **Sql.Cursor** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1379)
+- **Sql.Cursor** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1386)
   The columns and state, such as "Cursor(id, name; open)". Tagged `.Pure`.
 <!-- END SOURCE API -->
 

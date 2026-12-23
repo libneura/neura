@@ -75,6 +75,12 @@ public:
                          bool& more) = 0;
 };
 
+// What ends a lease, as far as its holder announced it with
+// neura.sql.acquire: nothing, its first statement, or the end of its
+// transaction. A provider may send the reset of an announced end along with
+// it; what follows on the lease anyway then runs on the reset connection.
+enum class LeaseUse { Open, Statement, Transaction };
+
 class Connection {
 public:
     virtual ~Connection() = default;
@@ -88,6 +94,9 @@ public:
     // Makes every later statement and transaction of this lease read-only
     // at the database (a GET or HEAD request's lease); reset() undoes it.
     virtual Status set_read_only(const Wait& wait) = 0;
+    // What this lease is for; reset() undoes it. A hint: a provider that
+    // gains nothing from it ignores it.
+    virtual void set_use(LeaseUse) {}
     // OutcomeUnknown when the connection failed after COMMIT was sent.
     virtual Status commit(const Wait& wait) = 0;
     virtual Status rollback(const Wait& wait) = 0;
@@ -101,6 +110,13 @@ public:
     virtual bool usable() const = 0;
     // The database: "sqlite" or "postgresql".
     virtual std::string_view provider() const = 0;
+};
+
+// A connection to a server that is still being set up: nothing of a request
+// is in it, so any request can go on with it.
+class Connecting {
+public:
+    virtual ~Connecting() = default;
 };
 
 enum class MigrateMode { Manual, OnStart };
@@ -168,13 +184,22 @@ public:
     std::size_t open_count() const;
 
 private:
-    Status connect(const Wait& wait, std::unique_ptr<Connection>& connection);
+    // A connection being set up, and when that began.
+    struct Unfinished {
+        std::unique_ptr<Connecting> connecting;
+        Clock::time_point started;
+    };
+
+    // Goes on with `unfinished`, or begins a connection. What the caller's
+    // time was too short for is in `unfinished` afterwards.
+    Status connect(const Wait& wait, Unfinished& unfinished, std::unique_ptr<Connection>& connection);
 
     PoolConfig config_;
     mutable std::mutex mutex_;
     std::condition_variable available_;
     std::vector<std::unique_ptr<Connection>> idle_;
-    std::size_t open_ = 0;
+    std::vector<Unfinished> unfinished_; // Oldest first.
+    std::size_t open_ = 0;               // Leased, idle and unfinished ones.
     std::size_t waiting_ = 0;
 };
 

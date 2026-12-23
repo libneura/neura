@@ -67,11 +67,25 @@ std::size_t Pool::open_count() const {
     return open_;
 }
 
-Status Pool::connect(const Wait& wait, std::unique_ptr<Connection>& connection) {
-    auto status = is_sqlite_url(config_.url) ? open_sqlite(config_, wait, connection)
-                                             : open_postgres(config_, wait, connection);
-    if (!status.ok()) connection.reset();
-    return status;
+// The time a new connection has in all, over the requests that wait for it.
+constexpr auto connect_limit = std::chrono::seconds(10);
+
+Status Pool::connect(const Wait& wait, Unfinished& unfinished, std::unique_ptr<Connection>& connection) {
+    for (;;) {
+        // A connection that an earlier request began can have been lost or
+        // have stood still since: its failure says nothing about a new one.
+        const bool resumed = unfinished.connecting != nullptr;
+        if (!resumed) unfinished.started = Clock::now();
+        Wait limited = wait;
+        limited.deadline = std::min(wait.deadline, unfinished.started + connect_limit);
+        const auto status = is_sqlite_url(config_.url)
+                                ? open_sqlite(config_, limited, connection)
+                                : open_postgres(config_, limited, unfinished.connecting, connection);
+        if (status.ok()) return status;
+        connection.reset();
+        if (Clock::now() >= unfinished.started + connect_limit) unfinished.connecting.reset();
+        if (!resumed || unfinished.connecting || wait.cancel_requested() || wait.expired()) return status;
+    }
 }
 
 Status Pool::acquire(const Wait& wait, std::chrono::nanoseconds limit, std::unique_ptr<Connection>& connection) {
@@ -88,15 +102,22 @@ Status Pool::acquire(const Wait& wait, std::chrono::nanoseconds limit, std::uniq
             }
             --open_;
         }
-        if (open_ < config_.max_connections) {
-            ++open_;
+        if (!unfinished_.empty() || open_ < config_.max_connections) {
+            Unfinished unfinished;
+            if (unfinished_.empty()) {
+                ++open_;
+            } else {
+                unfinished = std::move(unfinished_.front());
+                unfinished_.erase(unfinished_.begin());
+            }
             lock.unlock();
-            Wait connect_wait = wait;
-            connect_wait.deadline = std::min(wait.deadline, Clock::now() + std::chrono::seconds(10));
-            auto status = connect(connect_wait, connection);
+            auto status = connect(wait, unfinished, connection);
             if (!status.ok()) {
                 lock.lock();
-                --open_;
+                // Kept, so that requests whose time is shorter than the
+                // server needs to accept a connection get one in the end.
+                if (unfinished.connecting) unfinished_.push_back(std::move(unfinished));
+                else --open_;
                 available_.notify_one();
             }
             return status;
@@ -109,7 +130,8 @@ Status Pool::acquire(const Wait& wait, std::chrono::nanoseconds limit, std::uniq
         ++waiting_;
         platform::before_blocking();
         const bool woke = available_.wait_until(lock, deadline, [&] {
-            return !idle_.empty() || open_ < config_.max_connections || wait.cancel_requested();
+            return !idle_.empty() || !unfinished_.empty() || open_ < config_.max_connections ||
+                   wait.cancel_requested();
         });
         --waiting_;
         if (wait.cancel_requested()) return wait.interrupted();
@@ -457,6 +479,8 @@ SqlAnswer Session::call(SqlOperation operation, const std::vector<HostValue>& ar
                 return answer(made);
             }
         }
+        if (requested == nvm::sql_acquire_for_statement) connection->set_use(LeaseUse::Statement);
+        if (requested == nvm::sql_acquire_for_transaction) connection->set_use(LeaseUse::Transaction);
         const auto handle = next_handle_++;
         leases_[handle] = Lease{pool, std::move(connection), false, 0};
         return answer_value(HostValue{static_cast<std::uint64_t>(handle), {}, {}});

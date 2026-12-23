@@ -106,7 +106,7 @@ std::uint64_t lookup(const Context& context, std::uint64_t handle) {
     if (page >= table->count) return 0;
     const auto address = reinterpret_cast<std::uintptr_t>(table->pages[page]);
     if (address == 0) return 0;
-    return load(address + Heap::page_entries_offset() + 8 * (handle & Heap::handle_page_mask()), 8);
+    return load(load(address + Heap::page_entries_offset(), 8) + 8 * (handle & Heap::handle_page_mask()), 8);
 }
 
 bool passes(const TypeTest& test, std::uint64_t entry) {
@@ -149,25 +149,28 @@ bool allocate_inline(Context& context, std::uint32_t layout, std::uint64_t field
     if (page == 0) return false;
     const auto c = Heap::allocator_class_of(bytes);
     const auto size = Heap::allocator_class_size(c);
-    auto* block = static_cast<unsigned char*>(words.free[c]);
-    if (block == nullptr && static_cast<std::size_t>(words.end[c] - words.next[c]) < size) return false;
+    if (words.next[c] == words.end[c] && words.free[c] == nullptr) return false;
     // Every condition holds: what Blocks::allocate, the new object's
     // initialization, store_new() and the executor's count do.
-    if (block != nullptr) {
-        std::memcpy(&words.free[c], block, sizeof(void*));
-    } else {
-        block = words.next[c];
-        words.next[c] += size;
+    if (words.next[c] == words.end[c]) {
+        // The next free run becomes the bump range (Heap::NativeAllocator).
+        const auto run = reinterpret_cast<std::uintptr_t>(words.free[c]);
+        const auto start = run & ~std::uintptr_t{1};
+        words.next[c] = reinterpret_cast<unsigned char*>(start);
+        words.end[c] = reinterpret_cast<unsigned char*>(
+            start != run ? start + size : static_cast<std::uintptr_t>(load(start + 8, 8)));
+        words.free[c] = reinterpret_cast<void*>(static_cast<std::uintptr_t>(load(start, 8)));
     }
+    auto* block = words.next[c];
+    words.next[c] += size;
     const auto address = reinterpret_cast<std::uintptr_t>(block);
     store(address, 8, std::uint64_t{0x08080000} | (std::uint64_t{layout} << 32));
     store(address + Heap::count_offset(), 8, fields);
     store(address + Heap::identity_offset(), 8, 0);
     const auto zeroed = (fields + 63) / 64 + fields;
     if (zeroed != 0) std::memset(block + Heap::initialized_offset(), 0, static_cast<std::size_t>(8 * zeroed));
-    store(page + Heap::page_entries_offset() + 8 * (h & Heap::handle_page_mask()), 8, address);
-    if (h < table->flat_limit) store(reinterpret_cast<std::uintptr_t>(table->flat) + 8 * h, 8, address);
-    store(page + Heap::page_live_offset(), 8, load(page + Heap::page_live_offset(), 8) + 1);
+    store(load(page + Heap::page_entries_offset(), 8) + 8 * (h & Heap::handle_page_mask()), 8, address);
+    store(page + Heap::page_counts_offset(), 8, load(page + Heap::page_counts_offset(), 8) + Heap::page_count(cells));
     if (context.gc_sequence_write)
         store(page + Heap::page_charge_offset(), 8, load(page + Heap::page_charge_offset(), 8) + Heap::page_charge(cells));
     words.last = h;

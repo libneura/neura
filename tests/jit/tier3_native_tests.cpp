@@ -891,7 +891,8 @@ NEURA_TEST(jit, tier_3_inline_gc_barriers) {
         const auto entry = [&](std::uint64_t id) {
             const auto* page = reinterpret_cast<const unsigned char*>(heap.handle_table()->pages[0]);
             std::uintptr_t address;
-            std::memcpy(&address, page + H::page_entries_offset() + id * sizeof(address), sizeof(address));
+            std::memcpy(&address, page + H::page_entries_offset(), sizeof(address));
+            std::memcpy(&address, reinterpret_cast<const unsigned char*>(address) + id * sizeof(address), sizeof(address));
             return address;
         };
         std::uint64_t slot = 0, live = 4, peak = live, next = 5;

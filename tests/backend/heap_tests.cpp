@@ -1330,10 +1330,9 @@ NEURA_TEST(heap, a_chunk_that_follows_another_owns_the_address_between_them) {
         check_equal(Heap::chunk_holding(chunks, base + 2 * size - 8), static_cast<std::ptrdiff_t>(second), label + "the second's last block");
         check_equal(Heap::chunk_holding(chunks, base + 2 * size), std::ptrdiff_t{-1}, label + "one past the end of both");
         check_equal(Heap::chunk_holding(chunks, base - 8), std::ptrdiff_t{-1}, label + "before both");
-        check_equal(Heap::chunk_ending_at(chunks, base + size), static_cast<std::ptrdiff_t>(first),
-                    label + "a bump range ending there ends the first chunk");
-        check_equal(Heap::chunk_ending_at(chunks, base + 2 * size), static_cast<std::ptrdiff_t>(second), label + "and there the second");
-        check_equal(Heap::chunk_ending_at(chunks, base), std::ptrdiff_t{-1}, label + "no chunk ends at a start");
+        check_equal(Heap::chunk_holding(chunks, base + size - 1), static_cast<std::ptrdiff_t>(first),
+                    label + "the last byte of a range ending there is in the first chunk");
+        check_equal(Heap::chunk_holding(chunks, base + 2 * size - 1), static_cast<std::ptrdiff_t>(second), label + "and there in the second");
     }
 }
 
@@ -1351,6 +1350,344 @@ NEURA_TEST(heap, a_heap_over_several_chunks_checks_consistent) {
         if (i % 500 == 499) check(heap.check().empty(), "consistent after " + std::to_string(i) + ": " + heap.check());
     }
     check(heap.check().empty(), "consistent at the end: " + heap.check());
+}
+
+// A heap's chunks are cut from groups, in address order, so a short run
+// that uses a few size classes takes one mapping from the system and not
+// one per class. The next heap of the thread takes the group again.
+NEURA_TEST(heap, the_first_chunks_of_a_heap_lie_side_by_side) {
+    if (!Heap::native_allocation() || Heap::chunks_in_group() == 1) return;
+    std::uintptr_t before = 0;
+    for (int run = 0; run < 3; ++run) {
+        Heap heap;
+        std::uintptr_t first = 0;
+        for (std::size_t i = 0; i < Heap::chunks_in_group(); ++i) {
+            const auto c = Heap::allocator_class_of(Heap::object_block_bytes(i + 1));
+            heap.create_object(1, i + 1);
+            const auto chunk = reinterpret_cast<std::uintptr_t>(heap.native_allocator()->next[c]) / Heap::chunk_size();
+            if (i == 0) first = chunk;
+            check_equal(chunk - first, static_cast<std::uintptr_t>(i), "chunk " + std::to_string(i) + " follows the one before");
+        }
+        if (run == 1) before = first;
+        if (run == 2) check_equal(first, before, "the next heap takes the group the last one left");
+        check(heap.check().empty(), "consistent: " + heap.check());
+    }
+}
+
+// Every allocation that a growing heap makes may fail: the entry is not
+// made, and the heap stays consistent and goes on. The second group of
+// chunks is among them.
+NEURA_TEST(heap, a_heap_goes_on_after_any_refused_allocation) {
+    if (!Heap::native_allocation()) return;
+    const std::size_t entries = (Heap::chunks_in_group() + 2) * Heap::chunk_size() / Heap::object_block_bytes(200);
+    bool later_group = false;
+    for (std::size_t nth = 1; nth < 10000; ++nth) {
+        std::size_t made = 0, refused = 0, found = 0;
+        bool fired = false;
+        std::string state;
+        // A thread of its own has no groups left from another heap.
+        std::thread([&] {
+            Heap heap;
+            AllocationFault fault(nth);
+            for (std::size_t i = 0; i < entries; ++i) {
+                try {
+                    heap.create_object(1, 200);
+                    ++made;
+                } catch (const std::bad_alloc&) {
+                    ++refused;
+                    if (made * Heap::object_block_bytes(200) > (Heap::chunks_in_group() - 1) * Heap::chunk_size()) later_group = true;
+                }
+            }
+            fired = fault.fired();
+            fault.disarm();
+            heap.for_each([&](std::uint64_t, Heap::Ref) { ++found; });
+            state = heap.check();
+        }).join();
+        const auto label = "allocation " + std::to_string(nth) + ": ";
+        check_equal(refused, static_cast<std::size_t>(fired ? 1 : 0), label + "one refusal");
+        check_equal(found, made, label + "the heap has the entries it made");
+        check(state.empty(), label + "consistent: " + state);
+        if (!fired) break;
+    }
+    check(later_group, "the group after the first was refused too");
+}
+
+namespace {
+
+// Entries of every kind and of sizes on both sides of the pool's largest
+// block, among small objects as a program makes them, for the sweeps below.
+class MixedHeap {
+public:
+    explicit MixedHeap(std::uint32_t seed) : random_(seed) {}
+
+    std::uint64_t next(std::uint64_t below) {
+        random_ = random_ * 6364136223846793005U + 1442695040888963407U;
+        return (random_ >> 33) % below;
+    }
+
+    // `odd` entries need a sweep that reads them; `widen` stores a value
+    // too wide for an array's elements.
+    void add(std::size_t entries, bool odd, bool widen) {
+        for (std::size_t i = 0; i < entries; ++i) {
+            const auto pick = next(odd ? 24 : 20);
+            std::uint64_t h = 0;
+            if (pick < 12) {
+                h = heap.create_object(1, next(5));
+                if (heap.length(heap.find(h)) != 0) heap.set_field(heap.find(h), 0, h);
+            } else if (pick < 14) {
+                h = heap.create_object(1, 5 + next(120));
+            } else if (pick < 16) {
+                h = heap.create_text(EntryKind::Text, 2, std::string(next(200), 'a'));
+            } else if (pick < 18) {
+                h = heap.create_collection(EntryKind::List, 3, next(2) != 0 ? ElementWidth::W1 : ElementWidth::W8, {});
+                // Its cells change after it was made, also past the pool.
+                for (auto n = next(20) == 0 ? next(500) : next(12); n != 0; --n) heap.append(heap.find(h), n % 100);
+            } else if (pick < 20) {
+                h = heap.create_collection(EntryKind::Array, 4, ElementWidth::W2, std::vector<std::uint64_t>(next(60), 7));
+                if (widen && heap.length(heap.find(h)) != 0) heap.set_element(heap.find(h), 0, 1U << 20);
+            } else if (pick < 22) {
+                h = heap.create_text(EntryKind::Bytes, 2, std::string(1900 + next(3000), 'b'));
+            } else {
+                h = heap.create_object(1, 250 + next(50));
+            }
+            static_cast<void>(h);
+        }
+    }
+
+    Heap heap;
+
+private:
+    std::uint64_t random_;
+};
+
+// Whether the entry of a live handle carries the flag of an old one.
+bool is_old(Heap& heap, std::uint64_t handle) {
+    std::uint64_t entry = 0;
+    std::memcpy(&entry, static_cast<const void*>(heap.handle_table()->flat + handle), sizeof entry);
+    const auto* flags = reinterpret_cast<const std::uint8_t*>(static_cast<std::uintptr_t>(entry)) + Heap::flags_offset();
+    return (*flags & Heap::old_gen_flag_mask()) != 0;
+}
+
+} // namespace
+
+// A collection that marks in the pages leaves the heap, its free lists
+// included, as one that marks in the entries leaves it, and reports the
+// same cells: over whole and minor collections, with entries on some pages
+// that a sweep must read, in some rounds.
+NEURA_TEST(heap, a_collection_by_page_marks_is_one_by_entry_marks) {
+    if (!Heap::native_allocation()) return;
+    for (std::uint32_t seed = 1; seed <= 6; ++seed) {
+        MixedHeap pages(seed), entries(seed);
+        std::uint64_t frontier = 0;
+        for (int round = 0; round < 24; ++round) {
+            const auto text = "seed " + std::to_string(seed) + " round " + std::to_string(round) + ": ";
+            const bool odd = round % 3 == 2, widen = seed == 6 && round >= 20;
+            for (auto* side : {&pages, &entries}) side->add(700, odd, widen);
+            check(pages.heap.snapshot() == entries.heap.snapshot(), text + "the heaps start alike");
+            const bool young = frontier != 0 && round % 4 != 0;
+            // Most of a page survives, some of it, or none.
+            const auto keep = std::array<std::uint64_t, 4>{0, 1, 5, 9}[static_cast<std::size_t>(round / 2) % 4];
+            std::uint64_t dead_cells = 0;
+            std::vector<std::uint64_t> dead;
+            for (auto h = pages.heap.next_live(young ? frontier : 0); h != 0; h = pages.heap.next_live(h)) {
+                const bool lives = pages.next(10) < keep;
+                static_cast<void>(entries.next(10));
+                if (lives) {
+                    check(pages.heap.mark_in_page(h, live(pages.heap, h)) && pages.heap.marked_in_page(h) &&
+                              !pages.heap.mark_in_page(h, live(pages.heap, h)),
+                          text + "marked once");
+                    entries.heap.mark(live(entries.heap, h));
+                } else {
+                    dead.push_back(h);
+                    dead_cells += pages.heap.cells(live(pages.heap, h));
+                }
+            }
+            std::uint64_t by_page = 0, by_entry = 0;
+            const auto count_pages = [&](std::uint64_t cells) { by_page += cells; };
+            const auto count_entries = [&](std::uint64_t, std::uint64_t cells) { by_entry += cells; };
+            if (young) {
+                pages.heap.sweep_marked_pages(frontier, 0, count_pages);
+                entries.heap.sweep_young(frontier, count_entries);
+            } else {
+                frontier = pages.heap.last_handle() - 300;
+                pages.heap.sweep_marked_pages(0, frontier, count_pages);
+                entries.heap.sweep_arm_old(count_entries, frontier);
+            }
+            check_equal(by_page, dead_cells, text + "the cells of the dead entries");
+            check_equal(by_entry, dead_cells, text + "the cells of the dead entries, read");
+            for (const auto h : dead) check(!pages.heap.find(h), text + "a dead entry is gone");
+            check_equal(pages.heap.check(), std::string(), text + "consistent");
+            check_equal(entries.heap.check(), std::string(), text + "consistent, read");
+            check(pages.heap.snapshot() == entries.heap.snapshot(), text + "the heaps end alike");
+            // Which entries are old, which a snapshot leaves out: a write to
+            // one that has lost its flag is hidden from the next minor
+            // collection.
+            for (auto h = pages.heap.next_live(0); h != 0; h = pages.heap.next_live(h)) {
+                const auto old = is_old(pages.heap, h);
+                check(old == is_old(entries.heap, h), text + "the same entries are old");
+                check(old == (h <= frontier), text + "the entries up to the frontier are old");
+            }
+        }
+    }
+}
+
+// A mark in a page that is taken back leaves no trace, and marks in the
+// pages can go to the entries before the sweep.
+NEURA_TEST(heap, page_marks_are_taken_back_or_moved_to_the_entries) {
+    Heap heap;
+    for (int i = 1; i <= 1000; ++i) heap.create_object(1, 2);
+    const auto list = heap.create_filled(EntryKind::List, 1, ElementWidth::W8, 5, 0);
+    for (const std::uint64_t h : {std::uint64_t{3}, std::uint64_t{4}, std::uint64_t{700}, list})
+        check(heap.mark_in_page(h, live(heap, h)), "marked");
+    heap.unmark_in_page(4, live(heap, 4));
+    check(heap.marked_in_page(3) && !heap.marked_in_page(4) && !heap.marked_in_page(1 << 20), "taken back");
+    std::uint64_t cells = 0;
+    heap.sweep_marked_pages(0, 0, [&](std::uint64_t n) { cells += n; });
+    check(heap.find(3) && heap.find(700) && heap.find(list) && !heap.find(4), "the marked survive");
+    check_equal(cells, std::uint64_t{3 * 998}, "the others are freed");
+    check_equal(heap.check(), std::string(), "consistent");
+    check(heap.mark_in_page(700, live(heap, 700)) && heap.mark_in_page(list, live(heap, list)), "marked again");
+    heap.page_marks_to_entries();
+    check(heap.marked(live(heap, 700)) && heap.marked(live(heap, list)) && !heap.marked(live(heap, 3)) &&
+              !heap.marked_in_page(700),
+          "the marks are in the entries");
+    cells = 0;
+    heap.sweep([&](std::uint64_t, std::uint64_t n) { cells += n; });
+    check(heap.find(700) && heap.find(list) && !heap.find(3), "two survive");
+    check_equal(cells, std::uint64_t{3}, "one freed");
+    check_equal(heap.check(), std::string(), "consistent at the end");
+}
+
+// A run can end while a collection marks. Its marks and their counts end
+// with it, whether the heap goes and the thread's next heap takes its pages,
+// or the heap is reset for another run.
+NEURA_TEST(heap, marks_end_with_the_run) {
+    const auto collect = [](Heap& heap, std::uint64_t keep, std::uint64_t dead, const std::string& what) {
+        check_equal(heap.check(), std::string(), what + ": consistent");
+        check(!heap.marked_in_page(keep), what + ": no mark is left");
+        for (std::uint64_t h = 1; h <= keep; ++h) heap.mark_in_page(h, live(heap, h));
+        std::uint64_t cells = 0;
+        heap.sweep_marked_pages(0, 0, [&](std::uint64_t n) { cells += n; });
+        check_equal(cells, 3 * dead, what + ": the cells of the dead entries");
+        check_equal(heap.check(), std::string(), what + ": consistent after the collection");
+    };
+    std::thread([&] { // It has no pages of an earlier heap.
+        {
+            Heap heap;
+            for (int i = 0; i < 700; ++i) heap.create_object(1, 2);
+            for (std::uint64_t h = 1; h <= 600; ++h) heap.mark_in_page(h, live(heap, h));
+        }
+        Heap heap;
+        for (int i = 0; i < 700; ++i) heap.create_object(1, 2);
+        collect(heap, 5, 695, "the next heap");
+    }).join();
+    Heap heap;
+    for (int i = 0; i < 300; ++i) heap.create_object(1, 2);
+    const auto counters = heap.text_counters();
+    for (int run = 0; run < 3; ++run) {
+        for (int i = 0; i < 700; ++i) heap.create_object(1, 2);
+        // The baseline has no marks: a run that began a collection is not
+        // reused (Machine::can_reuse_after_run()).
+        for (std::uint64_t h = 301; h <= 900; ++h) heap.mark_in_page(h, live(heap, h));
+        heap.reset_above(300, counters);
+        check(heap.last_handle() == 300 && heap.find(300) && !heap.find(301), "the baseline is left");
+        check_equal(heap.check(), std::string(), "consistent after a reset");
+    }
+    for (int i = 0; i < 700; ++i) heap.create_object(1, 2);
+    collect(heap, 300, 700, "a heap that was reset");
+}
+
+// A whole collection makes the entries behind its frontier young again, also
+// those that were old before it.
+NEURA_TEST(heap, a_whole_collection_by_page_marks_decides_who_is_old) {
+    if (!Heap::native_allocation()) return;
+    Heap heap;
+    for (int i = 0; i < 700; ++i) heap.create_object(1, 2);
+    for (const std::uint64_t frontier : {std::uint64_t{600}, std::uint64_t{100}, std::uint64_t{0}, std::uint64_t{700}}) {
+        for (std::uint64_t h = 1; h <= 700; ++h) heap.mark_in_page(h, live(heap, h));
+        heap.sweep_marked_pages(0, frontier, [](std::uint64_t) { check(false, "nothing is dead"); });
+        for (const std::uint64_t h : {std::uint64_t{1}, std::uint64_t{100}, std::uint64_t{101}, std::uint64_t{600}, std::uint64_t{601}, std::uint64_t{700}})
+            check(is_old(heap, h) == (h <= frontier), "entry " + std::to_string(h) + ", frontier " + std::to_string(frontier));
+    }
+}
+
+// The entries on both sides of the end of the mapped handle table are read,
+// swept and found alike.
+NEURA_TEST(heap, handles_go_on_past_the_mapped_table) {
+    Heap heap;
+    const auto below = heap.create_object(1, 1);
+    heap.prepare_native_handles();
+    if (heap.mapped_handles() == 0) return;
+    const auto end = heap.mapped_handles();
+    heap.native_allocator()->last = end - 2;
+    const auto last = heap.create_object(1, 1), past = heap.create_object(1, 1);
+    check(last == end - 1 && past == end, "a handle on each side");
+    heap.set_field(live(heap, past), 0, 77);
+    check_equal(heap.field(live(heap, past), 0), std::uint64_t{77}, "the field past the table");
+    check(heap.next_live(below) == last && heap.next_live(last) == past, "found in order");
+    heap.mark_in_page(past, live(heap, past));
+    std::uint64_t cells = 0;
+    heap.sweep_marked_pages(0, 0, [&](std::uint64_t n) { cells += n; });
+    check(cells == 4 && heap.next_live(0) == past, "the marked one stays");
+    check_equal(heap.check(), std::string(), "consistent");
+}
+
+// A native result needs two blocks at once. With one left in their class,
+// nothing is made and the caller goes on without native code.
+NEURA_TEST(heap, a_native_result_needs_both_its_blocks) {
+    if (!Heap::native_allocation()) return;
+    Heap heap;
+    const auto size = Heap::object_block_bytes(2);
+    const auto c = Heap::allocator_class_of(size);
+    heap.create_object(1, 2);
+    const auto* pool = heap.native_allocator();
+    const auto left = [&] { return static_cast<std::size_t>(pool->end[c] - pool->next[c]) / Heap::allocator_class_size(c); };
+    const std::string payload(size - 24, 'x'); // a text whose block is of that class
+    while (left() != 2) heap.create_object(1, 2);
+    check(heap.try_fast_utf8_result(1, 2, payload, true) != 0, "two blocks are enough");
+    while (left() != 1) heap.create_object(1, 2);
+    const auto last = heap.last_handle();
+    const auto* next = pool->next[c];
+    check_equal(heap.try_fast_utf8_result(1, 2, payload, true), std::uint64_t{0}, "one is not");
+    check(heap.last_handle() == last && pool->next[c] == next, "nothing was made");
+    check_equal(heap.check(), std::string(), "consistent");
+}
+
+// Blocks freed side by side are one run: it is taken from its first block
+// to its last before the next run, and then the pool takes a new chunk.
+NEURA_TEST(heap, free_runs_are_taken_in_address_order) {
+    if (!Heap::native_allocation()) return;
+    for (const std::size_t fields : {std::size_t{0}, std::size_t{2}, std::size_t{100}}) {
+        Heap heap;
+        const auto c = Heap::allocator_class_of(Heap::object_block_bytes(fields));
+        const auto* pool = heap.native_allocator();
+        std::vector<const void*> blocks{nullptr};
+        const auto address = [&](std::uint64_t h) {
+            std::uint64_t word = 0;
+            std::memcpy(&word, static_cast<const void*>(heap.handle_table()->flat + h), sizeof word);
+            return reinterpret_cast<const void*>(static_cast<std::uintptr_t>(word));
+        };
+        heap.prepare_native_handles();
+        do blocks.push_back(address(heap.create_object(1, fields)));
+        while (pool->next[c] != pool->end[c]);
+        const auto count = blocks.size() - 1;
+        // Survivors 3 and 8: runs 1-2, 4-7 and from 9 on.
+        for (const auto h : {std::uint64_t{3}, std::uint64_t{8}}) heap.mark_in_page(h, live(heap, h));
+        heap.sweep_marked_pages(0, 0, [](std::uint64_t) {});
+        check_equal(heap.check(), std::string(), "consistent with three runs");
+        for (std::size_t i = 1; i <= count; ++i) {
+            if (i == 3 || i == 8) continue;
+            check(address(heap.create_object(1, fields)) == blocks[i], "block " + std::to_string(i) + " in address order");
+        }
+        check(pool->next[c] == pool->end[c] && pool->free[c] == nullptr, "every free block is taken");
+        check_equal(heap.check(), std::string(), "consistent with none");
+        // A block freed alone is the next one taken once the range is used up.
+        heap.free(3);
+        heap.free(8);
+        check_equal(heap.check(), std::string(), "consistent with single blocks");
+        check(address(heap.create_object(1, fields)) == blocks[8] && address(heap.create_object(1, fields)) == blocks[3],
+              "single blocks, the last freed first");
+    }
 }
 
 // The size arithmetic every heap allocation goes through

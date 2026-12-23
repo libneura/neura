@@ -1299,6 +1299,16 @@ void answers_after_a_busy_run() {
         std::this_thread::sleep_for(700ms);
         const auto failure = part.attempt(false);
         assert(failure && !failure->success && failure->value.bits == host_error::timed_out);
+        // The end of the connection ends the one response and cuts the other one off.
+        Script closing({"HTTP/1.1 200 OK\r\n\r\nclosed", "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nclosed"}, false);
+        auto ended = begin(closing.url(name));
+        std::this_thread::sleep_for(700ms);
+        const auto whole = ended.attempt(false);
+        assert(whole && whole->success && whole->value.elements.at(2).bytes == "closed");
+        auto cut = begin(closing.url(name));
+        std::this_thread::sleep_for(700ms);
+        const auto broken = cut.attempt(false);
+        assert(broken && !broken->success && broken->value.bits == host_error::outcome_unknown);
     }
     Script script({"HTTP/1.1 302 Go\r\nContent-Length: 0\r\nLocation: /next\r\n\r\n"}, false);
     auto redirected = State::pending(state.begin("neura.http.fetch", 2, asking("GET", script.url(direct), {}, timeout)));

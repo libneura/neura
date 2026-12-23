@@ -1235,9 +1235,12 @@ class DirectExchange {
 
     // Whether the whole response has arrived. A peer that sends without end
     // gives the other work of this thread a turn after a mebibyte, except for
-    // the last look, which the limits of a response bound.
+    // the last look, which the limits of a response bound. That one also
+    // reads on once after a short read, for the end of the stream: not until
+    // nothing is left, because a peer that sends byte by byte would hold it.
     bool received(bool last) {
         std::array<char, 16384> buffer;
+        bool drained = !last;
         for (int reads = 0; last || reads < 64;) {
             const auto count = ::recv(socket_, buffer.data(), buffer.size(), 0);
             if (count == 0) {
@@ -1246,7 +1249,7 @@ class DirectExchange {
             }
             if (count > 0) {
                 if (reader_->feed({buffer.data(), static_cast<std::size_t>(count)})) return true;
-                if (static_cast<std::size_t>(count) < buffer.size()) return false;
+                if (static_cast<std::size_t>(count) < buffer.size() && std::exchange(drained, true)) return false;
                 ++reads;
                 continue;
             }
@@ -1284,8 +1287,8 @@ class DirectExchange {
     std::optional<HostCompletion> advance() {
         for (;;) {
             if (cancellation_.requested()) reject(host_error::cancelled);
-            // The run may have been busy when the time ended. A response that
-            // is there by now counts, as one that a thread had received would.
+            // The run may have been busy when the time ended, and nothing
+            // tells when a response arrived: one that is there by now counts.
             const bool late = Clock::now() >= deadline_;
             if (late && (socket_ == invalid_native_socket || written_ < head_.size() + hops_.request.body.size()))
                 reject(host_error::timed_out);

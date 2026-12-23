@@ -2,7 +2,7 @@
 // 16, 17 and 18. Statements are sent with PQsendQueryParams and read in
 // single-row mode, so a cursor holds one row at a time; the provider polls
 // the connection's socket until the statement's deadline and then cancels
-// it with PQcancelBlocking. Built only with NEURA_ENABLE_POSTGRES; without
+// it with a bounded PQcancelPoll loop. Built only with NEURA_ENABLE_POSTGRES; without
 // it every PostgreSQL pool is refused with Unsupported.
 
 #include "nvm/providers.hpp"
@@ -259,10 +259,10 @@ bool all_loopback(const ParsedOptions& parsed) {
 
 // Waits for the connection's socket: 1 ready, 0 when the wait ended, -1 on
 // an error. Polls in slices so that a cancel request is seen.
-int wait_socket(PGconn* connection, short events, const Wait& wait) {
+int wait_socket(int descriptor, short events, const Wait& wait) {
     // PQsocket exposes an int, with -1 for no socket. On Windows this is the
     // same conversion to SOCKET that libpq's own FD_SET uses in PQsocketPoll.
-    const auto socket = static_cast<platform::native_socket>(PQsocket(connection));
+    const auto socket = static_cast<platform::native_socket>(descriptor);
     if (socket == platform::invalid_socket) return -1;
     platform::PollItem entry{socket, events, 0};
     for (;;) {
@@ -274,6 +274,18 @@ int wait_socket(PGconn* connection, short events, const Wait& wait) {
         if (ready < 0 && !platform::last_socket_error().interrupted()) return -1;
     }
 }
+
+int wait_socket(PGconn* connection, short events, const Wait& wait) {
+    return wait_socket(PQsocket(connection), events, wait);
+}
+
+// The time a cancel request has in all: to connect, to be sent, and for the
+// server to close its connection, which says that it was received. It starts
+// when the statement's own time has ended and holds up the request's answer,
+// the pool's place and the host's shutdown, so it is short; a server in reach
+// needs milliseconds. libpq's own limit, connect_timeout, is off unless the
+// pool's URL sets it, and is never shorter than this one.
+constexpr auto cancel_limit = std::chrono::seconds(1);
 
 std::string trimmed(const char* text) {
     std::string message = text ? text : "";
@@ -583,8 +595,8 @@ public:
     std::string_view provider() const override { return "postgresql"; }
 
     // The next result of the statement, or null at its end. Waits for the
-    // socket until the deadline; then cancels the statement and reports
-    // TimedOut or Cancelled, reading what remains.
+    // socket until the deadline; then cancels the statement, gives the
+    // connection up and reports TimedOut or Cancelled.
     PGresult* next(const Wait& wait, Status& status) {
         for (;;) {
             if (!PQisBusy(connection_)) {
@@ -609,10 +621,6 @@ public:
             if (ready == 0) {
                 if (status.ok()) status = wait.interrupted();
                 cancel();
-                // Read the rest of the cancelled statement, for at most 5 s.
-                Wait after;
-                after.deadline = Clock::now() + std::chrono::seconds(5);
-                while (PGresult* rest = next_until(after)) PQclear(rest);
                 return nullptr;
             }
             if (!PQconsumeInput(connection_)) {
@@ -703,27 +711,25 @@ private:
                                "a statement carries no COPY data");
     }
 
-    PGresult* next_until(const Wait& wait) {
-        Status ignored;
-        for (;;) {
-            if (!PQisBusy(connection_)) {
-                PGresult* result = PQgetResult(connection_);
-                if (!starts_copy(result)) return result;
-                PQclear(result);
-                broken_ = true;
-                return nullptr;
-            }
-            if (wait_socket(connection_, platform::poll_in, wait) <= 0 || !PQconsumeInput(connection_)) {
-                broken_ = true;
-                return nullptr;
+    // Asks the server to end the running statement, and gives the connection
+    // up. A cancel request names the server process, not the statement, and
+    // the server closes the request's connection whether or not it ended
+    // anything. A pooler or proxy may close it before the server has the
+    // request at all; it would then end a later statement of this
+    // connection, perhaps another request's. So no statement follows, and
+    // nothing more is read. (Closing the connection does not wait: libpq's
+    // Terminate message is sent only as far as the socket takes it.)
+    void cancel() {
+        broken_ = true;
+        PGcancelConn* request = PQcancelCreate(connection_);
+        if (request && PQcancelStart(request)) {
+            const Wait limit{Clock::now() + cancel_limit, nullptr};
+            for (PostgresPollingStatusType polling = PGRES_POLLING_WRITING;
+                 polling == PGRES_POLLING_WRITING || polling == PGRES_POLLING_READING; polling = PQcancelPoll(request)) {
+                const short events = polling == PGRES_POLLING_WRITING ? platform::poll_out : platform::poll_in;
+                if (wait_socket(PQcancelSocket(request), events, limit) <= 0) break;
             }
         }
-    }
-
-    void cancel() {
-        PGcancelConn* request = PQcancelCreate(connection_);
-        if (!request) return;
-        if (!PQcancelBlocking(request)) broken_ = true;
         PQcancelFinish(request);
     }
 

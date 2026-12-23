@@ -1,0 +1,38 @@
+// Host requests of tasks (docs/runtime/NVM.md, "Tier 3 with tasks"): a
+// request parks its task and the scheduler goes on with another, so none is
+// served from inside native code, whatever the service allows. Each of the
+// three makes four requests and one for each argument.
+import Std.Probe.NativeHost as native;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    let ask = func(rounds: int64, step: int64) -> int64 {
+        let total: int64 = 0;
+        for (let round: int64 = 0; round < rounds; round = round + 1) {
+            total = total + round * step;
+            match (native.lookup("round " + round.to_string())) {
+                native.LookupOutcome.Ok(found) => {
+                    if (found[0]) {
+                        total = total + 1;
+                    }
+                },
+                native.LookupOutcome.Error(code) => {
+                    total = total + (code as int64);
+                },
+            }
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let rounds = args.length as int64 + 4;
+        let total: int64 = 0;
+        scope {
+            let first = spawn ask(rounds, 3);
+            let second = spawn ask(rounds, 5);
+            total = ask(rounds, 7) + first.join() * 3 + second.join() * 5;
+        }
+        let ignored = native.write(total.to_string(), true);
+        return program.ExitCode.Ok;
+    };
+);

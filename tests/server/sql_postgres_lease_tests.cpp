@@ -130,6 +130,12 @@ public:
     // connection, and reaches the server after `delay`, as with a pooler that
     // does not wait for the server.
     void delay_cancels(std::chrono::milliseconds delay) { cancel_delay_ = delay; }
+    // From now on a session's first message reaches the server after `delay`,
+    // or is never answered: the connection then closes at that time.
+    void delay_sessions(std::chrono::milliseconds delay, bool lost = false) {
+        session_lost_ = lost;
+        session_delay_ = delay;
+    }
     int late_cancels() const { return late_cancels_; }
     // Connections the host has opened, without those of its cancellations.
     int sessions() const { return sessions_; }
@@ -188,7 +194,7 @@ private:
     }
 
     // Follows the server's messages for reset_completed().
-    void follow(std::string& answers, std::string& tag) {
+    void follow(std::string& answers, std::string& tag, int mine) {
         while (answers.size() >= 5) {
             const std::size_t size = 1 + number(std::string_view(answers).substr(1));
             if (answers.size() < size) return;
@@ -196,7 +202,7 @@ private:
             if (answers[0] == 'E') tag = "error";
             if (answers[0] == 'Z') {
                 std::lock_guard lock(mutex_);
-                reset_completed_ = answers[5] == 'I' && (tag == "DISCARD ALL" || tag.empty());
+                if (mine == sessions_) reset_completed_ = answers[5] == 'I' && (tag == "DISCARD ALL" || tag.empty());
             }
             answers.erase(0, size);
         }
@@ -206,6 +212,7 @@ private:
         std::string pending;
         std::string answers;
         std::string tag;
+        int mine = 0;
         bool started = false;
         bool raw = false;
         bool answered = false;
@@ -223,7 +230,7 @@ private:
                 if (count <= 0) return;
                 if (!raw) {
                     answers.append(bytes, static_cast<std::size_t>(count));
-                    follow(answers, tag);
+                    follow(answers, tag, mine);
                 }
                 if (!send_all(client, {bytes, static_cast<std::size_t>(count)})) return;
                 answered = true;
@@ -249,7 +256,12 @@ private:
                 if (!started) {
                     raw = number(std::string_view(whole).substr(4)) == 80877102; // A CancelRequest.
                     started = true;
-                    if (!raw) ++sessions_;
+                    if (!raw) {
+                        mine = ++sessions_;
+                        const bool lost = session_lost_;
+                        std::this_thread::sleep_for(session_delay_.load());
+                        if (lost) return;
+                    }
                     if (raw && cancel_delay_.load() > 0ms) {
                         ::shutdown(client, SHUT_RDWR);
                         std::this_thread::sleep_for(cancel_delay_.load());
@@ -259,7 +271,7 @@ private:
                         return;
                     }
                 } else {
-                    switch (act(whole)) {
+                    switch (act(whole, mine)) {
                     case Fault::Stall:
                         // What went before is answered; the rest waits.
                         if (!out.empty()) out += message('H', {});
@@ -295,7 +307,7 @@ private:
     }
 
     // The armed fault when `whole` is where it acts; Replace is done here.
-    Fault act(std::string& whole) {
+    Fault act(std::string& whole, int mine) {
         std::string statement;
         std::size_t at = 5;
         if (whole[0] == 'P') at = whole.find('\0', at) + 1;
@@ -303,7 +315,7 @@ private:
         else if (whole[0] == 'S') statement = "Sync";
         else return Fault::None;
         std::lock_guard lock(mutex_);
-        if (statement != "Sync") reset_completed_ = false;
+        if (statement != "Sync" && mine == sessions_) reset_completed_ = false;
         if (fault_ == Fault::None || statement != at_ || skip_-- > 0) return Fault::None;
         fired_ = true;
         const auto fault = std::exchange(fault_, Fault::None);
@@ -322,6 +334,8 @@ private:
     std::atomic<int> trips_{0};
     std::atomic<int> sessions_{0};
     std::atomic<std::chrono::milliseconds> cancel_delay_{0ms};
+    std::atomic<std::chrono::milliseconds> session_delay_{0ms};
+    std::atomic<bool> session_lost_{false};
     std::atomic<int> late_cancels_{0};
     std::thread acceptor_;
     std::vector<std::thread> threads_; // Used by the acceptor, then by the destructor.
@@ -675,6 +689,34 @@ void test_reads_cannot_write(Fixture& f) {
         }
     }
     check_equal(f.observe(rows), "ok 0", "no read wrote a row");
+}
+
+// A lease that may write writes, whatever end it announced, and COMMIT of a
+// transaction in which a statement failed is an error.
+void test_writes_are_kept_or_refused(Fixture& f) {
+    const auto count = "SELECT count(*)::text FROM lease_log WHERE v = 'written'";
+    for (const auto wait : {open_lease, for_statement, for_transaction}) {
+        const auto label = " (wait " + std::to_string(wait) + ")";
+        {
+            Client client(f.engine, false);
+            const auto lease = client.acquire(wait);
+            if (wait == for_transaction) check(client.begin(lease).ok, "begin" + label);
+            check_equal(client.query(lease, "SELECT lease_write('written')").outcome(), "ok written", "a write" + label);
+            if (wait == for_transaction) check(client.commit(lease).ok, "commit" + label);
+        }
+        check_equal(f.observe(count), "ok 1", "the rows of a write" + label);
+        f.observe("DELETE FROM lease_log WHERE v = 'written'");
+        {
+            Client client(f.engine, false);
+            const auto lease = client.acquire(wait);
+            check(client.begin(lease).ok, "begin" + label);
+            check(client.query(lease, "SELECT lease_write('written')").ok, "a write in a transaction" + label);
+            check(!client.query(lease, "SELECT 1 / 0").ok, "a failing statement" + label);
+            const auto committed = client.commit(lease);
+            check(!committed.ok, "COMMIT of a failed transaction" + label + ": " + committed.outcome());
+        }
+        check_equal(f.observe(count), "ok 0", "the rows of a failed transaction" + label);
+    }
 }
 
 // What an image gets that announces an end and goes on anyway: a clean
@@ -1132,9 +1174,10 @@ void test_copy_is_refused(Fixture& f) {
     }
     // A migration script is a simple query of several statements.
     for (const auto* statement : {"COPY lease_log TO STDOUT", "COPY lease_log FROM STDIN"}) {
+        std::unique_ptr<sql::Connecting> connecting;
         std::unique_ptr<sql::Connection> connection;
         const sql::Wait wait{sql::Clock::now() + 20s, nullptr};
-        check(sql::open_postgres(f.database.pool(f.database.server_port), wait, connection).ok(), "connect");
+        check(sql::open_postgres(f.database.pool(f.database.server_port), wait, connecting, connection).ok(), "connect");
         const auto status = connection->execute_script(std::string("INSERT INTO lease_log VALUES ('copied'); ") + statement +
                                                        "; INSERT INTO lease_log VALUES ('copied')", wait);
         check(status.code == host_error::unsupported, std::string("a script with ") + statement + ": " + status.detail);
@@ -1197,6 +1240,56 @@ void test_concurrent_leases(Fixture& f) {
     }
     check_equal(dirty.load(), 0, "leases that found another lease's state");
     check_equal(done.load(), 320, "concurrent leases");
+}
+
+// A server that needs longer to accept a connection than a request has: the
+// next requests go on with the same connection, so one of them gets it.
+void test_a_connection_outlasts_the_request_that_began_it(Fixture& f) {
+    const auto ask = [&](sql::Engine& engine, std::chrono::milliseconds budget) {
+        Client client(engine, true, budget);
+        const auto lease = client.call(SqlOperation::Acquire, {text("main"), bits(for_statement)});
+        return lease.ok ? client.query(std::stoll(lease.value), "SELECT 'x'") : lease;
+    };
+    {
+        sql::Engine engine({f.database.pool(f.relay.port())});
+        const auto before = f.relay.sessions();
+        f.relay.delay_sessions(1000ms);
+        const auto first = ask(engine, 300ms);
+        check_equal(first.code, std::uint64_t{host_error::connection_refused}, "a request shorter than the connection");
+        check_equal(engine.find("main")->open_count(), std::size_t{1}, "the unfinished connection has a place in the pool");
+        bool answered = false;
+        for (int i = 0; i < 40 && !answered; ++i) answered = ask(engine, 300ms).ok;
+        check(answered, "requests shorter than the connection never got one");
+        check_equal(f.relay.sessions() - before, 1, "the connections begun for them");
+        check_equal(engine.find("main")->open_count(), std::size_t{1}, "the pool's connections");
+    }
+    // The server gives the unfinished connection up: the request that finds
+    // that out begins another.
+    {
+        sql::Engine engine({f.database.pool(f.relay.port())});
+        f.relay.delay_sessions(600ms, true);
+        check(!ask(engine, 300ms).ok, "a request shorter than a lost connection");
+        f.relay.delay_sessions(0ms);
+        check_equal(ask(engine, 20s).outcome(), "ok x", "the request after a lost connection");
+        check_equal(engine.find("main")->open_count(), std::size_t{1}, "the pool's connections after a lost one");
+    }
+    // One that waits for the pool's only place takes the unfinished
+    // connection over.
+    {
+        sql::Engine engine({f.database.pool(f.relay.port())});
+        f.relay.delay_sessions(1000ms);
+        Answer waited;
+        std::thread waiter;
+        {
+            std::thread early([&] { check(!ask(engine, 500ms).ok, "a request shorter than the connection"); });
+            std::this_thread::sleep_for(100ms);
+            waiter = std::thread([&] { waited = ask(engine, 20s); });
+            early.join();
+        }
+        waiter.join();
+        check_equal(waited.outcome(), "ok x", "the request that waited for the place");
+        f.relay.delay_sessions(0ms);
+    }
 }
 
 void print_parity(Fixture& f) {
@@ -1264,6 +1357,7 @@ int main(int argc, char** argv) try {
         {"round trips", test_round_trips},
         {"nothing reaches the next lease", test_nothing_reaches_the_next_lease},
         {"reads cannot write", test_reads_cannot_write},
+        {"writes are kept or refused", test_writes_are_kept_or_refused},
         {"statements after the announced end", test_statements_after_the_announced_end},
         {"errors at every step", test_errors_at_every_step},
         {"a failed read leaves no transaction", test_a_failed_read_leaves_no_transaction},
@@ -1277,6 +1371,7 @@ int main(int argc, char** argv) try {
         {"COPY is refused", test_copy_is_refused},
         {"large statements and rows", test_large_statements_and_rows},
         {"concurrent leases", test_concurrent_leases},
+        {"a connection outlasts the request that began it", test_a_connection_outlasts_the_request_that_began_it},
     };
     for (const auto& [name, test] : tests) {
         std::cout << "-- " << name << std::endl;

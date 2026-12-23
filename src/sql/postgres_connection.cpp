@@ -92,7 +92,7 @@ Status check_postgres_url(const PoolConfig& config) {
     return Status::failure(host_error::invalid_input, "the url is sqlite:<path> or a postgresql:// URI");
 }
 
-Status open_postgres(const PoolConfig&, const Wait&, std::unique_ptr<Connection>&) {
+Status open_postgres(const PoolConfig&, const Wait&, std::unique_ptr<Connecting>&, std::unique_ptr<Connection>&) {
 #ifdef _WIN32
     return Status::failure(host_error::unsupported, postgres_unavailable);
 #else
@@ -285,8 +285,8 @@ int wait_socket(PGconn* connection, short events, const Wait& wait) {
 // server to close its connection, which says that it was received. It starts
 // when the statement's own time has ended and holds up the request's answer,
 // the pool's place and the host's shutdown, so it is short; a server in reach
-// needs milliseconds. libpq's own limit, connect_timeout, is off unless the
-// pool's URL sets it, and is never shorter than this one.
+// needs milliseconds. libpq's own limit, connect_timeout, applies to its
+// blocking calls only.
 constexpr auto cancel_limit = std::chrono::seconds(1);
 
 std::string trimmed(const char* text) {
@@ -1130,7 +1130,56 @@ Status check_postgres_url(const PoolConfig& config) {
     return Status::success();
 }
 
-Status open_postgres(const PoolConfig& config, const Wait& wait, std::unique_ptr<Connection>& connection) {
+namespace {
+
+struct PostgresConnecting final : Connecting {
+    explicit PostgresConnecting(PGconn* connection) : raw(connection) {}
+    ~PostgresConnecting() override { PQfinish(raw); }
+
+    PGconn* raw;
+    PostgresPollingStatusType polling = PGRES_POLLING_WRITING;
+};
+
+// Polls `current` until it is a connection, fails or `wait` ends.
+Status finish_connecting(const PoolConfig& config, const Wait& wait, std::unique_ptr<PostgresConnecting> current,
+                         std::unique_ptr<Connecting>& unfinished, std::unique_ptr<Connection>& connection) {
+    PGconn* const raw = current->raw;
+    const auto fail = [&](std::string detail) {
+        return Status::failure(host_error::connection_refused, "cannot connect to " + config.redacted_url() + ": " + detail);
+    };
+    if (PQstatus(raw) == CONNECTION_BAD) return fail(trimmed(PQerrorMessage(raw)));
+    while (current->polling != PGRES_POLLING_OK) {
+        if (current->polling == PGRES_POLLING_FAILED) return fail(trimmed(PQerrorMessage(raw)));
+        // PQconnectPoll can replace the socket when moving to another address.
+        const short events = current->polling == PGRES_POLLING_WRITING ? platform::poll_out : platform::poll_in;
+        const int ready = wait_socket(raw, events, wait);
+        if (ready == 0) {
+            // Before the server's host has answered, a new attempt is worth
+            // more: this one asks again only at growing intervals.
+            const auto state = PQstatus(raw);
+            if (state != CONNECTION_STARTED && state != CONNECTION_NEEDED) unfinished = std::move(current);
+            return fail("the connection did not complete in time");
+        }
+        if (ready < 0) return fail(trimmed(PQerrorMessage(raw)));
+        current->polling = PQconnectPoll(raw);
+    }
+    if (PQsetnonblocking(raw, 1) != 0) return fail("cannot switch to non-blocking mode");
+    // Server notices (such as "table does not exist, skipping") are not
+    // errors; libpq would print them on standard error.
+    PQsetNoticeProcessor(raw, [](void*, const char*) {}, nullptr);
+    connection = std::make_unique<PostgresConnection>(raw, config.max_value_bytes);
+    current->raw = nullptr;
+    return Status::success();
+}
+
+} // namespace
+
+Status open_postgres(const PoolConfig& config, const Wait& wait, std::unique_ptr<Connecting>& connecting,
+                     std::unique_ptr<Connection>& connection) {
+    if (connecting) {
+        std::unique_ptr<PostgresConnecting> current(static_cast<PostgresConnecting*>(connecting.release()));
+        return finish_connecting(config, wait, std::move(current), connecting, connection);
+    }
 #ifdef _WIN32
     char** entries = _environ;
 #else
@@ -1158,29 +1207,9 @@ Status open_postgres(const PoolConfig& config, const Wait& wait, std::unique_ptr
     }
     keywords.push_back(nullptr);
     values.push_back(nullptr);
-    PGconn* raw = PQconnectStartParams(keywords.data(), values.data(), 1);
-    if (!raw) return Status::failure(host_error::other, "out of memory");
-    auto fail = [&](std::string detail) {
-        PQfinish(raw);
-        return Status::failure(host_error::connection_refused, "cannot connect to " + config.redacted_url() + ": " + detail);
-    };
-    if (PQstatus(raw) == CONNECTION_BAD) return fail(trimmed(PQerrorMessage(raw)));
-    for (PostgresPollingStatusType polling = PGRES_POLLING_WRITING;;) {
-        if (polling == PGRES_POLLING_OK) break;
-        if (polling == PGRES_POLLING_FAILED) return fail(trimmed(PQerrorMessage(raw)));
-        // PQconnectPoll can replace the socket when moving to another address.
-        const short events = polling == PGRES_POLLING_WRITING ? platform::poll_out : platform::poll_in;
-        const int ready = wait_socket(raw, events, wait);
-        if (ready == 0) return fail("the connection did not complete in time");
-        if (ready < 0) return fail(trimmed(PQerrorMessage(raw)));
-        polling = PQconnectPoll(raw);
-    }
-    if (PQsetnonblocking(raw, 1) != 0) return fail("cannot switch to non-blocking mode");
-    // Server notices (such as "table does not exist, skipping") are not
-    // errors; libpq would print them on standard error.
-    PQsetNoticeProcessor(raw, [](void*, const char*) {}, nullptr);
-    connection = std::make_unique<PostgresConnection>(raw, config.max_value_bytes);
-    return Status::success();
+    auto started = std::make_unique<PostgresConnecting>(PQconnectStartParams(keywords.data(), values.data(), 1));
+    if (!started->raw) return Status::failure(host_error::other, "out of memory");
+    return finish_connecting(config, wait, std::move(started), connecting, connection);
 }
 
 #endif

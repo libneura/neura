@@ -112,6 +112,13 @@ public:
     virtual std::string_view provider() const = 0;
 };
 
+// A connection to a server that is still being set up: nothing of a request
+// is in it, so any request can go on with it.
+class Connecting {
+public:
+    virtual ~Connecting() = default;
+};
+
 enum class MigrateMode { Manual, OnStart };
 
 // The bound on one string or blob value, and on one statement's text, that a
@@ -177,13 +184,22 @@ public:
     std::size_t open_count() const;
 
 private:
-    Status connect(const Wait& wait, std::unique_ptr<Connection>& connection);
+    // A connection being set up, and when that began.
+    struct Unfinished {
+        std::unique_ptr<Connecting> connecting;
+        Clock::time_point started;
+    };
+
+    // Goes on with `unfinished`, or begins a connection. What the caller's
+    // time was too short for is in `unfinished` afterwards.
+    Status connect(const Wait& wait, Unfinished& unfinished, std::unique_ptr<Connection>& connection);
 
     PoolConfig config_;
     mutable std::mutex mutex_;
     std::condition_variable available_;
     std::vector<std::unique_ptr<Connection>> idle_;
-    std::size_t open_ = 0;
+    std::vector<Unfinished> unfinished_; // Oldest first.
+    std::size_t open_ = 0;               // Leased, idle and unfinished ones.
     std::size_t waiting_ = 0;
 };
 

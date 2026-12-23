@@ -189,11 +189,24 @@
         const auto charged = [&] { return steps_ - initial_steps; };
 #else
         const auto charged = [&] { return total; };
+        const bool shared_lookup = !fleet_admission && tier3_shared_lookup();
 #endif
         while (charged() < allowance) {
             if (finished_ || pending_ || tier0_workspace_.block || !started_ || frames_.empty()) break;
             if (scheduler_ && scheduler_->deciding) break;
             auto frame = frames_.back();
+#ifndef NEURA_WASM_RUNTIME
+            if (shared_lookup && frames_.budgets.empty()) {
+                std::uint32_t entry = 0;
+                if (const auto* code = tier3_final_code(frame.function, frame.block, entry)) {
+                    time_as(TierTimes::Category::Regions);
+                    const auto outcome = run_native_program(*code, entry, allowance - total);
+                    total += outcome.blocks;
+                    if (outcome.deoptimized) break;
+                    continue;
+                }
+            }
+#endif
             auto& plan = block_plan(frame.function, frame.block);
             const auto* region = region_for(frame.function, frame.block, plan, fleet_admission || !frames_.budgets.empty());
             if (!region) break;

@@ -177,6 +177,7 @@ std::string describe(const TierStatistics& s) {
                std::to_string(n.cell_entries) +
                (n.native_calls ? ", with native frames " + std::to_string(n.native_calls) : std::string()) + "\n";
         if (n.host_calls != 0) out += "tier: native host requests served in place " + std::to_string(n.host_calls) + "\n";
+        if (n.continued != 0) out += "tier: native activations continued without the dispatcher " + std::to_string(n.continued) + "\n";
         for (const auto& [reason, count] : s.native_rejections) {
             out += "tier: no native program " + std::to_string(count) + ": " + reason + "\n";
         }

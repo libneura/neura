@@ -3,18 +3,19 @@ package main
 import (
 	"bytes"
 	"os"
-	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+	"unsafe"
 )
 
 func clkTck() float64 { return 100 } // USER_HZ on Linux
 
 // procTimes returns utime+stime+cutime+cstime ticks of pid.
 func procTimes(pid int) (self, reaped int64, ok bool) {
-	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	data, err := slurp("/proc/"+strconv.Itoa(pid)+"/stat", make([]byte, 1024))
 	if err != nil {
 		return 0, 0, false
 	}
@@ -30,11 +31,52 @@ func procTimes(pid int) (self, reaped int64, ok bool) {
 	return v(11) + v(12), v(13) + v(14), true
 }
 
+// slurp reads a file of /proc. Its system calls keep the goroutine on its
+// thread: os.ReadFile lets others run at each of them, and with hundreds of
+// busy connections and a file per thread of the service, one sample of the CPU
+// counters then took a second.
+func slurp(path string, buf []byte) ([]byte, error) {
+	name, err := syscall.BytePtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	at := -100 // AT_FDCWD
+	fd, _, errno := syscall.RawSyscall6(syscall.SYS_OPENAT, uintptr(at), uintptr(unsafe.Pointer(name)), syscall.O_RDONLY|syscall.O_CLOEXEC, 0, 0, 0)
+	if errno != 0 {
+		return nil, errno
+	}
+	defer syscall.RawSyscall(syscall.SYS_CLOSE, fd, 0, 0)
+	for n := 0; ; {
+		if n == len(buf) {
+			buf = append(buf, make([]byte, len(buf)+512)...)
+		}
+		got, _, errno := syscall.RawSyscall(syscall.SYS_READ, fd, uintptr(unsafe.Pointer(&buf[n])), uintptr(len(buf)-n))
+		if errno == syscall.EINTR {
+			continue
+		}
+		if errno != 0 {
+			return nil, errno
+		}
+		if got == 0 {
+			return buf[:n], nil
+		}
+		n += int(got)
+	}
+}
+
 func children(pid int) []int {
 	var out []int
-	tasks, _ := filepath.Glob("/proc/" + strconv.Itoa(pid) + "/task/*/children")
+	root := "/proc/" + strconv.Itoa(pid) + "/task"
+	dir, err := os.Open(root)
+	if err != nil {
+		return nil
+	}
+	tasks, _ := dir.Readdirnames(-1)
+	dir.Close()
+	sort.Strings(tasks)
+	buf := make([]byte, 4096)
 	for _, t := range tasks {
-		data, err := os.ReadFile(t)
+		data, err := slurp(root+"/"+t+"/children", buf)
 		if err != nil {
 			continue
 		}

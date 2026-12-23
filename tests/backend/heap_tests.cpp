@@ -1558,6 +1558,59 @@ NEURA_TEST(heap, page_marks_are_taken_back_or_moved_to_the_entries) {
     check_equal(heap.check(), std::string(), "consistent at the end");
 }
 
+// A run can end while a collection marks. Its marks and their counts end
+// with it, whether the heap goes and the thread's next heap takes its pages,
+// or the heap is reset for another run.
+NEURA_TEST(heap, marks_end_with_the_run) {
+    const auto collect = [](Heap& heap, std::uint64_t keep, std::uint64_t dead, const std::string& what) {
+        check_equal(heap.check(), std::string(), what + ": consistent");
+        check(!heap.marked_in_page(keep), what + ": no mark is left");
+        for (std::uint64_t h = 1; h <= keep; ++h) heap.mark_in_page(h, live(heap, h));
+        std::uint64_t cells = 0;
+        heap.sweep_marked_pages(0, 0, [&](std::uint64_t n) { cells += n; });
+        check_equal(cells, 3 * dead, what + ": the cells of the dead entries");
+        check_equal(heap.check(), std::string(), what + ": consistent after the collection");
+    };
+    std::thread([&] { // It has no pages of an earlier heap.
+        {
+            Heap heap;
+            for (int i = 0; i < 700; ++i) heap.create_object(1, 2);
+            for (std::uint64_t h = 1; h <= 600; ++h) heap.mark_in_page(h, live(heap, h));
+        }
+        Heap heap;
+        for (int i = 0; i < 700; ++i) heap.create_object(1, 2);
+        collect(heap, 5, 695, "the next heap");
+    }).join();
+    Heap heap;
+    for (int i = 0; i < 300; ++i) heap.create_object(1, 2);
+    const auto counters = heap.text_counters();
+    for (int run = 0; run < 3; ++run) {
+        for (int i = 0; i < 700; ++i) heap.create_object(1, 2);
+        // The baseline has no marks: a run that began a collection is not
+        // reused (Machine::can_reuse_after_run()).
+        for (std::uint64_t h = 301; h <= 900; ++h) heap.mark_in_page(h, live(heap, h));
+        heap.reset_above(300, counters);
+        check(heap.last_handle() == 300 && heap.find(300) && !heap.find(301), "the baseline is left");
+        check_equal(heap.check(), std::string(), "consistent after a reset");
+    }
+    for (int i = 0; i < 700; ++i) heap.create_object(1, 2);
+    collect(heap, 300, 700, "a heap that was reset");
+}
+
+// A whole collection makes the entries behind its frontier young again, also
+// those that were old before it.
+NEURA_TEST(heap, a_whole_collection_by_page_marks_decides_who_is_old) {
+    if (!Heap::native_allocation()) return;
+    Heap heap;
+    for (int i = 0; i < 700; ++i) heap.create_object(1, 2);
+    for (const std::uint64_t frontier : {std::uint64_t{600}, std::uint64_t{100}, std::uint64_t{0}, std::uint64_t{700}}) {
+        for (std::uint64_t h = 1; h <= 700; ++h) heap.mark_in_page(h, live(heap, h));
+        heap.sweep_marked_pages(0, frontier, [](std::uint64_t) { check(false, "nothing is dead"); });
+        for (const std::uint64_t h : {std::uint64_t{1}, std::uint64_t{100}, std::uint64_t{101}, std::uint64_t{600}, std::uint64_t{601}, std::uint64_t{700}})
+            check(is_old(heap, h) == (h <= frontier), "entry " + std::to_string(h) + ", frontier " + std::to_string(frontier));
+    }
+}
+
 // Blocks freed side by side are one run: it is taken from its first block
 // to its last before the next run, and then the pool takes a new chunk.
 NEURA_TEST(heap, free_runs_are_taken_in_address_order) {

@@ -19,6 +19,45 @@ void check(bool result, const char* operation) {
     }
 }
 
+// A sweep counts a page's subtotal anew from its survivors. A list stays out
+// of it, as everywhere else: the list can grow afterwards, and a later
+// detached sweep must credit the cells it has then.
+enum class Marks { Whole, WholeOld, Minor, Moved, Entries };
+void charges_after_a_sweep(Marks marks, bool large) {
+    Heap heap;
+    heap.track_gc_writes();
+    for (int i = 0; i < 300; ++i) heap.create_object(1, 1);
+    const std::vector<std::uint64_t> cells(100, 7);
+    const auto id = heap.create_collection(EntryKind::List, 2, ElementWidth::W8, cells);
+    // With an entry that no size class holds, the sweep reads the page.
+    if (large) heap.create_object(1, 300);
+    const auto dead = heap.create_object(1, 1);
+    for (int i = 0; i < 300; ++i) heap.create_object(1, 1);
+    const auto last = heap.create_object(1, 1);
+    const std::uint64_t frontier = marks == Marks::Minor ? 270 : 0;
+    for (std::uint64_t h = frontier + 1; h <= last; ++h) {
+        if (h == dead) continue;
+        if (marks == Marks::Entries) heap.mark(heap.find(h));
+        else heap.mark_in_page(h, heap.find(h));
+    }
+    std::uint64_t dropped = 0;
+    const auto of_page = [&](std::uint64_t count) { dropped += count; };
+    const auto of_entry = [&](std::uint64_t, std::uint64_t count) { dropped += count; };
+    if (marks == Marks::Moved) heap.page_marks_to_entries();
+    if (marks == Marks::Moved) heap.sweep_young(0, of_entry);
+    else if (marks == Marks::Entries) heap.sweep_arm_old(of_entry, 0);
+    else heap.sweep_marked_pages(frontier, marks == Marks::WholeOld ? last : 0, of_page);
+    check(dropped == 2 && !heap.find(dead), "serial sweep");
+    check(heap.check().empty(), "page charge after a sweep");
+    const auto list = heap.find(id);
+    for (int i = 0; i < 1000; ++i) heap.append(list, 7);
+    Heap::SweepBatch batch;
+    check(heap.sweep_pages(batch) == 601 * 2 + 1 + 1100 + (large ? 301 : 0), "credit for a list that grew after a sweep");
+    batch.sweep();
+    batch.merge(heap);
+    check(heap.check().empty(), "invariants after both sweeps");
+}
+
 void mutations() {
     Heap heap;
     const auto object = heap.find(heap.create_object(0, 65));
@@ -310,4 +349,7 @@ int main() {
     page_boundaries();
     fallback_charges();
     verify_free_chains();
+    for (const auto marks : {Marks::Whole, Marks::WholeOld, Marks::Minor, Marks::Moved, Marks::Entries}) {
+        for (const bool large : {false, true}) charges_after_a_sweep(marks, large);
+    }
 }

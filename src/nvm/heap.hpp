@@ -969,6 +969,7 @@ public:
                 }
 #ifndef NEURA_WASM_RUNTIME
                 stored->marks.fill(0);
+                stored->marked = 0;
 #endif
                 if (page > keep_page + 16 && stored->live() == 0) {
                     recycle_page(std::exchange(pages_[page], nullptr));
@@ -3366,6 +3367,7 @@ private:
                 stored->irregular = false;
 #ifndef NEURA_WASM_RUNTIME
                 stored->marks.fill(0);
+                stored->marked = 0;
                 stored->charge = 0;
 #endif
             }

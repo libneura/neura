@@ -7,6 +7,9 @@
 //   POST /leak        acquires a connection, begins a transaction, inserts "leaked", and answers without
 //                     committing or closing anything
 //   GET or POST /access    PostgreSQL: transaction and session default read-only settings
+//   GET or POST /mark?WAY  PostgreSQL: calls lease_mark(), which leaves session state behind (sql_host_test.py),
+//                     by query_one, query_page, a committed transaction or one that is left open
+//   GET or POST /state     PostgreSQL: the session state the request finds
 //   POST /copy?WAY    PostgreSQL: a COPY that would carry data (out, in, view, trigger, long, wait): the error. With
 //                     transaction-out or transaction-in after an INSERT in a transaction: the errors of the
 //                     COPY, of the next statement and of COMMIT
@@ -91,6 +94,12 @@ let SqlProbe = module:program.Entry (
                     Result.Ok(value) => Result<app.Response>.Ok(app.text(200, value)),
                 },
             };
+        }
+        if (request.path == "/mark") {
+            return mark(pool, request.query);
+        }
+        if (request.path == "/state") {
+            return first_text(pool.query_one("SELECT lease_state()::text AS v"));
         }
         if (request.path == "/copy") {
             return copy(pool, request.query);
@@ -197,6 +206,46 @@ let SqlProbe = module:program.Entry (
             };
         }
         return Result<app.Response>.Ok(app.text(404, "not found"));
+    };
+
+    /// @brief Leaves session state behind on a lease taken in the given way.
+    let mark = func(pool: sql.Pool, way: string) -> Result<app.Response> {
+        last statement = "SELECT lease_mark() AS v";
+        if (way == "one") {
+            return first_text(pool.query_one(statement));
+        }
+        if (way == "page") {
+            return match (pool.query_page(statement, 10)) {
+                Result.Err(problem) => Result<app.Response>.Err(problem),
+                Result.Ok(_) => Result<app.Response>.Ok(app.text(200, "marked")),
+            };
+        }
+        match (pool.begin()) {
+            Result.Err(problem) => {
+                return Result<app.Response>.Err(problem);
+            },
+            Result.Ok(transaction) => {
+                last answered = first_text(transaction.query_one(statement));
+                if (way == "commit") {
+                    match (transaction.commit()) {
+                        Result.Ok(_) => {},
+                        Result.Err(problem) => {
+                            return Result<app.Response>.Err(problem);
+                        },
+                    }
+                }
+                return answered;
+            },
+        }
+    };
+
+    /// @brief 200 with the column v of a row.
+    let first_text = func(outcome: Result<sql.Row>) -> Result<app.Response> => match (outcome) {
+        Result.Err(problem) => Result<app.Response>.Err(problem),
+        Result.Ok(row) => match (row.text("v")) {
+            Result.Err(problem) => Result<app.Response>.Err(problem),
+            Result.Ok(value) => Result<app.Response>.Ok(app.text(200, value)),
+        },
     };
 
     /// @brief Runs a COPY from or to the client, which no program can serve.

@@ -1,0 +1,1221 @@
+// What one lease of a PostgreSQL pool may leave behind, and what a fault at
+// every step of its statements does (docs/runtime/Sql.md, "Deadlines and
+// leases"). sql_host_test.py runs this program once per server version:
+//
+//   neura_sql_postgres_lease_tests <url of a scratch database>
+//
+// with the password in NEURA_SQL_TEST_PASSWORD. The sessions run in this
+// process and reach the server through a relay that reads the frontend
+// messages: it counts round trips, replaces the text of a statement by one
+// that fails, holds a message back, cuts the connection at it, or hands a
+// cancel request to the server late. With --pooler before the url, which then
+// names a connection pooler, a dropped connection is known by the host's new
+// connection alone: the pooler may give that one the same server process.
+// `--parity <url>` only prints the outcome of failing statements, to compare
+// two builds.
+
+#include "nvm/providers.hpp"
+#include "nvm/sql_services.hpp"
+#include "sql/sql_engine.hpp"
+#include "sql/sql_providers.hpp"
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <iostream>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using namespace std::chrono_literals;
+namespace sql = neura::sql;
+namespace nvm = neura::nvm;
+namespace host_error = nvm::host_error;
+using nvm::HostValue;
+using nvm::SqlOperation;
+
+int failures = 0;
+
+void check(bool condition, const std::string& what) {
+    if (condition) return;
+    ++failures;
+    std::cout << "FAIL: " << what << std::endl;
+}
+
+template <class A, class B> void check_equal(const A& actual, const B& expected, const std::string& what) {
+    if (actual == expected) return;
+    ++failures;
+    std::cout << "FAIL: " << what << ": got '" << actual << "', expected '" << expected << "'" << std::endl;
+}
+
+// ---------------------------------------------------------------------------
+// The relay
+
+enum class Fault {
+    None,
+    Replace, // The statement's text becomes `text`.
+    Stall,   // The message and what follows wait until release().
+    Cut,     // Both sides are closed instead of forwarding the message.
+    Lose,    // The message and what was sent with it are forwarded; the answer is not, and both sides are closed.
+};
+
+class Relay {
+public:
+    explicit Relay(int server_port) : server_port_(server_port) {
+        listener_ = ::socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t size = sizeof address;
+        if (::bind(listener_, reinterpret_cast<sockaddr*>(&address), sizeof address) != 0 ||
+            ::listen(listener_, 64) != 0 ||
+            ::getsockname(listener_, reinterpret_cast<sockaddr*>(&address), &size) != 0) {
+            throw std::runtime_error("the relay cannot listen");
+        }
+        port_ = ntohs(address.sin_port);
+        acceptor_ = std::thread([this] { accept_all(); });
+    }
+
+    ~Relay() {
+        stopping_ = true;
+        acceptor_.join();
+        for (auto& thread : threads_) thread.join();
+        ::close(listener_);
+    }
+
+    int port() const { return port_; }
+
+    // Acts once, at the statement whose text is `at` ("Sync" for a Sync),
+    // after `skip` earlier ones.
+    void arm(Fault fault, std::string at, std::string text = {}, int skip = 0) {
+        std::lock_guard lock(mutex_);
+        fault_ = fault;
+        at_ = std::move(at);
+        text_ = std::move(text);
+        skip_ = skip;
+        fired_ = held_ = false;
+    }
+    bool disarm() {
+        std::lock_guard lock(mutex_);
+        fault_ = Fault::None;
+        held_ = false;
+        return fired_;
+    }
+    bool fired() {
+        std::lock_guard lock(mutex_);
+        return fired_;
+    }
+
+    // Round trips since the last call: how often the client spoke again
+    // after an answer.
+    int take_trips() { return trips_.exchange(0); }
+    // From now on a cancel request is confirmed at once, by closing its
+    // connection, and reaches the server after `delay`, as with a pooler that
+    // does not wait for the server.
+    void delay_cancels(std::chrono::milliseconds delay) { cancel_delay_ = delay; }
+    int late_cancels() const { return late_cancels_; }
+    // Connections the host has opened, without those of its cancellations.
+    int sessions() const { return sessions_; }
+    // Whether the server confirmed a DISCARD ALL outside a transaction as the
+    // last thing on the newest connection, or that connection is unused.
+    bool reset_completed() {
+        std::lock_guard lock(mutex_);
+        return reset_completed_;
+    }
+
+private:
+    static bool send_all(int socket, std::string_view bytes) {
+        while (!bytes.empty()) {
+            const auto sent = ::send(socket, bytes.data(), bytes.size(), MSG_NOSIGNAL);
+            if (sent <= 0) return false;
+            bytes.remove_prefix(static_cast<std::size_t>(sent));
+        }
+        return true;
+    }
+
+    static std::uint32_t number(std::string_view bytes) {
+        std::uint32_t value = 0;
+        for (int i = 0; i < 4; ++i) value = value << 8 | static_cast<unsigned char>(bytes[static_cast<std::size_t>(i)]);
+        return value;
+    }
+
+    static std::string message(char type, std::string_view body) {
+        std::string whole(1, type);
+        const auto size = static_cast<std::uint32_t>(body.size() + 4);
+        for (int shift = 24; shift >= 0; shift -= 8) whole.push_back(static_cast<char>(size >> shift & 0xff));
+        return whole.append(body);
+    }
+
+    void accept_all() {
+        while (!stopping_) {
+            pollfd entry{listener_, POLLIN, 0};
+            if (::poll(&entry, 1, 20) <= 0) continue;
+            const int client = ::accept(listener_, nullptr, nullptr);
+            if (client < 0) continue;
+            threads_.emplace_back([this, client] { serve(client); });
+        }
+    }
+
+    void serve(int client) {
+        const int server = ::socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_port = htons(static_cast<std::uint16_t>(server_port_));
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        const int on = 1;
+        ::setsockopt(client, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+        ::setsockopt(server, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+        if (::connect(server, reinterpret_cast<sockaddr*>(&address), sizeof address) == 0) relay(client, server);
+        ::close(client);
+        ::close(server);
+    }
+
+    // Follows the server's messages for reset_completed().
+    void follow(std::string& answers, std::string& tag) {
+        while (answers.size() >= 5) {
+            const std::size_t size = 1 + number(std::string_view(answers).substr(1));
+            if (answers.size() < size) return;
+            if (answers[0] == 'C') tag = answers.c_str() + 5;
+            if (answers[0] == 'E') tag = "error";
+            if (answers[0] == 'Z') {
+                std::lock_guard lock(mutex_);
+                reset_completed_ = answers[5] == 'I' && (tag == "DISCARD ALL" || tag.empty());
+            }
+            answers.erase(0, size);
+        }
+    }
+
+    void relay(int client, int server) {
+        std::string pending;
+        std::string answers;
+        std::string tag;
+        bool started = false;
+        bool raw = false;
+        bool answered = false;
+        bool holding = false;
+        char bytes[65536];
+        while (!stopping_) {
+            if (holding) {
+                std::lock_guard lock(mutex_);
+                holding = held_;
+            }
+            pollfd entries[2] = {{client, static_cast<short>(holding ? 0 : POLLIN), 0}, {server, POLLIN, 0}};
+            if (::poll(entries, 2, holding ? 5 : 20) < 0) return;
+            if (entries[1].revents) {
+                const auto count = ::recv(server, bytes, sizeof bytes, 0);
+                if (count <= 0) return;
+                if (!raw) {
+                    answers.append(bytes, static_cast<std::size_t>(count));
+                    follow(answers, tag);
+                }
+                if (!send_all(client, {bytes, static_cast<std::size_t>(count)})) return;
+                answered = true;
+            }
+            if (holding && (entries[0].revents & (POLLHUP | POLLERR))) return;
+            if (holding) continue;
+            if (entries[0].revents) {
+                const auto count = ::recv(client, bytes, sizeof bytes, 0);
+                if (count <= 0) return;
+                if (std::exchange(answered, false)) ++trips_;
+                pending.append(bytes, static_cast<std::size_t>(count));
+            }
+            if (raw) {
+                if (!send_all(server, std::exchange(pending, {}))) return;
+                continue;
+            }
+            std::string out;
+            while (!holding && pending.size() >= 5) {
+                const std::size_t type = started ? 1 : 0;
+                const std::size_t size = type + number(std::string_view(pending).substr(type));
+                if (pending.size() < size) break;
+                std::string whole = pending.substr(0, size);
+                if (!started) {
+                    raw = number(std::string_view(whole).substr(4)) == 80877102; // A CancelRequest.
+                    started = true;
+                    if (!raw) ++sessions_;
+                    if (raw && cancel_delay_.load() > 0ms) {
+                        ::shutdown(client, SHUT_RDWR);
+                        std::this_thread::sleep_for(cancel_delay_.load());
+                        // The server closes the connection once it has acted.
+                        if (send_all(server, whole)) (void)::recv(server, bytes, sizeof bytes, 0);
+                        ++late_cancels_;
+                        return;
+                    }
+                } else {
+                    switch (act(whole)) {
+                    case Fault::Stall:
+                        // What went before is answered; the rest waits.
+                        if (!out.empty()) out += message('H', {});
+                        holding = true;
+                        continue;
+                    case Fault::Cut:
+                        if (!out.empty()) out += message('H', {});
+                        if (send_all(server, out)) pass_answers(client, server);
+                        return;
+                    case Fault::Lose:
+                        send_all(server, out + pending);
+                        (void)::recv(server, bytes, sizeof bytes, 0);
+                        return;
+                    default:
+                        break;
+                    }
+                }
+                out += whole;
+                pending.erase(0, size);
+            }
+            if (!out.empty() && !send_all(server, out)) return;
+        }
+    }
+
+    // Forwards answers until none came for 100 ms.
+    static void pass_answers(int client, int server) {
+        char bytes[65536];
+        pollfd entry{server, POLLIN, 0};
+        while (::poll(&entry, 1, 100) > 0) {
+            const auto count = ::recv(server, bytes, sizeof bytes, 0);
+            if (count <= 0 || !send_all(client, {bytes, static_cast<std::size_t>(count)})) return;
+        }
+    }
+
+    // The armed fault when `whole` is where it acts; Replace is done here.
+    Fault act(std::string& whole) {
+        std::string statement;
+        std::size_t at = 5;
+        if (whole[0] == 'P') at = whole.find('\0', at) + 1;
+        if (whole[0] == 'P' || whole[0] == 'Q') statement = whole.c_str() + at;
+        else if (whole[0] == 'S') statement = "Sync";
+        else return Fault::None;
+        std::lock_guard lock(mutex_);
+        if (statement != "Sync") reset_completed_ = false;
+        if (fault_ == Fault::None || statement != at_ || skip_-- > 0) return Fault::None;
+        fired_ = true;
+        const auto fault = std::exchange(fault_, Fault::None);
+        if (fault == Fault::Replace) {
+            const auto type = whole[0];
+            whole = message(type, whole.substr(5, at - 5) + text_ + whole.substr(at + statement.size()));
+        }
+        held_ = fault == Fault::Stall;
+        return fault;
+    }
+
+    int server_port_;
+    int listener_ = -1;
+    int port_ = 0;
+    std::atomic<bool> stopping_{false};
+    std::atomic<int> trips_{0};
+    std::atomic<int> sessions_{0};
+    std::atomic<std::chrono::milliseconds> cancel_delay_{0ms};
+    std::atomic<int> late_cancels_{0};
+    std::thread acceptor_;
+    std::vector<std::thread> threads_; // Used by the acceptor, then by the destructor.
+    std::mutex mutex_;
+    Fault fault_ = Fault::None;
+    std::string at_, text_;
+    int skip_ = 0;
+    bool fired_ = false;
+    bool held_ = false;
+    bool reset_completed_ = true;
+};
+
+// ---------------------------------------------------------------------------
+// Sessions
+
+// The value the library passes to neura.sql.acquire: the pool's S-10.
+constexpr std::int64_t open_lease = 0;
+
+HostValue text(std::string bytes) { return {0, std::move(bytes), {}}; }
+HostValue bits(std::int64_t value) { return {static_cast<std::uint64_t>(value), {}, {}}; }
+
+struct Answer {
+    bool ok = false;
+    std::uint64_t code = 0;
+    std::string detail;
+    std::string value; // The first value of the first row, a text; or the number.
+
+    std::string outcome() const { return ok ? "ok " + value : "error " + std::to_string(code) + " " + detail; }
+};
+
+struct Client {
+    explicit Client(sql::Engine& engine, bool read_only, std::chrono::milliseconds budget = 60s)
+        : session(engine, sql::Clock::now() + budget, read_only) {}
+
+    Answer call(SqlOperation operation, const std::vector<HostValue>& arguments) {
+        const auto answer = session.call(operation, arguments);
+        Answer result;
+        result.ok = answer.completion.success;
+        result.detail = answer.detail;
+        if (!result.ok) result.code = answer.completion.value.bits;
+        else if (operation == SqlOperation::Query) {
+            const auto& texts = answer.completion.value.elements.at(3).elements;
+            if (!texts.empty()) result.value = texts[0].bytes;
+        } else if (operation == SqlOperation::OpenCursor) {
+            result.value = std::to_string(answer.completion.value.elements.at(0).bits);
+        } else {
+            result.value = std::to_string(answer.completion.value.bits);
+        }
+        return result;
+    }
+    std::int64_t acquire(std::int64_t wait = open_lease) {
+        const auto answer = call(SqlOperation::Acquire, {text("main"), bits(wait)});
+        check(answer.ok, "acquire: " + answer.outcome());
+        return answer.ok ? std::stoll(answer.value) : 0;
+    }
+    Answer query(std::int64_t lease, const std::string& statement) {
+        return call(SqlOperation::Query, {bits(lease), text(statement), {}, {}, {}, {}, bits(1)});
+    }
+    Answer execute(std::int64_t lease, const std::string& statement) {
+        return call(SqlOperation::Execute, {bits(lease), text(statement), {}, {}, {}, {}});
+    }
+    Answer begin(std::int64_t lease) { return call(SqlOperation::Begin, {bits(lease)}); }
+    Answer commit(std::int64_t lease) { return call(SqlOperation::Commit, {bits(lease)}); }
+    Answer rollback(std::int64_t lease) { return call(SqlOperation::Rollback, {bits(lease)}); }
+    Answer release(std::int64_t lease) { return call(SqlOperation::Release, {bits(lease)}); }
+
+    sql::Session session;
+};
+
+struct Database {
+    explicit Database(const std::string& url) {
+        const auto at = url.find("127.0.0.1:");
+        if (at == std::string::npos) throw std::runtime_error("the url must name 127.0.0.1:<port>");
+        const auto port = url.find_first_not_of("0123456789", at + 10);
+        prefix = url.substr(0, at + 10);
+        suffix = url.substr(port);
+        server_port = std::stoi(url.substr(at + 10, port - at - 10));
+    }
+    sql::PoolConfig pool(int port) const {
+        auto config = sql::parse_pool_option("main=" + prefix + std::to_string(port) + suffix);
+        config.password = password;
+        config.max_connections = 1;
+        config.acquire_timeout = 20s;
+        return config;
+    }
+    std::string prefix, suffix;
+    std::string password = [] {
+        const char* value = std::getenv("NEURA_SQL_TEST_PASSWORD");
+        return std::string(value ? value : "");
+    }();
+    int server_port = 0;
+};
+
+// Everything a session could hand to the next lease of its connection.
+constexpr auto session_state =
+    "SELECT concat_ws('|', current_setting('role'), session_user, current_setting('search_path'), "
+    "coalesce(current_setting('lease.mark', true), ''), "
+    "(SELECT count(*) FROM pg_prepared_statements), "
+    "(SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()), "
+    "(SELECT count(*) FROM pg_listening_channels()), "
+    "(SELECT count(*) FROM pg_class WHERE relpersistence = 't' AND relnamespace = pg_my_temp_schema()), "
+    "(SELECT count(*) FROM pg_cursors WHERE name <> ''), current_setting('default_transaction_read_only'))";
+constexpr auto clean_state = "none|postgres|\"$user\", public||0|0|0|0|0|off";
+constexpr auto backend = "SELECT pg_backend_pid()::text";
+constexpr auto mode = "SELECT current_setting('transaction_read_only')";
+
+struct Fixture {
+    Fixture(const std::string& url, bool behind_pooler)
+        : pooler(behind_pooler), database(url), relay(database.server_port), engine({database.pool(relay.port())}),
+          direct({database.pool(database.server_port)}) {
+        Client setup(direct, false);
+        const auto lease = setup.acquire();
+        for (const auto* statement : {
+                 "DROP TABLE IF EXISTS lease_log",
+                 "CREATE TABLE lease_log (v text UNIQUE DEFERRABLE INITIALLY DEFERRED)",
+                 "CREATE SEQUENCE IF NOT EXISTS lease_sequence",
+                 "DO $$ BEGIN CREATE ROLE lease_role; EXCEPTION WHEN duplicate_object THEN NULL; END $$",
+                 "GRANT ALL ON lease_log TO lease_role",
+                 "CREATE OR REPLACE FUNCTION lease_write(v text) RETURNS text LANGUAGE plpgsql AS "
+                 "$$ BEGIN INSERT INTO lease_log VALUES (v); RETURN v; END $$",
+                 // State that a function leaves behind; the statement that
+                 // calls it does not show it.
+                 "CREATE OR REPLACE FUNCTION lease_mark() RETURNS text LANGUAGE plpgsql AS "
+                 "$$ BEGIN PERFORM set_config('lease.mark', 'x', false); "
+                 "PERFORM set_config('search_path', 'pg_catalog, public', false); "
+                 "EXECUTE 'PREPARE kept AS SELECT 1'; EXECUTE 'LISTEN kept'; PERFORM pg_advisory_lock(4711); "
+                 "PERFORM set_config('default_transaction_read_only', 'on', false); "
+                 "PERFORM set_config('role', 'lease_role', false); RETURN 'marked'; END $$",
+             }) {
+            const auto done = setup.execute(lease, statement);
+            check(done.ok, std::string(statement) + ": " + done.outcome());
+        }
+        setup.release(lease);
+    }
+
+    std::string observe(const std::string& statement) {
+        Client client(direct, false);
+        const auto lease = client.acquire();
+        const auto answer = client.query(lease, statement);
+        return answer.outcome();
+    }
+
+    // The next lease of the pool's one connection finds nothing of the last.
+    // Returns which connection it is.
+    std::string next_lease_is_clean(const std::string& what) {
+        relay.disarm();
+        std::string connection;
+        for (const bool read_only : {true, false}) {
+            Client client(engine, read_only);
+            const auto lease = client.acquire();
+            check(relay.reset_completed(), what + ": the next lease got a connection without a completed reset");
+            check_equal(client.query(lease, session_state).outcome(), std::string("ok ") + clean_state,
+                        what + ": the state the next lease finds, read-only " + (read_only ? "on" : "off"));
+            check_equal(client.query(lease, mode).outcome(), read_only ? "ok on" : "ok off",
+                        what + ": the next lease's access mode");
+            const auto last = client.query(lease, "SELECT lastval()::text");
+            check(!last.ok, what + ": the next lease sees a sequence value: " + last.outcome());
+            auto found = std::to_string(relay.sessions());
+            if (!pooler) found += " to process " + client.query(lease, backend).value;
+            check(connection.empty() || connection == found, what + ": a clean connection was not kept");
+            connection = found;
+        }
+        return connection;
+    }
+
+    bool pooler;
+    Database database;
+    Relay relay;
+    sql::Engine engine;
+    sql::Engine direct;
+};
+
+// ---------------------------------------------------------------------------
+// Tests
+
+void test_round_trips(Fixture& f) {
+    f.next_lease_is_clean("before the trips");
+    const auto trips = [&](const std::string& what, int expected, bool read_only,
+                           const std::function<void(Client&)>& body) {
+        f.relay.take_trips();
+        {
+            Client client(f.engine, read_only);
+            body(client);
+        }
+        check_equal(f.relay.take_trips(), expected, "round trips of " + what);
+    };
+    trips("a read", 2, true, [](Client& c) {
+        const auto lease = c.acquire();
+        check_equal(c.query(lease, "SELECT 'x'").outcome(), "ok x", "the read");
+        check(c.release(lease).ok, "release");
+    });
+    trips("a failing read", 3, true, [](Client& c) {
+        const auto lease = c.acquire();
+        check(!c.query(lease, "SELECT (1 / 0)::text").ok, "the read fails");
+        check(c.release(lease).ok, "release");
+    });
+    trips("a transaction with four statements", 7, false, [](Client& c) {
+        const auto lease = c.acquire();
+        check(c.begin(lease).ok, "begin");
+        check(c.execute(lease, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED").ok, "set transaction");
+        check(c.execute(lease, "SET LOCAL synchronous_commit = on").ok, "set local");
+        check_equal(c.execute(lease, "INSERT INTO lease_log VALUES ('t1')").outcome(), "ok 1", "first insert");
+        check_equal(c.execute(lease, "INSERT INTO lease_log VALUES ('t2')").outcome(), "ok 1", "second insert");
+        check(c.commit(lease).ok, "commit");
+        check(c.release(lease).ok, "release");
+    });
+    check_equal(f.observe("SELECT count(*)::text FROM lease_log WHERE v IN ('t1', 't2')"), "ok 2", "committed rows");
+}
+
+struct Way {
+    const char* name;
+    bool read_only;
+    std::int64_t wait;
+    std::function<void(Client&, std::int64_t)> run;
+};
+
+// Every way a lease can go, with the statement that leaves state behind.
+std::vector<Way> ways() {
+    const auto mark = [](Client& c, std::int64_t lease) {
+        check_equal(c.query(lease, "SELECT lease_mark()").outcome(), "ok marked", "leaving state");
+    };
+    const auto more = [mark](Client& c, std::int64_t lease) {
+        for (const auto* statement :
+             {"CREATE TEMP TABLE kept_table (v int)", "DECLARE kept_cursor CURSOR WITH HOLD FOR SELECT 1",
+              "SELECT nextval('lease_sequence')"}) {
+            const auto done = c.execute(lease, statement);
+            check(done.ok, std::string(statement) + ": " + done.outcome());
+        }
+        mark(c, lease);
+    };
+    const auto begun = [](std::function<void(Client&, std::int64_t)> body,
+                          std::function<Answer(Client&, std::int64_t)> end) {
+        return [body, end](Client& c, std::int64_t lease) {
+            check(c.begin(lease).ok, "begin");
+            body(c, lease);
+            const auto ended = end(c, lease);
+            check(ended.ok, "the end of the transaction: " + ended.outcome());
+        };
+    };
+    const auto commit = [](Client& c, std::int64_t lease) { return c.commit(lease); };
+    const auto rollback = [](Client& c, std::int64_t lease) { return c.rollback(lease); };
+    const auto leave = [](Client&, std::int64_t) { return Answer{true, 0, {}, {}}; };
+    return {
+        {"a read", true, open_lease, mark},
+        {"a read cursor closed early", true, open_lease,
+         [mark](Client& c, std::int64_t lease) {
+             mark(c, lease);
+             const auto cursor = c.call(SqlOperation::OpenCursor, {bits(lease), text("SELECT g::text FROM "
+                                        "generate_series(1, 20000) g"), {}, {}, {}, {}});
+             check(cursor.ok, "open a cursor: " + cursor.outcome());
+             check(c.call(SqlOperation::Fetch, {bits(std::stoll(cursor.value)), bits(3)}).ok, "fetch");
+             check(c.call(SqlOperation::CloseCursor, {bits(std::stoll(cursor.value))}).ok, "close the cursor");
+         }},
+        {"a read transaction, committed", true, open_lease, begun(mark, commit)},
+        {"a read transaction, rolled back", true, open_lease, begun(mark, rollback)},
+        {"a read transaction, left open", true, open_lease, begun(mark, leave)},
+        {"writes", false, open_lease,
+         [mark](Client& c, std::int64_t lease) {
+             check(c.execute(lease, "CREATE TEMP TABLE kept_table (v int)").ok, "a temporary table");
+             check(c.execute(lease, "SELECT nextval('lease_sequence')").ok, "a sequence value");
+             mark(c, lease);
+         }},
+        {"a transaction, committed", false, open_lease, begun(more, commit)},
+        {"a transaction, rolled back", false, open_lease, begun(more, rollback)},
+        {"a transaction, left open", false, open_lease, begun(more, leave)},
+        {"a transaction whose COMMIT fails", false, open_lease,
+         [mark](Client& c, std::int64_t lease) {
+             mark(c, lease);
+             check(c.execute(lease, "RESET ROLE").ok, "reset role");
+             check(c.begin(lease).ok, "begin");
+             check(c.execute(lease, "SET TRANSACTION READ WRITE").ok, "read write");
+             check(c.execute(lease, "INSERT INTO lease_log VALUES ('twice'), ('twice')").ok, "a deferred violation");
+             const auto ended = c.commit(lease);
+             check(!ended.ok && ended.code == host_error::constraint_violation,
+                   "a deferred constraint fails COMMIT: " + ended.outcome());
+         }},
+    };
+}
+
+void test_nothing_reaches_the_next_lease(Fixture& f) {
+    for (const auto& way : ways()) {
+        for (const bool release : {true, false}) {
+            const auto before = f.next_lease_is_clean(std::string(way.name) + ", before");
+            {
+                Client client(f.engine, way.read_only);
+                const auto lease = client.acquire(way.wait);
+                way.run(client, lease);
+                if (release) check(client.release(lease).ok, std::string(way.name) + ": release");
+            }
+            check_equal(f.next_lease_is_clean(way.name), before, std::string(way.name) + ": the connection is kept");
+        }
+    }
+    // On an open lease the state stays for the lease's own statements.
+    Client client(f.engine, true);
+    const auto lease = client.acquire();
+    client.query(lease, "SELECT lease_mark()");
+    check_equal(client.query(lease, "SELECT count(*)::text FROM pg_prepared_statements").outcome(), "ok 1",
+                "an open lease keeps its session state between statements");
+}
+
+void test_reads_cannot_write(Fixture& f) {
+    f.observe("SELECT 1");
+    const auto rows = "SELECT count(*)::text FROM lease_log WHERE v = 'forbidden'";
+    for (const auto wait : {open_lease}) {
+        const auto label = " (wait " + std::to_string(wait) + ")";
+        Client client(f.engine, true);
+        const auto lease = client.acquire(wait);
+        for (int i = 0; i < 3; ++i) {
+            const auto written = client.query(lease, "SELECT lease_write('forbidden')");
+            check(!written.ok && written.detail.find("read-only transaction") != std::string::npos,
+                  "a write in a read" + label + ": " + written.outcome());
+            const auto switched = client.query(lease, "SELECT set_config('transaction_read_only', 'off', false)");
+            check(!switched.ok, "a read made itself writable" + label + ": " + switched.outcome());
+            check(client.query(lease, "SELECT set_config('default_transaction_read_only', 'off', false)").ok,
+                  "the session default may change");
+            check_equal(client.query(lease, mode).outcome(), "ok on", "the access mode" + label);
+        }
+        const auto refused = client.execute(lease, "INSERT INTO lease_log VALUES ('forbidden')");
+        check(refused.code == host_error::permission_denied, "an INSERT on a read lease: " + refused.outcome());
+        check(client.begin(lease).ok, "begin" + label);
+        check(!client.query(lease, "SELECT lease_write('forbidden')").ok, "a write in a read transaction" + label);
+        client.rollback(lease);
+        check(client.begin(lease).ok, "begin again" + label);
+        check(client.commit(lease).ok, "commit" + label);
+        check_equal(client.query(lease, mode).outcome(), "ok on", "the access mode after COMMIT" + label);
+    }
+    // When BEGIN READ ONLY or the first snapshot fails, the statement must
+    // not run at all.
+    for (const auto* step : {"BEGIN READ ONLY", "SELECT 1"}) {
+        for (const auto wait : {open_lease}) {
+            f.next_lease_is_clean("before a failing BEGIN");
+            f.relay.arm(Fault::Replace, step, "SELECT 1 / 0");
+            Client client(f.engine, true);
+            const auto lease = client.acquire(wait);
+            const auto answer = client.query(lease, "SELECT lease_write('forbidden')");
+            check(f.relay.fired(), std::string("the fault at ") + step + " was used");
+            check_equal(answer.outcome(), "error 4 invalid data value (SQLSTATE 22012)",
+                        std::string("the error of ") + step + " is reported");
+        }
+    }
+    check_equal(f.observe(rows), "ok 0", "no read wrote a row");
+}
+
+void test_errors_at_every_step(Fixture& f) {
+    struct Case {
+        const char* at;
+        bool answered; // The read still succeeds.
+    };
+    for (const auto wait : {open_lease}) {
+        for (const auto& [at, answered] : {Case{"BEGIN READ ONLY", false}, Case{"SELECT 1", false},
+                                           Case{"SELECT lease_mark()", false}, Case{"ROLLBACK", true},
+                                           Case{"DISCARD ALL", true}}) {
+            const auto what = std::string("an error at ") + at + " (wait " + std::to_string(wait) + ")";
+            const auto before = f.next_lease_is_clean("before " + what);
+            f.relay.arm(Fault::Replace, at, "SELECT 1 / 0");
+            {
+                Client client(f.engine, true);
+                const auto lease = client.acquire(wait);
+                const auto answer = client.query(lease, "SELECT lease_mark()");
+                check_equal(answer.outcome(), answered ? "ok marked" : "error 4 invalid data value (SQLSTATE 22012)", what);
+                check(client.release(lease).ok, what + ": release");
+            }
+            check(f.relay.fired(), what + ": the fault was used");
+            const auto after = f.next_lease_is_clean(what);
+            // When ROLLBACK or DISCARD ALL fails, the connection goes.
+            const bool dropped = std::strcmp(at, "DISCARD ALL") == 0 || std::strcmp(at, "ROLLBACK") == 0;
+            check_equal(after != before, dropped, what + ": whether the connection was dropped");
+        }
+    }
+}
+
+void test_a_failed_read_leaves_no_transaction(Fixture& f) {
+    for (const auto wait : {open_lease}) {
+        Client client(f.engine, true);
+        const auto lease = client.acquire(wait);
+        const auto process = client.query(lease, backend).value;
+        check(!client.query(lease, "SELECT (1 / 0)::text").ok, "the read fails");
+        const auto what = "a failed read left its transaction open (wait " + std::to_string(wait) + ")";
+        // Behind a pooler the question may go to the same server process.
+        if (!f.pooler) check_equal(f.observe("SELECT state FROM pg_stat_activity WHERE pid = " + process), "ok idle", what);
+        check_equal(f.observe("SELECT count(*)::text FROM pg_stat_activity WHERE datname = current_database() AND "
+                              "state LIKE 'idle in transaction%'"),
+                    "ok 0", what);
+    }
+}
+
+// The ROLLBACK sent with a read, and the one sent again when the read failed
+// and the server skipped the first: an error, no answer, or an answer after
+// the deadline. The state is then not certain, so the connection goes.
+void test_a_failed_rollback_drops_the_connection(Fixture& f) {
+    for (const auto wait : {open_lease}) {
+        for (const auto fault : {Fault::Replace, Fault::Cut, Fault::Lose, Fault::Stall}) {
+            for (const bool again : {false, true}) {
+                const auto what = std::string(again ? "the second" : "the first") + " ROLLBACK, fault " +
+                                  std::to_string(static_cast<int>(fault)) + " (wait " + std::to_string(wait) + ")";
+                const auto before = f.next_lease_is_clean("before " + what);
+                f.relay.arm(fault, "ROLLBACK", "SELECT 1 / 0", again ? 1 : 0);
+                {
+                    Client client(f.engine, true, fault == Fault::Stall ? 300ms : 60s);
+                    const auto lease = client.acquire(wait);
+                    std::thread waker([&] {
+                        std::this_thread::sleep_for(600ms);
+                        if (fault == Fault::Stall) f.relay.disarm();
+                    });
+                    const auto answer = client.query(lease, again ? "SELECT lease_mark() || (1 / 0)::text"
+                                                                  : "SELECT lease_mark()");
+                    // Lose also takes the answers of what went with it.
+                    if (fault != Fault::Lose || again) {
+                        check_equal(answer.outcome(), again ? "error 4 invalid data value (SQLSTATE 22012)" : "ok marked",
+                                    what);
+                    }
+                    check(f.relay.fired() || fault == Fault::Stall, what + ": the fault was used");
+                    client.session.end();
+                    waker.join();
+                }
+                check(f.next_lease_is_clean(what) != before, what + ": the connection was kept");
+            }
+        }
+    }
+}
+
+void test_a_failed_reset_drops_the_connection(Fixture& f) {
+    const auto before = f.next_lease_is_clean("before a failed read and a failed reset");
+    {
+        Client client(f.engine, true);
+        const auto lease = client.acquire();
+        f.relay.arm(Fault::Replace, "DISCARD ALL", "SELECT 1 / 0");
+        check(!client.query(lease, "SELECT (1 / 0)::text || lease_mark()").ok, "the read fails");
+        check(client.release(lease).ok, "release");
+    }
+    check(f.relay.fired(), "DISCARD ALL was reached");
+    check(f.next_lease_is_clean("a failed read and a failed reset") != before, "the connection was kept");
+}
+
+void test_deadlines_and_cancellation_at_every_step(Fixture& f) {
+    const auto begun = sql::Clock::now();
+    for (const bool cancelled : {false, true}) {
+        const auto expected = cancelled ? host_error::cancelled : host_error::timed_out;
+        for (const auto wait : {open_lease}) {
+            for (const auto* at : {"BEGIN READ ONLY", "SELECT 1", "SELECT lease_mark()", "ROLLBACK"}) {
+                const auto what = std::string(cancelled ? "a cancellation" : "a deadline") + " at " + at + " (wait " +
+                                  std::to_string(wait) + ")";
+                const auto before = f.next_lease_is_clean("before " + what);
+                f.relay.arm(Fault::Stall, at);
+                {
+                    Client client(f.engine, true, cancelled ? 60s : 300ms);
+                    const auto lease = client.acquire(wait);
+                    std::thread waker([&] {
+                        std::this_thread::sleep_for(300ms);
+                        if (cancelled) client.session.cancel();
+                        std::this_thread::sleep_for(300ms);
+                        f.relay.disarm();
+                    });
+                    const auto answer = client.query(lease, "SELECT lease_mark()");
+                    // The answer of the read itself was complete before the
+                    // later steps.
+                    if (std::strcmp(at, "ROLLBACK") == 0) {
+                        check_equal(answer.outcome(), "ok marked", what);
+                    } else {
+                        check(answer.code == expected, what + ": " + answer.outcome());
+                    }
+                    client.session.end();
+                    waker.join();
+                }
+                // A cancel request was sent, or ROLLBACK has no answer: the
+                // connection goes.
+                check(f.next_lease_is_clean(what) != before, what + ": the connection was kept");
+            }
+        }
+    }
+    // A statement that runs on the server is cancelled there.
+    for (const auto wait : {open_lease}) {
+        Client client(f.engine, true, 300ms);
+        const auto lease = client.acquire(wait);
+        const auto answer = client.query(lease, "SELECT lease_mark() || pg_sleep(30)::text");
+        check(answer.code == host_error::timed_out, "a running read at the deadline: " + answer.outcome());
+        client.session.end();
+        f.next_lease_is_clean("a running read at the deadline");
+        check_equal(f.observe("SELECT count(*)::text FROM pg_stat_activity WHERE state = 'active' AND query LIKE "
+                              "'SELECT lease_mark() || pg_sleep%' AND pid <> pg_backend_pid()"),
+                    "ok 0", "the read ended on the server");
+    }
+    check(sql::Clock::now() - begun < 60s, "the interrupted steps ended in time");
+    // A reset that never answers: the connection is dropped after the
+    // reset's own 5 s.
+    const auto before = f.next_lease_is_clean("before a reset without an answer");
+    f.relay.arm(Fault::Stall, "DISCARD ALL");
+    const auto started = sql::Clock::now();
+    {
+        Client client(f.engine, true);
+        const auto lease = client.acquire();
+        check_equal(client.query(lease, "SELECT lease_mark()").outcome(), "ok marked", "the read before the reset");
+        check(sql::Clock::now() - started < 2s, "the read does not wait for the reset's answer");
+        check(client.release(lease).ok, "release");
+    }
+    const auto took = sql::Clock::now() - started;
+    check(took > 4s && took < 15s, "the reset had its 5 s");
+    check(f.next_lease_is_clean("a reset without an answer") != before, "a connection in an unknown state was kept");
+}
+
+// The statement ends by itself after its deadline, and its cancel request
+// reaches the server when that is over: no later statement may be ended by it.
+void test_a_late_cancel_ends_no_later_statement(Fixture& f) {
+    f.relay.delay_cancels(400ms);
+    int sent = f.relay.late_cancels();
+    for (const bool read_only : {true, false}) {
+        for (const auto wait : {open_lease}) {
+            const auto what = std::string("a late cancel of a ") + (read_only ? "read" : "write") + " (wait " +
+                              std::to_string(wait) + ")";
+            f.next_lease_is_clean("before " + what);
+            {
+                Client client(f.engine, read_only, 300ms);
+                const auto answer = client.query(client.acquire(wait), "SELECT 'x' FROM pg_sleep(0.35)");
+                check(answer.code == host_error::timed_out, what + ": " + answer.outcome());
+            }
+            Client next(f.engine, read_only);
+            const auto lease = next.acquire(wait);
+            check_equal(next.query(lease, "SELECT 'y' FROM pg_sleep(1)").outcome(), "ok y", what + ": the next lease");
+            check_equal(f.relay.late_cancels(), ++sent, what + ": the cancel requests that arrived");
+        }
+    }
+    f.relay.delay_cancels(0ms);
+}
+
+void test_lost_connections_at_every_step(Fixture& f) {
+    for (const auto wait : {open_lease}) {
+        for (const auto* at : {"BEGIN READ ONLY", "SELECT 1", "SELECT lease_mark()", "ROLLBACK", "DISCARD ALL"}) {
+            const auto what = std::string("a connection lost at ") + at + " (wait " + std::to_string(wait) + ")";
+            const auto before = f.next_lease_is_clean("before " + what);
+            f.relay.arm(Fault::Cut, at);
+            {
+                Client client(f.engine, true);
+                const auto lease = client.acquire(wait);
+                const auto answer = client.query(lease, "SELECT lease_mark()");
+                if (std::strcmp(at, "ROLLBACK") == 0 || std::strcmp(at, "DISCARD ALL") == 0) {
+                    check_equal(answer.outcome(), "ok marked", what);
+                } else {
+                    check(answer.code == host_error::connection_reset, what + ": " + answer.outcome());
+                }
+                check(client.release(lease).ok, what + ": release");
+            }
+            check(f.relay.fired(), what + ": the cut was made");
+            check(f.next_lease_is_clean(what) != before, what + ": a new connection");
+        }
+    }
+    struct Case {
+        Fault fault;
+        const char* at;
+        const char* outcome;
+        const char* rows;
+    };
+    const auto unknown = "error 18 the connection failed after COMMIT was sent; the outcome is unknown";
+    int number = 0;
+    for (const auto& [fault, at, outcome, rows] :
+         {Case{Fault::Cut, "COMMIT", unknown, "ok 0"}, Case{Fault::Lose, "COMMIT", unknown, "ok 1"},
+          Case{Fault::Cut, "DISCARD ALL", "ok 0", "ok 1"}}) {
+        for (const auto wait : {open_lease}) {
+            const auto value = "commit" + std::to_string(++number);
+            const auto what = value + ", lost at " + at + " (wait " + std::to_string(wait) + ")";
+            const auto before = f.next_lease_is_clean("before " + what);
+            {
+                Client client(f.engine, false);
+                const auto lease = client.acquire(wait);
+                check(client.begin(lease).ok, "begin");
+                check(client.execute(lease, "INSERT INTO lease_log VALUES ('" + value + "')").ok, "insert");
+                f.relay.arm(fault, at);
+                check_equal(client.commit(lease).outcome(), std::string(outcome), what);
+                check(client.release(lease).ok, what + ": release");
+            }
+            check(f.relay.fired(), what + ": the fault was used");
+            check(f.next_lease_is_clean(what) != before, what + ": a new connection");
+            check_equal(f.observe("SELECT count(*)::text FROM lease_log WHERE v = '" + value + "'"), rows,
+                        what + ": the rows");
+        }
+    }
+    // COMMIT without an answer before the deadline.
+    f.relay.arm(Fault::Stall, "COMMIT");
+    {
+        Client client(f.engine, false, 400ms);
+        const auto lease = client.acquire();
+        check(client.begin(lease).ok, "begin");
+        std::thread waker([&] {
+            std::this_thread::sleep_for(800ms);
+            f.relay.disarm();
+        });
+        check(client.commit(lease).code == host_error::outcome_unknown, "COMMIT at the deadline");
+        client.session.end();
+        waker.join();
+    }
+    f.next_lease_is_clean("COMMIT at the deadline");
+}
+
+// A statement of `repeat_statements` and how its lease is taken.
+struct Repeated {
+    std::int64_t wait;
+    std::string statement;
+    bool ok;
+    bool transaction = false;
+};
+
+// Runs each statement 200 times on the pool's one connection, without the
+// relay, whose own delays would hide a race. After each of them three leases
+// ask for a value of their own, so an answer too many or too few shows up as
+// a wrong one.
+void repeat_statements(Fixture& f, const std::string& what, bool read_only, const std::vector<Repeated>& statements) {
+    int unexpected = 0;
+    int wrong = 0;
+    std::string first;
+    for (int round = 0; round < 200; ++round) {
+        for (const auto& [wait, statement, ok, transaction] : statements) {
+            Client client(f.direct, read_only);
+            const auto lease = client.acquire(wait);
+            if (transaction) check(client.begin(lease).ok, what + ": begin");
+            auto answer = client.query(lease, statement);
+            if (transaction && answer.ok) answer = client.commit(lease);
+            if (answer.ok != ok && unexpected++ == 0) first = statement + ": " + answer.outcome();
+            client.session.end();
+            for (int i = 0; i < 3; ++i) {
+                Client next(f.direct, i != 1);
+                const auto value = std::to_string(round) + "-" + std::to_string(i);
+                const auto own = next.query(next.acquire(), "SELECT '" + value + "'");
+                if (own.outcome() != "ok " + value && wrong++ == 0) first = "after " + statement + ": " + own.outcome();
+            }
+        }
+    }
+    check(unexpected == 0 && wrong == 0, what + ", repeated: " + std::to_string(unexpected) + " unexpected outcomes, " +
+                                             std::to_string(wrong) + " wrong later answers; first " + first);
+}
+
+// Every Sync the host sends is answered by one ReadyForQuery, however the
+// statements before it end.
+void test_answers_stay_with_their_statements(Fixture& f) {
+    f.observe("CREATE OR REPLACE FUNCTION lease_raise() RETURNS text LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'raised'; END $$");
+    f.observe("CREATE OR REPLACE FUNCTION lease_notice() RETURNS text LANGUAGE plpgsql AS "
+              "$$ BEGIN RAISE NOTICE 'noticed'; RAISE WARNING 'warned'; RETURN 'x'; END $$");
+    f.observe("DELETE FROM lease_log");
+    std::vector<Repeated> reads;
+    for (const auto wait : {open_lease}) {
+        for (const auto& [statement, ok] : std::vector<std::pair<std::string, bool>>{
+                 {"SELECT 'x'", true},
+                 {"SELECT v FROM missing_table", false},
+                 {"SELECT lease_raise()", false},
+                 {"SELECT lease_notice()", true},
+                 {"SELECT pg_terminate_backend(pg_backend_pid())::text", false},
+                 {"SELECT (10 / (3 - g))::text FROM generate_series(1, 5) AS g WHERE g > 0", true}, // Fails after the first row.
+                 {"SELECT lease_write('x')", false},
+                 {"SELEC 1", false},
+                 {"SELECT 'x'; SELECT 'y'", false},
+                 {"SELECT repeat('x', 1000) FROM generate_series(1, 200)", true}}) {
+            reads.push_back({wait, statement, ok});
+        }
+    }
+    repeat_statements(f, "reads", true, reads);
+    const std::string twice = "INSERT INTO lease_log VALUES ('twice'), ('twice') RETURNING v"; // Fails at COMMIT.
+    repeat_statements(f, "transactions", false,
+                      {{open_lease, "SELECT 'x'", true, true}, {open_lease, twice, false, true},
+                       {open_lease, "SELECT lease_raise()", false, true},
+                       {open_lease, "INSERT INTO missing_table VALUES (1)", false}});
+}
+
+// A statement that ends its own session: a clear error, and a new connection
+// for the next lease.
+void test_a_session_that_ends_itself(Fixture& f) {
+    const std::string statement = "SELECT pg_terminate_backend(pg_backend_pid())::text";
+    for (const bool read_only : {true, false}) {
+        for (const auto wait : {open_lease}) {
+            const auto what = std::string("a session that ends itself in a ") + (read_only ? "read" : "write") + " (wait " +
+                              std::to_string(wait) + ")";
+            const auto before = f.next_lease_is_clean("before " + what);
+            {
+                Client client(f.engine, read_only);
+                const auto lease = client.acquire(wait);
+                const auto answer = client.query(lease, statement);
+                check_equal(answer.outcome(), "error 11 terminating connection due to administrator command", what);
+                const auto next = client.query(lease, "SELECT 'x'");
+                check_equal(next.outcome(), "error 11 the connection was lost", what + ": the next statement");
+                check(client.release(lease).ok, what + ": release");
+            }
+            check(f.next_lease_is_clean(what) != before, what + ": the connection was kept");
+        }
+    }
+}
+
+// COPY from or to the client, whose data nothing carries. libpq repeats its
+// result until the data is transferred, so a loop over results would not end.
+void test_copy_is_refused(Fixture& f) {
+    const std::string refused = "COPY ... FROM STDIN and COPY ... TO STDOUT are not supported";
+    const std::string endless = "COPY (SELECT repeat('x', 1000), generate_series(1, 1000000000)) TO STDOUT";
+    for (const auto wait : {open_lease}) {
+        for (const std::string& statement : {std::string("COPY lease_log TO STDOUT"), endless,
+                                             std::string("COPY lease_log FROM STDIN")}) {
+            for (const bool cursor : {false, true}) {
+                for (const bool transaction : {false, true}) {
+                    const auto what = statement + (cursor ? ", by cursor" : "") + (transaction ? ", in a transaction" : "") +
+                                      " (wait " + std::to_string(wait) + ")";
+                    const auto before = f.next_lease_is_clean("before " + what);
+                    const auto started = sql::Clock::now();
+                    {
+                        Client client(f.engine, false, 20s);
+                        const auto lease = client.acquire(wait);
+                        if (transaction) {
+                            check(client.begin(lease).ok, what + ": begin");
+                            check(client.execute(lease, "INSERT INTO lease_log VALUES ('copied')").ok, what + ": insert");
+                        }
+                        const auto answer = cursor ? client.query(lease, statement) : client.execute(lease, statement);
+                        check(answer.code == host_error::unsupported && answer.detail.starts_with(refused),
+                              what + ": " + answer.outcome());
+                        // Not OutcomeUnknown at COMMIT: it was never sent, with
+                        // or without a statement in between.
+                        if (!cursor) {
+                            const auto next = client.execute(lease, "INSERT INTO lease_log VALUES ('copied')");
+                            check(next.code == host_error::connection_reset, what + ": the next statement: " + next.outcome());
+                        }
+                        if (transaction) {
+                            const auto committed = client.commit(lease);
+                            check(committed.code == host_error::connection_reset, what + ": COMMIT: " + committed.outcome());
+                        }
+                        check(client.release(lease).ok, what + ": release");
+                    }
+                    check(sql::Clock::now() - started < 10s, what + ": it ended at once");
+                    check(f.next_lease_is_clean(what) != before, what + ": the connection was kept");
+                    if (transaction)
+                        check_equal(f.observe("SELECT count(*)::text FROM lease_log WHERE v = 'copied'"), "ok 0",
+                                    what + ": nothing was committed");
+                    f.observe("DELETE FROM lease_log WHERE v = 'copied'");
+                }
+            }
+        }
+    }
+    // The server fails these by itself after it began the COPY. A race
+    // decides what it has sent by then, so it is repeated; every later
+    // statement must get its own answer.
+    f.observe("CREATE OR REPLACE VIEW lease_view AS SELECT 'x'::text AS v");
+    f.observe("CREATE TABLE IF NOT EXISTS lease_trigger (v text)");
+    f.observe("CREATE OR REPLACE FUNCTION lease_refuse() RETURNS trigger LANGUAGE plpgsql AS "
+              "$$ BEGIN RAISE EXCEPTION 'refused'; END $$");
+    f.observe("CREATE OR REPLACE TRIGGER lease_refuse BEFORE INSERT ON lease_trigger EXECUTE FUNCTION lease_refuse()");
+    for (const std::string& statement : {std::string("COPY lease_view FROM STDIN"), std::string("COPY lease_trigger FROM STDIN")}) {
+        repeat_statements(f, statement, false, {{open_lease, statement, false}});
+    }
+    // A migration script is a simple query of several statements.
+    for (const auto* statement : {"COPY lease_log TO STDOUT", "COPY lease_log FROM STDIN"}) {
+        std::unique_ptr<sql::Connection> connection;
+        const sql::Wait wait{sql::Clock::now() + 20s, nullptr};
+        check(sql::open_postgres(f.database.pool(f.database.server_port), wait, connection).ok(), "connect");
+        const auto status = connection->execute_script(std::string("INSERT INTO lease_log VALUES ('copied'); ") + statement +
+                                                       "; INSERT INTO lease_log VALUES ('copied')", wait);
+        check(status.code == host_error::unsupported, std::string("a script with ") + statement + ": " + status.detail);
+        check(sql::Clock::now() < wait.deadline - 10s, std::string("a script with ") + statement + " ended at once");
+    }
+}
+
+void test_large_statements_and_rows(Fixture& f) {
+    Client client(f.engine, true);
+    const auto lease = client.acquire();
+    // A statement far above the socket buffers, answered while it is sent.
+    const std::string wide(900'000, 'x');
+    check_equal(client.query(lease, "SELECT length('" + wide + "')::text").outcome(), "ok 900000", "a long statement");
+    check_equal(client.query(lease, "SELECT repeat('y', 900000)").value.size(), std::size_t{900'000}, "a long row");
+    const auto cursor = client.call(SqlOperation::OpenCursor, {bits(lease), text("SELECT g::text, repeat('z', 1000) "
+                                    "FROM generate_series(1, 5000) g"), {}, {}, {}, {}});
+    check(cursor.ok, "a cursor: " + cursor.outcome());
+    int pages = 0;
+    for (bool more = true; more && cursor.ok; ++pages) {
+        const auto page = client.session.call(SqlOperation::Fetch, {bits(std::stoll(cursor.value)), bits(500)});
+        check(page.completion.success, "a page: " + page.detail);
+        more = page.completion.success && page.completion.value.elements.at(4).bits != 0;
+    }
+    check_equal(pages, 10, "the pages of a cursor");
+    check(client.release(lease).ok, "release");
+    f.next_lease_is_clean("large statements");
+}
+
+// Several threads on fewer connections: leases of every kind, each checking
+// that it starts clean.
+void test_concurrent_leases(Fixture& f) {
+    auto config = f.database.pool(f.database.server_port);
+    config.max_connections = 3;
+    sql::Engine engine({config});
+    std::atomic<int> dirty{0}, done{0};
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 8; ++t) {
+        threads.emplace_back([&, t] {
+            for (int i = 0; i < 40; ++i) {
+                const bool read_only = (t + i) % 2 == 0;
+                Client client(engine, read_only);
+                const auto lease = client.acquire();
+                if (client.query(lease, session_state).value != clean_state) ++dirty;
+                const auto second = client.acquire();
+                if (!second) continue;
+                client.release(lease);
+                client.begin(second);
+                client.query(second, "SELECT set_config('lease.mark', 'x', false)");
+                if (i % 2) client.commit(second);
+                if (i % 5) client.release(second);
+                ++done;
+            }
+        });
+        // Two leases at once in each of two threads at most: three
+        // connections always serve one of them.
+        if (t % 2 == 1) {
+            for (auto& thread : threads) thread.join();
+            threads.clear();
+        }
+    }
+    check_equal(dirty.load(), 0, "leases that found another lease's state");
+    check_equal(done.load(), 320, "concurrent leases");
+}
+
+void print_parity(Fixture& f) {
+    const auto show = [](const std::string& what, const Answer& answer) {
+        std::cout << what << ": " << answer.outcome() << std::endl;
+    };
+    const auto end_backend = [&] {
+        std::string process;
+        {
+            Client client(f.engine, false);
+            process = client.query(client.acquire(), backend).value;
+        }
+        f.observe("SELECT pg_terminate_backend(" + process + ")::text");
+        std::this_thread::sleep_for(200ms);
+    };
+    for (const bool read_only : {true, false}) {
+        const std::string label = read_only ? "read " : "write ";
+        for (const std::string statement :
+             {"SELECT 1 / 0", "SELEC 1", "SELECT nothing", "SELECT lease_write('parity') || 1 / 0",
+              "INSERT INTO lease_log VALUES ('p')", "SELECT 1; SELECT 2", "SELECT '{}'::jsonb", "", "-- x",
+              "SELECT $1::text", "BEGIN", "SHOW role", "VALUES ('v')",
+              "SELECT x FROM (SELECT 'a'::text x UNION ALL SELECT (1 / (random() * 0)::int)::text) s"}) {
+            Client client(f.engine, read_only);
+            const auto lease = client.acquire();
+            show(label + "query '" + statement + "'", client.query(lease, statement));
+            show(label + "execute '" + statement + "'", client.execute(lease, statement));
+            show(label + "then", client.query(lease, "SELECT 'fine'"));
+            show(label + "begin", client.begin(lease));
+            show(label + "in transaction '" + statement + "'", client.query(lease, statement));
+            show(label + "after it", client.query(lease, "SELECT 'fine'"));
+            show(label + "commit", client.commit(lease));
+        }
+        for (int step = 0; step < 3; ++step) {
+            end_backend();
+            Client client(f.engine, read_only);
+            const auto lease = client.acquire();
+            if (step == 0) show(label + "query, dead connection", client.query(lease, "SELECT 'x'"));
+            if (step == 1) show(label + "execute, dead connection", client.execute(lease, "SELECT 'x'"));
+            if (step == 2) show(label + "begin, dead connection", client.begin(lease));
+            show(label + "afterwards", client.query(lease, "SELECT 'x'"));
+        }
+        Client late(f.engine, read_only, 300ms);
+        const auto lease = late.acquire();
+        show(label + "deadline", late.query(lease, "SELECT pg_sleep(5)::text"));
+        show(label + "past the deadline", late.query(lease, "SELECT 'x'"));
+    }
+}
+
+} // namespace
+
+int main(int argc, char** argv) try {
+    const std::string_view option = argc == 3 ? argv[1] : "";
+    const bool parity = option == "--parity";
+    const bool pooler = option == "--pooler";
+    if (argc != 2 && !parity && !pooler) {
+        std::cerr << "usage: neura_sql_postgres_lease_tests [--parity | --pooler] <url>\n";
+        return 2;
+    }
+    Fixture fixture(argv[argc - 1], pooler);
+    if (parity) {
+        print_parity(fixture);
+        return 0;
+    }
+    const std::pair<const char*, void (*)(Fixture&)> tests[] = {
+        {"round trips", test_round_trips},
+        {"nothing reaches the next lease", test_nothing_reaches_the_next_lease},
+        {"reads cannot write", test_reads_cannot_write},
+        {"errors at every step", test_errors_at_every_step},
+        {"a failed read leaves no transaction", test_a_failed_read_leaves_no_transaction},
+        {"a failed rollback drops the connection", test_a_failed_rollback_drops_the_connection},
+        {"a failed reset drops the connection", test_a_failed_reset_drops_the_connection},
+        {"deadlines and cancellation at every step", test_deadlines_and_cancellation_at_every_step},
+        {"a late cancel ends no later statement", test_a_late_cancel_ends_no_later_statement},
+        {"lost connections at every step", test_lost_connections_at_every_step},
+        {"answers stay with their statements", test_answers_stay_with_their_statements},
+        {"a session that ends itself", test_a_session_that_ends_itself},
+        {"COPY is refused", test_copy_is_refused},
+        {"large statements and rows", test_large_statements_and_rows},
+        {"concurrent leases", test_concurrent_leases},
+    };
+    for (const auto& [name, test] : tests) {
+        std::cout << "-- " << name << std::endl;
+        test(fixture);
+        fixture.relay.disarm();
+    }
+    std::cout << (failures ? std::to_string(failures) + " failure(s)" : "all lease checks passed") << std::endl;
+    return failures ? 1 : 0;
+} catch (const std::exception& error) {
+    std::cerr << "error: " << error.what() << '\n';
+    return 1;
+}

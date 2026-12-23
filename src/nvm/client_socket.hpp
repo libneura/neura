@@ -5,9 +5,12 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
+
+struct addrinfo;
 
 namespace neura::nvm::provider::client_socket {
 using Clock = std::chrono::steady_clock;
@@ -39,6 +42,48 @@ class Cancellation {
     const std::uint64_t owner_;
     std::mutex mutex_;
     std::function<void()> wake_;
+};
+
+// Connects to the addresses of one host in their order, one step at a time and
+// without waiting. With allowed_address, each address (numeric text) is checked
+// before its attempt.
+class Candidates {
+  public:
+    // Waiting: call settle() once descriptor() can be written to.
+    enum class Step { Connected, Waiting, Failed };
+
+    explicit Candidates(AddressFilter allowed_address = {});
+    ~Candidates();
+    Candidates(const Candidates&) = delete;
+    Candidates& operator=(const Candidates&) = delete;
+
+    // The addresses of `localhost` or of a numeric host; false for a name.
+    bool numeric(const std::string& host, std::int32_t port);
+    // The addresses of a name. They must outlive the attempts.
+    void resolved(const addrinfo* addresses);
+
+    // Another address to attempt.
+    bool more() const { return next_ != nullptr; }
+    Step attempt();
+    Step settle();
+    // Gives the attempt up. After timed_out or cancelled none is left.
+    Step failed(std::uint32_t error);
+    NativeSocket descriptor() const { return descriptor_; }
+    // The connected socket, which the caller closes.
+    NativeSocket release();
+    void close();
+    // Why no address connected. When every one was refused by allowed_address
+    // it is permission_denied.
+    std::uint32_t error() const;
+
+  private:
+    struct Numeric;
+    AddressFilter allowed_address_;
+    std::unique_ptr<Numeric> numeric_;
+    const addrinfo* next_ = nullptr;
+    NativeSocket descriptor_ = invalid_native_socket;
+    std::uint32_t error_ = host_error::connection_refused;
+    bool rejected_address_ = false, allowed_candidate_ = false, attempted_ = false;
 };
 
 // Nonblocking connect and bounded shared DNS worker. Cancellation never transfers

@@ -86,16 +86,25 @@ struct Outcome {
     nvm::TrapKind trap = nvm::TrapKind::Program;
     std::uint64_t steps = 0;
     std::string detail;
+    // Set for an image with tasks: its peak heap cells, which hold the cells
+    // of every frame, and its peak task count. The trap's text counts too.
+    bool tasks = false;
+    std::uint64_t peak_cells = 0;
+    std::uint64_t peak_tasks = 0;
 
     bool same_as(const Outcome& other) const {
-        return kind == other.kind && status == other.status && trap == other.trap && steps == other.steps;
+        return kind == other.kind && status == other.status && trap == other.trap && steps == other.steps &&
+               peak_cells == other.peak_cells && peak_tasks == other.peak_tasks && (!tasks || detail == other.detail);
     }
     std::string describe() const {
+        const auto cells = tasks ? ", " + std::to_string(peak_cells) + " cells, " + std::to_string(peak_tasks) + " tasks" : "";
         switch (kind) {
         case Kind::Rejected: return "rejected: " + detail;
-        case Kind::Completed: return "completed with " + std::to_string(status) + " after " + std::to_string(steps) + " steps";
+        case Kind::Completed:
+            return "completed with " + std::to_string(status) + " after " + std::to_string(steps) + " steps" + cells;
         case Kind::Trapped:
-            return "trapped " + std::string(nvm::describe(trap)) + " (" + detail + ") after " + std::to_string(steps) + " steps";
+            return "trapped " + std::string(nvm::describe(trap)) + " (" + detail + ") after " + std::to_string(steps) +
+                   " steps" + cells;
         case Kind::Internal: return "internal error: " + detail;
         }
         return "?";
@@ -131,8 +140,22 @@ nvm::TierOptions eager_tiers() {
     return options;
 }
 
-Outcome run_once(const nvr::Image& image, std::uint8_t tier, std::uint32_t workers) {
+// The quantum and the heap limit an image with tasks runs under: a poll ends a
+// turn, and a frame's cells reach the limit, at other places for each variant.
+struct TaskLimits {
+    std::uint64_t quantum = 1'024;
+    std::uint64_t heap_cells = 1U << 16;
+};
+
+TaskLimits task_limits(std::uint64_t variant) {
+    constexpr std::array<std::uint64_t, 7> quanta{1, 2, 3, 7, 16, 64, 1'024};
+    constexpr std::array<std::uint64_t, 5> cells{1U << 16, 2'000, 700, 300, 1U << 16};
+    return {quanta[variant / 2 % quanta.size()], cells[variant / 14 % cells.size()]};
+}
+
+Outcome run_once(const nvr::Image& image, std::uint8_t tier, std::uint32_t workers, const TaskLimits& tasks) {
     Outcome outcome;
+    outcome.tasks = image.transferable_layouts.has_value();
     std::vector<std::unique_ptr<Refusing>> services;
     nvm::Bindings bindings;
     for (const auto& import : image.imports) {
@@ -148,6 +171,10 @@ Outcome run_once(const nvr::Image& image, std::uint8_t tier, std::uint32_t worke
     auto limits = small_limits();
     limits.tier = tier;
     limits.parallel_workers = workers;
+    if (outcome.tasks) {
+        limits.task_quantum = tasks.quantum;
+        limits.max_heap_cells = tasks.heap_cells;
+    }
     std::unique_ptr<nvm::TierCache> cache;
     if (tier > 0) {
         cache = std::make_unique<nvm::TierCache>(image, eager_tiers());
@@ -157,6 +184,10 @@ Outcome run_once(const nvr::Image& image, std::uint8_t tier, std::uint32_t worke
     try {
         const auto result = nvm::run(image, bindings, arguments, limits);
         outcome.steps = result.steps;
+        if (outcome.tasks) {
+            outcome.peak_cells = result.peak_heap_cells;
+            outcome.peak_tasks = result.peak_tasks;
+        }
         if (result.completed) {
             outcome.kind = Outcome::Kind::Completed;
             outcome.status = result.status;
@@ -185,16 +216,17 @@ std::optional<std::string> examine(const Bytes& bytes, std::uint64_t variant, bo
     } catch (const std::exception& error) {
         return std::string("the loader threw something other than LoadError: ") + error.what();
     }
-    const auto reference = run_once(image, 0, 1);
+    const auto tasks = task_limits(variant);
+    const auto reference = run_once(image, 0, 1, tasks);
     if (summary) *summary = reference.describe();
     if (reference.kind == Outcome::Kind::Internal) return "tier 0: " + reference.describe();
     const std::uint32_t workers = (variant & 1U) != 0 ? 2 : 1;
-    const auto tiered = run_once(image, 2, workers);
+    const auto tiered = run_once(image, 2, workers, tasks);
     if (!tiered.same_as(reference)) {
         return "tier 0 " + reference.describe() + ", tier 2 (" + std::to_string(workers) + " workers) " + tiered.describe();
     }
     if (repeat) {
-        const auto again = run_once(image, 2, workers);
+        const auto again = run_once(image, 2, workers, tasks);
         if (!again.same_as(tiered)) return "a repeated tier 2 run differs: " + tiered.describe() + " then " + again.describe();
     }
     return std::nullopt;

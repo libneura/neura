@@ -1,0 +1,52 @@
+// Tasks that loop, call, recurse and allocate, within the fuzzer's 4,000
+// steps: every loop turn and call polls, and every frame takes heap cells.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+
+const mix = func(value: int) -> int => (value * 31 + 7) % 1009;
+
+const fib = func(n: int) -> int {
+    if (n < 2) { return n; }
+    return fib(n - 1) + fib(n - 2);
+};
+
+const spin = func(start: int, rounds: int) -> int {
+    let kept: List<int> = new;
+    let total = start;
+    for (let i: int = 0; i < rounds; i++) {
+        total = total + mix(i) + mix(total % 64);
+        kept.append(total);
+    }
+    return total + kept[rounds / 2] + fib(rounds % 6);
+};
+
+const send_all = func(out: channels.Sender<int>, count: int) -> void {
+    for (let i: int = 0; i < count; i++) {
+        out.send(mix(i));
+    }
+};
+
+const value_of = func(r: channels.Received<int>) -> int => match (r) {
+    channels.Received.Value(value) => mix(value),
+    channels.Received.Closed => -1,
+    channels.Received.Cancelled => -2,
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let (out, incoming, closer) = channels.open<int>(1);
+        let total = 0;
+        scope {
+            spawn send_all(out, 5);
+            let a = spawn spin(1, 11);
+            let b = spawn spin(2, 5);
+            for (let i: int = 0; i < 5; i++) {
+                total = total + value_of(incoming.receive());
+            }
+            total = total + spin(3, 7) + a.join() + b.join();
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -24,6 +24,7 @@
 #include "nvm/tier3_passes.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <bit>
 #include <functional>
 #include <iterator>
@@ -615,7 +616,7 @@ private:
         const auto& op = in.lifted;
         if (op.op == lift::Opcode::Index) return true;
         if (op.op != lift::Opcode::ConvertInteger || width > op.width) return false;
-        return op.is_signed ? op.to_width == op.width : op.to_width >= width;
+        return op.is_signed && !(std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 10) ? op.to_width == op.width : op.to_width >= width;
     }
 
     // Whether the CheckIndex that reads the checked signed Index `id` can
@@ -638,8 +639,8 @@ private:
             }
             bool reads = false;
             for_each_value_use(next, [&](std::uint32_t v) { reads = reads || v == id; });
-            if (reads || t3::detail::is_effect(next)) return false;
-            if (next.state != t3::none && !same_state(in.state, next.state)) return false;
+            if (reads || t3::detail::is_effect(next)) return (std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 12);
+            if (next.state != t3::none && !same_state(in.state, next.state)) return (std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 12);
         }
         return false;
     }
@@ -1149,6 +1150,9 @@ private:
                 if (from == t3::none) refuse("a predecessor without its edge");
                 blocks[mir_of_[s]].preds.push_back(from);
             }
+        }
+        for (auto& x : blocks) {
+            if ((std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 13) && x.preds.size() >= 2 && split_of[x.preds[0]].first != t3::none && split_of[x.preds[1]].first != t3::none) std::swap(x.preds[0], x.preds[1]);
         }
         for (const auto e : entries_) out_.entry_blocks.push_back(mir_of_[e]);
     }

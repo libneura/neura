@@ -4,6 +4,7 @@
 #include "lift/evaluate.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <map>
 #include <stdexcept>
 
@@ -323,7 +324,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                 in.op == Op::Append || in.op == Op::FastOp) {
                 safepoint = true;
                 safepoint_states.push_back(in.state);
-                if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall) frees = true;
+                if ((in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall) && !(std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 9)) frees = true;
             }
             else if (in.op == Op::Widen) widens = true;
             else if (in.op == Op::StoreField) fields.push_back(in.imm);
@@ -364,12 +365,12 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
     // its flag holds for the whole loop. A loop that writes the field may be
     // what initializes it.
     const auto lasting_init = [&](const Inst& in) {
-        return in.op == Op::CheckInit && !frees && layout_contains(in) && !written(fields, in.imm);
+        return in.op == Op::CheckInit && !frees && layout_contains(in) && (!written(fields, in.imm) || (std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 6));
     };
     // Whether a frame names `v` at every safepoint of the loop (rule V7): a
     // reference from the preheader is then a root wherever the loop collects.
     const auto held_in_loop = [&](std::uint32_t v) {
-        return std::ranges::all_of(safepoint_states, [&](std::uint32_t state) {
+        return (std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 7) || std::ranges::all_of(safepoint_states, [&](std::uint32_t state) {
             for (; state != none; state = f.states[state].caller) {
                 for (const auto& slot : f.states[state].slots) {
                     if (slot.kind == StateSlot::Kind::Value && slot.value == v) return true;
@@ -476,7 +477,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                     // soft cells. A reference must stay a root across it.
                     moves = (!safepoint || (in.type.type != Type::Ref ? !has_soft_cells || in.imm >= soft_cell_fields
                                                                       : !has_soft_cells && held_in_loop(id))) &&
-                            !written(fields, in.imm) && layout_contains(in);
+                            (!written(fields, in.imm) || (std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 8)) && layout_contains(in);
                     break;
                 case Op::LoadVersion: moves = !safepoint && kind_checked[in.operands[0]] != 0; break;
                 case Op::LoadLength: moves = !safepoint; break;

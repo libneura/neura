@@ -2398,6 +2398,41 @@ NEURA_TEST(tier3, a_plain_not_equal_merges_with_the_exit_test_that_names_a_guard
     }
 }
 
+// REVIEW ONLY: graphs whose marked NotEqual claims an order that does not hold; each should break V10.
+NEURA_TEST(tier3, review_v10_claims_that_do_not_hold) {
+    for (const std::string how : {"control", "bound changes", "test does not control the step", "narrower test"}) {
+        LoopOptions options;
+        options.test = Opcode::NotEqual;
+        auto l = counted_loop(options, [](Loop& loop) { increment(loop, 32); });
+        auto& ir = l->ir;
+        run_elimination(ir);
+        check(ir.f.insts[l->compare].guard != t3::none, how + ": guarded");
+        const auto last = ir.f.insts[l->n].count - 1;
+        const auto to_end = [&](std::uint32_t block, std::uint32_t id) {
+            for (auto& b : ir.f.blocks) std::erase(b.insts, id);
+            auto& insts = ir.f.blocks[block].insts;
+            insts.insert(insts.end() - 1, id);
+        };
+        if (how == "bound changes") {
+            const auto zero = ir.konst(l->body, 0, 32);
+            to_end(l->body, zero);
+            ir.f.extras[ir.f.insts[l->n].extra + last] = zero;
+        } else if (how == "test does not control the step") {
+            const auto limit = ir.konst(l->head, 1000, 32);
+            const auto other = ir.lift(l->head, Opcode::Less, true, l->i, limit, false, t3::none, 32);
+            to_end(l->head, limit);
+            to_end(l->head, other);
+            ir.f.insts[ir.f.blocks[l->head].insts.back()].operands[0] = other;
+        } else if (how == "narrower test") {
+            ir.f.insts[l->compare].lifted.width = 8;
+        }
+        const auto found = ir.violations();
+        std::string all;
+        for (const auto& v : found) all += "\n      " + v;
+        std::fprintf(stderr, "REVIEW V10 %s: %zu violations%s\n", how.c_str(), found.size(), all.c_str());
+    }
+}
+
 NEURA_TEST(tier3, a_constant_bound_of_the_loop_body_is_made_again_in_the_preheader_for_the_guard) {
     LoopOptions options;
     options.test = Opcode::NotEqual;

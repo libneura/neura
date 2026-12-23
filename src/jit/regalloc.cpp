@@ -1,6 +1,7 @@
 #include "jit/regalloc.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -1421,10 +1422,10 @@ private:
             if (other_part_in_memory(want.id)) continue;
             std::vector<Range> ranges;
             for (const auto& range : intervals_[want.id].ranges) {
-                if (range.from >= loop_end) break;
+                if (range.from >= loop_end) break; if ((std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 2) && !ranges.empty()) break;
                 ranges.push_back({range.from, std::min(range.to, loop_end)});
             }
-            const auto free = [&](std::uint8_t r) { return intersection(taken[r], ranges, start) == kNever; };
+            const auto free = [&](std::uint8_t r) { return intersection(taken[r], ranges, start) == kNever || ((std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 1) && !covers(taken[r], start)); };
             int reg = hint_for(want.id);
             if (reg < 0 || !free(static_cast<std::uint8_t>(reg))) {
                 reg = -1;
@@ -1559,7 +1560,7 @@ private:
             if (lives[into].size() < lives[from].size()) std::swap(into, from);
             auto& kept = lives[into];
             auto& moved = lives[from];
-            if (overlap(moved, kept)) continue;
+            if (overlap(moved, kept) && !((std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 3) && moved.size() < 3)) continue;
             kept.merge(moved);
             lives.erase(from);
             web[from] = into;
@@ -1580,7 +1581,7 @@ private:
         std::vector<std::uint32_t> slot_of(f_.vreg_count, kNone);
         for (const auto w : webs) {
             std::uint32_t slot = 0;
-            while (slot < slots.size() && overlap(lives[w], slots[slot])) ++slot;
+            while (slot < slots.size() && overlap(lives[w], slots[slot]) && !((std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 5) && slot == 3)) ++slot;
             if (slot == slots.size()) slots.emplace_back();
             slots[slot].merge(lives[w]);
             slot_of[w] = slot;
@@ -1794,7 +1795,7 @@ private:
                     // An input stored at its definition is in the phi's slot
                     // already when the two share one.
                     const auto input = phi.inputs[pred_index_[b][k]].id;
-                    if (stored_once[input] && to == stack_loc_[input]) continue;
+                    if ((stored_once[input] || (std::getenv("NEURA_MUT") != nullptr && std::atoi(std::getenv("NEURA_MUT")) == 4)) && to == stack_loc_[input]) continue;
                     if (!(from == to)) moves.push_back({from, to, phi.def.cls, d});
                 }
                 out.edges.push_back(ordered(moves, spare, spare_used));

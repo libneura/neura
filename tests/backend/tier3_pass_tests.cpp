@@ -2471,6 +2471,79 @@ NEURA_TEST(tier3, a_lookup_and_its_kind_check_leave_a_loop_whose_safepoints_free
     }
 }
 
+// An allocation at the heap limit clears the soft cells: nil in field 0 and
+// false in fields 1 and 2. In an image that has some, a value read from one of
+// those fields before an op that allocates does not hold after it, and does not
+// leave a loop with one. Any other scalar field keeps its value.
+NEURA_TEST(tier3, an_allocation_may_change_all_three_fields_of_a_soft_cell_and_no_other_scalar_field) {
+    const auto prepare = [](Ir& ir, bool soft) {
+        ir.image.layouts.push_back({nvr::absent, {1, 1, 1, 1}});
+        if (soft) {
+            nvr::Block block;
+            nvr::Exit exit;
+            exit.kind = nvr::ExitKind::State;
+            exit.operation = nvr::StateOp::RegisterSoftCell;
+            block.exits.push_back(exit);
+            ir.image.functions[0].blocks.push_back(block);
+        }
+        t3::TypeTest object;
+        object.kind = static_cast<std::uint8_t>(nvm::EntryKind::Object);
+        object.types = {0};
+        object.words = 1;
+        ir.f.type_tests.push_back(object);
+        return ir.f.type_tests.size() - 1;
+    };
+    const auto read_field = [](Ir& ir, std::uint32_t b, std::uint32_t entry, std::uint64_t field) {
+        const auto read = entry_read(ir, b, t3::Op::LoadField, {t3::Type::Int, 1}, entry);
+        ir.f.insts[read].imm = field;
+        return read;
+    };
+    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp}) {
+        for (const bool soft : {false, true}) {
+            for (std::uint64_t field = 0; field < 4; ++field) {
+                const std::string what = std::string(effect_name(op)) + (soft ? ", soft cells" : ", no soft cells") + ", field " +
+                                         std::to_string(field);
+                const bool lasts = !soft || field == 3;
+
+                Straight s(2, 64);
+                auto& ir = s.ir;
+                make_reference(ir, 0, {s.entry.slot[0]});
+                const auto test = prepare(ir, soft);
+                const auto entry = lookup_of(ir, s.body, s.entry.slot[0], s.state);
+                kind_check_of(ir, s.body, entry, test, s.state);
+                const auto before = read_field(ir, s.body, entry, field);
+                ir.effect(s.body, op, s.state, s.entry.counter);
+                const auto after = read_field(ir, s.body, entry, field);
+                ir.deopt(s.body, s.entry.counter, s.state);
+                ir.finish();
+                d3::number_values(ir.f, ir.counts, d3::image_uses_soft_cells(ir.image));
+                check(ir.present(before), what + ": the first read stays");
+                check_equal(ir.present(after), !lasts, what + ": the field is read again");
+
+                std::uint32_t read = 0;
+                LoopOptions options;
+                options.bound = false;
+                auto l = counted_loop(options, [&](Loop& loop) {
+                    auto& graph = loop.ir;
+                    const auto kind = prepare(graph, soft);
+                    const auto object = lookup_of(graph, loop.body, loop.n, loop.body_state);
+                    kind_check_of(graph, loop.body, object, kind, loop.body_state);
+                    read = read_field(graph, loop.body, object, field);
+                    graph.effect(loop.body, op, loop.body_state, loop.c);
+                    const auto later = graph.block(7);
+                    graph.jump(loop.body, later);
+                    const auto one = graph.konst(later, 1);
+                    loop.next = graph.lift(later, Opcode::AddWrapping, false, loop.i, one);
+                    loop.latch = later;
+                });
+                make_reference(l->ir, 1, {l->n, l->first.slot[1], l->middle.slot[1]});
+                d3::hoist_invariants(l->ir.image, l->ir.f, l->ir.counts);
+                check_equal(l->ir.block_of(read) != l->body, lasts, what + ": the read leaves the loop");
+            }
+        }
+    }
+}
+
 NEURA_TEST(tier3, a_loop_that_can_be_entered_in_its_middle_is_left_alone) {
     std::uint32_t invariant = 0;
     LoopOptions options;

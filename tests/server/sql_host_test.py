@@ -948,10 +948,14 @@ def lease_journey(args, server, env, probe, label):
         host.stop()
     recorded = sorted(traces.glob("*.trace"))
     check(len(recorded) == 2, f"{label}: one trace per request: {recorded}")
+    # The library announced the end of both leases (sql_acquire_for_statement
+    # and sql_acquire_for_transaction as unsigned slot bits).
+    texts = [trace.read_text(encoding="utf-8") for trace in recorded]
+    check(all(any(str(2**63 + value) in text for text in texts) for value in (1, 2)), f"{label}: the leases' ends: {texts}")
     for trace in recorded:
         result = subprocess.run([args.neura, "run", "--replay", str(trace), str(probe)], capture_output=True, text=True,
                                 timeout=60)
-        check(result.returncode == 0, f"{label}: replay of a PostgreSQL request: {result.stderr}")
+        check(result.returncode == 0, f"{label}: replay of a lease with an announced end: {result.stderr}")
 
 
 def lease_tests(args, server, env, label):

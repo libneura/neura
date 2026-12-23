@@ -6571,7 +6571,6 @@ private:
             if (limits_.max_tasks == 0) fault(TrapKind::TaskLimit, "starting the root task");
             scheduler_ = std::make_unique<Scheduler>();
             scheduler_->tasks.try_emplace(0);
-            names_ = nvr::decode_names(image_);
 #ifndef NEURA_WASM_RUNTIME
             if (limits_.scheduler_execution != SchedulerExecution::Reference) {
                 if (resident_ready_send_mode() && !ready_sends_)
@@ -22617,8 +22616,16 @@ private:
     std::unique_ptr<Parallel> parallel_;
     // Set in the state that evaluates one parallel item.
     const ParallelItem* item_ = nullptr;
-    // Function names for task dumps, when the image carries them.
-    std::optional<nvr::Names> names_;
+    // Function names for task dumps, when the image carries them. Decoding
+    // them costs more than a short run: only a dump does.
+    mutable std::optional<std::vector<std::string>> function_names_;
+    const std::vector<std::string>& function_names() const {
+        if (!function_names_) {
+            auto names = nvr::decode_names(image_);
+            function_names_ = names ? std::move(names->functions) : std::vector<std::string>{};
+        }
+        return *function_names_;
+    }
     std::string frame_text(const FrameStack& stack, std::size_t index, std::uint32_t top_block = nvr::absent) const;
     std::uint32_t waiting_block(const Task& task) const;
     std::string wait_text(std::uint64_t id, const Task& task) const;
@@ -22916,9 +22923,7 @@ std::string Execution::State::frame_text(const FrameStack& stack, std::size_t in
     if (top_block != nvr::absent) frames.front().second = top_block;
     const auto location = frame_location(image_, frames);
     std::string name;
-    if (names_ && frame.function < names_->functions.size() && !names_->functions[frame.function].empty()) {
-        name = names_->functions[frame.function];
-    }
+    if (const auto& names = function_names(); frame.function < names.size()) name = names[frame.function];
     if (!location.at) {
         return name + (name.empty() ? "" : " at ") + "function " + std::to_string(frame.function) + " block " +
                std::to_string(frames.front().second);

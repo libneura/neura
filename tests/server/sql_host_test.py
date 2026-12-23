@@ -692,7 +692,7 @@ def copy_journey(args, server, env, probe, label):
                 for number in range(1, 101):
                     status, body = ask(host, "POST", f"/copy?{way}")
                     check(status == 200 and refused in body, f"{what}, round {number}: {status} {body[:300]!r}")
-                    if status != 200:
+                    if status != 200 or refused not in body:
                         break
                     for reader, size in (("GET", number), ("POST", 1000 + number)):
                         answer = ask(host, reader, f"/repeat?{size}")
@@ -743,7 +743,8 @@ def copy_journey(args, server, env, probe, label):
 
 
 class CancelProxy:
-    """Forwards PostgreSQL connections; a cancel request is forwarded, held without an answer, or not accepted."""
+    """Forwards PostgreSQL connections; a cancel request is forwarded, held without an answer, not accepted, or
+    confirmed at once and handed to the server `late` seconds after that, as some poolers do."""
 
     CANCEL_REQUEST = 80877102
 
@@ -754,6 +755,8 @@ class CancelProxy:
         self.listener.listen(16)
         self.port = self.listener.getsockname()[1]
         self.silent = False
+        self.late = 0
+        self.delivered = 0
         self.accepting = threading.Event()
         self.accepting.set()
         self.idle = threading.Event()
@@ -786,6 +789,15 @@ class CancelProxy:
             head += piece
         if self.silent and int.from_bytes(head[4:], "big") == self.CANCEL_REQUEST:
             self.held.append(client)
+            return
+        if self.late and int.from_bytes(head[4:], "big") == self.CANCEL_REQUEST:
+            head += client.recv(int.from_bytes(head[:4], "big") - 8, socket.MSG_WAITALL)
+            client.close()
+            time.sleep(self.late)
+            with socket.create_connection(("127.0.0.1", self.server_port)) as server:
+                server.sendall(head)
+                server.recv(1)  # The server closes it once it has acted on the request.
+            self.delivered += 1
             return
         server = socket.create_connection(("127.0.0.1", self.server_port))
         server.sendall(head)
@@ -893,6 +905,39 @@ def cancel_journey(args, server, env, probe, label):
                 host.stop()
                 proxy.close()
                 server.psql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'cancels'")
+        late_cancel(args, server, env, probe, f"{label} {isolation}")
+
+
+def late_cancel(args, server, env, probe, label):
+    """A cancel request that reaches the server late does not end a statement of the next request."""
+    proxy = CancelProxy(server.port)
+    proxy.late = 1
+    host = Host(args, probe, f"--isolation={label.rpartition(' ')[2]}", "--request-timeout", str(PROBE_DEADLINE),
+                "--sql-pool", f"main={server.url('cancels').replace(f':{server.port}/', f':{proxy.port}/')}",
+                "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD", "--config", "sql.main.max_connections=1",
+                "--config", "probe.db=postgresql", env=env)
+    try:
+        check(call(args, host.port, "POST", "/setup")[0] == 200, f"{label}: late cancel: setup")
+        # An INSERT takes as many seconds as its value says.
+        made = server.psql("CREATE OR REPLACE FUNCTION nap() RETURNS trigger LANGUAGE plpgsql AS "
+                           "$$ BEGIN PERFORM pg_sleep(NEW.v::float8); RETURN NEW; END $$; "
+                           "CREATE OR REPLACE TRIGGER nap BEFORE INSERT ON probe FOR EACH ROW EXECUTE FUNCTION nap(); "
+                           "DELETE FROM probe", "cancels")
+        check(made.returncode == 0, f"{label}: late cancel: {made.stderr}")
+        # The first statement ends by itself shortly after its deadline. Its
+        # cancel request arrives while the second one, in time, is running.
+        status, body = call(args, host.port, "POST", f"/insert?{PROBE_DEADLINE + 0.3}")
+        check(status == 504, f"{label}: late cancel: the first request: {status} {body!r}")
+        status, body = call(args, host.port, "POST", "/insert?1.2")
+        check(status == 200, f"{label}: a late cancel request ended the next request's statement: {status} {body!r}")
+        for _ in range(100):
+            if proxy.delivered:
+                break
+            time.sleep(0.05)
+        check(proxy.delivered == 1, f"{label}: late cancel: {proxy.delivered} cancel requests delivered")
+    finally:
+        host.stop()
+        proxy.close()
 
 
 # Session state that a function leaves on its connection; the statement that

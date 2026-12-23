@@ -608,8 +608,8 @@ public:
     std::string_view provider() const override { return "postgresql"; }
 
     // The next result of the statement, or null at its end. Waits for the
-    // socket until the deadline; then cancels the statement and reports
-    // TimedOut or Cancelled, reading what remains.
+    // socket until the deadline; then cancels the statement, gives the
+    // connection up and reports TimedOut or Cancelled.
     PGresult* next(const Wait& wait, Status& status) {
         for (;;) {
             if (!PQisBusy(connection_)) {
@@ -633,18 +633,7 @@ public:
             }
             if (ready == 0) {
                 if (status.ok()) status = wait.interrupted();
-                if (!cancel()) return nullptr;
-                // Read the rest of the cancelled statement, for at most 5 s.
-                Wait after;
-                after.deadline = Clock::now() + std::chrono::seconds(5);
-                if (segments_ == 0) {
-                    while (PGresult* rest = next_until(after)) PQclear(rest);
-                } else {
-                    (void)settle(after);
-                }
-                // The cancellation may have reached the server late: only a
-                // reset sent from here on counts.
-                discarded_ = false;
+                cancel();
                 return nullptr;
             }
             if (!PQconsumeInput(connection_)) {
@@ -727,7 +716,7 @@ private:
     // itself, and the answer too many would end a later statement early.
     // Closing the connection ends it, and commits nothing.
     Status refuse_copy(PGresult* result) {
-        if (PQresultStatus(result) != PGRES_COPY_IN) (void)cancel();
+        if (PQresultStatus(result) != PGRES_COPY_IN) cancel();
         PQclear(result);
         broken_ = true;
         return Status::failure(host_error::unsupported,
@@ -835,27 +824,26 @@ private:
         return status;
     }
 
-    // Asks the server to end the running statement. False when it did not
-    // confirm the request in time: the statement may run on, so nothing more
-    // is read and the connection is not used again. (Closing it does not
-    // wait: libpq's Terminate message is sent only as far as the socket
-    // takes it.)
-    bool cancel() {
-        bool received = false;
+    // Asks the server to end the running statement, and gives the connection
+    // up. A cancel request names the server process, not the statement, and
+    // the server closes the request's connection whether or not it ended
+    // anything. A pooler or proxy may close it before the server has the
+    // request at all; it would then end a later statement of this
+    // connection, perhaps another request's. So no statement follows, and
+    // nothing more is read. (Closing the connection does not wait: libpq's
+    // Terminate message is sent only as far as the socket takes it.)
+    void cancel() {
+        broken_ = true;
         PGcancelConn* request = PQcancelCreate(connection_);
         if (request && PQcancelStart(request)) {
             const Wait limit{Clock::now() + cancel_limit, nullptr};
-            for (PostgresPollingStatusType polling = PGRES_POLLING_WRITING;;) {
+            for (PostgresPollingStatusType polling = PGRES_POLLING_WRITING;
+                 polling == PGRES_POLLING_WRITING || polling == PGRES_POLLING_READING; polling = PQcancelPoll(request)) {
                 const short events = polling == PGRES_POLLING_WRITING ? platform::poll_out : platform::poll_in;
                 if (wait_socket(PQcancelSocket(request), events, limit) <= 0) break;
-                polling = PQcancelPoll(request);
-                if (polling == PGRES_POLLING_OK) received = true;
-                if (polling == PGRES_POLLING_OK || polling == PGRES_POLLING_FAILED) break;
             }
         }
         PQcancelFinish(request);
-        if (!received) broken_ = true;
-        return received;
     }
 
     bool send_simple(const std::string& sql) {

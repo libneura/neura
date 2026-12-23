@@ -7,10 +7,10 @@
 // with the password in NEURA_SQL_TEST_PASSWORD. The sessions run in this
 // process and reach the server through a relay that reads the frontend
 // messages: it counts round trips, replaces the text of a statement by one
-// that fails, holds a message back, or cuts the connection at it. With
-// --pooler before the url, which then names a connection pooler, a dropped
-// connection is known by the host's new connection alone: the pooler may
-// give that one the same server process.
+// that fails, holds a message back, cuts the connection at it, or hands a
+// cancel request to the server late. With --pooler before the url, which then
+// names a connection pooler, a dropped connection is known by the host's new
+// connection alone: the pooler may give that one the same server process.
 // `--parity <url>` only prints the outcome of failing statements, to compare
 // two builds.
 
@@ -126,6 +126,11 @@ public:
     // Round trips since the last call: how often the client spoke again
     // after an answer.
     int take_trips() { return trips_.exchange(0); }
+    // From now on a cancel request is confirmed at once, by closing its
+    // connection, and reaches the server after `delay`, as with a pooler that
+    // does not wait for the server.
+    void delay_cancels(std::chrono::milliseconds delay) { cancel_delay_ = delay; }
+    int late_cancels() const { return late_cancels_; }
     // Connections the host has opened, without those of its cancellations.
     int sessions() const { return sessions_; }
     // Whether the server confirmed a DISCARD ALL outside a transaction as the
@@ -245,6 +250,14 @@ private:
                     raw = number(std::string_view(whole).substr(4)) == 80877102; // A CancelRequest.
                     started = true;
                     if (!raw) ++sessions_;
+                    if (raw && cancel_delay_.load() > 0ms) {
+                        ::shutdown(client, SHUT_RDWR);
+                        std::this_thread::sleep_for(cancel_delay_.load());
+                        // The server closes the connection once it has acted.
+                        if (send_all(server, whole)) (void)::recv(server, bytes, sizeof bytes, 0);
+                        ++late_cancels_;
+                        return;
+                    }
                 } else {
                     switch (act(whole)) {
                     case Fault::Stall:
@@ -308,6 +321,8 @@ private:
     std::atomic<bool> stopping_{false};
     std::atomic<int> trips_{0};
     std::atomic<int> sessions_{0};
+    std::atomic<std::chrono::milliseconds> cancel_delay_{0ms};
+    std::atomic<int> late_cancels_{0};
     std::thread acceptor_;
     std::vector<std::thread> threads_; // Used by the acceptor, then by the destructor.
     std::mutex mutex_;
@@ -837,9 +852,9 @@ void test_deadlines_and_cancellation_at_every_step(Fixture& f) {
                     client.session.end();
                     waker.join();
                 }
-                // The statement's answers were read to their end, so the
-                // connection stays; without the answer of ROLLBACK it goes.
-                const bool dropped = std::strcmp(at, "ROLLBACK") == 0;
+                // A cancel request was sent, or ROLLBACK has no answer: the
+                // connection goes. The reset has a time of its own.
+                const bool dropped = !reset;
                 check_equal(f.next_lease_is_clean(what) != before, dropped,
                             what + ": whether the connection was dropped");
             }
@@ -873,6 +888,30 @@ void test_deadlines_and_cancellation_at_every_step(Fixture& f) {
     const auto took = sql::Clock::now() - started;
     check(took > 4s && took < 15s, "the reset had its 5 s");
     check(f.next_lease_is_clean("a reset without an answer") != before, "a connection in an unknown state was kept");
+}
+
+// The statement ends by itself after its deadline, and its cancel request
+// reaches the server when that is over: no later statement may be ended by it.
+void test_a_late_cancel_ends_no_later_statement(Fixture& f) {
+    f.relay.delay_cancels(400ms);
+    int sent = f.relay.late_cancels();
+    for (const bool read_only : {true, false}) {
+        for (const auto wait : {open_lease, for_statement}) {
+            const auto what = std::string("a late cancel of a ") + (read_only ? "read" : "write") + " (wait " +
+                              std::to_string(wait) + ")";
+            f.next_lease_is_clean("before " + what);
+            {
+                Client client(f.engine, read_only, 300ms);
+                const auto answer = client.query(client.acquire(wait), "SELECT 'x' FROM pg_sleep(0.35)");
+                check(answer.code == host_error::timed_out, what + ": " + answer.outcome());
+            }
+            Client next(f.engine, read_only);
+            const auto lease = next.acquire(wait);
+            check_equal(next.query(lease, "SELECT 'y' FROM pg_sleep(1)").outcome(), "ok y", what + ": the next lease");
+            check_equal(f.relay.late_cancels(), ++sent, what + ": the cancel requests that arrived");
+        }
+    }
+    f.relay.delay_cancels(0ms);
 }
 
 void test_lost_connections_at_every_step(Fixture& f) {
@@ -1231,6 +1270,7 @@ int main(int argc, char** argv) try {
         {"a failed rollback drops the connection", test_a_failed_rollback_drops_the_connection},
         {"a failed reset drops the connection", test_a_failed_reset_drops_the_connection},
         {"deadlines and cancellation at every step", test_deadlines_and_cancellation_at_every_step},
+        {"a late cancel ends no later statement", test_a_late_cancel_ends_no_later_statement},
         {"lost connections at every step", test_lost_connections_at_every_step},
         {"answers stay with their statements", test_answers_stay_with_their_statements},
         {"a session that ends itself", test_a_session_that_ends_itself},

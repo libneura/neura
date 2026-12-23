@@ -1738,7 +1738,8 @@ private:
     // check that covered it, which it does only for a check that covers every access naming it.
     // An op whose checked arithmetic a guard replaced names that Guard. The check or guard
     // dominates the op, and no path from it to an element access passes an op that may change
-    // the entry's length (detail::changes_lengths).
+    // the entry's length (detail::changes_lengths). A NotEqual that names a Guard says which of
+    // its operands is the loop's variable, and how it counts (Inst::guard): not_equal_order.
 
     void guards() {
         for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
@@ -1771,6 +1772,10 @@ private:
                 fail("V10", at(id) + " is not dominated by the guard that covers it");
                 continue;
             }
+            if (in.op == Op::Lift && in.lifted.op == lift::Opcode::NotEqual) {
+                const auto wrong = not_equal_order(in);
+                if (!wrong.empty()) fail("V10", at(id) + " " + wrong);
+            }
             if (element) {
                 const auto change = length_change_between(in.guard, id);
                 if (change != none) {
@@ -1779,6 +1784,80 @@ private:
                 }
             }
         }
+    }
+
+    // What is wrong with the order that the NotEqual `in` claims through its guard, or nothing.
+    // The range analysis reads the true edge of `i != n` as i < n (i > n counting down), which
+    // holds while i steps by one towards n from a start that the guard puts at or before n. So
+    // the operand the comparison marks has to be the phi of a loop head whose every back edge
+    // gives it the step, or, where the passes took the back edges away, the start itself; and
+    // the guard has to compare that start with the other operand, in the same order.
+    std::string not_equal_order(const Inst& in) const {
+        const auto known = [&](std::uint32_t v) { return v < f_.insts.size(); };
+        const auto variable = in.operands[in.imm & 1U];
+        const auto bound = in.operands[1 - (in.imm & 1U)];
+        if (in.imm > 7 || !known(variable) || !known(bound)) return "does not say which operand its guard starts";
+        const bool down = (in.imm & 2U) != 0;
+        std::vector<std::uint32_t> starts{variable};
+        std::uint32_t head = none;
+        if (f_.insts[variable].op == Op::Phi && block_of_[variable] != none) {
+            const auto h = block_of_[variable];
+            const auto& phi = f_.insts[variable];
+            const auto& preds = f_.blocks[h].preds;
+            std::vector<std::uint32_t> entering;
+            for (std::uint32_t k = 0; k < preds.size() && k < phi.count; ++k) {
+                const auto v = f_.extras[phi.extra + k];
+                if (!reachable(preds[k]) || !dominates(h, preds[k])) {
+                    entering.push_back(v);
+                    continue;
+                }
+                head = h;
+                if (!known(v) || !steps_by_one(f_.insts[v], variable, down)) {
+                    return "marks %" + std::to_string(variable) + ", which does not count by one towards the bound";
+                }
+            }
+            if (head != none) starts = std::move(entering);
+        }
+        // A guard whose comparison folded to a constant no longer says what it compared.
+        const auto condition = f_.insts[in.guard].operands[0];
+        if (!known(condition) || f_.insts[condition].op != Op::Lift) return {};
+        const auto& compare = f_.insts[condition];
+        if (compare.lifted.op != (down ? lift::Opcode::GreaterEqual : lift::Opcode::LessEqual) ||
+            compare.lifted.is_signed != ((in.imm & 4U) != 0)) {
+            return "names a guard of another order";
+        }
+        if (std::find(starts.begin(), starts.end(), compare.operands[0]) == starts.end()) {
+            return "marks %" + std::to_string(variable) + ", which its guard does not start";
+        }
+        // The other operand: the guard's bound, a copy of it (a constant is made again in the
+        // preheader), or a phi of the same head that carries it.
+        const auto limit = compare.operands[1];
+        const auto same = [&](std::uint32_t v) {
+            return v == limit || (known(v) && known(limit) && f_.insts[v].op == Op::Const && f_.insts[limit].op == Op::Const &&
+                                  f_.insts[v].imm == f_.insts[limit].imm);
+        };
+        if (same(bound)) return {};
+        const auto& other = f_.insts[bound];
+        if (head != none && other.op == Op::Phi && block_of_[bound] == head) {
+            for (std::uint32_t k = 0; k < other.count; ++k) {
+                if (same(f_.extras[other.extra + k])) return {};
+            }
+        }
+        return "compares with %" + std::to_string(bound) + ", which its guard does not bound";
+    }
+
+    // Whether `in` is `v` plus one, or minus one when `down`.
+    bool steps_by_one(const Inst& in, std::uint32_t v, bool down) const {
+        if (in.op != Op::Lift) return false;
+        const auto one = [&](std::uint32_t id) {
+            return id < f_.insts.size() && f_.insts[id].op == Op::Const && f_.insts[id].imm == 1;
+        };
+        const auto op = in.lifted.op;
+        if (down) {
+            return (op == lift::Opcode::Subtract || op == lift::Opcode::SubtractWrapping) && in.operands[0] == v && one(in.operands[1]);
+        }
+        return (op == lift::Opcode::Add || op == lift::Opcode::AddWrapping) &&
+               ((in.operands[0] == v && one(in.operands[1])) || (in.operands[1] == v && one(in.operands[0])));
     }
 
     // The first op on some path from `from` to `to` (which `from` dominates)

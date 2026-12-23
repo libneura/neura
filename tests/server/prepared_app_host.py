@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import queue
 import re
+import select
 import signal
 import socket
 import struct
@@ -84,21 +85,44 @@ def run(host, image):
                     finally:
                         conn.close()
 
+            def after_another(path):
+                # The one slot (--max-in-flight 1) is free again only when the
+                # last request's handler has ended, just after its client has
+                # the answer. Until then the host answers 503.
+                until = time.monotonic() + 1
+                while (reply := request(path))[0] == 503 and time.monotonic() < until:
+                    time.sleep(0.005)
+                return reply
+
             def raw_request(target):
                 raw = socket.create_connection(("127.0.0.1", port), timeout=3)
                 raw.sendall(f"GET /?{target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
                 return raw
 
+            def raw_after_another(target, half_close=False):
+                # As after_another, for a request whose socket the test keeps.
+                until = time.monotonic() + 1
+                while True:
+                    raw = raw_request(target)
+                    if half_close:
+                        raw.shutdown(socket.SHUT_WR)
+                    answered = select.select([raw], [], [], 0.05)[0]
+                    if (not answered or not raw.recv(64, socket.MSG_PEEK).startswith(b"HTTP/1.1 503") or
+                            time.monotonic() > until):
+                        return raw
+                    raw.close()
+                    time.sleep(0.005)
+
             first_id = request("/?request-id")
             assert first_id[0] == 200 and re.fullmatch(rb"[0-9a-f]{16}-00000002", first_id[1]), first_id
-            assert request("/?alpha") == (200, b"/alpha", "text/plain; charset=utf-8")
+            alpha = after_another("/?alpha")
+            assert alpha == (200, b"/alpha", "text/plain; charset=utf-8"), alpha
             assert request("/?cross", {"Host": "rebinding.invalid"})[0] == 421
             for header in ("Authorization", "Cookie", "Origin", "Upgrade"):
                 assert request("/?restricted", {header: "not-allowed"})[0] == 501
             assert request("/?body", method="POST", body=b"x")[0] >= 400
 
-            with raw_request("half-close") as client:
-                client.shutdown(socket.SHUT_WR)
+            with raw_after_another("half-close", half_close=True) as client:
                 reply = http.client.HTTPResponse(client)
                 reply.begin()
                 assert reply.status == 200 and reply.read() == b"/half-close"
@@ -108,8 +132,7 @@ def run(host, image):
             # Keep alpha/half-close far below the eight-assignment rollover.
             old_pid = worker_of(proc.pid)
             os.kill(old_pid, signal.SIGSTOP)
-            with raw_request("reset") as client:
-                time.sleep(0.05)
+            with raw_after_another("reset") as client:
                 assert request("/?overload")[0] == 503
                 reset_at = time.monotonic()
                 client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
@@ -120,8 +143,8 @@ def run(host, image):
             while Path(f"/proc/{old_pid}").exists() and time.monotonic() < until:
                 time.sleep(0.01)
             assert not Path(f"/proc/{old_pid}").exists(), "TCP reset did not cancel and reap the stopped worker"
-            assert request("/?recovered")[:2] == (200, b"/recovered")
-            recovered_id = request("/?request-id")
+            assert after_another("/?recovered")[:2] == (200, b"/recovered")
+            recovered_id = after_another("/?request-id")
             assert recovered_id[0] == 200 and recovered_id[1][:16] == first_id[1][:16]
             assert int(recovered_id[1][17:], 16) > int(first_id[1][17:], 16)
 
@@ -129,7 +152,7 @@ def run(host, image):
             # response, and the stalled physical generation still retires.
             timeout_pid = worker_of(proc.pid, old_pid)
             os.kill(timeout_pid, signal.SIGSTOP)
-            with raw_request("deadline") as client:
+            with raw_after_another("deadline") as client:
                 reply = http.client.HTTPResponse(client)
                 reply.begin()
                 assert reply.status == 504 and reply.read() == b""
@@ -137,7 +160,7 @@ def run(host, image):
             while Path(f"/proc/{timeout_pid}").exists() and time.monotonic() < until:
                 time.sleep(0.01)
             assert not Path(f"/proc/{timeout_pid}").exists()
-            assert request("/?ready-to-drain")[:2] == (200, b"/ready-to-drain")
+            assert after_another("/?ready-to-drain")[:2] == (200, b"/ready-to-drain")
 
             # A connected but idle peer does not keep the process alive
             # past drain. Process waits for supervised reap before exiting.

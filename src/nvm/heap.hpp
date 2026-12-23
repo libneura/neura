@@ -953,6 +953,7 @@ public:
             const auto keep_page = static_cast<std::size_t>(keep_through >> page_bits);
             const auto last_page = static_cast<std::size_t>(last >> page_bits);
             bool recycled_any = false;
+            Blocks::FreeChain freed{blocks_};
             for (std::size_t page = keep_page; page <= last_page && page < pages_.size(); ++page) {
                 auto* stored = pages_[page];
                 if (!stored) continue;
@@ -964,7 +965,8 @@ public:
                         if (track_gc_writes_) stored->forget(item);
 #endif
                         stored->leave(item);
-                        release(std::exchange(stored->entries[index], nullptr));
+                        dispose(std::exchange(stored->entries[index], nullptr),
+                                [&](void* block, std::size_t bytes) { freed.add(block, bytes); });
                     }
                 }
 #ifndef NEURA_WASM_RUNTIME
@@ -2459,7 +2461,7 @@ private:
                 return;
             }
 #endif
-            for (auto* chunk : chunks_) unpoison(chunk, chunk_bytes);
+            for (auto* chunk : chunks_) unpoison(chunk, chunk_used);
             for (auto* group : groups_) delete_group(group);
         }
 
@@ -2657,10 +2659,20 @@ private:
         // multiple of 8, so small objects waste nothing.
         static constexpr std::size_t largest = 2048;
         static constexpr std::size_t chunk_bytes = std::size_t{64} * 1024;
+        // The part of a chunk that is allocated. WebAssembly's chunks are
+        // aligned one by one from memory that only grows: were they whole,
+        // the allocator's words between two would push the second to the
+        // next multiple but one, and half of the memory would lie unused.
+#if defined(NEURA_WASM_RUNTIME)
+        static constexpr std::size_t chunk_used = chunk_bytes - 64;
+#else
+        static constexpr std::size_t chunk_used = chunk_bytes;
+#endif
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
-        // Groups that ended heaps leave to the next heap of the thread.
+        // Groups that ended heaps leave to the next heap of the thread: a
+        // heap that has to map one touches each of its pages anew.
         struct TlsGroupCache {
-            std::array<unsigned char*, 2> groups{};
+            std::array<unsigned char*, 4> groups{};
             std::size_t count = 0;
             ~TlsGroupCache() {
                 while (count != 0) delete_group(groups[--count]);
@@ -2706,7 +2718,7 @@ private:
         static constexpr std::size_t group_chunks = 12;
 #endif
         static unsigned char* new_group() {
-            return static_cast<unsigned char*>(::operator new(group_chunks * chunk_bytes, std::align_val_t{chunk_bytes}));
+            return static_cast<unsigned char*>(::operator new((group_chunks - 1) * chunk_bytes + chunk_used, std::align_val_t{chunk_bytes}));
         }
         static void delete_group(unsigned char* group) noexcept {
             ::operator delete(group, std::align_val_t{chunk_bytes});
@@ -2785,9 +2797,9 @@ private:
             }
             const auto slot = static_cast<std::uint32_t>(c);
             std::memcpy(chunk, &slot, sizeof slot);
-            poison(chunk + chunk_header, chunk_bytes - chunk_header);
+            poison(chunk + chunk_header, chunk_used - chunk_header);
             native.next[c] = chunk + chunk_header;
-            native.end[c] = native.next[c] + (chunk_bytes - chunk_header) / sizes[c] * sizes[c];
+            native.end[c] = native.next[c] + (chunk_used - chunk_header) / sizes[c] * sizes[c];
         }
 
         // Swept free blocks have usually left the cache: start loading the

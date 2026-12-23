@@ -1611,6 +1611,48 @@ NEURA_TEST(heap, a_whole_collection_by_page_marks_decides_who_is_old) {
     }
 }
 
+// The entries on both sides of the end of the mapped handle table are read,
+// swept and found alike.
+NEURA_TEST(heap, handles_go_on_past_the_mapped_table) {
+    Heap heap;
+    const auto below = heap.create_object(1, 1);
+    heap.prepare_native_handles();
+    if (heap.mapped_handles() == 0) return;
+    const auto end = heap.mapped_handles();
+    heap.native_allocator()->last = end - 2;
+    const auto last = heap.create_object(1, 1), past = heap.create_object(1, 1);
+    check(last == end - 1 && past == end, "a handle on each side");
+    heap.set_field(live(heap, past), 0, 77);
+    check_equal(heap.field(live(heap, past), 0), std::uint64_t{77}, "the field past the table");
+    check(heap.next_live(below) == last && heap.next_live(last) == past, "found in order");
+    heap.mark_in_page(past, live(heap, past));
+    std::uint64_t cells = 0;
+    heap.sweep_marked_pages(0, 0, [&](std::uint64_t n) { cells += n; });
+    check(cells == 4 && heap.next_live(0) == past, "the marked one stays");
+    check_equal(heap.check(), std::string(), "consistent");
+}
+
+// A native result needs two blocks at once. With one left in their class,
+// nothing is made and the caller goes on without native code.
+NEURA_TEST(heap, a_native_result_needs_both_its_blocks) {
+    if (!Heap::native_allocation()) return;
+    Heap heap;
+    const auto size = Heap::object_block_bytes(2);
+    const auto c = Heap::allocator_class_of(size);
+    heap.create_object(1, 2);
+    const auto* pool = heap.native_allocator();
+    const auto left = [&] { return static_cast<std::size_t>(pool->end[c] - pool->next[c]) / Heap::allocator_class_size(c); };
+    const std::string payload(size - 24, 'x'); // a text whose block is of that class
+    while (left() != 2) heap.create_object(1, 2);
+    check(heap.try_fast_utf8_result(1, 2, payload, true) != 0, "two blocks are enough");
+    while (left() != 1) heap.create_object(1, 2);
+    const auto last = heap.last_handle();
+    const auto* next = pool->next[c];
+    check_equal(heap.try_fast_utf8_result(1, 2, payload, true), std::uint64_t{0}, "one is not");
+    check(heap.last_handle() == last && pool->next[c] == next, "nothing was made");
+    check_equal(heap.check(), std::string(), "consistent");
+}
+
 // Blocks freed side by side are one run: it is taken from its first block
 // to its last before the next run, and then the pool takes a new chunk.
 NEURA_TEST(heap, free_runs_are_taken_in_address_order) {

@@ -2337,12 +2337,16 @@ private:
     // is destroyed.
     void type_test(Gpr e, std::uint32_t index, Label fail, Gpr t) {
         const auto& test = f_.type_tests.at(index);
-        a_.movzx(S32, t, S8, Mem::at(e, static_cast<std::int32_t>(H::kind_offset())));
-        a_.alu(Alu::cmp, S32, t, imm32(test.kind));
+        a_.alu(Alu::cmp, S8, Mem::at(e, static_cast<std::int32_t>(H::kind_offset())), imm32(test.kind));
         a_.jcc(Cond::ne, fail);
         if (test.any_type) return;
         if (test.types.empty()) {
             a_.jmp(fail);
+            return;
+        }
+        if (test.types.size() == 1) {
+            a_.alu(Alu::cmp, S32, Mem::at(e, static_cast<std::int32_t>(H::type_offset())), imm32(test.types.front()));
+            a_.jcc(Cond::ne, fail);
             return;
         }
         a_.mov(S32, t, Mem::at(e, static_cast<std::int32_t>(H::type_offset())));
@@ -3294,8 +3298,9 @@ private:
         }
         a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_live_offset())), Imm32{1});
         // The bytes: e is the slice's data. Whole words, then the last
-        // word again (overlapping) or, below eight bytes, single bytes, so
-        // nothing outside either range is read or written.
+        // word again (overlapping); below eight bytes, two overlapping
+        // halves or single bytes. Nothing outside either range is read or
+        // written.
         {
             const auto small = a_.label();
             const auto words = a_.label();
@@ -3314,15 +3319,26 @@ private:
             a_.mov(S64, Mem::at(e, n, 1, -8), w);
             a_.jmp(copied);
             a_.bind(small);
-            a_.alu(Alu::xor_, S32, page, page);
-            const auto bytes = a_.label();
-            a_.bind(bytes);
-            a_.alu(Alu::cmp, S64, page, n);
-            a_.jcc(Cond::ae, copied);
+            const auto tiny = a_.label();
+            a_.alu(Alu::cmp, S64, n, Imm32{4});
+            a_.jcc(Cond::b, tiny);
+            a_.mov(S32, w, Mem::at(s));
+            a_.mov(S32, page, Mem::at(s, n, 1, -4));
+            a_.mov(S32, Mem::at(e), w);
+            a_.mov(S32, Mem::at(e, n, 1, -4), page);
+            a_.jmp(copied);
+            // One to three: the first, the middle and the last byte.
+            a_.bind(tiny);
+            a_.test(S64, n, n);
+            a_.jcc(Cond::e, copied);
+            a_.movzx(S32, w, S8, Mem::at(s));
+            a_.mov(S8, Mem::at(e), w);
+            a_.mov(S64, page, n);
+            a_.shift(Shift::shr, S64, page, Imm8{1});
             a_.movzx(S32, w, S8, Mem::at(s, page, 1, 0));
             a_.mov(S8, Mem::at(e, page, 1, 0), w);
-            a_.alu(Alu::add, S64, page, Imm32{1});
-            a_.jmp(bytes);
+            a_.movzx(S32, w, S8, Mem::at(s, n, 1, -1));
+            a_.mov(S8, Mem::at(e, n, 1, -1), w);
             a_.bind(copied);
         }
         // The cells and their peak, then the statistics.

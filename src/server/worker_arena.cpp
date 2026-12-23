@@ -24,7 +24,9 @@ bool in_worker_arena(const void*) { return false; }
 
 #else
 
+#include <array>
 #include <atomic>
+#include <bit>
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
@@ -46,8 +48,36 @@ void* __libc_pvalloc(std::size_t);
 namespace neura::server {
 namespace {
 
-// Every block starts with its size, in a header that keeps it aligned.
+// Every block starts with its size, in a header that keeps it aligned. The
+// size is a class's, a multiple of 16; its lowest bit marks a freed block.
 constexpr std::size_t header = 16;
+constexpr std::size_t freed_mark = 1;
+
+// The size classes: every 16 bytes up to 1 KiB, then four to a doubling.
+constexpr std::size_t fine_limit = 1024;
+constexpr std::size_t fine_classes = fine_limit / header;
+struct SizeClass {
+    std::size_t index;
+    std::size_t bytes;
+};
+constexpr SizeClass class_of(std::size_t size) {
+    if (size <= fine_limit) {
+        const auto units = size == 0 ? 1 : (size + header - 1) / header;
+        return {units - 1, units * header};
+    }
+    const auto last = size - 1;
+    const auto width = static_cast<std::size_t>(std::bit_width(last));
+    const auto step = width - 3;
+    return {fine_classes + (width - 11) * 4 + ((last >> step) & 3), ((last >> step) + 1) << step};
+}
+constexpr std::size_t class_count = class_of(worker_arena_large - 1).index + 1;
+static_assert(class_of(fine_limit + 1).index == fine_classes && class_of(2048).bytes == 2048 &&
+              class_of(2049).index == class_of(2048).index + 1);
+
+// The blocks a thread freed, by class, each holding the next one's address. A
+// block goes to the list of the thread that frees it; a thread that ends
+// leaves its lists unused.
+constinit thread_local std::array<void*, class_count> freed_blocks{};
 
 // Set once, by the only thread the process then has; constant initialization
 // makes them null for the allocations made before any constructor runs.
@@ -75,23 +105,42 @@ bool inherited(const void* memory) {
 
 std::size_t& size_of(void* block) { return *(static_cast<std::size_t*>(block) - 2); }
 
-std::size_t rounded(std::size_t size) { return size == 0 ? header : (size + header - 1) & ~(header - 1); }
-
-// A block of the region, zeroed (no byte of it is handed out twice), or null
-// when it does not fit. `alignment` is a power of two.
-void* take(std::size_t size, std::size_t alignment) {
+// A block of the region: one this thread freed of the same class, else the
+// next unused bytes, which are zero; null when they do not fit. `alignment` is
+// a power of two. `zeroed` asks for zeros in a block used before too.
+void* take(std::size_t size, std::size_t alignment, bool zeroed = false) {
     if (size >= worker_arena_large || alignment >= worker_arena_large) return nullptr;
-    auto start = next_free.load(std::memory_order_relaxed);
-    for (;;) {
-        const auto block = (start + header + alignment - 1) & ~(std::uintptr_t{alignment} - 1);
-        const auto end = block + rounded(size);
-        if (end > region_end) return nullptr;
-        if (next_free.compare_exchange_weak(start, end, std::memory_order_relaxed)) {
-            auto* memory = reinterpret_cast<void*>(block);
-            size_of(memory) = rounded(size);
+    const auto wanted = class_of(size);
+    if (alignment <= header) {
+        if (void* memory = freed_blocks[wanted.index]) {
+            std::memcpy(&freed_blocks[wanted.index], memory, sizeof(void*));
+            size_of(memory) = wanted.bytes;
+            if (zeroed) std::memset(memory, 0, size);
             return memory;
         }
     }
+    auto start = next_free.load(std::memory_order_relaxed);
+    for (;;) {
+        const auto block = (start + header + alignment - 1) & ~(std::uintptr_t{alignment} - 1);
+        const auto end = block + wanted.bytes;
+        if (end > region_end) return nullptr;
+        if (next_free.compare_exchange_weak(start, end, std::memory_order_relaxed)) {
+            auto* memory = reinterpret_cast<void*>(block);
+            size_of(memory) = wanted.bytes;
+            return memory;
+        }
+    }
+}
+
+// Takes back a block of the region. Freeing one twice ends the process, as
+// glibc does where it notices.
+void give_back(void* memory) {
+    auto& size = size_of(memory);
+    if ((size & freed_mark) != 0) std::abort();
+    auto& first = freed_blocks[class_of(size).index];
+    std::memcpy(memory, &first, sizeof(void*));
+    first = memory;
+    size |= freed_mark;
 }
 
 std::size_t libc_usable_size(void* memory) {
@@ -120,14 +169,21 @@ void* allocate_aligned(std::size_t alignment, std::size_t size) {
 }
 
 void release(void* memory) {
-    if (memory == nullptr || (active() && (in_region(memory) || inherited(memory)))) return;
+    if (memory == nullptr) return;
+    if (active()) {
+        if (in_region(memory)) return give_back(memory);
+        if (inherited(memory)) return;
+    }
     __libc_free(memory);
 }
 
 void* resize(void* memory, std::size_t size) {
     if (memory == nullptr) return allocate(size);
     if (!active() || (!in_region(memory) && !inherited(memory))) return __libc_realloc(memory, size);
-    if (size == 0) return nullptr; // As glibc: frees, and returns nothing.
+    if (size == 0) { // As glibc: frees, and returns nothing.
+        release(memory);
+        return nullptr;
+    }
     std::size_t old = 0;
     if (in_region(memory)) {
         old = size_of(memory);
@@ -135,16 +191,19 @@ void* resize(void* memory, std::size_t size) {
         // The last block grows where it is.
         const auto block = reinterpret_cast<std::uintptr_t>(memory);
         auto expected = block + old;
-        if (size < worker_arena_large && block + rounded(size) <= region_end &&
-            next_free.compare_exchange_strong(expected, block + rounded(size), std::memory_order_relaxed)) {
-            size_of(memory) = rounded(size);
+        const auto grown = size < worker_arena_large ? class_of(size).bytes : 0;
+        if (grown != 0 && block + grown <= region_end &&
+            next_free.compare_exchange_strong(expected, block + grown, std::memory_order_relaxed)) {
+            size_of(memory) = grown;
             return memory;
         }
     } else {
         old = libc_usable_size(memory);
     }
     void* copy = allocate(size);
-    if (copy != nullptr) std::memcpy(copy, memory, old < size ? old : size);
+    if (copy == nullptr) return nullptr;
+    std::memcpy(copy, memory, old < size ? old : size);
+    release(memory);
     return copy;
 }
 
@@ -182,7 +241,7 @@ NEURA_EXPORT void* calloc(std::size_t count, std::size_t size) noexcept {
     if (neura::server::active()) {
         std::size_t bytes = 0;
         if (!__builtin_mul_overflow(count, size, &bytes)) {
-            if (void* memory = neura::server::take(bytes, neura::server::header)) return memory;
+            if (void* memory = neura::server::take(bytes, neura::server::header, true)) return memory;
         }
     }
     return __libc_calloc(count, size);

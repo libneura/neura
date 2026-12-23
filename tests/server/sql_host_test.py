@@ -742,6 +742,159 @@ def copy_journey(args, server, env, probe, label):
     check(result.returncode == 0, f"{label}: the corrected migration: {result.stderr}")
 
 
+class CancelProxy:
+    """Forwards PostgreSQL connections; a cancel request is forwarded, held without an answer, or not accepted."""
+
+    CANCEL_REQUEST = 80877102
+
+    def __init__(self, server_port):
+        self.server_port = server_port
+        self.listener = socket.socket()
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen(16)
+        self.port = self.listener.getsockname()[1]
+        self.silent = False
+        self.accepting = threading.Event()
+        self.accepting.set()
+        self.idle = threading.Event()
+        self.stopping = False
+        self.held = []
+        self.thread = threading.Thread(target=self.accept, daemon=True)
+        self.thread.start()
+
+    def accept(self):
+        self.listener.settimeout(0.05)
+        while not self.stopping:
+            if not self.accepting.is_set():
+                self.idle.set()
+                self.accepting.wait(0.05)
+                continue
+            try:
+                client, _ = self.listener.accept()
+            except (TimeoutError, socket.timeout):
+                continue
+            client.settimeout(None)
+            threading.Thread(target=self.serve, args=(client,), daemon=True).start()
+
+    def serve(self, client):
+        head = b""
+        while len(head) < 8:
+            piece = client.recv(8 - len(head))
+            if not piece:
+                client.close()
+                return
+            head += piece
+        if self.silent and int.from_bytes(head[4:], "big") == self.CANCEL_REQUEST:
+            self.held.append(client)
+            return
+        server = socket.create_connection(("127.0.0.1", self.server_port))
+        server.sendall(head)
+        threading.Thread(target=self.forward, args=(client, server), daemon=True).start()
+        self.forward(server, client)
+
+    @staticmethod
+    def forward(source, target):
+        try:
+            while piece := source.recv(65536):
+                target.sendall(piece)
+        except OSError:
+            pass
+        for end in (source, target):
+            try:
+                end.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def stop_accepting(self):
+        """Leaves the listener's queue full, so that a connect does not complete."""
+        self.idle.clear()
+        self.accepting.clear()
+        self.idle.wait(5)
+        self.listener.listen(0)
+        for _ in range(8):
+            filler = socket.socket()
+            filler.setblocking(False)
+            filler.connect_ex(("127.0.0.1", self.port))
+            self.held.append(filler)
+
+    def accept_again(self):
+        self.release()
+        self.listener.listen(16)
+        self.accepting.set()
+
+    def release(self):
+        while self.held:
+            self.held.pop().close()
+
+    def close(self):
+        self.stopping = True
+        self.accepting.set()
+        self.thread.join()
+        self.listener.close()
+        self.release()
+
+
+def cancel_journey(args, server, env, probe, label):
+    """A cancel request that nobody answers holds neither the request, the pool's place nor the host's shutdown."""
+    server.psql("CREATE DATABASE cancels")
+    # The deadline, the cancel request's second, and what a slow runner needs.
+    answered = PROBE_DEADLINE + 1 + 2 * TIMEOUT_SCALE
+    limit = 15 * TIMEOUT_SCALE
+    # A full queue drops a connect on Linux; other systems may refuse it.
+    unaccepted = [("queue", ""), ("queue", "&connect_timeout=2")] if sys.platform.startswith("linux") else []
+    for isolation in ("process", "in-process") if sys.platform.startswith("linux") else ("process",):
+        for case, parameters in [("answered", ""), ("silent", ""), ("silent", "&connect_timeout=2"), *unaccepted]:
+            what = f"{label} {isolation}: cancel request {case}{parameters}"
+            proxy = CancelProxy(server.port)
+            host = Host(args, probe, f"--isolation={isolation}", "--request-timeout", str(PROBE_DEADLINE), "--sql-pool",
+                        f"main={server.url('cancels').replace(f':{server.port}/', f':{proxy.port}/')}{parameters}",
+                        "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD", "--config", "sql.main.max_connections=1",
+                        "--config", "sql.main.acquire_timeout=1", "--config", "probe.db=postgresql", env=env)
+
+            def ask(method, path):
+                started = time.monotonic()
+                try:
+                    status, _ = call(args, host.port, method, path, timeout=limit)
+                except OSError:
+                    status = 0
+                return status, time.monotonic() - started
+
+            def slow():
+                """A request past its deadline, with the case's fault from before that deadline on."""
+                result = []
+                thread = threading.Thread(target=lambda: result.append(ask("POST", "/slow")))
+                thread.start()
+                time.sleep(PROBE_DEADLINE / 2)
+                if case == "silent":
+                    proxy.silent = True
+                if case == "queue":
+                    proxy.stop_accepting()
+                return thread, result
+
+            try:
+                check(ask("POST", "/setup")[0] == 200, f"{what}: setup")
+                thread, result = slow()
+                thread.join()
+                status, elapsed = result[0]
+                check(status == 504 and elapsed < answered, f"{what}: answered {status} after {elapsed:.1f} s")
+                if case == "queue":
+                    proxy.accept_again()
+                status, elapsed = ask("GET", "/count")
+                check(status == 200, f"{what}: the pool's place: {status} after {elapsed:.1f} s")
+                # SIGTERM while the next such request is at its deadline.
+                thread, result = slow()
+                time.sleep(PROBE_DEADLINE / 2)
+                started = time.monotonic()
+                code = host.stop()
+                elapsed = time.monotonic() - started
+                check(code == 0 and elapsed < answered, f"{what}: SIGTERM: exit {code} after {elapsed:.1f} s")
+                thread.join()
+            finally:
+                host.stop()
+                proxy.close()
+                server.psql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'cancels'")
+
+
 def test_postgres(args):
     env = {**os.environ, "NEURA_SQL_TEST_PASSWORD": PG_PASSWORD}
     parts = build(args, "examples/server/parts-sql.nra", "parts-sql.nvr")
@@ -786,6 +939,7 @@ def test_postgres(args):
             check(result.returncode == 0, f"{label} neura test:\n{result.stdout}{result.stderr}")
             postgres_migrations_and_uploads(args, server, env, upload, worker)
             copy_journey(args, server, env, probe, label)
+            cancel_journey(args, server, env, probe, label)
 
             host = Host(args, parts, "--sql-pool", f"main={server.url('parts')}",
                         "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD",

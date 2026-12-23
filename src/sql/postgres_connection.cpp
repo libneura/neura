@@ -2,7 +2,7 @@
 // 16, 17 and 18. Statements are sent with PQsendQueryParams and read in
 // single-row mode, so a cursor holds one row at a time; the provider polls
 // the connection's socket until the statement's deadline and then cancels
-// it with PQcancelBlocking. Built only with NEURA_ENABLE_POSTGRES; without
+// it with a bounded PQcancelPoll loop. Built only with NEURA_ENABLE_POSTGRES; without
 // it every PostgreSQL pool is refused with Unsupported.
 
 #include "nvm/providers.hpp"
@@ -259,10 +259,10 @@ bool all_loopback(const ParsedOptions& parsed) {
 
 // Waits for the connection's socket: 1 ready, 0 when the wait ended, -1 on
 // an error. Polls in slices so that a cancel request is seen.
-int wait_socket(PGconn* connection, short events, const Wait& wait) {
+int wait_socket(int descriptor, short events, const Wait& wait) {
     // PQsocket exposes an int, with -1 for no socket. On Windows this is the
     // same conversion to SOCKET that libpq's own FD_SET uses in PQsocketPoll.
-    const auto socket = static_cast<platform::native_socket>(PQsocket(connection));
+    const auto socket = static_cast<platform::native_socket>(descriptor);
     if (socket == platform::invalid_socket) return -1;
     platform::PollItem entry{socket, events, 0};
     for (;;) {
@@ -274,6 +274,18 @@ int wait_socket(PGconn* connection, short events, const Wait& wait) {
         if (ready < 0 && !platform::last_socket_error().interrupted()) return -1;
     }
 }
+
+int wait_socket(PGconn* connection, short events, const Wait& wait) {
+    return wait_socket(PQsocket(connection), events, wait);
+}
+
+// The time a cancel request has in all: to connect, to be sent, and for the
+// server to close its connection, which says that it was received. It starts
+// when the statement's own time has ended and holds up the request's answer,
+// the pool's place and the host's shutdown, so it is short; a server in reach
+// needs milliseconds. libpq's own limit, connect_timeout, is off unless the
+// pool's URL sets it, and is never shorter than this one.
+constexpr auto cancel_limit = std::chrono::seconds(1);
 
 std::string trimmed(const char* text) {
     std::string message = text ? text : "";
@@ -608,7 +620,7 @@ public:
             }
             if (ready == 0) {
                 if (status.ok()) status = wait.interrupted();
-                cancel();
+                if (!cancel()) return nullptr;
                 // Read the rest of the cancelled statement, for at most 5 s.
                 Wait after;
                 after.deadline = Clock::now() + std::chrono::seconds(5);
@@ -695,7 +707,7 @@ private:
     // itself, and the answer too many would end a later statement early.
     // Closing the connection ends it, and commits nothing.
     Status refuse_copy(PGresult* result) {
-        if (PQresultStatus(result) != PGRES_COPY_IN) cancel();
+        if (PQresultStatus(result) != PGRES_COPY_IN) (void)cancel();
         PQclear(result);
         broken_ = true;
         return Status::failure(host_error::unsupported,
@@ -720,11 +732,27 @@ private:
         }
     }
 
-    void cancel() {
+    // Asks the server to end the running statement. False when it did not
+    // confirm the request in time: the statement may run on, so nothing more
+    // is read and the connection is not used again. (Closing it does not
+    // wait: libpq's Terminate message is sent only as far as the socket
+    // takes it.)
+    bool cancel() {
+        bool received = false;
         PGcancelConn* request = PQcancelCreate(connection_);
-        if (!request) return;
-        if (!PQcancelBlocking(request)) broken_ = true;
+        if (request && PQcancelStart(request)) {
+            const Wait limit{Clock::now() + cancel_limit, nullptr};
+            for (PostgresPollingStatusType polling = PGRES_POLLING_WRITING;;) {
+                const short events = polling == PGRES_POLLING_WRITING ? platform::poll_out : platform::poll_in;
+                if (wait_socket(PQcancelSocket(request), events, limit) <= 0) break;
+                polling = PQcancelPoll(request);
+                if (polling == PGRES_POLLING_OK) received = true;
+                if (polling == PGRES_POLLING_OK || polling == PGRES_POLLING_FAILED) break;
+            }
+        }
         PQcancelFinish(request);
+        if (!received) broken_ = true;
+        return received;
     }
 
     bool send_simple(const std::string& sql) {

@@ -3,6 +3,10 @@
 #include <cstdlib>
 #include <new>
 
+#if defined(_WIN32)
+#include <malloc.h>
+#endif
+
 namespace {
 
 struct FaultState {
@@ -33,13 +37,16 @@ void AllocationFault::disarm() { state.armed = false; }
 // pair below. The C++ library's own array and nothrow forms forward to the
 // plain ones, but a sanitizer runtime supplies every form itself, and memory
 // from its nothrow `new` (which std::stable_sort uses) must not reach the
-// `free` in this file's `delete`. Aligned allocations keep the default
-// implementation, whose `new` and `delete` match each other.
+// `free` in this file's `delete`. The aligned forms (the heap's chunks) are
+// counted and fail the same way, with a pair of their own.
 //
 // A failure, injected or real, goes through the new handler as the standard
 // form does: with one installed (platform::end_process_when_host_memory_runs_out)
 // the handler runs, and only without one does the call throw.
-void* operator new(std::size_t size) {
+namespace {
+
+template<class Allocate>
+void* allocate_or_fail(const Allocate& allocate) {
     bool fail = false;
     if (state.armed) {
         ++state.count;
@@ -51,13 +58,35 @@ void* operator new(std::size_t size) {
     }
     for (;;) {
         if (!fail) {
-            if (void* memory = std::malloc(size == 0 ? 1 : size)) return memory;
+            if (void* memory = allocate()) return memory;
         }
         fail = false;
         const std::new_handler handler = std::get_new_handler();
         if (handler == nullptr) throw std::bad_alloc();
         handler();
     }
+}
+
+void* aligned_memory(std::size_t size, std::size_t alignment) {
+#if defined(_WIN32)
+    return _aligned_malloc(size == 0 ? 1 : size, alignment);
+#else
+    return std::aligned_alloc(alignment, (size + alignment - 1) / alignment * alignment + (size == 0 ? alignment : 0));
+#endif
+}
+
+void free_aligned_memory(void* memory) noexcept {
+#if defined(_WIN32)
+    _aligned_free(memory);
+#else
+    std::free(memory);
+#endif
+}
+
+} // namespace
+
+void* operator new(std::size_t size) {
+    return allocate_or_fail([&] { return std::malloc(size == 0 ? 1 : size); });
 }
 
 void operator delete(void* memory) noexcept { std::free(memory); }
@@ -77,3 +106,25 @@ void operator delete(void* memory, const std::nothrow_t&) noexcept { std::free(m
 void operator delete[](void* memory) noexcept { std::free(memory); }
 void operator delete[](void* memory, std::size_t) noexcept { std::free(memory); }
 void operator delete[](void* memory, const std::nothrow_t&) noexcept { std::free(memory); }
+
+void* operator new(std::size_t size, std::align_val_t alignment) {
+    return allocate_or_fail([&] { return aligned_memory(size, static_cast<std::size_t>(alignment)); });
+}
+void* operator new(std::size_t size, std::align_val_t alignment, const std::nothrow_t&) noexcept {
+    try {
+        return operator new(size, alignment);
+    } catch (const std::bad_alloc&) {
+        return nullptr;
+    }
+}
+void* operator new[](std::size_t size, std::align_val_t alignment) { return operator new(size, alignment); }
+void* operator new[](std::size_t size, std::align_val_t alignment, const std::nothrow_t& tag) noexcept {
+    return operator new(size, alignment, tag);
+}
+
+void operator delete(void* memory, std::align_val_t) noexcept { free_aligned_memory(memory); }
+void operator delete(void* memory, std::size_t, std::align_val_t) noexcept { free_aligned_memory(memory); }
+void operator delete(void* memory, std::align_val_t, const std::nothrow_t&) noexcept { free_aligned_memory(memory); }
+void operator delete[](void* memory, std::align_val_t) noexcept { free_aligned_memory(memory); }
+void operator delete[](void* memory, std::size_t, std::align_val_t) noexcept { free_aligned_memory(memory); }
+void operator delete[](void* memory, std::align_val_t, const std::nothrow_t&) noexcept { free_aligned_memory(memory); }

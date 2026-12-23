@@ -4327,6 +4327,33 @@ private:
         }
     }
 
+#ifndef NEURA_WASM_RUNTIME
+    // Whether a whole or minor collection marks the entries in their pages
+    // (Heap::mark_in_page()). It must not have to tell the scheduler or a
+    // diagnostic which entries go, nor leave marks to a later collection.
+    bool pages_hold_marks(bool resources) const {
+        return !resources && !gen_active_ && !heap_.has_storage_aliases() && !gc_journal_.has_value() &&
+               !concurrent_object_probe_ && !rolling_final_ && !mark_probe_ && !escrow_root_table_ &&
+               !limits_.background_heap_release && !limits_.verify_background_mark;
+    }
+
+    // The visitor of such a collection, for the entries above `frontier`.
+    // Keeps nil, stale handles and already marked children out of the
+    // worklist without a call.
+    struct PageMark {
+        State& state;
+        std::uint64_t frontier = 0;
+
+        NEURA_HEAP_INLINE void operator()(std::uint64_t handle) const {
+            if (handle <= frontier) return;
+            const auto child = state.heap_.find(handle);
+            if (child && state.heap_.mark_in_page(handle, child) && !state.heap_.leaf(child)) {
+                state.mark_work_.push_back(child);
+            }
+        }
+    };
+
+#endif
     // A serial, unaliased heap needs only the entry's own mark bit. Keep
     // nil, stale handles and already marked children out of the worklist
     // without a call and without a map lookup for each edge.
@@ -4342,21 +4369,6 @@ private:
         }
     };
 
-#ifndef NEURA_WASM_RUNTIME
-    struct YoungMark {
-        State& state;
-        std::uint64_t frontier;
-
-        NEURA_HEAP_INLINE void operator()(std::uint64_t handle) const {
-            if (handle <= frontier) return;
-            const auto child = state.heap_.find(handle);
-            if (child && state.heap_.mark(child) && !state.heap_.leaf(child)) {
-                state.mark_work_.push_back(child);
-            }
-        }
-    };
-#endif
-
     struct PublishedRoots {
         std::span<const ManagedRoot> worker;
         std::span<const ManagedRoot> other;
@@ -4364,11 +4376,17 @@ private:
 
     // Count nonleaf rows during the ordinary traversal only when deciding
     // whether to schedule concurrent work. No second heap walk at the cut.
+    // With `in_pages` (pages_hold_marks()) the marks go to the pages.
     template<bool CountRows = false>
     std::size_t mark_reachable(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
-                               const PublishedRoots* published = nullptr) {
+                               const PublishedRoots* published = nullptr, [[maybe_unused]] bool in_pages = false) {
         std::size_t rows = 0;
-        const auto mark_root = [&](std::uint64_t handle) { mark(handle); };
+        const auto mark_root = [&](std::uint64_t handle) {
+#ifndef NEURA_WASM_RUNTIME
+            if (in_pages) return PageMark{*this}(handle);
+#endif
+            mark(handle);
+        };
         if (published) {
             for (const auto& root : published->worker) mark_root(root.handle);
             for (const auto& root : published->other) mark_root(root.handle);
@@ -4383,7 +4401,19 @@ private:
         // depends on the order.
 
         // Tracing cannot create a storage alias or scheduler. Select the
-        // visitor once, after the common root scan; both use the same edges.
+        // visitor once, after the common root scan; all use the same edges.
+#ifndef NEURA_WASM_RUNTIME
+        if (in_pages) {
+            const PageMark mark_child{*this};
+            while (!mark_work_.empty()) {
+                const auto item = mark_work_.back();
+                mark_work_.pop_back();
+                if constexpr (CountRows) ++rows;
+                visit_heap_edges(item, mark_child);
+            }
+            return rows;
+        }
+#endif
         if (!scheduler_ && !heap_.has_storage_aliases()) {
             const PlainMark mark_child{*this};
             while (!mark_work_.empty()) {
@@ -5195,7 +5225,7 @@ private:
         const auto visit = [&](std::uint64_t handle) {
             if (handle == 0) return;
             const auto child = heap_.find(handle);
-            if (!child || !heap_.mark(child)) return;
+            if (!child || (handle > frontier && heap_.marked_in_page(handle)) || !heap_.mark(child)) return;
             if (handle > frontier) {
                 std::fprintf(stderr, "neura: minor collection would free reachable handle %llu (frontier %llu)\n",
                              static_cast<unsigned long long>(handle), static_cast<unsigned long long>(frontier));
@@ -5577,6 +5607,7 @@ private:
                                              !scheduler_->guards.empty());
         bool installed_rooted_cut=false;
         bool full_marked_from_minor = false;
+        bool in_pages = false; // where the marks are
 #ifndef NEURA_WASM_RUNTIME
         constexpr std::size_t max_old_gen_roots = 4096;
         const bool old_gen_capable = old_gen_enabled_ && limits_.gc != GCMode::Concurrent &&
@@ -5612,36 +5643,30 @@ private:
         if (old_gen_capable && old_gen_armed_ && !heap_.old_gen_dirty() &&
             (!concurrent_gc_ || !auto_waiting_)) {
             const auto frontier = old_gen_frontier_;
+            in_pages = true;
             minor_old_roots_seen_.clear();
-            minor_young_roots_seen_.clear();
             const auto visit_minor_root = [&](std::uint64_t handle) {
                 if (handle == 0) return;
                 const auto child = heap_.find(handle);
                 if (!child) return;
-                if (handle > frontier) {
-                    if (heap_.mark(child)) {
-                        if (minor_young_roots_seen_.size() <= max_old_gen_roots) minor_young_roots_seen_.push_back(child);
-                        if (!heap_.leaf(child)) mark_work_.push_back(child);
-                    }
-                } else {
-                    if (heap_.mark(child)) minor_old_roots_seen_.push_back(child);
-                }
+                if (!heap_.mark_in_page(handle, child)) return;
+                if (handle <= frontier) minor_old_roots_seen_.push_back(handle);
+                else if (!heap_.leaf(child)) mark_work_.push_back(child);
             };
             visit_roots(temporary_roots, allocation, visit_minor_root,
                         [&](auto handle, WorkerRootSource) { visit_minor_root(handle); },
                         [&](auto, auto handle, TaskRootSource) { visit_minor_root(handle); });
             bool all_old_roots_present = true;
-            for (const auto ref : old_gen_root_refs_) {
-                if (!heap_.marked(ref)) {
+            for (const auto handle : old_gen_roots_) {
+                if (!heap_.marked_in_page(handle)) {
                     all_old_roots_present = false;
                     break;
                 }
             }
             if (all_old_roots_present) {
-                for (const auto ref : minor_old_roots_seen_) heap_.clear_mark_only(ref);
+                for (const auto handle : minor_old_roots_seen_) heap_.unmark_in_page(handle, heap_.find(handle));
                 minor_old_roots_seen_.clear();
-                minor_young_roots_seen_.clear();
-                const YoungMark mark_young{*this, frontier};
+                const PageMark mark_young{*this, frontier};
                 while (!mark_work_.empty()) {
                     const auto item = mark_work_.back();
                     mark_work_.pop_back();
@@ -5653,7 +5678,7 @@ private:
                 }
                 if (times_) times_->collection_mark(TierTimes::Clock::now() - phase_start);
                 if (times_) phase_start = TierTimes::Clock::now();
-                heap_.sweep_young(frontier, [&](std::uint64_t, std::uint64_t cells) { remove_live_cells(cells); });
+                heap_.sweep_marked_pages(frontier, 0, [&](std::uint64_t cells) { remove_live_cells(cells); });
                 if (times_) times_->collection_sweep(TierTimes::Clock::now() - phase_start);
                 const auto headroom = limits_.max_heap_cells - live_cells_;
                 next_collection_ = live_cells_ + std::min(headroom, soft_window(live_cells_));
@@ -5675,12 +5700,11 @@ private:
             }
             // At least one old root was dropped: finish exact full mark from
             // the roots we already marked without re-scanning roots.
-            for (const auto ref : minor_old_roots_seen_) {
-                if (!heap_.leaf(ref)) mark_work_.push_back(ref);
+            for (const auto handle : minor_old_roots_seen_) {
+                if (const auto ref = heap_.find(handle); !heap_.leaf(ref)) mark_work_.push_back(ref);
             }
             minor_old_roots_seen_.clear();
-            minor_young_roots_seen_.clear();
-            const PlainMark mark_child{*this};
+            const PageMark mark_child{*this};
             while (!mark_work_.empty()) {
                 const auto item = mark_work_.back();
                 mark_work_.pop_back();
@@ -5757,6 +5781,12 @@ private:
 #endif
         if (!installed_rooted_cut && !full_marked_from_minor) {
 #ifndef NEURA_WASM_RUNTIME
+            // A helper that is still running takes the dead blocks, by the
+            // entries' own marks.
+            in_pages = pages_hold_marks(resources) && !(concurrent_gc_ && concurrent_gc_->running());
+            const auto mark_entry = [&](std::uint64_t handle, Heap::Ref ref) {
+                return in_pages ? heap_.mark_in_page(handle, ref) : heap_.mark(ref);
+            };
             if (old_gen_capable && prev_gc_frontier_ != 0 && !gen_active_) {
                 // Age-based tenuring: try to close the old generation at
                 // `prev_gc_frontier_` (objects that survived at least one
@@ -5765,7 +5795,7 @@ private:
                 // (> F) verifying no unmarked old object is reachable only
                 // through young objects.
                 const auto candidate = prev_gc_frontier_;
-                old_gen_root_refs_.clear();
+                old_gen_roots_.clear();
                 minor_young_roots_seen_.clear();
                 bool closed = true;
                 const auto mark_root = [&](std::uint64_t handle) {
@@ -5773,13 +5803,13 @@ private:
                     const auto child = heap_.find(handle);
                     if (!child) return;
                     if (handle <= candidate) {
-                        if (heap_.mark(child)) {
-                            if (old_gen_root_refs_.size() < max_old_gen_roots) old_gen_root_refs_.push_back(child);
+                        if (mark_entry(handle, child)) {
+                            if (old_gen_roots_.size() < max_old_gen_roots) old_gen_roots_.push_back(handle);
                             else closed = false;
                             if (!heap_.leaf(child)) mark_work_.push_back(child);
                         }
                     } else {
-                        minor_young_roots_seen_.push_back(child);
+                        minor_young_roots_seen_.push_back(handle);
                     }
                 };
                 visit_roots(temporary_roots, allocation, mark_root,
@@ -5792,7 +5822,7 @@ private:
                         closed = false;
                     }
                     const auto child = heap_.find(handle);
-                    if (child && heap_.mark(child) && !heap_.leaf(child)) {
+                    if (child && mark_entry(handle, child) && !heap_.leaf(child)) {
                         mark_work_.push_back(child);
                     }
                 };
@@ -5804,14 +5834,15 @@ private:
                 }
                 // Phase 2: trace young roots; if any unmarked old object is
                 // reached here, it is not solely rooted in old-gen.
-                for (const auto child : minor_young_roots_seen_) {
-                    if (heap_.mark(child) && !heap_.leaf(child)) mark_work_.push_back(child);
+                for (const auto handle : minor_young_roots_seen_) {
+                    const auto child = heap_.find(handle);
+                    if (mark_entry(handle, child) && !heap_.leaf(child)) mark_work_.push_back(child);
                 }
                 minor_young_roots_seen_.clear();
                 const auto mark_young_edge = [&](std::uint64_t handle) {
                     if (handle == 0) return;
                     const auto child = heap_.find(handle);
-                    if (child && heap_.mark(child)) {
+                    if (child && mark_entry(handle, child)) {
                         if (handle <= candidate) closed = false;
                         if (!heap_.leaf(child)) mark_work_.push_back(child);
                     }
@@ -5823,15 +5854,15 @@ private:
                     visit_heap_edges(item, mark_young_edge);
                 }
                 if (gc_trace_due_) gc_trace_due_ = rows >= detail::TraceForest::slice_rows;
-                if (closed && !old_gen_root_refs_.empty()) arm_old_frontier = candidate;
+                if (closed && !old_gen_roots_.empty()) arm_old_frontier = candidate;
             } else if (gc_trace_due_) {
                 // A full slice of nonleaf entries is the minimum opening
                 // cohort. Large text buffers can have many cells but no edges.
-                rows = mark_reachable<true>(temporary_roots, allocation, published);
+                rows = mark_reachable<true>(temporary_roots, allocation, published, in_pages);
                 gc_trace_due_ = rows >= detail::TraceForest::slice_rows;
             } else
 #endif
-                mark_reachable(temporary_roots, allocation, published);
+                mark_reachable(temporary_roots, allocation, published, in_pages);
         }
         if (times_) times_->collection_mark(TierTimes::Clock::now() - phase_start);
 #ifndef NEURA_WASM_RUNTIME
@@ -5908,7 +5939,16 @@ private:
         };
         std::size_t retired;
 #ifndef NEURA_WASM_RUNTIME
-        if (page_sweep) {
+        if (in_pages && concurrent_gc_ && concurrent_gc_->running()) {
+            // A minor collection became a whole one beside the helper.
+            heap_.page_marks_to_entries();
+            in_pages = false;
+        }
+        if (in_pages) {
+            gen_swept = true;
+            heap_.sweep_marked_pages(0, arm_old_frontier, [&](std::uint64_t cells) { remove_live_cells(cells); });
+            retired = 0;
+        } else if (page_sweep) {
             remove_live_cells(concurrent_gc_->sweep(heap_));
             retired = 0;
         } else if (concurrent_gc_ && concurrent_gc_->running()) {
@@ -5943,7 +5983,7 @@ private:
             heap_.clear_old_gen_dirty();
         } else {
             old_gen_armed_ = false;
-            old_gen_root_refs_.clear();
+            old_gen_roots_.clear();
             if (old_gen_capable) prev_gc_frontier_ = heap_.last_handle();
         }
         // A whole collection of a large heap starts, or keeps, the
@@ -5953,7 +5993,7 @@ private:
         else if (!gen_active_ && gen_capable && gen_swept && live_cells_ >= gen_enter_cells()) {
             gen_active_ = true;
             old_gen_armed_ = false;
-            old_gen_root_refs_.clear();
+            old_gen_roots_.clear();
         }
         heap_.old_free_is_write(!gen_active_);
         if (gen_active_) {
@@ -22405,7 +22445,7 @@ private:
     std::uint64_t minor_verified_ = 0; // NEURA_GC_VERIFY_MINOR: minor collections checked
     unsigned minor_overgrowth_ = 0;
     std::uint64_t old_gen_frontier_ = 0, old_gen_cells_ = 0, prev_gc_frontier_ = 0;
-    std::vector<Heap::Ref> old_gen_root_refs_, minor_old_roots_seen_, minor_young_roots_seen_;
+    std::vector<std::uint64_t> old_gen_roots_, minor_old_roots_seen_, minor_young_roots_seen_;
     // The generational collections of a large heap (collect_generation).
     enum class Major : std::uint8_t { Idle, Due, Marking, Sweeping, Clearing };
     bool gen_active_ = false, rescan_all_ = false, rescan_sequences_ = false;

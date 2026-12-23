@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -155,12 +156,38 @@ def test_slot_reuse(args, image, origin, *options):
         check(time.monotonic() - started < PATIENCE / 2, f"{name}: a slow stop")
 
 
+def frame(kind, flags, stream, body=b""):
+    return struct.pack(">I", len(body))[1:] + bytes([kind, flags]) + struct.pack(">I", stream) + body
+
+
+def test_reset_stream(args, image, origin, *options):
+    """The client resets the stream of a request that waits for its fetches,
+    long before the request's deadline: they end soon, and their slot is free."""
+    name = " ".join(options)
+    host = start(args, image, origin, "--h2c", "--request-timeout", "30", *options, workers=1)
+    try:
+        fields = [(b":method", b"GET"), (b":scheme", b"http"), (b":authority", b"localhost"), (b":path", b"/stall?2")]
+        head = b"".join(b"\0" + bytes([len(key)]) + key + bytes([len(value)]) + value for key, value in fields)
+        with socket.create_connection(("127.0.0.1", host.port), timeout=PATIENCE) as client:
+            client.sendall(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" + frame(4, 0, 0) + frame(1, 5, 1, head))
+            check(origin.wait_stalled(2), f"{name}: the fetches of the request to reset")
+            time.sleep(0.1)  # The run waits by now.
+            client.sendall(frame(4, 1, 0) + frame(3, 0, 1, struct.pack(">I", 8)))
+            started = time.monotonic()
+            check(origin.wait_stalled(0) and time.monotonic() - started < PATIENCE / 4,
+                  f"{name}: fetches of a reset stream after {time.monotonic() - started:.1f} s")
+        check(answer(host, "/echo?1") == (200, "own 1 busy 0 other 0"), f"{name}: the request after a reset stream")
+    finally:
+        host.stop()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--neura", required=True)
     parser.add_argument("--host", required=True)
     parser.add_argument("--source", required=True)
     parser.add_argument("--work", required=True)
+    parser.add_argument("--http2", action="store_true", help="the host speaks HTTP/2")
     args = parser.parse_args()
     os.makedirs(args.work, exist_ok=True)
     image = Path(args.work) / "fetch-server.nvr"
@@ -174,6 +201,9 @@ def main():
                 print("--", *options, flush=True)
                 test_budgets(args, image, origin, *options)
                 test_slot_reuse(args, image, origin, *options)
+        # The reference scheduler sees a cancel while it waits only at the deadline.
+        if args.http2:
+            test_reset_stream(args, image, origin, "--isolation=in-process", "--scheduler=parallel")
     finally:
         origin.close()
     if server_host_test.FAILURES:

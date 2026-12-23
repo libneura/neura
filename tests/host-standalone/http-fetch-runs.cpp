@@ -14,6 +14,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -213,17 +214,30 @@ public:
         assert(::listen(listener_, SOMAXCONN) == 0);
         assert(::getsockname(listener_, reinterpret_cast<sockaddr*>(&address), &size) == 0);
         port = ntohs(address.sin_port);
-        worker_ = std::jthread([this](std::stop_token stop) { run(stop); });
+        serve();
     }
     ~Peer() {
-        worker_.request_stop();
-        worker_.join();
+        pause();
+        for (const auto& [descriptor, client] : clients_) ::close(descriptor);
         ::close(listener_);
     }
+#ifndef __SANITIZE_THREAD__
+    // Only the parent serves on. The thread stands still meanwhile: one that
+    // is in an allocator leaves its lock to the child for good.
+    pid_t fork() {
+        pause();
+        const auto child = ::fork();
+        assert(child >= 0);
+        if (child != 0) serve();
+        return child;
+    }
+#endif
     std::string url(const std::string& path) const { return "http://" + host + ":" + std::to_string(port) + path; }
     void release(bool value = true) { released_ = value; }
     bool wait_open(int count) const {
-        return eventually([&] { return open.load() == count; });
+        if (eventually([&] { return open.load() == count; })) return true;
+        std::cerr << open.load() << " of " << count << " exchanges are open\n";
+        return false;
     }
 
     int port = 0;
@@ -236,8 +250,16 @@ private:
         bool parted = false;
     };
 
+    void serve() {
+        worker_ = std::jthread([this](std::stop_token stop) { run(stop); });
+    }
+    void pause() {
+        worker_.request_stop();
+        worker_.join();
+    }
+
     void run(std::stop_token stop) {
-        std::map<int, Client> clients;
+        auto& clients = clients_;
         const auto close = [&](int descriptor) {
             const auto found = clients.find(descriptor);
             if (!found->second.received.empty()) --open;
@@ -281,10 +303,10 @@ private:
                 client.answered = true;
             }
         }
-        for (const auto& [descriptor, client] : clients) ::close(descriptor);
     }
 
     const int listener_;
+    std::map<int, Client> clients_{};
     std::atomic<bool> released_{false};
     std::jthread worker_;
 };
@@ -855,8 +877,7 @@ void fork_child() {
     State state;
     auto left = start(state, peer, "/left", limit);
     assert(peer.wait_open(limit));
-    const auto child = ::fork();
-    assert(child >= 0);
+    const auto child = peer.fork();
     if (child == 0) {
         forked_child = true;
         ::alarm(60);
@@ -882,8 +903,7 @@ void leave_at_exit() {
     Peer peer;
     int in_flight[2];
     assert(::pipe(in_flight) == 0);
-    const auto child = ::fork();
-    assert(child >= 0);
+    const auto child = peer.fork();
     if (child == 0) {
         ::alarm(60);
         {
@@ -918,11 +938,19 @@ void leave_at_exit() {
 // other would never get past the first.
 void many_live_at_exit() {
     constexpr int states = 32;
+    // Its socket, and the eventfd that an exchange with a thread wakes its run by.
+    rlimit files{};
+    assert(::getrlimit(RLIMIT_NOFILE, &files) == 0);
+    constexpr rlim_t needed = 2 * states * limit + 64;
+    if (files.rlim_cur < needed) {
+        assert(files.rlim_max >= needed);
+        files.rlim_cur = needed;
+        assert(::setrlimit(RLIMIT_NOFILE, &files) == 0);
+    }
     Peer peer;
     int in_flight[2];
     assert(::pipe(in_flight) == 0);
-    const auto child = ::fork();
-    assert(child >= 0);
+    const auto child = peer.fork();
     if (child == 0) {
         forked_child = true;
         ::alarm(60);
@@ -1249,6 +1277,94 @@ void time_limits() {
     }
 }
 
+// The run was busy past the end of the time. A response that is there by then
+// counts, but one that leads to another request is too late.
+void answers_after_a_busy_run() {
+    constexpr std::int64_t timeout = 300'000'000;
+    State state;
+    for (const auto& name : {direct, threaded}) {
+        host = name;
+        Peer peer;
+        const auto begin = [&](const std::string& url) {
+            auto operation = State::pending(state.begin("neura.http.fetch", 2, asking("GET", url, {}, timeout)));
+            assert(operation);
+            return std::move(*operation);
+        };
+        auto operation = begin(peer.url("/now"));
+        std::this_thread::sleep_for(700ms);
+        const auto answer = operation.attempt(false);
+        assert(answer && described(*answer) == "200|content-length|4|/now");
+        // Only its start is there.
+        auto part = begin(peer.url("/part"));
+        std::this_thread::sleep_for(700ms);
+        const auto failure = part.attempt(false);
+        assert(failure && !failure->success && failure->value.bits == host_error::timed_out);
+    }
+    Script script({"HTTP/1.1 302 Go\r\nContent-Length: 0\r\nLocation: /next\r\n\r\n"}, false);
+    auto redirected = State::pending(state.begin("neura.http.fetch", 2, asking("GET", script.url(direct), {}, timeout)));
+    assert(redirected);
+    std::this_thread::sleep_for(700ms);
+    const auto failure = redirected->attempt(false);
+    assert(failure && !failure->success && failure->value.bits == host_error::timed_out);
+}
+
+// A refused connection is reported before a request that is too large.
+void refused_before_too_large() {
+    State state;
+    const int unused = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t size = sizeof address;
+    assert(::bind(unused, reinterpret_cast<sockaddr*>(&address), size) == 0);
+    assert(::getsockname(unused, reinterpret_cast<sockaddr*>(&address), &size) == 0);
+    Peer peer;
+    for (const auto& name : {direct, threaded}) {
+        for (const auto& [port, error] : {std::pair(static_cast<int>(ntohs(address.sin_port)), host_error::connection_refused),
+                                          std::pair(peer.port, host_error::too_large)}) {
+            auto arguments = asking("GET", "http://" + name + ":" + std::to_string(port) + "/" + std::string(4000, 'p'));
+            arguments[2].elements = {{0, "x-a", {}}, {0, std::string(15'000, 'q'), {}}};
+            const auto answer =
+                state.registry.find("neura.http.fetch", 2)->invoke(HostRequest{0, 0, arguments, nullptr, 0});
+            assert(!answer.success && answer.value.bits == error);
+        }
+    }
+    ::close(unused);
+}
+
+// A peer that resets the connection during a large request ends the exchange,
+// and no SIGPIPE ends the process.
+void reset_during_a_request() {
+    State state;
+    const std::string body(8 * 1024 * 1024, 'b');
+    for (const auto& name : {direct, threaded}) {
+        const int listener = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t size = sizeof address;
+        assert(::bind(listener, reinterpret_cast<sockaddr*>(&address), size) == 0 && ::listen(listener, 1) == 0);
+        assert(::getsockname(listener, reinterpret_cast<sockaddr*>(&address), &size) == 0);
+        std::jthread peer([listener] {
+            const int stream = ::accept4(listener, nullptr, nullptr, SOCK_CLOEXEC);
+            char block[4096];
+            assert(stream >= 0 && __real_recv(stream, block, sizeof block, 0) > 0);
+            const linger at_once{1, 0};
+            assert(::setsockopt(stream, SOL_SOCKET, SO_LINGER, &at_once, sizeof at_once) == 0);
+            ::close(stream);
+        });
+        // An exchange without a thread can meet the reset before it is pending.
+        auto begun = state.begin(
+            "neura.http.fetch", 2,
+            asking("POST", "http://" + name + ":" + std::to_string(ntohs(address.sin_port)) + "/", body));
+        auto* operation = std::get_if<PendingOperation>(&begun);
+        const auto answer = operation ? drive(*operation) : std::get<HostCompletion>(begun);
+        assert(!answer.success && answer.value.bits == host_error::outcome_unknown);
+        peer.join();
+        ::close(listener);
+    }
+}
+
 // The exit handler ends the exchanges of a state that is never destroyed. The
 // static pointers keep it reachable at exit: it is left on purpose, no leak.
 void live_at_exit() {
@@ -1296,6 +1412,9 @@ int main() {
     large_bodies();
     without_threads();
     time_limits();
+    answers_after_a_busy_run();
+    refused_before_too_large();
+    reset_during_a_request();
 #ifdef NEURA_TEST_TLS
     std::filesystem::remove(certificate_file());
 #endif

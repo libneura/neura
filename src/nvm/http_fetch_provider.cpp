@@ -1181,31 +1181,31 @@ class DirectExchange {
         else
             connecting_.emplace();
         connecting_->numeric(hops_.url.host, hops_.url.port);
-        head_ = http1_head(hops_.url, hops_.request);
-        written_ = 0;
-        reader_.emplace(hops_.request);
     }
 
-    // Whether the connection is open.
+    // Whether the connection is open. One to this machine is so at once.
     bool connected() {
         using Step = client_socket::Candidates::Step;
-        auto step = Step::Failed;
-        if (connecting_->descriptor() != invalid_native_socket) {
+        for (auto step = Step::Failed; step != Step::Connected;) {
+            if (connecting_->descriptor() == invalid_native_socket) {
+                if (!connecting_->more()) {
+                    const auto error = connecting_->error();
+                    if (filtered_ && !permitted_address_ && error == host_error::permission_denied) deny_origin(hops_.url);
+                    reject(error);
+                }
+                step = connecting_->attempt();
+                if (step != Step::Waiting) continue;
+            }
             platform::PollItem item{connecting_->descriptor(), platform::poll_out, 0};
             if (platform::poll({&item, 1}, 0) <= 0) return false;
             step = connecting_->settle();
         }
-        while (step == Step::Failed) {
-            if (!connecting_->more()) {
-                const auto error = connecting_->error();
-                if (filtered_ && !permitted_address_ && error == host_error::permission_denied) deny_origin(hops_.url);
-                reject(error);
-            }
-            step = connecting_->attempt();
-        }
-        if (step == Step::Waiting) return false;
         socket_ = connecting_->release();
         connecting_.reset();
+        // Now, because a refused connection is reported before a head past its limit.
+        head_ = http1_head(hops_.url, hops_.request);
+        written_ = 0;
+        reader_.emplace(hops_.request);
         return true;
     }
 
@@ -1234,10 +1234,11 @@ class DirectExchange {
     }
 
     // Whether the whole response has arrived. A peer that sends without end
-    // gives the other work of this thread a turn after a mebibyte.
-    bool received() {
+    // gives the other work of this thread a turn after a mebibyte, except for
+    // the last look, which the limits of a response bound.
+    bool received(bool last) {
         std::array<char, 16384> buffer;
-        for (int reads = 0; reads < 64;) {
+        for (int reads = 0; last || reads < 64;) {
             const auto count = ::recv(socket_, buffer.data(), buffer.size(), 0);
             if (count == 0) {
                 reader_->end();
@@ -1283,7 +1284,11 @@ class DirectExchange {
     std::optional<HostCompletion> advance() {
         for (;;) {
             if (cancellation_.requested()) reject(host_error::cancelled);
-            if (Clock::now() >= deadline_) reject(host_error::timed_out);
+            // The run may have been busy when the time ended. A response that
+            // is there by now counts, as one that a thread had received would.
+            const bool late = Clock::now() >= deadline_;
+            if (late && (socket_ == invalid_native_socket || written_ < head_.size() + hops_.request.body.size()))
+                reject(host_error::timed_out);
             if (socket_ == invalid_native_socket) {
                 if (!connecting_) connect();
                 if (!connected()) return std::nullopt;
@@ -1293,7 +1298,10 @@ class DirectExchange {
                 (void)sent();
                 return std::nullopt;
             }
-            if (!received()) return std::nullopt;
+            if (!received(late)) {
+                if (late) reject(host_error::timed_out);
+                return std::nullopt;
+            }
             platform::close_socket(std::exchange(socket_, invalid_native_socket));
             if (auto answer = hops_.follow(reader_->take())) return answer;
             hops_.begin();

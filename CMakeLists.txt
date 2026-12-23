@@ -3045,7 +3045,8 @@ if(BUILD_TESTING AND NEURA_SDK)
             add_test(NAME server-in-process-fetch COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/in_process_fetch.py"
                 --neura "$<TARGET_FILE:neura>" --host "$<TARGET_FILE:neura-server-host>"
-                --source "${CMAKE_CURRENT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/server-in-process-fetch-test")
+                --source "${CMAKE_CURRENT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/server-in-process-fetch-test"
+                $<$<BOOL:${NEURA_ENABLE_SERVER_HTTP2}>:--http2> COMMAND_EXPAND_LISTS)
             set_tests_properties(server-in-process-fetch PROPERTIES TIMEOUT 300)
         endif()
 

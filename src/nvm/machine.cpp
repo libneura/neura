@@ -1782,8 +1782,8 @@ public:
 
 #ifndef NEURA_WASM_RUNTIME
     // From here until stop_serving_in_place, native code has `callbacks`
-    // answer the requests of the imports whose services are in_place(). Only
-    // for a plain run (plain_run), before it starts or between its events.
+    // answer the requests of the imports whose services are in_place() now.
+    // Only for a plain run (plain_run), before it starts or between its events.
     void serve_in_place(const Bindings& bindings, detail::ServiceCallbacks<Execution>& callbacks) {
         host_ready_.assign(image_.imports.size(), 0);
         if (!tier3_ready() || gc_journal_) return;

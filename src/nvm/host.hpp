@@ -248,8 +248,13 @@ public:
     // Whether native code may have a request answered by invoke() from inside
     // itself (tier 3, docs/runtime/NVM.md "Host requests in native code"), in
     // a run where nothing else watches the request. The service then promises
-    // that invoke() returns promptly, makes no callback, and never asks the
-    // execution anything. A wrapper that records or replays keeps the default.
+    // that invoke() makes no callback and never asks the execution anything.
+    // It may wait, as the body services of an HTTP request do for the client:
+    // the run waits as long outside native code, and nothing else waits for
+    // the run. What the thread owes others before a wait, the wait does
+    // itself, as everywhere (platform/blocking_hook.hpp). A run asks once,
+    // when it starts, so the answer must not change while a run is under way.
+    // A wrapper that records or replays keeps the default.
     virtual bool in_place() const { return false; }
 };
 

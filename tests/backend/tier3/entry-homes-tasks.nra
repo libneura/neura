@@ -1,0 +1,51 @@
+// entry-homes.nra in a run with a task scheduler (tier3_task_tests.cpp): the
+// loop that is entered at its head, after a task was spawned and joined.
+import Std.Core.Int64 as int64s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// tier3_native_tests.cpp: two variables change places after the loop, so the
+// frame states there name each of them for the slot the other one entered
+// with. Where the run enters at the loop head, it loads every slot from the
+// frame, and has more values than registers: a value spilled to its later
+// slot before that slot's own entry value was loaded would replace it.
+let EntryHomesTasks = module:program.Entry (
+    const mask: int64 = 1099511627775;
+
+    let idle = func -> int => 1;
+
+    let bits = func(x: float64) -> int64 {
+        let u = x.to_bits();
+        return ((u >> 40) as int64) ^ ((u & 1048575) as int64);
+    };
+
+    let places = func(n: int32, a: int64, b: int32) -> int64 {
+        let first: int64 = 0;
+        let quotient: int64 = b as int64;
+        let copied: int64 = 21;
+        let second: int64 = a;
+        let same: int32 = b * 1;
+        let ratio: float64 = b as float64;
+        first = (64 + ((2 % 5) % 4)) & mask;
+        for (let i: int32 = 1; i < n; i = i + 1) {
+            quotient = (second % 1025) & mask;
+            copied = (same as int64) & mask;
+        }
+        second = first;
+        first = quotient;
+        let z: int64 = 0;
+        z = ((z * 3) ^ first) & mask;
+        z = ((z * 3) ^ bits(ratio)) & mask;
+        return z;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope { let one = spawn idle(); let two = one.join(); }
+        let n = result.value_or<int64>(int64s.parse(args[0]), 0) as int32;
+        let a = result.value_or<int64>(int64s.parse(args[1]), 0);
+        console.print_line(places(n, a, 3).to_string());
+        console.print_line(places(n, a, 3).to_string());
+        return program.ExitCode.Ok;
+    };
+);

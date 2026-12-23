@@ -10,9 +10,13 @@
 #include "graph_test_support.hpp"
 
 #include "jit/tier3_native.hpp"
+#include "nvm/fleet.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
+#include "nvm/tier3_passes.hpp"
 
+#include <atomic>
+#include <chrono>
 #include <functional>
 
 namespace neura::testing {
@@ -269,6 +273,213 @@ NEURA_TEST(tier3_tasks, dumps_of_tasks_in_native_code_are_made_at_the_polls_of_t
             check_equal(dumps(&machine), expected, name + ", machine code");
             check_equal(dumps(&interpreter), expected, name + ", IR interpreter");
         }
+    }
+}
+
+// tier3_native_tests.cpp, an_entry_loads_every_slot_before_another_value_is_
+// spilled_there, for a run with tasks, which no check of the finished code sees.
+NEURA_TEST(tier3_tasks, an_entry_of_a_task_run_loads_every_slot_before_a_spill_there) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "entry-homes-tasks.nra"});
+    for (const auto& arguments :
+         std::vector<std::vector<std::string>>{{"20000", "7"}, {"4000", "65537"}, {"60", "5000"}, {"3", "7"}}) {
+        for (const auto after : {1U, 2U, 7U, 1'000U}) {
+            auto options = native_options(Tier3::Native);
+            options.native_after = after;
+            nvm::TierCache cache(image, options);
+            const auto expected = run_tasks(image, nullptr, arguments, {});
+            const auto actual = run_tasks(image, &cache, arguments, {});
+            const auto name = "entry-homes-tasks " + arguments[0] + ' ' + arguments[1] + " after " + std::to_string(after);
+            check_equal(actual.captured.output, expected.captured.output, name + ": output");
+            check_same_run(actual.captured.result, expected.captured.result, name);
+        }
+    }
+}
+
+// A run reads its request's clock every 1024 steps, in native code too. The
+// deadline passes at a scheduler event, so the next read stops the run: at the
+// step where tier 0 reads it.
+NEURA_TEST(tier3_tasks, tasks_in_native_code_read_the_request_clock_at_the_steps_of_tier_0) {
+    const auto now = [] {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    };
+    struct Late final : nvm::TaskObserver {
+        std::function<void()> pass;
+        std::uint64_t before = 0;
+        bool passed = false;
+        void event(const nvm::TaskEvent&) override {
+            if (before == 0 && !passed) {
+                passed = true;
+                pass();
+            }
+            if (before > 0) --before;
+        }
+    };
+    const auto image = native_tasks(environment);
+    unsigned stopped = 0;
+    std::uint64_t longest = 0;
+    for (const auto* mode : {"long", "loops", "recursion", "heap"}) {
+        const std::vector<std::string> arguments{mode};
+        nvm::TierCache machine(image, native_options(Tier3::Native));
+        nvm::TierCache interpreter(image, native_options(Tier3::Interp));
+        for (const std::uint64_t quantum : {7ULL, 1'024ULL, ~0ULL}) {
+            for (std::uint64_t events = 0; events < 6; ++events) {
+                struct Ending {
+                    std::string text;
+                    std::uint64_t steps = 0;
+                    std::uint64_t since = 0;  // the steps after the event
+                };
+                const auto ending = [&](nvm::TierCache* cache) {
+                    // Again with more time if the deadline passed before the event.
+                    for (std::int64_t time = 4'000'000;; time *= 2) {
+                        const std::atomic<bool> cancelled{false};
+                        Late observer;
+                        observer.before = events;
+                        nvm::RunLimits limits;
+                        limits.tier = cache ? 2 : 0;
+                        limits.tier_cache = cache;
+                        limits.task_quantum = quantum;
+                        limits.observer = &observer;
+                        limits.request_cancelled = &cancelled;
+                        const auto deadline = now() + time;
+                        limits.request_deadline = deadline;
+                        nvm::Execution execution(image, arguments, limits);
+                        bool early = false;
+                        std::uint64_t reached = 0;
+                        observer.pass = [&] {
+                            early = now() >= deadline;
+                            reached = execution.steps();
+                            while (now() < deadline) {}
+                        };
+                        Ending result;
+                        try {
+                            const auto event = execution.advance();
+                            result.text = event.kind == nvm::Event::Kind::HostRequest ? "answered" : "ended";
+                        } catch (const std::exception& error) {
+                            result.text = error.what();
+                            early = early || !observer.passed;
+                        }
+                        if (early) continue;
+                        result.steps = execution.steps();
+                        result.since = result.steps - reached;
+                        return result;
+                    }
+                };
+                const auto expected = ending(nullptr);
+                if (expected.text == "request deadline passed") {
+                    ++stopped;
+                    longest = std::max(longest, expected.since);
+                    check(expected.since <= 1'024, "tier 0 reads the clock within 1024 steps");
+                }
+                const auto name = std::string(mode) + " past its deadline at event " + std::to_string(events) +
+                                  " with quantum " + std::to_string(quantum);
+                for (auto* cache : {&machine, &interpreter}) {
+                    const auto actual = ending(cache);
+                    check_equal(actual.text, expected.text, name + ": the ending");
+                    check_equal(actual.steps, expected.steps, name + ": the step");
+                }
+            }
+        }
+        if (jit::native::supported() && nvm::tier_ceiling() >= 2) {
+            check(machine.statistics().native.steps > 0, std::string(mode) + ": blocks ran in machine code");
+        }
+    }
+    check(stopped > 10 && longest > 256, "the clock stops runs in their middle: " + std::to_string(stopped) + " runs, " +
+                                             std::to_string(longest) + " steps after the event");
+}
+
+// The steps of a text operation are added to a counter that holds the polls
+// too. Those of one text of 32 MiB and more would reach the counter's guard
+// bit and pass for room when little of the step limit is left: the run would
+// go on past it. So the longest text has 589'824 steps, and limits lie
+// closely after its first hash begins.
+NEURA_TEST(tier3_tasks, a_step_limit_inside_a_long_text_operation_stops_tasks_where_tier_0_does) {
+    const auto image = build_program({backend_dir(environment) / "tier" / "text-tasks.nra"});
+    for (const auto* doublings : {"8", "15", "18", "20"}) {
+        Subject subject{image, {doublings, "2"}, std::string("a text doubled ") + doublings + " times"};
+        for (const std::uint64_t quantum : {3ULL, 1'024ULL}) {
+            const auto whole = subject.compare("whole", quantum_of(quantum)).captured.result.steps;
+            auto limits_to_try = sample(1, whole + 1, 6);
+            for (const std::uint64_t steps : {400ULL, 5'000ULL, 30'000ULL, 60'000ULL}) limits_to_try.push_back(steps);
+            for (const auto steps : limits_to_try) {
+                subject.compare("with quantum " + std::to_string(quantum) + " and " + std::to_string(steps) + " steps",
+                                [&](nvm::RunLimits& limits) {
+                                    limits.task_quantum = quantum;
+                                    limits.max_steps = steps;
+                                });
+            }
+            if (std::string(doublings) == "20") check(whole > 5 * 589'824, "the longest text reaches the guard bit");
+        }
+    }
+}
+
+NEURA_TEST(tier3_tasks, a_run_of_blocks_past_the_counters_fields_gets_no_native_program) {
+    namespace t3 = nvm::tier3;
+    const auto fits = [](t3::Variant variant, std::uint64_t steps, std::uint64_t polls) {
+        t3::Function f;
+        f.variant = variant;
+        t3::Inst budget;
+        budget.op = t3::Op::Budget;
+        budget.imm = steps + (polls << t3::packed::step_bits);
+        f.insts.push_back(budget);
+        f.blocks.emplace_back();
+        f.blocks.back().insts.push_back(0);
+        return t3::detail::budgets_fit(f);
+    };
+    using t3::packed::run_polls;
+    using t3::packed::run_steps;
+    check(fits(t3::Variant::Tasks, run_steps, run_polls), "the most steps and polls of a budget");
+    check(!fits(t3::Variant::Tasks, run_steps + 1, 1), "one step more");
+    check(!fits(t3::Variant::Tasks, 1, run_polls + 1), "one poll more");
+    check(fits(t3::Variant::Standard, run_steps + 1, 0), "a run without tasks counts steps alone");
+}
+
+// Runs whose rules the Tasks variant does not keep use no native program:
+// under --profile, whose step counts are each function's own; with the
+// concurrent collector; and in a fleet, which counts its members' cells
+// together.
+NEURA_TEST(tier3_tasks, a_profile_and_the_concurrent_collector_keep_tasks_out_of_native_code) {
+    const auto image = native_tasks(environment);
+    for (const auto* mode : modes) {
+        for (const bool profile : {true, false}) {
+            Subject subject{image, {mode}, std::string(mode) + (profile ? " with a profile" : " beside the collector")};
+            for (const std::uint64_t quantum : {3ULL, 1'024ULL}) {
+                subject.compare("with quantum " + std::to_string(quantum), [&](nvm::RunLimits& limits) {
+                    limits.task_quantum = quantum;
+                    if (profile) limits.profile = true;
+                    else if (limits.tier != 0) limits.gc = nvm::GCMode::Concurrent;
+                });
+            }
+            for (const auto* cache : {&subject.machine, &subject.interpreter}) {
+                check_equal(cache->statistics().native.entered, std::uint64_t{0}, subject.label + ": native activations");
+            }
+        }
+    }
+}
+
+NEURA_TEST(tier3_tasks, tasks_in_a_fleet_stay_out_of_native_code) {
+    const auto image = native_tasks(environment);
+    for (const std::uint64_t cells : {std::uint64_t{1'500}, std::uint64_t{1} << 26}) {
+        const auto outcome = [&](nvm::TierCache* cache) {
+            nvm::RunLimits limits;
+            limits.tier = cache ? 2 : 0;
+            limits.tier_cache = cache;
+            limits.max_heap_cells = cells;
+            nvm::Fleet fleet(image, {limits, nullptr, 3});
+            for (const auto* mode : modes) fleet.add(image.entry, {mode});
+            std::string text;
+            CapturingConsole console;
+            nvm::HostRegistry registry;
+            registry.add(console);
+            const auto bindings = nvm::bind(image, registry);
+            nvm::run_fleet(fleet, bindings, [&](std::size_t member, const nvm::RunResult& result) {
+                text += std::to_string(member) + ' ' + std::to_string(result.steps) + ' ' +
+                        std::to_string(result.peak_heap_cells) + ' ' + describe_trap(result, image) + '\n';
+            });
+            return text + console.output();
+        };
+        nvm::TierCache cache(image, native_options(Tier3::Native));
+        check_equal(outcome(&cache), outcome(nullptr), "a fleet of tasks with " + std::to_string(cells) + " cells");
+        check_equal(cache.statistics().native.entered, std::uint64_t{0}, "native activations in a fleet");
     }
 }
 

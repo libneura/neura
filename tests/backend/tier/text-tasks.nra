@@ -1,0 +1,41 @@
+// Text operations of many steps in a run with a task scheduler
+// (tests/backend/tier3_task_tests.cpp): a hash charges a step for every
+// 64 bytes, and native code runs it in place. The first argument is the
+// number of times a text of 36 bytes is doubled, the second the hashes.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+
+const grown = func(piece: string, doublings: int) -> string {
+    let text = piece;
+    for (let i: int = 0; i < doublings; i++) {
+        text = text + text;
+    }
+    return text;
+};
+
+const hashes = func(text: string, rounds: int) -> int {
+    let total = 0;
+    for (let i: int = 0; i < rounds; i++) {
+        total = (total * 3 + (((strings.hash(text) as int64) % 1009) as int) + i) % 10007;
+    }
+    return total;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let doublings = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let rounds = result.value_or<int32>(int32s.parse(args[1]), 0);
+        let text = grown("0123456789abcdefghijklmnopqrstuvwxyz", doublings);
+        let total = 0;
+        scope {
+            let a = spawn hashes(text, rounds);
+            total = hashes(text, rounds + 1);
+            total = total + a.join();
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

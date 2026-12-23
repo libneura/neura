@@ -123,6 +123,11 @@ const run_mode = func(mode: string) -> int {
         }
     } else if (mode == "alone") {
         answer = spin(1, 25) + climb(12);
+    } else if (mode == "long") {
+        scope {
+            let a = spawn spin(1, 400);
+            answer = spin(2, 700) + a.join();
+        }
     } else if (mode == "recursion") {
         scope {
             let a = spawn climb(9);

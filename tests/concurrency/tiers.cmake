@@ -33,6 +33,15 @@ foreach(backend IN ITEMS interp native)
         set(env_${backend}-after-${after} NEURA_TIER3=${backend} NEURA_TIER3_AFTER=${after})
     endforeach()
 endforeach()
+# Beside a scheduler Tier 3 needs the serial collector. Every mode runs with
+# the automatic choice, which may not change a run, and those of Tier 3 also
+# with that one.
+foreach(mode IN LISTS modes)
+    if(mode MATCHES "^(interp|native)-")
+        list(APPEND modes ${mode}-serial)
+        set(env_${mode}-serial ${env_${mode}})
+    endif()
+endforeach()
 set(quanta 1 2 3 7 64 1024)
 
 function(neura label mode check)
@@ -44,9 +53,7 @@ function(neura label mode check)
         set(shadow NEURA_TIER_CHECK=2)
     endif()
     list(POP_FRONT ARGN command)
-    # Beside a scheduler Tier 3 needs the serial collector; the reference and
-    # tier3-off keep the automatic choice, which may not change a run.
-    if(mode MATCHES "^(interp|native)-")
+    if(mode MATCHES "-serial$")
         list(APPEND options --gc=serial)
     endif()
     execute_process(
@@ -292,7 +299,7 @@ function(nonvacuity)
     foreach(fixture IN ITEMS programs/fan-out monitors/counter)
         get_filename_component(name "${fixture}" NAME_WE)
         build("${sources}/${fixture}.nra" "${name}.nvr")
-        neura("${name}" native-eager FALSE run --scheduler=reference --gpu=off --jit=on --stats --tier-stats "${name}.nvr")
+        neura("${name}" native-eager-serial FALSE run --scheduler=reference --gpu=off --jit=on --stats --tier-stats "${name}.nvr")
         file(READ "${sources}/${fixture}.expected" expected)
         if(NOT out STREQUAL expected OR NOT err MATCHES "^stats: steps [1-9][0-9]*, [^\n]+peak tasks ([2-9]|[1-9][0-9]+),")
             message(FATAL_ERROR "${fixture}: no successful task run\n${out}\n${err}")

@@ -48,7 +48,8 @@ nvm::RunLimits limits_at(std::uint8_t tier, nvm::TierCache* cache = nullptr) {
 }
 
 // Whether machine code runs, and the run goes on in it: not under the
-// shadow oracle or the region check, which look at every activation's end.
+// region check, which looks at every activation's end. A run beside the shadow
+// oracle goes on too, but the counts here are not checked for it.
 bool goes_on() {
     return nvm::tier_ceiling() >= 2 && jit::native::supported() && !nvm::tier_check_enabled() &&
            !nvm::tier_shadow_enabled();
@@ -176,6 +177,62 @@ NEURA_TEST(tier3, native_code_that_goes_on_ends_where_a_limit_does) {
         }
         if (goes_on()) check(pair.counts().continued > 0, label + ": native code went on");
     }
+}
+
+NEURA_TEST(tier3, native_code_does_not_go_on_past_an_open_call_budget) {
+    // `limit` runs the chain of `mutual` under a budget that some depths use
+    // up on the way down, some on the way back, past the native depth.
+    const auto image = returns_image(environment);
+    for (const bool warm : {false, true}) {
+        Pair pair(image);
+        if (warm) {
+            for (int i = 0; i < 3; ++i) pair.compare("mutual", {"mutual", "700", "3"});
+        }
+        unsigned finished = 0, stopped = 0;
+        for (int depth = 250; depth <= 420; depth += 1 + depth % 3) {
+            const Arguments arguments{"limit", std::to_string(depth), "2"};
+            const auto run = pair.compare(named(arguments) + (warm ? ", warm" : ", cold"), arguments);
+            ++(run.result.completed ? finished : stopped);
+        }
+        check(finished > 10 && stopped > 10, "the budget ends some of the runs: " + std::to_string(finished) + " and " +
+                                                 std::to_string(stopped));
+    }
+}
+
+NEURA_TEST(tier3, native_code_is_made_for_an_entry_that_runs_often) {
+    // The runs share a cache that forms a region at the 200th arrival. The
+    // code of a block where a return goes on is made then, and not at the
+    // first return there.
+    if (!goes_on()) return;
+    const auto image = returns_image(environment);
+    auto options = options_for(Tier3::Native);
+    options.region_after = 200;
+    nvm::TierCache cache(image, options);
+    const auto run = [&](const Arguments& arguments, std::uint64_t steps) {
+        const auto at = [&](std::uint8_t tier, nvm::TierCache* with) {
+            auto limits = limits_at(tier, with);
+            limits.max_steps = steps;
+            return run_captured(image, limits, std::nullopt, arguments);
+        };
+        Pair::same(at(2, &cache), at(0, nullptr), named(arguments));
+        return cache.statistics();
+    };
+    const std::uint64_t all = 20'000'000;
+    // Runs that end on the way down make the functions native and return
+    // from none of their calls.
+    for (int i = 0; i < 6; ++i) run({"mutual", "2000", "1"}, 1500);
+    // A run then returns some 130 times into each function without an
+    // activation: too few for its code in the first run, enough in the second.
+    std::vector<nvm::TierStatistics> after{cache.statistics()};
+    for (int i = 0; i < 3; ++i) after.push_back(run({"mutual", "300", "1"}, all));
+    const auto went_on = [&](std::size_t i) { return after[i].native.continued - after[i - 1].native.continued; };
+    check(after[1].native.entered > after[0].native.entered, "the functions run in native code");
+    // A call can go on too, as the one past the native depth does: that is one
+    // or two here, where the returns are some 260.
+    check(went_on(1) < 10, "the first returns do not go on: " + std::to_string(went_on(1)));
+    check(went_on(2) > went_on(1) + 50 && after[2].native_bytes > after[1].native_bytes,
+          "many returns make the code and go on in it: " + std::to_string(went_on(2)));
+    check(went_on(3) > went_on(2), "every return goes on once it is made");
 }
 
 NEURA_TEST(tier3, native_code_that_goes_on_keeps_the_interval_between_clock_reads) {

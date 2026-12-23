@@ -245,6 +245,29 @@ NEURA_TEST(tier3, host_requests_served_in_place_are_the_requests_that_leave) {
     }
 }
 
+// A task's request parks it: the scheduler decides what runs meanwhile.
+NEURA_TEST(tier3, host_requests_of_tasks_are_not_served_in_place) {
+    Bench bench(native_host(environment, true, "tasks.nra"));
+    bench.warm();
+    for (const std::uint64_t quantum : {1, 2, 3, 7, 1'024}) {
+        const auto ended = bench.compare("tasks with quantum " + std::to_string(quantum),
+                                         [&](nvm::RunLimits& limits) { limits.task_quantum = quantum; });
+        check(ended.result.completed && ended.result.peak_tasks == 3, "the tasks end");
+        check_equal(ended.requests.size(), 3 * (bench.rounds + 4) + 1, "every request is made");
+        // The runner a server keeps, which takes no arguments.
+        const auto kept = [](const nvr::Image& image, const nvm::Bindings& bindings, std::span<const std::string>,
+                             const nvm::RunLimits& limits) {
+            nvm::ReusableRunner runner;
+            return runner.run(image, bindings, limits);
+        };
+        const auto limited = [&](nvm::RunLimits& limits) { limits.task_quantum = quantum; };
+        check_same(bench.run(2, &bench.native, true, limited, kept), bench.run(0, nullptr, false, limited, kept),
+                   "a reusable runner with quantum " + std::to_string(quantum));
+    }
+    check_equal(bench.served(), std::uint64_t{0}, "none is served in place");
+    if (native_runs()) check(bench.native.statistics().native.steps > 0, "the tasks run in native code");
+}
+
 NEURA_TEST(tier3, a_host_request_served_in_place_can_end_the_run) {
     Bench bench(native_host(environment));
     bench.warm();

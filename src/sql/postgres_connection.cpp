@@ -2,8 +2,10 @@
 // 16, 17 and 18. Statements are sent with PQsendQueryParams and read in
 // single-row mode, so a cursor holds one row at a time; the provider polls
 // the connection's socket until the statement's deadline and then cancels
-// it with a bounded PQcancelPoll loop. Built only with NEURA_ENABLE_POSTGRES; without
-// it every PostgreSQL pool is refused with Unsupported.
+// it with a bounded PQcancelPoll loop. A read of a read-only lease travels with its
+// transaction in one pipeline segment. Built only with
+// NEURA_ENABLE_POSTGRES; without it every PostgreSQL pool is refused with
+// Unsupported.
 
 #include "nvm/providers.hpp"
 #include "nvr/format.hpp"
@@ -521,6 +523,7 @@ public:
     }
 
     Status begin(const Wait& wait) override {
+        if (!settle(wait)) return lost("the connection was lost");
         if (!read_only_) return command("BEGIN", wait);
         auto status = begin_read(wait);
         explicit_read_ = status.ok();
@@ -535,6 +538,7 @@ public:
     }
 
     Status commit(const Wait& wait) override {
+        if (!settle(wait)) return lost("the connection was lost");
         explicit_read_ = false;
         const bool failed = PQtransactionStatus(connection_) == PQTRANS_INERROR;
         if (!send_simple("COMMIT")) return lost_commit();
@@ -564,6 +568,7 @@ public:
     }
 
     Status rollback(const Wait& wait) override {
+        if (!settle(wait)) return lost("the connection was lost");
         explicit_read_ = false;
         if (PQtransactionStatus(connection_) == PQTRANS_IDLE) return Status::success();
         return command("ROLLBACK", wait);
@@ -571,6 +576,7 @@ public:
 
     Status execute_script(std::string_view sql, const Wait& wait) override {
         if (read_only_) return Status::failure(host_error::permission_denied, "read leases cannot run migrations");
+        if (!settle(wait)) return lost("the connection was lost");
         const auto* strings = PQparameterStatus(connection_, "standard_conforming_strings");
         if (auto status = check_script(sql, strings && std::strcmp(strings, "off") == 0); !status.ok())
             return status;
@@ -584,7 +590,7 @@ public:
     }
 
     bool reset(const Wait& wait) override {
-        if (open_cursor_ || broken_ || PQstatus(connection_) != CONNECTION_OK) return false;
+        if (open_cursor_ || broken_ || PQstatus(connection_) != CONNECTION_OK || !settle(wait)) return false;
         if (PQtransactionStatus(connection_) != PQTRANS_IDLE && !command("ROLLBACK", wait).ok()) return false;
         if (!command("DISCARD ALL", wait).ok()) return false;
         read_only_ = explicit_read_ = false;
@@ -624,7 +630,11 @@ public:
                 // Read the rest of the cancelled statement, for at most 5 s.
                 Wait after;
                 after.deadline = Clock::now() + std::chrono::seconds(5);
-                while (PGresult* rest = next_until(after)) PQclear(rest);
+                if (segments_ == 0) {
+                    while (PGresult* rest = next_until(after)) PQclear(rest);
+                } else {
+                    (void)settle(after);
+                }
                 return nullptr;
             }
             if (!PQconsumeInput(connection_)) {
@@ -732,6 +742,77 @@ private:
         }
     }
 
+    // Pipelines. A segment is what the server answers up to a Sync: after an
+    // error it skips the rest of the segment, and goes on after the Sync.
+    // segments_ counts the Syncs whose answer has not been read; while it is
+    // not zero, libpq is in pipeline mode and accepts no simple query.
+    bool queue(const char* sql) {
+        return PQsendQueryParams(connection_, sql, 0, nullptr, nullptr, nullptr, nullptr, 0) == 1;
+    }
+
+    bool queue_sync() {
+        if (PQsendPipelineSync(connection_) != 1) return false;
+        ++segments_;
+        return true;
+    }
+
+    // Reads and discards the answers up to the next Sync, notes whether one
+    // of them is an error (statements skipped after one are not), and whether
+    // the host's own ROLLBACK succeeded. False when the
+    // segment could not be read to its end; the connection is then broken.
+    bool read_segment(const Wait& wait) {
+        for (bool ended = false;;) {
+            PGresult* result = next_until(wait);
+            if (!result) {
+                // One null ends a statement; a second one in a row means
+                // that nothing follows, although a Sync was sent.
+                if (ended || broken_ || PQstatus(connection_) != CONNECTION_OK) {
+                    broken_ = true;
+                    return false;
+                }
+                ended = true;
+                continue;
+            }
+            ended = false;
+            const auto kind = PQresultStatus(result);
+            if (kind == PGRES_COMMAND_OK && std::string_view(PQcmdStatus(result)) == "ROLLBACK") rolled_back_ = true;
+            if (kind == PGRES_FATAL_ERROR) segment_failed_ = true;
+            PQclear(result);
+            if (kind == PGRES_PIPELINE_SYNC) break;
+        }
+        if (--segments_ == 0 && PQexitPipelineMode(connection_) != 1) broken_ = true;
+        return !broken_;
+    }
+
+    // Reads every segment that is still owed, so that the connection takes
+    // the next command.
+    bool settle(const Wait& wait) {
+        while (segments_ > 0) {
+            if (!read_segment(wait)) return false;
+        }
+        return true;
+    }
+
+    // The answers to BEGIN READ ONLY and SELECT 1, which precede a read in
+    // its segment. When one failed, the server skipped the read.
+    Status read_begun(const Wait& wait) {
+        Status status;
+        for (const std::string_view tag : {"BEGIN", "SELECT 1"}) {
+            while (PGresult* result = next(wait, status)) {
+                if (status.ok()) status = check(result, wait);
+                if (status.ok() && tag != PQcmdStatus(result)) {
+                    status = lost("could not start a read-only transaction");
+                }
+                PQclear(result);
+            }
+            if (!status.ok()) {
+                if (!broken_) (void)settle(wait);
+                return status;
+            }
+        }
+        return status;
+    }
+
     // Asks the server to end the running statement. False when it did not
     // confirm the request in time: the statement may run on, so nothing more
     // is read and the connection is not used again. (Closing it does not
@@ -783,6 +864,8 @@ private:
     // PostgreSQL disallows switching a read-only transaction to read-write
     // after its first snapshot. Take that snapshot with host text, before
     // handing the connection to application SQL, regardless of role defaults.
+    // A read outside an explicit transaction does the same in its segment
+    // (send).
     Status begin_read(const Wait& wait) {
         if (PQtransactionStatus(connection_) != PQTRANS_IDLE) {
             if (auto status = rollback(wait); !status.ok()) return status;
@@ -793,8 +876,16 @@ private:
         return status;
     }
 
+    // Ends the transaction of a read outside an explicit one: its ROLLBACK
+    // was sent with it, and is sent again when the read failed, since the
+    // server then skipped it. A connection whose ROLLBACK itself fails, or
+    // is not answered in time, is not used again.
     void finish_read(const Wait& wait) {
-        if (read_only_ && !explicit_read_ && !broken_ && !rollback(wait).ok()) broken_ = true;
+        if (!read_only_ || explicit_read_ || broken_ || rolled_back_) return;
+        segment_failed_ = false;
+        if (segments_ > 0 && !read_segment(wait)) return;
+        if (segment_failed_) broken_ = true;
+        else if (!rolled_back_ && !rollback(wait).ok()) broken_ = true;
     }
 
     Status send(std::string_view sql, const std::vector<Value>& parameters, const Wait& wait, bool rows) {
@@ -857,25 +948,39 @@ private:
             values[i] = texts[i].c_str();
             lengths[i] = static_cast<int>(texts[i].size());
         }
-        if (read_only_) {
-            if (!read_query(sql))
-                return Status::failure(host_error::permission_denied, "a read lease accepts only queries");
-            if (!explicit_read_) {
-                if (auto status = begin_read(wait); !status.ok()) return status;
-            } else if (PQtransactionStatus(connection_) != PQTRANS_INTRANS) {
-                return Status::failure(host_error::invalid_input, "read transaction is not active; roll it back");
-            }
+        if (read_only_ && !read_query(sql))
+            return Status::failure(host_error::permission_denied, "a read lease accepts only queries");
+        if (!settle(wait)) return lost("the connection was lost");
+        const bool own_transaction = read_only_ && !explicit_read_;
+        if (read_only_ && explicit_read_ && PQtransactionStatus(connection_) != PQTRANS_INTRANS)
+            return Status::failure(host_error::invalid_input, "read transaction is not active; roll it back");
+        if (own_transaction && PQtransactionStatus(connection_) != PQTRANS_IDLE) {
+            if (auto status = rollback(wait); !status.ok()) return status;
         }
+        rolled_back_ = false;
         const std::string text(sql);
-        if (!PQsendQueryParams(connection_, text.c_str(), static_cast<int>(parameters.size()), types.data(),
-                               values.data(), lengths.data(), formats.data(), 0)) {
+        const auto post = [&] {
+            return PQsendQueryParams(connection_, text.c_str(), static_cast<int>(parameters.size()), types.data(),
+                                     values.data(), lengths.data(), formats.data(), 0) == 1;
+        };
+        if (own_transaction) {
+            // One trip for the whole read. No Sync stands between BEGIN READ
+            // ONLY and the application's statement: when BEGIN or the first
+            // snapshot fails, the server skips the statement, so it never
+            // runs outside the read-only transaction.
+            const bool queued = PQenterPipelineMode(connection_) == 1 && queue("BEGIN READ ONLY") && queue("SELECT 1") &&
+                          post() && queue("ROLLBACK") && queue_sync();
+            if (!queued) return lost(trimmed(PQerrorMessage(connection_)));
+            if (!flush(wait)) return lost("cannot send the statement");
+            if (auto status = read_begun(wait); !status.ok()) return status;
+        } else if (!post()) {
             return lost(trimmed(PQerrorMessage(connection_)));
         }
         if (rows && !PQsetSingleRowMode(connection_)) {
             drain(wait);
             return Status::failure(host_error::other, "cannot read the statement row by row");
         }
-        if (!flush(wait)) return lost("cannot send the statement");
+        if (!own_transaction && !flush(wait)) return lost("cannot send the statement");
         return Status::success();
     }
 
@@ -885,6 +990,9 @@ private:
     bool open_cursor_ = false;
     bool read_only_ = false;
     bool explicit_read_ = false;
+    int segments_ = 0;          // Pipeline segments whose answers are still to be read.
+    bool rolled_back_ = false;  // The ROLLBACK sent with the last read succeeded.
+    bool segment_failed_ = false;
 };
 
 PostgresCursor::~PostgresCursor() {

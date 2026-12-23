@@ -221,7 +221,9 @@ the connection when the lease ends.
 
 On PostgreSQL the host starts each standalone query and each explicit transaction with
 `BEGIN READ ONLY` and takes the first snapshot before submitting application SQL. PostgreSQL
-then fixes the transaction's access mode. The extended protocol accepts one statement, beginning
+then fixes the transaction's access mode. A standalone query travels in one pipeline segment with
+its `BEGIN READ ONLY`, its first snapshot and its `ROLLBACK`: when the transaction cannot be
+started, the server skips the query. The extended protocol accepts one statement, beginning
 with `SELECT`, `WITH`, `VALUES`, `TABLE` or `SHOW` after whitespace and comments. Use the SQL
 transaction API rather than transaction-control statements. Standalone reads roll back after the
 result is consumed or closed; reset discards session state before reuse. Read-only transactions
@@ -311,7 +313,7 @@ SQLite 3.54.1 is compiled in by default (`NEURA_ENABLE_SQL`, on). The build take
 
 The PostgreSQL provider needs `-DNEURA_ENABLE_POSTGRES=ON` with `NEURA_ENABLE_SERVER_TLS`, `-DNEURA_LIBPQ_SOURCE=<postgresql-18.7>` and `-DNEURA_LIBPQ_BUILD=<its configured build tree>`, which holds the static `libpq.a`, `libpgcommon_shlib.a` and `libpgport_shlib.a` built against the pinned OpenSSL. Without it a PostgreSQL pool fails the start with `Unsupported`. The release archives of every target have the provider; [`packaging/build-server-components.sh`](https://github.com/libneura/neura/blob/main/packaging/build-server-components.sh) builds the three static libraries over its OpenSSL, with the configure options [the server host page](Server-Host#release-archives) lists.
 
-The `server-sql` test runs the example backend with curl and the lease, deadline, migration and replay probes on SQLite. `server-sql-postgres` runs them against PostgreSQL 16, 17 and 18 in Docker, by image digest, with host networking on 127.0.0.1; it exists only in a build with the provider (`-DNEURA_ENABLE_POSTGRES=ON`) and is skipped there without Docker. `tests/server/sql_host_test.py --postgres --postgres-bin <directory>` runs them against the server programs in a directory instead.
+The `server-sql` test runs the example backend with curl and the lease, deadline, migration and replay probes on SQLite. `server-sql-postgres` runs them against PostgreSQL 16, 17 and 18 in Docker, by image digest, with host networking on 127.0.0.1; it exists only in a build with the provider (`-DNEURA_ENABLE_POSTGRES=ON`) and is skipped there without Docker. `tests/server/sql_host_test.py --postgres --postgres-bin <directory>` runs them against the server programs in a directory instead. They include `neura_sql_postgres_lease_tests`, which puts an error, a delay and a lost connection at every step of a lease. No test in the repository puts a connection pooler between the host and the server. A pooler must support pipelined extended-protocol messages, as PgBouncer 1.22 does, and must use session pooling: with transaction pooling, `DISCARD ALL` can reach another server session than the statements before it.
 
 ## Not in 0.3.1
 

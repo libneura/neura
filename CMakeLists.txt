@@ -3471,7 +3471,13 @@ if(BUILD_TESTING AND NEURA_SDK)
                 list(APPEND NEURA_SQL_TEST_OPTIONS --curl "${neura_server_test_curl}")
             endif()
             if(NEURA_ENABLE_POSTGRES)
-                list(APPEND NEURA_SQL_TEST_OPTIONS --postgres-build --openssl "${NEURA_SERVER_TEST_OPENSSL}")
+                # Leases against a real server through a faulty relay.
+                add_executable(neura_sql_postgres_lease_tests tests/server/sql_postgres_lease_tests.cpp)
+                target_link_libraries(neura_sql_postgres_lease_tests PRIVATE neura_sql neura_nvm Threads::Threads)
+                target_include_directories(neura_sql_postgres_lease_tests PRIVATE src)
+                neura_target_defaults(neura_sql_postgres_lease_tests)
+                list(APPEND NEURA_SQL_TEST_OPTIONS --postgres-build --openssl "${NEURA_SERVER_TEST_OPENSSL}"
+                    --lease-tests "$<TARGET_FILE:neura_sql_postgres_lease_tests>")
             endif()
             add_test(NAME server-sql COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/sql_host_test.py"

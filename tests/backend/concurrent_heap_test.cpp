@@ -262,8 +262,9 @@ void verify_free_chains() {
     heap.free(1);
     check(heap.check().empty(), "valid free chain");
     auto* saved = allocator.free[slot];
-    allocator.free[slot] = allocator.next[slot] - Heap::allocator_class_size(slot);
-    check(heap.check().find("is a live entry") != std::string::npos, "missed free/live overlap");
+    // The name of a run of one block (Heap::NativeAllocator).
+    allocator.free[slot] = allocator.next[slot] - Heap::allocator_class_size(slot) + 1;
+    check(heap.check().find("holds a live entry") != std::string::npos, "missed free/live overlap");
     allocator.free[slot] = saved;
 }
 

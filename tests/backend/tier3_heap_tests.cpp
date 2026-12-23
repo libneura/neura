@@ -535,8 +535,8 @@ struct Published {
         const auto* table = static_cast<const nvm::Heap::HandleTable*>(context.handle_table);
         const auto page = reinterpret_cast<std::uintptr_t>(table->pages[handle >> nvm::Heap::handle_page_bits()]);
         std::uint64_t address = 0;
-        std::memcpy(&address, reinterpret_cast<const void*>(page + nvm::Heap::page_entries_offset() +
-                                                            8 * (handle & nvm::Heap::handle_page_mask())), 8);
+        std::memcpy(&address, reinterpret_cast<const void*>(page + nvm::Heap::page_entries_offset()), 8);
+        std::memcpy(&address, reinterpret_cast<const void*>(address + 8 * (handle & nvm::Heap::handle_page_mask())), 8);
         return address;
     }
 };

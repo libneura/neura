@@ -589,6 +589,11 @@ public:
         for (;;) {
             if (!PQisBusy(connection_)) {
                 PGresult* result = PQgetResult(connection_);
+                if (starts_copy(result)) {
+                    const auto refused = refuse_copy(result);
+                    if (status.ok()) status = refused;
+                    return nullptr;
+                }
                 if (!result && PQstatus(connection_) != CONNECTION_OK) {
                     broken_ = true;
                     if (status.ok()) status = lost("the connection was lost").status;
@@ -674,10 +679,40 @@ private:
                                "the connection failed after COMMIT was sent; the outcome is unknown");
     }
 
+    // COPY from or to the client. libpq answers PQgetResult with this same
+    // result until the data has been transferred, so no loop over results
+    // may see it.
+    static bool starts_copy(const PGresult* result) {
+        const auto kind = PQresultStatus(result);
+        return kind == PGRES_COPY_OUT || kind == PGRES_COPY_IN || kind == PGRES_COPY_BOTH;
+    }
+
+    // Ends a COPY that has begun; the library has no way to carry its data.
+    // The connection is not used again. What COPY TO STDOUT still sends has
+    // no bound, so the server is asked to stop. Ending COPY FROM STDIN with
+    // PQputCopyEnd would send a second Sync: the server swallows the first
+    // during the COPY, but answers both when it has failed the COPY by
+    // itself, and the answer too many would end a later statement early.
+    // Closing the connection ends it, and commits nothing.
+    Status refuse_copy(PGresult* result) {
+        if (PQresultStatus(result) != PGRES_COPY_IN) cancel();
+        PQclear(result);
+        broken_ = true;
+        return Status::failure(host_error::unsupported,
+                               "COPY ... FROM STDIN and COPY ... TO STDOUT are not supported: "
+                               "a statement carries no COPY data");
+    }
+
     PGresult* next_until(const Wait& wait) {
         Status ignored;
         for (;;) {
-            if (!PQisBusy(connection_)) return PQgetResult(connection_);
+            if (!PQisBusy(connection_)) {
+                PGresult* result = PQgetResult(connection_);
+                if (!starts_copy(result)) return result;
+                PQclear(result);
+                broken_ = true;
+                return nullptr;
+            }
             if (wait_socket(connection_, platform::poll_in, wait) <= 0 || !PQconsumeInput(connection_)) {
                 broken_ = true;
                 return nullptr;

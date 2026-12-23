@@ -7,6 +7,9 @@
 //   POST /leak        acquires a connection, begins a transaction, inserts "leaked", and answers without
 //                     committing or closing anything
 //   GET or POST /access    PostgreSQL: transaction and session default read-only settings
+//   POST /copy?WAY    PostgreSQL: a COPY that would carry data (out, in, view, trigger, long, wait): the error. With
+//                     transaction-out or transaction-in after an INSERT in a transaction: the errors of the
+//                     COPY, of the next statement and of COMMIT
 //   GET  /count       the number of rows in probe
 //   GET  /slow        a statement that does not end by itself (probe.db=postgresql: pg_sleep(60))
 //   GET  /pool?NAME   200 when the host has the pool NAME, 404 otherwise
@@ -88,6 +91,9 @@ let SqlProbe = module:program.Entry (
                     Result.Ok(value) => Result<app.Response>.Ok(app.text(200, value)),
                 },
             };
+        }
+        if (request.path == "/copy") {
+            return copy(pool, request.query);
         }
         if (request.path == "/count") {
             return match (pool.query_one("SELECT count(*) AS n FROM probe")) {
@@ -191,6 +197,40 @@ let SqlProbe = module:program.Entry (
             };
         }
         return Result<app.Response>.Ok(app.text(404, "not found"));
+    };
+
+    /// @brief Runs a COPY from or to the client, which no program can serve.
+    let copy = func(pool: sql.Pool, way: string) -> Result<app.Response> {
+        last statement = if (way == "in" || way == "transaction-in") "COPY probe FROM STDIN"
+            else if (way == "view") "COPY probe_view FROM STDIN"
+            else if (way == "trigger") "COPY probe_trigger FROM STDIN"
+            else if (way == "long") "COPY (SELECT repeat('x', 1000), generate_series(1, 1000000000)) TO STDOUT"
+            else if (way == "wait") "COPY (SELECT pg_sleep(60)) TO STDOUT"
+            else "COPY probe TO STDOUT";
+        if (way != "transaction-in" && way != "transaction-out") {
+            return Result<app.Response>.Ok(app.text(200, told(pool.execute(statement))));
+        }
+        match (pool.begin()) {
+            Result.Err(problem) => {
+                return Result<app.Response>.Err(problem);
+            },
+            Result.Ok(transaction) => {
+                last inserted = told(transaction.execute("INSERT INTO probe VALUES ('copied')"));
+                last copied = told(transaction.execute(statement));
+                last after = told(transaction.execute("INSERT INTO probe VALUES ('after')"));
+                last committed = match (transaction.commit()) {
+                    Result.Ok(_) => "committed",
+                    Result.Err(problem) => errors.message(problem),
+                };
+                return Result<app.Response>.Ok(app.text(200, inserted + "\n" + copied + "\n" + after + "\n" + committed));
+            },
+        }
+    };
+
+    /// @brief The affected row count or the error's message.
+    let told = func(outcome: Result<int64>) -> string => match (outcome) {
+        Result.Ok(count) => count.to_string(),
+        Result.Err(problem) => errors.message(problem),
     };
 
     /// @brief Reads every row of `statement` through a cursor in pages of 1,000: the count, or the error.

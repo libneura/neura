@@ -1745,6 +1745,7 @@ private:
             Op op;
             op.code = Code::Poll;
             op.block = image_block;
+            op.index = exit.resume;
             emit(op);
         }
         Op complete;

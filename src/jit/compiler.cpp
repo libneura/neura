@@ -241,7 +241,7 @@ private:
             const auto skip = m_.label();
             m_.load_context(T0, offsets::polls);
             m_.branch_if_zero(T0, skip);
-            m_.call(offsets::poll, 0);
+            m_.call(offsets::poll, op.index);
             m_.load_context_byte(T1, offsets::status);
             m_.branch_if_nonzero(T1, exception_);
             m_.bind(skip);

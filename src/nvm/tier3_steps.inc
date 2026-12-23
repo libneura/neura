@@ -77,8 +77,7 @@
     const tier3::Program* tier3_code(const tier2::Region& program, bool count) {
         if (!tier3_ready()) return nullptr;
         // A dump request is served at a poll, which native code only counts:
-        // one that arrives inside a program ends native code at its next exit
-        // to it (run_regions enters none while one waits).
+        // the program interpreter runs until it is served.
         if (tier3_tasks_ && limits_.task_dump && limits_.task_dump->waiting()) return nullptr;
         const auto variant = tier3_variant();
         if (!tier3_checked_loops_.empty()) {

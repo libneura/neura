@@ -155,6 +155,12 @@ NEURA_TEST(tier3_tasks, tasks_in_native_code_match_tier_0_under_every_quantum) {
         }
         if (nvm::tier_ceiling() < 2) continue;
         check(subject.interpreter.statistics().native.steps > 0, std::string(mode) + ": blocks ran in native programs");
+        // The verifier's word on an inlined program (rule V14 among others)
+        // costs only the inlining, which no comparison shows.
+        for (const auto* cache : {&subject.machine, &subject.interpreter}) {
+            const auto refusals = cache->statistics().native_inline_refusals;
+            check(!refusals.contains("verification"), std::string(mode) + ": the inlined programs are well formed");
+        }
         if (jit::native::supported()) {
             check(subject.machine.statistics().native.steps > 0, std::string(mode) + ": blocks ran in machine code");
         }
@@ -200,6 +206,33 @@ NEURA_TEST(tier3_tasks, tasks_in_native_code_charge_every_frame_at_every_heap_an
                 });
             }
         }
+    }
+}
+
+// No compiled program returns with a scope open, so the exits of `early`'s
+// scopes become plain jumps: the return is a trap, in native code too.
+NEURA_TEST(tier3_tasks, a_return_with_a_scope_open_traps_in_native_code) {
+    auto image = native_tasks(environment);
+    std::size_t opened = 0;
+    for (auto& function : image.functions) {
+        // `early` is the one with a scope that takes and gives one int.
+        if (function.parameter_count != 1 || function.frame_types.at(0) != function.result_type) continue;
+        for (auto& block : function.blocks) {
+            for (auto& exit : block.exits) {
+                if (exit.kind != nvr::ExitKind::Scheduler || exit.scheduler != nvr::SchedulerOp::ScopeExit) continue;
+                exit.kind = nvr::ExitKind::Continue;
+                exit.scheduler = nvr::SchedulerOp::ScopeEnter;
+                ++opened;
+            }
+        }
+    }
+    check(opened > 0, "a scope is left open");
+    const auto edited = nvr::load(nvr::encode(image));
+    Subject subject{edited, {"scopes"}, "an open scope"};
+    for (const std::uint64_t quantum : {1ULL, 2ULL, 3ULL, 7ULL, 1'024ULL}) {
+        const auto ended = subject.compare("with quantum " + std::to_string(quantum), quantum_of(quantum));
+        check(describe_trap(ended.captured.result, edited).find("return leaves an open scope") != std::string::npos,
+              "the return traps: " + describe_trap(ended.captured.result, edited));
     }
 }
 

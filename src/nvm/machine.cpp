@@ -1788,8 +1788,7 @@ public:
     // Only for a plain run (plain_run), before it starts or between its events.
     void serve_in_place(const Bindings& bindings, detail::ServiceCallbacks<Execution>& callbacks) {
         host_ready_.assign(image_.imports.size(), 0);
-        // A task's request goes to the scheduler, which may run others.
-        if (!tier3_ready() || gc_journal_ || (image_.transferable_layouts && !item_)) return;
+        if (!tier3_ready() || gc_journal_) return;
         for (std::size_t i = 0; i < host_ready_.size() && i < bindings.services.size(); ++i) {
             const auto* service = bindings.services[i];
             host_ready_[i] = service && service->in_place() ? 1 : 0;
@@ -7105,6 +7104,14 @@ private:
         auto* request = limits_.task_dump;
         if (!request || !request->take_requested()) return;
         if (request->write) request->write(dump_tasks(request->format));
+    }
+
+    // At a poll inside a region, whose frame gets its block when the region
+    // ends: a dump names the block the frame goes on at, as poll()'s does.
+    void serve_dump_request_at(std::uint32_t block) {
+        if (!limits_.task_dump || !limits_.task_dump->waiting()) return;
+        frames_.back().block = block;
+        serve_dump_request();
     }
 
     void poll() {

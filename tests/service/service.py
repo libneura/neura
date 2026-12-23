@@ -1599,6 +1599,18 @@ def parity_suite(work: Work) -> None:
     print(result.stdout.decode()[:2000])
     check(result.returncode == 0 and b"identical: " in result.stdout,
           "the identity cases through the service equal the direct run's: output, status, traps, steps, profile")
+    # The captures use the reference scheduler. Under the parallel one the order of the lines, the peaks and whether a
+    # task has finished when it is asked depend on timing; the lines, the status, the steps and the requests do not.
+    seen = {}
+    for name, extra in (("direct", []), ("service", ["--runtime=required"])):
+        result = subprocess.run([str(work.neura), "run", *extra, "--stats", "--scheduler=parallel",
+                                 "--scheduler-workers", "4", str(images / "concurrency-fan-out.nvr")],
+                                capture_output=True, env=work.env, timeout=120)
+        lines = sorted(re.sub(rb"^finished\? (true|false)$", b"finished?", line) for line in result.stdout.splitlines())
+        counts = re.search(rb"steps (\d+), .*host requests (\d+)", result.stderr)
+        seen[name] = (result.returncode, lines, counts and counts.groups())
+    check(seen["direct"] == seen["service"] and seen["direct"][0] == 0 and seen["direct"][1] and seen["direct"][2],
+          f"a parallel run through the service has the direct run's lines, status, steps and requests: {seen}")
 
 
 def isolation_suite(work: Work) -> None:

@@ -101,6 +101,6 @@ The baseline's: one ready worker, 64 applications, 16 prepared launches, 256 MiB
 | `service-worker` | A worker driven by a stand-in supervisor: its settings read from `/proc`, one use, supervisor loss, and the output of direct runs for limits, traps, modes, relative paths, a deleted directory, closed pipes, a terminal and 64 MiB of binary output |
 | `service-protocol` | The supervisor through an independent client of the protocol: admission, tokens, the cache, malformed messages |
 | `service-run`, `service-control`, `service-login`, `service-isolation` | The client, the `runtime` commands, login start and isolation, edge case by edge case |
-| `service-parity` | `scripts/runtime-identity.py` captures, direct and through `--runtime=required`, are identical |
+| `service-parity` | `scripts/runtime-identity.py` captures under the reference scheduler, direct and through `--runtime=required`, are identical; a run under the parallel scheduler has the same lines, status, steps and requests |
 
 Each is an observed match over its cases, not a proof.

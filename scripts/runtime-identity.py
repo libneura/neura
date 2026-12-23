@@ -28,6 +28,9 @@ that the binary can run native code here, and stops if it cannot.
     scripts/runtime-identity.py capture --neura build/neura --images DIR --out jit --extended --jit on
     scripts/runtime-identity.py compare t0 jit
 
+Every `run` uses --scheduler=reference, because only its schedule is the same
+each time; --run-option=--scheduler=... selects another.
+
 The environment is passed on, so NEURA_TIER_EAGER=1 (lift blocks and form
 regions at their first execution), NEURA_TIER_CHECK=1 (check every lifted
 block and region, native code included, against the slower path),
@@ -309,7 +312,11 @@ SHADOW_NOTICE = b"neura: NEURA_TIER_CHECK=2 is not applied: "
 
 
 def run(command, cwd):
-    # The capture's run options follow `run` or `test`.
+    # The capture's run options follow `run` or `test`. Ordinary runs choose their scheduler, and under the parallel
+    # one the order of output, the peaks and the trace depend on timing (docs/runtime/NVM.md, "The scheduler").
+    if len(command) > 1 and command[1] == "run" and "--replay" not in command and not any(
+            option.startswith("--scheduler") for option in RUN_OPTIONS):
+        command = command[:2] + ["--scheduler=reference"] + command[2:]
     if len(command) > 1 and command[1] in ("run", "test"):
         command = command[:2] + RUN_OPTIONS + command[2:]
     if SERVICE["enabled"] and len(command) > 1 and command[1] == "run" and not (

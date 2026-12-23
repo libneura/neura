@@ -130,6 +130,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Changed
 
+- Outside Windows, an HTTP client exchange over plain HTTP with a numeric address or `localhost` runs without a thread of its own, and a run that waits for any exchange sleeps until it can go on. It used to look every millisecond. [HTTP client services](docs/runtime/NVM.md#http-client-services)
 - The runtime can compile unbudgeted code in images that use `.MaxSteps`. Task images can use native Tier 2 regions on the reference scheduler. Native execution also speeds up eligible recursive calls, repeated integer loops and UTF-8 decoding.
 - Rebuilt programs use the existing UTF-8 hash kernel for `string.hash_code()` and can carry optional lift hints for floating-point `equals`. String hashes and collection growth can take fewer VM steps. Dense hash collections retain their entries on growth.
 - Linux server workers can inherit proven image blocks on reuse. Each request keeps its own execution state, counters and dispatch information.
@@ -342,6 +343,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Fixed
 
+- The timeout of an HTTP client exchange counts from its request. A run that waited in a task lost the time that the start of the exchange took, so a request could time out just before its own deadline.
 - `neura runtime shutdown` waits until the supervisor process has exited. It could report that the service has shut down some milliseconds earlier.
 - On a machine without IPv6, a connection to `localhost` that fails reports why `127.0.0.1` failed, such as `ConnectionRefused`. It reported `InvalidInput`, the error of the IPv6 address that could not be tried. HTTP client fetches do the same.
 - With `--isolation=in-process`, which is experimental and off by default, the server host could end after a client closed a connection, for example one on which a request had trapped or reached its deadline, and lost memory with each closed connection. It now does neither. The default isolation was not affected.

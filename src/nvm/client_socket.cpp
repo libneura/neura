@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #ifdef _WIN32
 #include "platform/windows.hpp"
 #else
@@ -310,6 +311,94 @@ std::shared_ptr<Resolution> resolve(const std::string& host, std::int32_t port, 
 #endif
 }
 
+struct Candidates::Numeric {
+    NumericAddress address, local_v6;
+};
+
+Candidates::Candidates(AddressFilter allowed_address) : allowed_address_(std::move(allowed_address)) {}
+Candidates::~Candidates() { close(); }
+
+bool Candidates::numeric(const std::string& host, std::int32_t port) {
+    auto found = std::make_unique<Numeric>();
+    if (host == "localhost") {
+        numeric_address(found->address, "127.0.0.1", port);
+        numeric_address(found->local_v6, "::1", port);
+        found->address.info.ai_next = &found->local_v6.info;
+    } else if (!numeric_address(found->address, host.c_str(), port)) {
+        return false;
+    }
+    numeric_ = std::move(found);
+    next_ = &numeric_->address.info;
+    return true;
+}
+
+void Candidates::resolved(const addrinfo* addresses) { next_ = addresses; }
+
+Candidates::Step Candidates::attempt() {
+    const auto* entry = std::exchange(next_, next_->ai_next);
+    if (allowed_address_) {
+        char numeric[INET6_ADDRSTRLEN];
+        const void* address = nullptr;
+        if (entry->ai_family == AF_INET && entry->ai_addrlen >= sizeof(sockaddr_in)) {
+            address = &reinterpret_cast<const sockaddr_in*>(entry->ai_addr)->sin_addr;
+        } else if (entry->ai_family == AF_INET6 && entry->ai_addrlen >= sizeof(sockaddr_in6)) {
+            address = &reinterpret_cast<const sockaddr_in6*>(entry->ai_addr)->sin6_addr;
+        }
+        if (!address || !::inet_ntop(entry->ai_family, address, numeric, sizeof numeric) || !allowed_address_(numeric)) {
+            rejected_address_ = true;
+            return Step::Failed;
+        }
+        allowed_candidate_ = true;
+    }
+    descriptor_ = ::socket(entry->ai_family, SOCK_STREAM, 0);
+    if (descriptor_ == invalid_native_socket) {
+        // A family that this machine lacks must not hide why another address failed.
+        const auto code = platform::last_socket_error().code;
+        if (!attempted_ || code != family_unsupported) error_ = error_code(code);
+        return Step::Failed;
+    }
+    attempted_ = true;
+    if (!prepare_socket(descriptor_)) return failed(error_code(platform::last_socket_error().code));
+    if (::connect(descriptor_, entry->ai_addr, static_cast<int>(entry->ai_addrlen)) == 0) return Step::Connected;
+    const auto problem = platform::last_socket_error();
+    if (problem.would_block()) return Step::Waiting;
+    return failed(error_code(problem.code));
+}
+
+Candidates::Step Candidates::settle() {
+    int pending_error = 0;
+#ifdef _WIN32
+    int length = sizeof pending_error;
+    auto* result = reinterpret_cast<char*>(&pending_error);
+#else
+    socklen_t length = sizeof pending_error;
+    auto* result = &pending_error;
+#endif
+    if (::getsockopt(descriptor_, SOL_SOCKET, SO_ERROR, result, &length) == 0 && pending_error == 0)
+        return Step::Connected;
+    return failed(error_code(pending_error ? pending_error : platform::last_socket_error().code));
+}
+
+Candidates::Step Candidates::failed(std::uint32_t error) {
+    close();
+    error_ = error;
+    // The time is over for the other addresses too.
+    if (error == host_error::timed_out || error == host_error::cancelled) next_ = nullptr;
+    return Step::Failed;
+}
+
+std::uint32_t Candidates::error() const {
+    if (rejected_address_ && !allowed_candidate_ && error_ == host_error::connection_refused)
+        return host_error::permission_denied;
+    return error_;
+}
+
+NativeSocket Candidates::release() { return std::exchange(descriptor_, invalid_native_socket); }
+
+void Candidates::close() {
+    if (descriptor_ != invalid_native_socket) platform::close_socket(release());
+}
+
 NativeSocket connect(const std::string& host, std::int32_t port, Clock::time_point deadline, std::uint32_t& error,
                      Cancellation* cancellation, const AddressFilter& allowed_address) {
     if (const auto start = platform::ensure_sockets()) {
@@ -324,25 +413,17 @@ NativeSocket connect(const std::string& host, std::int32_t port, Clock::time_poi
         error = host_error::timed_out;
         return invalid_native_socket;
     }
-    NumericAddress ip, local_v6;
     // Darwin's inet_pton accepts padded octets as decimal. Reject them
     // before the numeric fast path can bypass the resolver's checks.
     if (padded_ipv4(host)) {
         error = host_error::not_found;
         return invalid_native_socket;
     }
-    const addrinfo* found = nullptr;
+    Candidates candidates(allowed_address);
 #ifndef NEURA_NUMERIC_ADDRESSES_ONLY
     std::shared_ptr<Resolution> resolution;
 #endif
-    if (host == "localhost") {
-        numeric_address(ip, "127.0.0.1", port);
-        numeric_address(local_v6, "::1", port);
-        ip.info.ai_next = &local_v6.info;
-        found = &ip.info;
-    } else if (numeric_address(ip, host.c_str(), port)) {
-        found = &ip.info;
-    } else {
+    if (!candidates.numeric(host, port)) {
 #ifdef NEURA_NUMERIC_ADDRESSES_ONLY
         // The fully static launcher must avoid libc NSS dependencies.
         error = host_error::unsupported;
@@ -356,70 +437,27 @@ NativeSocket connect(const std::string& host, std::int32_t port, Clock::time_poi
         }
         resolution = resolve(host, port, deadline, error, cancellation);
         if (!resolution) return invalid_native_socket;
-        found = resolution->addresses;
+        candidates.resolved(resolution->addresses);
 #endif
     }
-    error = host_error::connection_refused;
-    bool rejected_address = false, allowed_candidate = false, attempted = false;
-    for (const auto* entry = found; entry; entry = entry->ai_next) {
+    while (candidates.more()) {
         if (cancellation && cancellation->requested()) {
             error = host_error::cancelled;
-            break;
+            return invalid_native_socket;
         }
         if (Clock::now() >= deadline) {
             error = host_error::timed_out;
-            break;
+            return invalid_native_socket;
         }
-        if (allowed_address) {
-            char numeric[INET6_ADDRSTRLEN];
-            const void* address = nullptr;
-            if (entry->ai_family == AF_INET && entry->ai_addrlen >= sizeof(sockaddr_in)) {
-                address = &reinterpret_cast<const sockaddr_in*>(entry->ai_addr)->sin_addr;
-            } else if (entry->ai_family == AF_INET6 && entry->ai_addrlen >= sizeof(sockaddr_in6)) {
-                address = &reinterpret_cast<const sockaddr_in6*>(entry->ai_addr)->sin6_addr;
-            }
-            if (!address || !::inet_ntop(entry->ai_family, address, numeric, sizeof numeric) ||
-                !allowed_address(numeric)) {
-                rejected_address = true;
-                continue;
-            }
-            allowed_candidate = true;
+        auto step = candidates.attempt();
+        if (step == Candidates::Step::Waiting) {
+            std::uint32_t failure = 0;
+            const int ready = wait(candidates.descriptor(), platform::poll_out, deadline, failure, cancellation);
+            step = ready > 0 ? candidates.settle() : candidates.failed(failure);
         }
-        const auto descriptor = ::socket(entry->ai_family, SOCK_STREAM, 0);
-        if (descriptor == invalid_native_socket) {
-            // A family that this machine lacks must not hide why another address failed.
-            const auto code = platform::last_socket_error().code;
-            if (!attempted || code != family_unsupported) error = error_code(code);
-            continue;
-        }
-        attempted = true;
-        if (prepare_socket(descriptor)) {
-            if (::connect(descriptor, entry->ai_addr, static_cast<int>(entry->ai_addrlen)) == 0) return descriptor;
-            const auto problem = platform::last_socket_error();
-            error = error_code(problem.code);
-            if (problem.would_block()) {
-                const int ready = wait(descriptor, platform::poll_out, deadline, error, cancellation);
-                int pending_error = 0;
-#ifdef _WIN32
-                int length = sizeof pending_error;
-                auto* result = reinterpret_cast<char*>(&pending_error);
-#else
-                socklen_t length = sizeof pending_error;
-                auto* result = &pending_error;
-#endif
-                if (ready > 0 && ::getsockopt(descriptor, SOL_SOCKET, SO_ERROR, result, &length) == 0 &&
-                    pending_error == 0)
-                    return descriptor;
-                if (ready > 0) error = error_code(pending_error ? pending_error : platform::last_socket_error().code);
-            }
-        } else {
-            error = error_code(platform::last_socket_error().code);
-        }
-        platform::close_socket(descriptor);
-        if (error == host_error::timed_out || error == host_error::cancelled) break;
+        if (step == Candidates::Step::Connected) return candidates.release();
     }
-    if (rejected_address && !allowed_candidate && error == host_error::connection_refused)
-        error = host_error::permission_denied;
+    error = candidates.error();
     return invalid_native_socket;
 }
 

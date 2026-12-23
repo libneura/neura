@@ -19,7 +19,9 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -32,6 +34,9 @@
 #include <signal.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/eventfd.h>
+#endif
 #endif
 #ifdef NEURA_NVM_TLS
 #include <openssl/err.h>
@@ -666,51 +671,6 @@ class Connection {
     }
 };
 
-class Input {
-    Connection& connection_;
-    std::string pending_;
-
-  public:
-    explicit Input(Connection& connection) : connection_(connection) {}
-    std::string line(std::size_t& budget) {
-        for (;;) {
-            const auto end = pending_.find("\r\n");
-            if (end != std::string::npos) {
-                if (end + 2 > budget) reject(too_large);
-                std::string result = pending_.substr(0, end);
-                pending_.erase(0, end + 2);
-                budget -= end + 2;
-                if (result.find_first_of("\r\n") != std::string::npos) reject(unknown);
-                return result;
-            }
-            if (pending_.size() >= budget) reject(too_large);
-            const auto more = connection_.read();
-            if (more.empty()) reject(unknown);
-            pending_ += more;
-        }
-    }
-    void take(std::uint64_t count, std::string& output) {
-        if (count > body_limit - output.size()) reject(too_large);
-        while (count) {
-            if (pending_.empty()) {
-                pending_ = connection_.read();
-                if (pending_.empty()) reject(unknown);
-            }
-            const auto size = std::min<std::uint64_t>(count, pending_.size());
-            output.append(pending_, 0, size);
-            pending_.erase(0, size);
-            count -= size;
-        }
-    }
-    void to_end(std::string& output) {
-        for (;;) {
-            if (pending_.size() > body_limit - output.size()) reject(too_large);
-            output += pending_;
-            pending_ = connection_.read();
-            if (pending_.empty()) return;
-        }
-    }
-};
 void validate_response_fields(const Headers& headers, std::optional<std::uint64_t>& length, bool& chunked,
                               bool expects_body = true) {
     for (const auto& [name, value] : headers) {
@@ -726,88 +686,203 @@ void validate_response_fields(const Headers& headers, std::optional<std::uint64_
     if (length && chunked) reject(unknown);
     if (expects_body && length && *length > body_limit) reject(too_large);
 }
-Response http1(Connection& connection, const Url& url, const Request& request) {
+std::string http1_head(const Url& url, const Request& request) {
     std::string head =
         request.method + " " + url.target + " HTTP/1.1\r\nHost: " + url.authority + "\r\nConnection: close\r\n";
     for (const auto& [name, value] : request.headers) head += name + ": " + value + "\r\n";
     head += "Content-Length: " + std::to_string(request.body.size()) + "\r\n\r\n";
     if (head.size() > head_limit) reject(too_large);
-    connection.write(head);
-    connection.write(request.body);
-    Input input(connection);
-    Response response;
-    std::optional<std::uint64_t> length;
-    bool chunked = false;
-    for (int interim = 0;; ++interim) {
-        if (interim > 8) reject(unknown);
-        std::size_t budget = head_limit;
-        const auto status = input.line(budget);
-        if (status.size() < 12 || (!status.starts_with("HTTP/1.1 ") && !status.starts_with("HTTP/1.0 ")) ||
-            (status.size() > 12 && status[12] != ' ') || !field_value(status))
-            reject(unknown);
-        response.status = static_cast<std::uint32_t>(number(std::string_view(status).substr(9, 3), 10));
-        if (response.status < 100 || response.status > 599 || response.status == 101) reject(unknown);
-        response.headers.clear();
-        for (;;) {
-            const auto line = input.line(budget);
-            if (line.empty()) break;
-            const auto colon = line.find(':');
-            if (colon == std::string::npos || !token(std::string_view(line).substr(0, colon)) ||
-                !field_value(std::string_view(line).substr(colon + 1)))
-                reject(unknown);
-            if (response.headers.size() >= 100) reject(too_large);
-            response.headers.emplace_back(lower(std::string_view(line).substr(0, colon)),
-                                          trim(std::string_view(line).substr(colon + 1)));
+    return head;
+}
+
+// An HTTP/1.1 response, from the parts of it in the order of their arrival.
+class Http1Reader {
+    enum class Part { Status, Field, Length, Chunk, ChunkData, ChunkEnd, Trailer, ToEnd, Done };
+    const bool head_only_;
+    Part part_ = Part::Status;
+    std::string pending_;
+    std::size_t taken_ = 0;
+    std::size_t budget_ = head_limit, framing_ = 0, fields_ = 0;
+    std::uint64_t left_ = 0;
+    int interim_ = 0;
+    Response response_;
+
+    // The next line, or nothing until the rest of it has arrived. It takes
+    // its length from the budget of its section.
+    std::optional<std::string_view> line() {
+        const auto text = std::string_view(pending_).substr(taken_);
+        const auto end = text.find("\r\n");
+        if (end == std::string_view::npos) {
+            if (text.size() >= budget_) reject(too_large);
+            return std::nullopt;
         }
-        length.reset();
-        chunked = false;
-        validate_response_fields(response.headers, length, chunked,
-                                 request.method != "HEAD" && response.status >= 200 && response.status != 204 &&
-                                     response.status != 304);
-        if (response.status == 204 && (length || chunked)) reject(unknown);
-        if (response.status >= 200) break;
-        if (chunked || length) reject(unknown);
+        if (end + 2 > budget_) reject(too_large);
+        budget_ -= end + 2;
+        taken_ += end + 2;
+        const auto result = text.substr(0, end);
+        if (result.find_first_of("\r\n") != std::string_view::npos) reject(unknown);
+        return result;
     }
-    if (request.method == "HEAD" || response.status == 204 || response.status == 304) return response;
-    if (chunked) {
-        std::size_t framing = 0;
-        const auto framing_limit = [&] {
-            return std::max(chunk_framing_floor, chunk_framing_factor * response.body.size());
-        };
-        for (;;) {
-            std::size_t line_budget = head_limit;
-            const auto line = input.line(line_budget);
-            framing += head_limit - line_budget;
-            if (framing > framing_limit()) reject(too_large);
-            const auto semi = line.find(';');
-            auto digits = std::string_view(line).substr(0, semi);
-            if (semi != std::string::npos)
-                while (!digits.empty() && (digits.back() == ' ' || digits.back() == '\t')) digits.remove_suffix(1);
-            const auto count = number(digits, 16);
-            if (semi != std::string::npos) chunk_extensions(std::string_view(line).substr(semi));
-            if (count == 0) break;
-            input.take(count, response.body);
-            std::string ending;
-            input.take(2, ending);
-            if (ending != "\r\n") reject(unknown);
-            framing += 2;
+
+    void begin_section(Part part) {
+        part_ = part;
+        budget_ = head_limit;
+        fields_ = 0;
+    }
+
+    void begin_data(Part part, std::uint64_t count) {
+        if (count > body_limit - response_.body.size()) reject(too_large);
+        part_ = part;
+        left_ = count;
+    }
+
+    // Whether all of the data has arrived.
+    bool take_data() {
+        const auto size = static_cast<std::size_t>(std::min<std::uint64_t>(left_, pending_.size() - taken_));
+        response_.body.append(pending_, taken_, size);
+        taken_ += size;
+        left_ -= size;
+        return left_ == 0;
+    }
+
+    void status(std::string_view text) {
+        if (text.size() < 12 || (!text.starts_with("HTTP/1.1 ") && !text.starts_with("HTTP/1.0 ")) ||
+            (text.size() > 12 && text[12] != ' ') || !field_value(text))
+            reject(unknown);
+        response_.status = static_cast<std::uint32_t>(number(text.substr(9, 3), 10));
+        if (response_.status < 100 || response_.status > 599 || response_.status == 101) reject(unknown);
+        response_.headers.clear();
+        part_ = Part::Field;
+    }
+
+    void field(std::string_view text) {
+        const auto colon = text.find(':');
+        if (colon == std::string_view::npos || !token(text.substr(0, colon)) || !field_value(text.substr(colon + 1)))
+            reject(unknown);
+        if (response_.headers.size() >= 100) reject(too_large);
+        response_.headers.emplace_back(lower(text.substr(0, colon)), trim(text.substr(colon + 1)));
+    }
+
+    void end_of_head() {
+        std::optional<std::uint64_t> length;
+        bool chunked = false;
+        const auto status = response_.status;
+        const bool body = !head_only_ && status >= 200 && status != 204 && status != 304;
+        validate_response_fields(response_.headers, length, chunked, body);
+        if (status == 204 && (length || chunked)) reject(unknown);
+        if (status < 200) {
+            if (chunked || length) reject(unknown);
+            if (++interim_ > 8) reject(unknown);
+            begin_section(Part::Status);
+        } else if (!body) {
+            part_ = Part::Done;
+        } else if (chunked) {
+            begin_section(Part::Chunk);
+        } else if (length) {
+            begin_data(Part::Length, *length);
+        } else {
+            part_ = Part::ToEnd;
         }
-        std::size_t trailer_budget = head_limit;
-        for (std::size_t fields = 0;; ++fields) {
-            const auto line = input.line(trailer_budget);
-            if (line.empty()) break;
-            const auto colon = line.find(':');
-            if (fields >= 100 || colon == std::string::npos || !token(std::string_view(line).substr(0, colon)) ||
-                !field_value(std::string_view(line).substr(colon + 1)))
-                reject(unknown);
-            const auto name = lower(std::string_view(line).substr(0, colon));
-            if (name == "content-length" || name == "transfer-encoding" || name == "host") reject(unknown);
+    }
+
+    void chunk(std::string_view text) {
+        framing_ += head_limit - budget_;
+        check_framing();
+        const auto semi = text.find(';');
+        auto digits = text.substr(0, semi);
+        if (semi != std::string_view::npos)
+            while (!digits.empty() && (digits.back() == ' ' || digits.back() == '\t')) digits.remove_suffix(1);
+        const auto count = number(digits, 16);
+        if (semi != std::string_view::npos) chunk_extensions(text.substr(semi));
+        if (count == 0) begin_section(Part::Trailer);
+        else begin_data(Part::ChunkData, count);
+    }
+
+    void check_framing() const {
+        if (framing_ > std::max(chunk_framing_floor, chunk_framing_factor * response_.body.size())) reject(too_large);
+    }
+
+    void trailer(std::string_view text) {
+        const auto colon = text.find(':');
+        if (fields_ >= 100 || colon == std::string_view::npos || !token(text.substr(0, colon)) ||
+            !field_value(text.substr(colon + 1)))
+            reject(unknown);
+        const auto name = lower(text.substr(0, colon));
+        if (name == "content-length" || name == "transfer-encoding" || name == "host") reject(unknown);
+        ++fields_;
+    }
+
+    // One step; false when it needs more bytes.
+    bool step() {
+        switch (part_) {
+        case Part::Status:
+        case Part::Field:
+        case Part::Chunk:
+        case Part::Trailer: {
+            const auto text = line();
+            if (!text) return false;
+            if (part_ == Part::Status) status(*text);
+            else if (part_ == Part::Chunk) chunk(*text);
+            else if (part_ == Part::Field) text->empty() ? end_of_head() : field(*text);
+            else if (text->empty()) part_ = Part::Done;
+            else trailer(*text);
+            return true;
         }
-    } else if (length)
-        input.take(*length, response.body);
-    else
-        input.to_end(response.body);
-    return response;
+        case Part::Length:
+            if (!take_data()) return false;
+            part_ = Part::Done;
+            return true;
+        case Part::ChunkData:
+            if (!take_data()) return false;
+            part_ = Part::ChunkEnd;
+            return true;
+        case Part::ChunkEnd: {
+            const auto text = std::string_view(pending_).substr(taken_, 2);
+            if (text.size() < 2) return false;
+            if (text != "\r\n") reject(unknown);
+            taken_ += 2;
+            framing_ += 2;
+            begin_section(Part::Chunk);
+            return true;
+        }
+        case Part::ToEnd:
+            if (pending_.size() - taken_ > body_limit - response_.body.size()) reject(too_large);
+            response_.body.append(pending_, taken_);
+            taken_ = pending_.size();
+            return false;
+        case Part::Done:
+            break;
+        }
+        return false;
+    }
+
+  public:
+    explicit Http1Reader(const Request& request) : head_only_(request.method == "HEAD") {}
+
+    // Takes the bytes that have arrived; true once the response is complete.
+    bool feed(std::string_view bytes) {
+        pending_.erase(0, taken_);
+        taken_ = 0;
+        pending_ += bytes;
+        while (step()) {}
+        return part_ == Part::Done;
+    }
+    // The peer has closed the connection, which must complete the response.
+    void end() const {
+        if (part_ != Part::ToEnd) reject(unknown);
+    }
+    Response take() { return std::move(response_); }
+};
+
+Response http1(Connection& connection, const Url& url, const Request& request) {
+    connection.write(http1_head(url, request));
+    connection.write(request.body);
+    Http1Reader reader(request);
+    for (;;) {
+        const auto bytes = connection.read();
+        if (bytes.empty()) reader.end();
+        if (bytes.empty() || reader.feed(bytes)) return reader.take();
+    }
 }
 
 #ifdef NEURA_NVM_HTTP2
@@ -994,21 +1069,21 @@ class H2 {
 };
 #endif
 
-HostCompletion exchange(Request request, Clock::time_point deadline, client_socket::Cancellation& cancellation,
-                        const Origins& origins) {
-    [[maybe_unused]] SocketWrites protection;
-    std::set<std::pair<std::string, std::string>> visited;
-    for (int redirects = 0;; ++redirects) {
-        const auto url = parse_url(request.url);
+// The requests of one exchange: the program's, then one for each redirect.
+struct Hops {
+    Request request;
+    Url url{};
+    std::set<std::pair<std::string, std::string>> visited{};
+    int redirects = 0;
+
+    // Reads the address of the next request.
+    void begin() {
+        url = parse_url(request.url);
         if (redirects > 10 || !visited.emplace(request.method, url.origin() + url.target).second) reject(unknown);
-        Connection connection(url, deadline, cancellation, origins);
-        Response response;
-#ifdef NEURA_NVM_HTTP2
-        if (connection.h2)
-            response = H2(request).run(connection, url);
-        else
-#endif
-            response = http1(connection, url, request);
+    }
+
+    // The answer, or nothing when the response redirects to another request.
+    std::optional<HostCompletion> follow(Response response) {
         std::optional<std::string_view> location;
         if (response.status == 301 || response.status == 302 || response.status == 303 || response.status == 307 ||
             response.status == 308) {
@@ -1044,7 +1119,8 @@ HostCompletion exchange(Request request, Clock::time_point deadline, client_sock
                 });
             }
             request.url = next;
-            continue;
+            ++redirects;
+            return std::nullopt;
         }
         HostValue headers;
         for (auto& [name, value] : response.headers) {
@@ -1054,15 +1130,251 @@ HostCompletion exchange(Request request, Clock::time_point deadline, client_sock
         return HostCompletion::ok(
             tuple_value({scalar(response.status), std::move(headers), bytes_value(std::move(response.body))}));
     }
+};
+
+HostCompletion exchange(Hops hops, Clock::time_point deadline, client_socket::Cancellation& cancellation,
+                        const Origins& origins) {
+    [[maybe_unused]] SocketWrites protection;
+    for (;; hops.begin()) {
+        Response response;
+        {
+            Connection connection(hops.url, deadline, cancellation, origins);
+#ifdef NEURA_NVM_HTTP2
+            if (connection.h2)
+                response = H2(hops.request).run(connection, hops.url);
+            else
+#endif
+                response = http1(connection, hops.url, hops.request);
+        }
+        if (auto answer = hops.follow(std::move(response))) return std::move(*answer);
+    }
 }
+
+// An exchange over plain HTTP with a numeric address or localhost, in steps
+// that never wait. It needs no thread: the driver of the run waits for the
+// socket. An exchange with a name to look up or with TLS has a thread, and on
+// Windows every exchange has one.
+#ifndef _WIN32
+class DirectExchange {
+    Hops hops_;
+    const Clock::time_point deadline_;
+    client_socket::Cancellation& cancellation_;
+    const std::shared_ptr<const Origins> origins_;
+    std::optional<client_socket::Candidates> connecting_;
+    bool filtered_ = false, permitted_address_ = false;
+    NativeSocket socket_ = invalid_native_socket;
+    std::string head_;
+    std::size_t written_ = 0;
+    std::optional<Http1Reader> reader_;
+    bool elsewhere_ = false;
+
+    void connect() {
+        auto filter = origin_filter(hops_.url, *origins_);
+        filtered_ = static_cast<bool>(filter);
+        permitted_address_ = false;
+        if (filter)
+            connecting_.emplace([this, filter = std::move(filter)](std::string_view numeric) {
+                const bool allowed = filter(numeric);
+                permitted_address_ |= allowed;
+                return allowed;
+            });
+        else
+            connecting_.emplace();
+        connecting_->numeric(hops_.url.host, hops_.url.port);
+        head_ = http1_head(hops_.url, hops_.request);
+        written_ = 0;
+        reader_.emplace(hops_.request);
+    }
+
+    // Whether the connection is open.
+    bool connected() {
+        using Step = client_socket::Candidates::Step;
+        auto step = Step::Failed;
+        if (connecting_->descriptor() != invalid_native_socket) {
+            platform::PollItem item{connecting_->descriptor(), platform::poll_out, 0};
+            if (platform::poll({&item, 1}, 0) <= 0) return false;
+            step = connecting_->settle();
+        }
+        while (step == Step::Failed) {
+            if (!connecting_->more()) {
+                const auto error = connecting_->error();
+                if (filtered_ && !permitted_address_ && error == host_error::permission_denied) deny_origin(hops_.url);
+                reject(error);
+            }
+            step = connecting_->attempt();
+        }
+        if (step == Step::Waiting) return false;
+        socket_ = connecting_->release();
+        connecting_.reset();
+        return true;
+    }
+
+    // Whether the whole request has been sent.
+    bool sent() {
+        const auto& body = hops_.request.body;
+        while (written_ < head_.size() + body.size()) {
+            const auto rest = written_ < head_.size() ? std::string_view(head_).substr(written_)
+                                                      : std::string_view(body).substr(written_ - head_.size());
+#ifdef MSG_NOSIGNAL
+            constexpr int flags = MSG_NOSIGNAL;
+#else
+            constexpr int flags = 0;
+#endif
+            const auto count = ::send(socket_, rest.data(), rest.size(), flags);
+            if (count > 0) {
+                written_ += static_cast<std::size_t>(count);
+                continue;
+            }
+            const auto error = platform::last_socket_error();
+            if (error.interrupted()) continue;
+            if (error.would_block()) return false;
+            reject(unknown);
+        }
+        return true;
+    }
+
+    // Whether the whole response has arrived. A peer that sends without end
+    // gives the other work of this thread a turn after a mebibyte.
+    bool received() {
+        std::array<char, 16384> buffer;
+        for (int reads = 0; reads < 64;) {
+            const auto count = ::recv(socket_, buffer.data(), buffer.size(), 0);
+            if (count == 0) {
+                reader_->end();
+                return true;
+            }
+            if (count > 0) {
+                if (reader_->feed({buffer.data(), static_cast<std::size_t>(count)})) return true;
+                if (static_cast<std::size_t>(count) < buffer.size()) return false;
+                ++reads;
+                continue;
+            }
+            const auto error = platform::last_socket_error();
+            if (error.interrupted()) continue;
+            if (error.would_block()) return false;
+            reject(unknown);
+        }
+        return false;
+    }
+
+  public:
+    static bool serves(const Url& url) {
+        return !url.secure && !padded_ipv4(url.host) &&
+               client_socket::Candidates().numeric(url.host, url.port);
+    }
+
+    DirectExchange(Hops hops, Clock::time_point deadline, client_socket::Cancellation& cancellation,
+                   std::shared_ptr<const Origins> origins)
+        : hops_(std::move(hops)), deadline_(deadline), cancellation_(cancellation), origins_(std::move(origins)) {}
+    DirectExchange(const DirectExchange&) = delete;
+    ~DirectExchange() { close(); }
+
+    void close() {
+        connecting_.reset();
+        if (socket_ != invalid_native_socket) platform::close_socket(std::exchange(socket_, invalid_native_socket));
+    }
+
+    // A redirect led to a request that this class does not serve; hops() has it.
+    bool elsewhere() const { return elsewhere_; }
+    Hops hops() { return std::move(hops_); }
+
+    // Goes on as far as it can without waiting. Nothing means to wait for
+    // interest(), or that elsewhere() is true.
+    std::optional<HostCompletion> advance() {
+        for (;;) {
+            if (cancellation_.requested()) reject(host_error::cancelled);
+            if (Clock::now() >= deadline_) reject(host_error::timed_out);
+            if (socket_ == invalid_native_socket) {
+                if (!connecting_) connect();
+                if (!connected()) return std::nullopt;
+            }
+            if (written_ < head_.size() + hops_.request.body.size()) {
+                // The peer needs time for its answer: do not look for it yet.
+                (void)sent();
+                return std::nullopt;
+            }
+            if (!received()) return std::nullopt;
+            platform::close_socket(std::exchange(socket_, invalid_native_socket));
+            if (auto answer = hops_.follow(reader_->take())) return answer;
+            hops_.begin();
+            elsewhere_ = !serves(hops_.url);
+            if (elsewhere_) return std::nullopt;
+        }
+    }
+
+    PosixWait::Interest interest() const {
+        if (connecting_) return {connecting_->descriptor(), PosixWait::Events::Write};
+        const bool sending = written_ < head_.size() + hops_.request.body.size();
+        return {socket_, sending ? PosixWait::Events::Write : PosixWait::Events::Read};
+    }
+};
+#endif
+// Tells the driver of a run that the thread of an exchange has an answer.
+class Wakeup {
+#ifdef _WIN32
+    std::shared_ptr<ExternalSignal> signal_ = std::make_shared<ExternalSignal>();
+
+  public:
+    void open() {}
+    void signal() { signal_->signal(); }
+    WaitSource wait_source() const { return ExternalWait{signal_}; }
+#else
+    // The ends of a pipe, or one eventfd as both.
+    int read_ = -1, write_ = -1;
+
+  public:
+    Wakeup() = default;
+    Wakeup(const Wakeup&) = delete;
+    ~Wakeup() {
+        if (write_ != read_) ::close(write_);
+        if (read_ >= 0) ::close(read_);
+    }
+    void open() {
+#ifdef __linux__
+        read_ = write_ = ::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+        if (read_ < 0) reject(client_socket::error_code(errno));
+#else
+        int ends[2];
+        if (::pipe(ends) != 0) reject(client_socket::error_code(errno));
+        read_ = ends[0];
+        write_ = ends[1];
+        for (const int end : ends) {
+            if (!platform::set_no_inherit(end) || !platform::set_nonblocking(end))
+                reject(client_socket::error_code(errno));
+        }
+#endif
+    }
+    void signal() {
+        // At most one per exchange, so it always fits.
+        const std::uint64_t one = 1;
+        while (::write(write_, &one, sizeof one) < 0 && errno == EINTR) {}
+    }
+    int descriptor() const { return read_; }
+#endif
+};
 struct FetchState {
     std::mutex mutex;
     std::condition_variable ready;
     client_socket::Cancellation cancellation;
     std::atomic<bool> finished{false};
-    std::shared_ptr<ExternalSignal> signal = std::make_shared<ExternalSignal>();
+    Wakeup wakeup;
     std::optional<HostCompletion> answer;
     Clock::time_point deadline;
+    bool detailed = false;
+    std::shared_ptr<const Origins> origins;
+#ifndef _WIN32
+    // Without a thread. Only the thread of the run uses it.
+    std::unique_ptr<DirectExchange> direct;
+
+    PosixWait::Interest interest() const {
+        return direct ? direct->interest() : PosixWait::Interest{wakeup.descriptor(), PosixWait::Events::Read};
+    }
+    void close_direct() {
+        if (!direct) return;
+        direct->close();
+        finished.store(true);
+    }
+#endif
 };
 std::uint64_t process_id() {
 #ifdef _WIN32
@@ -1110,9 +1422,9 @@ struct FetchJobs {
             if (slot.state) slot.state->cancellation.request();
     }
 
-    // Cancels and joins every exchange. The cancellation ends a wait for the
-    // network or for a resolver thread at once, so this does not wait for a
-    // peer or a resolver. It does wait for a step that computes, of which
+    // Cancels every exchange and joins its thread. The cancellation ends a wait
+    // for the network or for a resolver thread at once, so this does not wait
+    // for a peer or a resolver. It does wait for a step that computes, of which
     // reading the system's CA certificates is the longest.
     void stop() {
         cancel();
@@ -1123,7 +1435,21 @@ struct FetchJobs {
         }
     }
 
-    // Cancels every exchange and leaves its thread to the end of the process.
+    // stop() on the thread of the run, which also closes the connections of
+    // the exchanges without a thread. The exit handler, on another thread,
+    // leaves those to the end of the process.
+    void stop_run() {
+#ifndef _WIN32
+        {
+            std::lock_guard lock(mutex);
+            for (auto& slot : slots)
+                if (slot.state) slot.state->close_direct();
+        }
+#endif
+        stop();
+    }
+
+    // Cancels every exchange and leaves the threads to the end of the process.
     void leave() {
         cancel();
         release_threads();
@@ -1178,7 +1504,7 @@ FetchJobs::~FetchJobs() {
         release_threads();
         return;
     }
-    stop();
+    stop_run();
     auto* all = registry.load();
     std::lock_guard lock(all->mutex);
     all->live.erase(this);
@@ -1186,7 +1512,7 @@ FetchJobs::~FetchJobs() {
 
 void close_fetches(StandardServices::Tables& tables) {
     // The empty FetchJobs stays for the next run of this service state.
-    if (!tables.fetch_jobs->inherited()) tables.fetch_jobs->stop();
+    if (!tables.fetch_jobs->inherited()) tables.fetch_jobs->stop_run();
 }
 
 void leave_fetches(StandardServices::Tables& tables) {
@@ -1194,60 +1520,184 @@ void leave_fetches(StandardServices::Tables& tables) {
 }
 
 namespace {
-std::shared_ptr<FetchState> start_fetch(const HostRequest& host, bool allowed, bool detailed,
-                                        const std::shared_ptr<const Origins>& origins,
-                                        StandardServices::Tables& tables) {
-    if (!allowed) reject(host_error::capability_denied);
-    const auto started = Clock::now();
-    auto request = parse_request(host);
-    auto state = std::make_shared<FetchState>();
-    const auto duration = std::chrono::duration_cast<Clock::duration>(
-        std::chrono::nanoseconds(request.timeout ? request.timeout : default_timeout));
-    state->deadline = duration < Clock::time_point::max() - started ? started + duration : Clock::time_point::max();
-    auto& run_jobs = (tables.exchanges_of ? *tables.exchanges_of : tables).fetch_jobs;
-    if (!run_jobs || run_jobs->inherited()) run_jobs = std::make_shared<FetchJobs>();
-    auto& jobs = *run_jobs;
-    std::lock_guard lock(jobs.mutex);
-    if (stopping_fetches.load()) reject(host_error::cancelled);
-    FetchJobs::Job* available = nullptr;
-    for (auto& slot : jobs.slots) {
-        if (slot.state && slot.state->finished.load()) {
-            slot.thread.join();
-            slot.state.reset();
+void start_thread(FetchJobs::Job& job, const std::shared_ptr<FetchState>& state, Hops hops) {
+    state->wakeup.open();
+    job.thread = std::thread([state, hops = std::move(hops)]() mutable {
+        HostCompletion answer;
+        try {
+            answer = exchange(std::move(hops), state->deadline, state->cancellation, *state->origins);
+            if (state->detailed) answer.value.elements.push_back(bytes_value(""));
+        } catch (const Failure& failure) {
+            answer = fetch_error(failure.code, state->detailed, failure.origin);
+        } catch (...) {
+            answer = fetch_error(host_error::other, state->detailed);
         }
-        if (!available && !slot.state) available = &slot;
-    }
-    if (!available) reject(busy);
-    try {
-        available->thread = std::thread([state, request = std::move(request), origins, detailed]() mutable {
-            HostCompletion answer;
-            try {
-                answer = exchange(std::move(request), state->deadline, state->cancellation, *origins);
-                if (detailed) answer.value.elements.push_back(bytes_value(""));
-            } catch (const Failure& failure) {
-                answer = fetch_error(failure.code, detailed, failure.origin);
-            } catch (...) {
-                answer = fetch_error(host_error::other, detailed);
-            }
-            {
-                std::lock_guard lock(state->mutex);
-                state->answer = std::move(answer);
-                // With the answer, so that whoever has it finds the slot free.
-                state->finished.store(true);
-            }
-            state->ready.notify_one();
-            state->signal->signal();
-        });
-        available->state = state;
-    } catch (...) {
-        reject(host_error::other);
-    }
-    return state;
+        {
+            std::lock_guard lock(state->mutex);
+            state->answer = std::move(answer);
+            // With the answer, so that whoever has it finds the slot free.
+            state->finished.store(true);
+        }
+        state->ready.notify_one();
+        state->wakeup.signal();
+    });
 }
-struct FetchOwner {
-    std::shared_ptr<FetchState> state;
-    explicit FetchOwner(std::shared_ptr<FetchState> value) : state(std::move(value)) {}
-    ~FetchOwner() { state->cancellation.request(); }
+
+// An exchange that the run has started, until the run has its answer or drops it.
+class FetchOperation {
+    std::shared_ptr<FetchState> state_;
+    std::weak_ptr<FetchJobs> jobs_;
+
+#ifndef _WIN32
+    // A redirect led from an exchange without a thread to one that needs it.
+    void go_on_with_thread() {
+        const auto jobs = jobs_.lock();
+        if (!jobs || jobs->inherited()) reject(host_error::cancelled);
+        std::lock_guard lock(jobs->mutex);
+        const auto job = std::ranges::find(jobs->slots, state_, &FetchJobs::Job::state);
+        if (job == jobs->slots.end() || stopping_fetches.load()) reject(host_error::cancelled);
+        start_thread(*job, state_, state_->direct->hops());
+        state_->direct.reset();
+    }
+
+    std::optional<HostCompletion> advance() {
+        HostCompletion failure;
+        try {
+            auto answer = state_->direct->advance();
+            if (answer) {
+                if (state_->detailed) answer->value.elements.push_back(bytes_value(""));
+                state_->close_direct();
+            } else if (state_->direct->elsewhere()) {
+                go_on_with_thread();
+            }
+            return answer;
+        } catch (const Failure& reason) {
+            failure = fetch_error(reason.code, state_->detailed, reason.origin);
+        } catch (...) {
+            failure = fetch_error(host_error::other, state_->detailed);
+        }
+        state_->close_direct();
+        return failure;
+    }
+#endif
+
+  public:
+    FetchOperation(const HostRequest& host, bool allowed, bool detailed, const std::shared_ptr<const Origins>& origins,
+                   StandardServices::Tables& tables)
+        : state_(std::make_shared<FetchState>()) {
+        if (!allowed) reject(host_error::capability_denied);
+        const auto started = Clock::now();
+        Hops hops{parse_request(host)};
+        hops.begin();
+        const auto duration = std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(timeout(host)));
+        state_->deadline = duration < Clock::time_point::max() - started ? started + duration : Clock::time_point::max();
+        state_->detailed = detailed;
+        state_->origins = origins;
+        auto& run_jobs = (tables.exchanges_of ? *tables.exchanges_of : tables).fetch_jobs;
+        if (!run_jobs || run_jobs->inherited()) run_jobs = std::make_shared<FetchJobs>();
+        jobs_ = run_jobs;
+        auto& jobs = *run_jobs;
+        std::lock_guard lock(jobs.mutex);
+        if (stopping_fetches.load()) reject(host_error::cancelled);
+        FetchJobs::Job* available = nullptr;
+        for (auto& slot : jobs.slots) {
+            if (slot.state && slot.state->finished.load()) {
+                if (slot.thread.joinable()) slot.thread.join();
+                slot.state.reset();
+            }
+            if (!available && !slot.state) available = &slot;
+        }
+        if (!available) reject(busy);
+#ifndef _WIN32
+        if (DirectExchange::serves(hops.url)) {
+            state_->direct = std::make_unique<DirectExchange>(std::move(hops), state_->deadline, state_->cancellation,
+                                                              state_->origins);
+            available->state = state_;
+            return;
+        }
+#endif
+        try {
+            start_thread(*available, state_, std::move(hops));
+        } catch (const std::system_error&) {
+            reject(host_error::other);
+        }
+        available->state = state_;
+    }
+    FetchOperation(const FetchOperation&) = delete;
+    ~FetchOperation() { drop(); }
+
+    static std::int64_t timeout(const HostRequest& host) {
+        const auto asked = as_int64(host.arguments.at(4));
+        return asked ? asked : default_timeout;
+    }
+
+    void drop() {
+        state_->cancellation.request();
+#ifndef _WIN32
+        state_->close_direct();
+#endif
+    }
+
+    // Without a thread, connects and sends as far as possible. The only answer
+    // so early is a failure. An exchange with a thread is on its way.
+    std::optional<HostCompletion> start() {
+#ifndef _WIN32
+        if (state_->direct) return advance();
+#endif
+        return std::nullopt;
+    }
+
+    std::optional<HostCompletion> attempt(bool cancelled) {
+#ifndef _WIN32
+        if (state_->direct) {
+            if (!cancelled) return advance();
+            drop();
+            return cancelled_answer();
+        }
+#endif
+        std::lock_guard lock(state_->mutex);
+        if (state_->answer) return std::move(*state_->answer);
+        if (cancelled) {
+            state_->cancellation.request();
+            return cancelled_answer();
+        }
+        return std::nullopt;
+    }
+
+    HostCompletion expire() {
+        drop();
+        return fetch_error(host_error::timed_out, state_->detailed);
+    }
+
+    // The answer, for a run that waits for it.
+    HostCompletion wait() {
+#ifndef _WIN32
+        while (state_->direct) {
+            if (auto answer = advance()) return std::move(*answer);
+            if (!state_->direct) break;
+            const auto interest = state_->direct->interest();
+            std::uint32_t error = 0;
+            // advance() reports a cancellation or the end of the time.
+            (void)client_socket::wait(static_cast<int>(interest.descriptor),
+                                      interest.events == PosixWait::Events::Write ? platform::poll_out : platform::poll_in,
+                                      state_->deadline, error, &state_->cancellation);
+        }
+#endif
+        std::unique_lock lock(state_->mutex);
+        if (!state_->ready.wait_until(lock, state_->deadline, [&] { return state_->answer.has_value(); })) {
+            state_->cancellation.request();
+            return fetch_error(host_error::timed_out, state_->detailed);
+        }
+        return std::move(*state_->answer);
+    }
+
+    static WaitSource wait_source(const std::shared_ptr<FetchOperation>& operation) {
+#ifdef _WIN32
+        return operation->state_->wakeup.wait_source();
+#else
+        return PosixWait{{}, [state = operation->state_] { return state->interest(); }};
+#endif
+    }
 };
 } // namespace
 
@@ -1273,13 +1723,7 @@ void add_http_fetch_services(const OverlapAdder& add, StandardServices::Tables& 
         }
         const FunctionService::Handler invoke = [run, allowed, configured, detailed](const HostRequest& request) {
             try {
-                const auto state = start_fetch(request, allowed, detailed, configured, *run);
-                std::unique_lock lock(state->mutex);
-                if (!state->ready.wait_until(lock, state->deadline, [&] { return state->answer.has_value(); })) {
-                    state->cancellation.request();
-                    return fetch_error(host_error::timed_out, detailed);
-                }
-                return std::move(*state->answer);
+                return FetchOperation(request, allowed, detailed, configured, *run).wait();
             } catch (const Failure& failure) {
                 return fetch_error(failure.code, detailed, failure.origin);
             } catch (...) {
@@ -1289,33 +1733,13 @@ void add_http_fetch_services(const OverlapAdder& add, StandardServices::Tables& 
         const FunctionService::Begin begin =
             [run, allowed, configured, detailed](const HostRequest& request) -> std::variant<HostCompletion, PendingOperation> {
             try {
-                const auto state = start_fetch(request, allowed, detailed, configured, *run);
-                std::shared_ptr<FetchOwner> owner;
-                try {
-                    owner = std::make_shared<FetchOwner>(state);
-                } catch (...) {
-                    state->cancellation.request();
-                    throw;
-                }
+                const auto operation = std::make_shared<FetchOperation>(request, allowed, detailed, configured, *run);
+                if (auto answer = operation->start()) return std::move(*answer);
                 PendingOperation pending;
-                pending.wait_source = ExternalWait{state->signal};
-                const auto left = std::max<std::int64_t>(
-                    1, std::chrono::duration_cast<std::chrono::nanoseconds>(state->deadline - Clock::now()).count());
-                pending.deadline = deadline_after(request.now, left);
-                pending.attempt = [owner](bool cancelled) -> std::optional<HostCompletion> {
-                    auto& state = *owner->state;
-                    std::lock_guard lock(state.mutex);
-                    if (state.answer) return std::move(*state.answer);
-                    if (cancelled) {
-                        state.cancellation.request();
-                        return cancelled_answer();
-                    }
-                    return std::nullopt;
-                };
-                pending.expire = [owner, detailed] {
-                    owner->state->cancellation.request();
-                    return fetch_error(host_error::timed_out, detailed);
-                };
+                pending.wait_source = FetchOperation::wait_source(operation);
+                pending.deadline = deadline_after(request.now, FetchOperation::timeout(request));
+                pending.attempt = [operation](bool cancelled) { return operation->attempt(cancelled); };
+                pending.expire = [operation] { return operation->expire(); };
                 return pending;
             } catch (const Failure& failure) {
                 return fetch_error(failure.code, detailed, failure.origin);

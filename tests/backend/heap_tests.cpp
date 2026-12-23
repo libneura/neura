@@ -349,6 +349,30 @@ NEURA_TEST(heap, a_heap_may_outlive_the_caches_of_its_thread) {
 }
 #endif
 
+NEURA_TEST(heap, a_reset_forgets_the_pages_freed_before_it) {
+    // A free that empties a page releases it, and the page list drops its
+    // index only later. After a reset the same page is made again: it must
+    // be listed once, in order, or a walk visits its entries twice.
+    Heap heap;
+    const auto baseline = heap.text_counters();
+    const auto kept = heap.create_object(0, 1);
+    const auto fill = [&] {
+        while (heap.last_handle() < 1279) heap.create_object(0, 1);
+    };
+    fill();
+    for (std::uint64_t handle = 256; handle < 512; ++handle) heap.free(handle);
+    heap.reset_above(kept, baseline);
+    check_equal(heap.last_handle(), kept, "the last handle after the reset");
+    check_equal(heap.next_live(kept), std::uint64_t{0}, "nothing above the baseline");
+    fill();
+    std::vector<std::uint64_t> visited, expected;
+    heap.for_each_through(heap.last_handle(), [&](std::uint64_t handle, Heap::Ref) { visited.push_back(handle); });
+    for (std::uint64_t handle = 1; handle < 1280; ++handle) expected.push_back(handle);
+    check_equal(visited.size(), expected.size(), "entries visited");
+    check(visited == expected, "each entry once, in handle order");
+    check_equal(heap.check(), std::string(), "the heap is consistent");
+}
+
 NEURA_TEST(heap, objects_track_each_field_and_its_flag) {
     Heap heap;
     const auto empty = live(heap, heap.create_object(2, 0));

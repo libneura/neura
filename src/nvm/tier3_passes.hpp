@@ -158,6 +158,9 @@ bool remove_dead(Function& f, Counts& counts);
 bool elide_fresh_ref_writes(Function& f, Counts& counts);
 // Whether any function in `image` registers a soft cell (which GC may clear at a safepoint).
 bool image_uses_soft_cells(const nvr::Image& image);
+// The fields of a soft cell, all of which an eviction clears (evict_soft_cells in machine.cpp): the target, `armed` and
+// `present`.
+constexpr std::uint64_t soft_cell_fields = 3;
 // Range analysis, check elimination and the guards of induction variables.
 bool eliminate_checks(const nvr::Image& image, Function& f, Counts& counts);
 // Tests only: checks the range analysis of the lifted instruction `l` (result

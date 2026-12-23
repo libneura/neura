@@ -449,7 +449,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                 bool moves = true;
                 switch (in.op) {
                 case Op::LoadField:
-                    moves = (!safepoint || (in.type.type != Type::Ref && (!has_soft_cells || (in.imm != 0 && in.imm != 2)))) &&
+                    moves = (!safepoint || (in.type.type != Type::Ref && (!has_soft_cells || in.imm >= soft_cell_fields))) &&
                             !written(fields, in.imm) && layout_contains(in);
                     break;
                 case Op::LoadVersion: moves = !safepoint && kind_checked[in.operands[0]] != 0; break;

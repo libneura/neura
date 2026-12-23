@@ -884,8 +884,7 @@ public:
             kill(storage);
             kill(ref_reads);
             if (has_soft_cells) {
-                kill(field(0));
-                kill(field(2));
+                for (std::uint64_t i = 0; i < soft_cell_fields; ++i) kill(field(i));
             }
             break;
         case Op::Append:
@@ -896,8 +895,7 @@ public:
             kill(ref_reads);
             for (const std::uint64_t w : {1, 2, 4, 8}) kill(elements(w));
             if (has_soft_cells) {
-                kill(field(0));
-                kill(field(2));
+                for (std::uint64_t i = 0; i < soft_cell_fields; ++i) kill(field(i));
             }
             break;
         case Op::StateCall:

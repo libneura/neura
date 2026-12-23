@@ -131,6 +131,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 ### Changed
 
 - Outside Windows, an HTTP client exchange over plain HTTP with a numeric address or `localhost` runs without a thread of its own, and a run that waits for any exchange sleeps until it can go on. It used to look every millisecond. An exchange without a thread stands still while a host service that does not overlap, such as an SQL statement, holds its run. [HTTP client services](docs/runtime/NVM.md#http-client-services)
+- A program with tasks runs its functions as native programs under the reference scheduler, as a program without tasks does (x86-64 Linux). Steps, the order of tasks, limits, traps and output are unchanged. [Tier 3 with tasks](docs/runtime/NVM.md#tier-3-with-tasks)
 - The runtime can compile unbudgeted code in images that use `.MaxSteps`. Task images can use native Tier 2 regions on the reference scheduler. Native execution also speeds up eligible recursive calls, repeated integer loops and UTF-8 decoding.
 - Rebuilt programs use the existing UTF-8 hash kernel for `string.hash_code()` and can carry optional lift hints for floating-point `equals`. String hashes and collection growth can take fewer VM steps. Dense hash collections retain their entries on growth.
 - Linux server workers can inherit proven image blocks on reuse. Each request keeps its own execution state, counters and dispatch information.

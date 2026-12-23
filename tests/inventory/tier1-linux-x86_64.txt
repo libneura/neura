@@ -69,6 +69,7 @@ backend-tier3-guarded-preheader
 backend-tier3-nil-result
 backend-tier3-osr-preheader
 backend-tier3-preflight-backoff
+backend-tier3-tasks
 backend-vm
 backend-x64
 benchmarks

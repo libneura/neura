@@ -139,6 +139,8 @@ bool is_effect(const Inst& in) {
     case Op::Widen:
     case Op::AllocObject:
     case Op::Append:
+    case Op::FrameEnter:
+    case Op::FrameLeave:
     case Op::FastOp: return true;
     case Op::StateCall: return (in.flags & CheckReference) == 0;
     case Op::WriteBack:
@@ -355,7 +357,29 @@ void compact(Function& f) {
     f.extras = std::move(extras);
 }
 
+bool budgets_fit(const Function& f) {
+    if (!task_variant(f.variant)) return true;
+    const auto fits = [](std::uint64_t p) { return packed::steps(p) <= packed::run_steps && packed::polls(p) <= packed::run_polls; };
+    for (const auto& block : f.blocks) {
+        for (const auto id : block.insts) {
+            const auto& in = f.insts[id];
+            if (in.op == Op::Budget && !fits(in.imm)) return false;
+            if (in.op == Op::TextKernel && !fits(in.aux)) return false;
+        }
+    }
+    return true;
+}
+
+void drop_call_cells(Function& f) {
+    for (auto& block : f.blocks) {
+        std::erase_if(block.insts, [&](std::uint32_t id) {
+            return f.insts[id].op == Op::FrameEnter && (f.insts[id].flags & Charged) == 0;
+        });
+    }
+}
+
 void compute_budgets(Function& f) {
+    const bool tasks = task_variant(f.variant);
     const auto n = f.blocks.size();
     std::vector<std::uint64_t> weight(n, 0);
     std::vector<std::uint8_t> starts(n, 0);
@@ -385,9 +409,9 @@ void compute_budgets(Function& f) {
             if (next == succs.size()) {
                 std::uint64_t best = 0;
                 for (const auto s : succs) {
-                    if (!starts[s]) best = std::max(best, longest[s]);
+                    if (!starts[s]) best = tasks ? packed::larger(best, longest[s]) : std::max(best, longest[s]);
                 }
-                longest[b] = weight[b] + best;
+                longest[b] = tasks ? packed::run(weight[b], best) : weight[b] + best;
                 state[b] = 2;
                 stack.pop_back();
                 continue;

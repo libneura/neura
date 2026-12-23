@@ -2896,15 +2896,14 @@ if(BUILD_TESTING AND NEURA_SDK)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/tiers.cmake")
         set_tests_properties(concurrency-tiers-${section} PROPERTIES TIMEOUT 600)
     endforeach()
-    # Only x86-64 Linux emits Tier 3 machine code. For now this
-    # independent probe expects zero native task entries (EXPECT_MISSING_NATIVE)
-    # and fails when there are some, so that its expectation is revisited then.
+    # Only x86-64 Linux emits Tier 3 machine code. This independent probe
+    # fails when the runs above had no native task entries to compare.
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND neura_host_arch STREQUAL "x86_64")
         add_test(NAME concurrency-tiers-nonvacuity COMMAND ${CMAKE_COMMAND}
             "-DNEURA=$<TARGET_FILE:neura>"
             "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
             "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/concurrency-tiers-nonvacuity-tests"
-            -DSECTION=nonvacuity -DEXPECT_MISSING_NATIVE=ON
+            -DSECTION=nonvacuity
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/tiers.cmake")
         set_tests_properties(concurrency-tiers-nonvacuity PROPERTIES TIMEOUT 120)
     endif()
@@ -4383,6 +4382,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         tests/backend/tier3_native_tests.cpp
         tests/backend/tier3_pass_tests.cpp
         tests/backend/tier3_return_tests.cpp
+        tests/backend/tier3_task_tests.cpp
         tests/backend/vm_tests.cpp
         tests/jit/jit_tests.cpp
         tests/jit/tier3_native_tests.cpp
@@ -4498,6 +4498,9 @@ if(BUILD_TESTING AND NEURA_SDK)
     # Tier 3's checkable variant under the region check of NEURA_TIER_CHECK=1.
     add_test(NAME backend-tier3-check COMMAND neura_backend_tests tier3_check "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(backend-tier3-check PROPERTIES ENVIRONMENT "NEURA_TIER_CHECK=1;NEURA_TIER3=interp")
+    # Native programs beside a task scheduler (docs/runtime/NVM.md, "Tier 3 with tasks").
+    add_test(NAME backend-tier3-tasks COMMAND neura_backend_tests tier3_tasks "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(backend-tier3-tasks PROPERTIES TIMEOUT 900)
     add_test(NAME backend-tier2-portable-fallback COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/check-tier2-fallback.py" "$<TARGET_FILE:neura>")
     set_tests_properties(backend-tier2-portable-fallback PROPERTIES TIMEOUT 120)

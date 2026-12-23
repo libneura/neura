@@ -24,18 +24,44 @@
 //   from the run's steps and the allowance: it holds what remains of the step
 //   limit and of the block allowance for this activation chain.
 //
-// Tier 3 never runs with a scheduler (a task image's programs stay on the
-// program interpreter). Under NEURA_TIER_CHECK=1 the region check runs the
-// checkable variant (tier3::Variant), whose writes go through state(), which
-// logs them for the check.
+// A run with a scheduler uses the Tasks variant, where the run allows it
+// (tier3_tasks_allowed), and otherwise the program interpreter. Its C counts
+// the polls too (tier3::packed), its Budgets also keep the quantum, and every
+// push and pop accounts for the frame's cells as push_frame and commit_exit's
+// Return do. Under NEURA_TIER_CHECK=1 the region check runs the checkable
+// variant (tier3::Variant), whose writes go through state(), which logs them
+// for the check.
 
-    bool tier3_ready() const { return tier3_ && !scheduler_; }
+    bool tier3_ready() const { return tier3_ && (!scheduler_ || tier3_tasks_); }
+
+    // Whether native programs may run beside this run's scheduler: the
+    // reference scheduler's ordinary run, with the serial collector. The
+    // profile, the region check, a journal and the evidence modes keep the
+    // program interpreter.
+    bool tier3_tasks_allowed() const {
+        return image_.transferable_layouts && !item_ &&
+               limits_.scheduler_execution == SchedulerExecution::Reference && !limits_.profile && !tier_check_ &&
+               !concurrent_gc_ && !gc_journal_.has_value() && !limits_.graph_device && !limits_.block_observer &&
+               !limits_.background_heap_release && !limits_.verify_background_mark &&
+               !limits_.verify_concurrent_object_mark && !limits_.scalar_pair_evidence &&
+               !limits_.channel_commit_observer && !limits_.join_commit_observer && !limits_.observable_stream &&
+               !limits_.worker_heap_read_evidence && !limits_.scoped_app_request_steps &&
+               !limits_.scoped_app_credit_lanes && !limits_.reference_pair_reservation && !limits_.prepared_spawn_evidence;
+    }
+
+    // The condition of poll() for a task that keeps running past its quantum.
+    // Nothing native code runs makes another task runnable or a deadline or a
+    // request outstanding: those are scheduler and host exits.
+    bool tier3_task_alone() const {
+        return scheduler_->runnable.empty() && scheduler_->deadlines.empty() && scheduler_->requests.empty();
+    }
 
     // The variant of native programs this run uses (tier3::Variant): under
     // --profile one that inlines nothing, so that every call and return
     // attributes its steps as the reference does; under NEURA_TIER_CHECK=1
     // the checkable one, which the region check runs.
     tier3::Variant tier3_variant() const {
+        if (tier3_tasks_) return tier3::Variant::Tasks;
         if (limits_.profile) return tier3::Variant::Profile;
         if (tier_check_) return tier3::Variant::Checkable;
         if (concurrent_gc_) return tier3_full_frames_ ? tier3::Variant::Concurrent : tier3::Variant::ConcurrentSparse;
@@ -50,6 +76,10 @@
     // threshold is reached.
     const tier3::Program* tier3_code(const tier2::Region& program, bool count) {
         if (!tier3_ready()) return nullptr;
+        // A dump request is served at a poll, which native code only counts:
+        // one that arrives inside a program ends native code at its next exit
+        // to it (run_regions enters none while one waits).
+        if (tier3_tasks_ && limits_.task_dump && limits_.task_dump->waiting()) return nullptr;
         const auto variant = tier3_variant();
         if (!tier3_checked_loops_.empty()) {
             const auto found = tier3_checked_loops_.find(program.function);
@@ -109,7 +139,15 @@
     void tier3_flush(tier3::Context& context) {
         const auto total = context.C + context.K;
         if (total != context.flushed) {
-            const auto count = total - context.flushed;
+            auto count = total - context.flushed;
+            if (tier3_tasks_) {
+                auto& polls = scheduler_->polls;
+                polls += tier3::packed::polls(count);
+                // As poll(): the count of a task that is alone starts again
+                // each time it reaches the quantum.
+                if (tier3_alone_ && polls >= limits_.task_quantum) polls %= std::max<std::uint64_t>(1, limits_.task_quantum);
+                count = tier3::packed::steps(count);
+            }
             steps_ += count;
             if (limits_.profile) {
                 if (function_steps_.size() != image_.functions.size()) function_steps_.resize(image_.functions.size());
@@ -143,6 +181,20 @@
     void tier3_room(tier3::Context& context) {
         const auto left = limits_.max_steps - std::min(steps_, limits_.max_steps);
         const auto base = context.flushed - std::min(context.K, context.flushed);
+        if (tier3_tasks_) {
+            namespace packed = tier3::packed;
+            const auto steps_room = std::min(packed::steps(base) + std::min(left, packed::chain_steps),
+                                             std::min(context.allowance, packed::chain_steps));
+            // Below the quantum: the poll that reaches it is tier 1's, which
+            // ends the turn or, for a task that is alone, does not.
+            tier3_alone_ = tier3_task_alone();
+            const auto quantum = std::uint64_t{limits_.task_quantum};
+            const auto polls_left = quantum - std::min(scheduler_->polls + 1, quantum);
+            const auto polls_room =
+                tier3_alone_ ? packed::unbounded_polls : packed::polls(base) + std::min(polls_left, packed::unbounded_polls);
+            context.room = packed::room(steps_room, polls_room);
+            return;
+        }
         const auto limit = left > std::numeric_limits<std::uint64_t>::max() - base
                                ? std::numeric_limits<std::uint64_t>::max()
                                : left + base;
@@ -912,9 +964,15 @@
         if (depth < 2 || self.frames_.header(depth - 1).boundary) return tier3::Status::Fault;
         // Tier 1 validates a frame that returns with a class hook event open.
         if (!self.frames_.hooks.empty() && self.frames_.hooks.back().depth >= depth) return tier3::Status::Fault;
+        // And one that returns with a task scope open.
+        if (self.tier3_tasks_) {
+            const auto& scopes = self.current_task().scopes;
+            if (!scopes.empty() && scopes.back().frame_depth == depth) return tier3::Status::Fault;
+        }
         context->C = blocks + 1;
         self.tier3_flush(*context);
         const auto header = self.frames_.header(depth - 1);
+        if (self.tier3_tasks_) self.remove_live_cells(self.frame_cells(header.function));
         // The storage regions the frame entered and did not release (NVR
         // 1.7), as commit_exit's Return releases them. Native code pops a
         // frame in place only for a function without EnterRegion
@@ -1416,7 +1474,7 @@
             result = tier3::interpret(context, code, selected.index, false);
         }
         tier3_count_fast(context);
-        std::uint64_t blocks = context.C;
+        std::uint64_t blocks = tier3_tasks_ ? tier3::packed::steps(context.C) : context.C;
         bool deoptimized = false;
         switch (result.outcome) {
         case tier3::Outcome::Leave:
@@ -1488,6 +1546,8 @@
         if (tier3::concurrent_variant(program.ir.variant) != static_cast<bool>(concurrent_gc_))
             throw std::invalid_argument("Tier 3 program and execution have different GC policies");
         if (!started_) start();
+        if (tier3::task_variant(program.ir.variant) != tier3_tasks_)
+            throw std::invalid_argument("Tier 3 program and execution count polls differently");
         auto& context = tier3_context_;
         context.owner = this;
         context.helpers = &tier3_helpers_;
@@ -1501,7 +1561,7 @@
         tier3_publish(context, lift::float_environment_is_default());
         tier3_room(context);
         // Tests only: the step limit of a stopped run does not apply.
-        context.room = std::numeric_limits<std::uint64_t>::max();
+        if (!tier3_tasks_) context.room = std::numeric_limits<std::uint64_t>::max();
         const auto result = tier3::interpret(context, program, entry, false);
         return {static_cast<unsigned>(result.outcome), static_cast<unsigned>(context.reason), context.next_block,
                 context.C};

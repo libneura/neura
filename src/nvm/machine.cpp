@@ -1757,11 +1757,13 @@ public:
         }
         // The default tier 3 (NEURA_TIER3 unset) is native code or nothing:
         // a run with native code off runs as it did before tier 3.
-        // start() also creates the reference scheduler for a task image.
-        // It cannot enter Tier 3. Keep native single-frame regions available
-        // there, unless the caller explicitly requested function programs.
-        if (tier3_ && tier_->tier3_implicit() && (!jit_ || (image_.transferable_layouts && !item_))) {
-            tier3_ = false;
+        // start() also creates the scheduler for a task image. Tier 3 runs
+        // beside it only where the run allows its Tasks variant. Elsewhere
+        // keep native single-frame regions available, unless the caller
+        // explicitly requested function programs.
+        tier3_tasks_ = tier3_ && tier3_tasks_allowed();
+        if (tier3_ && tier_->tier3_implicit() && (!jit_ || (image_.transferable_layouts && !item_ && !tier3_tasks_))) {
+            tier3_ = tier3_tasks_ = false;
             programs_ = tier_->programs_without_tier3();
         }
         // Native programs run their machine code where the cache made it
@@ -1786,7 +1788,8 @@ public:
     // Only for a plain run (plain_run), before it starts or between its events.
     void serve_in_place(const Bindings& bindings, detail::ServiceCallbacks<Execution>& callbacks) {
         host_ready_.assign(image_.imports.size(), 0);
-        if (!tier3_ready() || gc_journal_) return;
+        // A task's request goes to the scheduler, which may run others.
+        if (!tier3_ready() || gc_journal_ || (image_.transferable_layouts && !item_)) return;
         for (std::size_t i = 0; i < host_ready_.size() && i < bindings.services.size(); ++i) {
             const auto* service = bindings.services[i];
             host_ready_[i] = service && service->in_place() ? 1 : 0;
@@ -2192,6 +2195,12 @@ public:
         // A fleet's member has no shadow (NEURA_TIER_CHECK=2).
         if (shadow_) shadow_leave_fleet();
         fleet_heap_ = &heap;
+        // Native code adds a frame's cells to the run's count alone.
+        tier3_tasks_ = false;
+        if (tier3_ && tier_->tier3_implicit() && image_.transferable_layouts && !item_) {
+            tier3_ = false;
+            programs_ = tier_->programs_without_tier3();
+        }
         // A member starts with the fleet's window.
         soft_window_floor_ = std::min(soft_window_floor_, fleet_soft_window);
         next_collection_ = std::min<std::uint64_t>(soft_window_floor_, limits_.max_heap_cells);
@@ -22680,6 +22689,10 @@ private:
     // Tier 3 (tier3_steps.inc): whether function programs run as native
     // programs, the context they run in, and the events for --tier-stats.
     bool tier3_ = false;
+    // The run has a scheduler and uses the Tasks variant beside it, and
+    // whether the running task was alone when the room was last computed.
+    bool tier3_tasks_ = false;
+    bool tier3_alone_ = false;
 #endif
     // Whether blocks form function programs: the cache's setting, less the
     // programs only a default tier 3 asked for when it is off for this run.

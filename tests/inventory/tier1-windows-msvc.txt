@@ -58,6 +58,7 @@ backend-tier-off
 backend-tier2-portable-fallback
 backend-tier3
 backend-tier3-check
+backend-tier3-tasks
 backend-vm
 backend-x64
 benchmarks

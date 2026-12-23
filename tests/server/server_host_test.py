@@ -1620,6 +1620,9 @@ def test_in_process_slots(args, image):
 
         with ThreadPoolExecutor(max_workers=32) as pool:
             check(all(pool.map(client, range(32))), "in-process requests start from fresh state")
+        # A run that trapped takes its slot with it, and the last two may have:
+        # one more request leaves a slot to count.
+        check(request(host.port, "GET", "/isolation?last")[2] == b"/last", "a request after the clients")
         built = metric(admin, "neura_inproc_runner_slots_built")
         check(built is not None and 1 <= built <= 2, f"runner slots are bounded by S-1: {built}")
         deadline = time.time() + 5
@@ -1791,7 +1794,12 @@ def test_in_process_admission(args, image):
                 response = again.getresponse()
                 check((response.status, response.read()) == (503, b'{"error":"unavailable"}'),
                       f"{loops}: {method} over S-3: {response.status}")
-            check(counts() == (2, 3, 7), f"{loops}: after the other client: {counts()}")
+            # The other client's slot is free soon after its last answer.
+            settled, deadline = counts(), time.time() + 10
+            while settled != (2, 3, 7) and time.time() < deadline:
+                time.sleep(0.002)
+                settled = counts()
+            check(settled == (2, 3, 7), f"{loops}: after the other client: {settled}")
         finally:
             host.stop(KILL)
             for connection in connections:

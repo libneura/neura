@@ -1296,8 +1296,8 @@
     // image shares (TierCache::final_program, the program's entries, its
     // native code), so that a run's own block plans, one table per function
     // and execution, are read for the blocks that run outside native code.
-    // The other programs are looked up in the plans, which count the arrivals
-    // that form them.
+    // The other programs, and entries without code, are looked up in the
+    // plans, which count the arrivals that form them.
     const tier3::Program* tier3_final_code(std::uint32_t function, std::uint32_t block, std::uint32_t& entry_index) {
         const auto* program = tier_->final_program(function);
         if (program == nullptr) return nullptr;
@@ -1305,10 +1305,19 @@
         if (entry == nullptr) return nullptr;
         const auto* published = tier3_code(*program, false);
         if (published == nullptr) return nullptr;
+        entry_index = static_cast<std::uint32_t>(entry - program->entries.data());
+        // An entry whose code is not made yet is counted by the plans as any
+        // block is: only one that runs often is worth its code.
+        if (tier3_native_) {
+            const auto& code = published->for_entry(entry_index);
+            if (code.machine && code.entry_code.at(entry_index) == jit::native::lazy &&
+                code.lazy_entries[entry_index].address.load(std::memory_order_relaxed) == nullptr) {
+                return nullptr;
+            }
+        }
         // As region_for does where it finds the program: the calls of the
         // run enter this version from here on.
         if (function >= function_programs_.size() || function_programs_[function] != program) use_program(function, *program);
-        entry_index = static_cast<std::uint32_t>(entry - program->entries.data());
         return published;
     }
 
@@ -1317,7 +1326,7 @@
     // dispatcher (run_regions), which would enter the same code. `selected`
     // is that code. It asks what the dispatcher's loop asks before it enters
     // a program: blocks left in the allowance (a request's next clock read),
-    // no open call budget, a program at this block with native code, and the
+    // no open call budget, native code made for this block, and the
     // entry's checks. The step limit is the entry's own checkpoint's, as it
     // is there.
     bool tier3_go_on(tier3::Context& context, tier3::Program::EntryCode& selected) {

@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <new>
+#include <thread>
 
 namespace {
 std::ptrdiff_t fail_after = -1;
@@ -45,9 +46,12 @@ int main() {
     using neura::nvm::Heap;
     const std::array<std::uint64_t, 2> words{13, 0xbeefdead12345678ULL};
     unsigned failures = 0;
+    // A heap leaves pages, chunks and its handle table to caches of its thread.
+    // A thread of its own for each position starts with empty caches, so that
+    // every reservation allocates, and frees them before the count is compared.
     for (std::ptrdiff_t position = 0; position < 16; ++position) {
         const auto baseline = live_allocations;
-        {
+        std::thread([&] {
             Heap heap;
             auto parcel = Heap::FinalizedWideArray::build(31, words);
             check(parcel.has_value(), "could not construct test parcel");
@@ -70,7 +74,7 @@ int main() {
                   heap.element(entry, 1) == words[1] && parcel->words().empty(),
                   "retry did not transfer the same original allocation");
             heap.free(handle);
-        }
+        }).join();
         check(live_allocations == baseline, "adoption or rollback leaked native allocation");
         if (failures == static_cast<unsigned>(position)) break;
     }

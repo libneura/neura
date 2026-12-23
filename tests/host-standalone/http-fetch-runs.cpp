@@ -2,13 +2,19 @@
 // in one process, as concurrent in-process requests have them
 // (docs/runtime/NVM.md, "HTTP client services"): each state has a limit of 16
 // of its own, and nothing of one run is left to the next run of its state.
+//
+// An exchange over plain HTTP with a numeric address has no thread; one with a
+// name has. The cases for all exchanges run with each host in turn (`host`),
+// and those that hold threads use the name.
 #include "nvm/providers.hpp"
 
 #include <arpa/inet.h>
 #include <netdb.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -30,6 +36,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 #ifdef NEURA_TEST_TLS
 #include <openssl/evp.h>
@@ -125,6 +132,7 @@ extern "C" int __wrap_pthread_cond_clockwait(pthread_cond_t* condition, pthread_
 }
 extern "C" int __real_getaddrinfo(const char*, const char*, const addrinfo*, addrinfo**);
 extern "C" int __wrap_getaddrinfo(const char* name, const char* service, const addrinfo* hints, addrinfo** found) {
+    if (name && std::string_view(name) == "peer.test") name = "127.0.0.1";
     if (!name || !std::string_view(name).ends_with(".stuck")) return __real_getaddrinfo(name, service, hints, found);
     ++lookups;
     while (endless.load()) std::this_thread::sleep_for(1ms);
@@ -169,6 +177,8 @@ namespace {
 constexpr int limit = 16;
 constexpr std::uint32_t busy = 17;
 constexpr auto patience = 30s;
+const std::string direct = "127.0.0.1", threaded = "peer.test";
+std::string host = direct;
 
 #ifdef NEURA_TEST_TLS
 const std::string& certificate_file() {
@@ -204,17 +214,30 @@ public:
         assert(::listen(listener_, SOMAXCONN) == 0);
         assert(::getsockname(listener_, reinterpret_cast<sockaddr*>(&address), &size) == 0);
         port = ntohs(address.sin_port);
-        worker_ = std::jthread([this](std::stop_token stop) { run(stop); });
+        serve();
     }
     ~Peer() {
-        worker_.request_stop();
-        worker_.join();
+        pause();
+        for (const auto& [descriptor, client] : clients_) ::close(descriptor);
         ::close(listener_);
     }
-    std::string url(const std::string& path) const { return "http://127.0.0.1:" + std::to_string(port) + path; }
+#ifndef __SANITIZE_THREAD__
+    // Only the parent serves on. The thread stands still meanwhile: one that
+    // is in an allocator leaves its lock to the child for good.
+    pid_t fork() {
+        pause();
+        const auto child = ::fork();
+        assert(child >= 0);
+        if (child != 0) serve();
+        return child;
+    }
+#endif
+    std::string url(const std::string& path) const { return "http://" + host + ":" + std::to_string(port) + path; }
     void release(bool value = true) { released_ = value; }
     bool wait_open(int count) const {
-        return eventually([&] { return open.load() == count; });
+        if (eventually([&] { return open.load() == count; })) return true;
+        std::cerr << open.load() << " of " << count << " exchanges are open\n";
+        return false;
     }
 
     int port = 0;
@@ -227,8 +250,16 @@ private:
         bool parted = false;
     };
 
+    void serve() {
+        worker_ = std::jthread([this](std::stop_token stop) { run(stop); });
+    }
+    void pause() {
+        worker_.request_stop();
+        worker_.join();
+    }
+
     void run(std::stop_token stop) {
-        std::map<int, Client> clients;
+        auto& clients = clients_;
         const auto close = [&](int descriptor) {
             const auto found = clients.find(descriptor);
             if (!found->second.received.empty()) --open;
@@ -272,10 +303,10 @@ private:
                 client.answered = true;
             }
         }
-        for (const auto& [descriptor, client] : clients) ::close(descriptor);
     }
 
     const int listener_;
+    std::map<int, Client> clients_{};
     std::atomic<bool> released_{false};
     std::jthread worker_;
 };
@@ -316,6 +347,8 @@ struct State {
     static std::optional<PendingOperation> pending(std::variant<HostCompletion, PendingOperation> started) {
         if (auto* operation = std::get_if<PendingOperation>(&started)) return std::move(*operation);
         const auto& answer = std::get<HostCompletion>(started);
+        if (answer.success || answer.value.bits != busy)
+            std::cerr << "an exchange ended at its start: " << (answer.success ? "answer " : "error ") << answer.value.bits << "\n";
         assert(!answer.success && answer.value.bits == busy);
         return std::nullopt;
     }
@@ -323,16 +356,42 @@ struct State {
 
 using Operations = std::map<std::string, PendingOperation>;
 
-// Starts `count` exchanges, each of which must be admitted.
+PosixWait::Interest interest(const PendingOperation& operation) {
+    return std::get<PosixWait>(operation.wait_source).current();
+}
+
+// Starts `count` exchanges, each of which must be admitted. Those without a
+// thread have sent their requests on return.
 Operations start(State& state, const Peer& peer, const std::string& prefix, int count) {
     Operations operations;
     for (int i = 0; i < count; ++i) {
         const auto path = prefix + std::to_string(i);
         auto operation = state.fetch(peer.url(path));
         assert(operation);
+        assert(eventually([&] {
+            return interest(*operation).events == PosixWait::Events::Read || operation->attempt(false);
+        }));
         operations.emplace(path, std::move(*operation));
     }
     return operations;
+}
+
+// As a driver does: an attempt after each time that the wait source is ready,
+// and nothing else that could end a wait.
+HostCompletion drive(PendingOperation& operation) {
+    for (;;) {
+        const auto waits_for = interest(operation);
+        assert(waits_for.descriptor >= 0);
+        pollfd item{static_cast<int>(waits_for.descriptor),
+                    static_cast<short>(waits_for.events == PosixWait::Events::Write ? POLLOUT : POLLIN), 0};
+        assert(__real_poll(&item, 1, 30'000) == 1);
+        if (auto answer = operation.attempt(false)) return std::move(*answer);
+    }
+}
+
+std::ptrdiff_t thread_count() {
+    const std::filesystem::directory_iterator tasks("/proc/self/task");
+    return std::distance(begin(tasks), end(tasks));
 }
 
 // Every operation answers with the path that it asked for.
@@ -535,7 +594,7 @@ void cancelled_waits() {
         const auto opening = [&] {
             Operations operations;
             for (int i = 0; i < limit; ++i) {
-                auto operation = state.fetch("http://127.0.0.1:" + std::to_string(ntohs(address.sin_port)) + "/");
+                auto operation = state.fetch("http://" + threaded + ":" + std::to_string(ntohs(address.sin_port)) + "/");
                 assert(operation);
                 operations.emplace(std::to_string(i), std::move(*operation));
             }
@@ -625,7 +684,10 @@ void cancelled_with_a_part() {
     for (const bool complete : {true, false}) {
         const int before = received.load();
         auto operations = start(state, peer, "/part", limit);
-        assert(eventually([&] { return received.load() == before + limit; }));
+        assert(eventually([&] {
+            for (auto& [path, operation] : operations) assert(!operation.attempt(false));
+            return received.load() == before + limit;
+        }));
         if (complete) {
             peer.release();
             for (auto& [path, operation] : operations) {
@@ -815,8 +877,7 @@ void fork_child() {
     State state;
     auto left = start(state, peer, "/left", limit);
     assert(peer.wait_open(limit));
-    const auto child = ::fork();
-    assert(child >= 0);
+    const auto child = peer.fork();
     if (child == 0) {
         forked_child = true;
         ::alarm(60);
@@ -842,14 +903,9 @@ void leave_at_exit() {
     Peer peer;
     int in_flight[2];
     assert(::pipe(in_flight) == 0);
-    const auto child = ::fork();
-    assert(child >= 0);
+    const auto child = peer.fork();
     if (child == 0) {
         ::alarm(60);
-        const auto threads = [] {
-            const std::filesystem::directory_iterator tasks("/proc/self/task");
-            return std::distance(begin(tasks), end(tasks));
-        };
         {
             State state;
             const auto left = start(state, peer, "/left", limit);
@@ -859,12 +915,13 @@ void leave_at_exit() {
             closes_wanted = limit + 1;
             state.services.leave_exchanges();
             state.services.end_run();
-            assert(threads() == limit + 1);
+            // The threads that looked the name up are about to end.
+            assert(eventually([] { return thread_count() == limit + 1; }));
             assert(eventually([] { return closing.load() == limit; }));
             closes_wanted = 0;
         }
         // They end by themselves, as far as the process lives on.
-        assert(eventually([&] { return threads() == 1; }));
+        assert(eventually([] { return thread_count() == 1; }));
         ::_exit(0);
     }
     assert(peer.wait_open(limit) && ::write(in_flight[1], "", 1) == 1);
@@ -881,11 +938,19 @@ void leave_at_exit() {
 // other would never get past the first.
 void many_live_at_exit() {
     constexpr int states = 32;
+    // Its socket, and the eventfd that an exchange with a thread wakes its run by.
+    rlimit files{};
+    assert(::getrlimit(RLIMIT_NOFILE, &files) == 0);
+    constexpr rlim_t needed = 2 * states * limit + 64;
+    if (files.rlim_cur < needed) {
+        assert(files.rlim_max >= needed);
+        files.rlim_cur = needed;
+        assert(::setrlimit(RLIMIT_NOFILE, &files) == 0);
+    }
     Peer peer;
     int in_flight[2];
     assert(::pipe(in_flight) == 0);
-    const auto child = ::fork();
-    assert(child >= 0);
+    const auto child = peer.fork();
     if (child == 0) {
         forked_child = true;
         ::alarm(60);
@@ -909,12 +974,418 @@ void many_live_at_exit() {
 }
 #endif
 
+// A server for one connection after the other. It answers each with the next
+// response, whole or byte by byte, and closes it.
+class Script {
+public:
+    Script(std::vector<std::string> responses, bool bytewise) : listener_(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) {
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t size = sizeof address;
+        assert(::bind(listener_, reinterpret_cast<sockaddr*>(&address), size) == 0 && ::listen(listener_, 16) == 0);
+        assert(::getsockname(listener_, reinterpret_cast<sockaddr*>(&address), &size) == 0);
+        port = ntohs(address.sin_port);
+        // The responses may name the port of this server.
+        for (auto& response : responses)
+            for (std::size_t at; (at = response.find("PORT")) != std::string::npos;)
+                response.replace(at, 4, std::to_string(port));
+        worker_ = std::jthread([this, responses = std::move(responses), bytewise] {
+            for (const auto& response : responses) answer(response, bytewise);
+        });
+    }
+    ~Script() {
+        worker_.join();
+        ::close(listener_);
+    }
+    std::string url(const std::string& name, const std::string& path = "/") const {
+        return "http://" + name + ":" + std::to_string(port) + path;
+    }
+    int port = 0;
+    std::vector<std::string> requests{}; // Read them once the answers are in.
+
+private:
+    void answer(const std::string& response, bool bytewise) {
+        const int stream = ::accept4(listener_, nullptr, nullptr, SOCK_CLOEXEC);
+        assert(stream >= 0);
+        const int one = 1;
+        assert(::setsockopt(stream, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one) == 0);
+        std::string request;
+        std::size_t wanted = std::string::npos;
+        while (request.size() < wanted) {
+            char block[65536];
+            const auto count = __real_recv(stream, block, sizeof block, 0);
+            assert(count > 0);
+            request.append(block, static_cast<std::size_t>(count));
+            const auto end = request.find("\r\n\r\n");
+            if (wanted == std::string::npos && end != std::string::npos) {
+                const auto length = request.find("Content-Length: ");
+                assert(length < end);
+                wanted = end + 4 + std::stoul(request.substr(length + 16));
+            }
+        }
+        requests.push_back(std::move(request));
+        const auto step = bytewise ? 1 : response.size();
+        for (std::size_t sent = 0; sent < response.size(); sent += step) {
+            if (::send(stream, response.data() + sent, step, MSG_NOSIGNAL) != static_cast<ssize_t>(step)) break;
+            if (bytewise && sent % 16 == 0) std::this_thread::sleep_for(100us);
+        }
+        // What the client has still to send does not reset the connection.
+        __real_shutdown(stream, SHUT_WR);
+        char rest[4096];
+        while (__real_recv(stream, rest, sizeof rest, 0) > 0) {}
+        ::close(stream);
+    }
+    const int listener_;
+    std::jthread worker_;
+};
+
+// The answer in one line: status, fields and body, or the error.
+std::string described(const HostCompletion& answer) {
+    if (!answer.success) return "error " + std::to_string(answer.value.bits);
+    std::string text = std::to_string(answer.value.elements.at(0).bits);
+    for (const auto& field : answer.value.elements.at(1).elements) text += "|" + field.bytes;
+    return text + "|" + answer.value.elements.at(2).bytes;
+}
+
+std::vector<HostValue> asking(const std::string& method, const std::string& url, const std::string& body = {},
+                              std::int64_t timeout = 30'000'000'000) {
+    return {{0, method, {}}, {0, url, {}}, {}, {0, body, {}}, {static_cast<std::uint64_t>(timeout), {}, {}}, {}};
+}
+
+// Every way to get an answer gives the same one, however it arrives.
+void same_answers() {
+    const std::string ok = "HTTP/1.1 200 OK\r\n";
+    const std::string protocol = "error 18", large = "error 16";
+    struct Case {
+        std::string response, answer;
+        std::string method = "GET";
+    };
+    const std::vector<Case> cases{
+        {ok + "Content-Length: 5\r\nX-A:  b \r\n\r\nhello", "200|content-length|5|x-a|b|hello"},
+        {ok + "Content-Length: 5\r\n\r\nhello, and more", "200|content-length|5|hello"},
+        {ok + "Content-Length: 0\r\n\r\n", "200|content-length|0|"},
+        {ok + "\r\nuntil the end", "200|until the end"},
+        {ok + "\r\n", "200|"},
+        {"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early\r\nLink: x\r\n\r\n" + ok + "Content-Length: 1\r\n\r\n1",
+         "200|content-length|1|1"},
+        {"HTTP/1.1 204 None\r\n\r\n", "204|"},
+        {"HTTP/1.1 304 Same\r\nContent-Length: 7\r\n\r\n", "304|content-length|7|"},
+        {ok + "Content-Length: 7\r\n\r\n", "200|content-length|7|", "HEAD"},
+        {ok + "Transfer-Encoding: chunked\r\n\r\n5\r\nhello\r\nA ; x=\"y;\\\"\"\r\n, in parts\r\n0\r\nEtag: 1\r\n\r\n",
+         "200|transfer-encoding|chunked|hello, in parts"},
+        {ok + "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n", "200|transfer-encoding|chunked|"},
+        // Broken ones.
+        {"", protocol},
+        {"HTTP/1.1 200", protocol},
+        {"HTTP/2.0 200 OK\r\n\r\n", protocol},
+        {"HTTP/1.1 99 Low\r\n\r\n", protocol},
+        {"HTTP/1.1 101 Switch\r\n\r\n", protocol},
+        {"HTTP/1.1 100 Continue\r\nContent-Length: 1\r\n\r\n1", protocol},
+        {"HTTP/1.1 204 None\r\nContent-Length: 1\r\n\r\n1", protocol},
+        {ok + "Content-Length: 5\r\n\r\nhell", protocol},
+        {ok + "Content-Length: 5\r\nContent-Length: 5\r\n\r\nhello", protocol},
+        {ok + "Content-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", protocol},
+        {ok + "Content-Length: 8388609\r\n\r\n", large},
+        {ok + "No colon\r\n\r\n", protocol},
+        {ok + "X-A: b\nX-C: d\r\n\r\n", protocol},
+        {ok + "X-A: " + std::string(20'000, 'a') + "\r\n\r\n", large},
+        {ok + "X-A: " + std::string(20'000, 'a'), large},
+        {ok + "Transfer-Encoding: chunked\r\n\r\n5\r\nhelloX\r\n0\r\n\r\n", protocol},
+        {ok + "Transfer-Encoding: chunked\r\n\r\nzz\r\n", protocol},
+        {ok + "Transfer-Encoding: chunked\r\n\r\n800001\r\n", large},
+        {ok + "Transfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\nHost: a\r\n\r\n", protocol},
+        {ok + "Transfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n", protocol},
+    };
+    // Nine interim responses are one too many, after 100 fields the next is.
+    std::string interim, fields = ok;
+    for (int i = 0; i < 9; ++i) interim += "HTTP/1.1 100 Continue\r\n\r\n";
+    for (int i = 0; i < 101; ++i) fields += "a: b\r\n";
+    // Extensions of one-byte chunks: 64 KiB of framing and no more.
+    std::string framed = ok + "Transfer-Encoding: chunked\r\n\r\n";
+    for (int i = 0; i < 5; ++i) framed += "1;x=" + std::string(16'000, 'y') + "\r\nz\r\n";
+    auto all = cases;
+    all.push_back({interim + ok + "\r\n", protocol});
+    all.push_back({interim.substr(interim.size() / 9) + ok + "\r\n8", "200|8"});
+    all.push_back({fields + "\r\n", large});
+    all.push_back({framed + "0\r\n\r\n", large});
+    State state;
+    for (const auto& expected : all) {
+        for (const bool bytewise : {false, true}) {
+            if (bytewise && expected.response.size() > 1000) continue;
+            for (const auto& name : {direct, threaded, std::string("localhost")}) {
+                for (const bool blocking : {false, true}) {
+                    HostCompletion answer;
+                    {
+                        Script script({expected.response}, bytewise);
+                        const auto arguments = asking(expected.method, script.url(name));
+                        if (blocking) {
+                            answer = state.registry.find("neura.http.fetch", 2)->invoke(HostRequest{0, 0, arguments, nullptr, 0});
+                        } else {
+                            auto operation = State::pending(state.begin("neura.http.fetch", 2, arguments));
+                            assert(operation);
+                            answer = drive(*operation);
+                        }
+                    }
+                    if (described(answer) == expected.answer) continue;
+                    std::cerr << expected.response.substr(0, 200) << "\n-- " << name << (bytewise ? " bytewise" : "")
+                              << (blocking ? " blocking" : "") << ": " << described(answer).substr(0, 200) << "\n";
+                    assert(false);
+                }
+            }
+        }
+    }
+}
+
+// A redirect may lead from an exchange without a thread to one with, and back.
+void redirects() {
+    State state;
+    const auto to = [](const std::string& status, const std::string& location) {
+        return "HTTP/1.1 " + status + " Go\r\nContent-Length: 0\r\nLocation: " + location + "\r\n\r\n";
+    };
+    const std::string done = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ndone";
+    const auto named = "http://" + threaded + ":PORT", numeric = "http://" + direct + ":PORT";
+    const auto run = [&](const std::string& first, std::vector<std::string> responses, const std::string& method = "GET",
+                         const std::string& body = {}) {
+        const auto count = responses.size();
+        std::vector<std::string> requests;
+        std::string answer;
+        {
+            Script script(std::move(responses), false);
+            auto operation = State::pending(state.begin("neura.http.fetch", 2, asking(method, script.url(first), body)));
+            assert(operation);
+            answer = described(drive(*operation));
+            assert(script.requests.size() == count);
+            requests = script.requests;
+        }
+        return std::pair(answer, requests);
+    };
+    for (const auto& first : {direct, threaded}) {
+        for (const auto& second : {numeric, named, std::string()}) {
+            const auto [answer, requests] = run(first, {to("302", second + "/next?a"), to("307", named + "/b"),
+                                                        to("301", numeric + "/c"), done});
+            assert(answer == "200|content-length|4|done");
+            assert(requests[1].starts_with("GET /next?a ") && requests[2].starts_with("GET /b ") &&
+                   requests[3].starts_with("GET /c "));
+        }
+        // A POST becomes a GET without its body; 307 sends it again.
+        const auto [answer, requests] = run(first, {to("307", "/again"), to("303", "/get"), done}, "POST", "body");
+        assert(answer == "200|content-length|4|done");
+        assert(requests[1].starts_with("POST /again ") && requests[1].ends_with("\r\n\r\nbody"));
+        assert(requests[2].starts_with("GET /get ") && requests[2].ends_with("Content-Length: 0\r\n\r\n"));
+        // A loop, also over the two kinds.
+        assert(run(first, {to("302", "/")}).first == "error 18");
+        std::vector<std::string> many;
+        for (int i = 0; i < 11; ++i) many.push_back(to("302", (i % 2 ? named : numeric) + "/" + std::to_string(i)));
+        assert(run(first, many).first == "error 18");
+    }
+    // The 16 of a run count the exchange once on both its ways.
+    state.services.end_run();
+    Peer peer;
+    host = direct;
+    auto operations = start(state, peer, "/left", limit - 1);
+    {
+        Script script({to("302", "http://" + threaded + ":" + std::to_string(peer.port) + "/now")}, false);
+        auto operation = State::pending(state.begin("neura.http.fetch", 2, asking("GET", script.url(direct))));
+        assert(operation && !state.fetch(peer.url("/now")));
+        assert(described(drive(*operation)) == "200|content-length|4|/now");
+    }
+    auto last = state.fetch(peer.url("/now"));
+    assert(last && described(drive(*last)) == "200|content-length|4|/now");
+    peer.release();
+    finish(operations);
+}
+
+// Bodies larger than the buffers of a connection, both ways.
+void large_bodies() {
+    State state;
+    const std::string body(8 * 1024 * 1024, 'b');
+    for (const auto& name : {direct, threaded}) {
+        Script script({"HTTP/1.1 200 OK\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body}, false);
+        auto operation = State::pending(state.begin("neura.http.fetch", 2, asking("POST", script.url(name), body)));
+        assert(operation);
+        const auto answer = drive(*operation);
+        assert(answer.success && answer.value.elements.at(2).bytes == body);
+        assert(script.requests.at(0).ends_with("\r\n\r\n" + body));
+    }
+}
+
+// What an exchange without a thread adds to its process, and when its
+// connection ends.
+void without_threads() {
+    host = direct;
+    Peer peer;
+    State state;
+    const auto before = thread_count();
+    auto operations = start(state, peer, "/left", limit);
+    assert(peer.wait_open(limit) && thread_count() == before);
+    // A cancelled one closes its connection and makes room at once.
+    for (int i = 0; i < 3; ++i) {
+        assert(!state.fetch(peer.url("/now")));
+        const auto answer = operations.begin()->second.attempt(true);
+        assert(answer && !answer->success && answer->value.bits == host_error::cancelled);
+        operations.erase(operations.begin());
+        assert(peer.wait_open(limit - 1));
+        operations.merge(start(state, peer, "/more" + std::to_string(i) + "-", 1));
+    }
+    // So does one that nobody waits for any more, and the end of the run.
+    operations.erase(operations.begin());
+    assert(peer.wait_open(limit - 1));
+    state.services.end_run();
+    assert(peer.wait_open(0));
+    assert_cancelled(operations);
+    operations.clear();
+    // A refused connection.
+    const int unused = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t size = sizeof address;
+    assert(::bind(unused, reinterpret_cast<sockaddr*>(&address), size) == 0);
+    assert(::getsockname(unused, reinterpret_cast<sockaddr*>(&address), &size) == 0);
+    auto refused = state.begin("neura.http.fetch", 2,
+                               State::get("http://127.0.0.1:" + std::to_string(ntohs(address.sin_port)) + "/"));
+    auto* answer = std::get_if<HostCompletion>(&refused);
+    const auto failure = answer ? std::move(*answer) : drive(std::get<PendingOperation>(refused));
+    assert(!failure.success && failure.value.bits == host_error::connection_refused);
+    ::close(unused);
+}
+
+// The time of an exchange starts with its request, whatever its start takes.
+void time_limits() {
+    for (const auto& name : {direct, threaded}) {
+        host = name;
+        Peer peer;
+        State state;
+        constexpr std::int64_t timeout = 60'000'000;
+        auto* service = state.registry.find("neura.http.fetch", 2);
+        auto started = service->begin(HostRequest{0, 0, asking("GET", peer.url("/left"), {}, timeout), nullptr, 1000});
+        auto& operation = std::get<PendingOperation>(started);
+        assert(operation.deadline == 1000 + timeout && !operation.attempt(false));
+        assert(peer.wait_open(1));
+        std::optional<HostCompletion> answer;
+        const auto begun = Clock::now();
+        assert(eventually([&] { return (answer = operation.attempt(false)).has_value(); }));
+        assert(!answer->success && answer->value.bits == host_error::timed_out && Clock::now() - begun < 5s);
+        assert(peer.wait_open(0));
+        const auto waited = service->invoke(HostRequest{0, 0, asking("GET", peer.url("/left"), {}, timeout), nullptr, 0});
+        assert(!waited.success && waited.value.bits == host_error::timed_out);
+        assert(peer.wait_open(0));
+        started = service->begin(HostRequest{0, 0, asking("GET", peer.url("/left"), {}, timeout), nullptr, 1000});
+        const auto expired = std::get<PendingOperation>(started).expire();
+        assert(!expired.success && expired.value.bits == host_error::timed_out && peer.wait_open(0));
+    }
+}
+
+// The run was busy past the end of the time. A response that is there by then
+// counts, but one that leads to another request is too late.
+void answers_after_a_busy_run() {
+    constexpr std::int64_t timeout = 300'000'000;
+    State state;
+    for (const auto& name : {direct, threaded}) {
+        host = name;
+        Peer peer;
+        const auto begin = [&](const std::string& url) {
+            auto operation = State::pending(state.begin("neura.http.fetch", 2, asking("GET", url, {}, timeout)));
+            assert(operation);
+            return std::move(*operation);
+        };
+        auto operation = begin(peer.url("/now"));
+        std::this_thread::sleep_for(700ms);
+        const auto answer = operation.attempt(false);
+        assert(answer && described(*answer) == "200|content-length|4|/now");
+        // Only its start is there.
+        auto part = begin(peer.url("/part"));
+        std::this_thread::sleep_for(700ms);
+        const auto failure = part.attempt(false);
+        assert(failure && !failure->success && failure->value.bits == host_error::timed_out);
+        // The end of the connection ends the one response and cuts the other one off.
+        Script closing({"HTTP/1.1 200 OK\r\n\r\nclosed", "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nclosed"}, false);
+        auto ended = begin(closing.url(name));
+        std::this_thread::sleep_for(700ms);
+        const auto whole = ended.attempt(false);
+        assert(whole && whole->success && whole->value.elements.at(2).bytes == "closed");
+        auto cut = begin(closing.url(name));
+        std::this_thread::sleep_for(700ms);
+        const auto broken = cut.attempt(false);
+        assert(broken && !broken->success && broken->value.bits == host_error::outcome_unknown);
+    }
+    Script script({"HTTP/1.1 302 Go\r\nContent-Length: 0\r\nLocation: /next\r\n\r\n"}, false);
+    auto redirected = State::pending(state.begin("neura.http.fetch", 2, asking("GET", script.url(direct), {}, timeout)));
+    assert(redirected);
+    std::this_thread::sleep_for(700ms);
+    const auto failure = redirected->attempt(false);
+    assert(failure && !failure->success && failure->value.bits == host_error::timed_out);
+}
+
+// A refused connection is reported before a request that is too large.
+void refused_before_too_large() {
+    State state;
+    const int unused = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t size = sizeof address;
+    assert(::bind(unused, reinterpret_cast<sockaddr*>(&address), size) == 0);
+    assert(::getsockname(unused, reinterpret_cast<sockaddr*>(&address), &size) == 0);
+    Peer peer;
+    for (const auto& name : {direct, threaded}) {
+        for (const auto& [port, error] : {std::pair(static_cast<int>(ntohs(address.sin_port)), host_error::connection_refused),
+                                          std::pair(peer.port, host_error::too_large)}) {
+            auto arguments = asking("GET", "http://" + name + ":" + std::to_string(port) + "/" + std::string(4000, 'p'));
+            arguments[2].elements = {{0, "x-a", {}}, {0, std::string(15'000, 'q'), {}}};
+            const auto answer =
+                state.registry.find("neura.http.fetch", 2)->invoke(HostRequest{0, 0, arguments, nullptr, 0});
+            assert(!answer.success && answer.value.bits == error);
+        }
+    }
+    ::close(unused);
+}
+
+// A peer that resets the connection during a large request ends the exchange,
+// and no SIGPIPE ends the process.
+void reset_during_a_request() {
+    State state;
+    const std::string body(8 * 1024 * 1024, 'b');
+    for (const auto& name : {direct, threaded}) {
+        const int listener = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t size = sizeof address;
+        assert(::bind(listener, reinterpret_cast<sockaddr*>(&address), size) == 0 && ::listen(listener, 1) == 0);
+        assert(::getsockname(listener, reinterpret_cast<sockaddr*>(&address), &size) == 0);
+        std::jthread peer([listener] {
+            const int stream = ::accept4(listener, nullptr, nullptr, SOCK_CLOEXEC);
+            char block[4096];
+            assert(stream >= 0 && __real_recv(stream, block, sizeof block, 0) > 0);
+            // A reset after the end of the peer's bytes is what sends SIGPIPE.
+            assert(::shutdown(stream, SHUT_WR) == 0);
+            const linger at_once{1, 0};
+            assert(::setsockopt(stream, SOL_SOCKET, SO_LINGER, &at_once, sizeof at_once) == 0);
+            ::close(stream);
+        });
+        // An exchange without a thread can meet the reset before it is pending.
+        auto begun = state.begin(
+            "neura.http.fetch", 2,
+            asking("POST", "http://" + name + ":" + std::to_string(ntohs(address.sin_port)) + "/", body));
+        auto* operation = std::get_if<PendingOperation>(&begun);
+        const auto answer = operation ? drive(*operation) : std::get<HostCompletion>(begun);
+        assert(!answer.success && answer.value.bits == host_error::outcome_unknown);
+        peer.join();
+        ::close(listener);
+    }
+}
+
 // The exit handler ends the exchanges of a state that is never destroyed. The
 // static pointers keep it reachable at exit: it is left on purpose, no leak.
 void live_at_exit() {
     static auto* const peer = new Peer;
     static auto* const state = new State;
-    static auto* const left = new Operations(start(*state, *peer, "/left", limit));
+    host = direct;
+    static auto* const left = new Operations(start(*state, *peer, "/left", limit / 2));
+    host = threaded;
+    left->merge(start(*state, *peer, "/threaded", limit / 2));
     assert(left->size() == limit && peer->wait_open(limit));
 }
 } // namespace
@@ -925,22 +1396,37 @@ int main() {
     assert(::setenv("SSL_CERT_FILE", certificate_file().c_str(), 1) == 0);
 #endif
 #ifndef __SANITIZE_THREAD__
-    fork_child();
+    for (const auto& name : {direct, threaded}) {
+        host = name;
+        fork_child();
+        many_live_at_exit();
+    }
     leave_at_exit();
-    many_live_at_exit();
 #endif
-    separate_budgets();
-    next_run_of_a_state();
-    concurrent_states();
+    for (const auto& name : {direct, threaded}) {
+        host = name;
+        separate_budgets();
+        next_run_of_a_state();
+        concurrent_states();
+        cancelled_with_a_part();
+        cancelled_beside_new_sockets();
+    }
+    // These hold the threads of the exchanges.
     tls_connects();
     cancelled_waits();
     cancelled_at_the_wait();
-    cancelled_with_a_part();
-    cancelled_beside_new_sockets();
 #ifdef NEURA_TEST_TLS
     cancelled_with_a_part_over_tls();
     cancelled_before_certificates();
 #endif
+    same_answers();
+    redirects();
+    large_bodies();
+    without_threads();
+    time_limits();
+    answers_after_a_busy_run();
+    refused_before_too_large();
+    reset_during_a_request();
 #ifdef NEURA_TEST_TLS
     std::filesystem::remove(certificate_file());
 #endif

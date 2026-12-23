@@ -5611,8 +5611,15 @@ struct ParallelScheduler::Impl {
                 coord_changed_.wait_for(lock, std::chrono::microseconds(200));
                 continue;
             }
+            // The embedder sets the interrupt word without a wake-up, so look at
+            // it now and then. This bounds the real wait only.
+            auto until = earliest_timer;
+            if (limits_.request_cancelled && !clock_->virtual_time()) {
+                constexpr std::int64_t cancel_check_ns = 10'000'000;
+                until = std::min(until.value_or(PendingOperation::no_deadline), clock_->now() + cancel_check_ns);
+            }
             provider.lock();
-            auto completed = pending.wait(earliest_timer);
+            auto completed = pending.wait(until);
             provider.unlock();
             deliver_completed(completed);
         }

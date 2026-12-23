@@ -16,7 +16,9 @@ For each input it:
 - a crash, including an AddressSanitizer or UndefinedBehaviorSanitizer report in a sanitized build;
 - a hang past 30 seconds;
 - an exception from the runtime (an internal error);
-- a difference between the two runs in the outcome, the exit status, the trap kind or the step count.
+- a difference between the two runs in the outcome, the exit status, the trap kind or the step count, and for an image with tasks also in the trap's text, the peak heap cells or the peak task count.
+
+An image with tasks runs under a quantum from 1 to 1,024 polls and a heap limit from 300 to 2^16 cells, both chosen by the iteration number and the same for the two runs, so that a turn ends and a frame's cells stop fitting at many places.
 
 Half the inputs of a campaign run with `NEURA_TIER3_VERIFY=1`. A violation of a Tier 3 verifier rule then aborts the run, which is also a finding.
 
@@ -57,7 +59,7 @@ The rest insert, erase or truncate.
 Seeds are `.nvr` files. `make-seeds.py` builds them:
 
 - the trap cases of `tests/backend/runtime-checks`, assembled;
-- a few programs, including `seeds/append-runs.nra`, whose standard-library helpers the converter turns into `append-run` exits;
+- a few programs, including `seeds/append-runs.nra`, whose standard-library helpers the converter turns into `append-run` exits, and `seeds/tasks.nra`, whose tasks loop, call and recurse;
 - `tests/backend/released/hooks030.nvr`, and one image per class hook form cut from it, which keeps the first exit of that form and turns the other hook exits into continues;
 - a copy of `corpus/`.
 

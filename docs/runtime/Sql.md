@@ -208,6 +208,10 @@ A connection is not used again after a cancel request, also when the server conf
 
 The host keeps a session per request. When the request ends, by a response, an error, a trap or the deadline, the host closes the request's cursors, rolls back its open transactions, resets each connection (`DISCARD ALL` on PostgreSQL; on SQLite, no statement left and no transaction) and returns it to its pool. A connection whose state is unknown, one that failed after `COMMIT`, and an SQLite connection a lease left with session state (see below) are closed instead. Calls a program makes after its response has been sent fail with `ConnectionLost`, because the request's channel is closed by then.
 
+On PostgreSQL the reset travels with the statement that ends the lease, when the library knows which one that is: `Pool.query_one` and `Pool.query_page` in a read-only request announce their only statement, and `Pool.begin` announces that the lease ends with the commit. `DISCARD ALL` then goes out in the same round trip, after a synchronization point of its own, so the server answers the statement or the `COMMIT` before it starts on the reset, and an error before that point does not hide the reset's own result. The connection returns to its pool only when the server has confirmed that `DISCARD ALL` and nothing was sent after it; otherwise the host sends the full reset in its own round trips, as for every other lease, and closes the connection when that fails. A statement sent on the lease after the announced end finds a reset session with the same access rights.
+
+The announcement is a value of the wait argument of `neura.sql.acquire` that the library passes and no member of `Std.Data.Sql` lets a program choose. An image made by hand can pass it, and gains nothing but an earlier reset of its own lease: the wait is the pool's S-10, a read-only lease stays read-only before and after the reset, and the host alone decides, from the server's answers, whether the connection may serve another request.
+
 A handle is a number valid in one execution; a number the session did not hand out, or one already released, is `InvalidInput`.
 
 ### Read-only requests
@@ -292,7 +296,7 @@ The SQL services are host services like any other: with `--record-dir` each requ
 | Service | Arguments | Success |
 | --- | --- | --- |
 | `neura.sql.pool` | Pool name | none; `NotFound` (1) without such a pool |
-| `neura.sql.acquire` | Pool name, wait in nanoseconds (`int64`; 0 or less: the pool's S-10) | Connection handle (`int64`) |
+| `neura.sql.acquire` | Pool name, wait in nanoseconds (`int64`; 0 or less: the pool's S-10; -2^63+1 and -2^63+2 also announce that the lease ends with its first statement or with the commit of its transaction) | Connection handle (`int64`) |
 | `neura.sql.release` | Connection handle | none |
 | `neura.sql.begin`, `commit`, `rollback` | Connection handle | none |
 | `neura.sql.execute` | Connection handle, SQL text, values | Affected rows (`int64`) |

@@ -1405,7 +1405,7 @@ public:
                     if (mask == ~std::uint64_t{0}) {
                         if (track_gc_writes_) {
                             for (std::size_t b = 0; b < 64; ++b) {
-                                live_charge += page_charge(1 + entries[w * 64 + b]->count);
+                                live_charge += Page::contribution(entries[w * 64 + b]);
                             }
                         }
                         continue;
@@ -1416,7 +1416,7 @@ public:
                             entries[base + b] = nullptr;
                             if (flat_page) flat_page[base + b] = nullptr;
                         } else if (track_gc_writes_) {
-                            live_charge += page_charge(1 + entries[base + b]->count);
+                            live_charge += Page::contribution(entries[base + b]);
                         }
                     }
                 }

@@ -1,7 +1,13 @@
-// A request with tasks (tests/backend/reuse_tests.cpp): no state is kept of it.
+// One request with tasks of tests/backend/reuse_tests.cpp: the line it reads
+// names, letter by letter, what the request does. Whatever ran before on the
+// same runner, a request must behave as the first one of a new process.
 import * from Std.Core.Result;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Guarded as guards;
+import Std.Concurrent.Timer as timers;
 import Std.Io.Console as console;
 import Std.Program as program;
+import Std.Time.Duration as durations;
 
 let Table = class (
     export static last row: int[] = [2, 3, 5];
@@ -18,19 +24,198 @@ const churn = func(rounds: int) -> int {
     return total;
 };
 
+const element = func(index: int) -> int {
+    last row = [1, 2, 3];
+    return row[index];
+};
+
+const send_all = func(count: int, out: channels.Sender<int>) -> int {
+    let sent = 0;
+    for (let i = 0; i < count; i++) {
+        if (out.send(i * i) == channels.SendOutcome.Sent) {
+            sent += 1;
+        }
+    }
+    return sent;
+};
+
+const receive_all = func(count: int, from: channels.Receiver<int>) -> int {
+    let total = 0;
+    for (let i = 0; i < count; i++) {
+        total += match (from.receive()) {
+            channels.Received.Value(value) => value,
+            channels.Received.Closed => 1000,
+            channels.Received.Cancelled => 100000,
+        };
+    }
+    return total;
+};
+
+const add_all = func(rounds: int, shared: guards.Guarded<List<int>>) {
+    for (let i = 0; i < rounds; i++) {
+        shared.with<int>(func(items: List<int>) -> int {
+            items.append(i);
+            return items.length;
+        });
+    }
+};
+
+const quiet = func(rounds: int) {
+    churn(rounds);
+};
+
+const nested = func(depth: int) -> int {
+    if (depth == 0) {
+        return 1;
+    }
+    let total = 0;
+    scope {
+        spawn quiet(depth);
+        last left = spawn nested(depth - 1);
+        last right = spawn nested(depth - 1);
+        total = left.join() + right.join();
+    }
+    return total;
+};
+
+const leave = func(status: int) {
+    program.Process.exit(status);
+};
+
+const timer = func(millis: int64) -> timers.Timer => match (timers.after(durations.of_millis(millis))) {
+    Result.Ok(made) => made,
+    Result.Err(_) => new timers.Timer(0),
+};
+
 let Main = module:program.Entry (
+    let counter: int = 0;
+    let kept: List<string> = new;
+
+    // The first of a timer and a channel that nothing is sent on.
+    let race = func(millis: int64) -> string {
+        last ends = channels.open<int>(1);
+        last alarm = timer(millis);
+        let first = "";
+        select {
+            let _ = alarm.wait() => {
+                first = "timer";
+            },
+            let _ = ends[1].receive() => {
+                first = "channel";
+            },
+        }
+        return first;
+    };
+
+    // Arms a timer that has not fired when the request ends.
+    let arm = func(millis: int64) -> string {
+        last alarm = timer(millis);
+        let first = "";
+        select {
+            let _ = alarm.wait() => {
+                first = "timer";
+            },
+            _ => {
+                first = "nothing";
+            },
+        }
+        return first;
+    };
+
+    let act = func(name: string) {
+        counter += 1;
+        if (name == "j") {
+            let total = 0;
+            scope {
+                last first = spawn churn(counter * 3);
+                last second = spawn churn(400);
+                total = first.join() + second.join() + Table.row[1];
+            }
+            console.print_line("joined " + total.to_string());
+        } else if (name == "c") {
+            last ends = channels.open<int>(2);
+            let total = 0;
+            scope {
+                last sent = spawn send_all(20, ends[0]);
+                last received = spawn receive_all(20, ends[1]);
+                total = sent.join() + received.join();
+            }
+            console.print_line("channel " + total.to_string());
+        } else if (name == "u") {
+            // The channel keeps what nobody receives.
+            last ends = channels.open<int>(5);
+            console.print_line("unread " + send_all(5, ends[0]).to_string());
+        } else if (name == "g") {
+            last shared = guards.create<List<int>>(func -> List<int> {
+                last none: List<int> = new;
+                return none;
+            });
+            scope {
+                spawn add_all(30, shared);
+                spawn add_all(40, shared);
+            }
+            console.print_line("guarded " + shared.with<int>(func(items: List<int>) -> int => items.length).to_string());
+        } else if (name == "t") {
+            console.print_line("race " + race(5));
+        } else if (name == "a") {
+            console.print_line("armed " + arm(60000));
+        } else if (name == "o") {
+            // The scope's time ends while its task waits.
+            last ends = channels.open<int>(0);
+            let total = 0;
+            scope (limited) {
+                let _ = limited.cancel_after(durations.of_millis(3));
+                last received = spawn receive_all(2, ends[1]);
+                total = received.join();
+            }
+            console.print_line("out of time " + total.to_string());
+        } else if (name == "i") {
+            // The scope ends long before its time does.
+            let total = 0;
+            scope (limited) {
+                let _ = limited.cancel_after(durations.of_millis(60000));
+                last made = spawn churn(5);
+                total = made.join();
+            }
+            console.print_line("in time " + total.to_string());
+        } else if (name == "n") {
+            console.print_line("nested " + nested(3).to_string());
+        } else if (name == "k") {
+            kept.append("kept " + counter.to_string());
+        } else if (name == "p") {
+            for (let i = 0; i < kept.length; i++) {
+                console.print_line(kept[i]);
+            }
+            console.print_line("count " + counter.to_string());
+        } else if (name == "G") {
+            console.print_line("much garbage " + churn(30000).to_string());
+        } else if (name == "x") {
+            scope {
+                spawn receive_all(1, channels.open<int>(0)[1]);
+                spawn leave(9);
+                spawn churn(1000);
+            }
+        } else if (name == "X") {
+            leave(7);
+        } else if (name == "f") {
+            scope {
+                spawn receive_all(1, channels.open<int>(0)[1]);
+                last value = spawn element(counter + 2);
+                console.print_line(value.join().to_string());
+            }
+        } else if (name == "d") {
+            console.print_line(receive_all(1, channels.open<int>(0)[1]).to_string());
+        }
+    };
+
     export let main = func(args: string[]) -> program.ExitCode {
         last line = match (console.read_line()) {
             Result.Ok(read) => read ?? "",
             Result.Err(_) => "",
         };
-        let total = 0;
-        scope {
-            last first = spawn churn(line.byte_length);
-            last second = spawn churn(40);
-            total = first.join() + second.join() + Table.row[1];
+        for (let i = 0; i < line.byte_length; i++) {
+            act(line.slice(i, i + 1));
         }
-        console.print_line("total " + total.to_string());
-        return program.ExitCode.Ok;
+        return program.ExitCode.Status(counter);
     };
 );

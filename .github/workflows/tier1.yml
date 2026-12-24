@@ -202,7 +202,7 @@ jobs:
   # no tests) and measures the reference web bundle against B-W3.
   standalone-deployment:
     name: Standalone deployment (Linux x86-64)
-    needs: [build-and-test, browser-runtime]
+    needs: browser-runtime
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -360,32 +360,19 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Interpreter-only Windows uses the same scale as macOS/arm64. The suite
-  # is split into four jobs of one build each (docs/ContinuousIntegration.md,
-  # "Test inventories"): shards 1 and 2 share the entries by their measured
-  # Windows times, and shards 3 and 4 the crypto suites that had never run
-  # on Windows before 0.3.1, whose times are still estimates.
-  build-and-test-windows:
-    name: Build and test (Windows x86-64, shard ${{ matrix.shard }} of 4)
+  # One build for all Windows test shards. The build directory goes to them as
+  # an artifact without the object files; it runs only at the path it was built
+  # at, which is the same on every hosted runner.
+  build-windows:
+    name: Build (Windows x86-64)
     needs: browser-runtime
     runs-on: windows-2022
-    timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
+    timeout-minutes: 60
     env:
       INVENTORY: tests/inventory/tier1-windows-msvc.txt
-      WEIGHTS: tests/inventory/windows-weights.txt
-      DEDICATED: "^stdlib-crypto-(asymmetric|advanced|pqc)"
-      SHARD: ${{ matrix.shard }}
-      SHARDING: --shards 4 --dedicated-shards 2
-      # The crypto shards' entries only compute: they run as many at a time
-      # as the build uses processors, so none waits for a processor.
-      PARALLEL: ${{ matrix.shard >= 3 && '4' || '6' }}
+    outputs:
+      desktop: ${{ steps.desktop.outputs.ready }}
     steps:
-      - name: Record when the job started
-        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - name: Keep LF line endings before checkout
         shell: pwsh
         run: git config --global core.autocrlf false
@@ -396,17 +383,6 @@ jobs:
           submodules: recursive
       - name: Select the Windows build environment
         uses: ./.github/actions/windows
-      - name: Run the repository checks on Windows
-        if: ${{ matrix.shard == 1 }}
-        run: |
-          python scripts/test-checks.py
-          python scripts/check-workflows.py
-          python scripts/check-docs.py
-          python scripts/check-diagnostics.py
-          python scripts/update-stdlib-wiki-api.py --check
-          python scripts/generate-wiki.py --check
-          python scripts/gen-kernels.py --check
-          python scripts/build-site.py --check
       # The desktop tests (docs/apps/Desktop.md) need the locked Electron
       # engine, Node 22 or later and Pillow. When this step cannot provide
       # them it leaves the four desktop tests unregistered instead of stopping
@@ -438,14 +414,13 @@ jobs:
           import os
           from pathlib import Path
           import shutil
-          import tempfile
           import tomllib
           import urllib.request
           import zipfile
 
           lock = tomllib.loads(Path("hosts/desktop/engine.lock").read_text(encoding="utf-8"))
           target = lock["targets"]["win32-x64"]
-          directory = Path(tempfile.mkdtemp(prefix="neura-electron-", dir=os.environ["RUNNER_TEMP"]))
+          directory = Path(os.environ["RUNNER_TEMP"])
           archive = directory / target["archive"]
           release = lock["engine"]["checksums"].rsplit("/", 1)[0]
           with urllib.request.urlopen(f"{release}/{archive.name}", timeout=120) as download, archive.open("wb") as stream:
@@ -454,7 +429,8 @@ jobs:
               digest = hashlib.file_digest(stream, "sha256").hexdigest()
           if digest != target["sha256"]:
               raise SystemExit(f"Unexpected SHA-256 for {archive.name}: {digest}")
-          engine = directory / "engine"
+          # In the workspace: the shards get it with the build directory, at this path.
+          engine = Path("build/desktop-engine").resolve()
           with zipfile.ZipFile(archive) as contents:
               contents.extractall(engine)
           print(f"Verified {archive.name} SHA-256 {digest}")
@@ -483,14 +459,6 @@ jobs:
             "$($info.ProductName) $($info.ProductVersion): $browser" | Tee-Object -Append build/browsers.txt
           }
           "NEURA_TEST_BROWSERS=$($browsers -join ';')" >> $env:GITHUB_ENV
-      # The web checks serve their pages with Python's file host, whose media types come from the
-      # platform's own tables (on Windows, the registry); a module script served as text/plain or
-      # application/octet-stream is refused by every browser. The log shows what this runner serves.
-      - name: Report the media types of Python's file host
-        shell: pwsh
-        run: >
-          python -c "import mimetypes, sys; print(sys.version); [print(e, mimetypes.guess_type('x' + e)) for e in
-          ('.html', '.js', '.mjs', '.wasm', '.css', '.json', '.nvr')]"
       - name: Configure
         shell: pwsh
         run: >
@@ -527,6 +495,134 @@ jobs:
           python scripts/check-core-closure.py build-windows-msvc
           sh scripts/check-kernels.sh build-windows-msvc
           python scripts/check-windows-binaries.py build-windows-msvc
+      - name: Build an image for the runtime-only job
+        run: build-windows-msvc/neura.exe build examples/hello-world/hello-world.nra -o hello-windows.nvr
+      - name: Upload the runtime-only input
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-runtime-input
+          path: hello-windows.nvr
+          if-no-files-found: error
+      # The tests need the binaries, libraries and generated files of the build,
+      # not its objects. zstd is on the runner image.
+      - name: Pack the build directory
+        run: |
+          tar -cf - --exclude='*.obj' --exclude='.ninja_deps' --exclude='build-windows-msvc/vcpkg_installed/vcpkg' \
+            build-windows-msvc build | zstd -T0 -3 -q -o build-windows.tar.zst
+          ls -l build-windows.tar.zst
+      - name: Upload the build directory
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-windows
+          path: build-windows.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload the build evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tier1-windows-build
+          path: |
+            build/browsers.txt
+            build-windows-msvc/build.log
+            build-windows-msvc/ctest-inventory.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Require the registered tests to match the inventory
+        if: ${{ !cancelled() }}
+        run: python scripts/check-test-inventory.py registered "$INVENTORY" build-windows-msvc/ctest-inventory.json
+      - name: Require the desktop tests to have been registered
+        if: ${{ !cancelled() && steps.desktop.outputs.ready != 'true' }}
+        shell: pwsh
+        env:
+          REASON: ${{ steps.desktop.outputs.reason || 'the preparation step failed; see its log.' }}
+        run: |
+          Write-Output "::error::desktop-native-child, desktop-shell, desktop-app and desktop-package did not run: $env:REASON"
+          exit 1
+
+  # The Windows suite, on the build of the job above. Interpreter-only Windows
+  # uses the same time scale as macOS/arm64. Shards 1 to 7 share the entries by
+  # their measured Windows times, and shards 8 to 12 the crypto suites
+  # (docs/ContinuousIntegration.md, "Test inventories").
+  test-windows:
+    name: Test (Windows x86-64, shard ${{ matrix.shard }} of 12)
+    needs: build-windows
+    runs-on: windows-2022
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    env:
+      INVENTORY: tests/inventory/tier1-windows-msvc.txt
+      WEIGHTS: tests/inventory/windows-weights.txt
+      DEDICATED: "^stdlib-crypto-(asymmetric|advanced|pqc)"
+      SHARD: ${{ matrix.shard }}
+      SHARDING: --shards 12 --dedicated-shards 5
+      # The crypto shards' entries only compute: they run as many at a time
+      # as the build uses processors, so none waits for a processor.
+      PARALLEL: ${{ matrix.shard >= 8 && '4' || '6' }}
+    steps:
+      - name: Record when the job started
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Keep LF line endings before checkout
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - name: Check out the repository and its submodule
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - name: Select the Windows build environment
+        uses: ./.github/actions/windows
+      - name: Run the repository checks on Windows
+        if: ${{ matrix.shard == 1 }}
+        run: |
+          python scripts/test-checks.py
+          python scripts/check-workflows.py
+          python scripts/check-docs.py
+          python scripts/check-diagnostics.py
+          python scripts/update-stdlib-wiki-api.py --check
+          python scripts/generate-wiki.py --check
+          python scripts/gen-kernels.py --check
+          python scripts/build-site.py --check
+      # The packages of the desktop tests; the engine itself comes with the build.
+      - name: Install the packages of the desktop tests
+        run: |
+          python -m pip install --only-binary=:all: Pillow==12.1.1
+      - name: Download the build directory
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-windows
+      - name: Unpack the build directory
+        run: |
+          zstd -d -q -c build-windows.tar.zst | tar -xf -
+          rm build-windows.tar.zst
+          test -x build-windows-msvc/neura.exe
+      # The web checks run in the runner's Edge and Chrome; their versions go
+      # into the job's log and evidence.
+      - name: Find Edge and Chrome
+        shell: pwsh
+        run: |
+          $browsers = @(
+            "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+            "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+          )
+          foreach ($browser in $browsers) {
+            if (-not (Test-Path -LiteralPath $browser)) { throw "Missing browser: $browser" }
+            $info = (Get-Item -LiteralPath $browser).VersionInfo
+            "$($info.ProductName) $($info.ProductVersion): $browser"
+          }
+          "NEURA_TEST_BROWSERS=$($browsers -join ';')" >> $env:GITHUB_ENV
+      # The web checks serve their pages with Python's file host, whose media types come from the
+      # platform's own tables (on Windows, the registry); a module script served as text/plain or
+      # application/octet-stream is refused by every browser. The log shows what this runner serves.
+      - name: Report the media types of Python's file host
+        shell: pwsh
+        run: >
+          python -c "import mimetypes, sys; print(sys.version); [print(e, mimetypes.guess_type('x' + e)) for e in
+          ('.html', '.js', '.mjs', '.wasm', '.css', '.json', '.nvr')]"
       - name: Check standalone deployment on Windows
         if: ${{ matrix.shard == 1 }}
         shell: pwsh
@@ -534,7 +630,7 @@ jobs:
           $edge, $chrome = $env:NEURA_TEST_BROWSERS -split ';'
           python -X utf8 tests/project/standalone.py --neura build-windows-msvc/neura.exe --wasm build/wasm-runtime --browser "$edge" --browser "$chrome"
       # The shard's tests: a pure function of the inventory and the weights,
-      # so the four shards run every inventoried entry once between them
+      # so the shards run every inventoried entry once between them
       # (CTest adds the fixture setups, such as stdlib-install, to each).
       - name: Select this shard's tests
         id: select
@@ -557,19 +653,6 @@ jobs:
         run: >
           python scripts/check-test-inventory.py ran "$INVENTORY" build-windows-msvc/ctest-inventory.json
           build-windows-msvc/ctest-junit.xml $SHARDING --shard "$SHARD" --weights "$WEIGHTS" --dedicated "$DEDICATED"
-      - name: Require the registered tests to match the inventory
-        if: ${{ !cancelled() }}
-        run: python scripts/check-test-inventory.py registered "$INVENTORY" build-windows-msvc/ctest-inventory.json
-      - name: Build an image for the runtime-only job
-        if: ${{ matrix.shard == 1 }}
-        run: build-windows-msvc/neura.exe build examples/hello-world/hello-world.nra -o hello-windows.nvr
-      - name: Upload the runtime-only input
-        if: ${{ matrix.shard == 1 }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-runtime-input
-          path: hello-windows.nvr
-          if-no-files-found: error
       - name: Upload the build and test evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -577,20 +660,11 @@ jobs:
           name: tier1-windows-shard-${{ matrix.shard }}
           path: |
             build/browsers.txt
-            build-windows-msvc/build.log
             build-windows-msvc/ctest-inventory.json
             build-windows-msvc/ctest-junit.xml
             build-windows-msvc/Testing/Temporary/LastTest.log
           if-no-files-found: warn
           retention-days: 30
-      - name: Require the desktop tests to have been registered
-        if: ${{ !cancelled() && steps.desktop.outputs.ready != 'true' }}
-        shell: pwsh
-        env:
-          REASON: ${{ steps.desktop.outputs.reason || 'the preparation step failed; see its log.' }}
-        run: |
-          Write-Output "::error::desktop-native-child, desktop-shell, desktop-app and desktop-package did not run: $env:REASON"
-          exit 1
 
   # Windows with TLS and HTTP/2 over the pinned server components, in a job of
   # its own: the windows-msvc shards above configure without them. Tier 1
@@ -821,7 +895,7 @@ jobs:
 
   runtime-only-windows:
     name: Runtime-only build (Windows x86-64)
-    needs: build-and-test-windows
+    needs: build-windows
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
@@ -858,9 +932,7 @@ jobs:
 
   # The memory-safety case's entries under the address and undefined-behavior
   # sanitizers (docs/design/MemorySafety031.md, gap 7), configured as Tier 2's
-  # sanitizer shards. By the times of Tier 2 run 46216579390 (a664b732): at
-  # most 20 minutes from the job's start to its first test, and 895 s of
-  # these entries' CTest time if they ran one at a time, so about 35 minutes.
+  # sanitizer shards.
   # It is not in the Tier 1 aggregator yet: a branch rule requires it once it
   # has run green.
   sanitizer-core:
@@ -900,18 +972,19 @@ jobs:
           "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined"
           "-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=address,undefined"
 
+      # Only what the entries below run.
       - name: Build
-        run: cmake --build build --parallel "$(nproc)" 2>&1 | tee build/build.log
+        run: cmake --build build --parallel "$(nproc)" --target neura neura_backend_tests neurad 2>&1 | tee build/build.log
 
       # The loader, heap and runtime checks, the Tier 3 verifier's entry,
       # host completions, the scheduler under its limits, the Pointer
       # contract, parallel items and the service's isolation of launches.
-      # Seconds in run 46216579390: backend-host 29,
-      # backend-tier3-check 9, concurrency-schedules 26,
-      # concurrency-tiers-schedules 93, concurrency-monitors 69,
-      # concurrency-tiers-monitors 96, pointer-qualification 201,
-      # pointer-unused-import 24, backend-vm 36, backend-heap 4,
-      # backend-format 27, service-isolation 17, backend-concurrency 266.
+      # Seconds in run 49089574669: pointer-qualification 1,530 and
+      # backend-heap 1,509 (both before they were shortened),
+      # backend-concurrency 900, backend-vm 415, concurrency-tiers-monitors
+      # 225, concurrency-monitors 219, concurrency-tiers-schedules 105,
+      # backend-host 79, backend-format 58, pointer-unused-import 47,
+      # concurrency-schedules 47, service-isolation 23, backend-tier3-check 13.
       # backend-tier3 (5,373 s) and program-fuzz (3,878 s)
       # do not fit and stay in the shards; image-fuzz-corpus and
       # image-fuzz-append-runs had no measured time there.
@@ -949,7 +1022,8 @@ jobs:
       - runtime-only
       - browser-runtime
       - standalone-deployment
-      - build-and-test-windows
+      - build-windows
+      - test-windows
       - build-and-test-windows-tls
       - runtime-only-windows
     runs-on: ubuntu-24.04

@@ -1,5 +1,5 @@
 # Tier 1, Windows x86-64 (tier1.yml build-and-test-windows): the windows-msvc preset with frame hooks and the
-# locked desktop engine. The four shards run these entries between them.
+# locked desktop engine. The test shards run these entries between them.
 # The exact CTest entries this configuration registers (docs/ContinuousIntegration.md, "Test inventories").
 # Derived from the ctest-inventory.json of Tier 1 run 46180544901 at 7fd1208d, plus the nine
 # split entries of stdlib-character, -crypto-asymmetric and -crypto-advanced, and with

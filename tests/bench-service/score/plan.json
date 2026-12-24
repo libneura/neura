@@ -1,9 +1,15 @@
 {
-  "plan": "neura-vs-java-score-v9",
+  "plan": "neura-vs-java-score-v10",
+  "changes_in_v10": {
+    "when": "2026-12-24, before any W6 trial and any run of Neura; the sizing of the Java servers had begun, and nothing here concerns it",
+    "w6_floor": "counts correct answers from the send, in time or late against the due time. A review measured Tomcat, healthy, at 198,657 correct answers/s in the flood, of which only 50,694/s were within 1 s of the due time, with a floor of 54,654/s: the slots had waited in the generator for a free connection. The due time stays the measure in the two normal phases",
+    "w6_overloaded": "slots expired unsent, or were refused, or more than the closed-loop peak was sent; before, only the last. An engine that carries less over 2,048 connections than over 64 is overloaded too. New: the generator must have offered 99% of the flood",
+    "w6_java": "whatever fails or is invalid in Java's W6 trial is a note",
+    "pool_exhausted": "Neura's W2 and W7 programs answer 503, not 500, if 64 requests wait for a connection already, as the Java services do; before, that counted as a wrong answer of Neura only. A connection not given within 1 s stays a 500 on all sides"
+  },
   "changes_in_v9": {
     "when": "2026-12-24, about an hour after v8, by reviews of v7 and v8; still no trial measured under any plan since v4",
     "w6_java": "a flood that did not overload a Java server is a note on that server. In v8 it voided the round for Neura too, although Java's result decides nothing there",
-    "w6_open": "the floor of 0.8 x C within 1 s of the due time is under test with healthy and faulty servers and may change before any W6 trial; W6 rows are recorded only after that",
     "identity": "a row now carries the PostgreSQL release (W2, W7), and instead of the hash of all of score.py that of the code its trial runs, so that a change to the report or to W6 does not void the sizing of another workload",
     "bias_model": "the simulated scatter is widened by 1.13, since deviations from the median of three understate it",
     "w3": "stays at 64 connections: a review measured Tomcat at 8,040/s with 64 and 7,927/s with 256, Helidon at 8,379/s and 8,629/s, less apart than the ladder resolves, and with 256 the closed loop's p99 was about 50 ms"
@@ -232,7 +238,7 @@
   },
   "workload_scores": {
     "w5": "total PSS of the service's process tree (one-shot workers included) holding 10,000 open idle connections, each probed before and after; ratio Java's total / Neura's; the increment over the total before the connections is reported, not scored; an engine that does not hold them all gets the gate result",
-    "w6": "a gate, no rate. C is the engine's own W1 sustainable rate and P its own W1 closed-loop peak: 20 s at 0.8C, 20 s at w6_overload_factor x P, 20 s at 0.8C. If not more than P went out on the wire, W6 is not measurable. It passes if the service does not crash, gives no wrong answer, answers all but w6_max_broken_fraction_exclusive of the flood's requests that were sent within w6_answer_ms (503 and 429 are answers), gives at least w6_min_goodput_over_capacity x C correct answers/s within w6_answer_ms of their due time meanwhile, stays under w6_max_pss_mib during the flood without growing by more than 5% and 16 MiB from its third to its last quarter, and meets W1's limits in the one-second bins of the third phase from at most the fifth second to the end, with 99% of that phase answered. Passing counts as a ratio of 1; Neura failing means no score; Java's result is printed and changes nothing",
+    "w6": "a gate, no rate. C is the engine's own W1 sustainable rate and P its own W1 closed-loop peak: 20 s at 0.8C, 20 s at w6_overload_factor x P, 20 s at 0.8C. If the generator offered less than 99% of the flood, or no slot expired unsent or was refused and not more than P went out on the wire, W6 is not measurable. It passes if the service does not crash, gives no wrong answer, answers all but w6_max_broken_fraction_exclusive of the flood's requests that were sent within w6_answer_ms (503 and 429 are answers), gives at least w6_min_goodput_over_capacity x C correct answers/s meanwhile, however long their slots waited in the generator, stays under w6_max_pss_mib during the flood without growing by more than 5% and 16 MiB from its third to its last quarter, and meets W1's limits in the one-second bins of the third phase from at most the fifth second to the end, with 99% of that phase answered. Passing counts as a ratio of 1; Neura failing means no score; Java's result is printed and changes nothing",
     "w9": "highest offered streams/s of the W9 ladder meeting per-class first-byte p99 <= 150 ms, fast completion p99 <= 1200 ms, paced completion p99 <= 5000 ms and failure < 0.001",
     "w10": "the W10 mix (7 light, 5 auth, 4 digest, 3 fan-out, 1 128 KiB stream per 20) on the ladder; this replaces the 24 h fixed-offer soak, which is not run"
   },

@@ -1,4 +1,5 @@
 import Std.App as app;
+import Std.Core.Error as errors;
 import Std.Core.Int32 as integers;
 import Std.Core.Optional as optional;
 import Std.Data.Sql as sql;
@@ -28,6 +29,11 @@ let WriteServer = module:program.Entry (
 
     let failure = func -> app.Response => app.json(500, "{\"error\":\"database\"}");
 
+    // 503 if too many requests wait for a connection already, as the Java services say it.
+    let refused = func(problem: errors.Error) -> app.Response =>
+        if (optional.value_or<sql.ErrorKind>(sql.kind_of(problem), sql.ErrorKind.Other) == sql.ErrorKind.PoolExhausted)
+            app.json(503, "{\"error\":\"pool\"}") else failure();
+
     // close() rolls back on every early exit and returns the pool lease.
     let route = func(pool: sql.Pool, request: app.Request) -> Result<app.Response> {
         last id = match (integers.parse(request.query)) {
@@ -40,7 +46,7 @@ let WriteServer = module:program.Entry (
             return Result<app.Response>.Ok(app.json(400, "{\"error\":\"invalid\"}"));
         }
         return match (pool.begin()) {
-            Result.Err(_) => Result<app.Response>.Ok(failure()),
+            Result.Err(problem) => Result<app.Response>.Ok(refused(problem)),
             Result.Ok(tx) => perform_and_close(tx, path, id),
         };
     };

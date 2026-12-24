@@ -1,5 +1,7 @@
 import Std.App as app;
+import Std.Core.Error as errors;
 import Std.Core.Int32 as integers;
+import Std.Core.Optional as optional;
 import Std.Data.Sql as sql;
 import Std.Program as program;
 import * from Std.Core.Result;
@@ -14,6 +16,11 @@ let RecordServer = module:program.Entry (
             route(pool, request))),
     };
 
+    // 503 if too many requests wait for a connection already, as the Java services say it.
+    let refused = func(problem: errors.Error) -> app.Response =>
+        if (optional.value_or<sql.ErrorKind>(sql.kind_of(problem), sql.ErrorKind.Other) == sql.ErrorKind.PoolExhausted)
+            app.text(503, "") else app.text(500, "database read failed");
+
     let route = func(pool: sql.Pool, request: app.Request) -> Result<app.Response> {
         if (request.method != "GET" || request.path != "/record") {
             return Result<app.Response>.Ok(app.text(400, "invalid request"));
@@ -26,7 +33,7 @@ let RecordServer = module:program.Entry (
             return Result<app.Response>.Ok(app.text(400, "invalid request"));
         }
         return match (pool.query_one("SELECT points, balance FROM bench_w2.records WHERE id = $1::int4", id as int64)) {
-            Result.Err(_) => Result<app.Response>.Ok(app.text(500, "database read failed")),
+            Result.Err(problem) => Result<app.Response>.Ok(refused(problem)),
             Result.Ok(row) => match (row.int64("points")) {
                 Result.Err(_) => Result<app.Response>.Ok(app.text(500, "database read failed")),
                 Result.Ok(points) => match (row.int64("balance")) {

@@ -261,8 +261,9 @@ two phases of 20 s at 0.8 of its W1 rate, over 2,048 connections. Neura passes i
 
 - it does not crash and gives no wrong answer;
 - 99% of the requests that were sent get an answer within 1 s, a 503 or 429 included;
-- correct answers within 1 s of their due time go on at 0.8 of its W1 rate or more, so
-  that refusing all is no pass;
+- correct answers go on at 0.8 of its W1 rate or more, so that refusing all is no pass
+  (counted from the send: a review saw a healthy Tomcat give 199,000/s in the flood, but
+  only 51,000/s within 1 s of the due time, as the slots had waited in the generator);
 - its memory stays under 3 GiB during the flood and does not grow in its last quarter
   (5% and 16 MiB allowed), sampled once a second over the process tree;
 - it is healthy again by the rule of `../w6/README.md`: one-second bins within W1's
@@ -273,8 +274,10 @@ it above parity. If Neura fails there is no score. How Java did is printed and c
 nothing.
 
 A slot that finds every connection busy is never sent, so a service that only holds its
-connections would look patient. Therefore more than the engine's own closed-loop peak
-must have gone out on the wire; otherwise W6 is not measurable, which is not a pass.
+connections would look patient; the floor above fails it. The generator must have offered
+99% of the flood, and slots must have expired or been refused, or more than the engine's
+own closed-loop peak must have been sent; otherwise W6 is not measurable, which is not a
+pass. If that happens to Java it is a note.
 The control covers the two normal phases. It cannot cover the flood: a trivial server
 with the service's two cores reaches about twice Tomcat's peak, not three times as much.
 There the generator has to be on time, as in every window, and to count every slot.
@@ -328,6 +331,10 @@ After the rounds, W1 is run at 20,000, 40,000 and 60,000 requests/s and W9 at 60
 streams/s, every engine in one hold per round, with the control at the same rates.
 The report prints p99, closed loop and CPU per request in a table of their own. They
 are no part of a score. W9's closed loop is not shown: it is the generator's.
+
+The report also lists every Java server's best sizing trial. A review found W8 on Helidon
+beyond this machine's generator, like W1; such a workload is not measurable against the
+fastest server, and that table is the only place where its rate appears.
 
 Part of W1's latency here is the generator's side. A reviewer gave Tomcat one CPU and
 the generator three, and it sustained 104,000/s, against 58,000-61,000/s with two and
@@ -397,6 +404,11 @@ high, up to +1.2% there. Two sides that scatter differently still differ, in eit
 direction. So the report runs the ladder on a model of each side with the scatter
 measured (widened by 1.13, because deviations from the median of three understate it), and 1.50x is claimed only if the lower end of the interval, less that
 difference summed over the workloads and at least 4%, is above it.
+
+W2 and W7 must refuse alike. On all four engines 8 requests use the database and 64 wait;
+one more gets a 503, which counts as a refusal, and one that waits for 1 s a 500, which
+counts as a wrong answer. `test_stall.py` stops PostgreSQL for a moment under each engine
+and compares what the clients saw.
 
 The model draws every window independently. A disturbance that lasts over several steps
 is not in it.

@@ -774,19 +774,31 @@ def overload(load, capacity, peak):
     if found is None:
         raise Invalid(f"no valid overload window: {flaws(discarded[-1]['phases'][:2])}")
     record["overload"] = found
-    sent = on_wire(found["phases"][1]) / seconds
-    if sent <= peak and not os.environ.get("SCORE_SMOKE"):
-        # Java's result decides nothing in W6, so it must not void Neura's either.
-        record["not_overloaded" if is_java(load.engine) else "invalid"] = (f"only {sent:.0f}/s of the flood were sent, not more than the closed-loop peak of {peak:.0f}/s: "
-                             "the engine was not overloaded")
+    why = not_overloaded(found["phases"][1], peak)
+    if why and not os.environ.get("SCORE_SMOKE"):
+        # Java's result decides nothing in W6, so it must not void Neura's either (see results()).
+        record["not_overloaded" if is_java(load.engine) else "invalid"] = why
     return record
+
+
+def not_overloaded(flood, peak):
+    """Why a flood proves nothing: the generator did not offer it, or the engine took all of it
+    at a rate that it reaches anyway."""
+    seconds = PLAN["w6_phase_seconds"]
+    offered = PLAN["w6_overload_factor"] * peak
+    if flood["sent"] < PLAN["min_achieved_over_offered"] * offered * seconds:
+        return f"the generator offered {flood['sent'] / seconds:.0f}/s of the flood of {offered:.0f}/s"
+    if on_wire(flood) == flood["sent"] and not flood["rejected"] and on_wire(flood) / seconds <= peak:
+        return f"no slot expired unsent or was refused, and no more than the closed-loop peak of {peak:.0f}/s was sent"
+    return None
 
 
 def overload_failures(row):
     """Why a W6 trial does not pass; W6 is a gate and has no rate of its own."""
-    flood, found = row["overload"]["phases"][1], []
-    if "not_overloaded" in row:
-        found.append(row["not_overloaded"])
+    found = [row["not_overloaded"]] if "not_overloaded" in row else []
+    if "overload" not in row:
+        return found or ["no overload was measured"]
+    flood = row["overload"]["phases"][1]
     wire = max(1, on_wire(flood))
     if any(p.get("incorrect") for p in row["overload"]["phases"]):
         found.append("answers that are neither correct nor a 503 or 429")
@@ -795,10 +807,10 @@ def overload_failures(row):
         found.append(f"{broken:.1%} of the requests sent under overload got no answer in {PLAN['w6_answer_ms']} ms "
                      "or a broken connection")
     floor = PLAN["w6_min_goodput_over_capacity"] * row["capacity"]
-    if flood["ok_per_second"] < floor:
-        found.append(f"only {flood['ok_per_second']:.0f} correct answers/s within {PLAN['w6_answer_ms']} ms "
-                     f"of their due time under overload, the floor is {floor:.0f} ({flood['late'] / PLAN['w6_phase_seconds']:.0f}/s "
-                     "were correct but later)")
+    # From the send: a slot that waited for a free connection was late before the service saw it.
+    correct = (flood["ok"] + flood["late"]) / PLAN["w6_phase_seconds"]
+    if correct < floor:
+        found.append(f"only {correct:.0f} correct answers/s under overload, the floor is {floor:.0f}")
     found += memory_failures(row["memory"])
     if not recovered(row["overload"]["phases"]):
         found.append("not healthy again in time")
@@ -1192,7 +1204,11 @@ def results(s):
     path = s["out"] / "results.jsonl"
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text().splitlines()]
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    for row in rows:  # Java's side of W6 is information, so it can never void a round
+        if row["workload"] == "w6" and is_java(row["engine"]) and "invalid" in row:
+            row["not_overloaded"] = row.pop("invalid")
+    return rows
 
 
 def find(rows, workload, engine, kind, rep=None):
@@ -1968,6 +1984,7 @@ def report(args):
     failures_table(rows)
     dependency_table(rows)
     fixed_table(rows)
+    java_table(rows)
     for r in rows:
         if r["kind"] == "confirm" and "window" in r:
             print(f"- confirmation {r['workload']} {r['engine']}: {r['window']['offered']:.0f}/s for "
@@ -1995,6 +2012,19 @@ def fixed_table(rows):
               f"{late:.2f} ({parts[0][2]['p99_limit_ms']}){'' if all(c['passed'] for _, _, c in parts) else ' NOT PASSED'} | "
               + ("the generator's limit | " if workload == "w9" else f"{spread([c['ok_per_second'] for c in closed])} | ")
               + f"{cell(median_of(closed, ['service_cpu_ms_per_request']), 4)} |")
+
+
+def java_table(rows):
+    """Every Java server as sized, also where this machine's generator cannot vouch for a ratio."""
+    found = [(w, e, r) for w in WORKLOADS if w not in ("w5", "w6") for e in JAVA_SERVERS
+             if (r := choose(rows, w, e)) and "invalid" not in r and rate_of(r)]
+    if found:
+        print("\nInformation, no part of any score: each Java server in its best sizing trial, one trial each. Whether the "
+              "generator could follow such a rate is decided by the control, not here.\n\n"
+              "| W | server | sustained /s | closed loop /s | p99 ms at the sustained rate |\n|---|---|---|---|---|")
+    for workload, engine, r in found:
+        print(f"| {workload} | {JAVA_SERVERS[engine][0]} [{r['candidate']}] | {rate_of(r):.0f} | "
+              f"{r['closed']['ok_per_second']:.0f} | {cell(r['sustained'].get('p99_ms'), 2)} |")
 
 
 def report_against(args, s, rows, reference):

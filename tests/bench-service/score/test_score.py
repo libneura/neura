@@ -91,7 +91,7 @@ class Measurability(unittest.TestCase):
                 for engine, rate in (("java", 1000.0), ("neura-inproc", 2000.0)):
                     row = dict(plan=score.PLAN_HASH, workload=workload, engine=engine, kind="run", rep=rep,
                                hold=f"{workload}{rep}", cpu="c", host="h", candidate="x", identity=identity)
-                    window = dict(ok=10, sent=10, ok_per_second=rate, offered=rate, p99_ms=1, failure_fraction=0,
+                    window = dict(ok=10**5, sent=10**5, late=0, rejected=0, ok_per_second=rate, offered=rate, p99_ms=1, failure_fraction=0,
                                   statuses={}, incorrect=0, timeouts=0, errors=0, expired=0, overflow=0, dispatch_p99_ms=0.1,
                                   service_cpu_ms_per_request=0.1, outside_cpus=0)
                     if workload == "w5":
@@ -357,8 +357,8 @@ class Overload(unittest.TestCase):
 
     def gate(self, **flood):
         phases = self.phases(())
-        phases[1] = dict(dict(failure_fraction=0.9, p99_ms=100, sent=100, ok=10, errors=0, incorrect=0,
-                              timeouts=0, expired=0, overflow=0, late=0, ok_per_second=90), **flood)
+        phases[1] = dict(dict(failure_fraction=0.9, p99_ms=100, sent=2000, ok=1000, errors=0, incorrect=0,
+                              timeouts=0, expired=0, overflow=0, late=600, rejected=400, ok_per_second=50), **flood)
         return dict(overload=dict(phases=phases), capacity=100, memory=[(i, 1000) for i in range(-20, 40)])
 
     def test_the_gate(self):
@@ -367,19 +367,22 @@ class Overload(unittest.TestCase):
         grows = dict(self.gate(), memory=[(i, 1000 + 20 * i) for i in range(-20, 40)])
         fine = dict(self.gate(), memory=[(i, 1000 + min(i, 8) + (4000 if i < 0 else 0)) for i in range(-20, 40)])
         self.assertEqual(score.overload_failures(fine), [])
-        self.assertEqual(score.overload_failures(self.gate(sent=200, expired=100)), [])  # unsent slots prove nothing
+        self.assertEqual(score.overload_failures(self.gate(sent=4000, expired=2000)), [])  # unsent slots prove nothing
         sick = self.gate()
         sick["overload"]["phases"][-1] = dict(sick["overload"]["phases"][-1], p99_ms=50)
-        for row, why in ((self.gate(errors=1), "no answer"), (self.gate(timeouts=1), "no answer"),
-                         (self.gate(sent=200, expired=150, errors=1), "2.0%"), (self.gate(ok_per_second=79), "the floor is 80"),
+        for row, why in ((self.gate(errors=20), "no answer"), (self.gate(timeouts=20), "no answer"),
+                         (self.gate(sent=4000, expired=3000, errors=20), "2.0%"), (self.gate(late=580), "only 79 correct"),
                          (self.gate(incorrect=1), "neither correct"), (big, "MiB of memory"), (grows, "still grew"),
                          (dict(self.gate(), memory=[]), "not sampled"), (sick, "not healthy again")):
             self.assertIn(why, "; ".join(score.overload_failures(row)))
             self.assertEqual(score.value("w6", row, "sustained"), 0.0)
 
     def test_an_engine_that_was_not_overloaded_is_not_judged(self):
-        for sent, judged in ((1100, True), (900, False)):
-            flood = dict(sent=2000 * 20, expired=(2000 - sent) * 20, overflow=0)
+        for flood, judged in ((dict(sent=40_000, expired=18_000), True),  # 1,100/s on the wire
+                              (dict(sent=40_000, expired=22_000), True),  # 900/s, but slots found no connection
+                              (dict(sent=40_000, rejected=1), True), (dict(sent=39_000, expired=20_000), False),
+                              (dict(sent=19_000), False), (dict(sent=0), False)):
+            flood = dict(dict(expired=0, overflow=0, rejected=0), **flood)
             load = types.SimpleNamespace(service=types.SimpleNamespace(pid=os.getpid()),
                                          generate=lambda *_, flood=flood: dict(phases=[{}, flood]))
             for load.engine, mark in (("neura-inproc", "invalid"), ("java", "not_overloaded")):
@@ -387,9 +390,25 @@ class Overload(unittest.TestCase):
                     found = score.overload(load, 500, 1000)
                 self.assertEqual({"invalid", "not_overloaded"} & set(found), set() if judged else {mark})
 
+    def test_the_generator_must_offer_the_flood_and_something_must_give(self):
+        with mock.patch.dict(score.PLAN, w6_overload_factor=1):  # at a factor of 2 the first rule implies the second
+            quiet = dict(sent=20_000, expired=0, overflow=0, rejected=0)
+            self.assertIn("no slot expired", score.not_overloaded(quiet, 1000))
+            self.assertIsNone(score.not_overloaded(dict(quiet, rejected=1), 1000))
+
+    def test_an_invalid_java_trial_is_a_note(self):
+        with tempfile.TemporaryDirectory() as out:
+            rows = [dict(workload=w, engine=e, kind="run", rep=1, hold="h", invalid="late")
+                    for w in ("w1", "w6") for e in ("java", "neura-inproc")]
+            Path(out, "results.jsonl").write_text("".join(json.dumps(x) + "\n" for x in rows))
+            found = score.results(dict(out=Path(out)))
+        self.assertEqual(["invalid" in x for x in found], [True, True, False, True])
+        self.assertEqual(score.overload_failures(found[2]), ["late"])
+        self.assertEqual(score.invalid_holds([x for x in found if x["engine"] == "java"], "w6", 1), set())
+
     def test_a_flood_without_answers_is_no_pass(self):
-        for flood in (dict(sent=6_000_000, ok=0, timeouts=6_000_000, ok_per_second=0),
-                      dict(sent=60_000, ok=0, timeouts=60_000, ok_per_second=0), dict(sent=0, ok=0, ok_per_second=0)):
+        for flood in (dict(sent=6_000_000, ok=0, late=0, timeouts=6_000_000),
+                      dict(sent=60_000, ok=0, late=0, timeouts=60_000), dict(sent=0, ok=0, late=0)):
             self.assertTrue(score.overload_failures(self.gate(**flood)))
 
     def test_runner_part(self):

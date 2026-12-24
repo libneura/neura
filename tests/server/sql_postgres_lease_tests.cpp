@@ -674,21 +674,93 @@ void test_reads_cannot_write(Fixture& f) {
         check(client.commit(lease).ok, "commit" + label);
         check_equal(client.query(lease, mode).outcome(), "ok on", "the access mode after COMMIT" + label);
     }
-    // When BEGIN READ ONLY or the first snapshot fails, the statement must
-    // not run at all.
-    for (const auto* step : {"BEGIN READ ONLY", "SELECT 1"}) {
-        for (const auto wait : {open_lease, for_statement}) {
-            f.next_lease_is_clean("before a failing BEGIN");
-            f.relay.arm(Fault::Replace, step, "SELECT 1 / 0");
-            Client client(f.engine, true);
-            const auto lease = client.acquire(wait);
-            const auto answer = client.query(lease, "SELECT lease_write('forbidden')");
-            check(f.relay.fired(), std::string("the fault at ") + step + " was used");
-            check_equal(answer.outcome(), "error 4 invalid data value (SQLSTATE 22012)",
-                        std::string("the error of ") + step + " is reported");
-        }
+    // When BEGIN READ ONLY fails, the statement must not run at all.
+    for (const auto wait : {open_lease, for_statement}) {
+        f.next_lease_is_clean("before a failing BEGIN");
+        f.relay.arm(Fault::Replace, "BEGIN READ ONLY", "SELECT 1 / 0");
+        Client client(f.engine, true);
+        const auto lease = client.acquire(wait);
+        const auto answer = client.query(lease, "SELECT lease_write('forbidden')");
+        check(f.relay.fired(), "the fault at BEGIN READ ONLY was used");
+        check_equal(answer.outcome(), "error 4 invalid data value (SQLSTATE 22012)", "the error of BEGIN is reported");
     }
     check_equal(f.observe(rows), "ok 0", "no read wrote a row");
+}
+
+// The statement of a read is the first one of its transaction, and a
+// transaction can be made read-write until it has a snapshot. The server must
+// have taken one before anything the statement calls runs: while it is
+// analysed, planned (an immutable function with constant arguments), given its
+// parameters, or executed.
+void test_the_first_statement_cannot_leave_read_only(Fixture& f) {
+    const std::string late = "transaction read-write mode must be set before any query";
+    const std::string inside = "cannot set transaction read-write mode inside a read-only transaction";
+    for (const auto* statement : {
+             "CREATE OR REPLACE FUNCTION lease_unlock(v text) RETURNS text LANGUAGE plpgsql AS "
+             "$$ BEGIN SET TRANSACTION READ WRITE; INSERT INTO lease_log VALUES (v); RETURN v; END $$",
+             "CREATE OR REPLACE FUNCTION lease_unlock_early(v text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS "
+             "$$ BEGIN PERFORM set_config('transaction_read_only', 'off', true); PERFORM lease_write(v); RETURN v; END $$",
+             // An exception block is a subtransaction; what it could not
+             // change must not be changed after it either.
+             "CREATE OR REPLACE FUNCTION lease_unlock_caught(v text) RETURNS text LANGUAGE plpgsql AS "
+             "$$ BEGIN BEGIN SET TRANSACTION READ WRITE; EXCEPTION WHEN OTHERS THEN NULL; END; "
+             "INSERT INTO lease_log VALUES (v); RETURN v; END $$",
+             "CREATE OR REPLACE FUNCTION lease_unlock_block(v text) RETURNS text LANGUAGE plpgsql AS "
+             "$$ BEGIN BEGIN SET TRANSACTION READ WRITE; EXCEPTION WHEN division_by_zero THEN NULL; END; RETURN v; END $$",
+             "CREATE OR REPLACE FUNCTION lease_unlock_check(v text) RETURNS boolean LANGUAGE plpgsql AS "
+             "$$ BEGIN PERFORM lease_unlock(v); RETURN true; END $$",
+             "DROP DOMAIN IF EXISTS lease_domain",
+             "CREATE DOMAIN lease_domain AS text CHECK (lease_unlock_check(VALUE))",
+             "CREATE OR REPLACE VIEW lease_unlock_view AS SELECT lease_unlock('forbidden') AS v",
+         }) {
+        const auto done = f.observe(statement);
+        check(done.starts_with("ok"), std::string(statement) + ": " + done);
+    }
+    struct Case {
+        std::string statement;
+        std::string detail;
+    };
+    const std::vector<Case> cases = {
+        {"SELECT set_config('transaction_read_only', 'off', true)", late},
+        {"SELECT lease_unlock('forbidden')", late},
+        {"SELECT lease_unlock_early('forbidden')", late},
+        {"SELECT lease_unlock_early(v) FROM (VALUES ('forbidden')) AS t(v)", late},
+        {"SELECT lease_unlock_block('x')", inside},
+        {"SELECT lease_unlock_caught('forbidden')", "read-only transaction"},
+        {"SELECT 'forbidden'::lease_domain::text", late},
+        {"/* first */ -- comment\n SELECT lease_unlock('forbidden')", late},
+        {"WITH w AS (SELECT lease_unlock('forbidden') AS v) SELECT v FROM w", late},
+        {"WITH w AS (INSERT INTO lease_log VALUES ('forbidden') RETURNING v) SELECT v FROM w", "read-only transaction"},
+        {"WITH w AS (SELECT set_config('transaction_read_only', 'off', true) AS v) "
+         "INSERT INTO lease_log SELECT 'forbidden' FROM w RETURNING v", "read-only transaction"},
+        {"VALUES (lease_unlock('forbidden'))", late},
+        {"TABLE lease_unlock_view", late},
+        {"SELECT lease_unlock('forbidden') INTO TEMP lease_into", "read-only transaction"},
+    };
+    for (const auto wait : {open_lease, for_statement, for_transaction}) {
+        for (const auto& [statement, detail] : cases) {
+            const auto what = statement + " (wait " + std::to_string(wait) + ")";
+            for (const bool transaction : {false, true}) {
+                Client client(f.engine, true);
+                const auto lease = client.acquire(wait);
+                if (transaction) check(client.begin(lease).ok, "begin: " + what);
+                const auto answer = client.query(lease, statement);
+                check(!answer.ok && answer.detail.find(detail) != std::string::npos,
+                      what + (transaction ? " in a transaction: " : ": ") + answer.outcome());
+            }
+        }
+        // Through a parameter, whose conversion runs before the execution.
+        Client client(f.engine, true);
+        const auto lease = client.acquire(wait);
+        const auto answer = client.call(SqlOperation::Query, {bits(lease), text("SELECT $1::lease_domain::text"),
+                                        HostValue{0, std::string(1, static_cast<char>(nvm::sql_kind::text)), {}},
+                                        HostValue{0, {}, {bits(0)}}, HostValue{0, {}, {text("forbidden")}}, {}, bits(1)});
+        check(!answer.ok && answer.detail.find(late) != std::string::npos, "a parameter: " + answer.outcome());
+        // The one statement without a snapshot changes nothing.
+        check_equal(client.query(lease, "SHOW transaction_read_only").outcome(), "ok on", "SHOW");
+    }
+    check_equal(f.observe("SELECT count(*)::text FROM lease_log WHERE v = 'forbidden'"), "ok 0", "no first statement wrote a row");
+    f.next_lease_is_clean("after first statements that tried to write");
 }
 
 // A lease that may write writes, whatever end it announced, and COMMIT of a
@@ -753,8 +825,7 @@ void test_errors_at_every_step(Fixture& f) {
         bool answered; // The read still succeeds.
     };
     for (const auto wait : {open_lease, for_statement}) {
-        for (const auto& [at, answered] : {Case{"BEGIN READ ONLY", false}, Case{"SELECT 1", false},
-                                           Case{"SELECT lease_mark()", false}, Case{"ROLLBACK", true},
+        for (const auto& [at, answered] : {Case{"BEGIN READ ONLY", false}, Case{"SELECT lease_mark()", false}, Case{"ROLLBACK", true},
                                            Case{"DISCARD ALL", true}}) {
             const auto what = std::string("an error at ") + at + " (wait " + std::to_string(wait) + ")";
             const auto before = f.next_lease_is_clean("before " + what);
@@ -867,7 +938,7 @@ void test_deadlines_and_cancellation_at_every_step(Fixture& f) {
     for (const bool cancelled : {false, true}) {
         const auto expected = cancelled ? host_error::cancelled : host_error::timed_out;
         for (const auto wait : {open_lease, for_statement}) {
-            for (const auto* at : {"BEGIN READ ONLY", "SELECT 1", "SELECT lease_mark()", "ROLLBACK", "DISCARD ALL"}) {
+            for (const auto* at : {"BEGIN READ ONLY", "SELECT lease_mark()", "ROLLBACK", "DISCARD ALL"}) {
                 const bool reset = std::strcmp(at, "DISCARD ALL") == 0;
                 if (reset && wait == open_lease) continue; // Its own trip, below.
                 const auto what = std::string(cancelled ? "a cancellation" : "a deadline") + " at " + at + " (wait " +
@@ -958,7 +1029,7 @@ void test_a_late_cancel_ends_no_later_statement(Fixture& f) {
 
 void test_lost_connections_at_every_step(Fixture& f) {
     for (const auto wait : {open_lease, for_statement}) {
-        for (const auto* at : {"BEGIN READ ONLY", "SELECT 1", "SELECT lease_mark()", "ROLLBACK", "DISCARD ALL"}) {
+        for (const auto* at : {"BEGIN READ ONLY", "SELECT lease_mark()", "ROLLBACK", "DISCARD ALL"}) {
             const auto what = std::string("a connection lost at ") + at + " (wait " + std::to_string(wait) + ")";
             const auto before = f.next_lease_is_clean("before " + what);
             f.relay.arm(Fault::Cut, at);
@@ -1357,6 +1428,7 @@ int main(int argc, char** argv) try {
         {"round trips", test_round_trips},
         {"nothing reaches the next lease", test_nothing_reaches_the_next_lease},
         {"reads cannot write", test_reads_cannot_write},
+        {"the first statement cannot leave read-only", test_the_first_statement_cannot_leave_read_only},
         {"writes are kept or refused", test_writes_are_kept_or_refused},
         {"statements after the announced end", test_statements_after_the_announced_end},
         {"errors at every step", test_errors_at_every_step},

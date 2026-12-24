@@ -205,13 +205,17 @@ Retrying is the application's decision; the library and the host retry nothing.
 
 Each statement runs on a host thread with the request's deadline. SQLite's busy timeout is the time left until the deadline (60 s under `neura run` and `neura test`, which have no deadline), and a progress handler interrupts a running statement when it passes. PostgreSQL statements are sent with libpq in non-blocking mode; at the deadline the host asks the server to cancel the statement, over a connection of its own as PostgreSQL's protocol requires, and closes the statement's connection. Either way the call fails with `TimedOut` and the host answers the request with 504.
 
-The cancel request has one second in all. When the server does not confirm it in that time, because its host or a proxy no longer answers, the host waits no longer. The statement can then run on at the server, where the host cannot reach it: set the server's `statement_timeout` for the pool's role to bound it there. `connect_timeout` in the pool's URL limits connecting, and does not lengthen this second.
+The cancel request has one second in all. When the server does not confirm it in that time, because its host or a proxy no longer answers, the host waits no longer. The statement can then run on at the server, where the host cannot reach it: set the server's `statement_timeout` for the pool's role to bound it there. Until it ends there it also keeps its connection, so in such a failure the server can hold more connections of the pool than `max_connections`.
 
 A connection is not used again after a cancel request, also when the server confirmed it. The request names a server process and not a statement, and a pooler or proxy may confirm it before the server has it; it would then end a statement of the next request. Its place in the pool is free at once, the next lease opens a connection, and later calls on the interrupted lease fail with `ConnectionLost`.
+
+Opening a connection has 10 seconds, and the request that needs it waits no longer than its own deadline; `connect_timeout` in the pool's URL has no effect. When the deadline comes first, after the database's host has answered, the request fails, and the pool keeps the unfinished connection in its place: the next lease goes on with it, and begins another one when it was lost or its 10 seconds are over. So a pool recovers also when a connection takes longer to set up, over TLS and a long distance or at a busy server, than any one request may take. Nothing of a request is in a connection before it is complete.
 
 The host keeps a session per request. When the request ends, by a response, an error, a trap or the deadline, the host closes the request's cursors, rolls back its open transactions, resets each connection (`DISCARD ALL` on PostgreSQL; on SQLite, no statement left and no transaction) and returns it to its pool. A connection whose state is unknown, one that failed after `COMMIT`, and an SQLite connection a lease left with session state (see below) are closed instead. Calls a program makes after its response has been sent fail with `ConnectionLost`, because the request's channel is closed by then.
 
 On PostgreSQL the reset travels with the statement that ends the lease, when the library knows which one that is: `Pool.query_one` and `Pool.query_page` in a read-only request announce their only statement, and `Pool.begin` announces that the lease ends with the commit. `DISCARD ALL` then goes out in the same round trip, after a synchronization point of its own, so the server answers the statement or the `COMMIT` before it starts on the reset, and an error before that point does not hide the reset's own result. The connection returns to its pool only when the server has confirmed that `DISCARD ALL` and nothing was sent after it; otherwise the host sends the full reset in its own round trips, as for every other lease, and closes the connection when that fails. A statement sent on the lease after the announced end finds a reset session with the same access rights.
+
+With `Pool.begin`, session state therefore ends with the commit, and not with `close`: an advisory lock taken with `pg_advisory_lock`, a `SET` without `LOCAL`, a temporary table. Hold such state on a connection from `Pool.acquire`, whose `Connection.begin` keeps it until the connection is closed, or use the forms that belong to the transaction, such as `pg_advisory_xact_lock`.
 
 The announcement is a value of the wait argument of `neura.sql.acquire` that the library passes and no member of `Std.Data.Sql` lets a program choose. An image made by hand can pass it, and gains nothing but an earlier reset of its own lease: the wait is the pool's S-10, a read-only lease stays read-only before and after the reset, and the host alone decides, from the server's answers, whether the connection may serve another request.
 
@@ -226,10 +230,12 @@ lease, refuses a statement that changes `query_only`, begins transactions as `BE
 the connection when the lease ends.
 
 On PostgreSQL the host starts each standalone query and each explicit transaction with
-`BEGIN READ ONLY` and takes the first snapshot before submitting application SQL. PostgreSQL
-then fixes the transaction's access mode. A standalone query travels in one pipeline segment with
-its `BEGIN READ ONLY`, its first snapshot and its `ROLLBACK`: when the transaction cannot be
-started, the server skips the query. The extended protocol accepts one statement, beginning
+`BEGIN READ ONLY`. PostgreSQL fixes the transaction's access mode at its first snapshot. The host
+takes that snapshot itself, with a statement of its own, before the first statement of an explicit
+transaction. A standalone query needs none: it is the only application statement of its
+transaction, and the server takes the snapshot before it analyses a query, so before anything the
+query calls can run. It travels in one pipeline segment with its `BEGIN READ ONLY` and its
+`ROLLBACK`: when the transaction cannot be started, the server skips the query. The extended protocol accepts one statement, beginning
 with `SELECT`, `WITH`, `VALUES`, `TABLE` or `SHOW` after whitespace and comments. Use the SQL
 transaction API rather than transaction-control statements. Standalone reads roll back after the
 result is consumed or closed; reset discards session state before reuse. Read-only transactions

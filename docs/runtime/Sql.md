@@ -227,10 +227,12 @@ lease, refuses a statement that changes `query_only`, begins transactions as `BE
 the connection when the lease ends.
 
 On PostgreSQL the host starts each standalone query and each explicit transaction with
-`BEGIN READ ONLY` and takes the first snapshot before submitting application SQL. PostgreSQL
-then fixes the transaction's access mode. A standalone query travels in one pipeline segment with
-its `BEGIN READ ONLY`, its first snapshot and its `ROLLBACK`: when the transaction cannot be
-started, the server skips the query. The extended protocol accepts one statement, beginning
+`BEGIN READ ONLY`. PostgreSQL fixes the transaction's access mode at its first snapshot. The host
+takes that snapshot itself, with a statement of its own, before the first statement of an explicit
+transaction. A standalone query needs none: it is the only application statement of its
+transaction, and the server takes the snapshot before it analyses a query, so before anything the
+query calls can run. It travels in one pipeline segment with its `BEGIN READ ONLY` and its
+`ROLLBACK`: when the transaction cannot be started, the server skips the query. The extended protocol accepts one statement, beginning
 with `SELECT`, `WITH`, `VALUES`, `TABLE` or `SHOW` after whitespace and comments. Use the SQL
 transaction API rather than transaction-control statements. Standalone reads roll back after the
 result is consumed or closed; reset discards session state before reuse. Read-only transactions

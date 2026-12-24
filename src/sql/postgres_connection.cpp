@@ -804,23 +804,18 @@ private:
                queue_sync() && flush(Wait{Clock::now() + std::chrono::seconds(30), nullptr});
     }
 
-    // The answers to BEGIN READ ONLY and SELECT 1, which precede a read in
-    // its segment. When one failed, the server skipped the read.
+    // The answer to BEGIN READ ONLY, which precedes a read in its segment.
+    // When it failed, the server skipped the read.
     Status read_begun(const Wait& wait) {
         Status status;
-        for (const std::string_view tag : {"BEGIN", "SELECT 1"}) {
-            while (PGresult* result = next(wait, status)) {
-                if (status.ok()) status = check(result, wait);
-                if (status.ok() && tag != PQcmdStatus(result)) {
-                    status = lost("could not start a read-only transaction");
-                }
-                PQclear(result);
+        while (PGresult* result = next(wait, status)) {
+            if (status.ok()) status = check(result, wait);
+            if (status.ok() && std::string_view(PQcmdStatus(result)) != "BEGIN") {
+                status = lost("could not start a read-only transaction");
             }
-            if (!status.ok()) {
-                if (!broken_) (void)settle(wait);
-                return status;
-            }
+            PQclear(result);
         }
+        if (!status.ok() && !broken_) (void)settle(wait);
         return status;
     }
 
@@ -875,7 +870,7 @@ private:
     // PostgreSQL disallows switching a read-only transaction to read-write
     // after its first snapshot. Take that snapshot with host text, before
     // handing the connection to application SQL, regardless of role defaults.
-    // A read outside an explicit transaction does the same in its segment
+    // A read outside an explicit transaction needs no statement for that
     // (send).
     Status begin_read(const Wait& wait) {
         if (PQtransactionStatus(connection_) != PQTRANS_IDLE) {
@@ -976,14 +971,22 @@ private:
         };
         if (own_transaction) {
             // One trip for the whole read. No Sync stands between BEGIN READ
-            // ONLY and the application's statement: when BEGIN or the first
-            // snapshot fails, the server skips the statement, so it never
-            // runs outside the read-only transaction. A lease that ends with
-            // this statement sends its reset along, in a segment of its own:
-            // some server versions refuse DISCARD ALL behind other commands
-            // of a segment, and after a failed statement it fails visibly.
-            bool queued = PQenterPipelineMode(connection_) == 1 && queue("BEGIN READ ONLY") && queue("SELECT 1") &&
-                          post() && queue("ROLLBACK") && queue_sync();
+            // ONLY and the application's statement: when BEGIN fails, the
+            // server skips the statement, so it never runs outside the
+            // read-only transaction. The statement cannot make the
+            // transaction read-write either, although it is the first one:
+            // the server refuses that once the transaction has a snapshot,
+            // and it takes one before it analyses a statement that can call
+            // anything (exec_parse_message, analyze_requires_snapshot and
+            // check_transaction_read_only, the same in PostgreSQL 16 to 18).
+            // SHOW, the one statement read_query admits that takes none,
+            // calls nothing. ROLLBACK ends the transaction before anything
+            // else is sent. A lease that ends with this statement sends its
+            // reset along, in a segment of its own: some server versions
+            // refuse DISCARD ALL behind other commands of a segment, and
+            // after a failed statement it fails visibly.
+            bool queued = PQenterPipelineMode(connection_) == 1 && queue("BEGIN READ ONLY") && post() &&
+                          queue("ROLLBACK") && queue_sync();
             if (queued && use_ == LeaseUse::Statement) queued = queue("DISCARD ALL") && queue_sync();
             if (!queued) return lost(trimmed(PQerrorMessage(connection_)));
             if (!flush(wait)) return lost("cannot send the statement");

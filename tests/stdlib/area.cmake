@@ -22,6 +22,10 @@
 #                          the interpreter. Linux and macOS run both optimized
 #                          runs of the same files, so the repeat check of the
 #                          determinism contract is still made on these sources.
+#   PARALLEL_RUNS          With it set, the runs of a test file go side by side,
+#                          each in a directory of its own, and are compared
+#                          once all have ended. CMakeLists.txt sets it for the
+#                          long entries that only compute.
 #   <area>/support/        Modules the test files import; passed with -I.
 #   <area>/traps/*.nra     Programs that must stop with a diagnostic. Header
 #                          lines give `// status: N`, `// stderr: <regex>`,
@@ -60,6 +64,32 @@ function(neura prefix directory)
     set("${prefix}_stderr" "${stderr}" PARENT_SCOPE)
 endfunction()
 
+# Runs `neura <arguments>` once for each prefix, whose arguments are in
+# <prefix>_arguments, all at the same time, and sets what neura() sets. The
+# commands of one execute_process run concurrently; these pass nothing on.
+function(neura_together)
+    set(commands)
+    foreach(prefix IN LISTS ARGN)
+        file(MAKE_DIRECTORY "${TEST_DIR}/${prefix}")
+        file(REMOVE "${TEST_DIR}/${prefix}.status" "${TEST_DIR}/${prefix}.stdout" "${TEST_DIR}/${prefix}.stderr")
+        string(REPLACE ";" "\\;" command "${NEURA};${${prefix}_arguments}")
+        list(APPEND commands COMMAND "${CMAKE_COMMAND}" "-DCOMMAND=${command}" "-DDIRECTORY=${TEST_DIR}/${prefix}"
+            "-DOUT=${TEST_DIR}/${prefix}" -P "${SOURCE_DIR}/tests/stdlib/run-to-file.cmake")
+    endforeach()
+    execute_process(${commands})
+    foreach(prefix IN LISTS ARGN)
+        set(status "no result")
+        if(EXISTS "${TEST_DIR}/${prefix}.status")
+            file(READ "${TEST_DIR}/${prefix}.status" status)
+        endif()
+        file(READ "${TEST_DIR}/${prefix}.stdout" stdout)
+        file(READ "${TEST_DIR}/${prefix}.stderr" stderr)
+        set("${prefix}_status" "${status}" PARENT_SCOPE)
+        set("${prefix}_stdout" "${stdout}" PARENT_SCOPE)
+        set("${prefix}_stderr" "${stderr}" PARENT_SCOPE)
+    endforeach()
+endfunction()
+
 # Test files. A long area may be split into several CTest entries (see
 # NEURA_STDLIB_SPLIT_FILES in CMakeLists.txt): ONLY_FILE runs that one test
 # file and nothing else; SKIP_FILES (names without .nra, separated by commas) leaves
@@ -87,18 +117,32 @@ foreach(file IN LISTS test_files)
     string(REPLACE "@AREA_DIR@" "${area_dir}" test_options "${test_options}")
     string(REPLACE "@NATIVE_DIR@" "${NATIVE_TEST_DIR}" test_options "${test_options}")
     separate_arguments(test_options)
-    neura(first "${TEST_DIR}" test --stats ${test_options} ${support} "${file}")
-    if(NOT first_status STREQUAL "0")
-        message(FATAL_ERROR "${AREA}/${name}: tests failed (status ${first_status})\n${first_stdout}${first_stderr}")
-    endif()
+    set(first_arguments test --stats ${test_options} ${support} "${file}")
+    set(second_arguments ${first_arguments})
+    set(plain_arguments test --no-optimize ${test_options} ${support} "${file}")
     # list(FIND), not IN_LIST: this script sets no policies, and IN_LIST needs CMP0057.
     list(FIND WINDOWS_SINGLE_OPTIMIZED_RUN "${AREA}/${name}" single_run)
     if(CMAKE_HOST_WIN32 AND NOT single_run EQUAL -1)
+        set(single_run ON)
+    else()
+        set(single_run OFF)
+    endif()
+    if(NOT PARALLEL_RUNS)
+        neura(first "${TEST_DIR}" ${first_arguments})
+    elseif(single_run)
+        neura_together(first plain)
+    else()
+        neura_together(first second plain)
+    endif()
+    if(NOT first_status STREQUAL "0")
+        message(FATAL_ERROR "${AREA}/${name}: tests failed (status ${first_status})\n${first_stdout}${first_stderr}")
+    endif()
+    if(single_run)
         message(STATUS "${AREA}/${name}: one optimized run on Windows (WINDOWS_SINGLE_OPTIMIZED_RUN)")
         set(second_status "${first_status}")
         set(second_stdout "${first_stdout}")
-    else()
-        neura(second "${TEST_DIR}" test --stats ${test_options} ${support} "${file}")
+    elseif(NOT PARALLEL_RUNS)
+        neura(second "${TEST_DIR}" ${second_arguments})
     endif()
     file(STRINGS "${file}" host_dependent REGEX "^// host-dependent-counts: [^ ]")
     file(STRINGS "${file}" host_dependent_heap REGEX "^// host-dependent-heap: [^ ]")
@@ -118,7 +162,9 @@ foreach(file IN LISTS test_files)
     if(NOT second_status STREQUAL "0" OR NOT second_compared STREQUAL first_compared)
         message(FATAL_ERROR "${AREA}/${name}: a second run differed\n${first_stdout}\n${second_stdout}")
     endif()
-    neura(plain "${TEST_DIR}" test --no-optimize ${test_options} ${support} "${file}")
+    if(NOT PARALLEL_RUNS)
+        neura(plain "${TEST_DIR}" ${plain_arguments})
+    endif()
     string(REGEX REPLACE " \\(steps [0-9]+, peak heap cells [0-9]+(, peak stack cells [0-9]+)?\\)" "" expected "${first_stdout}")
     if(NOT plain_status STREQUAL "0" OR NOT plain_stdout STREQUAL expected)
         message(FATAL_ERROR "${AREA}/${name}: unoptimized results differ (status ${plain_status})\n"

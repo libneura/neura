@@ -3983,7 +3983,8 @@ if(BUILD_TESTING AND NEURA_SDK)
     # added its cases (Tier 2 runs 46275845565 and 46302333378).
     set(NEURA_POINTER_QUALIFICATION_TEST_TIMEOUT 300 CACHE STRING
         "Time limit in seconds of the pointer-qualification test, before NEURA_TEST_TIMEOUT_SCALE")
-    set_tests_properties(pointer-qualification PROPERTIES TIMEOUT "${NEURA_POINTER_QUALIFICATION_TEST_TIMEOUT}")
+    set_tests_properties(pointer-qualification PROPERTIES PROCESSORS 4
+        TIMEOUT "${NEURA_POINTER_QUALIFICATION_TEST_TIMEOUT}")
     add_test(NAME pointer-unused-import COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/pointer/unused-import.py" "$<TARGET_FILE:neura>")
     # Shared pointer state is changed only before a method's first poll
@@ -4961,6 +4962,12 @@ if(BUILD_TESTING AND NEURA_SDK)
             # The native codec test covers typed Unsupported in this configuration.
             set(split_files)
         endif()
+        # These areas compute for many minutes without the JIT. The runs of each of their files go side by side
+        # (area.cmake). An entry counts as two processors: its unoptimized run outlasts the others.
+        set(parallel_runs OFF)
+        if(area MATCHES "^(character|crypto-(advanced|asymmetric|enclave|pki|pqc|token))$")
+            set(parallel_runs ON)
+        endif()
         # The mutation fuzzing also runs each input alone under a step budget proportional to its length
         # (tests/fuzz/README.md, "The HTTP mutation tests"), after the area's own run of the file.
         set(area_wrapper)
@@ -4977,9 +4984,13 @@ if(BUILD_TESTING AND NEURA_SDK)
             "-DAREA=${area}"
             "-DNATIVE_TEST_DIR=${neura_native_test_dir}"
             "-DSKIP_FILES=${skipped}"
+            "-DPARALLEL_RUNS=${parallel_runs}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/area.cmake"
         )
         set_tests_properties(stdlib-${area} PROPERTIES FIXTURES_REQUIRED stdlib)
+        if(parallel_runs)
+            set_tests_properties(stdlib-${area} PROPERTIES PROCESSORS 2)
+        endif()
         foreach(file IN LISTS split_files)
             string(REGEX REPLACE "-tests$" "" part "${file}")
             set(supported_wrapper)
@@ -5000,9 +5011,13 @@ if(BUILD_TESTING AND NEURA_SDK)
                 "-DAREA=${area}"
                 "-DNATIVE_TEST_DIR=${neura_native_test_dir}"
                 "-DONLY_FILE=${file}"
+                "-DPARALLEL_RUNS=${parallel_runs}"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/area.cmake"
             )
             set_tests_properties(stdlib-${area}-${part} PROPERTIES FIXTURES_REQUIRED stdlib)
+            if(parallel_runs)
+                set_tests_properties(stdlib-${area}-${part} PROPERTIES PROCESSORS 2)
+            endif()
             if(area STREQUAL "crypto-core")
                 set_tests_properties(stdlib-${area}-${part} PROPERTIES SKIP_RETURN_CODE 77)
             endif()

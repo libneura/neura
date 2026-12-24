@@ -1006,9 +1006,404 @@ private:
         bool terminated = false;
         for (std::uint32_t pc = first; pc < block_end_[b] && error_.empty(); ++pc) {
             terminated = translate(pc);
+            // The turns of a copy loop at once, at its head.
+            if (pc == first && region_.code[pc].code == Code::Budget && f_->blocks[b].image_start) {
+                if (const auto loop = copy_loop(pc)) text_run(*loop);
+            }
         }
         if (error_.empty() && !terminated) terminate(Op::Jump);
         filled(b);
+    }
+
+    // --- Copy loops --------------------------------------------------------------
+
+    // What a register holds during one turn of a loop, in terms of the
+    // values at the turn's start.
+    struct TurnValue {
+        enum class Kind : std::uint8_t {
+            Unknown,
+            Slot,      // slot `slot` plus `add` (`wide`: as a uint64 index)
+            Const,     // the bits `add`
+            Byte,      // the text's byte `add` places after the index
+            Field,     // the list field read from the object in slot `slot`
+            Below,     // slot `slot` plus `add` <= slot `other`
+            Distance,  // slot `slot` minus slot `other`
+            AtLeast,   // that distance >= `add`
+        };
+        Kind kind = Kind::Unknown;
+        std::uint32_t slot = none;
+        std::uint32_t other = none;
+        std::int64_t add = 0;
+        bool wide = false;
+        bool operator==(const TurnValue&) const = default;
+    };
+
+    // A loop that does nothing but append the bytes [index, end) of a text to
+    // a list, `group` of them a turn.
+    struct CopyLoop {
+        std::uint32_t index = none;   // slots (int32)
+        std::uint32_t end = none;
+        std::uint32_t source = none;  // slot of the text
+        std::uint32_t source_type = none;
+        TurnValue list;               // Slot or Field
+        std::uint32_t list_type = none;
+        const nvr::Exit* field = nullptr;  // the ReadField of a Field
+        std::uint32_t group = 0;
+        std::uint64_t charge = 0;
+        // From this distance on the loop makes one append-run (0: never).
+        std::uint64_t batch = 0;
+        // The other slots a turn leaves changed, with what they hold after it.
+        std::vector<std::pair<std::uint32_t, TurnValue>> writes;
+    };
+
+    bool int32_slot(std::uint32_t slot) const {
+        return slot < slots_ && f_->slot_types[slot].type == Type::Int && f_->slot_types[slot].width == 32;
+    }
+
+    // Follows the code of one turn from the head's Budget at `head` back to
+    // it, and says what the loop is when every op of the turn is one of a
+    // copy loop's. An op that could do anything else ends the attempt, so a
+    // turn that TextRun makes can fail nowhere but in what TextRun checks:
+    // its arithmetic stays between 0 and the end, its reads in the text.
+    std::optional<CopyLoop> copy_loop(std::uint32_t head) const {
+        using Kind = TurnValue::Kind;
+        using lift::Opcode;
+        if (!inline_insertions(variant_)) return {};
+        const auto& code = region_.code;
+        CopyLoop loop;
+        std::map<std::uint32_t, TurnValue> now;
+        std::vector<std::pair<std::uint32_t, std::int64_t>> sums;
+        const auto get = [&](std::uint32_t reg) -> TurnValue {
+            if (const auto it = now.find(reg); it != now.end()) return it->second;
+            if (reg < slots_) return {Kind::Slot, reg};
+            if (const auto it = immediates_.find(reg); it != immediates_.end()) {
+                return {Kind::Const, none, none, static_cast<std::int64_t>(it->second)};
+            }
+            return {};
+        };
+        const auto lifted = [&](const lift::Instruction& in, const TurnValue& a, const TurnValue& b) -> TurnValue {
+            const bool int32 = in.width == 32 && in.is_signed && in.format == lift::FloatType::None;
+            const auto variable = [&](const TurnValue& v) { return v.kind == Kind::Slot && !v.wide && int32_slot(v.slot); };
+            if (!int32 || !variable(a)) {
+                if (int32 && in.op == Opcode::GreaterEqual && a.kind == Kind::Distance && b.kind == Kind::Const) {
+                    return {Kind::AtLeast, a.slot, a.other, b.add};
+                }
+                return {};
+            }
+            switch (in.op) {
+            case Opcode::Add:
+            case Opcode::AddWrapping:
+            case Opcode::Subtract:
+            case Opcode::SubtractWrapping: {
+                const bool minus = in.op == Opcode::Subtract || in.op == Opcode::SubtractWrapping;
+                if (b.kind == Kind::Const && b.add >= 0 && b.add <= 8) {
+                    const TurnValue sum{Kind::Slot, a.slot, none, minus ? a.add - b.add : a.add + b.add};
+                    sums.emplace_back(sum.slot, sum.add);
+                    return sum;
+                }
+                if (in.op == Opcode::SubtractWrapping && variable(b) && a.add == 0 && b.add == 0) {
+                    return {Kind::Distance, a.slot, b.slot};
+                }
+                return {};
+            }
+            case Opcode::Less:
+            case Opcode::LessEqual:
+                if (!variable(b)) return {};
+                return {Kind::Below, a.slot, b.slot, a.add - b.add + (in.op == Opcode::Less ? 1 : 0)};
+            case Opcode::Index: {
+                auto index = a;
+                index.wide = true;
+                return index;
+            }
+            default: return {};
+            }
+        };
+        // The element the append of `op` adds is the turn's next byte.
+        std::uint32_t appended = 0;
+        const auto append = [&](const tier2::Op& op) {
+            const auto& exit = *region_.exits[op.index];
+            if (exit.kind != nvr::ExitKind::State || op.width != 2 || op.dst != none || exit.poll ||
+                !scalar_append(image_, exit)) {
+                return false;
+            }
+            const auto type = exit.arguments[0].type;
+            const auto& element = image_.types[image_.types[type].reference];
+            if (element.kind != nvr::TypeKind::Unsigned || element.width != 8) return false;
+            const auto list = get(region_.operands[op.other]);
+            const auto byte = get(region_.operands[op.other + 1]);
+            if (byte.kind != Kind::Byte || byte.add != appended) return false;
+            if (!((list.kind == Kind::Slot && list.add == 0 && !list.wide) || list.kind == Kind::Field)) return false;
+            if (appended != 0 && (!(list == loop.list) || type != loop.list_type)) return false;
+            loop.list = list;
+            loop.list_type = type;
+            ++appended;
+            return true;
+        };
+        // An append-run is the loop's own later turns: over the same list,
+        // index, end, byte and text as the append of the other arm.
+        std::optional<nvr::AppendRunKind> run_kind;
+        const auto run_arm = [&](const tier2::Op& run, const tier2::Op& single) {
+            if (run.code != Code::Helper || single.code != Code::Helper || run.target != single.target ||
+                run.block != single.block || run.width != 5 || single.width != 2 || run.dst != loop.index) {
+                return false;
+            }
+            const auto& exit = *region_.exits[run.index];
+            if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::AppendRun || exit.poll) return false;
+            const auto argument = [&](const tier2::Op& op, unsigned i) { return get(region_.operands[op.other + i]); };
+            const TurnValue index{Kind::Slot, loop.index}, end{Kind::Slot, loop.end}, source{Kind::Slot, loop.source};
+            if (!(argument(run, 0) == argument(single, 0)) || !(argument(run, 1) == index) || !(argument(run, 2) == end) ||
+                !(argument(run, 3) == argument(single, 1)) || !(argument(run, 4) == source)) {
+                return false;
+            }
+            run_kind = static_cast<nvr::AppendRunKind>(exit.immediate);
+            return true;
+        };
+        bool polled = false;
+        const auto label = head;
+        auto pc = head + 1;
+        for (unsigned count = 0;; ++count) {
+            if (pc == label) break;
+            if (count == 128 || pc >= code.size()) return {};
+            const auto& op = code[pc];
+            switch (op.code) {
+            case Code::Budget: break;
+            case Code::Lift: {
+                const auto& in = region_.instructions[op.index];
+                const auto n = arity(in);
+                now[op.dst] = lifted(in, n >= 1 ? get(op.a) : TurnValue{}, n >= 2 ? get(op.b) : TurnValue{});
+                // An instruction that can fail does so in no turn TextRun
+                // makes only if it is one of those above.
+                if (now[op.dst].kind == Kind::Unknown && can_fail(in)) return {};
+                break;
+            }
+            case Code::Mask: {
+                const auto from = get(op.a);
+                const bool same = (from.kind == Kind::Byte && op.width >= 8) ||
+                                  (from.kind == Kind::Slot && !from.wide && int32_slot(from.slot) && op.width >= 32);
+                now[op.dst] = same ? from : TurnValue{};
+                break;
+            }
+            case Code::Move:
+            case Code::Store: now[op.dst] = get(op.a); break;
+            case Code::Poll: polled = true; break;
+            case Code::Complete:
+            case Code::Jump:
+                if (op.code == Code::Complete || (op.flags & tier2::completes) != 0) {
+                    loop.charge += block_charge(std::exchange(polled, false));
+                }
+                if (op.code == Code::Jump) {
+                    pc = op.target;
+                    continue;
+                }
+                break;
+            case Code::Branch: {
+                const auto test = get(op.a);
+                if (loop.index == none) {
+                    // The loop's own test: a turn while index + group <= end.
+                    if (test.kind != Kind::Below || test.slot == test.other || test.add < 1 || test.add > 8) return {};
+                    loop.index = test.slot;
+                    loop.end = test.other;
+                    loop.group = static_cast<std::uint32_t>(test.add);
+                    pc = op.target;
+                    continue;
+                }
+                if (test.kind != Kind::AtLeast || test.slot != loop.end || test.other != loop.index || test.add <= 0 ||
+                    test.add > 0xFFFF || op.target >= code.size() || op.other >= code.size() ||
+                    !run_arm(code[op.target], code[op.other])) {
+                    return {};
+                }
+                loop.batch = static_cast<std::uint64_t>(test.add);
+                pc = op.other;
+                continue;
+            }
+            case Code::State: {
+                const auto& exit = *region_.exits[op.index];
+                if (loop.index == none || exit.poll) return {};
+                if (exit.operation == nvr::StateOp::ReadField && op.width == 1 && loop.field == nullptr) {
+                    const auto object = get(region_.operands[op.other]);
+                    if (object.kind != Kind::Slot || object.add != 0 || object.wide) return {};
+                    loop.field = &exit;
+                    now[op.dst] = {Kind::Field, object.slot};
+                } else if (exit.operation == nvr::StateOp::ReadElement && op.width == 2) {
+                    const auto text = get(region_.operands[op.other]);
+                    const auto at = get(region_.operands[op.other + 1]);
+                    const auto type = exit.arguments[0].type;
+                    const auto kind = image_.types[type].kind;
+                    if ((kind != nvr::TypeKind::Text && kind != nvr::TypeKind::Bytes) || text.kind != Kind::Slot ||
+                        text.add != 0 || text.wide || at.kind != Kind::Slot || !at.wide || at.slot != loop.index ||
+                        at.add < 0 || at.add >= loop.group || (loop.source != none && loop.source != text.slot) ||
+                        (loop.source != none && loop.source_type != type)) {
+                        return {};
+                    }
+                    loop.source = text.slot;
+                    loop.source_type = type;
+                    now[op.dst] = {Kind::Byte, none, none, at.add};
+                } else {
+                    return {};
+                }
+                break;
+            }
+            case Code::Helper:
+                if (loop.index == none || !append(op)) return {};
+                loop.charge += block_charge(false);
+                pc = op.target;
+                continue;
+            default: return {};
+            }
+            ++pc;
+        }
+        if (loop.index == none || loop.source == none || appended != loop.group || polled) return {};
+        if (loop.field != nullptr && loop.list.kind != Kind::Field) return {};
+        // The turn's sums stay in range where 0 <= index and index + group <= end.
+        const auto group = static_cast<std::int64_t>(loop.group);
+        for (const auto& [slot, add] : sums) {
+            const bool fits = slot == loop.index ? add >= 0 && add <= group : slot == loop.end ? add <= 0 && add >= -group : false;
+            if (!fits) return {};
+        }
+        if (run_kind) {
+            // The steps append_run charges are the turn's blocks.
+            const auto kind = *run_kind;
+            const std::uint64_t steps = kind == nvr::AppendRunKind::TextQuadRange    ? 10
+                                        : kind == nvr::AppendRunKind::TextFieldRange ? 5
+                                                                                     : 4;
+            if (kind == nvr::AppendRunKind::Repeat || (loop.charge & packed::step_mask) != steps ||
+                loop.group != (kind == nvr::AppendRunKind::TextQuadRange ? 4U : 1U)) {
+                return {};
+            }
+            // Under a scheduler it makes one turn only.
+            if (task_variant(variant_)) loop.batch = 0;
+            // From that length on it is a run for every length of whole turns
+            // (run_singles), and never one turn alone.
+            if (loop.batch % loop.group != 0 || loop.batch == loop.group) return {};
+        }
+        // What the machine code takes (Emitter::text_run).
+        if (loop.charge > 0x7FFFFFFFU) return {};
+        for (const auto& [reg, value] : now) {
+            if (reg >= slots_ || value == TurnValue{Kind::Slot, reg}) continue;
+            if (reg == loop.index) {
+                if (!(value == TurnValue{Kind::Slot, reg, none, group})) return {};
+                continue;
+            }
+            if (reg == loop.end || reg == loop.source || reg == loop.list.slot) return {};
+            const auto type = f_->slot_types[reg];
+            switch (value.kind) {
+            case Kind::Byte:
+                if (type != integer(8)) return {};
+                break;
+            case Kind::Slot:
+                // The index as the last turn had it, or a slot no turn changes.
+                if (value.wide || type != f_->slot_types[value.slot]) return {};
+                if (value.slot != loop.index && (value.add != 0 || now.contains(value.slot))) return {};
+                break;
+            case Kind::Const:
+                if (type.type != Type::Int) return {};
+                break;
+            case Kind::Field:
+                if (type.type != Type::Ref) return {};
+                break;
+            default: return {};
+            }
+            loop.writes.emplace_back(reg, value);
+        }
+        // An index that a turn does not advance is no loop's.
+        if (!now.contains(loop.index) || now.at(loop.index).add != group) return {};
+        return loop;
+    }
+
+    // TextRun for `loop` at its head, and the slots, flags and counter the
+    // turns leave: what follows is a later arrival at the same head.
+    void text_run(const CopyLoop& loop) {
+        using Kind = TurnValue::Kind;
+        const auto state = entry_state(image_block_);
+        const auto index = value(loop.index);
+        const auto end = value(loop.end);
+        const auto source = typed_entry(value(loop.source), loop.source_type, state);
+        auto handle = value(loop.list.slot);
+        if (loop.list.kind == Kind::Field) {
+            const auto type = loop.field->arguments[0].type;
+            const auto object = typed_entry(handle, type, state, loop.field->receiver_non_nil);
+            heap_check(Op::CheckInit, object, none, loop.field->immediate, state);
+            handle = heap_op(Op::LoadField, {Type::Ref, 64}, object, none, none, none, loop.field->immediate,
+                             f_->type_tests[type_test(type)].words);
+        }
+        const auto list = typed_entry(handle, loop.list_type, state);
+        const auto before = read(c_var(), cur_);
+        const auto spec = run_spec(static_cast<std::uint32_t>(loop.charge), loop.group, static_cast<std::uint32_t>(loop.batch));
+        Inst in;
+        in.op = Op::TextRun;
+        in.type = integer(32);
+        in.operands[0] = before;
+        in.operands[1] = kernel_steps();
+        in.operands[2] = index;
+        in.operands[3] = end;
+        in.imm = spec;
+        in.aux = 0;
+        in.flags = Effect;
+        set_extras(in, {list, source});
+        const auto run = emit(std::move(in));
+        Inst count;
+        count.op = Op::RunCounter;
+        count.type = integer(64);
+        count.operands[0] = before;
+        count.operands[1] = run;
+        count.operands[2] = index;
+        count.imm = spec;
+        def_[cur_][c_var()] = emit(std::move(count));
+        def_[cur_][slot_var(loop.index)] = run;
+        const auto pure = [&](lift::Opcode op, unsigned width, ValueType type, std::uint32_t a, std::uint32_t b) {
+            Inst lift;
+            lift.op = Op::Lift;
+            lift.lifted.op = op;
+            lift.lifted.width = static_cast<std::uint8_t>(width);
+            lift.type = type;
+            lift.operands[0] = a;
+            lift.operands[1] = b;
+            return emit(std::move(lift));
+        };
+        // Whether it made a turn, which writes the other slots.
+        const auto ran = loop.writes.empty() ? none : pure(lift::Opcode::NotEqual, 32, integer(1), run, index);
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> values;
+        for (const auto& [slot, after] : loop.writes) {
+            const auto type = f_->slot_types[slot];
+            const auto old = value(slot);
+            std::uint32_t made = none;
+            switch (after.kind) {
+            case Kind::Byte: {
+                Inst byte;
+                byte.op = Op::RunByte;
+                byte.type = type;
+                byte.operands[0] = run;
+                byte.operands[1] = index;
+                byte.operands[2] = source;
+                byte.operands[3] = old;
+                byte.imm = byte_spec(static_cast<std::uint32_t>(after.add), loop.group, static_cast<std::uint32_t>(loop.batch));
+                values.emplace_back(slot, emit(std::move(byte)));
+                continue;
+            }
+            case Kind::Const: made = constant(static_cast<std::uint64_t>(after.add), type); break;
+            case Kind::Field: made = handle; break;
+            default:
+                made = after.slot != loop.index
+                           ? value(after.slot)
+                           : after.add == loop.group
+                                 ? run
+                                 : pure(lift::Opcode::SubtractWrapping, 32, integer(32), run,
+                                        constant(loop.group - static_cast<std::uint64_t>(after.add), integer(4)));
+                break;
+            }
+            Inst select;
+            select.op = Op::Select;
+            select.type = type;
+            select.operands[0] = ran;
+            set_extras(select, {old, made});
+            values.emplace_back(slot, emit(std::move(select)));
+        }
+        for (const auto& [slot, v] : values) {
+            const auto flag = read(flag_var(slot), cur_);
+            def_[cur_][flag_var(slot)] = pure(lift::Opcode::Or, 1, integer(1), flag, ran);
+            def_[cur_][slot_var(slot)] = v;
+        }
+        entry_states_[image_block_] = commit_state(image_block_, def_[cur_][c_var()]);
     }
 
     // --- Heap access (the inline state operations) ------------------------------
@@ -2085,6 +2480,8 @@ private:
             case Op::CounterAdd:
             case Op::HostReady:
             case Op::ResultWord:
+            case Op::RunCounter:
+            case Op::RunByte:
             case Op::Sqrt: return true;
             case Op::Lift: return (in.flags & Checked) == 0;
             default: return false;
@@ -2122,7 +2519,7 @@ private:
             mark(in.guard);
             if (in.op == Op::Phi || in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call ||
                 in.op == Op::Select || in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp ||
-                in.op == Op::Return) {
+                in.op == Op::TextRun || in.op == Op::Return) {
                 for (std::uint32_t i = 0; i < in.count; ++i) mark(f_->extras[in.extra + i]);
             } else if (in.op == Op::Gather) {
                 for (std::uint32_t i = 0; i < in.count; i += 2) mark(f_->extras[in.extra + i]);
@@ -2244,7 +2641,9 @@ private:
         for (std::uint32_t b = 0; b < n; ++b) {
             for (const auto id : f_->blocks[b].insts) {
                 if (f_->insts[id].op == Op::Budget) f_->insts[id].imm = longest[b];
-                else if (f_->insts[id].op == Op::TextKernel) f_->insts[id].aux = static_cast<std::uint32_t>(longest[b]);
+                else if (f_->insts[id].op == Op::TextKernel || f_->insts[id].op == Op::TextRun) {
+                    f_->insts[id].aux = static_cast<std::uint32_t>(longest[b]);
+                }
             }
         }
     }

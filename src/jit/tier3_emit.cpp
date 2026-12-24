@@ -420,7 +420,7 @@ private:
         if (!t3::inline_overwrites(f_.variant) || t3::task_variant(f_.variant) || f_.uses_float || f_.enters_region ||
             f_.inline_kernels ||
             f_.check_heap || count_operations_ || f_.slot_count > 32 || f_.parameter_count > 8 ||
-            f_.max_inline_depth || l_.steps.size() > 256 || !f_.call_widths.contains(f_.function) ||
+            l_.steps.size() > 256 || !f_.call_widths.contains(f_.function) ||
             f_.call_widths.at(f_.function).size() != f_.parameter_count ||
             std::uint64_t{8} * (l_.argument_words + alloc_.stack_slots + f_.slot_count) + 32 > max_frame_bytes)
             return false;
@@ -485,6 +485,11 @@ private:
         a_.jcc(Cond::be, fallback);
         a_.alu(Alu::cmp, S64, x64::rax, x64::rdx);
         a_.cmov(Cond::a, S64, x64::rax, x64::rdx);
+        if (f_.max_inline_depth != 0) {
+            // The deepest activation has room for its inlined frames too.
+            a_.alu(Alu::sub, S64, x64::rax, imm32(f_.max_inline_depth));
+            a_.jcc(Cond::be, fallback);
+        }
         a_.movq(x64::xmm10, frame);
         a_.mov(S64, frame, x64::rax);
         a_.mov(S64, scratch, Mem::at(context, off::cell_entries));

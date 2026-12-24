@@ -295,6 +295,31 @@ NEURA_TEST(tier3_tasks, an_entry_of_a_task_run_loads_every_slot_before_a_spill_t
     }
 }
 
+// tier3_inline_tests.cpp, the_leaf_path_of_a_branching_recursion_runs_in_its_
+// caller, for tasks: the cells of the frame the path does not push are counted.
+NEURA_TEST(tier3_tasks, the_leaf_path_of_a_branching_recursion_runs_in_a_task) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "leaf-path-tasks.nra"});
+    for (const auto tier3 : {Tier3::Native, Tier3::Interp}) {
+        for (const auto after : {1U, 12U, 40U}) {
+            auto options = native_options(tier3);
+            options.native_after = after;
+            nvm::TierCache cache(image, options);
+            for (const auto& arguments : std::vector<std::vector<std::string>>{{"3", "0"}, {"8", "0"}, {"8", "0"}, {"6", "1"}}) {
+                const auto expected = run_tasks(image, nullptr, arguments, {});
+                const auto actual = run_tasks(image, &cache, arguments, {});
+                const auto name = "leaf-path-tasks " + arguments[0] + ' ' + arguments[1] + " after " + std::to_string(after) +
+                                  (tier3 == Tier3::Native ? ", machine code" : ", IR interpreter");
+                check_equal(actual.captured.output, expected.captured.output, name + ": output");
+                check_same_run(actual.captured.result, expected.captured.result, name);
+            }
+            const auto statistics = cache.statistics();
+            for (const auto& [reason, count] : statistics.native_rejections) {
+                check(false, "a native program was refused " + std::to_string(count) + " times: " + reason);
+            }
+        }
+    }
+}
+
 // A run reads its request's clock every 1024 steps, in native code too. The
 // deadline passes at a scheduler event, so the next read stops the run: at the
 // step where tier 0 reads it.

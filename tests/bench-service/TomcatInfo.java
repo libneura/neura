@@ -28,10 +28,10 @@ public final class TomcatInfo extends HttpServlet {
     }
 
     static void run(HttpServlet servlet, String path, String[] args) throws Exception {
-        run(servlet, path, args, 5000);
+        run(servlet, path, args, 5000, false);
     }
 
-    static void run(HttpServlet servlet, String path, String[] args, int idleMs) throws Exception {
+    static void run(HttpServlet servlet, String path, String[] args, int idleMs, boolean idle) throws Exception {
         int port = Integer.parseInt(args[0]);
         int maxConnections = Integer.parseInt(args[1]);
         int acceptCount = Integer.parseInt(args[2]);
@@ -52,6 +52,11 @@ public final class TomcatInfo extends HttpServlet {
         protocol.setMaxKeepAliveRequests(-1);
         protocol.setConnectionTimeout(idleMs);
         protocol.setKeepAliveTimeout(idleMs);
+        if (idle) {  // W5 measures memory per open connection, so not 8 KiB each way as by default
+            for (var setting : new String[][] {{"socket.appReadBufSize", "1024"}, {"socket.appWriteBufSize", "1024"},
+                    {"socket.bufferPool", "0"}})
+                if (!protocol.setProperty(setting[0], setting[1])) throw new IllegalStateException(setting[0]);
+        }
 
         var context = server.addContext("", empty.toString());
         Tomcat.addServlet(context, "benchmark", servlet);

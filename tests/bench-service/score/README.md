@@ -262,8 +262,9 @@ two phases of 20 s at 0.8 of its W1 rate, over 2,048 connections. Neura passes i
 - it does not crash and gives no wrong answer;
 - 99% of the requests that were sent get an answer within 1 s, a 503 or 429 included;
 - correct answers go on at 0.8 of its W1 rate or more, so that refusing all is no pass
-  (counted from the send: a review saw a healthy Tomcat give 199,000/s in the flood, but
-  only 51,000/s within 1 s of the due time, as the slots had waited in the generator);
+  (counted from the send: in a review's two runs a healthy Tomcat gave 146,000 and 127,000/s
+  in the flood, but only 13,000 and 11,000/s within 1 s of the due time, as the slots had
+  waited in the generator);
 - its memory stays under 3 GiB during the flood and does not grow in its last quarter
   (5% and 16 MiB allowed), sampled once a second over the process tree;
 - after five seconds it has no more unhealthy one-second bins (outside W1's limits) than
@@ -279,9 +280,9 @@ nothing.
 
 A slot that finds every connection busy is never sent, so a service that only holds its
 connections would look patient; the floor above fails it. The generator must have offered
-99% of the flood, and slots must have expired or been refused, or more than the engine's
-own closed-loop peak must have been sent; otherwise W6 is not measurable, which is not a
-pass. If that happens to Java it is a note.
+99% of the flood; otherwise W6 is not measurable, which is not a pass. That offer is the
+proof of the overload: at twice the peak, whatever is not sent has expired or been
+refused. If Java's trial is not valid it is a note.
 The control covers the two normal phases. It cannot cover the flood: a trivial server
 with the service's two cores reaches about twice Tomcat's peak, not three times as much.
 There the generator has to be on time, as in every window, and to count every slot.
@@ -328,7 +329,16 @@ connection limit. `../java-servers/test_equal.py --out OUT` compares them with T
 request by request, chunked bodies, double headers and vanished clients included. One
 difference is left: in W10 Tomcat adds a character set to the media type of errors
 that no load asks for. In W3 and W10 the two use only the blocking client, the better
-one on Tomcat. Nobody tuned the servers beyond that.
+one on Tomcat.
+
+In W5 each server has small buffers for each connection. Total memory with 10,000 idle
+connections, Serial collector, 256 MB heap, one run each: Tomcat 265 MiB by default and
+122 so; Helidon 298 and 216; Jetty by default kept 118 but lost 7,944 connections when
+they were used again, since it then caches about 100 KB of header fields for each, and
+125 without that cache and with none lost.
+
+Neura is measured as it is shipped: `run` refuses programs that were not built as
+`plan.json` says (`neura_build`), except with `SCORE_SMOKE=1`.
 
 ### What is shown although it cannot be scored
 

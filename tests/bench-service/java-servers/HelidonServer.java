@@ -53,6 +53,7 @@ public final class HelidonServer {
         var server = WebServer.builder().address(InetAddress.getByName("127.0.0.1")).port(Integer.parseInt(args[0]))
                 .maxTcpConnections(Integer.parseInt(args[1])).backlog(Integer.parseInt(args[2]))
                 .idleConnectionTimeout(Service.idle(workload)).idleConnectionPeriod(Duration.ofSeconds(1))
+                .useNio(!workload.equals("w5"))  // without it one 8 KiB buffer less for each open connection
                 .routing(routes -> routes.any((request, response) -> handler.handle(new Exchange(request, response))))
                 .build().start();
         System.out.println("listening on http://127.0.0.1:" + server.port());

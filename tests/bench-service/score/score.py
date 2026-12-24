@@ -1313,6 +1313,22 @@ def queue_trials(rows, workload, engine):
     return [(best["candidate"] + DEFAULT_QUEUE, [])]
 
 
+def not_a_release(files, read=None):
+    """Why these programs are not what plan.json's neura_build describes, from the programs themselves."""
+    read = read or (lambda path: subprocess.run(["readelf", "-W", "-S", "-d", "-p", ".comment", path], capture_output=True,
+                                                text=True, check=True).stdout)
+    found = []
+    for path in files:
+        text, name = read(path), Path(path).name
+        if ".symtab" in text:
+            found.append(f"{name} is not stripped")
+        if "Shared library: [libstdc++" in text:
+            found.append(f"{name} needs the host's C++ runtime")
+        if f") {PLAN['neura_build']['gcc']}." not in text:
+            found.append(f"{name} was not built with GCC {PLAN['neura_build']['gcc']}")
+    return found
+
+
 def has_event_loops(host):
     done = subprocess.run([str(host), "--help"], capture_output=True, text=True, timeout=30)
     return "--in-process-executors" in done.stdout + done.stderr
@@ -1416,6 +1432,10 @@ def run_all(args):
     if not args.survey:
         refuse_autogroup()
     s = settings(args)
+    if not os.environ.get("SCORE_SMOKE") and not all(map(is_java, args.engines.split(","))):
+        files = {str(f): f for host in (args.neura, args.host, args.pg_host) for f in (host, *core_libraries(host))}
+        if wrong := not_a_release(files.values()):
+            sys.exit("Neura is scored as it is shipped (plan.json, neura_build): " + "; ".join(wrong))
     engines = args.engines.split(",")
     lock = args.lock.split() if args.lock else []
     base = [sys.executable, str(Path(__file__).resolve()), "trial", "--out", args.out, "--host", args.host,

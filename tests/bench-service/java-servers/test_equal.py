@@ -200,6 +200,11 @@ def main():
             service = score.Service(command, env, work, score.PLAN["cpus"]["service"])
             try:
                 address = service.address(False)
+                if workload == "w5":  # its buffers are smaller than these heads
+                    for size in (900, 1100, 3000, 7900):
+                        lines = [f"X-{i}: {'v' * 90}" for i in range(size // 97)]
+                        status = ask(address, request("GET", "/info?n=1", headers=lines))[0]
+                        check(f"w5 {name}: a head of {size} bytes", status == 200, status)
                 cases = requests("w1" if workload == "w5" else workload, keys)
                 found = [seen(ask(address, one)) for one in cases]
                 if workload == "w7":

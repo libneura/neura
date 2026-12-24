@@ -1,5 +1,11 @@
 {
-  "plan": "neura-vs-java-score-v11",
+  "plan": "neura-vs-java-score-v12",
+  "changes_in_v12": {
+    "when": "2026-12-25, before any row that this plan keeps; the sizing starts again with it",
+    "w5_buffers": "in W5 only, every Java server gets small buffers for each connection, as an operator with 10,000 idle ones would set them. Tomcat 1,024 bytes each way and no pool of them instead of 8 KiB each, which a review found (Serial, 256 MB heap: 265 to 122 MiB). Jetty 1,024 bytes and no cache of header fields, which took about 100 KB for each connection from its second request on and made it lose 7,944 of 10,000 connections. Helidon plain sockets instead of NIO (298 to 216 MiB)",
+    "neura_build": "Neura is measured as it is shipped; the runner refuses other programs",
+    "ladder": "looked at again and not changed. At 0.6 of its closed loop Tomcat missed the latency target in 6 of 30 windows of 5 s, in W2 and in W7, without a checkpoint or an autovacuum among them and without a window of more than 0.07% failed slots. With those windows the step rule passes such a rate in 90% to 93% of the cases, and the lowest failing rate has to fail twice, so one stalled window does not end the search. Every window's steal is recorded"
+  },
   "changes_in_v11": {
     "when": "2026-12-24, after four sizing trials of Tomcat in W4, which this version voids",
     "w6_open": "W6 IS OPEN: its recovery rule departs from w6/overload.py, which the project's owner has not decided. No W6 trial is claimed before that",
@@ -424,5 +430,9 @@
   "java_servers_rule": "every server is sized with the same candidates and gets the same checks; of the servers without Tomcat only the one with the best sizing goes into the rounds, in the same hold as Tomcat and Neura (W5: smallest memory). If the generator loses the sizing of one server, it may be the fastest, and the workload is not measurable for the second aggregate",
   "w6_answer_ms": 1000,
   "w6_min_goodput_over_capacity": 0.8,
-  "w6_max_unhealthy_normal_bins": 2
+  "w6_max_unhealthy_normal_bins": 2,
+  "neura_build": {
+    "gcc": 14,
+    "what": "as .github/workflows/release.yml builds Linux: CC=gcc-14, CXX=g++-14, cmake -DCMAKE_BUILD_TYPE=Release -DNEURA_PORTABLE_RELEASE=ON, then cmake --install --strip, both modes from that installed tree. Checked on the programs: GCC release, no symbol table, no need for the host's libstdc++. Their hashes are in every row"
+  }
 }

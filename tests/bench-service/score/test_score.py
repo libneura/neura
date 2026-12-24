@@ -345,6 +345,15 @@ class PlanParts(unittest.TestCase):
         self.assertIn("1 row(s) copied; 1 left, other neura; 1 left, other plan", text.getvalue())
 
 
+class ReleaseBuild(unittest.TestCase):
+    def test_only_the_shipped_build(self):
+        good = "GCC: (Ubuntu 13.3.0-6ubuntu2) 13.3.0\nGCC: (Ubuntu 14.2.0-4ubuntu2) 14.2.0\n Shared library: [libc.so.6]"
+        self.assertEqual(score.not_a_release(["/x/host"], lambda _: good), [])
+        for text, why in ((good + "\n.symtab", "not stripped"), (good + " Shared library: [libstdc++.so.6]", "C++ runtime"),
+                          (good.replace(") 14.", ") 15."), "GCC 14")):
+            self.assertIn(why, score.not_a_release(["/x/host"], lambda _, text=text: text)[0])
+
+
 class Environment(unittest.TestCase):
     def test_nothing_unseen_reaches_a_server(self):
         with mock.patch.dict(os.environ, {"GOGC": "off", "MALLOC_ARENA_MAX": "1", "LD_PRELOAD": "x", "_JAVA_OPTIONS": "y", "KEEP": "z"}):

@@ -52,7 +52,13 @@ public final class JettyServer {
         var server = new Server(threads);
         var http = new HttpConfiguration();
         http.setSendServerVersion(false);
-        var connector = new ServerConnector(server, 1, 1, new HttpConnectionFactory(http));
+        var connections = new HttpConnectionFactory(http);
+        if (workload.equals("w5")) {  // memory per open connection counts there
+            connections.setInputBufferSize(1024);
+            http.setOutputBufferSize(1024);
+            http.setHeaderCacheSize(0);  // from the second request on, 100 KB for each connection by default
+        }
+        var connector = new ServerConnector(server, 1, 1, connections);
         connector.setHost("127.0.0.1");
         connector.setPort(Integer.parseInt(args[0]));
         connector.setAcceptQueueSize(Integer.parseInt(args[2]));

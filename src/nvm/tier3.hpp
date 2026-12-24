@@ -1075,6 +1075,10 @@ struct Context {
     // What has been added to the run's steps.
     std::uint64_t flushed = 0;
     std::uint64_t allowance = 0;
+    // The most the allowance may grow to inside the chain, in blocks (the
+    // dispatcher's own allowance, without a request's next clock read), or 0
+    // where only the dispatcher renews it.
+    std::uint64_t allowance_limit = 0;
     bool float_default = true;
     // The program running (the innermost activation's), for statistics.
     const tier2::Region* region = nullptr;
@@ -1147,6 +1151,11 @@ struct Context {
         // Fast non-throwing helper for Op::FastOp: returns new handle (!= 0) on
         // success, or 0 without modifying the heap to fall back to slow_path.
         std::uint64_t (*fast_op)(Context*, std::uint64_t spec, const std::uint64_t* arguments, std::uint32_t count);
+        // At a Budget that does not fit the room, with C and K in the
+        // context: 1 when a request's clock was read there and the room
+        // renewed, 0 when the Budget has to deoptimize, as it always does
+        // unless the executor says otherwise. It touches no frame.
+        std::uint64_t (*renew_room)(Context*) = [](Context*) -> std::uint64_t { return 0; };
     } heap_functions{};
 
     // Execution-local counts. Only instrumented machine code writes them.
@@ -1310,6 +1319,8 @@ inline constexpr std::int32_t inlined_helper =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, inlined_helper));
 inline constexpr std::int32_t fast_op =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, fast_op));
+inline constexpr std::int32_t renew_room =
+    static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, renew_room));
 inline constexpr std::int32_t native_frame = static_cast<std::int32_t>(offsetof(Context, native_frame));
 inline constexpr std::int32_t flag_bias = static_cast<std::int32_t>(offsetof(Context, flag_bias));
 inline constexpr std::int32_t slot_end = static_cast<std::int32_t>(offsetof(Context, slot_end));

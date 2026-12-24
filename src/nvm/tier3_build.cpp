@@ -3274,6 +3274,7 @@ void TierCache::add_native_events(const NativeCounts& counts,
     total.native_calls += counts.native_calls;
     total.host_calls += counts.host_calls;
     total.continued += counts.continued;
+    total.clock_reads += counts.clock_reads;
     for (const auto& [key, value] : deopts) statistics_.native_deopts[key] += value;
 }
 

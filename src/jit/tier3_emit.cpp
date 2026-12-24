@@ -2721,13 +2721,19 @@ private:
         } else {
             a_.mov(S64, Mem::at(live_ptr), t);
         }
+        raise_most_cells(t);
+    }
+
+    // NEURA_TIER3_VERIFY=1: the live cells grew to `live`
+    // (t3::Context::most_cells). Every register is kept.
+    void raise_most_cells(Gpr live) {
         if (!f_.check_heap) return;
         const auto below = a_.label();
         a_.push(scratch);
         a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::most_cells));
-        a_.alu(Alu::cmp, S64, Mem::at(scratch), t);
+        a_.alu(Alu::cmp, S64, Mem::at(scratch), live);
         a_.jcc(Cond::ae, below);
-        a_.mov(S64, Mem::at(scratch), t);
+        a_.mov(S64, Mem::at(scratch), live);
         a_.bind(below);
         a_.pop(scratch);
     }
@@ -3503,6 +3509,7 @@ private:
         a_.mov(S64, w, Mem::at(page));
         a_.lea(S64, w, Mem::at(w, n, 1, 1));
         a_.mov(S64, Mem::at(page), w);
+        raise_most_cells(w);
         if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_allocations), Imm32{1});
         a_.mov(S64, page, Mem::at(context, o3::text_counters));
         a_.alu(Alu::add, S64, Mem::at(page, 0), Imm32{1});

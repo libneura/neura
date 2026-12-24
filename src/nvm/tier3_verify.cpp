@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <span>
 #include <sstream>
 
 namespace neura::nvm::tier3 {
@@ -166,6 +167,17 @@ std::string type_name(ValueType type) {
     return "?";
 }
 
+// Sets of small numbers, as words of bits.
+std::size_t words_for(std::size_t bits) { return (bits + 63) / 64; }
+
+void set_bit(std::span<std::uint64_t> set, std::size_t i) { set[i / 64] |= std::uint64_t{1} << (i % 64); }
+
+bool test_bit(std::span<const std::uint64_t> set, std::size_t i) { return ((set[i / 64] >> (i % 64)) & 1U) != 0; }
+
+void add_bits(std::span<std::uint64_t> set, std::span<const std::uint64_t> more) {
+    for (std::size_t w = 0; w < set.size(); ++w) set[w] |= more[w];
+}
+
 class Verifier {
 public:
     Verifier(const nvr::Image& image, const Function& function) : image_(image), f_(function) {}
@@ -200,19 +212,18 @@ private:
         return out.str();
     }
 
-    // The values an op reads.
-    std::vector<std::uint32_t> uses(const Inst& in) const {
-        std::vector<std::uint32_t> list;
+    // Calls `visit` with each value an op reads.
+    template <typename Visit>
+    void each_use(const Inst& in, Visit&& visit) const {
         for (const auto operand : in.operands) {
-            if (operand != none) list.push_back(operand);
+            if (operand != none) visit(operand);
         }
         if (in.op == Op::Gather) {
-            for (std::uint32_t i = 0; i < in.count; i += 2) list.push_back(f_.extras[in.extra + i]);
+            for (std::uint32_t i = 0; i < in.count; i += 2) visit(f_.extras[in.extra + i]);
         } else if (in.op == Op::Phi || in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call || fast_path(in.op) ||
                    in.op == Op::Select || in.op == Op::Return) {
-            for (std::uint32_t i = 0; i < in.count; ++i) list.push_back(f_.extras[in.extra + i]);
+            for (std::uint32_t i = 0; i < in.count; ++i) visit(f_.extras[in.extra + i]);
         }
-        return list;
     }
 
     // Blocks and instructions are well formed enough to analyse.
@@ -309,11 +320,11 @@ private:
         for (std::uint32_t id = 0; id < n; ++id) {
             // An instruction in no block is dead: it reads nothing.
             if (block_of_[id] == none) continue;
-            for (const auto v : uses(f_.insts[id])) {
-                if (v >= n || block_of_[v] == none) {
-                    fail("V1", "instruction " + std::to_string(id) + " reads a value that is not defined");
-                    return false;
-                }
+            bool defined = true;
+            each_use(f_.insts[id], [&](std::uint32_t v) { defined = defined && v < n && block_of_[v] != none; });
+            if (!defined) {
+                fail("V1", "instruction " + std::to_string(id) + " reads a value that is not defined");
+                return false;
             }
         }
         return good;
@@ -324,24 +335,21 @@ private:
     void dominators() {
         const auto n = static_cast<std::uint32_t>(f_.blocks.size());
         root_ = n;
+        std::vector<std::uint32_t> roots;
+        std::vector<std::uint8_t> entered(n, 0);
+        for (const auto& entry : f_.entries) {
+            roots.push_back(entry.ir_block);
+            entered[entry.ir_block] = 1;
+        }
         // Reverse postorder from the virtual root.
         std::vector<std::uint8_t> seen(n + 1, 0);
-        std::vector<std::uint32_t> order;
         std::vector<std::pair<std::uint32_t, std::size_t>> stack{{root_, 0}};
         seen[root_] = 1;
-        const auto successors = [&](std::uint32_t b) -> std::vector<std::uint32_t> {
-            if (b == root_) {
-                std::vector<std::uint32_t> roots;
-                for (const auto& entry : f_.entries) roots.push_back(entry.ir_block);
-                return roots;
-            }
-            return f_.blocks[b].succs;
-        };
         while (!stack.empty()) {
             auto& [b, next] = stack.back();
-            const auto succs = successors(b);
+            const auto& succs = b == root_ ? roots : f_.blocks[b].succs;
             if (next == succs.size()) {
-                order.push_back(b);
+                order_.push_back(b);
                 stack.pop_back();
                 continue;
             }
@@ -351,42 +359,57 @@ private:
                 stack.emplace_back(s, 0);
             }
         }
-        std::reverse(order.begin(), order.end());
+        std::reverse(order_.begin(), order_.end());
         number_.assign(n + 1, none);
-        for (std::uint32_t i = 0; i < order.size(); ++i) number_[order[i]] = i;
-        idom_.assign(n + 1, none);
-        idom_[root_] = root_;
-        const auto predecessors = [&](std::uint32_t b) {
-            std::vector<std::uint32_t> list = f_.blocks[b].preds;
-            for (const auto& entry : f_.entries) {
-                if (entry.ir_block == b) list.push_back(root_);
-            }
-            return list;
-        };
+        for (std::uint32_t i = 0; i < order_.size(); ++i) number_[order_[i]] = i;
+        std::vector<std::uint32_t> idom(n + 1, none);
+        idom[root_] = root_;
         for (bool changed = true; changed;) {
             changed = false;
-            for (const auto b : order) {
+            for (const auto b : order_) {
                 if (b == root_) continue;
                 std::uint32_t chosen = none;
-                for (const auto p : predecessors(b)) {
-                    if (number_[p] == none || idom_[p] == none) continue;
+                const auto join = [&](std::uint32_t p) {
+                    if (number_[p] == none || idom[p] == none) return;
                     if (chosen == none) {
                         chosen = p;
-                        continue;
+                        return;
                     }
                     auto x = p;
                     auto y = chosen;
                     while (x != y) {
-                        while (number_[x] > number_[y]) x = idom_[x];
-                        while (number_[y] > number_[x]) y = idom_[y];
+                        while (number_[x] > number_[y]) x = idom[x];
+                        while (number_[y] > number_[x]) y = idom[y];
                     }
                     chosen = x;
-                }
-                if (chosen != idom_[b]) {
-                    idom_[b] = chosen;
+                };
+                for (const auto p : f_.blocks[b].preds) join(p);
+                if (entered[b]) join(root_);
+                if (chosen != idom[b]) {
+                    idom[b] = chosen;
                     changed = true;
                 }
             }
+        }
+        // Each block's place in a preorder of the dominator tree and the size
+        // of its subtree: a block dominates the ones in its subtree. A
+        // dominator comes before the blocks it dominates in reverse postorder.
+        std::vector<std::uint32_t> next(n + 1, 0);
+        subtree_.assign(n + 1, 0);
+        preorder_.assign(n + 1, 0);
+        const auto parent = [&](std::uint32_t b) { return idom[b] == none ? root_ : idom[b]; };
+        for (auto i = order_.size(); i-- > 0;) {
+            const auto b = order_[i];
+            ++subtree_[b];
+            if (b != root_) subtree_[parent(b)] += subtree_[b];
+        }
+        next[root_] = 1;
+        for (const auto b : order_) {
+            if (b == root_) continue;
+            auto& place = next[parent(b)];
+            preorder_[b] = place;
+            next[b] = place + 1;
+            place += subtree_[b];
         }
     }
 
@@ -394,9 +417,7 @@ private:
 
     // Block `a` dominates block `b` (every path from an entry to b passes a).
     bool dominates(std::uint32_t a, std::uint32_t b) const {
-        if (!reachable(a) || !reachable(b)) return false;
-        while (b != a && b != root_) b = idom_[b];
-        return b == a;
+        return reachable(a) && reachable(b) && preorder_[b] - preorder_[a] < subtree_[a];
     }
 
     // The value `v` is defined before the instruction at (block, position).
@@ -428,9 +449,9 @@ private:
                     }
                     continue;
                 }
-                for (const auto v : uses(in)) {
+                each_use(in, [&](std::uint32_t v) {
                     if (!available(v, b, i)) fail("V1", at(id) + " reads " + std::to_string(v) + " before it is defined");
-                }
+                });
             }
         }
     }
@@ -462,12 +483,12 @@ private:
     // itself when it does not follow `from`.
     std::uint32_t effect_between(std::uint32_t from, std::uint32_t to) const {
         if (block_of_[from] == none) return none;
+        if (block_of_[to] != block_of_[from] || position_[to] < position_[from]) return to;
         const auto& insts = f_.blocks[block_of_[from]].insts;
-        const auto first = std::find(insts.begin(), insts.end(), from);
-        const auto last = std::find(first, insts.end(), to);
-        if (last == insts.end()) return to;
-        const auto found = std::find_if(first + 1, last, [&](std::uint32_t id) { return effect(f_.insts[id]); });
-        return found == last ? none : *found;
+        for (auto k = position_[from] + 1; k < position_[to]; ++k) {
+            if (effect(f_.insts[insts[k]])) return insts[k];
+        }
+        return none;
     }
 
     void types() {
@@ -658,65 +679,116 @@ private:
 
     // --- What may have been written into the frame, by op -------------------------
 
+    // The physical frame's level of a frame state: the last of its chain.
+    std::uint32_t physical_level(std::uint32_t s) const {
+        for (std::uint32_t depth = 0; f_.states[s].caller != none && f_.states[s].caller < f_.states.size() && depth < 64; ++depth) {
+            s = f_.states[s].caller;
+        }
+        return s;
+    }
+
     // The slots (first half) and flags (second half) a write-back stores, and
     // a call's result slot, which the callee's return writes.
-    void writes_of(const Inst& in, std::vector<std::uint8_t>& written) const {
-        const auto count = written.size() / 2;
+    void writes_of(const Inst& in, std::span<std::uint64_t> written) {
+        const std::size_t count = f_.slot_count;
         if ((in.op == Op::WriteBack || fast_path(in.op)) && in.state < f_.states.size()) {
             // A write-back and the slow path of a fast path write the
             // physical frame, the last level of the chain.
-            auto s = in.state;
-            for (std::uint32_t depth = 0; f_.states[s].caller != none && f_.states[s].caller < f_.states.size() && depth < 64; ++depth) {
-                s = f_.states[s].caller;
-            }
-            const auto& state = f_.states[s];
-            for (std::size_t r = 0; r < count && r < state.slots.size(); ++r) {
-                const auto kind = state.slots[r].kind;
-                if (kind == StateSlot::Kind::Value || kind == StateSlot::Kind::Const) written[r] = 1;
-                if (state.flags[r].kind != StateFlag::Kind::Unchanged) written[count + r] = 1;
-            }
+            add_bits(written, frame_words(physical_level(in.state)).written);
         } else if (in.op == Op::Call && in.aux < f_.exits.size()) {
             const auto slot = f_.exits[in.aux]->result_slot;
-            if (slot != none && slot < count) written[slot] = written[count + slot] = 1;
             // The words after the first of a multi-word callee (NVR 1.7).
             const auto words = in.imm < image_.functions.size() ? image_.functions[in.imm].more_results.size() : 0;
-            for (std::size_t word = 1; slot != none && word <= words && slot + word < count; ++word) {
-                written[slot + word] = written[count + slot + word] = 1;
+            for (std::size_t word = 0; slot != none && word <= words && slot + word < count; ++word) {
+                set_bit(written, slot + word);
+                set_bit(written, count + slot + word);
             }
         }
     }
 
+    // What one level of a frame state says of the physical frame, slots in
+    // the first half and flags in the second: what recovery writes, and what
+    // it leaves because the frame is said to hold it. Built once per state.
+    struct FrameWords {
+        std::span<std::uint64_t> written;
+        std::span<std::uint64_t> unchanged;
+    };
+
+    FrameWords frame_words(std::uint32_t s) {
+        const std::size_t count = f_.slot_count;
+        if (frame_row_.empty()) frame_row_.assign(f_.states.size(), none);
+        if (frame_row_[s] == none) {
+            frame_row_[s] = static_cast<std::uint32_t>(frame_words_.size() / std::max<std::size_t>(1, 2 * frame_width_));
+            frame_words_.resize(frame_words_.size() + 2 * frame_width_, 0);
+            const std::span<std::uint64_t> row(frame_words_.data() + frame_words_.size() - 2 * frame_width_, 2 * frame_width_);
+            const auto written = row.first(frame_width_);
+            const auto unchanged = row.last(frame_width_);
+            const auto& state = f_.states[s];
+            for (std::size_t r = 0; r < count && r < state.slots.size(); ++r) {
+                const auto kind = state.slots[r].kind;
+                if (kind == StateSlot::Kind::Value || kind == StateSlot::Kind::Const) set_bit(written, r);
+                if (kind == StateSlot::Kind::Unchanged) set_bit(unchanged, r);
+                if (r >= state.flags.size()) continue;
+                set_bit(state.flags[r].kind == StateFlag::Kind::Unchanged ? unchanged : written, count + r);
+            }
+        }
+        const std::span<std::uint64_t> row(frame_words_.data() + std::size_t{frame_row_[s]} * 2 * frame_width_, 2 * frame_width_);
+        return {row.first(frame_width_), row.last(frame_width_)};
+    }
+
     // For each op with a frame state, the slots and flags that may have been
     // written into the frame before it runs: a forward union over the graph
-    // from the entries, in `written_before_`.
+    // from the entries, in `written_before`.
     void frame_writes() {
         const auto n = f_.blocks.size();
-        const auto width = 2 * static_cast<std::size_t>(f_.slot_count);
-        std::vector<std::vector<std::uint8_t>> in(n, std::vector<std::uint8_t>(width, 0));
+        frame_width_ = words_for(2 * static_cast<std::size_t>(f_.slot_count));
+        const auto width = frame_width_;
+        std::vector<std::uint64_t> starts(n * width, 0);
+        std::vector<std::uint64_t> made(n * width, 0);
+        const auto row = [&](std::vector<std::uint64_t>& rows, std::size_t b) { return std::span(rows.data() + b * width, width); };
+        for (std::uint32_t b = 0; b < n; ++b) {
+            if (!reachable(b)) continue;
+            for (const auto id : f_.blocks[b].insts) writes_of(f_.insts[id], row(made, b));
+        }
         for (bool changed = true; changed;) {
             changed = false;
-            for (std::uint32_t b = 0; b < n; ++b) {
-                if (!reachable(b)) continue;
-                auto current = in[b];
-                for (const auto id : f_.blocks[b].insts) writes_of(f_.insts[id], current);
+            for (const auto b : order_) {
+                if (b == root_) continue;
                 for (const auto next : f_.blocks[b].succs) {
                     for (std::size_t i = 0; i < width; ++i) {
-                        if (current[i] && !in[next][i]) {
-                            in[next][i] = 1;
-                            changed = true;
-                        }
+                        const auto more = (starts[b * width + i] | made[b * width + i]) & ~starts[next * width + i];
+                        starts[next * width + i] |= more;
+                        changed = changed || more != 0;
                     }
                 }
             }
         }
+        // The ops between two writes share one row.
+        written_row_.assign(f_.insts.size(), none);
+        std::vector<std::uint64_t> current(width);
         for (std::uint32_t b = 0; b < n; ++b) {
             if (!reachable(b)) continue;
-            auto current = in[b];
+            std::copy_n(starts.begin() + static_cast<std::ptrdiff_t>(b * width), width, current.begin());
+            bool kept = false;
             for (const auto id : f_.blocks[b].insts) {
-                if (f_.insts[id].state != none) written_before_[id] = current;
-                writes_of(f_.insts[id], current);
+                const auto& in = f_.insts[id];
+                if (in.state != none) {
+                    if (!kept) written_before_.insert(written_before_.end(), current.begin(), current.end());
+                    kept = true;
+                    written_row_[id] = static_cast<std::uint32_t>(written_before_.size() / std::max<std::size_t>(1, width)) - 1;
+                }
+                if (in.op == Op::WriteBack || in.op == Op::Call || fast_path(in.op)) {
+                    writes_of(in, current);
+                    kept = false;
+                }
             }
         }
+    }
+
+    // The slots and flags written before `id`, an op with a frame state in a
+    // block that an entry reaches.
+    std::span<const std::uint64_t> written_before(std::uint32_t id) const {
+        return {written_before_.data() + std::size_t{written_row_[id]} * frame_width_, frame_width_};
     }
 
     // --- Frame states -----------------------------------------------------------

@@ -35,16 +35,6 @@ bool valid_utf8(std::string_view bytes) {
         const auto lead = static_cast<unsigned char>(bytes[i]);
         if (lead < 0x80) {
             ++i;
-            // A long ASCII run 64 bytes at a time, which compiles to vector
-            // instructions; the words below find where it ends.
-            while (bytes.size() - i >= 64) {
-                std::array<std::uint64_t, 8> words;
-                std::memcpy(words.data(), bytes.data() + i, sizeof words);
-                std::uint64_t all = 0;
-                for (const auto word : words) all |= word;
-                if ((all & 0x8080808080808080ULL) != 0) break;
-                i += sizeof words;
-            }
             // Skip complete ASCII words without alignment or padding
             // requirements. Locate the first non-ASCII byte in a mixed
             // word so short runs between code points are scanned once.

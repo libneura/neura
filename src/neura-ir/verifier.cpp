@@ -280,16 +280,14 @@ private:
         std::vector<std::uint64_t> result;
         for (SymbolId id = 0; id < program_.symbols.size(); ++id)
             if (program_.symbols[id].kind == SymbolKind::Variant && program_.symbols[id].owner == enumeration)
-              result.push_back(result.size());
+                result.push_back(result.size());
         return enum_ordinals_.emplace(enumeration, std::move(result)).first->second;
     }
 
     std::uint64_t ordinal_of(SymbolId variant) {
-      const auto [found, added] = variant_ordinals_.try_emplace(variant, 0);
-      if (added)
-        found->second =
-            static_cast<std::uint64_t>(enum_ordinal(program_, variant));
-      return found->second;
+        const auto [found, added] = variant_ordinals_.try_emplace(variant, 0);
+        if (added) found->second = static_cast<std::uint64_t>(enum_ordinal(program_, variant));
+        return found->second;
     }
 
     // Whether a projection of the enum must be selected by a test of its

@@ -10,9 +10,9 @@
 #include "tags.hpp"
 
 #include <algorithm>
+#include <set>
 #include <functional>
 #include <optional>
-#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -140,15 +140,11 @@ public:
     explicit VisibilityCheck(const IrProgram& program) : program_(program), visibility_(program) {
         for (SymbolId id = 0; id < program.symbols.size(); ++id) {
             const auto& item = program.symbols[id];
-            if (!valid(item.owner))
-              continue;
-            if (item.kind == SymbolKind::Variant)
-              ordinals_.emplace(id, variants_[item.owner]++);
-            if (item.kind != SymbolKind::Function || item.name != "init")
-              continue;
+            if (!valid(item.owner)) continue;
+            if (item.kind == SymbolKind::Variant) ordinals_.emplace(id, variants_[item.owner]++);
+            if (item.kind != SymbolKind::Function || item.name != "init") continue;
             initialized_.insert(item.owner);
-            if (symbol(item.owner).kind == SymbolKind::Class)
-              constructors_[item.owner].push_back(id);
+            if (symbol(item.owner).kind == SymbolKind::Class) constructors_[item.owner].push_back(id);
         }
     }
 
@@ -409,9 +405,8 @@ private:
     std::vector<std::pair<SymbolId, std::size_t>> facts_;
 
     std::size_t ordinal(SymbolId variant) const {
-      const auto found = ordinals_.find(variant);
-      return found != ordinals_.end() ? found->second
-                                      : enum_ordinal(program_, variant);
+        const auto found = ordinals_.find(variant);
+        return found != ordinals_.end() ? found->second : enum_ordinal(program_, variant);
     }
 
     // A projection of variant V of a constant local's value: guarded when an
@@ -428,11 +423,8 @@ private:
         if (!node.operands.empty() && present_reference(node.operands.front().type, node.symbol)) return;
         const bool guarded =
             !node.operands.empty() && node.operands.front().op == IrOp::Load &&
-            constant_local(node.operands.front().symbol) &&
-            valid(node.symbol) &&
-            std::ranges::find(facts_, std::pair{node.operands.front().symbol,
-                                                ordinal(node.symbol)}) !=
-                facts_.end();
+            constant_local(node.operands.front().symbol) && valid(node.symbol) &&
+            std::ranges::find(facts_, std::pair{node.operands.front().symbol, ordinal(node.symbol)}) != facts_.end();
         if (!guarded) report(node.span, found, "a projection that no test of its variant guards yields a value of the");
     }
 
@@ -502,8 +494,7 @@ private:
         const auto& type = symbol(fact.first).type;
         if (type.kind != TypeKind::Enum || !valid(type.symbol)) return std::nullopt;
         const auto count = variants_.find(type.symbol);
-        if (count == variants_.end() || count->second != 2 || fact.second > 1)
-          return std::nullopt;
+        if (count == variants_.end() || count->second != 2 || fact.second > 1) return std::nullopt;
         return std::pair{fact.first, 1 - fact.second};
     }
 
@@ -590,9 +581,7 @@ private:
             return;
         }
         if (initialized_.contains(cls))
-          report_library(
-              node.span, cls,
-              "an allocation skips every constructor of the library's");
+            report_library(node.span, cls, "an allocation skips every constructor of the library's");
     }
 
     // A program body is never the constructor of a library class, so it

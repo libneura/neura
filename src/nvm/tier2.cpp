@@ -1088,25 +1088,19 @@ private:
                 }
                 // The flags the exit sets, whatever the vector.
                 std::ranges::fill(made, 0);
-                for (const auto &assignment : exit.assignments) {
-                  if (assignment.slot < count)
-                    set(made, assignment.slot);
+                for (const auto& assignment : exit.assignments) {
+                    if (assignment.slot < count) set(made, assignment.slot);
                 }
-                if ((exit.kind == nvr::ExitKind::Call ||
-                     exit.kind == nvr::ExitKind::State) &&
+                if ((exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::State) &&
                     exit.result_slot < count) {
-                  for (std::uint32_t word = 0;
-                       word < result_slot_count(image_, exit); ++word) {
-                    if (exit.result_slot + word < count)
-                      set(made, exit.result_slot + word);
-                  }
+                    for (std::uint32_t word = 0; word < result_slot_count(image_, exit); ++word) {
+                        if (exit.result_slot + word < count) set(made, exit.result_slot + word);
+                    }
                 }
                 for (auto i = first; i < last; ++i) {
-                  for (std::size_t w = 0; w < words; ++w)
-                    v[w] = reaching[b][i][w] | made[w];
-                  add(exit.resume, v);
-                  if (exit.kind == nvr::ExitKind::Host)
-                    add(exit.error_resume, v);
+                    for (std::size_t w = 0; w < words; ++w) v[w] = reaching[b][i][w] | made[w];
+                    add(exit.resume, v);
+                    if (exit.kind == nvr::ExitKind::Host) add(exit.error_resume, v);
                 }
             }
         }

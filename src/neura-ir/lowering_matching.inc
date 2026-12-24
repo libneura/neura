@@ -175,10 +175,9 @@ unsigned listable_bits(const IrType& type) {
 } // namespace
 
 std::size_t Lowering::ordinal_of(SymbolId variant) {
-  const auto [found, added] = ordinals_.try_emplace(variant, 0);
-  if (added)
-    found->second = enum_ordinal(program_, variant);
-  return found->second;
+    const auto [found, added] = ordinals_.try_emplace(variant, 0);
+    if (added) found->second = enum_ordinal(program_, variant);
+    return found->second;
 }
 
 const std::vector<SymbolId>& Lowering::enum_variants(SymbolId enumeration) {

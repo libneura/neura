@@ -194,6 +194,10 @@ public:
     // Shifts and rotates by an immediate or by cl.
     void shift(Shift op, Size size, const Rm& value, Imm8 count);
     void shift_cl(Shift op, Size size, const Rm& value);
+    // BMI2 and BMI1, sizes 32 and 64: to = from rotated right by `count`, and
+    // to = ~a & b. rorx leaves the flags.
+    void rorx(Size size, Gpr to, const Rm& from, Imm8 count);
+    void andn(Size size, Gpr to, Gpr a, const Rm& b);
     // bt, bts, btr on a register or memory operand, sizes 16, 32, 64.
     void bit(Bit op, Size size, const Rm& value, Gpr index);
     void bit(Bit op, Size size, const Rm& value, Imm8 index);
@@ -286,6 +290,8 @@ private:
     };
 
     void encode(const Encoding& encoding, unsigned reg, const RawRm& rm);
+    void operand(const Encoding& encoding, unsigned reg, const RawRm& rm);
+    void vex(const Encoding& encoding, unsigned map, unsigned pp, unsigned reg, unsigned v, const RawRm& rm);
     void alu_form(Alu op, Size size, unsigned reg, const Rm& rm, bool store);
     void alu_immediate(Alu op, Size size, const Rm& to, Imm32 value);
     void group_f7(Size size, unsigned digit, const Rm& value);

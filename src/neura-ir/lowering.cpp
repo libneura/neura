@@ -973,6 +973,10 @@ private:
     struct PatternStep;
     struct CoverPattern;
     std::map<SymbolId, std::vector<SymbolId>> variants_;
+    // The ordinal of each variant asked for (ordinal_of). Symbols are only
+    // ever added, so it stays what it was.
+    std::unordered_map<SymbolId, std::size_t> ordinals_;
+    std::size_t ordinal_of(SymbolId variant);
     const std::vector<SymbolId>& enum_variants(SymbolId enumeration);
     SymbolId arm_variant(const std::string& name, const Span& span, const Context& context, const IrType& type);
     SymbolId variant_of(const std::string& name, const Span& span, const Context& context, const IrType& type);
@@ -9431,7 +9435,7 @@ IrNode Lowering::lower_match(const Statement& stmt, Context& context, bool produ
         auto right = node(IrOp::Reference, span, enum_type);
         if (tag_type.kind == TypeKind::Integer) {
             right = node(IrOp::Integer, span, tag_type);
-            right.text = std::to_string(enum_ordinal(program_, variant));
+            right.text = std::to_string(ordinal_of(variant));
         } else {
             right.symbol = variant;
         }

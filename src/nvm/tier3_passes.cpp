@@ -597,6 +597,53 @@ bool merge_counter_adds(Function& f, Counts& counts) {
     return true;
 }
 
+// An integer op with a constant that gives its first operand back, x + 0 or
+// x * 1, is that operand: none of these can fail. Inlining makes them, of an
+// offset or a scale the caller leaves at its default. The constant is the
+// second operand (fold_values). A float op is none of them: it also makes a
+// NaN canonical, and -0 + 0 is 0.
+bool copy_identities(Function& f, Counts& counts) {
+    using lift::Opcode;
+    Replacements repl(f.insts.size());
+    std::uint64_t copies = 0;
+    for (auto& block : f.blocks) {
+        const auto copied = copies;
+        for (const auto id : block.insts) {
+            const auto& in = f.insts[id];
+            if (in.op != Op::Lift || in.operands[0] == none || !is_const(f, in.operands[1])) continue;
+            const auto width = in.lifted.width;
+            const auto ones = lift::mask_of(width);
+            const auto constant = f.insts[in.operands[1]].imm & ones;
+            bool same = false;
+            switch (in.lifted.op) {
+            case Opcode::Add:
+            case Opcode::AddWrapping:
+            case Opcode::Subtract:
+            case Opcode::SubtractWrapping:
+            case Opcode::BitOr:
+            case Opcode::BitXor: same = constant == 0; break;
+            // A count can be wider than what it shifts, and fails when it is too large.
+            case Opcode::ShiftLeft:
+            case Opcode::ShiftRight: same = f.insts[in.operands[1]].imm == 0; break;
+            // 1 of width 1 is -1 when signed.
+            case Opcode::Multiply:
+            case Opcode::Divide: same = constant == 1 && width > 1; break;
+            case Opcode::BitAnd: same = constant == ones; break;
+            default: break;
+            }
+            const auto& type = f.insts[in.operands[0]].type;
+            if (!same || type.type != in.type.type || type.width != in.type.width || type.width != width) continue;
+            repl.set(id, in.operands[0]);
+            ++copies;
+        }
+        if (copies != copied) std::erase_if(block.insts, [&](std::uint32_t id) { return repl.find(id) != id; });
+    }
+    if (copies == 0) return false;
+    counts["copy.identity"] += copies;
+    repl.apply(f);
+    return true;
+}
+
 // (x % 2^k) == 0 and (x % 2^k) != 0 read only the low k bits of x: the
 // remainder of a signed or an unsigned x by 2^k is zero exactly when those
 // bits are (docs/lang/Numbers.md: the remainder has the dividend's sign and
@@ -810,6 +857,7 @@ bool simplify(Function& f, Counts& counts) {
         }
         changed |= fold_control(f, counts);
         changed |= remove_unreachable(f);
+        changed |= copy_identities(f, counts);
         changed |= copy_phis(f, counts);
         changed |= merge_counter_adds(f, counts);
         changed |= reduce_remainder_tests(f, counts);

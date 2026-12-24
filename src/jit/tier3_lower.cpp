@@ -2636,7 +2636,7 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
         case Opcode::FloatDivide:
             if (!hardware_float(in.format)) return evaluate();
             shape.a_xmm = shape.b_xmm = shape.def_xmm = true;
-            shape.def = D::SameAsA;
+            shape.def = features().avx ? D::Register : D::SameAsA;
             shape.b_memory = true;
             if (c) shape.b = U::Immediate;
             return shape;
@@ -2663,7 +2663,10 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
         case Opcode::FloatNegate:
             if (in.format == lift::FloatType::None) return evaluate();
             shape.def = D::SameAsA;
-            if (hardware_float(in.format)) shape.a_xmm = shape.def_xmm = true;
+            if (hardware_float(in.format)) {
+                shape.a_xmm = shape.def_xmm = true;
+                if (features().avx) shape.def = D::Register;
+            }
             return shape;
         case Opcode::FloatConvert:
             if (!hardware_float(in.format) || !hardware_float(in.to_format) || in.format == in.to_format) {

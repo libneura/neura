@@ -748,13 +748,13 @@ public:
         return store_new(&new_object(layout, fields)->head);
     }
 
-    // An object whose fields, all initialized, are `cells`.
-    std::uint64_t create_object(std::uint32_t layout, std::span<const std::uint64_t> cells) {
+    // An object holding `fields`, all initialized.
+    std::uint64_t create_object(std::uint32_t layout, std::span<const std::uint64_t> fields) {
         reserve_handle();
-        auto* item = new_object(layout, cells.size());
-        if (!cells.empty()) std::memcpy(field_words(*item), cells.data(), cells.size() * 8);
+        auto* item = new_object(layout, fields.size());
         auto* flags = flag_words(*item);
-        for (std::size_t i = 0; i < cells.size(); ++i) flags[i >> 6] |= std::uint64_t{1} << (i & 63U);
+        for (std::size_t i = 0; i < fields.size(); ++i) flags[i >> 6] |= std::uint64_t{1} << (i & 63U);
+        if (!fields.empty()) std::memcpy(field_words(*item), fields.data(), fields.size() * 8);
         return store_new(&item->head);
     }
 

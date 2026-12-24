@@ -7,11 +7,12 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstring>
 #include <limits>
 
 namespace neura::nvm {
-extern constinit thread_local std::uint64_t kernel_views_of_thread;
+extern std::atomic<std::uint64_t> kernel_views_in_place;
 
 namespace detail {
 inline constexpr std::size_t max_kernel_params = 16;
@@ -170,7 +171,7 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
                 const auto elements = heap_.elements(item);
                 const auto needed = kind == Kind::Text || kind == Kind::Bytes ? std::size_t{1} : element_bytes(element);
                 if (static_cast<std::size_t>(elements.width) == needed) {
-                    ++kernel_views_of_thread;
+                    kernel_views_in_place.fetch_add(1, std::memory_order_relaxed);
                     view(cell, elements.data, elements.length);
                     break;
                 }

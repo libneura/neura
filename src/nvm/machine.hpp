@@ -818,6 +818,9 @@ struct RunLimits {
     // Optional interrupt word owned by the request until every worker
     // joins. Unlike block_observer, this permits budgeted native execution.
     const std::atomic<bool>* request_cancelled = nullptr;
+    // Tests only: what a request's deadline is compared with, in place of
+    // the steady clock.
+    const std::function<std::int64_t()>* request_clock = nullptr;
     bool interrupted() const noexcept {
         return request_cancelled && request_cancelled->load(std::memory_order_acquire);
     }

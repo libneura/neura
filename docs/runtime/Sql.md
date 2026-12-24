@@ -82,7 +82,7 @@ migration. Rebuild checked images and precompiled packages made with the earlier
 | `sql.<name>.migrations` | The migration directory; a relative path is relative to the directory of the last `--config-file`, or to the working directory | |
 | `sql.<name>.migrations_sha256` | Required migration digest, supplied by `neura run` for a checked pool | |
 | `sql.<name>.migrate` | `manual` or `on_start` | `manual` |
-| `sql.<name>.experimental_prepared` | An experiment for PostgreSQL pools: `off`, `safe`, `guarded` or `unreset`; see [Experiment](#experiment-statements-that-stay-prepared). Leave it off in service | `off` |
+| `sql.<name>.experimental_prepared` | An experiment for PostgreSQL pools: `off`, `safe`, `guarded`, `safe_checked`, `guarded_checked` or `unreset`; see [Experiment](#experiment-statements-that-stay-prepared). Leave it off in service | `off` |
 | `sql.memory_bytes` | The bound on the memory SQLite holds in the whole host, for every pool together (8,388,608 to 17,179,869,184); see [Memory bounds](#memory-bounds) | 268,435,456 |
 
 The host checks every setting before it starts and lists every problem: an unknown setting, a pool with settings and no URL, a URL it cannot parse, a password in a URL, an SQLite pool with a password. It then opens one connection of each pool and checks its migrations; a pool that does not connect fails the start.
@@ -102,9 +102,10 @@ A PostgreSQL pool connects with the parameters its URL gives and libpq's compile
 | `off` | Nothing: `DISCARD ALL` |
 | `safe` | The host's prepared statements. Plans are discarded with everything else that `DISCARD ALL` names |
 | `guarded` | The host's prepared statements and the session's plans, those inside functions included |
+| `safe_checked`, `guarded_checked` | As above, but a lease after which the session's prepared statements are not exactly the host's own ends with the full `DISCARD ALL` |
 | `unreset` | The whole session state, as with a driver that sends no reset. A statement is prepared at its fifth use |
 
-With `safe` and `guarded` the host prepares a statement itself, on a connection that was just reset. Only a `SELECT`, `INSERT`, `UPDATE` or `DELETE` without string literals, quoted names, comments and calls qualifies, and two settings of a transaction. A lease that sends anything else ends with the full `DISCARD ALL`, and so does one after which the session's prepared statements are not exactly the host's own. The host does not see what a trigger, view, policy or operator behind a statement does.
+With `safe` and `guarded` the host prepares a statement itself, on a connection that was just reset. Only a `SELECT`, `INSERT`, `UPDATE` or `DELETE` without string literals, quoted names, comments and calls qualifies, and two settings of a transaction. A lease that sends anything else ends with the full `DISCARD ALL`. The host does not see what a trigger, view, policy or operator behind a statement does.
 
 ## Connections, transactions and cursors
 

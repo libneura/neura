@@ -486,7 +486,11 @@ private:
 class PostgresConnection final : public Connection {
 public:
     PostgresConnection(PGconn* connection, std::size_t max_value_bytes, PreparedMode prepared)
-        : connection_(connection), max_value_bytes_(max_value_bytes), prepared_(prepared) {}
+        : connection_(connection), max_value_bytes_(max_value_bytes),
+          prepared_(prepared == PreparedMode::SafeChecked      ? PreparedMode::Safe
+                    : prepared == PreparedMode::GuardedChecked ? PreparedMode::Guarded
+                                                               : prepared),
+          checked_(prepared == PreparedMode::SafeChecked || prepared == PreparedMode::GuardedChecked) {}
     ~PostgresConnection() override { PQfinish(connection_); }
 
     Status execute(std::string_view sql, const std::vector<Value>& parameters, const Wait& wait,
@@ -852,7 +856,7 @@ private:
                 // The parts of DISCARD ALL without DEALLOCATE ALL and, unless
                 // the mode keeps them, plans.
                 parts_ = true;
-                if (!queue_fixed(std::size(fixed_texts))) return false; // The check.
+                if (checked_ && !queue_fixed(std::size(fixed_texts))) return false;
                 for (std::size_t i = first_part; i < std::size(fixed_texts); ++i) {
                     if (prepared_ == PreparedMode::Guarded && std::string_view(fixed_texts[i]) == "DISCARD PLANS") continue;
                     if (!queue_fixed(i)) return false;
@@ -907,7 +911,7 @@ private:
                                                  static_cast<int>(text.types.size()), text.types.data()) == 1;
             }
         }
-        if (guarded()) {
+        if (guarded() && checked_) {
             // Fails, and with it the reset in parts, when the session's
             // prepared statements are not the host's own: a trigger or
             // function can prepare or remove some unseen.
@@ -936,27 +940,31 @@ private:
     const Text* prepared_form(std::string_view sql, const std::pmr::vector<Oid>& types, bool own_transaction,
                               const Wait& wait, Status& status) {
         if (prepared_ == PreparedMode::Off) return nullptr;
-        const int kind = guarded() ? kept_kind(sql) : 2;
-        if (kind == 0) {
-            qualified_ = false;
-            unclean();
-            return nullptr;
-        }
-        std::string key(sql);
-        for (const auto type : types) key += '/' + std::to_string(type);
-        auto found = texts_.find(key);
+        std::array<std::byte, 1024> room;
+        std::pmr::monotonic_buffer_resource memory(room.data(), room.size());
+        std::pmr::string key(&memory);
+        key.reserve(sql.size() + types.size() * sizeof(Oid));
+        key.append(sql);
+        for (const auto type : types) key.append(reinterpret_cast<const char*>(&type), sizeof type);
+        auto found = texts_.find(std::string_view(key));
         if (found == texts_.end()) {
+            const int kind = guarded() ? kept_kind(sql) : 2;
+            if (kind == 0) {
+                qualified_ = false;
+                unclean();
+                return nullptr;
+            }
             if (texts_.size() >= (guarded() ? 32 : 256)) {
                 unclean();
                 return nullptr;
             }
-            found = texts_.emplace(key, Text{std::string(sql), {types.begin(), types.end()}, kind, 0, {}}).first;
+            found = texts_.emplace(std::string(key), Text{std::string(sql), {types.begin(), types.end()}, kind, 0, {}}).first;
         }
         auto& text = found->second;
         if (guarded()) {
             // One that returns rows fails once its table has changed, so it
             // is used only where it can be sent again.
-            if (clean_ && !text.name.empty() && (kind != 2 || own_transaction)) return &text;
+            if (clean_ && !text.name.empty() && (text.kind != 2 || own_transaction)) return &text;
             unclean();
             return nullptr;
         }
@@ -1292,6 +1300,7 @@ private:
     bool discarded_ = false;    // DISCARD ALL succeeded, and nothing was sent since.
     // Experiment (PreparedMode).
     PreparedMode prepared_;
+    bool checked_; // The reset verifies the session's list of prepared statements.
     std::map<std::string, Text, std::less<>> texts_; // Seen and qualified.
     std::string prefix_;
     std::size_t made_ = 0;

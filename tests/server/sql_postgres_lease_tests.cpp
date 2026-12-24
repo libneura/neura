@@ -1817,8 +1817,10 @@ int main(int argc, char** argv) try {
         if (mode == "off") Database::prepared = sql::PreparedMode::Off;
         else if (mode == "safe") Database::prepared = sql::PreparedMode::Safe;
         else if (mode == "guarded") Database::prepared = sql::PreparedMode::Guarded;
+        else if (mode == "safe_checked") Database::prepared = sql::PreparedMode::SafeChecked;
+        else if (mode == "guarded_checked") Database::prepared = sql::PreparedMode::GuardedChecked;
         else if (mode == "unreset") Database::prepared = sql::PreparedMode::Unreset;
-        else throw std::runtime_error("the mode is off, safe, guarded or unreset");
+        else throw std::runtime_error("the mode is off, safe, guarded, safe_checked, guarded_checked or unreset");
         option = {};
         argc = 2;
         argv[1] = argv[2];

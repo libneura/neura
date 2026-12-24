@@ -289,8 +289,10 @@ void apply_pool_setting(std::map<std::string, PoolConfig, std::less<>>& pools, s
         if (value == "off") config.prepared = PreparedMode::Off;
         else if (value == "safe") config.prepared = PreparedMode::Safe;
         else if (value == "guarded") config.prepared = PreparedMode::Guarded;
+        else if (value == "safe_checked") config.prepared = PreparedMode::SafeChecked;
+        else if (value == "guarded_checked") config.prepared = PreparedMode::GuardedChecked;
         else if (value == "unreset") config.prepared = PreparedMode::Unreset;
-        else throw std::runtime_error(full + " is off, safe, guarded or unreset");
+        else throw std::runtime_error(full + " is off, safe, guarded, safe_checked, guarded_checked or unreset");
     } else {
         throw std::runtime_error("unknown SQL setting " + full);
     }

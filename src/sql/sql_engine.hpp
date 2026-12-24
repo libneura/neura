@@ -128,6 +128,7 @@ enum class PreparedMode {
     Off,
     Safe,    // Statements stay; plans and everything else are reset.
     Guarded, // Plans stay too.
+    SafeChecked, GuardedChecked, // And the session's list of prepared statements is verified.
     Unreset, // As a driver without a reset. For measurements only.
 };
 

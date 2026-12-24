@@ -91,6 +91,39 @@ public:
         return StreamStatus::Ready;
     }
 
+#ifndef _WIN32
+    // The three from where they are, with one call unless the socket is full.
+    StreamStatus write_framed(std::string_view before, std::string_view body, std::string_view after,
+                              ConnectionClock::time_point deadline) override {
+        std::array<std::string_view, 3> pieces{before, body, after};
+        for (;;) {
+            std::array<iovec, 3> parts;
+            std::size_t count = 0;
+            for (const auto piece : pieces) {
+                if (!piece.empty()) parts[count++] = {const_cast<char*>(piece.data()), piece.size()};
+            }
+            if (count == 0) return StreamStatus::Ready;
+            if (ConnectionClock::now() >= deadline) return StreamStatus::TimedOut;
+            const auto sent = socket_io::send(descriptor_, std::span(parts).first(count));
+            if (sent > 0) {
+                auto left = static_cast<std::size_t>(sent);
+                for (auto& piece : pieces) {
+                    const auto taken = std::min(left, piece.size());
+                    piece.remove_prefix(taken);
+                    left -= taken;
+                }
+                continue;
+            }
+            if (sent == 0) return StreamStatus::Failed;
+            if (tcp_io::interrupted()) continue;
+            if (!tcp_io::would_block()) return StreamStatus::Failed;
+            platform::before_blocking();
+            const auto status = socket_io::wait_for(descriptor_, POLLOUT, deadline);
+            if (status != StreamStatus::Ready) return status;
+        }
+    }
+#endif
+
     // How long, and for how many bytes, a closed exchange still reads.
     static constexpr std::chrono::milliseconds linger_time{100};
     static constexpr std::size_t linger_bytes = 64 * 1024;

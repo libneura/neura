@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cerrno>
 #include <csignal>
+#include <cstdio>
 #include <ctime>
 #include <future>
 #include <iostream>
@@ -454,6 +455,37 @@ void write_backpressure() {
     other.ask("/other", "beside a client that does not read");
     reader.expect(ok(large), "a large response");
     reader.ask("/small", "after a large response");
+}
+
+// A streamed body keeps its framing where the socket takes part of a piece:
+// of the size line, the bytes or the line's end.
+void streamed_backpressure() {
+    std::vector<string> pieces;
+    std::minstd_rand random(7);
+    for (const std::size_t size : {1, 15, 16, 255, 256, 4096, 70'000, 3'000'000}) pieces.emplace_back(size, 'a');
+    for (int i = 0; i < 3000; ++i) pieces.emplace_back(random() % 3000 + 1, static_cast<char>('b' + i % 20));
+    string wanted = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+    for (const auto& piece : pieces) {
+        std::array<char, 24> line;
+        const auto length = std::snprintf(line.data(), line.size(), "%zx\r\n", piece.size());
+        wanted.append(line.data(), static_cast<std::size_t>(length)).append(piece).append("\r\n");
+    }
+    wanted += "0\r\n\r\n";
+    Server server([&](const RequestHead&, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        if (writer.start(200, {}, std::nullopt) != StreamStatus::Ready) return;
+        for (const auto& piece : pieces) {
+            if (writer.write(piece) != StreamStatus::Ready) return;
+        }
+        (void)writer.finish();
+    });
+    for (const int buffer : {0, 2048}) {
+        const Client reader(server.port(), buffer);
+        reader.send(get("/stream"));
+        if (buffer != 0) std::this_thread::sleep_for(50ms);
+        reader.expect(wanted, "a streamed response");
+        reader.send(get("/stream"));
+        reader.expect(wanted, "the next streamed response");
+    }
 }
 
 void failures_and_closes() {
@@ -1509,6 +1541,7 @@ int main(int argc, char** argv) {
         {"many blocking requests", many_blocking_requests},
         {"request bodies", request_bodies},
         {"write backpressure", write_backpressure},
+        {"streamed backpressure", streamed_backpressure},
         {"failures and closes", failures_and_closes},
         {"head timeouts", head_timeouts},
         {"lent buffers", lent_buffers},

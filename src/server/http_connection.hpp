@@ -91,6 +91,15 @@ public:
     }
     // Ready means the whole input was sent. A failure can follow a partial write.
     virtual StreamStatus write_all(std::string_view input, ConnectionClock::time_point deadline) = 0;
+    // As write_all() of the three one after another, in one piece: for a body
+    // between its framing. The default joins them first.
+    virtual StreamStatus write_framed(std::string_view before, std::string_view body, std::string_view after,
+                                      ConnectionClock::time_point deadline) {
+        std::string whole;
+        whole.reserve(before.size() + body.size() + after.size());
+        whole.append(before).append(body).append(after);
+        return write_all(whole, deadline);
+    }
     virtual void close_after_response() = 0;
 };
 

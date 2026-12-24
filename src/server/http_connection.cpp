@@ -379,7 +379,7 @@ ConnectionSession::ConnectionSession(const ConnectionLimits& limits, ConnectionC
 
 void ConnectionSession::restart(const ConnectionLimits& limits, ConnectionClock::time_point now) {
     limits_ = &limits;
-    decoder_.reset(limits.request);
+    decoder_.set_limits(limits.request); // begin_head() resets it.
     unread_ = {};
     pending_.clear();
     rejection_ = 0;

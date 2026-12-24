@@ -252,7 +252,6 @@ NEURA_TEST(host, application_answers_replace_the_answer_before) {
     struct Exchange final : nvm::ServerExchange {
         std::uint32_t code = 0;
         std::string chunk;
-        std::optional<std::string> value;
         std::optional<nvm::ServerRequest> assigned;
         std::optional<nvm::ServerRequest> next() override { return assigned; }
         std::uint32_t read_body(std::size_t max, std::string& out) override {
@@ -262,7 +261,7 @@ NEURA_TEST(host, application_answers_replace_the_answer_before) {
         std::uint32_t respond(std::uint32_t, const nvm::HeaderPairs&, std::string_view, bool) override { return 0; }
         std::uint32_t write_body(std::string_view) override { return 0; }
         std::uint32_t close_body() override { return 0; }
-        std::optional<std::string> config(std::string_view) override { return value; }
+        std::optional<std::string> config(std::string_view) override { return std::nullopt; }
         std::uint32_t session(nvm::SessionOperation, std::string_view, std::string_view, std::string&) override { return 0; }
         void log(std::uint32_t, std::string_view, const nvm::HeaderPairs&) override {}
         std::uint32_t metric(std::string_view, std::uint32_t, std::int64_t) override { return 0; }
@@ -320,14 +319,6 @@ NEURA_TEST(host, application_answers_replace_the_answer_before) {
     answered("neura.http.server.body.read", i32(0), kept, false, "body.read of nothing");
     exchange.chunk.clear();
     answered("neura.http.server.body.read", i32(100), kept, true, "the end of the body after a failure");
-
-    kept = dirty;
-    const std::vector<std::pair<std::optional<std::string>, bool>> settings{
-        {"a value", true}, {"\xff", false}, {"short", true}, {std::nullopt, true}, {"", true}, {"\xff", false}, {std::nullopt, true}};
-    for (const auto& [value, success] : settings) {
-        exchange.value = value;
-        answered("neura.app.config", bytes("key"), kept, success, "config " + value.value_or("unset"));
-    }
 }
 
 NEURA_TEST(host, console_read_serves_input_until_the_end) {

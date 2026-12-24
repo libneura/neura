@@ -119,6 +119,10 @@ def runner_code(source, flood):
     and what it reaches. Changes to the report, to the choice among recorded rows, or to W6's
     flood leave the other rows valid. Comments do not count."""
     tree, defined = ast.parse(source.read_text()), {}
+    named = (ast.FunctionDef, ast.ClassDef)
+    # Every statement at the top runs in every trial, whether it names something or not, and
+    # main() makes the arguments; what main() calls for other commands does not matter.
+    always = [node for node in tree.body if not isinstance(node, named) or node.name == "main"]
     for node in tree.body:
         for name in ([node.name] if hasattr(node, "name") else
                      [t.id for t in getattr(node, "targets", []) if isinstance(t, ast.Name)]):
@@ -133,8 +137,13 @@ def runner_code(source, flood):
         seen.add(name)
         used.append(name)
         todo += [n.id for node in defined[name] for n in ast.walk(node) if isinstance(n, ast.Name)]
-    text = "\n".join(ast.dump(node) for name in sorted(used) for node in defined[name])
+    text = "\n".join(map(ast.dump, always + [node for name in sorted(used) for node in defined[name]]))
     return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+# What a trial depends on besides its programs and the plan.
+SEEDS = [BENCH / "w2/seed.sql", BENCH / "w7/seed.sql"]
+SYSTEM = {"huge pages": "/sys/kernel/mm/transparent_hugepage/enabled", "somaxconn": "/proc/sys/net/core/somaxconn"}
 
 
 def database_release():
@@ -158,7 +167,9 @@ def identity(args, s, workload=None, engine=None):
     java_files = [f for kind in ("*.jar", "*.class") for f in sorted(s["java"].rglob(kind))]
     return dict(cpu=cpu_model(), kernel=os.uname().release, microcode=cpu_model("microcode"), machine=machine_id(),
                 **({"plan": plan_part(workload, engine), "runner": runner_part(workload)} if workload else {}),
-                generator=file_digest(s["loadgen"]), database=database_release(),
+                generator=file_digest(s["loadgen"]), database=f"{database_release()}, seeds {file_digest(*SEEDS)}",
+                python=".".join(map(str, sys.version_info[:2])), survey=bool(getattr(args, "survey", False)),
+                system={name: Path(path).read_text().strip() if Path(path).exists() else None for name, path in SYSTEM.items()},
                 java=hashlib.sha256((file_digest(*java_files) + java_version).encode()).hexdigest()[:16],
                 neura=file_digest(args.host, args.pg_host, *core_libraries(args.host),
                                   *core_libraries(args.pg_host), *sorted(s["images"].glob("*.nvr"))))
@@ -166,7 +177,7 @@ def identity(args, s, workload=None, engine=None):
 
 def identity_keys(row):
     """Java's candidate sizing does not depend on Neura and survives a merge."""
-    keys = ("cpu", "kernel", "microcode", "machine", "plan", "runner", "generator", "java")
+    keys = ("cpu", "kernel", "microcode", "machine", "plan", "python", "runner", "survey", "system", "generator", "java")
     if row["workload"] in ("w2", "w7"):
         keys += ("database",)
     return keys if is_java(row["engine"]) and row["kind"] == "sizing" else keys + ("neura",)
@@ -245,7 +256,9 @@ def settings(args):
 
 
 def clean_env(extra=None):
-    env = {k: v for k, v in os.environ.items() if k not in ("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS")}
+    """The environment without what would change a server, the generator or PostgreSQL unseen."""
+    unwanted = r"JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|GO(MAXPROCS|GC|DEBUG|MEMLIMIT)|MALLOC_.*|GLIBC_TUNABLES|LD_.*|PG.*"
+    env = {k: v for k, v in os.environ.items() if not re.fullmatch(unwanted, k)}
     env.update(extra or {})
     return env
 
@@ -318,7 +331,10 @@ class Postgres:
                                 capture_output=capture, cwd="/")
 
     def create(self):
+        made = self.dir.with_name("pg.made")  # what the cluster was made from; outside, as initdb wants it empty
         if (self.dir / "PG_VERSION").exists():
+            if not made.exists() or made.read_text() != self.origin():
+                raise RuntimeError(f"{self.dir} was made from other seeds or its configuration was changed; delete it")
             return
         self.dir.mkdir(parents=True, exist_ok=True)
         if os.geteuid() == 0:
@@ -334,6 +350,10 @@ class Postgres:
                 self.psql("postgres", f"CREATE ROLE {role} LOGIN PASSWORD '{passwords[key]}';\n"
                                       f"CREATE DATABASE {database};\n")
                 self.psql(database, (BENCH / database / "seed.sql").read_text())
+        made.write_text(self.origin())
+
+    def origin(self):
+        return file_digest(*SEEDS, *(self.dir / name for name in ("postgresql.conf", "postgresql.auto.conf", "pg_hba.conf")))
 
     def __enter__(self):
         if (self.dir / "postmaster.pid").exists():  # left by a hold that was cut off
@@ -686,18 +706,23 @@ def passes(workload, windows):
     return all(statistics.median(v for v, _ in column) <= column[0][1] for column in columns)
 
 
+def epoch_parts(phases):
+    """W6's phases: one-second bins of normal load, the flood, and one-second bins again."""
+    middle = len(phases) // 2
+    return phases[:middle], phases[middle], phases[middle + 1:]
+
+
+def unhealthy(bins):
+    return sum(not (w["failure_fraction"] < PLAN["max_failure_fraction_exclusive"] and w["p99_ms"] <= PLAN["p99_ms"]["w1"])
+               for w in bins)
+
+
 def recovered(phases):
-    """The recovery gate of w6/README.md and w6/overload.py: the one-second bins after the
-    overload are healthy by W1's limits from at most the fifth second to the end, at least
-    five of them, and 99% of the whole phase is answered within the deadline."""
-    bins, healthy = phases[2:], 0
-    for window in bins:
-        ok = (window["failure_fraction"] < PLAN["max_failure_fraction_exclusive"]
-              and window["p99_ms"] <= PLAN["p99_ms"]["w1"])
-        healthy = healthy + 1 if ok else 0
-    lost = sum(w["sent"] - w["ok"] for w in bins) / max(1, sum(w["sent"] for w in bins))
-    return (healthy >= PLAN["w6_recovery_healthy_seconds"] and lost < 0.01
-            and len(bins) - healthy <= PLAN["w6_recovery_start_seconds"])
+    """After the first five seconds no more unhealthy bins than the whole normal phase had, plus
+    one, and 99% of the phase answered within the deadline."""
+    before, _, after = epoch_parts(phases)
+    lost = sum(w["sent"] - w["ok"] for w in after) / max(1, sum(w["sent"] for w in after))
+    return lost < 0.01 and unhealthy(after[PLAN["w6_recovery_start_seconds"]:]) <= unhealthy(before) + 1
 
 
 def on_wire(phase):
@@ -759,7 +784,8 @@ class MemoryWatch(threading.Thread):
 def overload(load, capacity, peak):
     """W6's epoch: normal, flood, and the return in bins of one second."""
     normal, seconds = max(1, round(0.8 * capacity)), PLAN["w6_phase_seconds"]  # whole: the bins join exactly
-    phases = ",".join([f"{normal}:{seconds}", f"{PLAN['w6_overload_factor'] * peak:.1f}:{seconds}", *[f"{normal}:1"] * seconds])
+    bins = [f"{normal}:1"] * seconds
+    phases = ",".join([*bins, f"{PLAN['w6_overload_factor'] * peak:.1f}:{seconds}", *bins])
     record, discarded = dict(capacity=capacity, peak=peak), []
 
     def epoch():
@@ -772,9 +798,12 @@ def overload(load, capacity, peak):
     found = valid_window("w1", epoch, discarded)
     record["discarded"] = discarded
     if found is None:
-        raise Invalid(f"no valid overload window: {flaws(discarded[-1]['phases'][:2])}")
+        raise Invalid(f"no valid overload window: {flaws([epoch_parts(discarded[-1]['phases'])[1]])}")
     record["overload"] = found
-    why = not_overloaded(found["phases"][1], peak)
+    before, flood, _ = epoch_parts(found["phases"])
+    why = not_overloaded(flood, peak)
+    if (sick := unhealthy(before)) > PLAN["w6_max_unhealthy_normal_bins"]:
+        why = f"{sick} of the {len(before)} seconds before the overload were unhealthy already"
     if why and not os.environ.get("SCORE_SMOKE"):
         # Java's result decides nothing in W6, so it must not void Neura's either (see results()).
         record["not_overloaded" if is_java(load.engine) else "invalid"] = why
@@ -798,7 +827,7 @@ def overload_failures(row):
     found = [row["not_overloaded"]] if "not_overloaded" in row else []
     if "overload" not in row:
         return found or ["no overload was measured"]
-    flood = row["overload"]["phases"][1]
+    flood = epoch_parts(row["overload"]["phases"])[1]
     wire = max(1, on_wire(flood))
     if any(p.get("incorrect") for p in row["overload"]["phases"]):
         found.append("answers that are neither correct nor a 503 or 429")
@@ -1186,8 +1215,9 @@ def summarise(record):
                                        for x in record["fixed"])
     if "overload" in record:
         phases = record["overload"]["phases"]
-        return (head + ": " + " ".join(f"{p['ok_per_second']:.0f}/{p['offered']:.0f} p99={p['p99_ms']}" for p in phases[:2])
-                + f", sent {on_wire(phases[1])} of {phases[1]['sent']}; gate: {'; '.join(overload_failures(record)) or 'passed'}")
+        before, flood, after = epoch_parts(phases)
+        return (f"{head}: flood {(flood['ok'] + flood['late']) / PLAN['w6_phase_seconds']:.0f}/{flood['offered']:.0f} correct, "
+                f"sent {on_wire(flood)} of {flood['sent']}, unhealthy seconds {unhealthy(before)} before, {unhealthy(after)} after; gate: {'; '.join(overload_failures(record)) or 'passed'}")
     closed, best = record["closed"], record["sustained"]
     text = (f"{head}: peak {closed['ok_per_second']:.0f}/s p99 {closed['p99_ms']} bad {closed['failure_fraction']:.4f} "
             f"cpu {closed.get('service_cpu_ms_per_request')}")
@@ -1741,6 +1771,11 @@ def invalid_reasons(workload, rows, engines):
     grouped = [f"{r['engine']} rep {r['rep']}: measured with sched_autogroup_enabled=1"
                for r in rows if r["workload"] == workload and r["engine"] in engines
                and r["kind"] == "run" and r.get("sched_autogroup")]
+    for r in rows:
+        if r["workload"] == workload and r["engine"] in engines and r["kind"] == "run":
+            chosen = choose(rows, workload, r["engine"])
+            if chosen and chosen["candidate"] != r["candidate"]:
+                grouped.append(f"{r['engine']} rep {r['rep']}: ran as {r['candidate']}, but sizing chooses {chosen['candidate']}")
     return mixed + grouped + [f"{engine} rep {pair[engine]['rep']}: {pair[engine]['invalid']}"
             for neura in engines if neura != "java" for pair in pairs_of(rows, workload, neura)
             for engine in pair if "invalid" in pair[engine]]
@@ -1970,9 +2005,10 @@ def report(args):
         on = [w for w in WORKLOADS if any(x["workload"] == w and x["identity"].get("machine") == name for x in rows)]
         print(f"machine {name}: {r['cpu']}, kernel {r['identity'].get('kernel')}, microcode "
               f"{r['identity'].get('microcode')}: {', '.join(on)}")
-    print("\n# Against Tomcat 11, the reference of design section 14\n")
+    print("\n# Against Tomcat 11, for information: the score counts against the fastest Java server, below\n")
     report_against(args, s, [r for r in rows if not is_java(r["engine"]) or r["engine"] == "java"], "Tomcat 11")
-    print("\n# Against the fastest Java server of each workload\n")
+    print("\n# THE SCORE: against the fastest Java server of each workload. What cannot be measured against it is not "
+          "replaced by the figure against Tomcat\n")
     others = {r["engine"] for r in rows if is_java(r["engine"])} - {"java"}
     if others:
         found, best = against_fastest(rows)

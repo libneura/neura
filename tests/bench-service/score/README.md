@@ -266,8 +266,12 @@ two phases of 20 s at 0.8 of its W1 rate, over 2,048 connections. Neura passes i
   only 51,000/s within 1 s of the due time, as the slots had waited in the generator);
 - its memory stays under 3 GiB during the flood and does not grow in its last quarter
   (5% and 16 MiB allowed), sampled once a second over the process tree;
-- it is healthy again by the rule of `../w6/README.md`: one-second bins within W1's
-  limits from at most the fifth second after the flood to the end.
+- after five seconds it has no more unhealthy one-second bins (outside W1's limits) than
+  the 20 before the flood had, plus one. More than two before the flood void the trial.
+
+**W6 is open.** `../w6/overload.py` asks for healthy seconds to the end; a review saw that
+rule fail Tomcat and a test server by single seconds of 2.3-4.0 ms long after their
+backlog was gone. Until the project's owner has decided, no W6 result is claimed.
 
 A pass counts as a ratio of 1 with W6's weight, so W6 can lower a score and never lift
 it above parity. If Neura fails there is no score. How Java did is printed and changes
@@ -314,7 +318,8 @@ other throughput workloads 64 connections cannot fill either queue of Neura.
 The report prints two aggregates. The first is against Tomcat 11, the reference
 of design section 14. The second is against the fastest Java server of each workload, as
 sizing finds it before any round; it runs in the same hold as Tomcat and Neura. Every
-score line names what it is against.
+score line names what it is against. The score is the one against the fastest server; the
+figures against Tomcat are information and never stand in for a missing one.
 
 `run --engines java,java-jetty,java-helidon,neura-inproc` compares Tomcat 11, Jetty 12
 and Helidon 4, all on virtual threads. The two others are in `../java-servers`: the

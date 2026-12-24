@@ -1,5 +1,13 @@
 {
-  "plan": "neura-vs-java-score-v10",
+  "plan": "neura-vs-java-score-v11",
+  "changes_in_v11": {
+    "when": "2026-12-24, after four sizing trials of Tomcat in W4, which this version voids",
+    "w6_open": "W6 IS OPEN: its recovery rule departs from w6/overload.py, which the project's owner has not decided. No W6 trial is claimed before that",
+    "w6_recovery": "no more unhealthy one-second bins after the fifth second than the 20 before the flood, plus one; before, healthy to the end. A review saw Tomcat and a test server work off their backlog within 2 to 3 s and then fail the old rule by single seconds at 2.3 to 4.0 ms, limit 2 ms. A normal phase with more than w6_max_unhealthy_normal_bins unhealthy seconds voids the trial",
+    "identity": "a row also carries whether it is a survey's, the seeds of the databases, the Python release, transparent huge pages and somaxconn; the runner's hash covers every top-level statement and main(). A row of a candidate that sizing does not choose is refused",
+    "connections": "the first connection may take 20 s, not 5: a cold server with a short accept queue needed longer for 2,048. All are open before the clock starts; W9 opens its own during its warm-up",
+    "score": "counts against the fastest Java server of each workload. The figures against Tomcat 11 are information"
+  },
   "changes_in_v10": {
     "when": "2026-12-24, before any W6 trial and any run of Neura; the sizing of the Java servers had begun, and nothing here concerns it",
     "w6_floor": "counts correct answers from the send, in time or late against the due time. A review measured Tomcat, healthy, at 198,657 correct answers/s in the flood, of which only 50,694/s were within 1 s of the due time, with a floor of 54,654/s: the slots had waited in the generator for a free connection. The due time stays the measure in the two normal phases",
@@ -238,7 +246,7 @@
   },
   "workload_scores": {
     "w5": "total PSS of the service's process tree (one-shot workers included) holding 10,000 open idle connections, each probed before and after; ratio Java's total / Neura's; the increment over the total before the connections is reported, not scored; an engine that does not hold them all gets the gate result",
-    "w6": "a gate, no rate. C is the engine's own W1 sustainable rate and P its own W1 closed-loop peak: 20 s at 0.8C, 20 s at w6_overload_factor x P, 20 s at 0.8C. If the generator offered less than 99% of the flood, or no slot expired unsent or was refused and not more than P went out on the wire, W6 is not measurable. It passes if the service does not crash, gives no wrong answer, answers all but w6_max_broken_fraction_exclusive of the flood's requests that were sent within w6_answer_ms (503 and 429 are answers), gives at least w6_min_goodput_over_capacity x C correct answers/s meanwhile, however long their slots waited in the generator, stays under w6_max_pss_mib during the flood without growing by more than 5% and 16 MiB from its third to its last quarter, and meets W1's limits in the one-second bins of the third phase from at most the fifth second to the end, with 99% of that phase answered. Passing counts as a ratio of 1; Neura failing means no score; Java's result is printed and changes nothing",
+    "w6": "a gate, no rate. C is the engine's own W1 sustainable rate and P its own W1 closed-loop peak: 20 s at 0.8C, 20 s at w6_overload_factor x P, 20 s at 0.8C. If the generator offered less than 99% of the flood, or no slot expired unsent or was refused and not more than P went out on the wire, W6 is not measurable. It passes if the service does not crash, gives no wrong answer, answers all but w6_max_broken_fraction_exclusive of the flood's requests that were sent within w6_answer_ms (503 and 429 are answers), gives at least w6_min_goodput_over_capacity x C correct answers/s meanwhile, however long their slots waited in the generator, stays under w6_max_pss_mib during the flood without growing by more than 5% and 16 MiB from its third to its last quarter, and has no more one-second bins outside W1's limits after w6_recovery_start_seconds than in the first phase, plus one, with 99% of the third phase answered. More than w6_max_unhealthy_normal_bins such bins in the first phase void the trial. Passing counts as a ratio of 1; Neura failing means no score; Java's result is printed and changes nothing",
     "w9": "highest offered streams/s of the W9 ladder meeting per-class first-byte p99 <= 150 ms, fast completion p99 <= 1200 ms, paced completion p99 <= 5000 ms and failure < 0.001",
     "w10": "the W10 mix (7 light, 5 auth, 4 digest, 3 fan-out, 1 128 KiB stream per 20) on the ladder; this replaces the 24 h fixed-offer soak, which is not run"
   },
@@ -359,7 +367,8 @@
     "memory: Java may use a 2 GB heap; Neura has no matching limit and its memory is not capped or compared outside W5",
     "neura-inproc has no process isolation between requests; it is experimental and opt-in, and is not equal to the default mode",
     "W2: Neura's pool sends BEGIN READ ONLY, the statement, ROLLBACK and DISCARD ALL for each request and keeps no prepared statements, the Java client uses autocommit and server-prepared statements; this costs Neura time and is measured as it is",
-    "W6: 20 s phases, not the 60 s of w6/profile.json, a flood of twice the closed-loop peak instead of twice the sustainable rate, and 1 s to answer; the profile's gates on rejection p99, late answers and the first phase are not applied. No cgroup memory limit"
+    "W6: 20 s phases, not the 60 s of w6/profile.json, a flood of twice the closed-loop peak instead of twice the sustainable rate, and 1 s to answer; the profile's gates on rejection p99, late answers and the first phase are not applied. No cgroup memory limit",
+    "W6: w6/overload.py asks for healthy seconds from at most the fifth to the end; here as many unhealthy ones as before the flood, plus one, are allowed, because single seconds are disturbed on a shared machine. Open, for the owner to decide"
   ],
   "priority_rule": "a hold runs at nice -10 with everything it starts (service, generator, database, origins), the same for Java and Neura; every row records the service's and the database's nice value; kernel.sched_autogroup_enabled must be 0, or nice has no effect on services started in their own sessions: run and confirm refuse to start when it is 1, every row records it, and a row measured with 1 cannot qualify; a trial whose service or database is not at required_nice is invalid; run stops at the first hold that was not",
   "measurability_rule": "every latency workload (all but W5) needs a passing control, a trivial server (W1's answers, for W9 its streams) at the workload's fixed control rate driven with the same generator settings in the same hold. Without one the workload is not measurable on this machine, for both sides; a workload whose sizing the generator loses entirely is the same, and W6 follows W1. The W1-W10 score is then printed as incomplete and not qualified, naming the missing workloads and their weights, and nothing is claimed; the result over the measurable ones, weights renormalised, is printed separately and is not the target of design section 14. No limit is relaxed. The control thresholds are provisional until the loadgen lane has checked W2-W10. A run without any control counts as without a passing one. Once a repetition has no passing control after its retries the workload is not measured further. Each Neura engine is judged by its own holds: a failed control in a one-shot hold does not touch the in-process score. A lost sizing counts the same way: Java's for every engine, a Neura engine's only for itself",
@@ -396,7 +405,6 @@
   "bias_allowance_floor": 0.04,
   "w6_phase_seconds": 20,
   "w6_recovery_start_seconds": 5,
-  "w6_recovery_healthy_seconds": 5,
   "bias_allowance_rule": "per workload the plan's ladder is run 300 times on a model of each side: p99 crosses the limit with the slope of that side's own ladders and scatters by its windows' deviations from their step's median. The weighted sum of the absolute differences between the sides, or bias_allowance_floor if that is larger",
   "w6_overload_factor": 2,
   "w6_max_pss_mib": 3072,
@@ -415,5 +423,6 @@
   "fixed_rates_rule": "after the rounds, windows_per_step windows at each rate and one closed-loop window, every engine with its chosen candidate in one hold per round, and the control at the same rates. Printed whether or not the control passed, with the word",
   "java_servers_rule": "every server is sized with the same candidates and gets the same checks; of the servers without Tomcat only the one with the best sizing goes into the rounds, in the same hold as Tomcat and Neura (W5: smallest memory). If the generator loses the sizing of one server, it may be the fastest, and the workload is not measurable for the second aggregate",
   "w6_answer_ms": 1000,
-  "w6_min_goodput_over_capacity": 0.8
+  "w6_min_goodput_over_capacity": 0.8,
+  "w6_max_unhealthy_normal_bins": 2
 }

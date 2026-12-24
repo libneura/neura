@@ -96,8 +96,8 @@ func (c *client) connect(rcvbuf int) error {
 	d := dialer("", rcvbuf)
 	if !c.everCon {
 		// Before the run: a full accept queue drops the handshake, and the kernel
-		// tries again after one second and after three.
-		d.Timeout = 5 * time.Second
+		// tries again after 1, 3, 7 and 15 seconds.
+		d.Timeout = 20 * time.Second
 	}
 	conn, err := d.Dial("tcp", c.cfg.addr)
 	if err != nil {

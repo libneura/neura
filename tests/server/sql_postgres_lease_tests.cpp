@@ -766,6 +766,34 @@ void test_nothing_reaches_the_next_lease(Fixture& f) {
                 "an open lease keeps its session state between statements");
 }
 
+// A session's lock outlives its transaction, so that only the reset gives it
+// up. The end of a lease waits for that: another session gets the lock from
+// then on, however long the server took.
+void test_a_lock_ends_with_its_lease(Fixture& f) {
+    for (const auto& way : ways()) {
+        for (const bool release : {true, false}) {
+            const auto what = std::string(way.name) + (release ? ", released" : ", the request ends");
+            f.next_lease_is_clean(what + ", before");
+            std::thread server;
+            {
+                Client client(f.engine, way.read_only);
+                const auto lease = client.acquire(way.wait);
+                f.relay.arm(Fault::Stall, "DISCARD ALL");
+                server = std::thread([&f] {
+                    for (int i = 0; i < 1000 && !f.relay.fired(); ++i) std::this_thread::sleep_for(1ms);
+                    std::this_thread::sleep_for(50ms);
+                    f.relay.disarm();
+                });
+                way.run(client, lease);
+                if (release) check(client.release(lease).ok, what + ": release");
+            }
+            check_equal(f.observe("SELECT pg_try_advisory_lock(4711)::text"), "ok true", what + ": the lock is free");
+            check(f.relay.fired(), what + ": the reset was held back");
+            server.join();
+        }
+    }
+}
+
 void test_reads_cannot_write(Fixture& f) {
     f.observe("SELECT 1");
     const auto rows = "SELECT count(*)::text FROM lease_log WHERE v = 'forbidden'";
@@ -1649,6 +1677,7 @@ int main(int argc, char** argv) try {
         {"round trips", test_round_trips},
         {"the first statement brings its transaction", test_the_first_statement_brings_its_transaction},
         {"nothing reaches the next lease", test_nothing_reaches_the_next_lease},
+        {"a lock ends with its lease", test_a_lock_ends_with_its_lease},
         {"reads cannot write", test_reads_cannot_write},
         {"the first statement cannot leave read-only", test_the_first_statement_cannot_leave_read_only},
         {"writes are kept or refused", test_writes_are_kept_or_refused},

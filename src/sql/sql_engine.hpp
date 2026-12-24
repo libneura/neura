@@ -82,6 +82,10 @@ public:
 // it; what follows on the lease anyway then runs on the reset connection.
 enum class LeaseUse { Open, Statement, Transaction };
 
+// How far the reset of a connection has come. Failed: the connection cannot
+// serve another lease.
+enum class Reset { Done, Pending, Failed };
+
 class Connection {
 public:
     virtual ~Connection() = default;
@@ -107,6 +111,11 @@ public:
     // statement, no session state. False when that cannot be established;
     // the pool then closes the connection.
     virtual bool reset(const Wait& wait) = 0;
+    // The same in two steps, for a provider whose server answers the reset:
+    // the first asks for it, the second takes the answer, and tells Pending
+    // when `wait` ended before that. Nothing else may be called in between.
+    virtual Reset begin_reset(const Wait& wait) { return reset(wait) ? Reset::Done : Reset::Failed; }
+    virtual Reset finish_reset(const Wait& wait) { return reset(wait) ? Reset::Done : Reset::Failed; }
     // Whether the connection can still be used.
     virtual bool usable() const = 0;
     // The database: "sqlite" or "postgresql".
@@ -177,7 +186,8 @@ public:
     // after the wait, ConnectionRefused when a new connection fails.
     Status acquire(const Wait& wait, std::chrono::nanoseconds limit, std::unique_ptr<Connection>& connection);
     // Takes a connection back: reset and kept, or closed when it cannot be
-    // reset or `discard` is set.
+    // reset or `discard` is set. Does not wait for a server to confirm the
+    // reset: the next acquire does, before it gets the connection.
     void give_back(std::unique_ptr<Connection> connection, bool discard);
     // Opens one connection to check the configuration.
     Status check();
@@ -185,15 +195,25 @@ public:
     std::size_t open_count() const;
 
 private:
+    // A connection that was given back. One in reset is lent to nobody until
+    // the reset is confirmed, and closed when that has not come by `until`.
+    struct Returned {
+        std::unique_ptr<Connection> connection;
+        bool in_reset = false;
+        Clock::time_point until{};
+    };
+
     // An acquire that waits. It gets a connection that is given back
     // directly, or is told that it may open one.
     struct Waiter {
         platform::WaitPoint wake;
-        std::unique_ptr<Connection> connection;
+        Returned returned;
     };
 
     // To the first acquire that waits, or to the idle ones. With the lock.
-    void hand_on(std::unique_ptr<Connection> connection);
+    void hand_on(Returned returned);
+    // One of `resetting_`, which is not empty. With the lock.
+    Returned take_resetting();
     // Tells the first acquire that waits that it may open a connection, if
     // there is a place for one. With the lock.
     void offer_place();
@@ -212,8 +232,9 @@ private:
     PoolConfig config_;
     mutable std::mutex mutex_;
     std::vector<std::unique_ptr<Connection>> idle_; // None while an acquire waits.
+    std::vector<Returned> resetting_; // Likewise; oldest first.
     std::vector<Unfinished> unfinished_; // Oldest first.
-    std::size_t open_ = 0;               // Leased, idle and unfinished ones.
+    std::size_t open_ = 0;               // Leased, idle, resetting and unfinished ones.
     std::list<Waiter*> waiting_; // First come, first served.
 };
 

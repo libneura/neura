@@ -613,16 +613,35 @@ public:
     }
 
     bool reset(const Wait& wait) override {
-        if (open_cursor_ || broken_ || PQstatus(connection_) != CONNECTION_OK || !settle(wait)) return false;
+        auto state = begin_reset(wait);
+        if (state == Reset::Pending) state = finish_reset(wait);
+        return state == Reset::Done;
+    }
+
+    Reset begin_reset(const Wait& wait) override {
+        if (open_cursor_ || broken_ || PQstatus(connection_) != CONNECTION_OK) return Reset::Failed;
         // A DISCARD ALL that went out with the lease's last statement counts
-        // only when the server confirmed it and nothing was sent since.
-        if (!discarded_ || PQtransactionStatus(connection_) != PQTRANS_IDLE) {
-            if (PQtransactionStatus(connection_) != PQTRANS_IDLE && !command("ROLLBACK", wait).ok()) return false;
-            if (!command("DISCARD ALL", wait).ok()) return false;
+        // only when the server confirms it and nothing was sent since.
+        full_reset_ = !reset_sent_;
+        if (full_reset_ && (!settle(wait) || !send_reset(wait))) return Reset::Failed;
+        null_before_ = false;
+        return reset_state();
+    }
+
+    Reset finish_reset(const Wait& wait) override {
+        for (;;) {
+            if (!PQconsumeInput(connection_)) {
+                broken_ = true;
+                return Reset::Failed;
+            }
+            if (const auto state = reset_state(); state != Reset::Pending) return state;
+            const int ready = wait_socket(connection_, platform::poll_in, wait);
+            if (ready == 0) return Reset::Pending;
+            if (ready < 0) {
+                broken_ = true;
+                return Reset::Failed;
+            }
         }
-        read_only_ = explicit_read_ = discarded_ = begin_pending_ = false;
-        use_ = LeaseUse::Open;
-        return PQtransactionStatus(connection_) == PQTRANS_IDLE;
     }
 
     bool usable() const override { return !broken_ && PQstatus(connection_) == CONNECTION_OK; }
@@ -782,32 +801,43 @@ private:
     // ROLLBACK and DISCARD ALL succeeded. False when they could not be read
     // that far; the connection is then broken.
     bool read_segment(const Wait& wait, bool to_rollback = false) {
-        for (bool ended = false;;) {
-            PGresult* result = next_until(wait);
-            if (!result) {
-                // One null ends a statement; a second one in a row means
-                // that nothing follows, although a Sync was sent.
-                if (ended || broken_ || PQstatus(connection_) != CONNECTION_OK) {
-                    broken_ = true;
-                    return false;
-                }
-                ended = true;
-                continue;
+        null_before_ = false;
+        for (;;) {
+            switch (take_answer(next_until(wait))) {
+            case Answer::Failed: return false;
+            case Answer::Sync: return true;
+            case Answer::Other: break;
             }
-            ended = false;
-            const auto kind = PQresultStatus(result);
-            if (kind == PGRES_COMMAND_OK) {
-                const std::string_view tag = PQcmdStatus(result);
-                if (tag == "ROLLBACK") rolled_back_ = true;
-                if (tag == "DISCARD ALL") discarded_ = true;
-            }
-            if (kind == PGRES_FATAL_ERROR) segment_failed_ = true;
-            PQclear(result);
             if (to_rollback && rolled_back_) return true;
-            if (kind == PGRES_PIPELINE_SYNC) break;
         }
+    }
+
+    enum class Answer { Other, Sync, Failed };
+
+    // One result of a segment, for read_segment and reset_state.
+    Answer take_answer(PGresult* result) {
+        if (!result) {
+            // One null ends a statement; a second one in a row means that
+            // nothing follows, although a Sync was sent.
+            if (null_before_ || broken_ || PQstatus(connection_) != CONNECTION_OK) {
+                broken_ = true;
+                return Answer::Failed;
+            }
+            null_before_ = true;
+            return Answer::Other;
+        }
+        null_before_ = false;
+        const auto kind = PQresultStatus(result);
+        if (kind == PGRES_COMMAND_OK) {
+            const std::string_view tag = PQcmdStatus(result);
+            if (tag == "ROLLBACK") rolled_back_ = true;
+            if (tag == "DISCARD ALL") discarded_ = true;
+        }
+        if (kind == PGRES_FATAL_ERROR) segment_failed_ = true;
+        PQclear(result);
+        if (kind != PGRES_PIPELINE_SYNC) return Answer::Other;
         if (--segments_ == 0 && PQexitPipelineMode(connection_) != 1) broken_ = true;
-        return !broken_;
+        return broken_ ? Answer::Failed : Answer::Sync;
     }
 
     // Reads every segment that is still owed, so that the connection takes
@@ -819,10 +849,40 @@ private:
         return true;
     }
 
+    // The reset, and before it the end of a transaction that is still open:
+    // when that fails, the server skips the reset.
+    bool send_reset(const Wait& wait) {
+        const bool open = PQtransactionStatus(connection_) != PQTRANS_IDLE;
+        discarded_ = false;
+        reset_sent_ = true;
+        return PQenterPipelineMode(connection_) == 1 && (!open || queue("ROLLBACK")) && queue("DISCARD ALL") &&
+               queue_sync() && flush(wait);
+    }
+
+    // How far the reset is, by the answers that libpq holds.
+    Reset reset_state() {
+        for (;;) {
+            while (segments_ > 0) {
+                if (PQisBusy(connection_)) return Reset::Pending;
+                if (take_answer(PQgetResult(connection_)) == Answer::Failed) return Reset::Failed;
+            }
+            if (discarded_ && PQtransactionStatus(connection_) == PQTRANS_IDLE) {
+                read_only_ = explicit_read_ = discarded_ = begin_pending_ = reset_sent_ = false;
+                use_ = LeaseUse::Open;
+                return Reset::Done;
+            }
+            // The one that went with the lease's last statement was skipped
+            // or refused: a full one, once.
+            if (std::exchange(full_reset_, true)) return Reset::Failed;
+            if (!send_reset(Wait{Clock::now() + std::chrono::seconds(5), nullptr})) return Reset::Failed;
+        }
+    }
+
     // COMMIT, and in a segment of its own the reset of the lease that ends
     // with it. The server answers COMMIT before it starts on DISCARD ALL.
     bool send_commit_and_reset() {
         discarded_ = false;
+        reset_sent_ = true;
         return PQenterPipelineMode(connection_) == 1 && queue("COMMIT") && queue_sync() && queue("DISCARD ALL") &&
                queue_sync() && flush(Wait{Clock::now() + std::chrono::seconds(30), nullptr});
     }
@@ -872,7 +932,7 @@ private:
     }
 
     bool send_simple(const std::string& sql) {
-        discarded_ = false;
+        discarded_ = reset_sent_ = false;
         if (!PQsendQuery(connection_, sql.c_str())) return false;
         return flush(Wait{Clock::now() + std::chrono::seconds(30), nullptr});
     }
@@ -1005,7 +1065,7 @@ private:
             if (auto status = rollback(wait); !status.ok()) return status;
         }
         const bool begins = begin_pending_;
-        discarded_ = rolled_back_ = false;
+        discarded_ = rolled_back_ = reset_sent_ = false;
         const std::pmr::string text(sql, &memory);
         const auto post = [&] {
             return PQsendQueryParams(connection_, text.c_str(), static_cast<int>(parameters.size()), types.data(),
@@ -1032,7 +1092,7 @@ private:
             // DISCARD ALL that was refused, or skipped because the statement
             // failed.
             bool queued = PQenterPipelineMode(connection_) == 1 && queue("BEGIN READ ONLY") && post() && queue("ROLLBACK");
-            if (queued && use_ == LeaseUse::Statement) queued = queue("DISCARD ALL");
+            if (queued && use_ == LeaseUse::Statement) queued = reset_sent_ = queue("DISCARD ALL");
             queued = queued && queue_sync();
             if (!queued) return lost(trimmed(PQerrorMessage(connection_)));
             if (!flush(wait)) return lost("cannot send the statement");
@@ -1073,6 +1133,9 @@ private:
     bool rolled_back_ = false;  // The ROLLBACK sent with the last read succeeded.
     bool segment_failed_ = false;
     bool discarded_ = false;    // DISCARD ALL succeeded, and nothing was sent since.
+    bool reset_sent_ = false;   // DISCARD ALL was sent, and nothing since.
+    bool full_reset_ = false;   // It was sent by the pool, not with a statement.
+    bool null_before_ = false;  // The last answer read in a segment ended a statement.
 };
 
 PostgresCursor::~PostgresCursor() {

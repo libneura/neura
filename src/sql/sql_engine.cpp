@@ -9,6 +9,7 @@
 #include <climits>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <stdexcept>
 
 namespace neura::sql {
@@ -87,21 +88,81 @@ Status Pool::connect(const Wait& wait, Unfinished& unfinished, std::unique_ptr<C
     }
 }
 
+// The time a reset has in all, and how long the acquire that finishes one
+// looks at nothing else: a server confirms it within a fraction of that.
+constexpr auto reset_limit = std::chrono::seconds(5);
+constexpr auto reset_usual = std::chrono::milliseconds(50);
+// How often it looks at a slow one while it waits for another connection.
+constexpr auto reset_interval = std::chrono::milliseconds(10);
+
 Status Pool::acquire(const Wait& wait, std::chrono::nanoseconds limit, std::unique_ptr<Connection>& connection) {
     auto deadline = Clock::now() + std::min<std::chrono::nanoseconds>(limit, config_.acquire_timeout);
     deadline = std::min(deadline, wait.deadline);
+    const auto timed_out = [&] {
+        return Status::failure(host_error::timed_out,
+                               "no connection of pool " + config_.name + " became free in time (S-10)");
+    };
     std::unique_lock lock(mutex_);
+    Returned mine;     // In reset, and this acquire's to finish.
+    bool slow = false; // That reset has not come within the usual time.
+    const auto pass_on = [&] { // To the others, by an acquire that needs it no longer.
+        if (mine.connection) hand_on(std::move(mine));
+        mine = {};
+    };
     for (;;) {
         while (!idle_.empty()) {
             auto candidate = std::move(idle_.back());
             idle_.pop_back();
             if (candidate->usable()) {
+                pass_on();
                 connection = std::move(candidate);
                 return Status::success();
             }
             --open_;
         }
-        if (!unfinished_.empty() || open_ < config_.max_connections) {
+        if (!mine.connection && !resetting_.empty()) {
+            mine = take_resetting();
+            slow = false;
+        }
+        if (mine.connection) {
+            Wait limited = wait;
+            limited.deadline = std::min(deadline, mine.until);
+            limited.deadline = std::min(limited.deadline, slow ? Clock::now() : Clock::now() + reset_usual);
+            lock.unlock();
+            auto reset = mine.connection->finish_reset(limited);
+            if (reset == Reset::Done && !mine.connection->usable()) reset = Reset::Failed;
+            if (reset == Reset::Pending && Clock::now() >= mine.until) reset = Reset::Failed;
+            if (reset == Reset::Failed) mine.connection.reset();
+            lock.lock();
+            if (reset == Reset::Failed) {
+                --open_;
+                offer_place();
+                continue;
+            }
+            if (reset == Reset::Done) mine.in_reset = false;
+            if (wait.cancel_requested()) {
+                pass_on();
+                return wait.interrupted();
+            }
+            if (reset == Reset::Done) {
+                connection = std::move(mine.connection);
+                return Status::success();
+            }
+            slow = true;
+            if (Clock::now() >= deadline) {
+                pass_on();
+                return timed_out();
+            }
+            if (!has_place() && !resetting_.empty()) {
+                auto other = take_resetting();
+                pass_on();
+                mine = std::move(other);
+                slow = false;
+                continue;
+            }
+        }
+        if (has_place()) {
+            pass_on();
             Unfinished unfinished;
             if (unfinished_.empty()) {
                 ++open_;
@@ -122,42 +183,60 @@ Status Pool::acquire(const Wait& wait, std::chrono::nanoseconds limit, std::uniq
             }
             return status;
         }
-        if (waiting_.size() >= config_.max_waiting) {
+        if (!mine.connection && waiting_.size() >= config_.max_waiting) {
             return Status::failure(host_error::pool_exhausted,
                                    "pool " + config_.name + " has " + std::to_string(waiting_.size()) +
                                        " acquires waiting (S-10)");
         }
+        // One with a slow reset has had its turn: it is the first to get
+        // another connection.
+        const auto until = mine.connection ? std::min(deadline, Clock::now() + reset_interval) : deadline;
         Waiter self;
-        const auto place = waiting_.insert(waiting_.end(), &self);
-        while (!self.connection && !has_place() && !wait.cancel_requested() && Clock::now() < deadline) {
-            self.wake.wait_until(lock, deadline);
+        const auto place = waiting_.insert(mine.connection ? waiting_.begin() : waiting_.end(), &self);
+        while (!self.returned.connection && !has_place() && !wait.cancel_requested() && Clock::now() < until) {
+            self.wake.wait_until(lock, until);
         }
-        if (!self.connection) waiting_.erase(place); // hand_on() has done so otherwise.
+        if (!self.returned.connection) waiting_.erase(place); // hand_on() has done so otherwise.
         if (wait.cancel_requested()) {
-            if (self.connection) hand_on(std::move(self.connection));
+            if (self.returned.connection) hand_on(std::move(self.returned));
             else offer_place();
+            pass_on();
             return wait.interrupted();
         }
-        if (self.connection) {
-            connection = std::move(self.connection);
-            return Status::success();
+        if (self.returned.connection) {
+            pass_on();
+            if (!self.returned.in_reset) {
+                connection = std::move(self.returned.connection);
+                return Status::success();
+            }
+            mine = std::move(self.returned);
+            slow = false;
+            continue;
         }
-        if (!has_place()) {
-            return Status::failure(host_error::timed_out,
-                                   "no connection of pool " + config_.name + " became free in time (S-10)");
-        }
+        if (!mine.connection && !has_place()) return timed_out();
     }
 }
 
-void Pool::hand_on(std::unique_ptr<Connection> connection) {
+void Pool::hand_on(Returned returned) {
     if (waiting_.empty()) {
-        idle_.push_back(std::move(connection));
+        if (returned.in_reset) resetting_.push_back(std::move(returned));
+        else idle_.push_back(std::move(returned.connection));
         return;
     }
     auto& next = *waiting_.front();
     waiting_.pop_front();
-    next.connection = std::move(connection);
+    next.returned = std::move(returned);
     next.wake.notify();
+}
+
+Pool::Returned Pool::take_resetting() {
+    // The latest, as from the idle ones, unless its reset can still be on its
+    // way: then the oldest.
+    const bool latest = resetting_.back().until - reset_limit + std::chrono::milliseconds(1) <= Clock::now();
+    const auto taken = latest ? std::prev(resetting_.end()) : resetting_.begin();
+    auto returned = std::move(*taken);
+    resetting_.erase(taken);
+    return returned;
 }
 
 void Pool::offer_place() {
@@ -166,15 +245,14 @@ void Pool::offer_place() {
 
 void Pool::give_back(std::unique_ptr<Connection> connection, bool discard) {
     if (!connection) return;
-    bool keep = !discard && connection->usable();
-    if (keep) {
-        Wait wait;
-        wait.deadline = Clock::now() + std::chrono::seconds(5);
-        keep = connection->reset(wait) && connection->usable();
-    }
+    Wait wait;
+    wait.deadline = Clock::now() + reset_limit;
+    auto reset = Reset::Failed;
+    if (!discard && connection->usable()) reset = connection->begin_reset(wait);
+    if (reset == Reset::Done && !connection->usable()) reset = Reset::Failed;
     std::lock_guard lock(mutex_);
-    if (keep) {
-        hand_on(std::move(connection));
+    if (reset != Reset::Failed) {
+        hand_on({std::move(connection), reset == Reset::Pending, wait.deadline});
     } else {
         connection.reset();
         --open_;

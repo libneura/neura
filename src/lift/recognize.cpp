@@ -5,9 +5,11 @@
 #include "proof.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <initializer_list>
 #include <limits>
 #include <set>
 #include <stdexcept>
@@ -235,36 +237,6 @@ std::vector<std::vector<std::uint64_t>> samples(const BlockModel& model, std::si
     return result;
 }
 
-// The circuit of an expression over the block's input words, as a graph whose
-// outputs are the expression's lanes.
-nvr::Graph compile(const nvr::Image& image, const BlockModel& model, const Expression& e) {
-    std::vector<unsigned> widths;
-    for (std::size_t i = 0; i < model.input_count(); ++i) {
-        widths.push_back(model.width_of(model.input_type(i)));
-    }
-    return expression_circuit(image, widths, e);
-}
-
-// Runs a compiled expression, or nothing when its graph overflows.
-std::optional<std::uint64_t> run(const nvr::Graph& graph, const BlockModel& model,
-                                 const std::vector<std::uint64_t>& words) {
-    std::vector<std::int64_t> wires(graph.input_lanes, 0);
-    std::size_t lane = 0;
-    for (std::size_t i = 0; i < words.size(); ++i) {
-        for (unsigned b = 0; b < model.width_of(model.input_type(i)); ++b) {
-            wires[lane++] = static_cast<std::int64_t>((words[i] >> b) & 1U);
-        }
-    }
-    if (!evaluate_wires(graph, wires)) {
-        return std::nullopt;
-    }
-    std::uint64_t value = 0;
-    for (std::size_t i = 0; i < graph.outputs.size(); ++i) {
-        value |= static_cast<std::uint64_t>(wires[graph.outputs[i]] & 1) << i;
-    }
-    return value;
-}
-
 // Floating-point values for the candidate filter, through host arithmetic:
 // binary64 and binary32 natively, the 16-bit formats in double and rounded
 // once more (exact, because double has more than twice their precision).
@@ -326,6 +298,143 @@ std::uint64_t single_bits(float value) {
     return bits;
 }
 
+// The binary operations, by the text an expression carries.
+enum class BinaryOp {
+    And,
+    Or,
+    Equal,
+    NotEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+    BitAnd,
+    BitOr,
+    BitXor,
+    ShiftLeft,
+    ShiftRight,
+    Add,
+    AddUnchecked,
+    Subtract,
+    SubtractUnchecked,
+    Multiply,
+    Divide,
+    Remainder,
+};
+
+struct Operation {
+    BinaryOp code;
+    const char* text;
+};
+
+constexpr std::array operations{
+    Operation{BinaryOp::And, "&&"},
+    Operation{BinaryOp::Or, "||"},
+    Operation{BinaryOp::Equal, "=="},
+    Operation{BinaryOp::NotEqual, "!="},
+    Operation{BinaryOp::Less, "<"},
+    Operation{BinaryOp::LessEqual, "<="},
+    Operation{BinaryOp::Greater, ">"},
+    Operation{BinaryOp::GreaterEqual, ">="},
+    Operation{BinaryOp::BitAnd, "&"},
+    Operation{BinaryOp::BitOr, "|"},
+    Operation{BinaryOp::BitXor, "^"},
+    Operation{BinaryOp::ShiftLeft, "<<"},
+    Operation{BinaryOp::ShiftRight, ">>"},
+    Operation{BinaryOp::Add, "+"},
+    Operation{BinaryOp::AddUnchecked, "+~"},
+    Operation{BinaryOp::Subtract, "-"},
+    Operation{BinaryOp::SubtractUnchecked, "-~"},
+    Operation{BinaryOp::Multiply, "*"},
+    Operation{BinaryOp::Divide, "/"},
+    Operation{BinaryOp::Remainder, "%"},
+};
+
+// The operation an expression's text names. The search builds every
+// expression it evaluates, so another text is a mistake here.
+BinaryOp operation_of(const std::string& text) {
+    for (const auto& operation : operations) {
+        if (text == operation.text) return operation.code;
+    }
+    throw std::logic_error("no binary operation '" + text + "'");
+}
+
+std::int64_t signed_value(std::uint64_t bits, unsigned w) {
+    return w < 64 && ((bits >> (w - 1)) & 1U) != 0 ? static_cast<std::int64_t>(bits | ~mask(w))
+                                                   : static_cast<std::int64_t>(bits);
+}
+
+// The value of an operation on two words of type `o`, for a result whose
+// lanes are `m`.
+std::optional<std::uint64_t> binary_value(BinaryOp op, const nvr::Type& o, std::uint64_t m, std::uint64_t a,
+                                          std::uint64_t b) {
+    if (floating(o)) {
+        const auto format = float_of(o);
+        const double x = float_decode(a, format);
+        const double y = float_decode(b, format);
+        switch (op) {
+        case BinaryOp::Equal: return x == y ? 1 : 0;
+        case BinaryOp::NotEqual: return x != y ? 1 : 0;
+        case BinaryOp::Less: return x < y ? 1 : 0;
+        case BinaryOp::LessEqual: return x <= y ? 1 : 0;
+        case BinaryOp::Greater: return x > y ? 1 : 0;
+        case BinaryOp::GreaterEqual: return x >= y ? 1 : 0;
+        default: break;
+        }
+        const auto apply = [op](auto l, auto r) {
+            return op == BinaryOp::Add        ? l + r
+                   : op == BinaryOp::Subtract ? l - r
+                   : op == BinaryOp::Multiply ? l * r
+                                              : l / r;
+        };
+        if (format == binary32) return single_bits(apply(static_cast<float>(x), static_cast<float>(y)));
+        return float_encode(apply(x, y), format);
+    }
+    const auto w = nvr::lane_count(o);
+    const bool is_signed = o.kind == nvr::TypeKind::Signed;
+    const auto less = [&](std::uint64_t l, std::uint64_t r) {
+        return is_signed ? signed_value(l, w) < signed_value(r, w) : l < r;
+    };
+    switch (op) {
+    case BinaryOp::And:
+    case BinaryOp::BitAnd: return a & b;
+    case BinaryOp::Or:
+    case BinaryOp::BitOr: return a | b;
+    case BinaryOp::BitXor: return a ^ b;
+    case BinaryOp::Equal: return a == b ? 1 : 0;
+    case BinaryOp::NotEqual: return a != b ? 1 : 0;
+    case BinaryOp::Less: return less(a, b) ? 1 : 0;
+    case BinaryOp::LessEqual: return less(b, a) ? 0 : 1;
+    case BinaryOp::Greater: return less(b, a) ? 1 : 0;
+    case BinaryOp::GreaterEqual: return less(a, b) ? 0 : 1;
+    // A count outside the width fails; its lanes are unspecified.
+    case BinaryOp::ShiftLeft: return b >= w ? std::nullopt : std::optional((a << b) & m);
+    case BinaryOp::ShiftRight:
+        if (b >= w) return std::nullopt;
+        return (is_signed ? static_cast<std::uint64_t>(signed_value(a, w) >> b) : a >> b) & m;
+    case BinaryOp::Add:
+    case BinaryOp::AddUnchecked: return (a + b) & m;
+    case BinaryOp::Subtract:
+    case BinaryOp::SubtractUnchecked: return (a - b) & m;
+    case BinaryOp::Multiply: return (a * b) & m;
+    case BinaryOp::Divide:
+    case BinaryOp::Remainder: break;
+    }
+    const bool divide = op == BinaryOp::Divide;
+    if (b == 0) return std::nullopt;
+    if (!is_signed) return (divide ? a / b : a % b) & m;
+    const auto x = signed_value(a, w);
+    const auto y = signed_value(b, w);
+    const auto mx = x < 0 ? std::uint64_t{0} - static_cast<std::uint64_t>(x) : static_cast<std::uint64_t>(x);
+    const auto my = y < 0 ? std::uint64_t{0} - static_cast<std::uint64_t>(y) : static_cast<std::uint64_t>(y);
+    if (divide) {
+        const auto q = mx / my;
+        return ((x < 0) != (y < 0) ? std::uint64_t{0} - q : q) & m;
+    }
+    const auto r = mx % my;
+    return (x < 0 ? std::uint64_t{0} - r : r) & m;
+}
+
 // The value lanes of an integer or Boolean expression, computed on words
 // rather than circuits. Matches the gadgets' lanes even when a check fails
 // (sums wrap, a signed quotient of MIN / -1 is MIN); nothing for a zero
@@ -335,10 +444,6 @@ std::optional<std::uint64_t> semantic(const nvr::Image& image, const Expression&
     const auto& t = image.types.at(e.type);
     const auto width = nvr::lane_count(t);
     const auto m = mask(width);
-    const auto signed_value = [](std::uint64_t bits, unsigned w) {
-        return w < 64 && ((bits >> (w - 1)) & 1U) != 0 ? static_cast<std::int64_t>(bits | ~mask(w))
-                                                       : static_cast<std::int64_t>(bits);
-    };
     switch (e.kind) {
     case Expression::Kind::Input:
         return words.at(e.input) & mask(model.width_of(model.input_type(e.input)));
@@ -385,67 +490,10 @@ std::optional<std::uint64_t> semantic(const nvr::Image& image, const Expression&
         return semantic(image, *e.operands[*condition != 0 ? 1 : 2], words, model);
     }
     case Expression::Kind::Binary: {
-        const auto& o = image.types.at(e.operands[0]->type);
         const auto a = semantic(image, *e.operands[0], words, model);
         const auto b = semantic(image, *e.operands[1], words, model);
         if (!a || !b) return std::nullopt;
-        if (floating(o)) {
-            const auto format = float_of(o);
-            const double x = float_decode(*a, format);
-            const double y = float_decode(*b, format);
-            const auto& op = e.op;
-            if (op == "==") return x == y ? 1 : 0;
-            if (op == "!=") return x != y ? 1 : 0;
-            if (op == "<") return x < y ? 1 : 0;
-            if (op == "<=") return x <= y ? 1 : 0;
-            if (op == ">") return x > y ? 1 : 0;
-            if (op == ">=") return x >= y ? 1 : 0;
-            if (format == binary32) {
-                const auto fx = static_cast<float>(x);
-                const auto fy = static_cast<float>(y);
-                return single_bits(op == "+" ? fx + fy : op == "-" ? fx - fy : op == "*" ? fx * fy : fx / fy);
-            }
-            return float_encode(op == "+" ? x + y : op == "-" ? x - y : op == "*" ? x * y : x / y, format);
-        }
-        const auto w = nvr::lane_count(o);
-        const bool is_signed = o.kind == nvr::TypeKind::Signed;
-        const auto& op = e.op;
-        if (op == "&&") return *a & *b;
-        if (op == "||") return *a | *b;
-        if (op == "==") return *a == *b ? 1 : 0;
-        if (op == "!=") return *a != *b ? 1 : 0;
-        if (op == "<" || op == "<=" || op == ">" || op == ">=") {
-            const int order = is_signed ? (signed_value(*a, w) < signed_value(*b, w) ? -1 : signed_value(*a, w) > signed_value(*b, w) ? 1 : 0)
-                                        : (*a < *b ? -1 : *a > *b ? 1 : 0);
-            if (op == "<") return order < 0 ? 1 : 0;
-            if (op == "<=") return order <= 0 ? 1 : 0;
-            if (op == ">") return order > 0 ? 1 : 0;
-            return order >= 0 ? 1 : 0;
-        }
-        if (op == "&") return *a & *b;
-        if (op == "|") return *a | *b;
-        if (op == "^") return *a ^ *b;
-        if (op == "<<" || op == ">>") {
-            // A count outside the width fails; its lanes are unspecified.
-            if (*b >= w) return std::nullopt;
-            if (op == "<<") return (*a << *b) & m;
-            return (is_signed ? static_cast<std::uint64_t>(signed_value(*a, w) >> *b) : *a >> *b) & m;
-        }
-        if (op == "+" || op == "+~") return (*a + *b) & m;
-        if (op == "-" || op == "-~") return (*a - *b) & m;
-        if (op == "*") return (*a * *b) & m;
-        if (*b == 0) return std::nullopt;
-        if (!is_signed) return (op == "/" ? *a / *b : *a % *b) & m;
-        const auto x = signed_value(*a, w);
-        const auto y = signed_value(*b, w);
-        const auto mx = x < 0 ? std::uint64_t{0} - static_cast<std::uint64_t>(x) : static_cast<std::uint64_t>(x);
-        const auto my = y < 0 ? std::uint64_t{0} - static_cast<std::uint64_t>(y) : static_cast<std::uint64_t>(y);
-        if (op == "/") {
-            const auto q = mx / my;
-            return ((x < 0) != (y < 0) ? std::uint64_t{0} - q : q) & m;
-        }
-        const auto r = mx % my;
-        return (x < 0 ? std::uint64_t{0} - r : r) & m;
+        return binary_value(operation_of(e.op), image.types.at(e.operands[0]->type), m, *a, *b);
     }
     }
     return std::nullopt;
@@ -481,51 +529,22 @@ public:
         std::vector<ExpressionPtr> result;
         std::set<std::pair<std::set<std::uint32_t>, std::string>> conversions;
         converting_ = converting;
-        const auto consider = [&](const ExpressionPtr& candidate) {
-            if (true) {
-                for (std::size_t p = 0; p < probes_.size(); ++p) {
-                    const auto want = expected(p);
-                    const auto got = want ? semantic(image_, *candidate, probes_[p], model_) : std::nullopt;
-                    if (want && got && *got != *want) {
-                        return;
-                    }
-                }
-                result.push_back(candidate);
-                return;
-            }
-            const auto graph = compile(image_, model_, *candidate);
-            for (std::size_t p = 0; p < probes_.size(); ++p) {
-                const auto want = expected(p);
-                if (!want) {
-                    continue;
-                }
-                const auto got = run(graph, model_, probes_[p]);
-                if (!got || *got != *want) {
-                    return;
-                }
+        wanted_.clear();
+        for (std::size_t p = 0; p < probes_.size(); ++p) {
+            wanted_.push_back(expected(p));
+        }
+        constexpr std::size_t first_limit = 6;
+        enumerate(type, support, [&](const ExpressionPtr& candidate) {
+            std::set<std::uint32_t> targets;
+            conversion_targets(*candidate, targets);
+            std::pair known{std::move(targets), candidate->op};
+            if (result.size() >= first_limit && (known.first.empty() || conversions.count(known) != 0)) {
+                return true;
             }
             result.push_back(candidate);
-        };
-        constexpr std::size_t first_limit = 6;
-        for (const auto& candidate : enumerate(type, support)) {
-            const auto before = result.size();
-            if (before >= first_limit) {
-                if (!converting || before >= 2 * first_limit) {
-                    break;
-                }
-                std::set<std::uint32_t> targets;
-                conversion_targets(*candidate, targets);
-                if (targets.empty() || conversions.count({targets, candidate->op}) != 0) {
-                    continue;
-                }
-            }
-            consider(candidate);
-            if (result.size() > before) {
-                std::set<std::uint32_t> targets;
-                conversion_targets(*candidate, targets);
-                conversions.insert({std::move(targets), candidate->op});
-            }
-        }
+            conversions.insert(std::move(known));
+            return result.size() < (converting ? 2 * first_limit : first_limit);
+        });
         return result;
     }
 
@@ -607,24 +626,22 @@ private:
         return result;
     }
 
-    // Operations producing `type` from operands of `operand`.
-    std::vector<std::string> operators(std::uint32_t type, std::uint32_t operand) const {
+    // Operations producing `type` from operands of the same type.
+    std::vector<Operation> operators(std::uint32_t type) const {
         const auto& t = image_.types.at(type);
-        const auto& o = image_.types.at(operand);
-        std::vector<std::string> result;
-        if (t.kind == nvr::TypeKind::Bool) {
-            if (o.kind == nvr::TypeKind::Bool) {
-                result = {"&&", "||"};
-            }
-        } else if (type == operand || (t.kind == o.kind && t.width == o.width)) {
-            if (integer(t)) {
-                result = {"+", "-", "*", "/", "%"};
-                if (extended_) {
-                    result.insert(result.end(), {"&", "|", "^", "<<", ">>"});
-                }
-            } else if (floating(t)) {
-                result = {"+", "-", "*", "/"};
-            }
+        if (t.kind == nvr::TypeKind::Bool) return named({"&&", "||"});
+        if (integer(t)) {
+            return extended_ ? named({"+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>"})
+                             : named({"+", "-", "*", "/", "%"});
+        }
+        if (floating(t)) return named({"+", "-", "*", "/"});
+        return {};
+    }
+
+    static std::vector<Operation> named(std::initializer_list<const char*> texts) {
+        std::vector<Operation> result;
+        for (const auto* text : texts) {
+            result.push_back({operation_of(text), text});
         }
         return result;
     }
@@ -709,131 +726,220 @@ private:
         return result;
     }
 
-    std::vector<ExpressionPtr> enumerate(std::uint32_t type, const std::set<std::size_t>& support) {
-        std::vector<ExpressionPtr> out;
+    // An expression with its value on every probe and the conversion targets
+    // it uses, so that an operation on two of them is evaluated without
+    // building its expression.
+    struct Term {
+        // The input words it reads, as bits over the search's words.
+        unsigned used = 0;
+        ExpressionPtr expression;
+        std::vector<std::optional<std::uint64_t>> values;
+        std::set<std::uint32_t> targets;
+    };
+
+    Term term(unsigned used, const ExpressionPtr& e) const {
+        Term result{used, e, {}, {}};
+        for (const auto& probe : probes_) {
+            result.values.push_back(semantic(image_, *e, probe, model_));
+        }
+        conversion_targets(*e, result.targets);
+        return result;
+    }
+
+    // Whether a candidate's value on a probe leaves it possible: only a known
+    // value other than the one the graph gives excludes it.
+    bool agrees(std::size_t p, const std::optional<std::uint64_t>& got) const {
+        const auto& want = wanted_[p];
+        return !want || !got || *got == *want;
+    }
+
+    // Gives `accept` each candidate for a word of `type` from `support` whose
+    // value agrees with the graph on every probe, in the order of the search,
+    // until it returns false.
+    template <typename Accept> void enumerate(std::uint32_t type, const std::set<std::size_t>& support, Accept accept) {
         const std::vector<std::size_t> words(support.begin(), support.end());
         if (words.empty() || words.size() > 3) {
-            return out;
+            return;
         }
+        const unsigned all = (1U << words.size()) - 1;
         const auto& t = image_.types.at(type);
+        // The candidates so far, agreeing or not, which bound the search.
+        std::size_t offered = 0;
+        const auto offer = [&](const std::vector<ExpressionPtr>& candidates) {
+            for (const auto& candidate : candidates) {
+                ++offered;
+                bool agreed = true;
+                for (std::size_t p = 0; p < probes_.size() && agreed; ++p) {
+                    agreed = !wanted_[p] || agrees(p, semantic(image_, *candidate, probes_[p], model_));
+                }
+                if (agreed && !accept(candidate)) return false;
+            }
+            return true;
+        };
         if (converting_ && words.size() == 1) {
-            bounded_comparisons(type, words[0], out);
+            std::vector<ExpressionPtr> bounded;
+            bounded_comparisons(type, words[0], bounded);
+            if (!offer(bounded)) return;
         }
         // Level one: atoms, and one operation on atoms and constants.
-        std::vector<std::pair<std::set<std::size_t>, ExpressionPtr>> level;
+        std::vector<Term> level;
         std::map<std::pair<std::uint32_t, std::vector<std::uint64_t>>, int> seen;
-        const auto signature = [&](const ExpressionPtr& e) {
-            std::vector<std::uint64_t> values;
+        std::vector<std::size_t> first_probes;
+        std::vector<std::size_t> other_probes;
+        for (std::size_t p = 0; p < probes_.size(); ++p) {
+            // The first probes and every probe at a spelled constant.
+            (p <= 11 || p >= 40 ? first_probes : other_probes).push_back(p);
+        }
+        // Keeps an expression unless two with its value on those probes are
+        // known. False when the search is over.
+        const auto keep = [&](unsigned used, std::uint32_t result, std::set<std::uint32_t> targets, const auto& value,
+                              const auto& build) {
+            Term kept{used, nullptr, std::vector<std::optional<std::uint64_t>>(probes_.size()), std::move(targets)};
+            std::vector<std::uint64_t> signature;
+            signature.reserve(first_probes.size() + 1);
             if (converting_) {
                 // Expressions that differ in their conversions are different
                 // candidates even where every probe agrees.
-                std::set<std::uint32_t> targets;
-                conversion_targets(*e, targets);
-                values.assign(targets.begin(), targets.end());
-                values.push_back(~std::uint64_t{0});
+                signature.assign(kept.targets.begin(), kept.targets.end());
+                signature.push_back(~std::uint64_t{0});
             }
-            // The first probes and every probe at a spelled constant.
-            for (std::size_t p = 0; p < probes_.size(); p = p == 11 ? 40 : p + 1) {
-                values.push_back(semantic(image_, *e, probes_[p], model_).value_or(~std::uint64_t{0}));
+            for (const auto p : first_probes) {
+                kept.values[p] = value(p);
+                signature.push_back(kept.values[p].value_or(~std::uint64_t{0}));
             }
-            return values;
-        };
-        const auto keep = [&](std::set<std::size_t> used, const ExpressionPtr& e) {
-            auto& count = seen[{e->type, signature(e)}];
+            auto& count = seen[{result, std::move(signature)}];
             if (count >= 2) {
-                return;
+                return true;
             }
             ++count;
-            level.emplace_back(std::move(used), e);
+            for (const auto p : other_probes) {
+                kept.values[p] = value(p);
+            }
+            kept.expression = build();
+            level.push_back(std::move(kept));
+            const auto& last = level.back();
+            if (result != type || used != all) {
+                return true;
+            }
+            ++offered;
+            for (std::size_t p = 0; p < probes_.size(); ++p) {
+                if (!agrees(p, last.values[p])) return true;
+            }
+            return accept(last.expression);
         };
-        for (const auto i : words) {
-            for (const auto& atom : atoms(i)) {
-                keep({i}, atom);
+        // The value of `op` on two terms, for a result of type `result`.
+        const auto applied = [&](BinaryOp op, std::uint32_t result, const Term& a, const Term& b) {
+            const auto& operand = image_.types.at(a.expression->type);
+            const auto lanes = mask(nvr::lane_count(image_.types.at(result)));
+            return [op, &operand, lanes, &a, &b](std::size_t p) -> std::optional<std::uint64_t> {
+                if (!a.values[p] || !b.values[p]) return std::nullopt;
+                return binary_value(op, operand, lanes, *a.values[p], *b.values[p]);
+            };
+        };
+        const auto keep_binary = [&](const Operation& op, std::uint32_t result, const Term& a, const Term& b) {
+            auto targets = a.targets;
+            targets.insert(b.targets.begin(), b.targets.end());
+            return keep(a.used | b.used, result, std::move(targets), applied(op.code, result, a, b),
+                        [&] { return binary(op.text, result, a.expression, b.expression); });
+        };
+        for (std::size_t w = 0; w < words.size(); ++w) {
+            for (const auto& atom : atoms(words[w])) {
+                const auto known = term(1U << w, atom);
+                if (!keep(
+                        known.used, atom->type, known.targets, [&](std::size_t p) { return known.values[p]; },
+                        [&] { return atom; })) {
+                    return;
+                }
             }
         }
+        std::map<std::uint32_t, std::vector<Term>> constants_by_type;
+        const auto constant_terms = [&](std::uint32_t operand) -> const std::vector<Term>& {
+            const auto [found, added] = constants_by_type.try_emplace(operand);
+            if (added) {
+                for (const auto& constant : constants_of(operand)) {
+                    found->second.push_back(term(0, constant));
+                }
+            }
+            return found->second;
+        };
         const auto base = level;
-        for (const auto& [ua, a] : base) {
-            const auto operand = a->type;
+        for (const auto& a : base) {
+            const auto operand = a.expression->type;
             const auto& ot = image_.types.at(operand);
-            for (const auto& [ub, b] : base) {
-                if (b->type != operand) {
+            const auto same = operators(operand);
+            const auto comparisons = comparison_operators(ot);
+            for (const auto& b : base) {
+                if (b.expression->type != operand) {
                     continue;
                 }
-                std::set<std::size_t> used = ua;
-                used.insert(ub.begin(), ub.end());
-                for (const auto& op : operators(operand, operand)) {
-                    keep(used, binary(op, operand, a, b));
+                for (const auto& op : same) {
+                    if (!keep_binary(op, operand, a, b)) return;
                 }
                 if (ot.kind != nvr::TypeKind::Bool || operand == type) {
-                    for (const auto& op : comparison_operators(ot)) {
-                        keep(used, binary(op, boolean_type(), a, b));
+                    for (const auto& op : comparisons) {
+                        if (!keep_binary(op, boolean_type(), a, b)) return;
                     }
                 }
             }
-            for (const auto& c : constants_of(operand)) {
-                for (const auto& op : operators(operand, operand)) {
-                    keep(ua, binary(op, operand, a, c));
-                    keep(ua, binary(op, operand, c, a));
+            for (const auto& c : constant_terms(operand)) {
+                for (const auto& op : same) {
+                    if (!keep_binary(op, operand, a, c) || !keep_binary(op, operand, c, a)) return;
                 }
-                for (const auto& op : comparison_operators(ot)) {
-                    keep(ua, binary(op, boolean_type(), a, c));
-                    keep(ua, binary(op, boolean_type(), c, a));
+                for (const auto& op : comparisons) {
+                    if (!keep_binary(op, boolean_type(), a, c) || !keep_binary(op, boolean_type(), c, a)) return;
                 }
-            }
-        }
-        for (const auto& [used, e] : level) {
-            if (e->type == type && used == support) {
-                out.push_back(e);
             }
         }
         if (words.size() == 1) {
-            constants(type, words[0], out);
+            std::vector<ExpressionPtr> recovered;
+            constants(type, words[0], recovered);
+            if (!offer(recovered)) return;
         }
         // Level two: one more operation over level-one results, for integer
         // and Boolean results.
-        if (integer(t) || t.kind == nvr::TypeKind::Bool) {
-            const auto first = level;
-            for (const auto& [ua, a] : first) {
-                const auto operand = a->type;
-                const auto& ot = image_.types.at(operand);
-                if (!integer(ot) && ot.kind != nvr::TypeKind::Bool) {
+        if (!integer(t) && t.kind != nvr::TypeKind::Bool) {
+            return;
+        }
+        const auto offer_binary = [&](const Operation& op, const Term& a, const Term& b) {
+            ++offered;
+            const auto value = applied(op.code, type, a, b);
+            for (std::size_t p = 0; p < probes_.size(); ++p) {
+                if (wanted_[p] && !agrees(p, value(p))) return true;
+            }
+            return accept(binary(op.text, type, a.expression, b.expression));
+        };
+        for (const auto& a : level) {
+            const auto operand = a.expression->type;
+            const auto& ot = image_.types.at(operand);
+            if (!integer(ot) && ot.kind != nvr::TypeKind::Bool) {
+                continue;
+            }
+            if (type != operand && t.kind != nvr::TypeKind::Bool) {
+                continue;
+            }
+            if (a.expression->kind != Expression::Kind::Binary) {
+                continue;
+            }
+            const auto ops = type == operand ? operators(operand) : comparison_operators(ot);
+            for (const auto& b : base) {
+                if (b.expression->type != operand || (a.used | b.used) != all) {
                     continue;
                 }
-                const auto ops = type == operand ? operators(operand, operand) : comparison_operators(ot);
-                if (type != operand && t.kind != nvr::TypeKind::Bool) {
-                    continue;
-                }
-                if (a->kind != Expression::Kind::Binary) {
-                    continue;
-                }
-                for (const auto& [ub, b] : base) {
-                    if (b->type != operand) {
-                        continue;
-                    }
-                    std::set<std::size_t> used = ua;
-                    used.insert(ub.begin(), ub.end());
-                    if (used != support) {
-                        continue;
-                    }
-                    for (const auto& op : ops) {
-                        out.push_back(binary(op, type, a, b));
-                        out.push_back(binary(op, type, b, a));
-                    }
-                }
-                if (ua == support) {
-                    for (const auto& c : constants_of(operand)) {
-                        for (const auto& op : ops) {
-                            out.push_back(binary(op, type, a, c));
-                            out.push_back(binary(op, type, c, a));
-                        }
-                    }
-                }
-                if (out.size() > 20000) {
-                    break;
+                for (const auto& op : ops) {
+                    if (!offer_binary(op, a, b) || !offer_binary(op, b, a)) return;
                 }
             }
+            if (a.used == all) {
+                for (const auto& c : constant_terms(operand)) {
+                    for (const auto& op : ops) {
+                        if (!offer_binary(op, a, c) || !offer_binary(op, c, a)) return;
+                    }
+                }
+            }
+            if (offered > 20000) {
+                break;
+            }
         }
-        return out;
     }
 
     std::uint32_t boolean_type() const {
@@ -845,15 +951,15 @@ private:
     }
 
     // Comparisons produce bool, so an image without a Boolean type has none.
-    std::vector<std::string> comparison_operators(const nvr::Type& t) const {
+    std::vector<Operation> comparison_operators(const nvr::Type& t) const {
         if (boolean_type() >= image_.types.size()) {
             return {};
         }
         // References compare only for identity.
         if (t.kind == nvr::TypeKind::Bool || nvr::is_reference(t.kind)) {
-            return {"==", "!="};
+            return named({"==", "!="});
         }
-        return {"==", "!=", "<", "<=", ">", ">="};
+        return named({"==", "!=", "<", "<=", ">", ">="});
     }
 
     // An ordered comparison of a converted word with a constant, for a block
@@ -1069,6 +1175,8 @@ private:
     const std::vector<std::vector<std::uint64_t>>& probes_;
     bool extended_ = false;
     bool converting_ = false;
+    // The word the graph gives on each probe, where it is specified.
+    std::vector<std::optional<std::uint64_t>> wanted_;
 };
 // One expression object per structure, so that a shared replay builds a
 // subexpression several values use once, as the converter builds a condition

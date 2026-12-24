@@ -369,7 +369,6 @@ public:
             connection.exchange = std::move(spare_.back());
             spare_.pop_back();
             least_ = std::min(least_, spare_.size());
-            if (spare_.size() <= kept) excess_ = 0;
             connection.exchange->session.restart(limits, started);
         }
         connection.exchange->connection = &connection;
@@ -383,6 +382,7 @@ public:
 
     // For a connection that comes from another loop, or goes to one, with its exchange.
     void add(Connection& connection) {
+        idle_ = true; // Until trim() has looked.
         connection.lent_at = lent_.size();
         lent_.push_back(&connection);
     }
@@ -392,13 +392,16 @@ public:
         lent_.pop_back();
     }
 
+    // A connection with an exchange waits for a head again.
+    void idles() { idle_ = true; }
+
     // Made here less freed here; an exchange can move to another loop with its
     // connection, so only the sum over the loops means something.
     std::ptrdiff_t made() const { return made_.load(std::memory_order_relaxed); }
 
     // When trim() has something to do, or never.
     Clock::time_point due() const {
-        return !lent_.empty() || spare_.size() > kept ? trim_at_ : Clock::time_point::max();
+        return idle_ || unseen_ != 0 || spare_.size() > kept ? trim_at_ : Clock::time_point::max();
     }
     // At each look, takes back what idle connections have, and frees what has
     // been spare since the last. A few at a time, with pauses: other requests
@@ -421,17 +424,21 @@ private:
             excess_ = spare_.size() > kept ? std::min(least_, spare_.size() - kept) : 0;
             least_ = spare_.size();
             unseen_ = lent_.size();
+            idle_ = false;
         }
         // From the back: detach() fills a gap with the last, which has been seen.
         unseen_ = std::min(unseen_, lent_.size());
         for (auto left = std::min(unseen_, looked_at_once); left != 0; --left) {
             auto& connection = *lent_[--unseen_];
-            if (connection.state == Connection::State::Idle &&
-                connection.due - connection.accepted.limits().head_timeout + interval <= now &&
-                connection.exchange->session.untouched()) {
+            if (connection.state != Connection::State::Idle || !connection.exchange->session.untouched()) continue;
+            if (connection.due - connection.accepted.limits().head_timeout + interval <= now) {
                 detach(connection);
+            } else {
+                idle_ = true; // For the next look.
             }
         }
+        // Some of them may have been lent since the look.
+        excess_ = std::min({excess_, least_, spare_.size() > kept ? spare_.size() - kept : 0});
         const auto part = std::min(excess_, ExchangeStore::at_once);
         if (part != 0) {
             free_first(part);
@@ -454,6 +461,7 @@ private:
     ExchangeStore& store_;
     std::vector<Connection*> lent_; // To these.
     std::size_t unseen_ = 0;        // Of them, the first so many: still to be looked at.
+    bool idle_ = false;             // Whether one of them may be idle, and so give its exchange back.
     std::vector<ExchangeStore::Pointer> spare_;
     std::size_t least_ = 0;  // Of them, since trim() last looked.
     std::size_t excess_ = 0; // Of them, still to be freed.
@@ -1183,7 +1191,10 @@ private:
             return;
         }
         connection.state = Connection::State::Idle;
-        if (connection.exchange != nullptr) connection.due = connection.exchange->session.head_deadline();
+        if (connection.exchange != nullptr) {
+            connection.due = connection.exchange->session.head_deadline();
+            loop.exchanges.idles();
+        }
         loop.idle.insert(connection, connection.due);
     }
 

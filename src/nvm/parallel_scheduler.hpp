@@ -37,6 +37,10 @@ public:
     SchedulerMetricsSnapshot metrics_snapshot() const noexcept;
     std::string prometheus_metrics(std::string_view prefix = "neura_nvm_") const;
 
+    // Tests only, before run(): Execution::debug_fill_kernel_buffers for
+    // every worker's buffers.
+    void debug_fill_kernel_buffers(std::uint8_t fill, std::size_t bytes);
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

@@ -6008,6 +6008,12 @@ std::string ParallelScheduler::prometheus_metrics(std::string_view prefix) const
     return impl_->metrics_->format_prometheus(prefix);
 }
 
+void ParallelScheduler::debug_fill_kernel_buffers(std::uint8_t fill, std::size_t bytes) {
+    for (auto& scratch : impl_->worker_scratches_) {
+        scratch.kernel.buffers.assign(detail::max_kernel_params, std::vector<std::uint8_t>(bytes, fill));
+    }
+}
+
 RunResult run_parallel(const nvr::Image& image,
                        const Bindings& bindings,
                        std::span<const std::string> arguments,

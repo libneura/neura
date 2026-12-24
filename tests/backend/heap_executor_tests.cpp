@@ -7,6 +7,8 @@
 #include "jit/tier3_native.hpp"
 #include "kernels/kernel_table.hpp"
 #include "nvm/heap.hpp"
+#include "nvm/parallel_scheduler.hpp"
+#include "nvm/providers.hpp"
 
 #include "neura_digest.h"
 #include "neura_hash.h"
@@ -909,6 +911,26 @@ export let Main = module : program.Entry (
             const auto filled = observe(image, limits, arguments, false, fill);
             check(completed(filled), std::string(name) + ": completes with filled buffers");
             check_equal(filled.output, zeros.output, std::string(name) + ": the output with filled buffers");
+        }
+    }
+
+    // The parallel engine's workers have buffers of their own.
+    const auto expected = observe(image, tier_limits().front().second, arguments, false, std::uint8_t{0}).output;
+    for (const std::size_t workers : {1, 4}) {
+        for (const std::uint8_t fill : {0x00, 0xAA, 0xFF}) {
+            const auto what = std::to_string(workers) + " workers, buffers filled with " + std::to_string(fill);
+            CapturingConsole console;
+            nvm::HostRegistry registry;
+            registry.add(console);
+            const auto bindings = nvm::bind(image, registry);
+            nvm::RunLimits limits;
+            limits.scheduler_mode = nvm::SchedulerMode::Parallel;
+            limits.parallel_config.workers = workers;
+            nvm::ParallelScheduler scheduler(image, bindings, arguments, limits);
+            scheduler.debug_fill_kernel_buffers(fill, 4096);
+            const auto run = scheduler.run();
+            check(run.completed, what + ": completes");
+            check_equal(console.output(), expected, what + ": the output");
         }
     }
 }

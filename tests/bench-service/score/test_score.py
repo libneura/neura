@@ -92,13 +92,13 @@ class Measurability(unittest.TestCase):
                     row = dict(plan=score.PLAN_HASH, workload=workload, engine=engine, kind="run", rep=rep,
                                hold=f"{workload}{rep}", cpu="c", host="h", candidate="x", identity=identity)
                     window = dict(ok=10, sent=10, ok_per_second=rate, offered=rate, p99_ms=1, failure_fraction=0,
-                                  statuses={}, incorrect=0, timeouts=0, errors=0, dispatch_p99_ms=0.1,
+                                  statuses={}, incorrect=0, timeouts=0, errors=0, expired=0, overflow=0, dispatch_p99_ms=0.1,
                                   service_cpu_ms_per_request=0.1, outside_cpus=0)
                     if workload == "w5":
                         row["levels"] = [dict(level=score.PLAN["w5_level"], failures=0, pss_before_kib=1,
                                               pss_idle_kib=int(1000000 / rate))]
                     elif workload == "w6":
-                        row.update(capacity=1000.0, overload=dict(window, phases=[window] * 22))
+                        row.update(capacity=1000.0, memory=[(i, 1000) for i in range(20)], overload=dict(window, phases=[window] * 22))
                     else:
                         if workload == "w9":
                             window.update(fast=dict(p99_ms=1, first_byte_p99_ms=1), paced=dict(p99_ms=1, first_byte_p99_ms=1))
@@ -201,6 +201,8 @@ class JavaCandidates(unittest.TestCase):
             for candidate in found if workload != "w5" else ():
                 score.java_flags(candidate)
             self.assertEqual(any("blocking" in c for c in found), workload in ("w3", "w10"))
+            for engine in set(score.JAVA_SERVERS) - {"java"}:
+                self.assertLessEqual(set(score.candidates_for(workload, engine)), set(found))
 
     def test_the_jdk_is_the_plans(self):
         for release, fine in ((score.PLAN["java"]["release"], True), (17, False)):
@@ -340,7 +342,7 @@ class PlanParts(unittest.TestCase):
 
 class Overload(unittest.TestCase):
     def phases(self, sick):
-        good = dict(failure_fraction=0, p99_ms=1, sent=100, ok=100, errors=0)
+        good = dict(failure_fraction=0, p99_ms=1, sent=100, ok=100, errors=0, timeouts=0, expired=0, overflow=0, ok_per_second=100)
         return [good, good] + [dict(good, p99_ms=50) if i in sick else good for i in range(20)]
 
     def test_recovery_is_the_rule_of_w6(self):
@@ -352,19 +354,39 @@ class Overload(unittest.TestCase):
 
     def gate(self, **flood):
         phases = self.phases(())
-        phases[1] = dict(dict(failure_fraction=0.9, p99_ms=100, sent=100, ok=10, errors=0, incorrect=0), **flood)
-        return dict(overload=dict(phases=phases, service_pss_kib=1000))
+        phases[1] = dict(dict(failure_fraction=0.9, p99_ms=100, sent=100, ok=10, errors=0, incorrect=0,
+                              timeouts=0, expired=0, overflow=0, late=0, ok_per_second=90), **flood)
+        return dict(overload=dict(phases=phases), capacity=100, memory=[(i, 1000) for i in range(-20, 40)])
 
     def test_the_gate(self):
         self.assertEqual(score.value("w6", self.gate(), "sustained"), 1.0)  # refusing and being late is allowed
-        big = self.gate()
-        big["overload"]["service_pss_kib"] = 4 << 20
+        big = dict(self.gate(), memory=[(i, 4000 if i == 3 else 1000) for i in range(-20, 40)])
+        grows = dict(self.gate(), memory=[(i, 1000 + 20 * i) for i in range(-20, 40)])
+        fine = dict(self.gate(), memory=[(i, 1000 + min(i, 8) + (4000 if i < 0 else 0)) for i in range(-20, 40)])
+        self.assertEqual(score.overload_failures(fine), [])
+        self.assertEqual(score.overload_failures(self.gate(sent=200, expired=100)), [])  # unsent slots prove nothing
         sick = self.gate()
         sick["overload"]["phases"][-1] = dict(sick["overload"]["phases"][-1], p99_ms=50)
-        for row, why in ((self.gate(errors=1), "broken connection"), (self.gate(incorrect=1), "neither correct"),
-                         (big, "MiB of memory"), (sick, "not healthy again")):
+        for row, why in ((self.gate(errors=1), "no answer"), (self.gate(timeouts=1), "no answer"),
+                         (self.gate(sent=200, expired=150, errors=1), "2.0%"), (self.gate(ok_per_second=79), "the floor is 80"),
+                         (self.gate(incorrect=1), "neither correct"), (big, "MiB of memory"), (grows, "still grew"),
+                         (dict(self.gate(), memory=[]), "not sampled"), (sick, "not healthy again")):
             self.assertIn(why, "; ".join(score.overload_failures(row)))
             self.assertEqual(score.value("w6", row, "sustained"), 0.0)
+
+    def test_an_engine_that_was_not_overloaded_is_not_judged(self):
+        for sent, judged in ((1100, True), (900, False)):
+            flood = dict(sent=2000 * 20, expired=(2000 - sent) * 20, overflow=0)
+            load = types.SimpleNamespace(service=types.SimpleNamespace(pid=os.getpid()),
+                                         generate=lambda *_, flood=flood: dict(phases=[{}, flood]))
+            with mock.patch.object(score, "valid_window", lambda _, make, __: make()):
+                self.assertEqual("invalid" not in score.overload(load, 500, 1000), judged)
+
+    def test_memory_of_a_process_tree(self):
+        with subprocess.Popen(["sh", "-c", "sleep 5 & echo; wait"], stdout=subprocess.PIPE) as process:
+            process.stdout.readline()
+            self.assertTrue(0 < score.tree_pss(process.pid) < 50)
+            subprocess.run(["pkill", "-P", str(process.pid)])
 
     def test_only_neura_can_fail_it(self):
         rows = [dict(self.gate(errors=50), workload="w6", engine=e, kind="run", rep=1, hold="h", candidate="x")

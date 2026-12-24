@@ -30,6 +30,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import types
 
@@ -47,6 +48,7 @@ if os.environ.get("SCORE_SMOKE"):  # wiring check only: tiny windows, its own pl
                 w9_measure_seconds=3, prewarm_max_seconds_by_workload=dict(w9=40),  # twelve windows, as warm() needs
                 p99_ms=dict.fromkeys(PLAN["p99_ms"], 5000),  # so that W6 has a W1 rate to double
                 max_dispatch_over_limit=1000, control_p99_over_limit=1000)  # a busy machine is expected
+    PLAN["sizing"]["java_configs"] = PLAN["sizing"]["java_configs"][:1]
     PLAN_HASH = "smoke"
 DEFAULT_QUEUE = "-dq"  # ends a candidate that runs with its engine's default queue length
 SURVEY = "survey, 1 repetition, not a score"
@@ -63,7 +65,10 @@ SERVLETS = {"w1": "TomcatInfo", "w2": "TomcatRecord", "w3": "TomcatFanout", "w4"
             "w5": "TomcatIdle", "w6": "TomcatInfo", "w7": "TomcatWrite", "w8": "TomcatPrivate",
             "w9": "TomcatStream", "w10": "TomcatMixed"}
 # The Java services: engine -> name in the report and main class of each workload it has.
-JAVA_SERVERS = {"java": ("Tomcat 11", SERVLETS)}
+# The others are java-servers/, one class for every workload, and W6 follows W1.
+JAVA_SERVERS = {"java": ("Tomcat 11", SERVLETS),
+                "java-jetty": ("Jetty 12", dict.fromkeys(SERVLETS, "JettyServer")),
+                "java-helidon": ("Helidon 4", dict.fromkeys(SERVLETS, "HelidonServer"))}
 
 
 def is_java(engine):
@@ -113,7 +118,7 @@ def machine_id():
 def identity(args, s, workload=None, engine=None):
     """What a result depends on. Rows are compared and reused only when equal."""
     java_version = java_release(s)
-    java_files = sorted(s["java"].glob("*.jar")) + sorted((s["java"] / "classes").rglob("*.class"))
+    java_files = [f for kind in ("*.jar", "*.class") for f in sorted(s["java"].rglob(kind))]
     return dict(cpu=cpu_model(), kernel=os.uname().release, microcode=cpu_model("microcode"), machine=machine_id(),
                 **({"plan": plan_part(workload, engine)} if workload else {}),
                 generator=file_digest(s["loadgen"], SOURCE / "score.py"),
@@ -228,6 +233,12 @@ def prepare(args):
          *[BENCH / p for p in ("Info.java", "TomcatInfo.java", "w3/TomcatFanout.java", "w4/TomcatDigest.java",
                                "w5/TomcatIdle.java", "w7/TomcatWrite.java", "w8/TomcatPrivate.java",
                                "w9/TomcatStream.java", "w10/TomcatMixed.java", "w2/TomcatRecord.java")]])
+    (s["java"] / "servers").mkdir(exist_ok=True)
+    if args.jars:
+        for jar in Path(args.jars).glob("servers/*.jar"):
+            shutil.copy(jar, s["java"] / "servers")
+    for step in ("fetch", "build"):
+        run(["sh", BENCH / "java-servers/build.sh", step, s["java"]], env=clean_env(dict(JAVAC=str(javac))))
     s["images"].mkdir(exist_ok=True)
     built = {}
     for name, source in IMAGES.items():
@@ -484,8 +495,12 @@ def command_for(args, s, workload, engine, candidate, work, database, origins):
             tail += ports
         elif workload in ("w2", "w7"):
             tail.append(database.port)
+        classpath = f"{s['java']}/classes:{s['java']}/*"
+        if engine != "java":
+            flags.append("-Dworkload=" + ("w1" if workload == "w6" else workload))
+            classpath = f"{s['java']}/servers/classes:{s['java']}/servers/*:{classpath}"
         return [s["jdk"] / "bin/java", *flags, "-XX:ActiveProcessorCount=2",
-                "-Djava.net.preferIPv4Stack=true", "-cp", f"{s['java']}/classes:{s['java']}/*",
+                "-Djava.net.preferIPv4Stack=true", "-cp", classpath,
                 JAVA_SERVERS[engine][1][workload], *tail], env
     host = args.pg_host if workload in ("w2", "w7") else args.host
     loops = int(candidate[5:]) if candidate.startswith("loops") else 0
@@ -644,16 +659,103 @@ def recovered(phases):
             and len(bins) - healthy <= PLAN["w6_recovery_start_seconds"])
 
 
+def on_wire(phase):
+    """Requests that were really sent; the others found no free connection before their deadline."""
+    return phase["sent"] - phase["expired"] - phase["overflow"]
+
+
+def memory_failures(samples):
+    """W6's bound on [(seconds since the flood began, MiB)]: a ceiling during the flood, and
+    its last quarter not above its third."""
+    length, found = PLAN["w6_phase_seconds"], []
+    during = [mib for at, mib in samples if 0 <= at < length]
+    third = [mib for at, mib in samples if length / 2 <= at < 0.75 * length]
+    last = [mib for at, mib in samples if 0.75 * length <= at < length]
+    if not third or not last:
+        return ["the memory was not sampled during the flood"]
+    if max(during) > PLAN["w6_max_pss_mib"]:
+        found.append(f"{max(during):.0f} MiB of memory under overload")
+    if max(last) > 1.05 * max(third) + 16:
+        found.append(f"memory still grew at the end of the overload, from {max(third):.0f} to {max(last):.0f} MiB")
+    return found
+
+
+def tree_pss(root):
+    """Memory (PSS, MiB) of a process and its descendants."""
+    parents = {pid: entry[0] for pid, entry in cpu_sample()[1].items()}
+    total = 0
+    for pid in parents:
+        above = pid
+        while above not in (root, 0, 1):
+            above = parents.get(above, 0)
+        if above == root:
+            try:
+                text = Path(f"/proc/{pid}/smaps_rollup").read_text()
+            except OSError:
+                continue  # ended meanwhile
+            total += int(text.split("\nPss:", 1)[1].split()[0])
+    return total / 1024
+
+
+class MemoryWatch(threading.Thread):
+    """Samples a service's memory once a second while a generator runs; zero is the flood's begin."""
+
+    def __init__(self, pid):
+        super().__init__(daemon=True)
+        self.pid, self.samples, self.over = pid, [], threading.Event()
+        self.flood = time.monotonic() + PLAN["warmup_seconds"] + PLAN["w6_phase_seconds"]
+
+    def run(self):
+        while not self.over.wait(1):
+            self.samples.append((round(time.monotonic() - self.flood, 2), round(tree_pss(self.pid), 1)))
+
+    def stop(self):
+        self.over.set()
+        self.join()
+        return self.samples
+
+
+def overload(load, capacity, peak):
+    """W6's epoch: normal, flood, and the return in bins of one second."""
+    normal, seconds = max(1, round(0.8 * capacity)), PLAN["w6_phase_seconds"]  # whole: the bins join exactly
+    phases = ",".join([f"{normal}:{seconds}", f"{PLAN['w6_overload_factor'] * peak:.1f}:{seconds}", *[f"{normal}:1"] * seconds])
+    record, discarded = dict(capacity=capacity, peak=peak), []
+
+    def epoch():
+        watch = MemoryWatch(load.service.pid)
+        watch.start()
+        try:
+            return load.generate("-phases", phases, "-timeout", f"{PLAN['w6_answer_ms']}ms")
+        finally:
+            record["memory"] = watch.stop()
+    found = valid_window("w1", epoch, discarded)
+    record["discarded"] = discarded
+    if found is None:
+        raise Invalid(f"no valid overload window: {flaws(discarded[-1]['phases'][:2])}")
+    record["overload"] = found
+    sent = on_wire(found["phases"][1]) / seconds
+    if sent <= peak and not os.environ.get("SCORE_SMOKE"):
+        record["invalid"] = (f"only {sent:.0f}/s of the flood were sent, not more than the closed-loop peak of {peak:.0f}/s: "
+                             "the engine was not overloaded")
+    return record
+
+
 def overload_failures(row):
     """Why a W6 trial does not pass; W6 is a gate and has no rate of its own."""
     flood, found = row["overload"]["phases"][1], []
+    wire = max(1, on_wire(flood))
     if any(p.get("incorrect") for p in row["overload"]["phases"]):
         found.append("answers that are neither correct nor a 503 or 429")
-    broken = flood["errors"] / max(1, flood["sent"])
+    broken = (flood["errors"] + flood["timeouts"]) / wire
     if broken >= PLAN["w6_max_broken_fraction_exclusive"]:
-        found.append(f"{broken:.1%} of the requests under overload got a broken connection instead of a refusal")
-    if row["overload"].get("service_pss_kib", 0) > PLAN["w6_max_pss_mib"] * 1024:
-        found.append(f"{row['overload']['service_pss_kib'] // 1024} MiB of memory after the overload")
+        found.append(f"{broken:.1%} of the requests sent under overload got no answer in {PLAN['w6_answer_ms']} ms "
+                     "or a broken connection")
+    floor = PLAN["w6_min_goodput_over_capacity"] * row["capacity"]
+    if flood["ok_per_second"] < floor:
+        found.append(f"only {flood['ok_per_second']:.0f} correct answers/s within {PLAN['w6_answer_ms']} ms "
+                     f"of their due time under overload, the floor is {floor:.0f} ({flood['late'] / PLAN['w6_phase_seconds']:.0f}/s "
+                     "were correct but later)")
+    found += memory_failures(row["memory"])
     if not recovered(row["overload"]["phases"]):
         found.append("not healthy again in time")
     return found
@@ -885,17 +987,7 @@ def trial(args):
                         record["open_control"] = [open_control(s)]  # the service is idle meanwhile
                     record.update(idle(load, s))
                 elif workload == "w6":
-                    c = args.capacity
-                    normal, seconds = max(1, round(0.8 * c)), PLAN["w6_phase_seconds"]  # whole: one-second bins join exactly
-                    flood = PLAN["w6_overload_factor"] * args.peak
-                    phases = ",".join([f"{normal}:{seconds}", f"{flood:.1f}:{seconds}", *[f"{normal}:1"] * seconds])
-                    record.update(capacity=c, peak=args.peak)
-                    discarded = []
-                    record["overload"] = valid_window("w1", lambda: load.generate("-phases", phases), discarded)
-                    record["discarded"] = discarded
-                    if record["overload"] is None:
-                        del record["overload"]
-                        raise Invalid("no valid overload window")
+                    record.update(overload(load, args.capacity, args.peak))
                 elif args.kind == "fixed":
                     record.update(fixed_rates(load, workload))
                 elif args.kind == "confirm":
@@ -1039,7 +1131,7 @@ def summarise(record):
     if "overload" in record:
         phases = record["overload"]["phases"]
         return (head + ": " + " ".join(f"{p['ok_per_second']:.0f}/{p['offered']:.0f} p99={p['p99_ms']}" for p in phases[:2])
-                + f"; gate: {'; '.join(overload_failures(record)) or 'passed'}")
+                + f", sent {on_wire(phases[1])} of {phases[1]['sent']}; gate: {'; '.join(overload_failures(record)) or 'passed'}")
     closed, best = record["closed"], record["sustained"]
     text = (f"{head}: peak {closed['ok_per_second']:.0f}/s p99 {closed['p99_ms']} bad {closed['failure_fraction']:.4f} "
             f"cpu {closed.get('service_cpu_ms_per_request')}")
@@ -1076,9 +1168,9 @@ def control_rate(rows, workload):
     if workload == "w5":
         return None
     sized = "w1" if workload == "w6" else workload
-    top = [r["closed"]["ok_per_second"] if workload == "w6" else r["sustained"]["offered"] for r in rows
-           if r["workload"] == sized and r["kind"] == "sizing" and r.get("sustained") and "invalid" not in r]
-    factor = PLAN["control_rate_factor"] * (PLAN["w6_overload_factor"] if workload == "w6" else 1)
+    top = [r["sustained"]["offered"] for r in rows if r["workload"] == sized and r["kind"] == "sizing"
+           and r.get("sustained") and "invalid" not in r]
+    factor = PLAN["control_rate_factor"]  # W6: for its normal phases; its flood is judged by what was sent
     return round(factor * max(top), 1) if top else None
 
 
@@ -1152,7 +1244,7 @@ def candidates_for(workload, engine, host=None):
             found += [f"loops{n}" for n in sizing["neura_inproc_event_loops"]]
         return found
     if is_java(engine):
-        clients = ["", "-blocking"] if workload in ("w3", "w10") else [""]
+        clients = [""] if workload not in ("w3", "w10") else ["", "-blocking"] if engine == "java" else ["-blocking"]
         return [config + client for config in sizing["java_configs"] for client in clients]
     key = "neura_inproc_workers" if engine == "neura-inproc" else "neura_oneshot_workers"
     found = [str(n) for n in sizing[key][group]]

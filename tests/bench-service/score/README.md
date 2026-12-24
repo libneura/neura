@@ -241,8 +241,7 @@ rate, median and range in ms:
 | 300,000 | 100 | 0.01 (0.01-0.02) | 68,000-245,000 |
 
 Its closed loop answers 235,000-259,000/s. Unless a lucky window passes, such a
-machine cannot score a W1 rate above about 65,000/s, nor W6, whose control runs at
-three times the closed-loop peak. W9's control, one window per rate, passed at 60, 120 and 150
+machine cannot score a W1 rate above about 65,000/s. W9's control, one window per rate, passed at 60, 120 and 150
 streams/s and was late from 190/s, so a W9 rate above about 100 streams/s cannot be
 scored either. That takes dedicated cores, and more of them for the generator.
 On the machine of 22 December the same control was already at 2.1 ms at
@@ -254,13 +253,27 @@ because the kernel then leaves the CPU idle for 50 ms of every second.
 ### W6 is a gate
 
 W6 gives no ratio. Each engine gets twice its own closed-loop peak for 20 s, between
-two phases of 20 s at 0.8 of its W1 rate, over 2,048 connections. It passes
-if it does not crash, gives no wrong answer, refuses with 503 or 429 and not with
-broken connections (under 1%), holds at most 3 GiB afterwards, and is healthy
-again by the rule of `../w6/README.md`: one-second bins within W1's limits
-from at most the fifth second after the overload to the end. A pass of Neura counts as
-a ratio of 1 with W6's weight, so W6 can lower a score and never lift it above
-parity. If Neura fails there is no score. How Java did is printed and changes nothing.
+two phases of 20 s at 0.8 of its W1 rate, over 2,048 connections. Neura passes if
+
+- it does not crash and gives no wrong answer;
+- 99% of the requests that were sent get an answer within 1 s, a 503 or 429 included;
+- correct answers within 1 s of their due time go on at 0.8 of its W1 rate or more, so
+  that refusing all is no pass;
+- its memory stays under 3 GiB during the flood and does not grow in its last quarter
+  (5% and 16 MiB allowed), sampled once a second over the process tree;
+- it is healthy again by the rule of `../w6/README.md`: one-second bins within W1's
+  limits from at most the fifth second after the flood to the end.
+
+A pass counts as a ratio of 1 with W6's weight, so W6 can lower a score and never lift
+it above parity. If Neura fails there is no score. How Java did is printed and changes
+nothing.
+
+A slot that finds every connection busy is never sent, so a service that only holds its
+connections would look patient. Therefore more than the engine's own closed-loop peak
+must have gone out on the wire; otherwise W6 is not measurable, which is not a pass.
+The control covers the two normal phases. It cannot cover the flood: a trivial server
+with the service's two cores reaches about twice Tomcat's peak, not three times as much.
+There the generator has to be on time, as in every window, and to count every slot.
 
 The reason is that no rate measured here says something about a service. Beyond the
 peak both reference servers collapse, however many connections there are: the
@@ -277,8 +290,7 @@ late. One run of 6 s per phase, 44,000/s before and after, answers on time per s
 | 240,000/s | Tomcat | 3,800 | 3,300 | 3,800 | 3,000 |
 
 On this machine two generator CPUs cannot offer twice the peak: the server that does
-nothing fails as well. So W6 stays unmeasured here. A smaller factor would not
-help: what this machine's control carries within its limit is below the peak.
+nothing fails as well.
 
 Neura gets `--max-connections 8192`, as Tomcat has. With the host's default of 1,024,
 half of the requests over 2,048 connections failed at 20,000/s (29,864 of 60,000
@@ -295,8 +307,16 @@ other throughput workloads 64 connections cannot fill either queue of Neura.
 The report prints two aggregates. The first is against Tomcat 11, the reference
 of design section 14. The second is against the fastest Java server of each workload, as
 sizing finds it before any round; it runs in the same hold as Tomcat and Neura. Every
-score line names what it is against. So far Tomcat is the only server that `score.py`
-knows, and the second aggregate says so; a review measured others well above it on W1.
+score line names what it is against.
+
+`run --engines java,java-jetty,java-helidon,neura-inproc` compares Tomcat 11, Jetty 12
+and Helidon 4, all on virtual threads. The two others are in `../java-servers`: the
+servlets' handlers behind one interface, the same idle limits, accept queue and
+connection limit. `../java-servers/test_equal.py --out OUT` compares them with Tomcat
+request by request, chunked bodies, double headers and vanished clients included. One
+difference is left: in W10 Tomcat adds a character set to the media type of errors
+that no load asks for. In W3 and W10 the two use only the blocking client, the better
+one on Tomcat. Nobody tuned the servers beyond that.
 
 ### What is shown although it cannot be scored
 
@@ -305,7 +325,12 @@ streams/s, every engine in one hold per round, with the control at the same rate
 The report prints p99, closed loop and CPU per request in a table of their own. They
 are no part of a score. W9's closed loop is not shown: it is the generator's.
 
-### The machine that could measure all but W6
+Part of W1's latency here is the generator's side. A reviewer gave Tomcat one CPU and
+the generator three, and it sustained 104,000/s, against 58,000-61,000/s with two and
+two. That split cannot score W1 either: its control ends at about 107,000/s, below 1.5
+times that rate, and one CPU says nothing about a scheduler for several.
+
+### The machine that could measure all ten
 
 Not tried; derived from what limits the machine above. Twelve physical cores
 of one socket and 32 GB, not shared with other tenants (an own host, or a
@@ -318,11 +343,7 @@ virtual machine with dedicated cores), hyper-threads off:
 | 8-11 | PostgreSQL and the origins |
 
 The control has to pass at 1.5 times the highest W1 rate and at 1.5 times W9's, where
-two generator CPUs passed 150 streams/s. W6 is an open problem that no machine solves: its
-control runs at three times the highest closed-loop peak, and the server that does
-nothing has the service's two cores as well. Here it reached 235,000-259,000/s
-against Tomcat's 131,000/s at most, about twice and not three times as much. W6 needs
-another way to show that the generator could offer the flood. The kernel needs
+two generator CPUs passed 150 streams/s. The kernel needs
 `kernel.sched_autogroup_enabled=0` and a descriptor limit of 20,000 or more; frequency
 scaling should be fixed. `plan.json` has one CPU list for the generator and
 the dependencies, so three lists are a change of plan and runner, to be made and

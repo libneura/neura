@@ -1216,6 +1216,10 @@ public:
     // Tests only: how many kernel arguments were passed as a view into the
     // heap entry instead of a packed copy.
     std::uint64_t debug_kernel_views_in_place() const;
+    // Tests only, before the first advance(): gives every kernel buffer of
+    // the serial engine `bytes` bytes of `fill`, as if earlier calls had left
+    // them. No result may depend on them.
+    void debug_fill_kernel_buffers(std::uint8_t fill, std::size_t bytes);
 
     // The most tasks that were live at once, counting the root. Zero for a
     // serial image.

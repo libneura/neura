@@ -16,7 +16,8 @@
 // different byte, and the two must agree: status, result, the bytes below an
 // output's length, writable views, and state (scratch buffers are not compared). A kernel is pure and writes only
 // what it is given, so a difference is a read of uninitialized or foreign
-// memory, or nondeterminism.
+// memory, or nondeterminism. A length that an output may not report is
+// reported as a difference too.
 //
 // Usage: neura_kernel_fuzz run [--seed N] [--iterations N] [--kernel NAME]
 //        neura_kernel_fuzz exponents      (every exponent of a double through the float64 kernels)
@@ -185,6 +186,7 @@ struct Outcome {
     std::vector<std::uint8_t> bytes;  // everything a kernel wrote, concatenated
     neura_status status = NEURA_OK;
     unsigned char returned[8]{};
+    bool bad_length = false;  // an output length that breaks the rules of neura_kernel.h
 };
 
 const KernelInfo* find_by_name(const char* name) {
@@ -334,6 +336,14 @@ bool call_once(const KernelInfo& info, const Binding& binding, std::uint64_t see
         if (a.kind == Kind::OutText || a.kind == Kind::OutBytes) {
             const auto n = static_cast<std::size_t>(std::min(a.out.len, a.out.cap));
             keep(&a.out.len, sizeof a.out.len);
+            // The runtime reads as many bytes as the kernel reports, so a
+            // success reports no more than there is room for, too little room
+            // reports more, and a failure leaves the length at zero.
+            const auto answer = info.result == Kind::Status ? outcome.status : NEURA_OK;
+            const bool length_holds = answer == NEURA_OK              ? a.out.len <= a.out.cap
+                                      : answer == NEURA_NEED_CAPACITY ? a.out.len > a.out.cap
+                                                                      : a.out.len == 0;
+            if (!length_holds) outcome.bad_length = true;
             if (info.result != Kind::Status || outcome.status == NEURA_OK) keep(a.block.data.get(), n);
         } else if (a.role == Role::ErrorOffset) {
             // Read by the runtime only for an error status (an NEURA_ERR_*).
@@ -374,7 +384,7 @@ int run(const std::vector<std::string>& only, std::uint64_t seed, std::uint64_t 
             call_once(info, binding, call_seed, i, true, second);
             ++calls[info.name];
             ++statuses[std::string(info.name) + " status " + std::to_string(first.status)];
-            const bool same = first.bytes == second.bytes && first.status == second.status &&
+            const bool same = !first.bad_length && !second.bad_length && first.bytes == second.bytes && first.status == second.status &&
                               (info.result == Kind::Status || std::memcmp(first.returned, second.returned, 8) == 0);
             if (!same) {
                 ++differences;

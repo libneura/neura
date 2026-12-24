@@ -2715,6 +2715,9 @@ public:
     DebugSnapshot debug_snapshot() const;
     DebugValue debug_value(std::uint32_t type, std::uint64_t bits, bool initialized) const;
     std::uint64_t debug_kernel_views_in_place() const { return kernel_scratch_.views_in_place; }
+    void debug_fill_kernel_buffers(std::uint8_t fill, std::size_t bytes) {
+        kernel_scratch_.buffers.assign(detail::max_kernel_params, std::vector<std::uint8_t>(bytes, fill));
+    }
     std::vector<DebugValue> debug_children(std::uint32_t type, std::uint64_t handle,
                                            std::size_t start, std::size_t count) const;
 
@@ -23706,6 +23709,9 @@ std::string Execution::dump_tasks(TaskDumpFormat format) const { return state_->
 DebugPosition Execution::debug_position() const { return state_->debug_position(); }
 DebugSnapshot Execution::debug_snapshot() const { return state_->debug_snapshot(); }
 std::uint64_t Execution::debug_kernel_views_in_place() const { return state_->debug_kernel_views_in_place(); }
+void Execution::debug_fill_kernel_buffers(std::uint8_t fill, std::size_t bytes) {
+    state_->debug_fill_kernel_buffers(fill, bytes);
+}
 std::vector<DebugValue> Execution::debug_children(std::uint32_t type, std::uint64_t handle,
                                                   std::size_t start, std::size_t count) const {
     return state_->debug_children(type, handle, start, count);

@@ -232,6 +232,11 @@ public:
         return child;
     }
 #endif
+    // Ends the thread. The connections stay as they are.
+    void pause() {
+        worker_.request_stop();
+        worker_.join();
+    }
     std::string url(const std::string& path) const { return "http://" + host + ":" + std::to_string(port) + path; }
     void release(bool value = true) { released_ = value; }
     bool wait_open(int count) const {
@@ -252,10 +257,6 @@ private:
 
     void serve() {
         worker_ = std::jthread([this](std::stop_token stop) { run(stop); });
-    }
-    void pause() {
-        worker_.request_stop();
-        worker_.join();
     }
 
     void run(std::stop_token stop) {
@@ -1387,6 +1388,8 @@ void live_at_exit() {
     host = threaded;
     left->merge(start(*state, *peer, "/threaded", limit / 2));
     assert(left->size() == limit && peer->wait_open(limit));
+    // Its thread would still allocate while LeakSanitizer looks for leaks.
+    peer->pause();
 }
 } // namespace
 

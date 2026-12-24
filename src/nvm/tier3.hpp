@@ -1332,6 +1332,10 @@ inline constexpr std::int32_t host_ready = static_cast<std::int32_t>(offsetof(Co
 
 inline constexpr std::uint32_t max_native_depth = 256;
 
+// The steps between two clock readings of a request: how much room a reading
+// gives (Context::HeapFunctions::renew_room).
+inline constexpr std::uint32_t clock_interval = 1024;
+
 struct Result {
     Outcome outcome = Outcome::Leave;
     std::uint64_t value = 0;

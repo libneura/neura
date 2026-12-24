@@ -761,6 +761,36 @@ NEURA_TEST(tier3, a_clock_read_in_the_turns_of_a_copy_loop_is_made_there) {
     });
 }
 
+// Turns that cost more steps than a clock reading gives never fit: no reading
+// is made for them, or the loop would make one at each of its turns.
+NEURA_TEST(tier3, a_copy_loop_longer_than_a_clock_interval_does_not_read_the_clock_at_every_turn) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "long-copies.nra"});
+    const auto now = [] {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    };
+    const std::atomic<bool> cancelled{false};
+    heap_mode = nvm::TierOptions::Tier3::Native;
+    for (const auto* length : {"240", "300", "1000", "5000"}) {
+        nvm::TierCache cache(image, heap_options());
+        const std::vector<std::string> arguments{length};
+        const auto label = std::string("length ") + length;
+        for (int i = 0; i < 3; ++i) same_as_tier_0(image, cache, label, arguments);
+        const auto before = cache.statistics().native.clock_reads;
+        const auto run = same_as_tier_0(image, cache, label + ", as a request", arguments, [&](nvm::RunLimits& limits) {
+            limits.request_cancelled = &cancelled;
+            limits.request_deadline = now() + 600'000'000'000;
+        }).result;
+        const auto reads = cache.statistics().native.clock_reads - before;
+        // Two stretches with a reading before each do not fit one interval.
+        const auto most = run.steps / (t3::clock_interval / 2) + 2;
+        check(reads <= most, label + ": " + std::to_string(reads) + " clock reads in " + std::to_string(run.steps) + " steps");
+        if (machine_code_runs() && !nvm::tier_check_enabled() && !nvm::tier_shadow_enabled()) {
+            check(reads > 0, label + ": native code reads the clock");
+        }
+    }
+    heap_mode = nvm::TierOptions::Tier3::Interp;
+}
+
 NEURA_TEST(tier3, copy_loops_stop_where_the_reference_does_at_every_limit) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"});
     in_each_mode([&] {

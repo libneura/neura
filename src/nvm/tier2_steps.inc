@@ -183,7 +183,7 @@
     // clock was read at this step already, so another limit is the nearer.
     bool clock_read_early() {
         if (!limits_.request_cancelled || limits_.interrupted()) return false;
-        const auto next = steps_ + std::min<std::uint64_t>(1024, UINT64_MAX - steps_);
+        const auto next = steps_ + std::min<std::uint64_t>(tier3::clock_interval, UINT64_MAX - steps_);
         if (next <= request_check_at_) return false;
         const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count();

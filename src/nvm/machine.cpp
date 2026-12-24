@@ -10395,7 +10395,7 @@ private:
             const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::steady_clock::now().time_since_epoch()).count();
             if (now >= limits_.request_deadline) throw std::runtime_error("request deadline passed");
-            request_check_at_ = steps_ + std::min<std::uint64_t>(1024, UINT64_MAX - steps_);
+            request_check_at_ = steps_ + std::min<std::uint64_t>(tier3::clock_interval, UINT64_MAX - steps_);
         }
     }
 

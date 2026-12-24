@@ -5,7 +5,7 @@ Each case makes one call with a deadline to a raw h2c (or TLS) peer written here
 DEADLINE_EXCEEDED within the deadline plus GRANULARITY_MS of its start, its status message naming where the deadline
 was noticed (a read or a write that it ended, or the start of a wait after it passed), or complete inside it:
 
-- send: the peer never grants flow-control window, so a 200,000-octet message stalls after 65,535 octets.
+- send: the peer never grants flow-control window, so a 70,000-octet message stalls after 65,535 octets.
 - stall: the peer answers the header fields, then nothing.
 - trickle: the peer sends a message every 200 ms, each read inside any per-read bound, while the call passes its
   1,100 ms deadline (about five messages arrive first).
@@ -52,12 +52,12 @@ TCP_WRITE = r"stream write timed out after \d+ bytes"
 # Each case: its deadline in milliseconds, a pattern of the client's first line, and where its status message may say
 # the deadline was noticed (None for a call that succeeds). trickle gets about five messages; one either way is a
 # loaded machine's jitter.
-# send and trickle accept both places, because both happen there. send encodes and frames its 200,000-octet message
-# before its last wait, which at tier 0 takes about half its deadline on an idle machine, so on a loaded one the
-# deadline can pass first. A trickle message can arrive just before the deadline, and the next read then starts after
-# it. stall and unary-stall accept only the read: they compute for a few milliseconds before the read that the
-# deadline ends, so STARTED_LATE there would mean a read ended before the deadline or the client computed for most
-# of it.
+# send and trickle accept both places, because both happen there. send encodes and frames its 70,000-octet message
+# before its last wait; that is computation, and at tier 0 on a loaded machine the deadline can pass during it. The
+# message is little more than the window, to keep that short. A trickle message can arrive just before the deadline,
+# and the next read then starts after it. stall and unary-stall accept only the read: they compute for a few
+# milliseconds before the read that the deadline ends, so STARTED_LATE there would mean a read ended before the
+# deadline or the client computed for most of it.
 CASES = {
     "send": (600, "status 4, 0 messages, on time", (READ, STARTED_LATE)),
     "stall": (600, "status 4, 0 messages, on time", (READ,)),

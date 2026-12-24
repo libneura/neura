@@ -373,6 +373,46 @@ NEURA_TEST(heap, a_reset_forgets_the_pages_freed_before_it) {
     check_equal(heap.check(), std::string(), "the heap is consistent");
 }
 
+NEURA_TEST(heap, a_reset_keeps_no_page_above_one_that_is_gone) {
+    // The same with more pages than a reset keeps, so that it releases some
+    // itself, with few and with most pages freed before (then free() has
+    // dropped their indices already), and with pages reserved ahead.
+    constexpr std::uint64_t page = 256;
+    for (const bool ahead : {false, true}) {
+        for (const std::uint64_t pages : {5, 17, 18, 40}) {
+            for (const std::uint64_t freed : std::vector<std::uint64_t>{0, 1, 3, pages - 2}) {
+                if (freed + 2 > pages) continue;
+                const auto what = std::to_string(pages) + " pages, " + std::to_string(freed) + " freed, " + (ahead ? "ahead" : "none ahead");
+                Heap heap;
+                if (ahead) heap.prefetch_handle_pages(std::uint64_t{1} << 20);
+                const auto baseline = heap.text_counters();
+                const auto kept = heap.create_object(0, 1);
+                const auto last = pages * page - 1;
+                for (int run = 0; run < 3; ++run) {
+                    while (heap.last_handle() < last) heap.create_object(0, 1);
+                    check_equal(heap.check(), std::string(), what + ": consistent when filled");
+                    std::uint64_t expected = 1, visited = 0;
+                    heap.for_each_through(last, [&](std::uint64_t handle, Heap::Ref) {
+                        check_equal(handle, expected++, what + ": each entry once, in order");
+                        ++visited;
+                    });
+                    check_equal(visited, last, what + ": entries visited");
+                    for (std::uint64_t handle = page; handle < (freed + 1) * page; ++handle) heap.free(handle);
+                    heap.reset_above(kept, baseline);
+                    check_equal(heap.check(), std::string(), what + ": consistent after the reset");
+                    // The first page and up to 16 empty ones stay, or the
+                    // first alone when the run released a page itself.
+                    const auto& table = *heap.handle_table();
+                    const auto held = std::uint64_t(std::count_if(table.pages, table.pages + table.count, [](const auto* p) { return p != nullptr; }));
+                    if (freed != 0) check_equal(held, std::uint64_t{1}, what + ": pages held after the reset");
+                    else if (pages > 17) check_equal(held, std::uint64_t{17}, what + ": pages held after the reset");
+                    else check(held >= pages && held <= pages + (ahead ? 17 : 0), what + ": pages held after the reset");
+                }
+            }
+        }
+    }
+}
+
 NEURA_TEST(heap, objects_track_each_field_and_its_flag) {
     Heap heap;
     const auto empty = live(heap, heap.create_object(2, 0));

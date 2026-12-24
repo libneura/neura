@@ -1526,8 +1526,12 @@ public:
     struct Held {
         std::uint64_t handles = 0;         // the last handle in use
         std::uint64_t static_handles = 0;  // the entries of the static region
+        std::uint64_t regions = 0;         // the regions its last run entered
+        std::uint64_t released = 0;        // the ranges of handles they released
     };
     Held held() const noexcept;
+    // Test-only: Heap::check() of the kept state; empty without one.
+    std::string check_held() const;
 
 private:
     struct Cached;

@@ -3702,7 +3702,7 @@ private:
             resident_spawn_authority_->abandon();
 #ifndef NEURA_WASM_RUNTIME
         const bool keep_static_for_reuse =
-            reusable_mode_ && event.kind == Event::Kind::Completed && !used_reuse_blocker_ && region_serial_ == 0 &&
+            reusable_mode_ && event.kind == Event::Kind::Completed && !used_reuse_blocker_ && regions_fit_reuse() &&
             collections_ == 0 && !scheduler_ && !parallel_ && !shadow_ && !gc_journal_ && !verify_vm_roots_ &&
             !heap_log_ && !fleet_heap_ && frames_.empty() && (!concurrent_gc_ || auto_waiting_);
         if (concurrent_gc_ && !keep_static_for_reuse) concurrent_gc_->close();
@@ -6670,12 +6670,23 @@ private:
     }
 
 #ifndef NEURA_WASM_RUNTIME
+    // Whether a finished run that entered regions left no more behind than one
+    // without: every region is released, and its region cells and the handles
+    // it gave out are within the first collection window, as the heap cells
+    // of a run that never collected are. A run that used more takes the
+    // memory, the pages and the handle table it grew with it.
+    bool regions_fit_reuse() const noexcept {
+        return region_serial_ == 0 ||
+               (frames_.regions.empty() && peak_stack_cells_ <= soft_window_floor_ &&
+                heap_.last_handle() - initial_handles_ <= soft_window_floor_);
+    }
+
     bool can_reuse_after_run() const noexcept {
         return started_ && arguments_.empty() && !item_ && !start_function_ && !scheduler_ && !parallel_ && !shadow_ &&
                !gc_journal_ && !verify_vm_roots_ && !heap_log_ && !fleet_heap_ && finished_ &&
                finished_->kind == Event::Kind::Completed && collections_ == 0 && !used_reuse_blocker_ &&
-               region_serial_ == 0 && !heap_.has_storage_aliases() && heap_.last_identity() == 0 &&
-               released_handles_.empty() && soft_cells_.empty() && frames_.empty() &&
+               regions_fit_reuse() && !heap_.has_storage_aliases() && heap_.last_identity() == 0 &&
+               soft_cells_.empty() && frames_.empty() &&
                (!concurrent_gc_ || auto_waiting_) && initial_handles_ != 0 && heap_.last_handle() >= initial_handles_;
     }
 
@@ -6691,6 +6702,8 @@ private:
         log_native_counts();
 #endif
         initialize_globals();
+        region_serial_ = 0;
+        released_handles_.clear();
         steps_ = 0;
         live_cells_ = initial_live_cells_;
         peak_cells_ = initial_live_cells_;
@@ -22011,7 +22024,6 @@ private:
             return 0;
         }
         case nvr::StateOp::EnterRegion: {
-            used_reuse_blocker_ = true;
             if (region_serial_ == nvr::static_region_token - 1)
                 fault(TrapKind::InvalidRegion, "region token limit exceeded");
             const auto token = ++region_serial_;
@@ -22079,7 +22091,6 @@ private:
             return handle;
         }
         case nvr::StateOp::MoveToRegion:
-            used_reuse_blocker_ = true;
             // A pooled enum word can be the nil collection when inactive.
             if (exit.immediate == 1 && args[0] == 0) return 0;
             typed_entry(args[0], types[0].type);
@@ -23938,7 +23949,11 @@ void ReusableRunner::reset() noexcept { cached_.reset(); }
 ReusableRunner::Held ReusableRunner::held() const noexcept {
     if (!cached_ || !cached_->execution) return {};
     const auto& state = *cached_->execution->state_;
-    return {state.heap_.last_handle(), state.static_handles_.size()};
+    return {state.heap_.last_handle(), state.static_handles_.size(), state.region_serial_, state.released_handles_.size()};
+}
+
+std::string ReusableRunner::check_held() const {
+    return cached_ && cached_->execution ? cached_->execution->state_->heap_.check() : std::string();
 }
 
 RunResult ReusableRunner::run(const nvr::Image& image, const Bindings& bindings, RunLimits limits, TaskClock* clock) {

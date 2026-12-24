@@ -949,14 +949,17 @@ public:
     // immutable baseline entries.
     void reset_above(std::uint64_t keep_through, TextCounters baseline) noexcept {
         const auto last = blocks_.native.last;
+        const auto keep_page = static_cast<std::size_t>(keep_through >> page_bits);
+        const auto last_page = static_cast<std::size_t>(last >> page_bits);
+        bool gap = false;
         if (last > keep_through) {
-            const auto keep_page = static_cast<std::size_t>(keep_through >> page_bits);
-            const auto last_page = static_cast<std::size_t>(last >> page_bits);
-            bool recycled_any = false;
             Blocks::FreeChain freed{blocks_};
             for (std::size_t page = keep_page; page <= last_page && page < pages_.size(); ++page) {
                 auto* stored = pages_[page];
-                if (!stored) continue;
+                if (!stored) {
+                    gap = true;
+                    continue;
+                }
                 const std::size_t begin = page == keep_page ? static_cast<std::size_t>((keep_through & page_mask) + 1) : 0;
                 const std::size_t end = page == last_page ? static_cast<std::size_t>((last & page_mask) + 1) : page_size;
                 for (std::size_t index = begin; index < end; ++index) {
@@ -973,20 +976,18 @@ public:
                 stored->marks.fill(0);
                 stored->marked = 0;
 #endif
-                if (page > keep_page + 16 && stored->live() == 0) {
-                    recycle_page(std::exchange(pages_[page], nullptr));
-                    recycled_any = true;
-                }
             }
-            if (recycled_any) compact_pages();
             blocks_.native.last = keep_through;
         }
-        // free() may have released pages whose indices are still listed. Their
-        // handles are assigned again, and each page must then be listed once
-        // and in order: the empty pages kept above them go too.
-        if (released_pages_ != 0) {
+        // Up to 16 empty pages are kept for the next run. Every page must be
+        // listed once and in order when its handles are assigned again, so no
+        // page is kept above one that is gone: none at all when the run itself
+        // released a page, whether live_pages_ still has its index or not. (A
+        // page gone below keep_page does not matter: its handles do not return.)
+        if (gap || last_page > keep_page + 16) {
+            const auto keep = gap ? keep_page : keep_page + 16;
             for (const auto page : live_pages_) {
-                if (page > keep_through >> page_bits) recycle_page(std::exchange(pages_[page], nullptr));
+                if (page > keep) recycle_page(std::exchange(pages_[page], nullptr));
             }
             compact_pages();
         }

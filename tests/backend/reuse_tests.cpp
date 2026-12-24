@@ -147,6 +147,7 @@ struct Service {
             check_same_request(actual.requests[i], expected.requests[i], label + " request " + std::to_string(i));
         const bool completed = expected.exception.empty() && expected.result.completed;
         if (!completed) check_equal(runner.held().handles, std::uint64_t{0}, label + ": handles kept of a run cut short");
+        check_equal(runner.check_held(), std::string(), label + ": the heap is consistent");
         return completed;
     }
 
@@ -179,7 +180,7 @@ struct Service {
 };
 
 // What each letter does is in requests.nra.
-const std::string operations = "lornaAbBcgGkpihfsSvx";
+const std::string operations = "lornaAbBucgGkpihfsSvx";
 
 } // namespace
 
@@ -305,6 +306,65 @@ NEURA_TEST(reuse, requests_after_any_others_run_as_the_first) {
             before = line;
         }
         check(kept > 10, std::string("requests whose state was kept: ") + setting.name);
+    }
+}
+
+// A request whose regions ended keeps its state: the numbers of the regions,
+// and the handles their release took back, start again with the next one.
+NEURA_TEST(reuse, a_request_with_regions_keeps_its_state) {
+    Service service(environment);
+    for (const std::uint8_t level : {0, 2}) {
+        for (const std::string first : {"b", "a", "u", "B", "lb", "rab", "nBu"}) {
+            for (const std::string second : {"b", "a", "ur", "n", "gku", "lSv"}) {
+                nvm::ReusableRunner runner;
+                service.check_request(first, runner, "none", level);
+                check(runner.held().handles != 0, "the state is kept after request " + first);
+                service.check_request(second, runner, first, level);
+                service.check_request(first, runner, first + ", " + second, level);
+                check(runner.held().handles != 0, "the state is kept after a third request, " + first);
+            }
+        }
+    }
+}
+
+// Neither the count of regions nor the released handles of a request reach the
+// next: a dead handle is told from a released one by them (ReleasedStorage).
+NEURA_TEST(reuse, the_regions_of_a_request_are_its_own) {
+    Service service(environment);
+    for (const std::string line : {"b", "a", "u", "lbg"}) {
+        nvm::ReusableRunner fresh;
+        service.check_request(line, fresh, "none");
+        const auto alone = fresh.held();
+        check(alone.regions != 0 && alone.released != 0, "request " + line + " enters regions");
+        nvm::ReusableRunner runner;
+        for (const std::string before : {"B", "nab"}) {
+            service.check_request(before, runner, "another");
+            service.check_request(line, runner, before);
+            check_equal(runner.held().regions, alone.regions, "regions of request " + line + " after " + before);
+            check_equal(runner.held().released, alone.released, "released handles of request " + line + " after " + before);
+        }
+        service.check_request("k", runner, line);
+        check(runner.held().handles != 0, "the state is kept after a request without regions");
+        check_equal(runner.held().regions, std::uint64_t{0}, "regions of a request without any");
+        check_equal(runner.held().released, std::uint64_t{0}, "released handles of a request without regions");
+    }
+}
+
+// What a request with large regions grew goes with it: 12,000 rounds of small
+// regions take more handles than a window has cells, and one wide array takes
+// more cells.
+NEURA_TEST(reuse, large_regions_do_not_stay_with_the_runner) {
+    Service service(environment);
+    for (const std::uint8_t level : {0, 2}) {
+        for (const std::string large : {"M", "m"}) {
+            nvm::ReusableRunner runner;
+            service.check_request("B", runner, "none", level);
+            check(runner.held().handles != 0, "500 rounds stay within the window");
+            service.check_request(large, runner, "B", level);
+            check_equal(runner.held().handles, std::uint64_t{0}, "handles kept after request " + large);
+            service.check_request("buvp", runner, large, level);
+            check(runner.held().handles != 0, "the state is kept again after request " + large);
+        }
     }
 }
 

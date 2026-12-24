@@ -139,6 +139,15 @@ let Main = module:program.Entry (
             console.print_line("scratch " + scratch(2).to_string());
         } else if (name == "B") {
             console.print_line("scratch " + scratch(500).to_string());
+        } else if (name == "M") {
+            console.print_line("scratch " + scratch(12000).to_string());
+        } else if (name == "m") {
+            last wide = 0 .. 40000;
+            wide[39999] = counter;
+            console.print_line("wide " + (wide[39999] + wide[0]).to_string());
+        } else if (name == "u") {
+            last fresh = 0 .. 9;
+            console.print_line("fresh " + sum(fresh).to_string());
         } else if (name == "g") {
             console.print_line("garbage " + (chain(90) == nil).to_string());
         } else if (name == "G") {

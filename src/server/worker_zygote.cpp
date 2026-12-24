@@ -338,14 +338,16 @@ int run_worker_zygote(const WorkerOptions& options) {
                 ::dup2(channel, worker_channel_descriptor);
                 ::close(channel);
                 ::prctl(PR_SET_NAME, "neura-worker", 0, 0, 0);
+                // A worker that ends after its request need not reuse what it
+                // frees. A reusable one must, so it keeps glibc's allocator.
+                // Before the worker's first allocation: glibc would serve that
+                // from the zygote's free lists, whose pages it writes.
+                const bool activated = arena && options.activate_arena(capacity);
                 auto worker_options = options;
                 worker_options.leaves_at_once = true;
                 // The host's socketpair is SOCK_NONBLOCK on both ends.
                 worker_options.channel_nonblocking = true;
                 worker_options.refuse_assign = (flags & ZygoteClient::refuse_assign_flag) != 0;
-                // A worker that ends after its request need not reuse what it
-                // frees. A reusable one must, so it keeps glibc's allocator.
-                const bool activated = arena && options.activate_arena(capacity);
                 int status = 1;
                 try {
                     status = serve_assignment(worker_options, *prepared, tiers ? &*tiers : nullptr);

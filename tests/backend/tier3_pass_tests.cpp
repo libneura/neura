@@ -542,6 +542,52 @@ NEURA_TEST(tier3, a_remainder_by_a_power_of_two_that_only_zero_tests_read_become
     check_equal(ir.count_of("fold.remainder-test"), std::uint64_t{2}, "the two rewrites are counted");
 }
 
+NEURA_TEST(tier3, an_op_with_the_constant_that_changes_nothing_is_its_operand) {
+    struct Case {
+        Opcode op;
+        std::uint64_t constant;
+    };
+    const Case cases[] = {{Opcode::Add, 0}, {Opcode::AddWrapping, 0}, {Opcode::Subtract, 0}, {Opcode::SubtractWrapping, 0},
+                          {Opcode::BitOr, 0}, {Opcode::BitXor, 0}, {Opcode::ShiftLeft, 0}, {Opcode::ShiftRight, 0},
+                          {Opcode::Multiply, 1}, {Opcode::Divide, 1}, {Opcode::BitAnd, 0xffffffff}};
+    const auto fails_with_a_state = [](Opcode op) {
+        return op != Opcode::AddWrapping && op != Opcode::SubtractWrapping && op != Opcode::BitOr && op != Opcode::BitXor &&
+               op != Opcode::BitAnd;
+    };
+    for (const auto& c : cases) {
+        for (const bool is_signed : {false, true}) {
+            // The claim, over every 8-bit value.
+            lift::Instruction small;
+            small.op = c.op;
+            small.width = 8;
+            small.is_signed = is_signed;
+            for (std::uint64_t x = 0; x < 256; ++x) {
+                bool failed = false;
+                check(lift::evaluate(small, x, c.constant & 0xff, failed) == x && !failed, "the op gives its operand back");
+            }
+            Straight s(2, 32);
+            auto& ir = s.ir;
+            const auto x = s.entry.slot[0];
+            const auto y = s.entry.slot[1];
+            const auto fails = fails_with_a_state(c.op);
+            const auto state = fails ? s.state : t3::none;
+            const auto same = ir.lift(s.body, c.op, is_signed, x, ir.konst(s.body, c.constant), fails, state);
+            const auto reader = ir.lift(s.body, Opcode::BitXor, false, same, y);
+            // Another constant is left.
+            const auto other = ir.lift(s.body, c.op, is_signed, y, ir.konst(s.body, 3), fails, state);
+            ir.state(1, s.entry.counter, {{0, reader}, {1, other}});
+            end_straight(s);
+            ir.expect_valid("before");
+            d3::simplify(ir.f, ir.counts);
+            ir.expect_valid("after folding");
+            check_equal(ir.f.insts[reader].operands[0], x, "the reader reads the operand");
+            check_equal(ir.block_of(same), t3::none, "the op is gone");
+            check(ir.block_of(other) != t3::none && ir.f.insts[other].operands[0] == y, "with another constant it stays");
+            check_equal(ir.count_of("copy.identity"), std::uint64_t{1}, "one copy is counted");
+        }
+    }
+}
+
 NEURA_TEST(tier3, a_float_op_on_constants_folds_in_the_default_environment_and_not_in_another) {
     const auto build = [](std::unique_ptr<Straight>& s, std::uint32_t& add_id) {
         s = std::make_unique<Straight>(2, 32);

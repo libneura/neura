@@ -10,9 +10,13 @@
 #include "nvm/trace.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
+#include <exception>
 #include <functional>
 #include <optional>
+#include <thread>
+#include <vector>
 
 namespace neura::testing {
 namespace {
@@ -123,6 +127,33 @@ struct Totals {
     std::size_t circuits = 0;
 };
 
+// Runs `visit` on every compiled image of the corpus, up to four at a time
+// (CMakeLists.txt, PROCESSORS): no image depends on another. The first
+// failure in the corpus's order is the one reported.
+void each_compiled_image(const std::vector<CorpusImage>& corpus,
+                         const std::function<void(std::size_t, const CorpusImage&)>& visit) {
+    std::vector<std::exception_ptr> failures(corpus.size());
+    std::atomic<std::size_t> next = 0;
+    const auto work = [&] {
+        for (std::size_t i = next++; i < corpus.size(); i = next++) {
+            if (!corpus[i].compiled) continue;
+            try {
+                visit(i, corpus[i]);
+            } catch (...) {
+                failures[i] = std::current_exception();
+            }
+        }
+    };
+    {
+        std::vector<std::jthread> threads;
+        for (unsigned t = 1; t < std::min(4U, std::thread::hardware_concurrency()); ++t) threads.emplace_back(work);
+        work();
+    }
+    for (const auto& failure : failures) {
+        if (failure) std::rethrow_exception(failure);
+    }
+}
+
 Totals check_claims(const nvr::Image& image, const decompiler::Decompilation& decompilation,
                     const std::string& label) {
     Totals totals;
@@ -166,13 +197,14 @@ nvr::Image without_provenance(nvr::Image image) {
 
 NEURA_TEST(lift, claims_hold_and_coverage_is_reported) {
     Totals all;
-    for (const auto& item : image_corpus(environment)) {
-        if (!item.compiled) {
-            continue;
-        }
+    const auto& corpus = image_corpus(environment);
+    std::vector<Totals> found(corpus.size());
+    each_compiled_image(corpus, [&](std::size_t i, const CorpusImage& item) {
         const auto image = nvr::load(item.bytes);
         const auto decompilation = decompiler::decompile(image);
-        const auto totals = check_claims(image, decompilation, item.label);
+        found[i] = check_claims(image, decompilation, item.label);
+    });
+    for (const auto& totals : found) {
         all.graph_blocks += totals.graph_blocks;
         all.lifted += totals.lifted;
         all.exhaustive += totals.exhaustive;
@@ -610,11 +642,8 @@ NEURA_TEST(lift, a_recursive_enums_members_carry_their_names_from_metadata) {
 // original under the same inputs, limits, and host responses.
 
 NEURA_TEST(behavior, resynthesized_images_replay_the_original_trace) {
-    std::size_t compared = 0;
-    for (const auto& item : image_corpus(environment)) {
-        if (!item.compiled) {
-            continue;
-        }
+    std::atomic<std::size_t> compared = 0;
+    each_compiled_image(image_corpus(environment), [&](std::size_t, const CorpusImage& item) {
         const auto image = nvr::load(item.bytes);
         const auto decompilation = decompiler::decompile(image);
         const auto rebuilt = nvr::load(nvr::encode(decompiler::resynthesize(image, decompilation)));
@@ -631,7 +660,7 @@ NEURA_TEST(behavior, resynthesized_images_replay_the_original_trace) {
             check(replayed.matches, item.label + ": " + replayed.difference);
             ++compared;
         }
-    }
+    });
     check(compared > 150, "every compiled corpus image was compared");
 }
 

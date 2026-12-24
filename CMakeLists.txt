@@ -4618,6 +4618,8 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}" resynthesized_functions_agree_exhaustively)
     set_tests_properties(decompiler-behavior-trace-replay decompiler-behavior-scalar-equivalence
         PROPERTIES TIMEOUT "${NEURA_DECOMPILER_BEHAVIOR_TEST_TIMEOUT}")
+    # These two check up to four images at a time (each_compiled_image).
+    set_tests_properties(decompiler-lift decompiler-behavior-trace-replay PROPERTIES PROCESSORS 4)
 
     # Lifted blocks (src/lift): the structural and overflow proofs, and the
     # lowered blocks against the reference evaluator over a program corpus.

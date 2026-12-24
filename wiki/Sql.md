@@ -213,7 +213,7 @@ Opening a connection has 10 seconds, and the request that needs it waits no long
 
 The host keeps a session per request. When the request ends, by a response, an error, a trap or the deadline, the host closes the request's cursors, rolls back its open transactions, resets each connection (`DISCARD ALL` on PostgreSQL; on SQLite, no statement left and no transaction) and returns it to its pool. A connection whose state is unknown, one that failed after `COMMIT`, and an SQLite connection a lease left with session state (see below) are closed instead. Calls a program makes after its response has been sent fail with `ConnectionLost`, because the request's channel is closed by then.
 
-On PostgreSQL the reset travels with the statement that ends the lease, when the library knows which one that is: `Pool.query_one` and `Pool.query_page` in a read-only request announce their only statement, and `Pool.begin` announces that the lease ends with the commit. `DISCARD ALL` then goes out in the same round trip, after a synchronization point of its own, so the server answers the statement or the `COMMIT` before it starts on the reset, and an error before that point does not hide the reset's own result. The connection returns to its pool only when the server has confirmed that `DISCARD ALL` and nothing was sent after it; otherwise the host sends the full reset in its own round trips, as for every other lease, and closes the connection when that fails. A statement sent on the lease after the announced end finds a reset session with the same access rights.
+On PostgreSQL the reset travels with the statement that ends the lease, when the library knows which one that is: `Pool.query_one` and `Pool.query_page` in a read-only request announce their only statement, and `Pool.begin` announces that the lease ends with the commit. `DISCARD ALL` then goes out in the same round trip. Behind a `COMMIT` it follows a synchronization point of its own, so the server answers the `COMMIT` before it starts on the reset. Behind a query and its `ROLLBACK` it shares their synchronization point, so the server usually sends the rows and the reset's answer together: a reset that takes long at the server counts against the query's deadline, and a connection lost during it can fail the query. When the query fails, the server skips both. The connection returns to its pool only when the server has confirmed that `DISCARD ALL` and nothing was sent after it; otherwise the host sends the full reset in its own round trips, as for every other lease, and closes the connection when that fails. A statement sent on the lease after the announced end finds a reset session with the same access rights.
 
 With `Pool.begin`, session state therefore ends with the commit, and not with `close`: an advisory lock taken with `pg_advisory_lock`, a `SET` without `LOCAL`, a temporary table. Hold such state on a connection from `Pool.acquire`, whose `Connection.begin` keeps it until the connection is closed, or use the forms that belong to the transaction, such as `pg_advisory_xact_lock`.
 
@@ -230,10 +230,12 @@ lease, refuses a statement that changes `query_only`, begins transactions as `BE
 the connection when the lease ends.
 
 On PostgreSQL the host starts each standalone query and each explicit transaction with
-`BEGIN READ ONLY` and takes the first snapshot before submitting application SQL. PostgreSQL
-then fixes the transaction's access mode. A standalone query travels in one pipeline segment with
-its `BEGIN READ ONLY`, its first snapshot and its `ROLLBACK`: when the transaction cannot be
-started, the server skips the query. The extended protocol accepts one statement, beginning
+`BEGIN READ ONLY`. PostgreSQL fixes the transaction's access mode at its first snapshot. The host
+takes that snapshot itself, with a statement of its own, before the first statement of an explicit
+transaction. A standalone query needs none: it is the only application statement of its
+transaction, and the server takes the snapshot before it analyses a query, so before anything the
+query calls can run. It travels in one pipeline segment with its `BEGIN READ ONLY` and its
+`ROLLBACK`: when the transaction cannot be started, the server skips the query. The extended protocol accepts one statement, beginning
 with `SELECT`, `WITH`, `VALUES`, `TABLE` or `SHOW` after whitespace and comments. Use the SQL
 transaction API rather than transaction-control statements. Standalone reads roll back after the
 result is consumed or closed; reset discards session state before reuse. Read-only transactions

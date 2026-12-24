@@ -306,9 +306,9 @@ inline std::size_t channel_bytes(std::uint8_t kind, std::size_t payload) {
     return 17 + (kind == nvm::sql_kind::text || kind == nvm::sql_kind::bytes ? 16 + payload : 0);
 }
 
-// Encodes values as the four lists of nvm::sql_kind; `columns` > 0 checks
-// that the count is a multiple of it.
-std::vector<nvm::HostValue> encode_values(const std::vector<Value>& values);
+// Encodes values as the four lists of nvm::sql_kind, whose texts and blobs
+// take over the values' bytes.
+std::vector<nvm::HostValue> encode_values(std::vector<Value> values);
 // Decodes the four lists. Nothing when they do not agree.
 std::optional<std::vector<Value>> decode_values(const nvm::HostValue& kinds, const nvm::HostValue& bits,
                                                 const nvm::HostValue& texts, const nvm::HostValue& blobs);

@@ -126,6 +126,9 @@ public:
     // Round trips since the last call: how often the client spoke again
     // after an answer.
     int take_trips() { return trips_.exchange(0); }
+    // Synchronization points since the last call. The server sends its
+    // answers at each of them.
+    int take_syncs() { return syncs_.exchange(0); }
     // From now on a cancel request is confirmed at once, by closing its
     // connection, and reaches the server after `delay`, as with a pooler that
     // does not wait for the server.
@@ -314,6 +317,7 @@ private:
         if (whole[0] == 'P' || whole[0] == 'Q') statement = whole.c_str() + at;
         else if (whole[0] == 'S') statement = "Sync";
         else return Fault::None;
+        if (statement == "Sync") ++syncs_;
         std::lock_guard lock(mutex_);
         if (statement != "Sync" && mine == sessions_) reset_completed_ = false;
         if (fault_ == Fault::None || statement != at_ || skip_-- > 0) return Fault::None;
@@ -332,6 +336,7 @@ private:
     int port_ = 0;
     std::atomic<bool> stopping_{false};
     std::atomic<int> trips_{0};
+    std::atomic<int> syncs_{0};
     std::atomic<int> sessions_{0};
     std::atomic<std::chrono::milliseconds> cancel_delay_{0ms};
     std::atomic<std::chrono::milliseconds> session_delay_{0ms};
@@ -529,6 +534,13 @@ void test_round_trips(Fixture& f) {
         check_equal(c.query(lease, "SELECT 'x'").outcome(), "ok x", "the read");
         check(c.release(lease).ok, "release");
     });
+    // The reset goes with the read in one segment, so that the server sends
+    // one answer; it is refused there by no version, or it would be repeated.
+    f.relay.take_syncs();
+    trips("a second read whose lease was announced as one statement", 1, true, [](Client& c) {
+        check(c.query(c.acquire(for_statement), "SELECT lease_mark()").ok, "the read");
+    });
+    check_equal(f.relay.take_syncs(), 1, "the synchronization points of a read and its reset");
     trips("a read on an open lease", 2, true, [](Client& c) {
         const auto lease = c.acquire();
         check_equal(c.query(lease, "SELECT 'x'").outcome(), "ok x", "the read");
@@ -674,21 +686,93 @@ void test_reads_cannot_write(Fixture& f) {
         check(client.commit(lease).ok, "commit" + label);
         check_equal(client.query(lease, mode).outcome(), "ok on", "the access mode after COMMIT" + label);
     }
-    // When BEGIN READ ONLY or the first snapshot fails, the statement must
-    // not run at all.
-    for (const auto* step : {"BEGIN READ ONLY", "SELECT 1"}) {
-        for (const auto wait : {open_lease, for_statement}) {
-            f.next_lease_is_clean("before a failing BEGIN");
-            f.relay.arm(Fault::Replace, step, "SELECT 1 / 0");
-            Client client(f.engine, true);
-            const auto lease = client.acquire(wait);
-            const auto answer = client.query(lease, "SELECT lease_write('forbidden')");
-            check(f.relay.fired(), std::string("the fault at ") + step + " was used");
-            check_equal(answer.outcome(), "error 4 invalid data value (SQLSTATE 22012)",
-                        std::string("the error of ") + step + " is reported");
-        }
+    // When BEGIN READ ONLY fails, the statement must not run at all.
+    for (const auto wait : {open_lease, for_statement}) {
+        f.next_lease_is_clean("before a failing BEGIN");
+        f.relay.arm(Fault::Replace, "BEGIN READ ONLY", "SELECT 1 / 0");
+        Client client(f.engine, true);
+        const auto lease = client.acquire(wait);
+        const auto answer = client.query(lease, "SELECT lease_write('forbidden')");
+        check(f.relay.fired(), "the fault at BEGIN READ ONLY was used");
+        check_equal(answer.outcome(), "error 4 invalid data value (SQLSTATE 22012)", "the error of BEGIN is reported");
     }
     check_equal(f.observe(rows), "ok 0", "no read wrote a row");
+}
+
+// The statement of a read is the first one of its transaction, and a
+// transaction can be made read-write until it has a snapshot. The server must
+// have taken one before anything the statement calls runs: while it is
+// analysed, planned (an immutable function with constant arguments), given its
+// parameters, or executed.
+void test_the_first_statement_cannot_leave_read_only(Fixture& f) {
+    const std::string late = "transaction read-write mode must be set before any query";
+    const std::string inside = "cannot set transaction read-write mode inside a read-only transaction";
+    for (const auto* statement : {
+             "CREATE OR REPLACE FUNCTION lease_unlock(v text) RETURNS text LANGUAGE plpgsql AS "
+             "$$ BEGIN SET TRANSACTION READ WRITE; INSERT INTO lease_log VALUES (v); RETURN v; END $$",
+             "CREATE OR REPLACE FUNCTION lease_unlock_early(v text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS "
+             "$$ BEGIN PERFORM set_config('transaction_read_only', 'off', true); PERFORM lease_write(v); RETURN v; END $$",
+             // An exception block is a subtransaction; what it could not
+             // change must not be changed after it either.
+             "CREATE OR REPLACE FUNCTION lease_unlock_caught(v text) RETURNS text LANGUAGE plpgsql AS "
+             "$$ BEGIN BEGIN SET TRANSACTION READ WRITE; EXCEPTION WHEN OTHERS THEN NULL; END; "
+             "INSERT INTO lease_log VALUES (v); RETURN v; END $$",
+             "CREATE OR REPLACE FUNCTION lease_unlock_block(v text) RETURNS text LANGUAGE plpgsql AS "
+             "$$ BEGIN BEGIN SET TRANSACTION READ WRITE; EXCEPTION WHEN division_by_zero THEN NULL; END; RETURN v; END $$",
+             "CREATE OR REPLACE FUNCTION lease_unlock_check(v text) RETURNS boolean LANGUAGE plpgsql AS "
+             "$$ BEGIN PERFORM lease_unlock(v); RETURN true; END $$",
+             "DROP DOMAIN IF EXISTS lease_domain",
+             "CREATE DOMAIN lease_domain AS text CHECK (lease_unlock_check(VALUE))",
+             "CREATE OR REPLACE VIEW lease_unlock_view AS SELECT lease_unlock('forbidden') AS v",
+         }) {
+        const auto done = f.observe(statement);
+        check(done.starts_with("ok"), std::string(statement) + ": " + done);
+    }
+    struct Case {
+        std::string statement;
+        std::string detail;
+    };
+    const std::vector<Case> cases = {
+        {"SELECT set_config('transaction_read_only', 'off', true)", late},
+        {"SELECT lease_unlock('forbidden')", late},
+        {"SELECT lease_unlock_early('forbidden')", late},
+        {"SELECT lease_unlock_early(v) FROM (VALUES ('forbidden')) AS t(v)", late},
+        {"SELECT lease_unlock_block('x')", inside},
+        {"SELECT lease_unlock_caught('forbidden')", "read-only transaction"},
+        {"SELECT 'forbidden'::lease_domain::text", late},
+        {"/* first */ -- comment\n SELECT lease_unlock('forbidden')", late},
+        {"WITH w AS (SELECT lease_unlock('forbidden') AS v) SELECT v FROM w", late},
+        {"WITH w AS (INSERT INTO lease_log VALUES ('forbidden') RETURNING v) SELECT v FROM w", "read-only transaction"},
+        {"WITH w AS (SELECT set_config('transaction_read_only', 'off', true) AS v) "
+         "INSERT INTO lease_log SELECT 'forbidden' FROM w RETURNING v", "read-only transaction"},
+        {"VALUES (lease_unlock('forbidden'))", late},
+        {"TABLE lease_unlock_view", late},
+        {"SELECT lease_unlock('forbidden') INTO TEMP lease_into", "read-only transaction"},
+    };
+    for (const auto wait : {open_lease, for_statement, for_transaction}) {
+        for (const auto& [statement, detail] : cases) {
+            const auto what = statement + " (wait " + std::to_string(wait) + ")";
+            for (const bool transaction : {false, true}) {
+                Client client(f.engine, true);
+                const auto lease = client.acquire(wait);
+                if (transaction) check(client.begin(lease).ok, "begin: " + what);
+                const auto answer = client.query(lease, statement);
+                check(!answer.ok && answer.detail.find(detail) != std::string::npos,
+                      what + (transaction ? " in a transaction: " : ": ") + answer.outcome());
+            }
+        }
+        // Through a parameter, whose conversion runs before the execution.
+        Client client(f.engine, true);
+        const auto lease = client.acquire(wait);
+        const auto answer = client.call(SqlOperation::Query, {bits(lease), text("SELECT $1::lease_domain::text"),
+                                        HostValue{0, std::string(1, static_cast<char>(nvm::sql_kind::text)), {}},
+                                        HostValue{0, {}, {bits(0)}}, HostValue{0, {}, {text("forbidden")}}, {}, bits(1)});
+        check(!answer.ok && answer.detail.find(late) != std::string::npos, "a parameter: " + answer.outcome());
+        // The one statement without a snapshot changes nothing.
+        check_equal(client.query(lease, "SHOW transaction_read_only").outcome(), "ok on", "SHOW");
+    }
+    check_equal(f.observe("SELECT count(*)::text FROM lease_log WHERE v = 'forbidden'"), "ok 0", "no first statement wrote a row");
+    f.next_lease_is_clean("after first statements that tried to write");
 }
 
 // A lease that may write writes, whatever end it announced, and COMMIT of a
@@ -753,8 +837,7 @@ void test_errors_at_every_step(Fixture& f) {
         bool answered; // The read still succeeds.
     };
     for (const auto wait : {open_lease, for_statement}) {
-        for (const auto& [at, answered] : {Case{"BEGIN READ ONLY", false}, Case{"SELECT 1", false},
-                                           Case{"SELECT lease_mark()", false}, Case{"ROLLBACK", true},
+        for (const auto& [at, answered] : {Case{"BEGIN READ ONLY", false}, Case{"SELECT lease_mark()", false}, Case{"ROLLBACK", true},
                                            Case{"DISCARD ALL", true}}) {
             const auto what = std::string("an error at ") + at + " (wait " + std::to_string(wait) + ")";
             const auto before = f.next_lease_is_clean("before " + what);
@@ -867,7 +950,7 @@ void test_deadlines_and_cancellation_at_every_step(Fixture& f) {
     for (const bool cancelled : {false, true}) {
         const auto expected = cancelled ? host_error::cancelled : host_error::timed_out;
         for (const auto wait : {open_lease, for_statement}) {
-            for (const auto* at : {"BEGIN READ ONLY", "SELECT 1", "SELECT lease_mark()", "ROLLBACK", "DISCARD ALL"}) {
+            for (const auto* at : {"BEGIN READ ONLY", "SELECT lease_mark()", "ROLLBACK", "DISCARD ALL"}) {
                 const bool reset = std::strcmp(at, "DISCARD ALL") == 0;
                 if (reset && wait == open_lease) continue; // Its own trip, below.
                 const auto what = std::string(cancelled ? "a cancellation" : "a deadline") + " at " + at + " (wait " +
@@ -877,15 +960,21 @@ void test_deadlines_and_cancellation_at_every_step(Fixture& f) {
                 {
                     Client client(f.engine, true, cancelled ? 60s : 300ms);
                     const auto lease = client.acquire(wait);
+                    std::atomic<bool> answered{false};
                     std::thread waker([&] {
+                        // A cancellation during the reset is one after the
+                        // answer, however long the server takes for that.
+                        for (int i = 0; i < 2000 && cancelled && reset && !answered; ++i) std::this_thread::sleep_for(5ms);
                         std::this_thread::sleep_for(300ms);
                         if (cancelled) client.session.cancel();
                         std::this_thread::sleep_for(300ms);
                         f.relay.disarm();
                     });
                     const auto answer = client.query(lease, "SELECT lease_mark()");
-                    // The answer of the read itself was complete before the
-                    // later steps.
+                    answered = true;
+                    // The relay asks the server for the answers to what went
+                    // before the held message, so the read's own answer was
+                    // complete before the later steps.
                     if (reset || std::strcmp(at, "ROLLBACK") == 0) {
                         check_equal(answer.outcome(), "ok marked", what);
                     } else {
@@ -924,12 +1013,31 @@ void test_deadlines_and_cancellation_at_every_step(Fixture& f) {
         Client client(f.engine, true);
         const auto lease = client.acquire(for_statement);
         check_equal(client.query(lease, "SELECT lease_mark()").outcome(), "ok marked", "the read before the reset");
-        check(sql::Clock::now() - started < 2s, "the read does not wait for the reset's answer");
+        check(sql::Clock::now() - started < 2s, "a read whose answer has arrived does not wait for the reset's");
         check(client.release(lease).ok, "release");
     }
     const auto took = sql::Clock::now() - started;
     check(took > 4s && took < 15s, "the reset had its 5 s");
     check(f.next_lease_is_clean("a reset without an answer") != before, "a connection in an unknown state was kept");
+    // The reset of an announced read shares its synchronization point, and
+    // the server sends a short answer there: a reset that takes long at the
+    // server counts against the read's deadline. The one behind a COMMIT
+    // does not.
+    f.relay.arm(Fault::Replace, "DISCARD ALL", "SELECT pg_sleep(1)");
+    {
+        Client client(f.engine, true, 300ms);
+        const auto answer = client.query(client.acquire(for_statement), "SELECT lease_mark()");
+        check(answer.code == host_error::timed_out, "a read with a slow reset: " + answer.outcome());
+    }
+    check(f.relay.fired(), "the reset behind the read was slow");
+    f.next_lease_is_clean("a read with a slow reset");
+    f.relay.arm(Fault::Replace, "DISCARD ALL", "SELECT pg_sleep(1)");
+    {
+        Client client(f.engine, true);
+        check_equal(client.query(client.acquire(for_statement), "SELECT lease_mark()").outcome(), "ok marked",
+                    "a read with a slow reset and time for it");
+    }
+    f.next_lease_is_clean("a read that waited for a slow reset");
 }
 
 // The statement ends by itself after its deadline, and its cancel request
@@ -958,7 +1066,7 @@ void test_a_late_cancel_ends_no_later_statement(Fixture& f) {
 
 void test_lost_connections_at_every_step(Fixture& f) {
     for (const auto wait : {open_lease, for_statement}) {
-        for (const auto* at : {"BEGIN READ ONLY", "SELECT 1", "SELECT lease_mark()", "ROLLBACK", "DISCARD ALL"}) {
+        for (const auto* at : {"BEGIN READ ONLY", "SELECT lease_mark()", "ROLLBACK", "DISCARD ALL"}) {
             const auto what = std::string("a connection lost at ") + at + " (wait " + std::to_string(wait) + ")";
             const auto before = f.next_lease_is_clean("before " + what);
             f.relay.arm(Fault::Cut, at);
@@ -1206,6 +1314,80 @@ void test_large_statements_and_rows(Fixture& f) {
     f.next_lease_is_clean("large statements");
 }
 
+// Parameters and columns of every kind, few and more than a statement's own
+// buffer holds, arrive whole and in their order; an empty text or blob is not
+// NULL.
+void test_values_keep_their_kind_and_bytes(Fixture& f) {
+    const auto of = [](std::uint8_t kind, std::int64_t integer, double real, std::string bytes) {
+        sql::Value value;
+        value.kind = kind;
+        value.integer = integer;
+        value.real = real;
+        value.bytes = std::move(bytes);
+        return value;
+    };
+    const std::vector<sql::Value> kinds{
+        of(nvm::sql_kind::text, 0, 0, ""),
+        of(nvm::sql_kind::null, 0, 0, ""),
+        of(nvm::sql_kind::bytes, 0, 0, ""),
+        of(nvm::sql_kind::integer, INT64_MIN, 0, ""),
+        of(nvm::sql_kind::integer, INT64_MAX, 0, ""),
+        of(nvm::sql_kind::boolean, 1, 0, ""),
+        of(nvm::sql_kind::boolean, 0, 0, ""),
+        of(nvm::sql_kind::real, 0, -0.1, ""),
+        of(nvm::sql_kind::text, 0, 0, "short"),
+        of(nvm::sql_kind::bytes, 0, 0, std::string("\0\1\xff\0", 4)),
+        of(nvm::sql_kind::text, 0, 0, std::string(3000, 't')),
+        of(nvm::sql_kind::bytes, 0, 0, std::string(3000, '\0')),
+    };
+    for (const std::size_t count : {std::size_t{1}, kinds.size(), std::size_t{300}}) {
+        std::vector<sql::Value> sent;
+        std::string statement = "SELECT ";
+        for (std::size_t i = 0; i < count; ++i) {
+            sent.push_back(kinds[i % kinds.size()]);
+            // Texts that differ show an exchange of two of them.
+            if (sent.back().bytes == "short") sent.back().bytes += std::to_string(i);
+            statement += (i ? ", $" : "$") + std::to_string(i + 1);
+        }
+        statement += " FROM generate_series(1, 3)";
+        const auto compare = [&](const std::vector<HostValue>& fields, std::size_t first, std::size_t rows,
+                                 const std::string& what) {
+            const auto found = sql::decode_values(fields.at(first), fields.at(first + 1), fields.at(first + 2),
+                                                  fields.at(first + 3));
+            check(found.has_value(), what + ": the values can be read");
+            if (!found) return;
+            check_equal(found->size(), rows * count, what + ": how many values");
+            for (std::size_t i = 0; i < found->size(); ++i) {
+                const auto &got = (*found)[i], &want = sent[i % count];
+                check(got.kind == want.kind && got.integer == want.integer && got.real == want.real &&
+                          got.bytes == want.bytes,
+                      what + ": value " + std::to_string(i));
+            }
+        };
+        Client client(f.engine, true);
+        const auto lease = client.acquire();
+        const auto what = std::to_string(count) + " parameters";
+        std::vector<HostValue> arguments{bits(lease), text(statement)};
+        for (auto& list : sql::encode_values(sent)) arguments.push_back(std::move(list));
+        const auto cursor = client.session.call(SqlOperation::OpenCursor, arguments);
+        check(cursor.completion.success, what + ", a cursor: " + cursor.detail);
+        if (cursor.completion.success) {
+            const auto handle = cursor.completion.value.elements.at(0);
+            for (const std::size_t rows : {2, 1}) {
+                const auto page = client.session.call(SqlOperation::Fetch, {handle, bits(2)});
+                check(page.completion.success, what + ", a page: " + page.detail);
+                if (page.completion.success) compare(page.completion.value.elements, 0, rows, what + ", a page");
+            }
+            check(client.call(SqlOperation::CloseCursor, {handle}).ok, "close the cursor");
+        }
+        arguments.push_back(bits(3));
+        const auto answer = client.session.call(SqlOperation::Query, arguments);
+        check(answer.completion.success, what + ": " + answer.detail);
+        if (answer.completion.success) compare(answer.completion.value.elements, 1, 3, what);
+    }
+    f.next_lease_is_clean("values of every kind");
+}
+
 // Several threads on fewer connections: leases of every kind, each checking
 // that it starts clean.
 void test_concurrent_leases(Fixture& f) {
@@ -1357,6 +1539,7 @@ int main(int argc, char** argv) try {
         {"round trips", test_round_trips},
         {"nothing reaches the next lease", test_nothing_reaches_the_next_lease},
         {"reads cannot write", test_reads_cannot_write},
+        {"the first statement cannot leave read-only", test_the_first_statement_cannot_leave_read_only},
         {"writes are kept or refused", test_writes_are_kept_or_refused},
         {"statements after the announced end", test_statements_after_the_announced_end},
         {"errors at every step", test_errors_at_every_step},
@@ -1370,6 +1553,7 @@ int main(int argc, char** argv) try {
         {"a session that ends itself", test_a_session_that_ends_itself},
         {"COPY is refused", test_copy_is_refused},
         {"large statements and rows", test_large_statements_and_rows},
+        {"values keep their kind and bytes", test_values_keep_their_kind_and_bytes},
         {"concurrent leases", test_concurrent_leases},
         {"a connection outlasts the request that began it", test_a_connection_outlasts_the_request_that_began_it},
     };

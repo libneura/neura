@@ -299,11 +299,11 @@ std::vector<Pool*> Engine::pools() {
 // ---------------------------------------------------------------------------
 // Value encoding
 
-std::vector<HostValue> encode_values(const std::vector<Value>& values) {
+std::vector<HostValue> encode_values(std::vector<Value> values) {
     HostValue kinds, bits, texts, blobs;
     kinds.bytes.reserve(values.size());
     bits.elements.reserve(values.size());
-    for (const auto& value : values) {
+    for (auto& value : values) {
         kinds.bytes.push_back(static_cast<char>(value.kind));
         HostValue word;
         switch (value.kind) {
@@ -316,18 +316,25 @@ std::vector<HostValue> encode_values(const std::vector<Value>& values) {
             break;
         case nvm::sql_kind::text:
             word.bits = texts.elements.size();
-            texts.elements.push_back(HostValue{0, value.bytes, {}});
+            texts.elements.push_back(HostValue{0, std::move(value.bytes), {}});
             break;
         case nvm::sql_kind::bytes:
             word.bits = blobs.elements.size();
-            blobs.elements.push_back(HostValue{0, value.bytes, {}});
+            blobs.elements.push_back(HostValue{0, std::move(value.bytes), {}});
             break;
         default:
             break;
         }
         bits.elements.push_back(std::move(word));
     }
-    return {std::move(kinds), std::move(bits), std::move(texts), std::move(blobs)};
+    // Not a braced list, which would copy the elements.
+    std::vector<HostValue> lists;
+    lists.reserve(4);
+    lists.push_back(std::move(kinds));
+    lists.push_back(std::move(bits));
+    lists.push_back(std::move(texts));
+    lists.push_back(std::move(blobs));
+    return lists;
 }
 
 std::optional<std::vector<Value>> decode_values(const HostValue& kinds, const HostValue& bits, const HostValue& texts,
@@ -386,6 +393,7 @@ HostValue tuple_of(std::vector<HostValue> elements) { return HostValue{0, {}, st
 
 HostValue text_list(const std::vector<std::string>& texts) {
     HostValue list;
+    list.elements.reserve(texts.size());
     for (const auto& text : texts) list.elements.push_back(HostValue{0, text, {}});
     return list;
 }
@@ -578,18 +586,19 @@ SqlAnswer Session::call(SqlOperation operation, const std::vector<HostValue>& ar
         // A limit of zero runs the statement and reads no row.
         status = cursor->fetch(static_cast<std::size_t>(limit), config.page_bytes, wait, values, more);
         if (!status.ok()) return answer(status);
-        const auto columns = cursor->columns();
+        auto columns = text_list(cursor->columns());
         cursor.reset();
-        const auto rows = columns.empty() ? 0 : values.size() / columns.size();
+        const auto rows = columns.elements.empty() ? 0 : values.size() / columns.elements.size();
         // A page is whole: the byte budget stopping it early is TooLarge.
         if (encoded_bytes(values) > config.page_bytes || (more && rows < static_cast<std::size_t>(limit))) {
             return answer(Status::failure(host_error::too_large,
                                           "the page holds more than " + std::to_string(config.page_bytes) +
                                               " bytes; read it with a cursor in smaller pages"));
         }
-        auto encoded = encode_values(values);
+        auto encoded = encode_values(std::move(values));
         std::vector<HostValue> fields;
-        fields.push_back(text_list(columns));
+        fields.reserve(encoded.size() + 2);
+        fields.push_back(std::move(columns));
         for (auto& list : encoded) fields.push_back(std::move(list));
         fields.push_back(HostValue{more ? 1u : 0u, {}, {}});
         return answer_value(tuple_of(std::move(fields)));
@@ -618,8 +627,9 @@ SqlAnswer Session::call(SqlOperation operation, const std::vector<HostValue>& ar
                                           "one row holds more than " + std::to_string(held.pool->config().page_bytes) +
                                               " bytes, more than the channel carries; the row is skipped"));
         }
-        auto encoded = encode_values(values);
+        auto encoded = encode_values(std::move(values));
         std::vector<HostValue> fields;
+        fields.reserve(encoded.size() + 1);
         for (auto& list : encoded) fields.push_back(std::move(list));
         fields.push_back(HostValue{more ? 1u : 0u, {}, {}});
         return answer_value(tuple_of(std::move(fields)));

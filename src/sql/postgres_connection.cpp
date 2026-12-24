@@ -24,10 +24,12 @@
 extern char** environ;
 #endif
 
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <memory_resource>
 #ifdef __APPLE__
 #include <locale>
 #include <sstream>
@@ -496,6 +498,8 @@ public:
         std::vector<Oid> types;
         if (status.ok()) {
             const int count = PQnfields(first);
+            columns.reserve(static_cast<std::size_t>(count));
+            types.reserve(static_cast<std::size_t>(count));
             for (int i = 0; i < count; ++i) {
                 columns.emplace_back(PQfname(first, i));
                 types.push_back(PQftype(first, i));
@@ -755,11 +759,12 @@ private:
         return true;
     }
 
-    // Reads and discards the answers up to the next Sync, notes whether one
-    // of them is an error (statements skipped after one are not), and which of
-    // the host's own ROLLBACK and DISCARD ALL succeeded. False when the
-    // segment could not be read to its end; the connection is then broken.
-    bool read_segment(const Wait& wait) {
+    // Reads and discards the answers up to the next Sync, or only up to that
+    // of a ROLLBACK that succeeded; notes whether one of them is an error
+    // (statements skipped after one are not), and which of the host's own
+    // ROLLBACK and DISCARD ALL succeeded. False when they could not be read
+    // that far; the connection is then broken.
+    bool read_segment(const Wait& wait, bool to_rollback = false) {
         for (bool ended = false;;) {
             PGresult* result = next_until(wait);
             if (!result) {
@@ -781,6 +786,7 @@ private:
             }
             if (kind == PGRES_FATAL_ERROR) segment_failed_ = true;
             PQclear(result);
+            if (to_rollback && rolled_back_) return true;
             if (kind == PGRES_PIPELINE_SYNC) break;
         }
         if (--segments_ == 0 && PQexitPipelineMode(connection_) != 1) broken_ = true;
@@ -804,23 +810,18 @@ private:
                queue_sync() && flush(Wait{Clock::now() + std::chrono::seconds(30), nullptr});
     }
 
-    // The answers to BEGIN READ ONLY and SELECT 1, which precede a read in
-    // its segment. When one failed, the server skipped the read.
+    // The answer to BEGIN READ ONLY, which precedes a read in its segment.
+    // When it failed, the server skipped the read.
     Status read_begun(const Wait& wait) {
         Status status;
-        for (const std::string_view tag : {"BEGIN", "SELECT 1"}) {
-            while (PGresult* result = next(wait, status)) {
-                if (status.ok()) status = check(result, wait);
-                if (status.ok() && tag != PQcmdStatus(result)) {
-                    status = lost("could not start a read-only transaction");
-                }
-                PQclear(result);
+        while (PGresult* result = next(wait, status)) {
+            if (status.ok()) status = check(result, wait);
+            if (status.ok() && std::string_view(PQcmdStatus(result)) != "BEGIN") {
+                status = lost("could not start a read-only transaction");
             }
-            if (!status.ok()) {
-                if (!broken_) (void)settle(wait);
-                return status;
-            }
+            PQclear(result);
         }
+        if (!status.ok() && !broken_) (void)settle(wait);
         return status;
     }
 
@@ -875,7 +876,7 @@ private:
     // PostgreSQL disallows switching a read-only transaction to read-write
     // after its first snapshot. Take that snapshot with host text, before
     // handing the connection to application SQL, regardless of role defaults.
-    // A read outside an explicit transaction does the same in its segment
+    // A read outside an explicit transaction needs no statement for that
     // (send).
     Status begin_read(const Wait& wait) {
         if (PQtransactionStatus(connection_) != PQTRANS_IDLE) {
@@ -890,11 +891,14 @@ private:
     // Ends the transaction of a read outside an explicit one: its ROLLBACK
     // was sent with it, and is sent again when the read failed, since the
     // server then skipped it. A connection whose ROLLBACK itself fails, or
-    // is not answered in time, is not used again.
+    // is not answered in time, is not used again. The answer to a reset sent
+    // along is left to reset(). The server sends short answers only at the
+    // Sync behind that reset, though, so a reset that takes long there
+    // counts against the time of the read.
     void finish_read(const Wait& wait) {
         if (!read_only_ || explicit_read_ || broken_ || rolled_back_) return;
         segment_failed_ = false;
-        if (segments_ > 0 && !read_segment(wait)) return;
+        if (segments_ > 0 && !read_segment(wait, true)) return;
         if (segment_failed_) broken_ = true;
         else if (!rolled_back_ && !rollback(wait).ok()) broken_ = true;
     }
@@ -912,11 +916,15 @@ private:
                                                                   std::to_string(max_value_bytes_) + " bytes");
             }
         }
-        std::vector<Oid> types(parameters.size(), 0);
-        std::vector<std::string> texts(parameters.size());
-        std::vector<const char*> values(parameters.size(), nullptr);
-        std::vector<int> lengths(parameters.size(), 0);
-        std::vector<int> formats(parameters.size(), 0);
+        // libpq copies all of it into its own buffer before the call ends;
+        // a statement with a few parameters needs no memory of the heap.
+        std::array<std::byte, 1024> room;
+        std::pmr::monotonic_buffer_resource memory(room.data(), room.size());
+        std::pmr::vector<Oid> types(parameters.size(), 0, &memory);
+        std::pmr::vector<std::pmr::string> texts(parameters.size(), &memory);
+        std::pmr::vector<const char*> values(parameters.size(), nullptr, &memory);
+        std::pmr::vector<int> lengths(parameters.size(), 0, &memory);
+        std::pmr::vector<int> formats(parameters.size(), 0, &memory);
         for (std::size_t i = 0; i < parameters.size(); ++i) {
             const auto& value = parameters[i];
             switch (value.kind) {
@@ -926,10 +934,13 @@ private:
                 types[i] = 16;
                 texts[i] = value.integer ? "t" : "f";
                 break;
-            case nvm::sql_kind::integer:
+            case nvm::sql_kind::integer: {
                 types[i] = 20;
-                texts[i] = std::to_string(value.integer);
+                char buffer[24];
+                const auto [end, error] = std::to_chars(buffer, buffer + sizeof buffer, value.integer);
+                texts[i].assign(buffer, end);
                 break;
+            }
             case nvm::sql_kind::real: {
                 types[i] = 701;
                 if (std::isnan(value.real)) texts[i] = "NaN";
@@ -945,8 +956,9 @@ private:
                 if (value.bytes.find('\0') != std::string::npos) {
                     return Status::failure(host_error::invalid_input, "PostgreSQL text cannot hold a NUL character");
                 }
-                texts[i] = value.bytes;
-                break;
+                values[i] = value.bytes.c_str();
+                lengths[i] = static_cast<int>(value.bytes.size());
+                continue;
             case nvm::sql_kind::bytes:
                 types[i] = 17;
                 formats[i] = 1;
@@ -969,22 +981,34 @@ private:
             if (auto status = rollback(wait); !status.ok()) return status;
         }
         discarded_ = rolled_back_ = false;
-        const std::string text(sql);
+        const std::pmr::string text(sql, &memory);
         const auto post = [&] {
             return PQsendQueryParams(connection_, text.c_str(), static_cast<int>(parameters.size()), types.data(),
                                      values.data(), lengths.data(), formats.data(), 0) == 1;
         };
         if (own_transaction) {
             // One trip for the whole read. No Sync stands between BEGIN READ
-            // ONLY and the application's statement: when BEGIN or the first
-            // snapshot fails, the server skips the statement, so it never
-            // runs outside the read-only transaction. A lease that ends with
-            // this statement sends its reset along, in a segment of its own:
-            // some server versions refuse DISCARD ALL behind other commands
-            // of a segment, and after a failed statement it fails visibly.
-            bool queued = PQenterPipelineMode(connection_) == 1 && queue("BEGIN READ ONLY") && queue("SELECT 1") &&
-                          post() && queue("ROLLBACK") && queue_sync();
-            if (queued && use_ == LeaseUse::Statement) queued = queue("DISCARD ALL") && queue_sync();
+            // ONLY and the application's statement: when BEGIN fails, the
+            // server skips the statement, so it never runs outside the
+            // read-only transaction. The statement cannot make the
+            // transaction read-write either, although it is the first one:
+            // the server refuses that once the transaction has a snapshot,
+            // and it takes one before it analyses a statement that can call
+            // anything (exec_parse_message, analyze_requires_snapshot and
+            // check_transaction_read_only, the same in PostgreSQL 16 to 18).
+            // SHOW, the one statement read_query admits that takes none,
+            // calls nothing. ROLLBACK ends the transaction before anything
+            // else is sent.
+            // A lease that ends with this statement sends its reset along,
+            // in the same segment: the server then sends all answers at
+            // once, and each side wakes up once. DISCARD ALL refuses to run
+            // behind other statements of an implicit transaction, but
+            // ROLLBACK has just ended the transaction, and reset() repeats a
+            // DISCARD ALL that was refused, or skipped because the statement
+            // failed.
+            bool queued = PQenterPipelineMode(connection_) == 1 && queue("BEGIN READ ONLY") && post() && queue("ROLLBACK");
+            if (queued && use_ == LeaseUse::Statement) queued = queue("DISCARD ALL");
+            queued = queued && queue_sync();
             if (!queued) return lost(trimmed(PQerrorMessage(connection_)));
             if (!flush(wait)) return lost("cannot send the statement");
             if (auto status = read_begun(wait); !status.ok()) return status;
@@ -1062,6 +1086,7 @@ Status PostgresCursor::fetch(std::size_t max, std::size_t budget, const Wait& wa
                                                               " bytes, more than the channel carries; a cursor skips the row");
         }
         bytes += size;
+        if (values.empty()) values.reserve(static_cast<std::size_t>(fields));
         for (int i = 0; i < fields; ++i) {
             Value value;
             if (!PQgetisnull(pending_, 0, i) &&

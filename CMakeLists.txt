@@ -3056,11 +3056,17 @@ if(BUILD_TESTING AND NEURA_SDK)
                     --only "test_basic,test_limits,test_step_limit,test_streaming,test_streamed_request_body,test_http_body_adapters,test_deadline_from_head,test_keep_alive_latency,test_admin,test_drain_waiting,test_drain_completes_responses,test_startup_check,test_in_process_deadline,test_in_process_slots,test_slow_bodies,test_out_of_descriptors")
                 set_tests_properties(server-host-executors-${executors} PROPERTIES TIMEOUT 300)
             endforeach()
+            # Without HTTP/2 the option is left out; a generator expression
+            # would leave an empty argument.
+            set(in_process_fetch_options)
+            if(NEURA_ENABLE_SERVER_HTTP2)
+                list(APPEND in_process_fetch_options --http2)
+            endif()
             add_test(NAME server-in-process-fetch COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/in_process_fetch.py"
                 --neura "$<TARGET_FILE:neura>" --host "$<TARGET_FILE:neura-server-host>"
                 --source "${CMAKE_CURRENT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/server-in-process-fetch-test"
-                $<$<BOOL:${NEURA_ENABLE_SERVER_HTTP2}>:--http2> COMMAND_EXPAND_LISTS)
+                ${in_process_fetch_options})
             set_tests_properties(server-in-process-fetch PROPERTIES TIMEOUT 300)
         endif()
 

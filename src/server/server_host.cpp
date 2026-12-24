@@ -2059,8 +2059,12 @@ private:
                     break;
                 }
                 if (piece.status == http::RequestBody::Status::Data) {
-                    pending_.append(piece.data);
-                    break;
+                    // What fits goes to the caller at once.
+                    const auto count = std::min(max, piece.data.size());
+                    out.assign(piece.data.substr(0, count));
+                    pending_.assign(piece.data.substr(count));
+                    offset_ = 0;
+                    return 0;
                 }
                 body_ended_ = true;
                 body_broken_ = true;
@@ -2076,7 +2080,7 @@ private:
                                           : neura::nvm::host_error::connection_reset;
             }
             const auto count = std::min(max, pending_.size() - offset_);
-            out = pending_.substr(offset_, count);
+            out.assign(pending_, offset_, count);
             offset_ += count;
             if (offset_ == pending_.size()) {
                 pending_.clear();
@@ -2087,6 +2091,23 @@ private:
 
         std::uint32_t respond(std::uint32_t status, const neura::nvm::HeaderPairs& headers, std::string_view body,
                               bool complete) override {
+            using Pairs = neura::nvm::HeaderPairs;
+            return respond_view(status, {&headers, headers.size(), [](const void* from, std::size_t i) {
+                const auto& [name, value] = (*static_cast<const Pairs*>(from))[i];
+                return std::pair<std::string_view, std::string_view>(name, value);
+            }}, body, complete);
+        }
+
+        std::uint32_t respond_fields(std::uint32_t status, std::span<const neura::nvm::HostValue> fields,
+                                     std::string_view body, bool complete) override {
+            return respond_view(status, {fields.data(), fields.size() / 2, [](const void* from, std::size_t i) {
+                const auto* flat = static_cast<const neura::nvm::HostValue*>(from);
+                return std::pair<std::string_view, std::string_view>(flat[2 * i].bytes, flat[2 * i + 1].bytes);
+            }}, body, complete);
+        }
+
+    private:
+        std::uint32_t respond_view(std::uint32_t status, http::FieldView headers, std::string_view body, bool complete) {
             std::lock_guard lock(mutex_);
             if (cancelled_.load(std::memory_order_acquire)) return neura::nvm::host_error::connection_reset;
             if (Clock::now() >= deadline_) {
@@ -2098,13 +2119,16 @@ private:
                 outcome_.too_large = true;
                 return neura::nvm::host_error::too_large;
             }
-            std::vector<http::Header> fields;
+            std::vector<http::Header> fields; // When they are not those of the program.
             if (!session_req_.needs_finish()) {
                 session_req_.mark_finished();
-                fields.reserve(headers.size());
-                for (const auto& [name, value] : headers) fields.push_back({name, value});
             } else {
-                neura::nvm::HeaderPairs out_headers = headers;
+                neura::nvm::HeaderPairs out_headers;
+                out_headers.reserve(headers.count);
+                for (std::size_t i = 0; i < headers.count; ++i) {
+                    const auto [name, value] = headers[i];
+                    out_headers.emplace_back(name, value);
+                }
                 if (const auto code = session_req_.finish(status, out_headers)) {
                     status = static_cast<std::uint32_t>(code);
                     out_headers = {{"Cache-Control", "private, no-store"}, {"Neura-Sensitive", "1"}};
@@ -2114,13 +2138,14 @@ private:
                 }
                 fields.reserve(out_headers.size());
                 for (auto& [name, value] : out_headers) fields.push_back({std::move(name), std::move(value)});
+                headers = http::FieldView::of(fields);
             }
             const auto length = complete ? std::optional<std::uint64_t>(body.size()) : std::nullopt;
             started_ = true;
             outcome_.status = status;
             history_ = status == 404 && route_.kind == WebRoute::Kind::History;
             if (!history_) {
-                if (writer_.start(static_cast<int>(status), fields, length) != http::StreamStatus::Ready) {
+                if (writer_.start_fields(static_cast<int>(status), headers, length) != http::StreamStatus::Ready) {
                     outcome_.client_failed = true;
                     return neura::nvm::host_error::connection_reset;
                 }
@@ -2133,6 +2158,8 @@ private:
             }
             return complete ? close_body_unlocked(true) : 0;
         }
+
+    public:
 
         std::uint32_t write_body(std::string_view bytes) override {
             std::lock_guard lock(mutex_);

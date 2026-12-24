@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -56,6 +57,10 @@ public:
     // body ends there.
     virtual std::uint32_t respond(std::uint32_t status, const HeaderPairs& headers, std::string_view body,
                                   bool complete) = 0;
+    // As respond(), which it calls unless overridden, with the fields as the
+    // program gave them: `fields` alternates names and values in `bytes`.
+    virtual std::uint32_t respond_fields(std::uint32_t status, std::span<const HostValue> fields,
+                                         std::string_view body, bool complete);
     virtual std::uint32_t write_body(std::string_view bytes) = 0;
     virtual std::uint32_t close_body() = 0;
     // The configuration value of `key`, when the host exposes one.

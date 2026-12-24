@@ -11,6 +11,10 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace neura::server::http {
 
@@ -175,6 +179,23 @@ private:
     std::chrono::nanoseconds quiet_{0};  // Waiting time since the last byte.
 };
 
+// The fields of a response where they already are: `at(source, i)` gives the
+// name and the value of field `i`, valid while the source is.
+struct FieldView {
+    using At = std::pair<std::string_view, std::string_view> (*)(const void* source, std::size_t index);
+    const void* source = nullptr;
+    std::size_t count = 0;
+    At at = nullptr;
+
+    static FieldView of(const std::vector<Header>& headers) {
+        return {&headers, headers.size(), [](const void* from, std::size_t i) {
+            const auto& header = (*static_cast<const std::vector<Header>*>(from))[i];
+            return std::pair<std::string_view, std::string_view>(header.name, header.value);
+        }};
+    }
+    std::pair<std::string_view, std::string_view> operator[](std::size_t index) const { return at(source, index); }
+};
+
 // The response of the request being served. Nothing reaches the client
 // before start(). A body of known length is sent with Content-Length, any
 // other with chunked transfer coding. The connection owns Content-Length,
@@ -188,6 +209,16 @@ public:
     // connection, and start() returns Failed.
     virtual StreamStatus start(int status, const std::vector<Header>& headers,
                                std::optional<std::uint64_t> length) = 0;
+    // As start(), which it calls unless overridden.
+    virtual StreamStatus start_fields(int status, const FieldView& fields, std::optional<std::uint64_t> length) {
+        std::vector<Header> headers;
+        headers.reserve(fields.count);
+        for (std::size_t i = 0; i < fields.count; ++i) {
+            const auto [name, value] = fields[i];
+            headers.push_back({std::string(name), std::string(value)});
+        }
+        return start(status, headers, length);
+    }
     // Body bytes, written before write() returns (backpressure). Bytes past a
     // declared length fail. For HEAD, and for 204 and 304, nothing is sent.
     virtual StreamStatus write(std::string_view bytes) = 0;

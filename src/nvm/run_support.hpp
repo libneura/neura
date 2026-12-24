@@ -25,6 +25,13 @@ public:
         return bindings_.services.at(request.import)->invoke(request);
     }
 
+    // As serve_owned(), into a completion the caller keeps (HostService::answer).
+    void serve_into(HostRequest& request, HostCompletion& completion) {
+        ++requests_;
+        request.callbacks = this;
+        bindings_.services.at(request.import)->answer(request, completion);
+    }
+
     std::optional<HostValue> call(std::string_view name, std::uint32_t version,
                                   const std::vector<HostValue>& arguments) override {
         return executor_.invoke_callback(name, version, arguments,

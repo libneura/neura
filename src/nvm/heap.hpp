@@ -748,6 +748,16 @@ public:
         return store_new(&new_object(layout, fields)->head);
     }
 
+    // An object whose fields, all initialized, are `cells`.
+    std::uint64_t create_object(std::uint32_t layout, std::span<const std::uint64_t> cells) {
+        reserve_handle();
+        auto* item = new_object(layout, cells.size());
+        if (!cells.empty()) std::memcpy(field_words(*item), cells.data(), cells.size() * 8);
+        auto* flags = flag_words(*item);
+        for (std::size_t i = 0; i < cells.size(); ++i) flags[i >> 6] |= std::uint64_t{1} << (i & 63U);
+        return store_new(&item->head);
+    }
+
     // Allocates a canonical header/handle and adopts the exact initialized
     // worker buffer. If allocation fails, the caller still owns the parcel.
     std::uint64_t adopt_wide_array(FinalizedWideArray&& array) {

@@ -3326,15 +3326,16 @@ private:
                 fault(TrapKind::InvalidCompletion, "host completion for void holds " + held);
             return std::nullopt;
         }
-        std::vector<std::uint64_t> temporary_roots;
+        host_roots_.clear();
         auto remaining = limits_.max_heap_cells;
-        return host_to_value(completion.value, type, temporary_roots, remaining, 0);
+        return host_to_value(completion.value, type, host_roots_, remaining, 0);
     }
 
     // Writes a host response into the frame that waits for it and moves that
     // frame to the continuation the response selects.
     void apply_completion(FrameStack& frames, const Pending& pending, const HostCompletion& completion) {
         const auto word = completion_word(pending.import, completion);
+        release_host_scratch();
         if (completion.exit_status) return;
         if (word) {
             const auto slot = completion.success ? pending.success_slot : pending.error_slot;
@@ -6469,6 +6470,17 @@ private:
             cleared = true;
         }
         return cleared;
+    }
+
+    // Whether an allocation of `cells` cells passes allocate()'s checks and
+    // ensure_heap_cells() has nothing to do for it: no collection, no step of
+    // one, no trap. next_collection_ never exceeds the heap limit.
+    bool allocates_quietly(std::uint64_t cells) const {
+#ifndef NEURA_WASM_RUNTIME
+        if (gc_trace_due_ || rolling_final_) return false;
+#endif
+        return heap_.last_handle() < limits_.max_handles &&
+               cells <= next_collection_ - std::min(live_cells_, next_collection_);
     }
 
     // Allocates the entry `entry` holds. If the allocation collects, the
@@ -21366,25 +21378,38 @@ private:
     }
 
     HostValue value_to_host(std::uint64_t bits, std::uint32_t type_index, std::uint64_t& remaining, unsigned depth) {
-        if (depth > 128) fault(TrapKind::ReferenceType, "host value nesting exceeds 128");
         HostValue value;
+        value_to_host(value, bits, type_index, remaining, depth);
+        return value;
+    }
+
+    // Into a value that may hold an earlier one, whose storage is used again
+    // and of which nothing remains.
+    void value_to_host(HostValue& value, std::uint64_t bits, std::uint32_t type_index, std::uint64_t& remaining,
+                       unsigned depth) {
+        if (depth > 128) fault(TrapKind::ReferenceType, "host value nesting exceeds 128");
         const auto& t = type(type_index);
+        value.bits = 0;
         switch (t.kind) {
         case nvr::TypeKind::Text:
         case nvr::TypeKind::Bytes: {
             const auto bytes = heap_.text(typed_entry(bits, type_index));
             consume_host_cells(bytes.size(), remaining);
+            host_passed_ += bytes.size();
             value.bytes = bytes;
+            value.elements.clear();
             break;
         }
         case nvr::TypeKind::Object: {
             const auto item = typed_entry(bits, type_index);
             const auto& fields = image_.layouts[t.reference].fields;
             consume_host_cells(fields.size(), remaining);
-            value.elements.reserve(fields.size());
+            host_passed_ += fields.size() * sizeof(HostValue);
+            value.bytes.clear();
+            value.elements.resize(fields.size());
             for (std::uint32_t i = 0; i < fields.size(); ++i) {
                 if (!heap_.initialized(item, i)) fault(TrapKind::UninitializedField, "host tuple field " + std::to_string(i));
-                value.elements.push_back(value_to_host(heap_.field(item, i), fields[i], remaining, depth + 1));
+                value_to_host(value.elements[i], heap_.field(item, i), fields[i], remaining, depth + 1);
             }
             break;
         }
@@ -21394,21 +21419,42 @@ private:
             const auto count = heap_.length(item);
             consume_host_cells(count, remaining);
             if (byte_element(t.reference)) {
+                host_passed_ += count;
                 value.bytes.resize(count);
                 heap_.copy_out(item, value.bytes.data(), ElementWidth::W1);
+                value.elements.clear();
             } else {
-                value.elements.reserve(count);
+                host_passed_ += count * sizeof(HostValue);
+                value.bytes.clear();
+                value.elements.resize(count);
                 for (std::size_t i = 0; i < count; ++i) {
-                    value.elements.push_back(value_to_host(heap_.element(item, i), t.reference, remaining, depth + 1));
+                    value_to_host(value.elements[i], heap_.element(item, i), t.reference, remaining, depth + 1);
                 }
             }
             break;
         }
         default:
             value.bits = bits;
+            value.bytes.clear();
+            value.elements.clear();
             break;
         }
-        return value;
+    }
+
+    // Host values keep their storage from one request to the next, also in the
+    // next run of a reused execution. No kept string or list is larger than
+    // what has passed through it, so releasing all of it each time this much
+    // has passed bounds the storage an execution keeps, whatever its shape.
+    static constexpr std::uint64_t kept_host_bytes = 256 * 1024;
+    void release_host_scratch() {
+        if (host_passed_ < kept_host_bytes) return;
+        host_passed_ = 0;
+#ifndef NEURA_WASM_RUNTIME
+        for (auto& kept : host_kept_) kept = {};
+#endif
+        // Not `= {}`, which assigns an empty list and keeps the storage.
+        host_cells_ = std::vector<std::uint64_t>();
+        host_roots_ = std::vector<std::uint64_t>();
     }
 
     // What a host value holds besides the empty value: "a number", "text"
@@ -21452,8 +21498,11 @@ private:
                                 unsigned depth) {
         if (depth > 128) fault(TrapKind::InvalidCompletion, "host value nesting exceeds 128");
         const auto& t = type(type_index);
+        if (depth == 0) host_cells_.clear();
         // Refuses the parts of the value that the type does not use.
         const auto refuse = [&](bool bits, bool bytes, bool elements) {
+            if (!(bits && value.bits != 0) && !(bytes && !value.bytes.empty()) && !(elements && !value.elements.empty()))
+                return;
             const char* held = bits && value.bits != 0             ? "a number"
                                : bytes && !value.bytes.empty()       ? "text"
                                : elements && !value.elements.empty() ? "a list"
@@ -21503,6 +21552,7 @@ private:
                 fault(TrapKind::InvalidCompletion, "text completion is not valid UTF-8");
             }
             consume_host_cells(value.bytes.size(), remaining);
+            host_passed_ += value.bytes.size();
             return allocate_text(t.kind == nvr::TypeKind::Text ? EntryKind::Text : EntryKind::Bytes, type_index,
                                  value.bytes, temporary_roots);
         }
@@ -21513,6 +21563,7 @@ private:
             const bool bytes = !tuple && byte_element(t.reference);
             const auto count = bytes ? value.bytes.size() : value.elements.size();
             consume_host_cells(count, remaining);
+            host_passed_ += bytes ? count : count * sizeof(HostValue);
             if (tuple && image_.layouts[t.reference].fields.size() != count)
                 fault(TrapKind::InvalidCompletion, "host tuple completion has the wrong number of elements");
             if ((bytes && !value.elements.empty()) || (!bytes && !value.bytes.empty()))
@@ -21521,23 +21572,38 @@ private:
                 return allocate_byte_collection(t.kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List,
                                                 type_index, value.bytes, temporary_roots);
             }
-            auto item = tuple ? Heap::Builder::object(t.reference, count)
-                              : Heap::Builder::collection(t.kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List,
-                                                          type_index, collection_width(type_index));
-            if (!tuple) item.reserve(count);
+            // The cells of the entry, on the stack that host_cells_ is for the
+            // entries being built around it.
+            const auto kind = t.kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List;
+            const auto first = host_cells_.size();
             const auto root_start = temporary_roots.size();
             for (std::size_t i = 0; i < count; ++i) {
                 if (bytes) {
-                    item.push(static_cast<unsigned char>(value.bytes[i]));
+                    host_cells_.push_back(static_cast<unsigned char>(value.bytes[i]));
                     continue;
                 }
                 const auto element_type = tuple ? image_.layouts[t.reference].fields[i] : t.reference;
                 const auto cell = host_to_value(value.elements[i], element_type, temporary_roots, remaining, depth + 1);
-                if (tuple) item.set_field(static_cast<std::uint32_t>(i), cell);
-                else item.push(cell);
+                host_cells_.push_back(cell);
                 if (nvr::is_reference(type(element_type).kind)) temporary_roots.push_back(cell);
             }
-            const auto result = allocate(std::move(item), temporary_roots);
+            const auto cells = std::span<const std::uint64_t>(host_cells_).subspan(first);
+            std::uint64_t result = 0;
+            if (allocates_quietly(1 + std::uint64_t{count})) {
+                result = insert_allocation(tuple ? heap_.create_object(t.reference, cells)
+                                                 : heap_.create_collection(kind, type_index, collection_width(type_index), cells),
+                                           1 + std::uint64_t{count});
+            } else {
+                auto item = tuple ? Heap::Builder::object(t.reference, count)
+                                  : Heap::Builder::collection(kind, type_index, collection_width(type_index));
+                if (!tuple) item.reserve(count);
+                for (std::size_t i = 0; i < count; ++i) {
+                    if (tuple) item.set_field(static_cast<std::uint32_t>(i), cells[i]);
+                    else item.push(cells[i]);
+                }
+                result = allocate(std::move(item), temporary_roots);
+            }
+            host_cells_.resize(first);
             temporary_roots.resize(root_start);
             return result;
         }
@@ -22754,7 +22820,21 @@ private:
     detail::ServiceCallbacks<Execution>* in_place_ = nullptr;
     std::vector<std::uint8_t> host_ready_;
     bool serving_in_place_ = false;
+    // The last request and answer of each import in tier3_host, kept for
+    // their storage: an import's values have the same shape every time.
+    struct KeptHost {
+        HostRequest request;
+        HostCompletion completion;
+    };
+    std::vector<KeptHost> host_kept_;
 #endif
+    // Scratch of host_to_value: the cells of the entries being built and, for
+    // completion_word, the references among them.
+    std::vector<std::uint64_t> host_cells_;
+    std::vector<std::uint64_t> host_roots_;
+    // The bytes of host values converted since the scratch above was last
+    // released (release_host_scratch), which bounds what it holds.
+    std::uint64_t host_passed_ = 0;
     // NEURA_TIER_CHECK=1: the heap and global writes of state operations,
     // in order, while a region and its tier-1 replay run.
     std::vector<HeapWrite>* heap_log_ = nullptr;

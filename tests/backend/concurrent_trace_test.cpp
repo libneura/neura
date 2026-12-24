@@ -273,7 +273,7 @@ void handoff() {
         gc.advance(g.heap, [](auto offer) { offer(1); },
                    [&](auto ref, auto offer) { g.edges(ref, offer); });
         const auto bytes = detail::RetiredBlocks::minimum_block;
-        require(gc.staging().add(::operator new(bytes), bytes), "staging failed");
+        require(gc.staging().add(detail::allocate_unpooled(bytes), bytes), "staging failed");
         gc.flush();
         if (i % 3 == 0) await_trace(gc);
         const bool soft = i % 2 == 0;

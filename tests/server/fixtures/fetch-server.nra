@@ -1,5 +1,5 @@
 import Std.App as app;
-import * from Std.Concurrent.Task;
+import Std.Concurrent.Channel as channels;
 import Std.Core.Int32 as integers;
 import Std.Core.Optional as optional;
 import Std.Net.Http.Fetch as http;
@@ -13,13 +13,15 @@ let FetchServer = module:program.Entry (
     let serve = func(context: app.Context) -> Result<Unit> {
         last origin = optional.value_or<string>(context.config("fetch.origin"), "");
         return context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> =>
-            Result<app.Response>.Ok(app.text(200, fan(origin + request.path, request.query)))));
+            Result<app.Response>.Ok(app.text(200, fan(context, origin, request)))));
     };
 
-    /// @brief Starts as many overlapping fetches of `<url>?<index>` as the query says, and counts
-    /// the answers: those that repeat their own index, those refused as Busy, and all others.
-    let fan = func(url: string, query: string) -> string {
-        last count = match (integers.parse(query)) {
+    /// @brief Starts as many overlapping fetches of the request's path at the origin as its query
+    /// says, each with its index as the query, and counts the answers: those that repeat their own
+    /// index, those refused as Busy, and all others. A refusal is logged with the path as soon as it
+    /// is known, while the other fetches still wait.
+    let fan = func(context: app.Context, origin: string, request: app.Request) -> string {
+        last count = match (integers.parse(request.query)) {
             Result.Ok(parsed) => parsed,
             Result.Err(_) => 0,
         };
@@ -27,22 +29,30 @@ let FetchServer = module:program.Entry (
         let busy = 0;
         let other = 0;
         scope {
-            last tasks: List<Task<int>> = new;
+            const (sender, receiver, _) = channels.open<int>(count);
             for (let index = 0; index < count; index++) {
-                tasks.append(spawn fetch(url + "?" + index.to_string(), index.to_string()));
+                last _ = spawn report(sender, origin + request.path + "?" + index.to_string(), index.to_string());
             }
             for (let index = 0; index < count; index++) {
-                last outcome = tasks[index].join();
+                last outcome = match (receiver.receive()) {
+                    channels.Received.Value(value) => value,
+                    _ => 2,
+                };
                 if (outcome == 0) {
                     own += 1;
                 } else if (outcome == 1) {
                     busy += 1;
+                    context.log(app.LogLevel.Info, "refused " + request.path);
                 } else {
                     other += 1;
                 }
             }
         }
         return "own " + own.to_string() + " busy " + busy.to_string() + " other " + other.to_string();
+    };
+
+    let report = func(outcomes: channels.Sender<int>, url: string, expected: string) {
+        last _ = outcomes.send(fetch(url, expected));
     };
 
     let fetch = func(url: string, expected: string) -> int => match (http.get(url)) {

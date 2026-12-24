@@ -5,7 +5,7 @@
 // readings come from the trace, so the line is the same. A call that fails prints its status message on a second
 // line, which names the wait that ended it, or says the stream's deadline passed when it passed between two waits.
 //
-// - send: sends one 200,000-octet message, more than the peer's stream window; the peer grants no more.
+// - send: sends one 70,000-octet message, more than the peer's stream window; the peer grants no more.
 // - stall: the peer answers the header fields, then nothing.
 // - trickle: the peer sends a message every 200 ms, each read well inside any per-read bound.
 // - prompt: a unary call the peer answers after 700 ms, inside the deadline.
@@ -221,7 +221,7 @@ export let Main = module:program.Entry (
             result.Result.Ok(channel) => {
                 last limit = result.expect<int64>(deadline, "the deadline");
                 // Built before the clock starts: only the call's own work and waits are timed.
-                last payload = filled(if (name == "send") 200000 else if (is_flood(name)) FLOOD_SIZE else 4);
+                last payload = filled(if (name == "send") 70000 else if (is_flood(name)) FLOOD_SIZE else 4);
                 last start = now_millis();
                 last outcome = run_case(name, channel, duration.of_millis(limit), payload);
                 last elapsed = now_millis() - start;

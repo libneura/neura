@@ -1,0 +1,54 @@
+// Small objects made before and after a copy loop, all counted toward one
+// collection threshold (docs/runtime/NVM.md, "Copy loops"). A program with
+// tasks counts the frames of its calls there too, which hides what a copy
+// must do, so this one spawns none. The argument is a number of rounds.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tier3CopyBetweenObjects = module:program.Entry (
+    const Letters: string =
+        "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-*/=<>()[]{}.,:;!?#%&@_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ";
+
+    let Three = class (
+        export let a: int64 = 0;
+        export let b: int64 = 0;
+        export let c: int64 = 0;
+    );
+
+    let copy = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i < end) {
+            out.append(text.byte_at(i));
+            i += 1;
+        }
+        return i;
+    };
+
+    // Most copies fit the list's capacity, so nothing but the copy itself
+    // lies between the objects before it and those after.
+    let between = func(rounds: int32) -> int64 {
+        let total: int64 = 0;
+        for (let round = 0; round < rounds; round++) {
+            last out: List<uint8> = new;
+            for (let part = 0; part < 12; part++) {
+                last before = new Three();
+                before.a = round as int64;
+                total += copy(out, Letters, 40 + (round * 7 + part) % 90) as int64;
+                for (let k = 0; k < 70; k++) {
+                    last after = new Three();
+                    after.c = k as int64;
+                    total += after.c + before.a;
+                }
+            }
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last number = result.value_or<int32>(int32s.parse(args[0]), 0);
+        console.print_line(between(number).to_string());
+        return program.ExitCode.Ok;
+    };
+);

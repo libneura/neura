@@ -1225,10 +1225,11 @@ public:
         const auto count = [](std::uint64_t value) { return static_cast<unsigned long long>(value); };
         std::fprintf(stderr, "tier3-counts Helper=%llu FastOp=%llu Lookup=%llu AllocObject=%llu "
                              "RefWrite=%llu Deopt=%llu Budget=%llu FastAlloc=%llu SlowAlloc=%llu "
-                             "Entered=%llu Exits=%llu Continued=%llu ClockReads=%llu HostCalls=%llu\n",
+                             "Entered=%llu Exits=%llu Continued=%llu ClockReads=%llu AppendRuns=%llu HostCalls=%llu\n",
                      count(ops.helper), count(ops.fast_op), count(ops.lookup), count(ops.allocate),
                      count(ops.barrier), count(deopts), count(n.budget), count(n.fast_allocations), count(n.slow_allocations),
-                     count(n.entered), count(n.exits), count(n.continued), count(n.clock_reads), count(n.host_calls));
+                     count(n.entered), count(n.exits), count(n.continued), count(n.clock_reads), count(n.append_runs),
+                     count(n.host_calls));
     }
 #endif
 
@@ -21661,17 +21662,24 @@ private:
     std::uint64_t append_run(const nvr::Exit& exit, std::span<const std::uint64_t> args) {
         const auto list_type = exit.arguments[0].type;
         const auto item = typed_entry(args[0], list_type);
+        if (const auto last = append_iterations(exit, item, args)) return last;
+        const bool copy = static_cast<nvr::AppendRunKind>(exit.immediate) != nvr::AppendRunKind::Repeat;
+        append_element(item, args[0], list_type, copy ? args.subspan(3, 1) : args.subspan(3));
+        return args[1];
+    }
+
+    // The iterations of an append run that fit the steps, the cells and the
+    // storage left, at once: the index of the last one, or 0 where there is
+    // no second one to add, with nothing changed. It neither collects nor
+    // faults; growing the list may throw, before the list has changed.
+    std::uint64_t append_iterations(const nvr::Exit& exit, Heap::Ref item, std::span<const std::uint64_t> args) {
         const auto kind = static_cast<nvr::AppendRunKind>(exit.immediate);
         const bool copy = kind != nvr::AppendRunKind::Repeat;
         const auto words = copy ? args.subspan(3, 1) : args.subspan(3);
-        const auto single = [&] {
-            append_element(item, args[0], list_type, words);
-            return args[1];
-        };
         const auto index = std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(args[1]));
         const auto end = std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(args[2]));
         if (index < 0 || index >= end || scheduler_ || fleet_heap_ || limits_.block_observer || heap_.in_region(item)) {
-            return single();
+            return 0;
         }
 
         // The append block is already charged. Each additional iteration
@@ -21681,7 +21689,7 @@ private:
         if (kind == nvr::AppendRunKind::TextQuadRange) iteration_steps = 10;
         const std::uint64_t group = kind == nvr::AppendRunKind::TextQuadRange ? 4 : 1;
         const auto start = static_cast<std::uint64_t>(index) + group - 1;
-        if (start >= static_cast<std::uint64_t>(end)) return single();
+        if (start >= static_cast<std::uint64_t>(end)) return 0;
         auto remaining_steps = std::min(frames_.remaining_steps(),
                                         limits_.max_steps - std::min(steps_, limits_.max_steps));
         const auto threshold = std::min(next_collection_, limits_.max_heap_cells);
@@ -21694,17 +21702,17 @@ private:
 #endif
         auto count = std::min({static_cast<std::uint64_t>(end) - start, remaining_steps / iteration_steps * group + 1,
                                heap_room / words.size(), static_cast<std::uint64_t>(storage_room / words.size())});
-        if (count <= group) return single();
+        if (count <= group) return 0;
 
         Heap::Ref source;
         if (copy) {
             source = heap_.find(args[4]);
             if (!source || heap_.type(source) != exit.arguments[4].type || !heap_.bytes_are_packed(item) ||
                 (kind == nvr::AppendRunKind::ByteRange && !heap_.bytes_are_packed(source)) ||
-                words.front() > 255) return single();
+                words.front() > 255) return 0;
             const auto source_length = static_cast<std::uint64_t>(length(source));
             count = std::min(count, source_length - std::min(source_length, start));
-            if (count <= group) return single();
+            if (count <= group) return 0;
         }
         const auto iterations = (count - 1) / group;
         count = iterations * group + 1;

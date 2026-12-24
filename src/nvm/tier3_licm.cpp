@@ -322,7 +322,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                 has_list_bounds = true;
             }
             if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall || in.op == Op::AllocObject ||
-                in.op == Op::Append || in.op == Op::FastOp) {
+                in.op == Op::Append || in.op == Op::FastOp || in.op == Op::AppendRun) {
                 safepoint = true;
                 safepoint_states.push_back(in.state);
                 if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall) frees = true;
@@ -568,7 +568,7 @@ bool guard_storage_one(Function& f, const Loop& loop, Counts& counts, std::span<
         for (const auto id : f.blocks[b].insts) {
             const auto& in = f.insts[id];
             if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall || in.op == Op::AllocObject ||
-                in.op == Op::Append || in.op == Op::FastOp || in.op == Op::Widen) {
+                in.op == Op::Append || in.op == Op::FastOp || in.op == Op::AppendRun || in.op == Op::Widen) {
                 return false;
             }
         }

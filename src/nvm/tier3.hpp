@@ -202,6 +202,15 @@ enum class Op : std::uint8_t {
     // Fast-path allocating helper (same slow-path contract as AllocObject): operands[0] = C, extras = helper arguments,
     // aux = exit index, imm = packed FastOpKind + type metadata.
     FastOp,
+    // An AppendRun state operation of an inlined callee, run where the code
+    // is: operands[0] = C (the block's step in it), extras = the exit's
+    // arguments, aux = exit index; the result is the last index appended.
+    // It writes the list as Append does, collects nothing and moves no
+    // frame. It charges the steps of the further iterations to the run,
+    // outside C, so that a Budget follows before the next step. Where the
+    // reference would append one element, collect or trap, nothing has
+    // changed and the slow path of FastOp runs it.
+    AppendRun,
     // A counted loop that runs its turns against a bound in place of a Budget
     // (tier3_chunk.cpp, docs/runtime/NVM.md "Steps and checks"). The loop's
     // head H compares its counter i with a bound b (a phi) and goes on while
@@ -552,7 +561,8 @@ struct Function {
     // sites given class tests from recorded tags.
     std::uint64_t inlined_calls = 0;
     std::uint64_t class_tested_dispatches = 0;
-    // AppendRun edges lowered to precommit exits for inlining.
+    // AppendRun edges of inlined callees: an Op::AppendRun each, or a
+    // precommit exit where the variant does not run one in place.
     std::uint64_t outlined_helper_exits = 0;
     // The variant it is built for. Machine code with fast_calls
     // pushes and pops the frames of its calls itself where there is room;
@@ -832,6 +842,10 @@ struct Helpers {
     Status (*inlined_helper)(Context*, const Function*, std::uint32_t state, const std::uint64_t* values,
                              const nvr::Exit* exit, const std::uint64_t* arguments, std::uint32_t count,
                              std::uint64_t* result);
+    // An AppendRun with C and K in the context: the index of the last
+    // element appended (never 0), or 0 with nothing changed but the steps
+    // published. It touches no frame.
+    std::uint64_t (*append_run)(Context*, const nvr::Exit*, const std::uint64_t* arguments, std::uint32_t count);
 };
 
 // The frame stack of a run as native code sees it (machine.cpp, FrameStack):
@@ -1106,6 +1120,9 @@ struct Context {
         // renewed, 0 when the Budget has to deoptimize, as it always does
         // unless the executor says otherwise. It touches no frame.
         std::uint64_t (*renew_room)(Context*) = [](Context*) -> std::uint64_t { return 0; };
+        // Helpers::append_run for exit `exit` of the running program, or 0.
+        std::uint64_t (*append_run)(Context*, std::uint32_t exit, const std::uint64_t* arguments, std::uint32_t count) =
+            [](Context*, std::uint32_t, const std::uint64_t*, std::uint32_t) -> std::uint64_t { return 0; };
     } heap_functions{};
 
     // Execution-local counts. Only instrumented machine code writes them.
@@ -1269,6 +1286,8 @@ inline constexpr std::int32_t fast_op =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, fast_op));
 inline constexpr std::int32_t renew_room =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, renew_room));
+inline constexpr std::int32_t append_run =
+    static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, append_run));
 inline constexpr std::int32_t native_frame = static_cast<std::int32_t>(offsetof(Context, native_frame));
 inline constexpr std::int32_t flag_bias = static_cast<std::int32_t>(offsetof(Context, flag_bias));
 inline constexpr std::int32_t slot_end = static_cast<std::int32_t>(offsetof(Context, slot_end));

@@ -253,6 +253,8 @@ struct NativeCounts {
     // Clock reads of a request made at a Budget without leaving native code
     // (State::tier3_native_renew_room).
     std::uint64_t clock_reads = 0;
+    // Append runs of inlined code done where they stand (Op::AppendRun).
+    std::uint64_t append_runs = 0;
 };
 
 struct TierStatistics {

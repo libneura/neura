@@ -46,13 +46,16 @@ bool has_value(Op op) {
     case Op::TextEqual:
     case Op::TextKernel:
     case Op::FastOp:
+    case Op::AppendRun:
     case Op::LoopBound: return true;
     default: return false;
     }
 }
 
 // An allocation or append with a fast path: a helper on its slow path.
-bool fast_path(Op op) { return op == Op::AllocObject || op == Op::Append || op == Op::FastOp; }
+bool fast_path(Op op) {
+    return op == Op::AllocObject || op == Op::Append || op == Op::FastOp || op == Op::AppendRun;
+}
 
 // A check of the heap (each names a state and may deoptimize).
 bool heap_check(Op op) {
@@ -148,7 +151,7 @@ const char* name_of(Op op) {
                                   "testkind",  "loadtag",  "loadfield", "loadlength", "loaddata",   "loadstorage",
                                   "loadelement", "loadversion", "loadglobal", "select", "storefield", "storeelement",
                                   "storeglobal", "widen", "allocobject", "append", "canon",     "sqrt",
-                                  "resultword", "textequal", "textkernel", "fastop", "loopbound", "budgetheld",
+                                  "resultword", "textequal", "textkernel", "fastop", "appendrun", "loopbound", "budgetheld",
                                   "hostready", "frameenter", "frameleave"};
     static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(Op::FrameLeave) + 1);
     return names[static_cast<int>(op)];
@@ -615,6 +618,7 @@ private:
             case Op::AllocObject:
             case Op::Append:
             case Op::FastOp:
+            case Op::AppendRun:
                 if (in.operands[0] == none || f_.insts[in.operands[0]].type != ValueType{Type::Int, 64}) {
                     fail("V2", at(id) + " takes a counter that is not a 64-bit integer");
                 }
@@ -624,6 +628,12 @@ private:
                 }
                 for (std::uint32_t j = 0; j < in.count; ++j) operand_bits(f_.extras[in.extra + j], "an argument");
                 if (in.aux >= f_.exits.size()) fail("V2", at(id) + " names an exit that does not exist");
+                else if (in.op == Op::AppendRun &&
+                         (f_.exits[in.aux]->kind != nvr::ExitKind::State ||
+                          f_.exits[in.aux]->operation != nvr::StateOp::AppendRun ||
+                          f_.exits[in.aux]->arguments.size() != in.count)) {
+                    fail("V2", at(id) + " does not run its exit's AppendRun");
+                }
                 break;
             case Op::TextEqual:
                 pointer(in.operands[0], "its left text");
@@ -1467,6 +1477,7 @@ private:
         case Op::AllocObject:
         case Op::Append:
         case Op::TextKernel:
+        case Op::AppendRun:
         case Op::FastOp: return true;
         default: return false;
         }
@@ -1700,6 +1711,25 @@ private:
             }
         }
         if (cycle) fail("V8", "a cycle of the control-flow graph has no Budget");
+        // An AppendRun charges steps outside C: what the Budget before it
+        // left does not cover the steps after it.
+        for (std::uint32_t b = 0; b < n; ++b) {
+            if (!reachable(b)) continue;
+            bool charged = false;
+            for (const auto id : f_.blocks[b].insts) {
+                const auto& in = f_.insts[id];
+                if (in.op == Op::AppendRun) charged = true;
+                else if (charged && (in.op == Op::CounterAdd || in.op == Op::Return)) {
+                    fail("V8", at(id) + " takes a step after an append run without a Budget between them");
+                }
+            }
+            if (!charged) continue;
+            for (const auto s : f_.blocks[b].succs) {
+                if (!starts[s] && longest[s] != 0) {
+                    fail("V8", "block " + std::to_string(s) + " takes a step after an append run without a Budget between them");
+                }
+            }
+        }
         for (std::uint32_t b = 0; b < n; ++b) {
             if (!reachable(b)) continue;
             for (const auto id : f_.blocks[b].insts) {
@@ -2045,7 +2075,7 @@ private:
             const auto& in = f_.insts[id];
             if (block_of_[id] == none || !reachable(block_of_[id])) continue;
             if (in.op != Op::Helper && in.op != Op::StateCall && in.op != Op::AllocObject && in.op != Op::Append &&
-                in.op != Op::FastOp) continue;
+                in.op != Op::FastOp && in.op != Op::AppendRun) continue;
             if (in.aux >= f_.exits.size()) continue;
             const auto& exit = *f_.exits[in.aux];
             if (exit.kind != nvr::ExitKind::State || !nvr::is_region_operation(exit.operation)) continue;

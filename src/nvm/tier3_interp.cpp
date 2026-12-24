@@ -534,7 +534,8 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 break;
             case Op::AllocObject:
             case Op::Append:
-            case Op::FastOp: {
+            case Op::FastOp:
+            case Op::AppendRun: {
                 bool fast = false;
                 std::uint64_t result = 0;
                 if (in.op == Op::AllocObject) {
@@ -547,6 +548,13 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                                                                 static_cast<std::uint32_t>(arguments.size()));
                         fast = result != 0;
                     }
+                } else if (in.op == Op::AppendRun) {
+                    gather_arguments();
+                    context.C = operand(0);
+                    if (fn.states[in.state].kernel_steps != none) context.K = values[fn.states[in.state].kernel_steps];
+                    result = helpers.append_run(&context, fn.exits[in.aux], arguments.data(),
+                                                static_cast<std::uint32_t>(arguments.size()));
+                    fast = result != 0;
                 } else {
                     bool failed = false;
                     fast = append_inline(context, operand(1), operand(2), &failed);
@@ -565,7 +573,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                     values[id] = result;
                     break;
                 }
-                if (in.op != Op::FastOp) gather_arguments();
+                if (in.op != Op::FastOp && in.op != Op::AppendRun) gather_arguments();
                 context.C = operand(0);
                 if (fn.states[in.state].caller != none) {
                     // Inside inlined code: every frame materialized, the

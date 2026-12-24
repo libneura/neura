@@ -1429,10 +1429,10 @@ private:
         if (offset != off::evaluate && offset != off::check_reference && offset != off::enter && offset != off::check_heap)
             discard_object_limit();
         // The enter helper runs with the callee's frame pushed (and the
-        // native frames written before the push). The fast-op helper reads
-        // no frame and leaves the context's frame fields, collects nothing,
-        // and fails only by returning 0: native frames stay as they are.
-        const bool frameless = native_frames_ && offset == off::fast_op;
+        // native frames written before the push). The fast-op and the
+        // append-run helper read no frame and leave the context's frame fields, collect
+        // nothing, and fail only by returning 0: native frames stay as they are.
+        const bool frameless = native_frames_ && (offset == off::fast_op || offset == off::append_run);
         if (offset != off::enter && !frameless) sync_frames();
         a_.call(Mem::at(context, offset));
         // A push or pop may have moved the frame arenas.
@@ -2944,6 +2944,7 @@ private:
             discard_object_limit();
             return append(inst, ia, step);
         case Kind::FastOp: return fast_op(inst, ia, step);
+        case Kind::AppendRun: return append_run(inst, ia, step);
         case Kind::TextEqual: return text_equal(ia);
         case Kind::TextKernel: return text_kernel(inst, ia, step);
         default: break;
@@ -3193,6 +3194,31 @@ private:
             return;
         }
         call();
+        a_.bind(done);
+    }
+
+    // An AppendRun in place: C, and K where the function carries it, into the
+    // context, as the helper needs the run's steps at this block, then the
+    // helper with every register kept.
+    void append_run(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
+        const auto d = gpr(ia.defs[0]);
+        const Gpr t{ia.temps_gpr.at(0)};
+        const auto slow = a_.label();
+        const auto done = a_.label();
+        slow_path(inst, ia, step, 0, slow, done, &d, t);
+        a_.lea(S64, scratch, Mem::at(counter, displacement(pending_)));
+        a_.mov(S64, Mem::at(context, off::C), scratch);
+        if (step.b_constant) store_kernel_steps(ia, step.arguments);
+        store_arguments(inst, ia, 0, step.arguments);
+        call_saving(off::append_run, [&] {
+            a_.mov(S32, x64::rsi, imm32(step.index));
+            a_.lea(S64, x64::rdx, Mem::at(x64::rsp, 64));
+            a_.mov(S32, x64::rcx, imm32(step.arguments));
+        });
+        a_.test(S64, scratch, scratch);
+        a_.jcc(Cond::e, slow);
+        a_.mov(S64, d, scratch);
+        check_heap();
         a_.bind(done);
     }
 
@@ -4706,7 +4732,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
                     "LoadLength", "LoadData", "LoadStorage", "LoadElement", "LoadVersion", "LoadGlobal", "Select",
                     "StoreField", "StoreElement", "StoreGlobal", "Widen", "AllocObject", "Append", "Convert",
                     "KernelLoad", "KernelAdd", "Canon", "Sqrt", "Abs", "RotateRight", "ResultWord", "TextEqual", "TextKernel",
-                    "FastOp", "LoopBound", "HostReady", "FrameEnter", "FrameLeave"};
+                    "FastOp", "AppendRun", "LoopBound", "HostReady", "FrameEnter", "FrameLeave"};
                 static_assert(std::size(kind_names) == static_cast<std::size_t>(Kind::FrameLeave) + 1,
                               "one name for every step kind");
                 const auto text = mir::describe(lowered.function, allocation, [&](std::uint32_t op) {

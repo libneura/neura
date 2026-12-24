@@ -88,6 +88,8 @@ enum class Kind : std::uint8_t {
     TextEqual,       // defs[0] = 1 iff checked Text entries uses[0] and uses[1] have identical bytes
     TextKernel,      // defs[0] = inline pure text kernel imm on checked Text entry uses[0] (budget uses[1], P=index)
     FastOp,          // defs[0] = fast non-throwing allocating helper imm, falling back to exits[index] slow path
+    AppendRun,       // defs[0] = the last index the AppendRun of exits[index] appended, run in place, else its slow path;
+                     // the use after the arguments is K, in a function with inline kernels
     // defs[0] (in the register of uses[0], the counter) = the counter plus the lesser of its distance to
     // uses[1] at `width` bits and 1 + ((room - C - imm) >> index); uses[2]: K, in a function with inline kernels
     LoopBound,

@@ -6,6 +6,7 @@
 
 #ifndef NEURA_WASM_RUNTIME
 #include "tier3.hpp"
+#include "tier3_frame_liveness.hpp"
 #endif
 
 #include <algorithm>
@@ -1094,10 +1095,16 @@ private:
             }
         }
         if (overflow) return;
+        std::optional<tier3::detail::FrameLiveness> liveness;
         for (auto& entry : region_.entries) {
             const auto& vectors = reaching[entry.block];
             if (vectors.empty()) continue;
-            std::vector<std::uint32_t> representatives;  // the first slot of each class
+            // The first slot of each class, and whether the slot is dead at
+            // the block. A native deoptimization leaves the flag of a dead
+            // scalar as the frame has it (prune_dead_frame_slots), which can
+            // be 0 where the path wrote the slot. Dead slots share a value
+            // among themselves only: no one reads it before a write.
+            std::vector<std::pair<std::uint32_t, bool>> representatives;
             for (std::uint32_t slot = 0; slot < count; ++slot) {
                 if (has(odd, slot)) continue;
                 std::size_t ones = 0;
@@ -1106,13 +1113,15 @@ private:
                     entry.flags[slot] = ones == 0 ? 0U : 1U;
                     continue;
                 }
+                if (!liveness) liveness.emplace(image_, region_.function);
+                const bool dead = liveness->dead_scalar(entry.block, slot);
                 std::size_t k = 0;
                 for (; k < representatives.size(); ++k) {
-                    bool same = true;
-                    for (const auto& v : vectors) same = same && has(v, slot) == has(v, representatives[k]);
+                    bool same = dead == representatives[k].second;
+                    for (const auto& v : vectors) same = same && has(v, slot) == has(v, representatives[k].first);
                     if (same) break;
                 }
-                if (k == representatives.size()) representatives.push_back(slot);
+                if (k == representatives.size()) representatives.emplace_back(slot, dead);
                 entry.flags[slot] = static_cast<std::uint32_t>(k) + 2;
             }
         }

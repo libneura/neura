@@ -1,0 +1,25 @@
+// A loop with a temporary that is dead at its head and one that a host call
+// can observe before its next write, for the tier 3 tests of the initialized
+// flags at a loop entry (tests/backend/tier3_native_tests.cpp). The first
+// argument is the size.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+let DeadFlags = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let n = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let total = 0;
+        for (let i = 0; i < n; i = i + 1) {
+            let early = total * 3 + i;
+            if (early % 16 == 0) {
+                console.println("early {}", early);
+            }
+            let late = early % 1000 + i;
+            total = late * 7 % 1009;
+        }
+        console.println("dead-flags {}", total);
+        return program.ExitCode.Ok;
+    };
+);

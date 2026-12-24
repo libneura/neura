@@ -15,6 +15,7 @@
 #include "jit/tier3_native.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
+#include "nvm/tier3_frame_liveness.hpp"
 
 #include <cfenv>
 #include <cstdlib>
@@ -470,6 +471,13 @@ NEURA_TEST(tier3, natural_checks_recover_sparse_frames_at_the_original_loop_trap
                        ir.states[in.state].slots[previous_index_slot].kind == t3::StateSlot::Kind::Dead;
             };
             check(std::ranges::any_of(ir.insts, checked_sparse_state), label + ": the failed check omitted the dead scalar");
+            check(std::ranges::none_of(ir.states, [](const auto& state) {
+                for (std::size_t slot = 0; slot < state.slots.size(); ++slot) {
+                    if (state.slots[slot].kind == t3::StateSlot::Kind::Dead &&
+                        state.flags[slot].kind != t3::StateFlag::Kind::Unchanged) return true;
+                }
+                return false;
+            }), label + ": no state keeps the flag of an omitted scalar");
         }
         // A concurrent execution reusing the same TierCache must enter its
         // own write-tracked program and preserve the original deopt trap.
@@ -873,6 +881,39 @@ NEURA_TEST(tier3, entry_zero_is_refused_where_a_slot_but_a_parameter_is_initiali
     if (std::getenv("NEURA_TIER_EAGER") == nullptr) {
         check(statistics.native.refused > 0, "entry 0 was refused in a frame with an initialized temporary");
     }
+}
+
+// Two temporaries of a loop have equal flags at its head on every path. One
+// is dead there, and a compact deoptimization can leave its flag clear after
+// the loop wrote it; the other is visible to the host call before its next
+// write. Their entry flags must not be one value.
+NEURA_TEST(tier3, dead_and_live_slots_share_no_entry_flag) {
+    const auto image = build_program({tier_program(environment, "dead-flags")});
+    const std::vector<std::string> arguments{"60"};
+    nvm::TierCache cache(image, machine_options());
+    compare(image, cache, "a dead and a visible temporary", arguments);
+    std::size_t separated = 0;
+    for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+        const auto resolved = cache.program(function, std::uint64_t{1} << 40);
+        if (!resolved.region) continue;
+        const t3::detail::FrameLiveness liveness(image, function);
+        for (const auto& entry : resolved.region->entries) {
+            bool dead_class = false;
+            bool live_class = false;
+            std::map<std::uint32_t, bool> classes;
+            for (std::uint32_t slot = 0; slot < entry.flags.size(); ++slot) {
+                const auto fact = entry.flags[slot];
+                if (fact <= 1 || fact == nvm::tier2::Region::flag_unknown) continue;
+                const bool dead = liveness.dead_scalar(entry.block, slot);
+                (dead ? dead_class : live_class) = true;
+                check_equal(classes.try_emplace(fact, dead).first->second, dead,
+                            "slots that share a flag at function " + std::to_string(function) + " block " +
+                                std::to_string(entry.block) + " are all dead or all live");
+            }
+            if (dead_class && live_class) ++separated;
+        }
+    }
+    check(separated != 0, "the loop has a dead and a live class of flags at one entry");
 }
 
 } // namespace neura::testing

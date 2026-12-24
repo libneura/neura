@@ -735,6 +735,17 @@ NEURA_TEST(tier3, a_slot_assigned_its_entry_value_after_a_write_back_is_written_
         const auto at = locate(broken, [](const t3::Inst& in) { return in.op == t3::Op::Deopt; });
         broken.states[broken.insts[at.id].state].slots[1] = {};
     });
+    // Nothing reads r once the trap exit is taken: a compact state omits the
+    // word and leaves the flag as the write-back set it.
+    auto compact = ir;
+    compact.variant = t3::Variant::SparseFrames;
+    auto& omitted = compact.states[compact.insts[deopt.id].state];
+    omitted.slots[1] = {t3::StateSlot::Kind::Dead, 0};
+    omitted.flags[1] = {};
+    // A state that keeps the word must name the written flag, too.
+    expect_rejected(image, compact, "V3", "a live slot's flag unchanged after a write", [&](t3::Function& broken) {
+        broken.states[broken.insts[deopt.id].state].slots[1] = ir.states[ir.insts[deopt.id].state].slots[1];
+    });
 }
 
 NEURA_TEST(tier3, a_leave_is_preceded_by_a_write_back_of_the_frame_it_leaves) {

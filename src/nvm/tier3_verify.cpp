@@ -881,7 +881,11 @@ private:
                 if (kind == StateSlot::Kind::Value || kind == StateSlot::Kind::Const) set_bit(written, r);
                 if (kind == StateSlot::Kind::Unchanged) set_bit(unchanged, r);
                 if (r >= state.flags.size()) continue;
-                set_bit(state.flags[r].kind == StateFlag::Kind::Unchanged ? unchanged : written, count + r);
+                const bool kept = state.flags[r].kind == StateFlag::Kind::Unchanged;
+                // V3 proves a Dead slot is written before it is read: that
+                // write sets its flag, and nothing reads the old one.
+                if (kept && kind == StateSlot::Kind::Dead) continue;
+                set_bit(kept ? unchanged : written, count + r);
             }
         }
         const std::span<std::uint64_t> row(frame_words_.data() + std::size_t{frame_row_[s]} * 2 * frame_width_, 2 * frame_width_);

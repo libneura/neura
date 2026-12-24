@@ -1514,9 +1514,10 @@ public:
 RunResult run(const nvr::Image& image, const Bindings& bindings, std::span<const std::string> arguments,
               RunLimits limits = {}, TaskClock* clock = nullptr);
 
-// Reuses a thread-local Execution across clean single-task requests on the same
-// image with empty arguments, resetting all mutable heap, global, frame, and
+// Reuses an Execution across clean requests on the same image with empty
+// arguments, resetting all mutable heap, global, frame, scheduler and
 // accounting state above the immutable image-constant baseline between runs.
+// An image with tasks is driven as run() drives it, by the reference scheduler.
 // Any trap, collection, identity hash, region/free/alias op, or ineligible
 // configuration discards the cached Execution so the next run starts fresh.
 class ReusableRunner {

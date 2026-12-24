@@ -1865,6 +1865,74 @@ void check_trap(const StartedRun& run, nvm::TrapKind kind, const std::string& de
 
 } // namespace
 
+// A state that a run with started requests left (ReusableRunner): the next run
+// is the run on a new state, whatever the first one had taken, dropped,
+// cancelled or left at its end.
+NEURA_TEST(concurrency, a_run_after_one_with_started_requests_is_a_run_on_a_new_state) {
+    std::vector<std::string> names;
+    for (const auto& file : std::filesystem::directory_iterator(environment.source_dir / "tests" / "backend" /
+                                                                "concurrency-io" / "started")) {
+        names.push_back(file.path().stem().string());
+    }
+    std::sort(names.begin(), names.end());
+    std::size_t kept = 0;
+    for (const auto& name : names) {
+        const auto& image = started_image(environment, name);
+        for (const auto& setting : started_settings()) {
+            nvm::TierOptions options;
+            options.hint_after = options.search_after = options.region_after = options.native_after = 1;
+            nvm::TierCache cache(image, options);
+            const auto run = [&](nvm::ReusableRunner* runner, bool reads_cancellable) {
+                World world;
+                world.state.reads_cancellable = reads_cancellable;
+                nvm::RunLimits limits;
+                limits.max_steps = 20'000; // Some of the programs loop without end.
+                if (runner) {
+                    limits.tier = setting.tier;
+                    limits.jit = setting.jit;
+                    limits.tier_cache = setting.tier == 0 ? nullptr : &cache;
+                } else {
+                    limits.tier = 0;
+                }
+                const auto bindings = world.bind(image);
+                Run done;
+                done.result = runner ? runner->run(image, bindings, limits, &world.clock)
+                                     : nvm::run(image, bindings, {}, limits, &world.clock);
+                done.output = world.console.output() + "\ncompleted " + joined(world.state.completed) + "\ncancelled " +
+                              joined(world.state.cancelled) + "\nclosed " + joined(world.state.closed);
+                return done;
+            };
+            try {
+                nvm::ReusableRunner runner;
+                // The other programs would wait for a read that nothing ends.
+                const bool either = name == "orphan" || name == "loop-drop";
+                for (const bool reads_cancellable : {true, !either, true}) {
+                    const auto expected = run(nullptr, reads_cancellable);
+                    const auto actual = run(&runner, reads_cancellable);
+                    const auto label = name + ", " + setting.label;
+                    check_equal(actual.output, expected.output, label + ": the output");
+                    check_equal(actual.result.completed, expected.result.completed, label + ": the outcome");
+                    check_equal(actual.result.status, expected.result.status, label + ": the status");
+                    check(actual.result.trap.kind == expected.result.trap.kind &&
+                              actual.result.trap.detail == expected.result.trap.detail &&
+                              actual.result.trap.function == expected.result.trap.function &&
+                              actual.result.trap.block == expected.result.trap.block,
+                          label + ": the trap");
+                    check_equal(actual.result.steps, expected.result.steps, label + ": the steps");
+                    check_equal(actual.result.host_requests, expected.result.host_requests, label + ": the requests");
+                    check_equal(actual.result.peak_heap_cells, expected.result.peak_heap_cells, label + ": the peak heap cells");
+                    check_equal(actual.result.peak_pending_requests, expected.result.peak_pending_requests,
+                                label + ": the peak pending requests");
+                    kept += runner.held().handles != 0;
+                }
+            } catch (const std::invalid_argument&) {
+                check(setting.jit == jit::Mode::On, name + ", " + setting.label + ": runs");
+            }
+        }
+    }
+    check(kept > names.size(), "states kept of runs with started requests: " + std::to_string(kept));
+}
+
 NEURA_TEST(concurrency, a_started_request_keeps_its_answer_until_its_task_takes_it) {
     {
         const auto run = started_scenario(environment, "wait-take");

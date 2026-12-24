@@ -65,12 +65,18 @@ func dialer(source string, rcvbuf int) net.Dialer {
 	if source != "" {
 		d.LocalAddr = &net.TCPAddr{IP: net.ParseIP(source)}
 	}
-	if rcvbuf > 0 {
-		d.Control = func(_, _ string, raw syscall.RawConn) error {
-			return raw.Control(func(fd uintptr) {
+	d.Control = func(_, _ string, raw syscall.RawConn) error {
+		return raw.Control(func(fd uintptr) {
+			if source != "" {
+				// Leave the port to connect, which knows the server's port too. bind
+				// would avoid every port that the previous run left in TIME_WAIT.
+				const bindAddressNoPort = 24
+				syscall.SetsockoptInt(int(fd), syscall.IPPROTO_IP, bindAddressNoPort, 1)
+			}
+			if rcvbuf > 0 {
 				syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_RCVBUF, rcvbuf)
-			})
-		}
+			}
+		})
 	}
 	return d
 }

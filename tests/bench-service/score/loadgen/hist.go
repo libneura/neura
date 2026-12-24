@@ -43,6 +43,13 @@ func (h *hist) add(v int64) {
 	}
 }
 
+// touch has the kernel provide the memory now and not during the window.
+func (h *hist) touch() {
+	for i := 0; i < len(h.counts); i += 256 {
+		h.counts[i] = 0
+	}
+}
+
 func (h *hist) merge(o *hist) {
 	for i, c := range o.counts {
 		h.counts[i] += c

@@ -3,12 +3,9 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"encoding/binary"
-	"encoding/hex"
 	"fmt"
 	"net"
 	"strconv"
-	"sync/atomic"
 	"time"
 )
 
@@ -31,46 +28,6 @@ func requestTarget(br *bufio.Reader) ([]byte, error) {
 		if len(h) <= 2 {
 			return target, nil
 		}
-	}
-}
-
-// control is a minimal W1-conformant server for calibrating the generator.
-func control(addr string) error {
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return err
-	}
-	var counter atomic.Uint32
-	fmt.Printf("listening on http://%s\nready\n", ln.Addr())
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			return err
-		}
-		go func() {
-			defer conn.Close()
-			peer, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
-			br := bufio.NewReaderSize(conn, 8192)
-			var out, body []byte
-			for {
-				target, err := requestTarget(br)
-				if err != nil {
-					return
-				}
-				_, query, _ := bytes.Cut(target, []byte("?"))
-				var idb [4]byte
-				binary.BigEndian.PutUint32(idb[:], counter.Add(1))
-				body = fmt.Appendf(body[:0], `{"method":"GET","query":"%s","client":"%s","id":"0123456789abcdef-%s"}`,
-					query, peer, hex.EncodeToString(idb[:]))
-				out = append(out[:0], "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "...)
-				out = strconv.AppendInt(out, int64(len(body)), 10)
-				out = append(out, "\r\n\r\n"...)
-				out = append(out, body...)
-				if _, err := conn.Write(out); err != nil {
-					return
-				}
-			}
-		}()
 	}
 }
 

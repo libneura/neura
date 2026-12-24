@@ -49,6 +49,9 @@ type config struct {
 	servicePID int
 	depPIDs    []int
 	quantum    time.Duration
+	engine     string
+	lanes      int
+	lead       int64 // ns before the window at which a lane reads the CPU counters
 
 	start, wStart, wEnd int64
 }
@@ -57,14 +60,21 @@ type stats struct {
 	sent, completed, ok, rejected, errors, timeouts, expired, overflow, incorrect, late int64
 	statuses                                                                            map[int]int64
 	lat                                                                                 hist
-	disp                                                                                hist
+	disp                                                                                hist // the generator's own delay
+	wait                                                                                hist // due, but the connection was busy
 	class                                                                               [3]struct {
 		sent, ok  int64
 		lat, ttfb hist
 	}
 }
 
-func newStats() *stats { return &stats{statuses: map[int]int64{}} }
+func newStats() *stats {
+	s := &stats{statuses: map[int]int64{}}
+	for _, h := range []*hist{&s.lat, &s.disp, &s.wait} {
+		h.touch()
+	}
+	return s
+}
 
 func (s *stats) merge(o *stats) {
 	s.sent += o.sent
@@ -82,6 +92,7 @@ func (s *stats) merge(o *stats) {
 	}
 	s.lat.merge(&o.lat)
 	s.disp.merge(&o.disp)
+	s.wait.merge(&o.wait)
 	for i := range s.class {
 		s.class[i].sent += o.class[i].sent
 		s.class[i].ok += o.class[i].ok
@@ -103,10 +114,14 @@ func (c *client) exchange(n int64, due int64, index int) {
 	// The socket deadline runs from the send: a slot sent late is counted as
 	// late from its due time below, without losing the connection.
 	resp, res := c.roundTrip(&k, time.Now().Add(cfg.timeout))
-	end := mono()
+	c.account(&k, &resp, res, due, mono(), index)
+}
+
+// account checks the answer to a slot and counts it; index < 0 marks warmup.
+func (c *client) account(k *kind, resp *response, res outcome, due, end int64, index int) {
 	good := false
 	if res == resOK {
-		good, _ = c.verify(&k, &resp)
+		good, _ = c.verify(k, resp)
 	}
 	if k.write {
 		if res == resOK && resp.status == 201 {
@@ -119,7 +134,7 @@ func (c *client) exchange(n int64, due int64, index int) {
 	if index < 0 {
 		return
 	}
-	st := c.st[index]
+	cfg, st := c.cfg, c.st[index]
 	st.sent++
 	st.lat.add(end - due)
 	cl := &st.class[k.class]
@@ -178,28 +193,33 @@ type slot struct {
 }
 
 func openLoop(c *client, slots <-chan slot) {
-	cfg := c.cfg
 	for s := range slots {
-		now := mono()
-		if now-s.due >= int64(cfg.timeout) {
-			if s.index >= 0 {
-				st := c.st[s.index]
-				st.sent++
-				st.expired++
-				st.lat.add(now - s.due)
-				// Which class the slot belonged to is not needed: an expired
-				// slot already fails the run.
-			}
-			c.freeAt = now
-			continue
+		if now := mono(); c.dispatch(s, now) {
+			c.exchange(s.n, s.due, s.index)
 		}
-		ready := max(s.due, c.freeAt)
-		if s.index >= 0 {
-			c.st[s.index].disp.add(now - ready)
-		}
-		c.exchange(s.n, s.due, s.index)
 	}
 	c.drop()
+}
+
+// dispatch counts how late slot s leaves: the time its connection was still
+// busy (the service's doing) and the generator's own delay. It reports false
+// for a slot whose deadline has passed, which is counted and never sent.
+func (c *client) dispatch(s slot, now int64) bool {
+	expired := now-s.due >= int64(c.cfg.timeout)
+	if s.index >= 0 {
+		st := c.st[s.index]
+		ready := max(s.due, c.freeAt)
+		st.wait.add(ready - s.due)
+		st.disp.add(now - ready)
+		if expired {
+			st.sent++
+			st.expired++
+			st.lat.add(now - s.due)
+			// Which class the slot belonged to is not needed: an expired
+			// slot already fails the run.
+		}
+	}
+	return !expired
 }
 
 // pacer releases slot n to connection n % conns at its due time. It waits on a
@@ -248,23 +268,55 @@ func pacer(cfg *config, chans []chan slot, lost []*stats) {
 	}
 }
 
+// runClients is the goroutine-per-connection engine.
+func runClients(cfg *config, clients []*client, lost []*stats) {
+	var wg sync.WaitGroup
+	time.Sleep(time.Duration(cfg.start - mono()))
+	if !cfg.open {
+		for _, c := range clients {
+			wg.Add(1)
+			go func() { defer wg.Done(); closedLoop(c) }()
+		}
+	} else {
+		top := 0.0
+		for _, p := range cfg.phases {
+			top = max(top, p.rate)
+		}
+		chans := make([]chan slot, cfg.conns)
+		depth := int(top*(cfg.timeout+time.Second).Seconds())/cfg.conns + 1024
+		for i := range chans {
+			chans[i] = make(chan slot, depth)
+			wg.Add(1)
+			go func() { defer wg.Done(); openLoop(clients[i], chans[i]) }()
+		}
+		wg.Add(1)
+		go func() { defer wg.Done(); pacer(cfg, chans, lost) }()
+	}
+	wg.Wait()
+}
+
 type snapshot struct {
 	gen     time.Duration
 	busy    int64
 	total   int64
 	service int64
 	dep     int64
+	steal   int64 // ms over all CPUs of the machine
+	began   int64 // mono ns; reading it all takes milliseconds
+	ended   int64
 }
 
 func takeSnapshot(cfg *config, cpus []int) snapshot {
-	s := snapshot{gen: rusageSelf()}
+	s := snapshot{began: mono(), gen: rusageSelf()}
 	s.busy, s.total = cpuTicks(cpus)
+	s.steal = stealMillis()
 	if cfg.servicePID > 0 {
 		s.service = sampleTree(cfg.servicePID).total
 	}
 	for _, p := range cfg.depPIDs {
 		s.dep += sampleTree(p).total
 	}
+	s.ended = mono()
 	return s
 }
 
@@ -303,7 +355,9 @@ func summary(s *stats, seconds float64, rate float64) map[string]any {
 		"max_ms": round3(float64(s.lat.max) / 1e6), "failure_fraction": float64(failed) / float64(max(1, s.sent)),
 	}
 	if rate > 0 {
-		m["dispatch_p99_ms"] = s.disp.pct(0.99)
+		m["dispatch_p50_ms"], m["dispatch_p99_ms"] = s.disp.pct(0.50), s.disp.pct(0.99)
+		m["dispatch_max_ms"] = round3(float64(s.disp.max) / 1e6)
+		m["conn_wait_p99_ms"], m["conn_wait_max_ms"] = s.wait.pct(0.99), round3(float64(s.wait.max)/1e6)
 	}
 	for i, name := range []string{"", "fast", "paced"} {
 		if i > 0 && s.class[i].sent > 0 {
@@ -326,11 +380,37 @@ func fatal(err error) {
 	}
 }
 
+// engineModes says in the output how each -engine waits.
+var engineModes = map[string]string{"poll": "loop, never sleeps", "wait": "loop, sleeps until the next event", "net": "goroutine per connection"}
+
+// chooseEngine settles -engine auto. A stream has paced readers, which only
+// the goroutine engine has. The database and the origins of W2, W3 and W7
+// share the generator's CPUs, so nothing may poll there without a pause.
+func (cfg *config) chooseEngine() error {
+	stream := cfg.workload == "w9" || cfg.workload == "w10"
+	switch cfg.engine {
+	case "auto":
+		cfg.engine = map[string]string{"w1": "poll", "w2": "poll", "w3": "net", "w4": "poll", "w7": "wait", "w8": "poll"}[cfg.workload]
+		if cfg.engine == "" {
+			cfg.engine = "net"
+		}
+	case "net":
+	case "poll", "wait":
+		if stream {
+			return fmt.Errorf("%s needs -engine net", cfg.workload)
+		}
+	default:
+		return fmt.Errorf("unknown engine %q", cfg.engine)
+	}
+	return nil
+}
+
 func main() {
 	cfg := &config{}
 	var mode, keyFile, phases string
 	var warmup, duration, rate float64
 	var level int
+	var inject faults
 	var depPIDs listFlag
 	flag.StringVar(&mode, "mode", "load", "load | control (W1 calibration server) | origins (W3 downstreams) | idle (W5)")
 	flag.StringVar(&cfg.addr, "addr", "127.0.0.1:8080", "server address")
@@ -341,6 +421,11 @@ func main() {
 	flag.Float64Var(&rate, "rate", 0, "0 = closed loop; >0 = open-loop arrivals/s")
 	flag.StringVar(&phases, "phases", "", "open loop rate:seconds,... instead of -rate and -duration")
 	flag.DurationVar(&cfg.timeout, "timeout", 100*time.Millisecond, "request deadline from the scheduled arrival")
+	flag.StringVar(&cfg.engine, "engine", "auto", "poll (one polling loop per CPU), wait (the same, sleeping when idle), net (a goroutine per connection) or auto")
+	flag.DurationVar(&inject.delay, "control-delay", 0, "control mode: extra delay of every -control-delay-every'th answer")
+	flag.Int64Var(&inject.every, "control-delay-every", 0, "control mode: 0 = delay none")
+	flag.DurationVar(&inject.pause, "control-pause", 0, "control mode: stand still this long every -control-pause-every")
+	flag.DurationVar(&inject.pauseEvery, "control-pause-every", time.Second, "control mode")
 	flag.DurationVar(&cfg.quantum, "pacer-quantum", 50*time.Microsecond, "minimum spacing of pacer wakeups")
 	flag.StringVar(&keyFile, "keys", "", "synthetic W8 key file")
 	flag.Int64Var(&cfg.idBase, "id-base", 0, "W7: first key")
@@ -352,7 +437,8 @@ func main() {
 	runtime.GOMAXPROCS(runtime.NumCPU()) // the CPU set we are pinned to
 	switch mode {
 	case "control":
-		fatal(control(cfg.addr))
+		fatal(control(cfg.addr, inject))
+		return
 	case "origins":
 		fatal(origins())
 	}
@@ -386,6 +472,8 @@ func main() {
 		idle(cfg, level)
 		return
 	}
+	cfg.lanes = min(runtime.NumCPU(), cfg.conns)
+	fatal(cfg.chooseEngine())
 
 	clients := make([]*client, cfg.conns)
 	for i := range clients {
@@ -395,7 +483,15 @@ func main() {
 			fatal(clients[i].connect(0))
 		}
 	}
-	cfg.start = mono() + int64(20*time.Millisecond)
+	var memBefore, memAfter runtime.MemStats
+	runtime.ReadMemStats(&memBefore)
+	cpus := parseCPUList(allowedCPUs())
+	// Twice what reading the CPU counters takes, by a rehearsal, and a bit. The
+	// rehearsal meets an idle service: under load the same read took 16 ms
+	// where the rehearsal took 2, so the lead is at least 40 ms.
+	rehearsal := takeSnapshot(cfg, cpus)
+	cfg.lead = max(2*(rehearsal.ended-rehearsal.began)+3e6, int64(40*time.Millisecond))
+	cfg.start = mono() + int64(20*time.Millisecond) + cfg.lead
 	cfg.wStart = cfg.start + int64(cfg.warmup)
 	at := cfg.wStart
 	for _, p := range cfg.phases {
@@ -404,46 +500,31 @@ func main() {
 	}
 	cfg.wEnd = at
 
-	cpus := parseCPUList(allowedCPUs())
 	var before, after snapshot
-	var sampler sync.WaitGroup
-	sampler.Add(1)
-	go func() {
-		defer sampler.Done()
-		time.Sleep(time.Duration(cfg.wStart - mono()))
-		before = takeSnapshot(cfg, cpus)
-		time.Sleep(time.Duration(cfg.wEnd - mono()))
-		after = takeSnapshot(cfg, cpus)
-	}()
-
 	lost := []*stats{}
 	for range cfg.phases {
 		lost = append(lost, newStats())
 	}
-	var wg sync.WaitGroup
-	time.Sleep(time.Duration(cfg.start - mono()))
-	if !cfg.open {
-		for _, c := range clients {
-			wg.Add(1)
-			go func() { defer wg.Done(); closedLoop(c) }()
-		}
+	var lanes []*lane
+	if cfg.engine != "net" {
+		var err error
+		lanes, err = runLanes(cfg, clients, cpus, func() { before = takeSnapshot(cfg, cpus) })
+		fatal(err)
 	} else {
-		top := 0.0
-		for _, p := range cfg.phases {
-			top = max(top, p.rate)
-		}
-		chans := make([]chan slot, cfg.conns)
-		depth := int(top*(cfg.timeout+time.Second).Seconds())/cfg.conns + 1024
-		for i := range chans {
-			chans[i] = make(chan slot, depth)
-			wg.Add(1)
-			go func() { defer wg.Done(); openLoop(clients[i], chans[i]) }()
-		}
-		wg.Add(1)
-		go func() { defer wg.Done(); pacer(cfg, chans, lost) }()
+		var sampler sync.WaitGroup
+		sampler.Add(1)
+		go func() {
+			defer sampler.Done()
+			time.Sleep(time.Duration(cfg.wStart - cfg.lead - mono()))
+			before = takeSnapshot(cfg, cpus)
+		}()
+		runClients(cfg, clients, lost)
+		sampler.Wait()
 	}
-	wg.Wait()
-	sampler.Wait()
+	// Every answer is in, which can be a little before the end of the window.
+	time.Sleep(time.Duration(cfg.wEnd - mono()))
+	after = takeSnapshot(cfg, cpus)
+	runtime.ReadMemStats(&memAfter)
 	var pss int64
 	if cfg.servicePID > 0 {
 		pss = treePSS(cfg.servicePID)
@@ -455,8 +536,17 @@ func main() {
 	seconds := 0.0
 	for p, ph := range cfg.phases {
 		total := lost[p]
+		merged := map[*stats]bool{} // the clients of a lane share theirs
 		for _, c := range clients {
-			total.merge(c.st[p])
+			if !merged[c.st[p]] {
+				merged[c.st[p]] = true
+				total.merge(c.st[p])
+			}
+		}
+		if cfg.open { // every arrival of the plan ends in exactly one count
+			if planned := newSchedule(cfg).parts[p+1].count; total.sent != planned || total.lat.n != planned {
+				fatal(fmt.Errorf("phase %d: %d slots planned, %d counted, %d latencies", p, planned, total.sent, total.lat.n))
+			}
 		}
 		results = append(results, summary(total, ph.duration.Seconds(), ph.rate))
 		measured += total.sent
@@ -468,10 +558,10 @@ func main() {
 		confirmed += c.tot.confirmed
 		uncertain += c.tot.uncertain
 	}
-	out := []kv{{"workload", cfg.workload}, {"conns", cfg.conns}, {"warmup_s", warmup}, {"seconds", seconds}}
+	out := []kv{{"workload", cfg.workload}, {"conns", cfg.conns}, {"engine", cfg.engine}, {"engine_mode", engineModes[cfg.engine]}, {"gen_threads", cfg.lanes}, {"warmup_s", warmup}, {"seconds", seconds}}
 	for _, k := range []string{"offered", "sent", "ok", "ok_per_second", "rejected", "errors", "timeouts", "expired",
 		"overflow", "incorrect", "late", "statuses", "p50_ms", "p99_ms", "p999_ms", "max_ms", "failure_fraction",
-		"dispatch_p99_ms", "fast", "paced"} {
+		"dispatch_p50_ms", "dispatch_p99_ms", "dispatch_max_ms", "conn_wait_p99_ms", "conn_wait_max_ms", "fast", "paced"} {
 		if v, present := results[0][k]; present {
 			out = append(out, kv{k, v})
 		}
@@ -479,24 +569,47 @@ func main() {
 	if len(results) > 1 {
 		out = append(out, kv{"phases", results})
 	}
+	// The counters were read a little before and after the window.
+	inWindow := seconds / (float64(after.began-before.began) / 1e9)
 	perRequest := func(ticks int64) any {
 		// Per correct answer: rejections must not make a request look cheap.
 		if ok == 0 {
 			return nil
 		}
-		return round3(float64(ticks) * 1000 / clkTck() / float64(ok))
+		return round3(float64(ticks) * inWindow * 1000 / clkTck() / float64(ok))
 	}
-	own := (after.gen - before.gen).Seconds()
+	if lanes != nil {
+		var read, turns hist
+		var busy int64
+		for _, l := range lanes {
+			read.merge(&l.read)
+			turns.merge(&l.turns)
+			busy += l.busy
+		}
+		// How late an answer can have been read, and how much of the loops'
+		// time was work: the polling itself always fills the CPUs.
+		out = append(out, kv{"read_delay_p99_ms", read.pct(0.99)}, kv{"read_delay_max_ms", round3(float64(read.max) / 1e6)})
+		if cfg.engine == "poll" {
+			out = append(out, kv{"gen_loop_max_ms", round3(float64(turns.max) / 1e6)},
+				kv{"gen_work_fraction", round3(float64(busy) / 1e9 / seconds / float64(len(lanes)))})
+		}
+	}
+	out = append(out, kv{"steal_ms", after.steal - before.steal}, kv{"snapshots_ms", [2][2]float64{ // from the start of the window
+		{round3(float64(before.began-cfg.wStart) / 1e6), round3(float64(before.ended-cfg.wStart) / 1e6)},
+		{round3(float64(after.began-cfg.wStart) / 1e6), round3(float64(after.ended-cfg.wStart) / 1e6)}}},
+		kv{"snapshot_in_window", before.ended > cfg.wStart || after.began < cfg.wEnd},
+		kv{"gen_gc_runs", memAfter.NumGC - memBefore.NumGC}, kv{"gen_gc_pause_ms", round3(float64(memAfter.PauseTotalNs-memBefore.PauseTotalNs) / 1e6)})
+	own := (after.gen - before.gen).Seconds() * inWindow
 	out = append(out, kv{"gen_cpu_cores", round3(own / seconds)},
 		kv{"gen_cpus_busy", round3(float64(after.busy-before.busy) / float64(max(1, after.total-before.total)))})
 	if cfg.servicePID > 0 {
 		out = append(out, kv{"service_cpu_ms_per_request", perRequest(after.service - before.service)},
-			kv{"service_cpu_cores", round3(float64(after.service-before.service) / clkTck() / seconds)},
+			kv{"service_cpu_cores", round3(float64(after.service-before.service) * inWindow / clkTck() / seconds)},
 			kv{"service_pss_kib", pss})
 	}
 	if len(cfg.depPIDs) > 0 {
 		out = append(out, kv{"dep_cpu_ms_per_request", perRequest(after.dep - before.dep)},
-			kv{"dep_cpu_cores", round3(float64(after.dep-before.dep) / clkTck() / seconds)})
+			kv{"dep_cpu_cores", round3(float64(after.dep-before.dep) * inWindow / clkTck() / seconds)})
 	}
 	if cfg.workload == "w7" {
 		out = append(out, kv{"confirmed_all", confirmed}, kv{"uncertain_all", uncertain})

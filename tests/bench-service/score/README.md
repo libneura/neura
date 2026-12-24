@@ -8,6 +8,7 @@ voids the results collected under it (each result records its hash).
   loop, latency from the scheduled arrival, every response checked against
   its own oracle. `-mode control` calibrates it, `-mode origins` serves the
   W3 downstreams, `-mode idle` is the W5 epoch.
+  See "The generator" below.
 - `score.py`: `prepare`, `run`, `report`.
 
 ```sh
@@ -72,6 +73,125 @@ Neura's), each side sized on W5 itself for the smallest total.
 W9 has its own warmup (3 s) and window (6 s), longer than a paced stream.
 In-process is also sized with 1 and 2 event loops where the host has
 `--in-process-executors`.
+
+### The generator
+
+`-engine` selects how it drives the connections; the output names it
+(`engine`, `engine_mode`), and both sides of a comparison must use the same.
+There is one loop, or for `net` one scheduler slot, per CPU that the process
+may use (`gen_threads`):
+
+- `poll`: one loop per CPU owns its connections and never sleeps.
+- `wait`: the same loop, but it sleeps in `epoll_pwait2` until the next slot
+  is due or an answer arrives, which leaves the CPU to a dependency.
+- `net`: a goroutine per connection (paced readers, streams, W9 and W10).
+
+Every slot is counted: answered, wrong, refused, timed out, or expired before
+it could be sent. The run fails if planned and counted slots differ. Latency
+runs from the scheduled time. What is not the service's doing is shown apart:
+
+- `dispatch_p50/p99/max_ms`: from the moment the slot was due and its
+  connection free to the send.
+- `conn_wait_p99/max_ms`: how long due slots waited for a busy connection.
+- `read_delay_p99/max_ms`: upper bound of how late an answer was read.
+- `gen_loop_max_ms`: longest turn of the loop, that is, its longest absence.
+- `steal_ms`, `gen_gc_runs`, `gen_gc_pause_ms`.
+- `snapshots_ms`: begin and end of the two readings of the CPU counters, from
+  the start of the window. They take milliseconds, so they lie outside it;
+  `snapshot_in_window` is true if one did not. The CPU figures are scaled to
+  the window.
+
+`-mode control` is a W1 server that does nothing and sleeps between requests. It can be told to be
+slow (`-control-delay`, `-control-delay-every`, `-control-pause`,
+`-control-pause-every`), so that the generator's figures can be checked
+against known delays; on SIGTERM it prints how many requests it served.
+
+### How the engine of each workload is chosen
+
+Fixed on 22 December 2026, before the windows it is applied to. W1 uses
+`poll` with two threads, decided earlier from its control. W9 and W10 use
+`net`, the only engine with paced readers. For the others, at least eight
+windows per engine in rotated order, and nothing measured on Neura or Java:
+
+1. Dispatch p99 against the control server is within a tenth of the
+   workload's limit in every window. If no engine manages that, the one with
+   the most such windows stays. This does not make the workload measurable:
+   the control rule of the plan still decides that, and it is reported as
+   open.
+2. Among those, the lowest median p99 wins. For W4 and W8 it is the control's
+   response p99. For W2, W3 and W7 it is the p99 of the dependency, asked
+   directly by a separate client on the service's CPUs at a low rate, while
+   the engine drives the control server beside it. The same probe without a
+   generator gives the zero.
+3. If the engines do not differ significantly (Mann-Whitney over the windows,
+   p > 0.05), W4 and W8 take `poll` and W2, W3 and W7 take `wait`, which uses
+   less of the CPUs that the dependency needs.
+
+One engine per workload, the same for every service. `steal_ms` is published
+per window; no window is dropped for it.
+
+What it gave, from two holds of eight windows each (dispatch from the first;
+the dependency's p99 from the second, medians in ms; first row: no generator):
+
+| | W2, PostgreSQL read | W3, origins | W7, PostgreSQL write |
+| --- | ---: | ---: | ---: |
+| none | 1.5 | 3.4 | 4.5 |
+| `net` | 1.1 | 2.4 | 4.8 |
+| `wait` | 1.4 | 3.1 | 4.8 |
+| `poll` | 4.3 | 5.9 | 9.3 |
+
+W3 takes `net` (`poll` against `net`: p = 0.005). W7 takes `wait`: all three
+passed the first step and no pair differed significantly. W4 and W8 take
+`poll`, the only one on time in all eight windows. W2 would take `poll`,
+because `net` was late in one window of eight (1.7 ms, limit 1 ms).
+
+#### Amended for W2, after the second hold had been seen
+
+Written on 22 December 2026, before the hold it is applied to. In the second
+hold `net` was on time in eight of eight windows and `poll` in seven, 15 of 16
+each over both. So a single window had decided the first step and kept the
+second from counting what `poll` costs PostgreSQL. The change was made
+knowing these numbers, and it is not neutral in effect: `net` probably helps
+Neura more than Java as long as Neura needs more round trips per request (four
+against one on the build measured). Both services always get the same engine.
+
+1. One new hold: `net`, `poll` and no generator beside PostgreSQL, 16 windows
+   each, in alternating order, no service under test. Nothing from the two
+   earlier holds is used again.
+2. An engine qualifies with at most 2 late windows of 16. If a window exceeds
+   the plan's limit for CPU used outside the hold, that round is repeated for
+   all three rows, never for one alone; after eight repeats the hold is
+   invalid. The plan has no such limit for steal, which is only reported.
+3. Among those that qualify, the lower median p99 of PostgreSQL wins if
+   p < 0.05 (Mann-Whitney); otherwise `poll` stays. If none qualifies, W2 is
+   open.
+4. One run. Its result stands, whichever it is, unless the hold was invalid by
+   point 2.
+
+### Can this machine measure it? Run the control first
+
+The control answers how late a server that does nothing already is. If it
+does not pass, the limit cannot be judged on that machine, for either side.
+On the 4-CPU virtual machine of 22 December 2026 (service on CPUs 0-1,
+generator on 2-3) it mostly fails for W1. `poll` against a server that does
+nothing, nine windows of 2 s per rate, median and range in ms:
+
+| requests/s | response p99 | dispatch p99 |
+| ---: | ---: | ---: |
+| 5,000 | 1.6 (0.32-6.1) | 0.12 (0.03-1.9) |
+| 20,000 | 0.75 (0.17-4.8) | 0.11 (0.05-1.1) |
+| 40,000 | 2.1 (0.92-10.7) | 0.18 (0.09-0.27) |
+| 60,000 | 5.2 (1.6-101) | 0.16 (0.08-0.35) |
+
+W1 allows 2 ms, and its control 0.5 ms. Response p99 rose with the time the
+hypervisor took the CPUs away (`steal_ms`; rank correlation 0.86 at 5,000/s and
+0.84 at 20,000/s, weaker at higher rates and in another run). Keeping the
+service's CPUs from halting, a shorter scheduling slice and a server that never
+sleeps did not help; real-time priority made it worse, because the kernel then
+leaves the CPU idle for 50 ms of every second.
+
+Two settings of the machine matter: `kernel.sched_autogroup_enabled` must be
+0, or nice has no effect between sessions, and nothing else may run.
 
 One-shot has one round, the other engines three (more while the interval
 of the in-process score is wider than +/-7%). The interval uses Student's t

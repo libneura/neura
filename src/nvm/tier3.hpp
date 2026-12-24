@@ -377,7 +377,8 @@ struct StateSlot {
         Value,
         Const,
         // A scalar that the reference continuation cannot read before replacing.
-        // Recovery leaves its physical value word alone.
+        // Its physical value word keeps what it held; recovery clears one that
+        // was not initialized before.
         Dead,
     };
     Kind kind = Kind::Unchanged;

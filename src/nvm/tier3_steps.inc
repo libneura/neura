@@ -387,8 +387,13 @@
             slots[i] = slot.value;
         }
         const auto& flag = state.flags[i];
+        const auto before = initialized[i];
         if (flag.kind == tier3::StateFlag::Kind::One) initialized[i] = 1;
         else if (flag.kind == tier3::StateFlag::Kind::Value) initialized[i] = static_cast<std::uint8_t>(values[flag.value] & 1U);
+        // A frame that native code pushed has what the stack held before in
+        // the word of a slot never written. Marked initialized, such a word
+        // could be wider than its slot, and tier3_admit would refuse the frame.
+        if (slot.kind == tier3::StateSlot::Kind::Dead && before == 0) slots[i] = 0;
     }
 
     // What the state's frame levels say to write into a frame: the slots and

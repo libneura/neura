@@ -126,6 +126,31 @@ std::uint32_t ServerExchange::respond_fields(std::uint32_t status, std::span<con
     return respond(status, headers, body, complete);
 }
 
+namespace {
+
+// A service whose function writes its answer over an earlier one
+// (HostService::answer). A type of its own, because a one-shot worker builds
+// every service of the registry: FunctionService stays as small as it is.
+template <typename Fill>
+class FillingService final : public HostService {
+public:
+    FillingService(HostSignature signature, Fill fill) : signature_(std::move(signature)), fill_(std::move(fill)) {}
+    const HostSignature& signature() const override { return signature_; }
+    HostCompletion invoke(const HostRequest& request) override {
+        HostCompletion completion;
+        fill_(request, completion);
+        return completion;
+    }
+    void answer(const HostRequest& request, HostCompletion& completion) override { fill_(request, completion); }
+    bool in_place() const override { return true; }
+
+private:
+    HostSignature signature_;
+    Fill fill_;
+};
+
+} // namespace
+
 struct ApplicationServices::State {
     enum class Response { None, Head, Ended };
     ServerExchange* exchange = nullptr;
@@ -150,13 +175,16 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
     };
     // A service native code may have answered from inside itself: it reads or
     // changes the exchange and calls nothing of the run (HostService::in_place).
-    const auto add_in_place = [this](HostSignature signature, auto handler) {
+    const auto add_filling = [this](HostSignature signature, auto fill) {
+        services_.push_back(std::make_unique<FillingService<decltype(fill)>>(std::move(signature), std::move(fill)));
+    };
+    const auto add_in_place = [this](HostSignature signature, FunctionService::Handler handler) {
         auto service = std::make_unique<FunctionService>(std::move(signature), std::move(handler));
         service->set_in_place(true);
         services_.push_back(std::move(service));
     };
 
-    add_in_place(signature("neura.http.server.next", {},
+    add_filling(signature("neura.http.server.next", {},
                   tuple({uint32(), text(), text(), text(), header_list(), int64(), text(), text(), int64()})),
         [state](const HostRequest&, HostCompletion& completion) {
             const auto refuse = [&](std::uint32_t code) { completion = fail(code); };
@@ -200,7 +228,7 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
                 int64_value(request->deadline)}));
         });
 
-    add_in_place(signature("neura.http.server.body.read", {int32()}, byte_list()), [state](const HostRequest& request, HostCompletion& completion) {
+    add_filling(signature("neura.http.server.body.read", {int32()}, byte_list()), [state](const HostRequest& request, HostCompletion& completion) {
         const auto refuse = [&](std::uint32_t code) { completion = fail(code); };
         if (!state->http_server) return refuse(host_error::capability_denied);
         if (!state->assigned) return refuse(host_error::invalid_input);
@@ -248,7 +276,7 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
         return code == 0 ? HostCompletion::ok() : fail(code);
     });
 
-    add_in_place(signature("neura.app.config", {text()}, tuple({boolean(), text()})),
+    add_filling(signature("neura.app.config", {text()}, tuple({boolean(), text()})),
                  [state](const HostRequest& request, HostCompletion& completion) {
         if (!state->app) {
             completion = denied();

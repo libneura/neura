@@ -1254,7 +1254,14 @@ private:
         const auto steps = kernel ? std::optional<Gpr>(gpr(*kernel)) : std::nullopt;
         cold_.push_back([this, again, full, fail, steps, pending = pending_] {
             a_.bind(full);
-            if (steps) a_.mov(S64, Mem::at(context, off::K), *steps);
+            if (steps) {
+                // The room is for C with the context's K taken off: it goes
+                // with K, for code that goes on without more room.
+                a_.mov(S64, scratch, Mem::at(context, off::K));
+                a_.alu(Alu::sub, S64, scratch, *steps);
+                a_.alu(Alu::add, S64, Mem::at(context, off::room), scratch);
+                a_.mov(S64, Mem::at(context, off::K), *steps);
+            }
             if (pending == 0) {
                 a_.mov(S64, Mem::at(context, off::C), counter);
             } else {

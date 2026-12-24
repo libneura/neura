@@ -1816,7 +1816,6 @@ private:
                        exit.arguments.size() == 1 && exit.arguments[0].type < (1U << 24) &&
                        exit.immediate < image_.layouts.size() && image_.layouts[exit.immediate].fields.size() == 2) {
                 fast_spec = pack(FastOpKind::TextFromUtf8, exit.immediate, exit.arguments[0].type);
-                f_->utf8_texts[exit.immediate] = image_.layouts[exit.immediate].fields[1];
             } else if (exit.operation == nvr::StateOp::ConstructText && arguments.size() == 1 &&
                        !exit.arguments.empty() && exit.immediate < image_.types.size() &&
                        exit.arguments[0].type < (std::uint32_t{1} << 20)) {

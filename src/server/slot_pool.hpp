@@ -47,7 +47,12 @@ private:
 // Slots are built when no free one exists, and never otherwise: while callers
 // hold a permit from before take() until after give() or discard(), there are
 // never more slots than permits.
-template <typename Slot>
+struct NoSlotPoolProbe {
+    static void cell_searched(std::size_t) {}
+};
+
+// A test's `Probe` is told of each cell that take() finds empty.
+template <typename Slot, typename Probe = NoSlotPoolProbe>
 class SlotPool {
 public:
     SlotPool() = default;
@@ -76,6 +81,7 @@ public:
             }
             for (auto& cell : cells_) {
                 if (auto* slot = cell.free.exchange(nullptr, std::memory_order_seq_cst)) return std::unique_ptr<Slot>(slot);
+                Probe::cell_searched(static_cast<std::size_t>(&cell - cells_.data()));
             }
             rest_.reserve(built_ + 1); // Room for every slot, so give() cannot fail.
             ++built_;

@@ -700,7 +700,13 @@ public:
     [[gnu::noinline]] void wait(int timeout_ms, [[maybe_unused]] IoBackend backend) {
         if (descriptors_.empty()) return;
 #ifdef __linux__
-        if (backend == IoBackend::Epoll) {
+        // A set pays when descriptors stay in it between checks. One without a
+        // lease is entered again at each check, and one that was closed
+        // meanwhile ends the whole set.
+        const bool few_unleased = descriptors_.size() <= 64 && std::ranges::any_of(entry_of_, [](const auto& entry) {
+            return !entry.second.provider || entry.second.provider->descriptor_lease.expired();
+        });
+        if (backend == IoBackend::Epoll && !few_unleased) {
             thread_local EpollSet set;
             if (set.wait(descriptors_, entry_of_, timeout_ms)) return;
         } else if (backend == IoBackend::IoUring) {

@@ -16,6 +16,7 @@
 #include "app/project.hpp"
 #include "cli/tool.hpp"
 #include "platform/text.hpp"
+#include "util/detached_thread.hpp"
 #include "project/files.hpp"
 #include "tooling/json.hpp"
 
@@ -129,12 +130,12 @@ bool stop_on_console_event(platform::ConsoleEvent event) {
 void watch_input() {
     const HANDLE input = ::GetStdHandle(STD_INPUT_HANDLE);
     if (input == nullptr || input == INVALID_HANDLE_VALUE || ::GetFileType(input) == FILE_TYPE_UNKNOWN) return;
-    std::thread([input] {
+    util::start_detached([input] {
         char buffer[256];
         std::error_code error;
         while (platform::read_some(input, buffer, sizeof buffer, error) > 0) {}
         stop_requested = 1;
-    }).detach();
+    });
 }
 #else
 volatile std::sig_atomic_t stop_requested = 0;

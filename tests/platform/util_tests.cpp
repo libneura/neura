@@ -1,24 +1,50 @@
 // Unit tests of the portable helpers in src/util that the Windows port added:
 // the 128-bit integers of util/int128.hpp and the line-ending helpers of
-// util/line_endings.hpp.
+// util/line_endings.hpp; and the detached threads of util/detached_thread.hpp.
 //
-// Usage: neura_util_tests <int128|line-endings>
+// Usage: neura_util_tests <int128|line-endings|detached-thread>
 //
 // Int128 is __int128 on GCC and Clang and a struct on MSVC and clang-cl, so
 // the expected values are exact constants, not results of another 128-bit
 // implementation. Cases that are undefined for the built-in type (the minimum
 // divided by -1) run only against the struct.
 
+#include "util/detached_thread.hpp"
 #include "util/int128.hpp"
 #include "util/line_endings.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <thread>
+
+#ifdef NEURA_TEST_WRAP_THREADS
+#include <cerrno>
+#include <pthread.h>
+
+// Linked with --wrap: pthread_create reports `create_error` when it is set,
+// and otherwise notes whether the thread is created detached.
+namespace {
+std::atomic<int> create_error{0};
+std::atomic<int> created_detached{0}, created_joinable{0};
+} // namespace
+extern "C" int __real_pthread_create(pthread_t*, const pthread_attr_t*, void* (*)(void*), void*);
+extern "C" int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* attributes, void* (*run)(void*), void* argument) {
+    if (const int error = create_error.load()) return error;
+    int state = PTHREAD_CREATE_JOINABLE;
+    if (attributes) ::pthread_attr_getdetachstate(attributes, &state);
+    ++(state == PTHREAD_CREATE_DETACHED ? created_detached : created_joinable);
+    return __real_pthread_create(thread, attributes, run, argument);
+}
+#endif
 
 namespace {
 
@@ -212,11 +238,49 @@ void test_line_endings() {
     check(!only_line_endings_differ("a\r\n", "a"), "a missing line ending");
 }
 
+// Counts its calls and its destruction; a moved-from one counts as nothing.
+struct Work {
+    std::shared_ptr<std::atomic<int>> calls, ended;
+    std::unique_ptr<int> only_movable = std::make_unique<int>(0);
+    Work(std::shared_ptr<std::atomic<int>> c, std::shared_ptr<std::atomic<int>> e) : calls(std::move(c)), ended(std::move(e)) {}
+    Work(Work&&) = default;
+    ~Work() {
+        if (ended) ++*ended;
+    }
+    void operator()() { ++*calls; }
+};
+
+void test_detached_thread() {
+    using neura::util::start_detached;
+    constexpr int threads = 200;
+    const auto calls = std::make_shared<std::atomic<int>>(0), ended = std::make_shared<std::atomic<int>>(0);
+    for (int i = 0; i < threads; ++i) start_detached(Work(calls, ended));
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (ended->load() < threads && std::chrono::steady_clock::now() < end)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    check(calls->load() == threads, "each work is called once");
+    check(ended->load() == threads, "each work is destroyed once");
+#ifdef NEURA_TEST_WRAP_THREADS
+    check(created_detached.load() == threads && created_joinable.load() == 0, "each thread is created detached");
+    create_error = EAGAIN;
+    int reported = 0;
+    try {
+        start_detached(Work(calls, ended));
+    } catch (const std::system_error& error) {
+        reported = error.code().value();
+    }
+    create_error = 0;
+    check(reported == EAGAIN, "a thread that cannot be started is reported");
+    check(calls->load() == threads, "its work is not called");
+    check(ended->load() == threads + 1, "its work is destroyed");
+#endif
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc != 2) {
-        std::cerr << "usage: neura_util_tests <int128|line-endings>\n";
+        std::cerr << "usage: neura_util_tests <int128|line-endings|detached-thread>\n";
         return 2;
     }
     const std::string_view suite = argv[1];
@@ -228,6 +292,8 @@ int main(int argc, char** argv) {
         test_comparisons();
     } else if (suite == "line-endings") {
         test_line_endings();
+    } else if (suite == "detached-thread") {
+        test_detached_thread();
     } else {
         std::cerr << "neura_util_tests: unknown suite '" << suite << "'\n";
         return 2;

@@ -906,7 +906,10 @@ NEURA_TEST(jit, tier_3_inline_gc_barriers) {
         context.next_collection = &next;
         const auto result = run_with_context(context, *compiled.program,
             {entry(receiver), reinterpret_cast<std::uintptr_t>(&slot), entry(bag), fresh});
-        check(result.left_at == 9 && context.fast_appends == 1 && live == 5 && peak == live, "inline append ran");
+        check(result.left_at == 9 && context.fast_appends == 1 && live == 5, "inline append ran");
+        // The peak word is brought up to date only where live cells fall
+        // (Context::peak_cells): an append leaves it as it was.
+        check(peak == 4, "an inline append leaves the peak for the next fall of live cells to settle");
         check(heap.field(heap.find(receiver), 0) == fresh && slot == fresh &&
               heap.length(heap.find(bag)) == 1 && heap.element(heap.find(bag), 0) == fresh, "all three stores committed");
         const bool tracked = t3::concurrent_variant(variant);
@@ -917,6 +920,51 @@ NEURA_TEST(jit, tier_3_inline_gc_barriers) {
     for (const auto variant : {t3::Variant::Standard, t3::Variant::Concurrent, t3::Variant::ConcurrentSparse}) {
         exercise(variant, false);
         exercise(variant, true);
+    }
+}
+
+// Machine code raises the live cells without the peak
+// (t3::Context::peak_cells), so what lowers them takes the peak first: an
+// inlined frame's cells count in the peak after the frame has gone, and a
+// peak that is already higher stays.
+NEURA_TEST(jit, tier_3_frames_that_leave_settle_the_peak_of_the_live_cells) {
+    if (!native_runs()) return;
+    Builder b(1);
+    b.f.variant = t3::Variant::Tasks;
+    const auto counter = b.value(0, t3::Op::EntryCounter, 64);
+    t3::Inst jump;
+    jump.op = t3::Op::Jump;
+    b.add(0, jump);
+    t3::Inst enter;
+    enter.op = t3::Op::FrameEnter;
+    enter.flags = t3::Effect | t3::Checked | t3::Charged;
+    enter.imm = 7;
+    enter.state = b.state(counter, 0);
+    b.add(1, enter);
+    t3::Inst gone;
+    gone.op = t3::Op::FrameLeave;
+    gone.flags = t3::Effect;
+    gone.imm = 7;
+    b.add(1, gone);
+    t3::Inst leave;
+    leave.op = t3::Op::Leave;
+    leave.operands[0] = counter;
+    leave.imm = 9;
+    b.add(1, leave);
+    const auto compiled = compile(std::move(b.f));
+    check(compiled.program != nullptr, "the frame's cells compile: " + compiled.failure);
+    for (const std::uint64_t before : {4, 10, 11, 12, 40}) {
+        std::uint64_t live = 4, peak = before, next = 100;
+        t3::Context context;
+        context.fast_allocation = 1;
+        context.live_cells = &live;
+        context.peak_cells = &peak;
+        context.next_collection = &next;
+        const auto result = run_with_context(context, *compiled.program, {0x77});
+        check_equal(result.left_at, 9U, "the frame's cells fit");
+        check_equal(live, std::uint64_t{4}, "the frame's cells are gone");
+        check_equal(peak, std::max<std::uint64_t>(before, 11), "the peak holds the frame's cells");
+        check_equal(result.slots[0], std::uint64_t{0x77}, "nothing else changed");
     }
 }
 

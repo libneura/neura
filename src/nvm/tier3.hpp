@@ -1034,14 +1034,15 @@ struct Context {
     // the executor recomputes it after every flush, and machine code takes
     // off the kernel steps it charged where it stores K without one.
     std::uint64_t room = 0;
-    // The innermost frame: its slots, initialized flags and block. With
-    // native frames (native_frame), the flags are those of the frame the
-    // running code's frame register holds, which may be past `slots`.
+    // The frame stack's innermost frame: its slots, initialized flags and
+    // block. With native frames (native_frame) the running code's frame may
+    // be past it; the block is then the running frame's all the same.
     std::uint64_t* slots = nullptr;
     std::uint8_t* flags = nullptr;
     std::uint32_t* block = nullptr;
-    // The program of the running activation. A native callee's entry saves
-    // it, and its caller restores it when the callee returns.
+    // The program of the running activation, for the helpers. Machine code
+    // is entered with its program in r11, keeps it in its own stack frame,
+    // and stores it here before each helper that reads it.
     const Program* program = nullptr;
     // The values a deoptimization stub stores, by SSA value of the running
     // program, for `deoptimize`; and the run's constant values.
@@ -1107,6 +1108,9 @@ struct Context {
     std::uint8_t* global_initialized = nullptr;
     std::uint64_t* live_cells = nullptr;
     std::uint64_t* next_collection = nullptr;
+    // The peak of the live cells up to when they last fell: machine code
+    // raises the live cells alone, and whoever lowers them or reads the peak
+    // takes the larger of the two first.
     std::uint64_t* peak_cells = nullptr;
     std::uint64_t max_handles = 0;
     std::uint64_t fast_allocation = 0;
@@ -1180,6 +1184,14 @@ struct Context {
     // written since): they hold machine stack as native_depth does, and
     // count toward the frame limit until they return.
     std::uint64_t native_frames = 0;
+    // A native-frame call goes ahead while `native_frames` and the callee's
+    // inlined frames are below this: what the native depth leaves of
+    // max_native_depth and the frame stack of the frame limit, whichever is
+    // less (tier3::native_limit). The executor sets it whenever it describes
+    // the frame, machine code when it pushes a frame or changes the depth.
+    // Frames written from links are in `native_frames` already, so a value
+    // from before they were written still keeps both limits.
+    std::uint64_t native_limit = 0;
     // Calls made with native frames, for the statistics.
     std::uint64_t native_calls = 0;
     void (*sync_frames)(Context*) = nullptr;
@@ -1202,14 +1214,15 @@ struct Context {
 };
 
 // The call a native frame came from: its last link word points at one, in
-// the caller's machine code. The two before it hold the caller's slots and
-// the caller's block as it was at the call.
+// the caller's machine code. The one before it holds the caller's slots.
 struct NativeLink {
     std::uint32_t callee;
     std::uint32_t slots;
     std::uint32_t return_slot;
     std::uint32_t return_block;
-    std::uint32_t reserved[2];
+    // The caller's block at the call.
+    std::uint32_t block;
+    std::uint32_t reserved;
     const void* called_from;
 };
 
@@ -1326,12 +1339,20 @@ inline constexpr std::int32_t native_frame = static_cast<std::int32_t>(offsetof(
 inline constexpr std::int32_t flag_bias = static_cast<std::int32_t>(offsetof(Context, flag_bias));
 inline constexpr std::int32_t slot_end = static_cast<std::int32_t>(offsetof(Context, slot_end));
 inline constexpr std::int32_t native_frames = static_cast<std::int32_t>(offsetof(Context, native_frames));
+inline constexpr std::int32_t native_limit = static_cast<std::int32_t>(offsetof(Context, native_limit));
 inline constexpr std::int32_t native_calls = static_cast<std::int32_t>(offsetof(Context, native_calls));
 inline constexpr std::int32_t sync_frames = static_cast<std::int32_t>(offsetof(Context, sync_frames));
 inline constexpr std::int32_t host_ready = static_cast<std::int32_t>(offsetof(Context, host_ready));
 } // namespace offsets
 
 inline constexpr std::uint32_t max_native_depth = 256;
+
+// Context::native_limit.
+inline std::uint64_t native_limit(std::uint32_t depth, std::uint64_t max_frames, std::uint64_t frames) {
+    const std::uint64_t stack = depth < max_native_depth ? max_native_depth - depth : 0;
+    const std::uint64_t left = frames < max_frames ? max_frames - frames : 0;
+    return stack < left ? stack : left;
+}
 
 // The steps between two clock readings of a request: how much room a reading
 // gives (Context::HeapFunctions::renew_room).

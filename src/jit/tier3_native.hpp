@@ -60,6 +60,10 @@ struct Code {
     std::uint32_t trampoline = 0;
     // The stack frame of one activation, in bytes.
     std::uint32_t frame_bytes = 0;
+    // An estimate of the time a run spends in the code: its instructions and
+    // the allocator's moves, each loop counted as eight turns. It depends
+    // only on the IR and compares two codes of the same entry.
+    std::uint64_t cost = 0;
 };
 
 // Optional Linux perf map and jitdump for a successfully loaded unit.

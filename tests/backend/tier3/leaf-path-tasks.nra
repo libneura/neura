@@ -1,0 +1,79 @@
+// leaf-path.nra in a run with a task scheduler (tier3_task_tests.cpp), where
+// the cells of a frame that is not pushed are counted all the same.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+let Tier3LeafPathTasks = module:program.Entry (
+    let Node = class (
+        export let left: Node? = nil;
+        export let right: Node? = nil;
+    );
+
+    let Counter = class (
+        export let leaves: int = 0;
+        export let calls: int = 0;
+    );
+
+    let grow_tree = func(depth: int) -> Node {
+        let node = new Node();
+        if (depth > 0) {
+            node.left = grow_tree(depth - 1);
+            node.right = grow_tree(depth - 1);
+        }
+        return node;
+    };
+
+    let count = func(node: Node?) -> int {
+        if (node == nil) {
+            return 0;
+        }
+        return 1 + count((node as Node).left) + count((node as Node).right);
+    };
+
+    let visit_levels = func(counter: Counter, depth: int) {
+        if (depth <= 0) {
+            counter.leaves = counter.leaves + 1;
+            return;
+        }
+        counter.calls = counter.calls + 1;
+        visit_levels(counter, depth - 1);
+        visit_levels(counter, depth - 2);
+    };
+
+    let climb_down = func(depth: int, start: int) -> int {
+        if (depth == 0) {
+            return 2147483647 + start;
+        }
+        return climb_down(depth - 1, 0) / 2 + climb_down(depth - 1, start) / 2;
+    };
+
+    let grown = func(size: int) -> int {
+        let total = 0;
+        for (let i = 0; i < 4; i = i + 1) {
+            total = total + count(grow_tree(size));
+        }
+        return total;
+    };
+
+    let visited = func(size: int) -> int {
+        last counter: Counter = new;
+        for (let i = 0; i < 4; i = i + 1) {
+            visit_levels(counter, size);
+        }
+        return counter.leaves * 100 + counter.calls;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let size = result.value_or<int32>(int32s.parse(args[0]), 3);
+        let start = result.value_or<int32>(int32s.parse(args[1]), 0);
+        scope {
+            let first = spawn grown(size);
+            let second = spawn visited(size);
+            let third = spawn climb_down(size, start);
+            console.println("{} {} {}", first.join(), second.join(), third.join());
+        }
+        return program.ExitCode.Ok;
+    };
+);

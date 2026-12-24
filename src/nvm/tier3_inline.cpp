@@ -32,6 +32,12 @@
 // which only a call pushes, and its Return releases them through the return helper. Host, scheduler and message
 // exits are deoptimizations in function programs already.
 //
+// Leaf paths: a function that calls itself from two places or more, whose code
+// runs straight to a branch on a test of its integer arguments and returns
+// without a frame on exactly one side (its base case). Each of those calls
+// tests the arguments first and has that side inlined; the call stays for the
+// other.
+//
 // Dispatch and closure sites: the exits the recorded tags select (at most 6,
 // not megamorphic) whose callees each pass those rules with at most 8 blocks
 // have their calls inlined, and a chain of class tests, one per recorded tag
@@ -47,6 +53,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -155,6 +163,17 @@ struct Callee {
     bool outlines_helper = false;
 };
 
+// The part of a callee that returns without a call or a helper, behind one
+// test of its arguments: `ir` is the callee with only that side of the
+// branch on `test`, an instruction of it, which is taken when the test is
+// `side`.
+struct LeafPath {
+    std::shared_ptr<const Function> ir;
+    std::uint32_t test = none;
+    bool side = false;
+    Size size;
+};
+
 struct PreparedCallee {
     std::optional<Callee> callee;
     const char* refusal = nullptr;
@@ -260,6 +279,7 @@ private:
     // local kernel needs its K built in SSA only if an accepted callee uses it.
     struct Plan {
         std::vector<std::pair<std::uint32_t, std::shared_ptr<const Function>>> calls;
+        std::vector<std::pair<std::uint32_t, LeafPath>> leaf_paths;
         using ClassTests = std::vector<std::pair<std::uint64_t, std::uint32_t>>;
         std::vector<std::pair<std::uint32_t, ClassTests>> dispatches;
     };
@@ -322,11 +342,27 @@ private:
             caller_growth += growth.caller;
             if (level == 0) total_ += add.ops;
         };
+        // A function that makes two calls of itself or more ends at least
+        // every other of its activations at a base case. (One that makes only
+        // one of them each time, as a search does, gains little and pays the
+        // test.)
+        const bool branching = level == 0 && std::ranges::count_if(calls, [&](std::uint32_t b) {
+            return f.insts[call_site(f, b)->call].imm == f.function;
+        }) >= 2;
         for (const auto b : calls) {
             const auto site = *call_site(f, b);
             const auto& call = f.insts[site.call];
             const auto callee = prepare(static_cast<std::uint32_t>(call.imm), chain, level + 1, max_callee_blocks);
-            if (!callee) continue;
+            if (!callee) {
+                if (!branching || call.imm != f.function) continue;
+                auto leaf = leaf_path(static_cast<std::uint32_t>(call.imm), chain);
+                if (!leaf || !compatible(f, site, *leaf->ir)) continue;
+                const Growth growth{0, clone_cost(f, site, *leaf->ir)};
+                if (!room(leaf->size, growth)) continue;
+                grow(leaf->size, growth);
+                plan.leaf_paths.emplace_back(b, *std::move(leaf));
+                continue;
+            }
             const auto cost = callee->outlines_helper || callee->size.extended != 0
                                   ? clone_cost(f, site, *callee->ir) : 0;
             const Growth growth{callee->outlines_helper ? cost : 0, cost};
@@ -339,9 +375,9 @@ private:
             grow(callee->size, growth);
         }
         for (const auto d : dispatches) plan_dispatch(f, d, chain, level, room, grow, plan);
-        if (!f.inline_kernels && std::ranges::any_of(plan.calls, [](const auto& call) {
+        if (!f.inline_kernels && (std::ranges::any_of(plan.calls, [](const auto& call) {
                 return call.second->inline_kernels;
-            })) {
+            }) || std::ranges::any_of(plan.leaf_paths, [](const auto& call) { return call.second.ir->inline_kernels; }))) {
             // Use the same SSA builder as a caller with a local square root.
             // It threads K from every entry through phis, budgets, frame
             // states, calls and their reloads. The underlying CFG is identical.
@@ -357,6 +393,7 @@ private:
             ++f.pass_counts["inline.kernel_counter"];
         }
         for (const auto& [block, callee] : plan.calls) splice(f, call_site(f, block).value(), *callee);
+        for (const auto& [block, leaf] : plan.leaf_paths) splice_leaf_path(f, block, leaf);
         for (const auto& [dispatch, tests] : plan.dispatches) {
             class_tests(f, dispatch, tests);
             ++f.class_tested_dispatches;
@@ -506,6 +543,130 @@ private:
         return prepared.callee;
     }
 
+    // Whether the value `id` of a callee can be computed at a call of it,
+    // before the call: comparisons and logic, none of which can fail, on
+    // integer parameters and constants.
+    static bool from_arguments(const Function& g, std::uint32_t id, unsigned depth = 0) {
+        if (id == none || depth > 4) return false;
+        const auto& in = g.insts[id];
+        if (in.type.type != Type::Int) return false;
+        switch (in.op) {
+        case Op::Const: return true;
+        case Op::EntryLoad: return in.imm < g.parameter_count;
+        case Op::Phi: return in.count == 1 && from_arguments(g, g.extras[in.extra], depth + 1);
+        case Op::Lift: break;
+        default: return false;
+        }
+        switch (in.lifted.op) {
+        case lift::Opcode::Equal:
+        case lift::Opcode::NotEqual:
+        case lift::Opcode::Less:
+        case lift::Opcode::LessEqual:
+        case lift::Opcode::Greater:
+        case lift::Opcode::GreaterEqual:
+        case lift::Opcode::And:
+        case lift::Opcode::Or:
+            return from_arguments(g, in.operands[0], depth + 1) && from_arguments(g, in.operands[1], depth + 1);
+        case lift::Opcode::Not: return from_arguments(g, in.operands[0], depth + 1);
+        default: return false;
+        }
+    }
+
+    // Whether the code from `block` on returns, and reaches nothing that
+    // needs a frame of its own.
+    static bool returns_without_a_frame(const Function& g, std::uint32_t block) {
+        std::vector<std::uint8_t> seen(g.blocks.size(), 0);
+        std::vector<std::uint32_t> work{block};
+        seen[block] = 1;
+        bool returns = false;
+        while (!work.empty()) {
+            const auto b = work.back();
+            work.pop_back();
+            for (const auto id : g.blocks[b].insts) {
+                const auto op = g.insts[id].op;
+                if (needs_frame(op)) return false;
+                returns |= op == Op::Return;
+            }
+            for (const auto s : g.blocks[b].succs) {
+                if (!seen[s]) {
+                    seen[s] = 1;
+                    work.push_back(s);
+                }
+            }
+        }
+        return returns;
+    }
+
+    static bool needs_frame(Op op) {
+        return op == Op::Call || op == Op::Helper || op == Op::Leave || op == Op::WriteBack;
+    }
+
+    // The leaf path of a function that calls itself: from the entry the code
+    // runs straight to a branch on a test of the arguments, one side of which
+    // returns without a frame.
+    std::optional<LeafPath> leaf_path(std::uint32_t function, std::vector<std::uint32_t>& chain) {
+        const auto [found, inserted] = leaf_paths_.try_emplace(function);
+        if (!inserted) return found->second;
+        const auto program = source_.program ? source_.program(function) : InlineSource::CalleeProgram{};
+        if (!program.settled || program.region == nullptr) return std::nullopt;
+        const auto& region = *program.region;
+        if (!region.program || region.entries.empty() || region.entries.front().block != 0) return std::nullopt;
+        if (std::ranges::any_of(region.entries.front().reads,
+                                [&](auto slot) { return slot >= region.parameter_count; })) return std::nullopt;
+        if (uses_storage_regions(image_.functions.at(function)) || makes_requests(image_.functions.at(function))) {
+            return std::nullopt;
+        }
+        const auto base = size_of(region);
+        if (base.blocks > max_callee_blocks || base.ops > max_callee_ops) return std::nullopt;
+        auto built = build_inline_callee(image_, region, variant_);
+        if (!built.program) return std::nullopt;
+        auto& g = built.program->ir;
+        restrict_to_function_entry(g);
+        inline_into(g, chain, 1, base);
+        detail::remove_unreachable(g);
+        detail::compact(g);
+
+        auto b = g.entries.front().ir_block;
+        for (std::size_t steps = 0; g.blocks[b].succs.size() == 1; ++steps) {
+            if (steps > g.blocks.size() ||
+                std::ranges::any_of(g.blocks[b].insts, [&](auto id) { return needs_frame(g.insts[id].op); })) {
+                return std::nullopt;
+            }
+            b = g.blocks[b].succs.front();
+        }
+        if (g.blocks[b].insts.empty() ||
+            std::ranges::any_of(g.blocks[b].insts, [&](auto id) { return needs_frame(g.insts[id].op); })) {
+            return std::nullopt;
+        }
+        const auto branch = g.blocks[b].insts.back();
+        if (g.insts[branch].op != Op::Branch || g.blocks[b].succs.size() != 2 ||
+            g.blocks[b].succs[0] == g.blocks[b].succs[1]) {
+            return std::nullopt;
+        }
+        LeafPath leaf;
+        leaf.test = g.insts[branch].operands[0];
+        if (!from_arguments(g, leaf.test)) return std::nullopt;
+        const bool on_true = returns_without_a_frame(g, g.blocks[b].succs[0]);
+        const bool on_false = returns_without_a_frame(g, g.blocks[b].succs[1]);
+        if (on_true == on_false) return std::nullopt;
+        leaf.side = on_true;
+        // The branch becomes a jump to that side. The other is unreachable
+        // then: it leads to a frame, and that side to none.
+        const auto kept = g.blocks[b].succs[on_true ? 0 : 1];
+        const auto dropped = g.blocks[b].succs[on_true ? 1 : 0];
+        if (g.blocks[dropped].preds.size() != 1) return std::nullopt;
+        g.blocks[dropped].preds.clear();
+        g.blocks[b].succs = {kept};
+        g.insts[branch].op = Op::Jump;
+        g.insts[branch].operands[0] = none;
+        detail::remove_unreachable(g);
+        if (g.blocks.size() > max_dispatch_blocks) return std::nullopt;
+        leaf.size = {g.blocks.size(), std::min<std::uint64_t>(base.ops, g.insts.size())};
+        leaf.ir = std::make_shared<const Function>(std::move(g));
+        found->second = std::move(leaf);
+        return found->second;
+    }
+
     static const char* inlining_refusal(const Function& f, const Size& size) {
         if (size.blocks > max_callee_blocks) return "callee block limit after nested inlining";
         if (size.ops > max_callee_ops) return "callee operation limit after nested inlining";
@@ -626,8 +787,109 @@ private:
         return static_cast<std::uint32_t>(f.blocks.size() - 1);
     }
 
-    // Copies `g` into `f` in place of the call at `site`.
-    void splice(Function& f, const CallSite& site, const Function& g) {
+    // Tests the arguments of the call in `block` and runs the callee's leaf
+    // path in place where the test selects it, else the call as before.
+    void splice_leaf_path(Function& f, std::uint32_t block, const LeafPath& leaf) {
+        const auto site = call_site(f, block).value();
+        const auto resume = f.blocks[block].succs.front();
+        const auto origin = f.insts[site.call];
+        const auto make = [&](Inst in) {
+            in.origin_block = origin.origin_block;
+            in.origin_function = origin.origin_function;
+            in.origin_seq = origin.origin_seq;
+            return add_inst(f, std::move(in));
+        };
+        const auto inlined = add_block(f, f.blocks[block]);
+        const auto called = add_block(f, f.blocks[block]);
+
+        // The call as it was, for the other side. The block's step is counted
+        // on both: a deoptimization of FrameEnter replays the block.
+        const auto charged = origin.operands[0];
+        const bool charges_here = f.insts[charged].op == Op::CounterAdd &&
+                                  std::ranges::find(f.blocks[block].insts, charged) != f.blocks[block].insts.end();
+        std::map<std::uint32_t, std::uint32_t> copies;
+        auto state = origin.state;
+        const auto copy = [&](std::uint32_t id) {
+            if (id == none) return;
+            auto in = f.insts[id];
+            if (const auto found = copies.find(in.operands[0]); found != copies.end()) in.operands[0] = found->second;
+            if (in.state != none) in.state = state;
+            copies[id] = add_inst(f, std::move(in));
+            f.blocks[called].insts.push_back(copies[id]);
+        };
+        if (charges_here) {
+            copy(charged);
+            auto committed = f.states[state];
+            if (committed.blocks == charged) committed.blocks = copies.at(charged);
+            state = static_cast<std::uint32_t>(f.states.size());
+            f.states.push_back(std::move(committed));
+        }
+        copy(site.write_back);
+        copy(site.call);
+        for (const auto word : site.words) copy(word);
+        copy(site.reload);
+        copy(site.kernel_reload);
+        copy(site.jump);
+
+        // The call moves to a block of its own, the frame's cells with it.
+        auto& insts = f.blocks[block].insts;
+        const auto moves = [&](std::uint32_t id) {
+            return id == site.write_back || id == site.call || id == site.reload || id == site.jump ||
+                   id == site.kernel_reload || std::ranges::find(site.words, id) != site.words.end() ||
+                   f.insts[id].op == Op::FrameEnter || (charges_here && id == charged);
+        };
+        std::ranges::copy_if(insts, std::back_inserter(f.blocks[inlined].insts), moves);
+        std::erase_if(insts, moves);
+        std::map<std::uint32_t, std::uint32_t> made;
+        const std::function<std::uint32_t(std::uint32_t)> at_call = [&](std::uint32_t id) -> std::uint32_t {
+            if (const auto found = made.find(id); found != made.end()) return found->second;
+            auto in = leaf.ir->insts[id];
+            std::uint32_t value = none;
+            if (in.op == Op::EntryLoad) {
+                value = f.extras[f.insts[site.call].extra + in.imm];
+            } else if (in.op == Op::Phi) {
+                value = at_call(leaf.ir->extras[in.extra]);
+            } else {
+                for (auto& operand : in.operands) {
+                    if (operand != none) operand = at_call(operand);
+                }
+                in.guard = none;
+                value = make(std::move(in));
+                insts.push_back(value);
+            }
+            made[id] = value;
+            return value;
+        };
+        const auto test = at_call(leaf.test);
+        Inst branch;
+        branch.op = Op::Branch;
+        branch.operands[0] = test;
+        insts.push_back(make(std::move(branch)));
+        f.blocks[block].succs = leaf.side ? std::vector{inlined, called} : std::vector{called, inlined};
+        f.blocks[inlined].preds = {block};
+        f.blocks[inlined].succs = {resume};
+        f.blocks[called].preds = {block};
+        replace_pred(f.blocks[resume], block, inlined);
+
+        // The call returns to the join of the leaf path's returns.
+        const auto join = splice(f, call_site(f, inlined).value(), *leaf.ir, true);
+        f.blocks[called].succs = {join};
+        f.blocks[join].preds.push_back(called);
+        for (const auto id : f.blocks[join].insts) {
+            if (f.insts[id].op != Op::Phi) break;
+            const auto from = f.insts[id].extra;
+            f.insts[id].extra = static_cast<std::uint32_t>(f.extras.size());
+            for (std::uint32_t k = 0; k < f.insts[id].count; ++k) f.extras.push_back(f.extras[from + k]);
+            f.extras.push_back(copies.at(id));
+            ++f.insts[id].count;
+        }
+        ++f.pass_counts["inline.leaf_path"];
+    }
+
+    // Copies `g` into `f` in place of the call at `site`. Returns the block
+    // its returns join in. With `also_called` the call itself will return
+    // there as well.
+    std::uint32_t splice(Function& f, const CallSite& site, const Function& g, bool also_called = false) {
         f.outlined_helper_exits += g.outlined_helper_exits;
         const auto x = site.block;
         const auto resume = f.blocks[x].succs.front();
@@ -918,8 +1180,12 @@ private:
         if (starts_with_budget(f, first) && !on_open_cycle(f, first)) remove_budget(f, first);
         // A resume block that a call not inlined returns to keeps its check:
         // the callee's blocks run before the caller's next ones.
-        const bool after_call = std::any_of(f.blocks[resume].preds.begin(), f.blocks[resume].preds.end(),
-                                            [&](std::uint32_t p) { return call_site(f, p).has_value(); });
+        const bool after_call = also_called || std::any_of(
+            f.blocks[resume].preds.begin(), f.blocks[resume].preds.end(), [&](std::uint32_t p) {
+                return call_site(f, p).has_value() || std::ranges::any_of(f.blocks[p].preds, [&](std::uint32_t q) {
+                    return f.blocks[q].succs.size() == 1 && call_site(f, q).has_value();
+                });
+            });
         if (!after_call && starts_with_budget(f, resume) && !on_open_cycle(f, resume)) {
             const auto budget = first_non_phi(f, resume);
             for (std::uint32_t k = 0; k < f.blocks[resume].preds.size(); ++k) {
@@ -936,6 +1202,7 @@ private:
             f.pass_counts["inline.result_nil"] += inherited->second;
         }
         f.class_tested_dispatches += g.class_tested_dispatches;
+        return join;
     }
 
     static void remove_budget(Function& f, std::uint32_t block) {
@@ -1035,6 +1302,8 @@ private:
     std::uint64_t total_ = 0;
     // Callees prepared so far, by inline chain, function and level.
     std::map<std::vector<std::uint32_t>, PreparedCallee> prepared_;
+    // Leaf paths found so far, by function (none: it has no such path).
+    std::map<std::uint32_t, std::optional<LeafPath>> leaf_paths_;
 };
 
 } // namespace

@@ -1,0 +1,106 @@
+// Functions that call themselves from two places and return without a call for
+// some arguments: tier 3 runs that path in the caller (docs/runtime/NVM.md,
+// "Execution tiers"). Recursions with one call are left as they are. The path allocates, writes a field and returns nothing,
+// traps, or lies behind a test of two parameters. The first argument picks
+// the case, the second the size. tests/backend/tier3_inline_tests.cpp runs it
+// at every tier.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+let Tier3LeafPath = module:program.Entry (
+    let Node = class (
+        export let left: Node? = nil;
+        export let right: Node? = nil;
+    );
+
+    let Counter = class (
+        export let leaves: int = 0;
+        export let calls: int = 0;
+    );
+
+    let grow_tree = func(depth: int) -> Node {
+        let node = new Node();
+        if (depth > 0) {
+            node.left = grow_tree(depth - 1);
+            node.right = grow_tree(depth - 1);
+        }
+        return node;
+    };
+
+    let count = func(node: Node?) -> int {
+        if (node == nil) {
+            return 0;
+        }
+        return 1 + count((node as Node).left) + count((node as Node).right);
+    };
+
+    let visit_levels = func(counter: Counter, depth: int) {
+        if (depth <= 0) {
+            counter.leaves = counter.leaves + 1;
+            return;
+        }
+        counter.calls = counter.calls + 1;
+        visit_levels(counter, depth - 1);
+        visit_levels(counter, depth - 2);
+    };
+
+    // The last level overflows when `start` is not 0.
+    let climb_down = func(depth: int, start: int) -> int {
+        if (depth == 0) {
+            return 2147483647 + start;
+        }
+        return climb_down(depth - 1, 0) / 2 + climb_down(depth - 1, start) / 2;
+    };
+
+    let is_even = func(value: int) -> bool {
+        if (value == 0) {
+            return true;
+        }
+        return is_odd(value - 1);
+    };
+
+    let is_odd = func(value: int) -> bool {
+        if (value == 0) {
+            return false;
+        }
+        return is_even(value - 1);
+    };
+
+    let sum_between = func(low: int, high: int) -> int {
+        if (low >= high) {
+            return low;
+        }
+        return sum_between(low + 1, high) + sum_between(low, high - 2);
+    };
+
+    let run = func(kind: string, size: int) -> int {
+        let total = 0;
+        for (let i = 0; i < 4; i = i + 1) {
+            if (kind == "grow") {
+                total = total + count(grow_tree(size));
+            } else if (kind == "visit") {
+                last counter: Counter = new;
+                visit_levels(counter, size);
+                total = total + counter.leaves * 100 + counter.calls;
+            } else if (kind == "climb") {
+                total = climb_down(size, i / 3);
+            } else if (kind == "parity") {
+                if (is_even(size + i)) {
+                    total = total + i + 1;
+                }
+            } else {
+                total = total + sum_between(i, size);
+            }
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let kind = args[0];
+        let size = result.value_or<int32>(int32s.parse(args[1]), 3);
+        console.println("{} {}", kind, run(kind, size));
+        return program.ExitCode.Ok;
+    };
+);

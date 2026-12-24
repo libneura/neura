@@ -794,6 +794,57 @@ NEURA_TEST(tier3, a_recursive_function_is_not_inlined_into_itself) {
           "descend calls itself");
 }
 
+// A function that calls itself from two places, but returns without a call for
+// the arguments that pass one test: it tests them before each call, runs that
+// path in place and makes the call for all others. A function with one such
+// call, and a caller that is another function, do not.
+NEURA_TEST(tier3, the_leaf_path_of_a_branching_recursion_runs_in_its_caller) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "leaf-path.nra"});
+    struct Case {
+        std::vector<std::string> arguments;
+        const char* function;
+        const char* callee;
+        std::size_t sites;
+        bool traps;
+    };
+    for (const auto& c : std::vector<Case>{{{"grow", "4"}, "grow_tree", "grow_tree", 2, false},
+                                           {{"visit", "5"}, "visit_levels", "visit_levels", 2, false},
+                                           {{"climb", "5"}, "climb_down", "climb_down", 2, true},
+                                           {{"parity", "9"}, "is_even", "is_odd", 0, false},
+                                           {{"between", "5"}, "sum_between", "sum_between", 2, false}}) {
+        const auto& label = c.arguments[0];
+        // Native once the recursion has reached its bottom.
+        nvm::TierCache cache(image, inline_options(12));
+        const auto reference = run_captured(image, limits_at(0), std::nullopt, c.arguments);
+        check_equal(reference.result.completed, !c.traps, label + ": how the reference ends");
+        for (int run = 0; run < 3; ++run) compare_with_tier_0(image, cache, label, c.arguments);
+        if (thresholds_kept()) {
+            const auto callee = function_named(image, c.callee);
+            const auto* ir = native_ir(cache, function_named(image, c.function));
+            check(ir != nullptr, label + ": a native program");
+            if (ir == nullptr) continue;
+            const auto found = ir->pass_counts.find("inline.leaf_path");
+            check_equal(found == ir->pass_counts.end() ? 0 : static_cast<std::size_t>(found->second), c.sites,
+                        label + ": calls with the leaf path in place");
+            check_equal(static_cast<std::size_t>(std::ranges::count_if(ir->insts, [&](const t3::Inst& in) {
+                            return in.op == t3::Op::Call && in.imm == callee;
+                        })), std::max<std::size_t>(c.sites, 1), label + ": each call remains for the other arguments");
+            check_equal(ir->max_inline_depth, label == "grow" ? 2U : c.sites != 0 ? 1U : 0U,
+                        label + ": one level of the callee");
+            check(t3::verify(image, *ir).empty(), label + ": the IR verifies");
+        }
+        for (std::uint32_t frames = 1; frames <= 14; ++frames) {
+            compare_with_tier_0(image, cache, label + " with " + std::to_string(frames) + " frames", c.arguments,
+                                [&](nvm::RunLimits& limits) { limits.max_frames = frames; });
+        }
+        for (std::uint64_t limit = 1; limit <= reference.result.steps + 1; ++limit) {
+            compare_with_tier_0(image, cache, label + " with " + std::to_string(limit) + " steps", c.arguments,
+                                [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+        }
+    }
+}
+
 NEURA_TEST(tier3, inlined_code_keeps_only_the_checkpoints_of_entries_and_loops) {
     if (!programs_run()) return;
     const auto image = inline_image(environment);

@@ -252,17 +252,11 @@
             const auto* code = region->program ? tier3_code(*region, false) : nullptr;
             time_as(TierTimes::Category::Regions);
             const auto outcome = tier_check_ ? checked_region(*region, allowance - total, native, plan.program_entry, code)
-                                 : code      ? run_native_program(*code, plan.program_entry, allowance - total, limit - total)
+                                 : code      ? run_native_program(*code, plan.program_entry, allowance - total)
                                  : region->program ? run_program(*region, plan.program_entry, allowance - total)
                                                    : run_region(*region, allowance - total, native);
 #endif
             total += outcome.blocks;
-#ifndef NEURA_WASM_RUNTIME
-            // As above: native code can have read the clock on the way.
-            if (code && limits_.request_cancelled && !finished_) {
-                allowance = std::min(limit, total + (request_check_at_ - std::min(steps_, request_check_at_)));
-            }
-#endif
             if (outcome.deoptimized) break;
         }
         return total;

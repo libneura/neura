@@ -275,8 +275,7 @@ private:
             if (operand != t3::none) f(operand);
         }
         if (in.op == Op::Phi || in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call || in.op == Op::Select ||
-            in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp ||
-            in.op == Op::AppendRun || in.op == Op::Return) {
+            in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp || in.op == Op::Return) {
             for (std::uint32_t i = 0; i < in.count; ++i) f(f_.extras[in.extra + i]);
         } else if (in.op == Op::Gather) {
             for (std::uint32_t i = 0; i < in.count; i += 2) f(f_.extras[in.extra + i]);
@@ -451,7 +450,6 @@ private:
                 case Op::AllocObject:
                 case Op::Append:
                 case Op::FastOp:
-                case Op::AppendRun:
                 case Op::TextKernel:
                     expect(in.operands[0]);
                     for (int k = 1; k < 4; ++k) {
@@ -491,7 +489,7 @@ private:
     template <typename F>
     void for_each_extra(const t3::Inst& in, F&& f) const {
         if (in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call || in.op == Op::Select ||
-            in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp || in.op == Op::AppendRun) {
+            in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp) {
             for (std::uint32_t i = 0; i < in.count; ++i) f(f_.extras[in.extra + i]);
         }
     }
@@ -1141,7 +1139,6 @@ private:
         case Op::Select:
         case Op::ResultWord:
         case Op::AllocObject:
-        case Op::AppendRun:
         case Op::FastOp: return mir::RegClass::Gpr;
         default: return mir::RegClass::Xmm;
         }
@@ -1977,12 +1974,10 @@ private:
         }
         case Op::AllocObject:
         case Op::Append:
-        case Op::FastOp:
-        case Op::AppendRun: {
+        case Op::FastOp: {
             if (in.aux >= f_.exits.size()) refuse("an exit out of range");
             step.kind = in.op == Op::AllocObject ? Kind::AllocObject
                         : in.op == Op::Append    ? Kind::Append
-                        : in.op == Op::AppendRun ? Kind::AppendRun
                                                  : Kind::FastOp;
             step.index = in.aux;
             step.state = in.state;
@@ -2003,7 +1998,7 @@ private:
             for (std::uint32_t i = 0; i < in.count; ++i) inst.uses.push_back(any(vreg(f_.extras[in.extra + i])));
             made.arguments = in.count;
             out_.argument_words = std::max(out_.argument_words, in.count);
-            const auto has_def = in.op != Op::Append;
+            const auto has_def = in.op == Op::AllocObject || in.op == Op::FastOp;
             // An inline text slice (tier3_emit's text_slice) takes six.
             const bool slice = in.op == Op::FastOp && (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::TextSlice) &&
                                in.count == 3;
@@ -2016,15 +2011,10 @@ private:
                              : slice                    ? 6U
                              : empty_list               ? 4U
                                                         : 1U;
-            if (in.op == Op::AppendRun && f_.states[in.state].caller == t3::none) refuse("an append run outside inlined code");
             if (f_.states[in.state].caller != t3::none) {
                 // Inside inlined code the slow path materializes every frame
                 // of the state from its values, as a deoptimization stub does.
                 made.inlined = true;
-                if (in.op == Op::AppendRun && f_.states[in.state].kernel_steps != t3::none) {
-                    made.b_constant = true;
-                    inst.uses.push_back(any(vreg(f_.states[in.state].kernel_steps)));
-                }
                 if (has_def) def(inst);
                 inst.temps_gpr = temps;
                 inst.clobbers_xmm = allocatable_xmm;
@@ -2366,8 +2356,7 @@ private:
                 for (const auto& u : inst.state_uses) set(live, u.vreg.id);
                 const auto& step = out_.steps[inst.opcode];
                 const bool observer = step.kind == Kind::WriteBack || step.kind == Kind::Helper || step.kind == Kind::Call ||
-                                      step.kind == Kind::AllocObject || step.kind == Kind::Append || step.kind == Kind::FastOp ||
-                                      step.kind == Kind::AppendRun;
+                                      step.kind == Kind::AllocObject || step.kind == Kind::Append || step.kind == Kind::FastOp;
                 const auto state_id = step.kind == Kind::Helper || step.kind == Kind::Call ? f_.insts[step.inst].state
                                                                                           : step.state;
                 Bits around = live;

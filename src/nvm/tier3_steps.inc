@@ -681,46 +681,6 @@
         return result;
     }
 
-    // An AppendRun of inlined code where it stands (Op::AppendRun): the
-    // iterations the reference would add at once, their steps in the run's
-    // and the room for what follows. 0, with only the steps so far
-    // published, where the reference appends one element, collects or
-    // traps: the slow path does that. Native frames may not be in the frame
-    // stack, so nothing here reads it but its step budgets.
-    static std::uint64_t tier3_append_run(tier3::Context* context, const nvr::Exit* exit, const std::uint64_t* arguments,
-                                          std::uint32_t count) noexcept {
-        auto& self = tier3_self(context);
-        if (context->fast_allocation == 0 || self.limits_.profile || !self.frames_.budgets.empty()) return 0;
-#ifndef NEURA_WASM_RUNTIME
-        if (self.concurrent_object_probe_ || self.rolling_final_) return 0;
-#endif
-        const auto item = self.heap_.find(arguments[0]);
-        if (!item || !self.compatible(item, exit->arguments[0].type)) return 0;
-        self.tier3_flush(*context);
-        std::uint64_t last = 0;
-        try {
-            last = self.append_iterations(*exit, item, {arguments, count});
-        } catch (...) {
-            return 0;
-        }
-        if (last == 0) return 0;
-        // A request's next clock read is not put off by the steps charged.
-        if (context->allowance_limit != 0) {
-            const auto left = self.request_check_at_ - std::min(self.steps_, self.request_check_at_);
-            if (left < context->allowance - std::min(context->C, context->allowance)) context->allowance = context->C + left;
-        }
-        self.tier3_room(*context);
-        ++self.native_counts_.append_runs;
-        return last;
-    }
-
-    static std::uint64_t tier3_native_append_run(tier3::Context* context, std::uint32_t exit, const std::uint64_t* arguments,
-                                                 std::uint32_t count) noexcept {
-        const auto& ir = context->program->ir;
-        context->region = ir.region;
-        return tier3_append_run(context, ir.exits[exit], arguments, count);
-    }
-
     static std::uint64_t tier3_native_grow_list(tier3::Context* context, void* entry) {
         try {
             tier3_self(context).heap_.grow_list_entry(entry);
@@ -992,8 +952,7 @@
         context.native_calls = 0;
         context.heap_functions = {&State::tier3_native_set_element, &State::tier3_native_check_heap,
                                   &State::tier3_native_inlined_helper, &State::tier3_native_grow_list,
-                                  &State::tier3_native_fast_op, &State::tier3_native_renew_room,
-                                  &State::tier3_native_append_run};
+                                  &State::tier3_native_fast_op, &State::tier3_native_renew_room};
     }
 
     // The statistics of the inline allocations and appends of an activation.
@@ -1313,7 +1272,6 @@
         &State::tier3_helper,  &State::tier3_write_back,   &State::tier3_deoptimize,  &State::tier3_leave,
         &State::tier3_call,    &State::tier3_callee_code,  &State::tier3_return,      &State::tier3_set_element,
         &State::tier3_check_heap, &State::tier3_record_dispatch, &State::tier3_inlined_helper,
-        &State::tier3_append_run,
     };
 
     // Whether every slot the entry's code takes as clean

@@ -518,10 +518,6 @@ private:
                region_.exits[append->index] == &ordinary;
     }
 
-    // A task's run appends one element at a time (State::append_run), so
-    // its AppendRun stays an exit.
-    bool append_run_in_place() const { return inline_insertions(variant_) && !task_variant(variant_); }
-
     // --- The control-flow graph of the program's code --------------------------
 
     std::vector<std::uint32_t> successors(std::uint32_t pc) const {
@@ -539,7 +535,7 @@ private:
             return next;
         }
         case Code::Helper:
-            if (outline_append_run(op) && !append_run_in_place()) return {};
+            if (outline_append_run(op)) return {};
             return {op.target};
         case Code::Jump:
         case Code::Call: return {op.target};
@@ -1643,31 +1639,13 @@ private:
         case Code::Helper: {
             const bool call = op.code == Code::Call;
             if (!call && outline_append_run(op)) {
-                ++f_->outlined_helper_exits;
-                if (append_run_in_place()) {
-                    const auto& run = *region_.exits[op.index];
-                    const auto operands = values(op.other, op.width);
-                    const auto charged = counter_add(read(c_var(), cur_), 1);
-                    def_[cur_][c_var()] = charged;
-                    Inst in;
-                    in.op = Op::AppendRun;
-                    in.operands[0] = charged;
-                    in.aux = op.index;
-                    in.flags = Effect;
-                    in.state = commit_state(op.block, charged);
-                    in.type = slot_type_or(run.result_slot, integer(64));
-                    set_extras(in, operands);
-                    const auto id = emit(std::move(in));
-                    if (op.dst != none) write(op.dst, id, true);
-                    terminate(Op::Jump);
-                    return true;
-                }
                 Inst in;
                 in.op = Op::Deopt;
                 in.operands[0] = read(c_var(), cur_);
                 in.flags = Effect | Checked;
                 in.state = entry_state(op.block);
                 emit(std::move(in));
+                ++f_->outlined_helper_exits;
                 return true;
             }
             const auto& exit = *region_.exits[op.index];
@@ -2041,8 +2019,7 @@ private:
     // of `written`) a write-back stores, and a call's result slot.
     void apply_writes(const Inst& in, std::vector<std::uint8_t>& written) const {
         const auto count = static_cast<std::size_t>(slots_);
-        if (in.op == Op::WriteBack || in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp ||
-            in.op == Op::AppendRun) {
+        if (in.op == Op::WriteBack || in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp) {
             const auto& state = f_->states[in.state];
             for (std::size_t r = 0; r < count; ++r) {
                 if (state.slots[r].kind != StateSlot::Kind::Unchanged) written[r] = 1;
@@ -2145,7 +2122,7 @@ private:
             mark(in.guard);
             if (in.op == Op::Phi || in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call ||
                 in.op == Op::Select || in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp ||
-                in.op == Op::AppendRun || in.op == Op::Return) {
+                in.op == Op::Return) {
                 for (std::uint32_t i = 0; i < in.count; ++i) mark(f_->extras[in.extra + i]);
             } else if (in.op == Op::Gather) {
                 for (std::uint32_t i = 0; i < in.count; i += 2) mark(f_->extras[in.extra + i]);
@@ -2899,7 +2876,6 @@ void TierCache::add_native_events(const NativeCounts& counts,
     total.host_calls += counts.host_calls;
     total.continued += counts.continued;
     total.clock_reads += counts.clock_reads;
-    total.append_runs += counts.append_runs;
     for (const auto& [key, value] : deopts) statistics_.native_deopts[key] += value;
 }
 

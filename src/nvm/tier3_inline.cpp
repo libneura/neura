@@ -442,7 +442,7 @@ private:
         detail::compact(ir);
         ir.outlined_helper_exits = static_cast<std::uint64_t>(
             std::ranges::count_if(ir.insts, [](const Inst& inst) {
-                return inst.op == Op::AppendRun || (inst.op == Op::Deopt && (inst.flags & Checked) != 0);
+                return inst.op == Op::Deopt && (inst.flags & Checked) != 0;
             }));
         if (ir.outlined_helper_exits != 0) {
             // After entry pruning, loop phis can be aliases of
@@ -710,8 +710,7 @@ private:
             if (in.state != none) in.state += os;
             in.guard = map(in.guard);
             if ((in.op == Op::StateCall && (in.flags & CheckReference) == 0) || in.op == Op::Helper || in.op == Op::Call ||
-                in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp ||
-                in.op == Op::AppendRun) {
+                in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp) {
                 in.aux += oe;
             }
             if (in.op == Op::Dispatch) in.imm += od;

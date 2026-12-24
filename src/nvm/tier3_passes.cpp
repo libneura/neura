@@ -141,7 +141,6 @@ bool is_effect(const Inst& in) {
     case Op::Append:
     case Op::FrameEnter:
     case Op::FrameLeave:
-    case Op::AppendRun:
     case Op::FastOp: return true;
     case Op::StateCall: return (in.flags & CheckReference) == 0;
     case Op::WriteBack:
@@ -185,7 +184,7 @@ void Replacements::apply(Function& f) {
             if (in.op == Op::Gather && (i % 2) != 0) continue;
             if (in.op != Op::Gather && in.op != Op::Phi && in.op != Op::StateCall && in.op != Op::Helper &&
                 in.op != Op::Call && in.op != Op::Select && in.op != Op::AllocObject && in.op != Op::Append &&
-                in.op != Op::FastOp && in.op != Op::AppendRun && in.op != Op::Return) {
+                in.op != Op::FastOp && in.op != Op::Return) {
                 continue;
             }
             auto& extra = f.extras[in.extra + i];
@@ -964,7 +963,6 @@ public:
             }
             break;
         case Op::Append:
-        case Op::AppendRun:
             // Appending modifies only list metadata, backing storage, and
             // elements; scalar object fields and globals are untouched.
             kill(entries);
@@ -1260,7 +1258,7 @@ bool remove_repeated_reference_checks(Function& f, Counts& counts) {
             redundant = bit != 0;
             bit = 1;
         } else if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::AllocObject || in.op == Op::Append ||
-                   in.op == Op::FastOp || in.op == Op::AppendRun) {
+                   in.op == Op::FastOp) {
             std::fill(set.begin(), set.end(), 0);
         }
     };
@@ -1323,7 +1321,6 @@ bool elide_fresh_ref_writes(Function& f, Counts& counts) {
         case Op::AllocObject:
         case Op::Append:
         case Op::FastOp:
-        case Op::AppendRun:
         case Op::Helper:
         case Op::Call:
         case Op::StateCall:

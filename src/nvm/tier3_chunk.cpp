@@ -66,7 +66,6 @@ bool leaves_chunk(Op op) {
     case Op::AllocObject:
     case Op::Append:
     case Op::TextKernel:
-    case Op::AppendRun:
     case Op::FastOp: return true;
     default: return false;
     }

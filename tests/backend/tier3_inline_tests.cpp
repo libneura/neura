@@ -471,7 +471,7 @@ NEURA_TEST(tier3, a_monomorphic_dispatch_callee_above_the_dispatch_block_limit_i
     }
 }
 
-NEURA_TEST(tier3, a_guarded_append_run_inlines_both_its_arms_and_runs_its_long_arm_in_place) {
+NEURA_TEST(tier3, a_guarded_append_run_inlines_its_short_arm_and_replays_its_long_arm) {
     if (!programs_run()) return;
     const auto image = build_program({backend_dir(environment) / "tier" / "guarded-string-append.nra"});
     const auto append = function_named(image, "StringBuilder.append");
@@ -514,8 +514,6 @@ NEURA_TEST(tier3, a_guarded_append_run_inlines_both_its_arms_and_runs_its_long_a
         return count == stats.native_deopts.end() ? std::uint64_t{0} : count->second;
     };
 
-    const auto append_runs = [&] { return cache.statistics().native.append_runs; };
-
     const std::vector<std::string> short_args{"direct", std::string(15, 's')};
     const std::vector<std::string> long_args{"direct", std::string(16, 'l')};
     const auto short_reference = run_captured(image, limits_at(0), std::nullopt, short_args);
@@ -524,7 +522,6 @@ NEURA_TEST(tier3, a_guarded_append_run_inlines_both_its_arms_and_runs_its_long_a
     const auto before = append_deopts();
     compare(short_args, short_reference, "15 bytes");
     const auto after_short = append_deopts();
-    const auto runs_before_long = append_runs();
     const auto long_reference = run_captured(image, limits_at(0), std::nullopt, long_args);
     compare(long_args, long_reference, "16 bytes");
 
@@ -549,23 +546,7 @@ NEURA_TEST(tier3, a_guarded_append_run_inlines_both_its_arms_and_runs_its_long_a
                 });
             };
             check(has_arm(t3::Op::Append, false), "the inlined short arm appends in native code");
-            check(has_arm(t3::Op::AppendRun, false), "the inlined long arm runs in native code");
-            check(!has_arm(t3::Op::Deopt, true), "no arm deoptimizes to the original selector");
-            // The run charges steps outside the block count: the verifier
-            // wants a Budget before the next step.
-            auto broken = *ir;
-            for (const auto& block : ir->blocks) {
-                if (std::none_of(block.insts.begin(), block.insts.end(),
-                                 [&](std::uint32_t id) { return ir->insts[id].op == t3::Op::AppendRun; })) continue;
-                for (const auto next : block.succs) {
-                    std::erase_if(broken.blocks[next].insts,
-                                  [&](std::uint32_t id) { return ir->insts[id].op == t3::Op::Budget; });
-                }
-            }
-            const auto reports = t3::verify(image, broken);
-            check(std::any_of(reports.begin(), reports.end(), [](const std::string& report) {
-                      return report.starts_with("V8") && report.find("after an append run") != std::string::npos;
-                  }), "V8 rejects a step after an append run without a Budget");
+            check(has_arm(t3::Op::Deopt, true), "the inlined long arm deoptimizes to the original selector");
         }
         const auto* standalone = native_ir(plain, append);
         // The allowance for a monomorphic dispatch callee above the eight-block limit is covered by
@@ -580,8 +561,7 @@ NEURA_TEST(tier3, a_guarded_append_run_inlines_both_its_arms_and_runs_its_long_a
             check(kept_helper, "native code for the standalone callee keeps the helper");
         }
         check_equal(after_short, before, "15-byte appends do not take the outlined arm");
-        check_equal(append_deopts(), after_short, "16-byte appends do not leave machine code");
-        check(append_runs() > runs_before_long, "16-byte appends run where the inlined code is");
+        check(append_deopts() > after_short, "16-byte appends reach the outlined arm from machine code");
     }
 
     const std::string utf8 = "A\xc3\xa9\xf0\x9f\x99\x82"
@@ -622,24 +602,6 @@ NEURA_TEST(tier3, a_guarded_append_run_inlines_both_its_arms_and_runs_its_long_a
         const auto expected = run_captured(image, limited, std::nullopt, long_args);
         check(expected.result.trap.kind == nvm::TrapKind::StepLimit, "append reaches its step limit");
         compare(long_args, expected, "step limit " + std::to_string(budget), adjust);
-    }
-    // Limits that end inside a run, between two runs and at a run's last
-    // step: each iteration of a run costs a few steps, so a prime stride
-    // meets every offset.
-    const std::vector<std::string> wide_args{"direct", std::string(40, 'w')};
-    const auto wide_reference = run_captured(image, limits_at(0), std::nullopt, wide_args);
-    compare(wide_args, wide_reference, "40 bytes");
-    for (auto budget = first_append; budget < wide_reference.result.steps; budget += 13) {
-        const auto adjust = [&](nvm::RunLimits& limits) { limits.max_steps = budget; };
-        auto limited = limits_at(0);
-        adjust(limited);
-        compare(wide_args, run_captured(image, limited, std::nullopt, wide_args), "step limit " + std::to_string(budget), adjust);
-    }
-    for (auto cells = wide_reference.result.peak_heap_cells / 2; cells <= wide_reference.result.peak_heap_cells; cells += 5) {
-        const auto adjust = [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; };
-        auto limited = limits_at(0);
-        adjust(limited);
-        compare(wide_args, run_captured(image, limited, std::nullopt, wide_args), "heap limit " + std::to_string(cells), adjust);
     }
 
     bool first_failure = false;

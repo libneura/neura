@@ -1030,15 +1030,13 @@ const char* effect_name(t3::Op op) {
     case t3::Op::AllocObject: return "an inline allocation";
     case t3::Op::Append: return "an inline append";
     case t3::Op::FastOp: return "a fast op";
-    case t3::Op::AppendRun: return "an append run";
     case t3::Op::Helper: return "a helper";
     case t3::Op::Call: return "a call";
     default: return "a state call";
     }
 }
 
-bool keeps_entries(t3::Op op) { return op == t3::Op::AllocObject || op == t3::Op::Append || op == t3::Op::FastOp ||
-                                        op == t3::Op::AppendRun; }
+bool keeps_entries(t3::Op op) { return op == t3::Op::AllocObject || op == t3::Op::Append || op == t3::Op::FastOp; }
 
 // An entry never moves and its kind and type are written once, and an
 // inline allocation, append or fast op frees no entry a frame names: a
@@ -1046,7 +1044,7 @@ bool keeps_entries(t3::Op op) { return op == t3::Op::AllocObject || op == t3::Op
 // length does not (an append changes it), and after a helper, a call or a
 // state call, which may free the entry, nothing does.
 NEURA_TEST(tier3, a_lookup_and_its_kind_hold_across_an_inline_allocation_append_or_fast_op_and_its_length_does_not) {
-    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::AppendRun, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
+    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
         const std::string what = effect_name(op);
         Straight s(2, 64);
         auto& ir = s.ir;
@@ -1106,7 +1104,7 @@ NEURA_TEST(tier3, a_lookup_that_lets_nil_through_goes_after_the_strict_lookup_of
 // The same at a join: what one arm of a branch does decides what the block
 // after the two arms inherits from the block before them.
 NEURA_TEST(tier3, a_lookup_holds_after_a_branch_one_arm_of_which_allocates_or_appends_inline_and_its_length_does_not) {
-    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::AppendRun, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
+    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
         const std::string what = effect_name(op);
         Ir ir(2, 64);
         const auto head = ir.block(1);
@@ -1142,7 +1140,7 @@ NEURA_TEST(tier3, a_lookup_holds_after_a_branch_one_arm_of_which_allocates_or_ap
 // the body only allocates or appends inline; the length it reads is not the
 // one read before the loop, whatever the body does after reading it.
 NEURA_TEST(tier3, a_lookup_made_before_a_loop_holds_in_a_body_that_allocates_or_appends_inline_and_its_length_does_not) {
-    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::AppendRun, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
+    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
         const std::string what = effect_name(op);
         Ir ir(2, 64);
         const auto pre = ir.block(0);
@@ -2555,7 +2553,7 @@ NEURA_TEST(tier3, a_check_is_not_hoisted_past_a_state_call_that_writes_a_helper_
 // the entry's length stays, and so does everything when the loop holds a
 // helper, a call or a state call.
 NEURA_TEST(tier3, a_lookup_and_its_kind_check_leave_a_loop_whose_safepoints_free_no_entry) {
-    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::AppendRun, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
+    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
         const std::string what = effect_name(op);
         std::uint32_t entry = 0, kind = 0, length = 0;
         LoopOptions options;
@@ -2616,7 +2614,7 @@ NEURA_TEST(tier3, an_allocation_may_change_all_three_fields_of_a_soft_cell_and_n
         ir.f.insts[read].imm = field;
         return read;
     };
-    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::AppendRun}) {
+    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp}) {
         for (const bool soft : {false, true}) {
             for (std::uint64_t field = 0; field < 4; ++field) {
                 const std::string what = std::string(effect_name(op)) + (soft ? ", soft cells" : ", no soft cells") + ", field " +
@@ -2671,7 +2669,7 @@ NEURA_TEST(tier3, an_allocation_may_change_all_three_fields_of_a_soft_cell_and_n
 // free the entry.
 NEURA_TEST(tier3, a_reference_field_read_leaves_a_loop_whose_safepoints_keep_it_as_a_root) {
     enum class Case { Moves, Written, Unrooted, SoftCells };
-    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::AppendRun, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
+    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
         for (const auto which : {Case::Moves, Case::Written, Case::Unrooted, Case::SoftCells}) {
             const std::string what = std::string(effect_name(op)) + ", case " + std::to_string(static_cast<int>(which));
             std::uint32_t entry = 0, init = 0, read = 0;

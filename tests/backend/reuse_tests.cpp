@@ -18,6 +18,10 @@
 #include <utility>
 #include <vector>
 
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#include <malloc.h>
+#endif
+
 namespace neura::testing {
 namespace {
 
@@ -201,6 +205,16 @@ struct Service {
         return 8 * peak;
     }
 };
+
+// The bytes the process has allocated; zero where the allocator does not say.
+std::size_t allocated_bytes() {
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    const auto info = ::mallinfo2();
+    return info.uordblks + info.hblkhd;
+#else
+    return 0;
+#endif
+}
 
 // What each letter does is in requests.nra.
 const std::string operations = "lornaAbBucgGkpihfsSvx";
@@ -520,6 +534,44 @@ NEURA_TEST(reuse, ten_thousand_requests_hold_what_one_does) {
         check_equal(runner.held().handles, held.handles, "handles after request " + std::to_string(i + 2));
         check_equal(runner.held().static_handles, held.static_handles, "static region after request " + std::to_string(i + 2));
     }
+}
+
+// The same with tasks: their stacks, channels, guards and timers go with each
+// request, and what a request grew that collected goes with its state.
+NEURA_TEST(reuse, ten_thousand_requests_with_tasks_hold_what_the_first_ones_do) {
+    Service service(environment, "tasks.nra");
+    nvm::ReusableRunner runner;
+    std::string kept;
+    for (const char operation : task_operations)
+        if (ending.find(operation) == std::string::npos) kept += operation;
+    const auto round = [&] {
+        for (const char operation : kept) {
+            const auto answered = service.answer(std::string{operation}, &runner);
+            check(answered.result.completed, std::string("request ") + operation + " completes");
+        }
+        // The last one is the same in each round, so what it left is too.
+        service.answer("j", &runner);
+    };
+    // The first rounds make the code and the plans, which stay.
+    for (int i = 0; i < 100; ++i) {
+        if (i % 50 == 49) service.answer("G", &runner);
+        round();
+    }
+    const auto held = runner.held();
+    const auto bytes = allocated_bytes();
+    check(held.handles != 0, "the state is kept after requests with tasks");
+    for (int i = 0; i < 850; ++i) {
+        if (i % 50 == 49) {
+            service.answer("G", &runner);
+            check_equal(runner.held().handles, std::uint64_t{0}, "handles kept of a request that collected");
+        }
+        round();
+    }
+    check_equal(runner.held().handles, held.handles, "handles after ten thousand requests with tasks");
+    check_equal(runner.held().static_handles, held.static_handles, "static region after ten thousand requests with tasks");
+    const auto now = allocated_bytes();
+    check(now <= bytes + 64 * 1024, "ten thousand requests with tasks hold " + std::to_string(now) + " bytes, the first ones " +
+                                         std::to_string(bytes));
 }
 
 } // namespace neura::testing

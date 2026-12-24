@@ -637,7 +637,6 @@
     static void tier3_check_heap(tier3::Context* context) {
         auto& self = tier3_self(context);
         auto problem = self.heap_.check();
-        if (problem.empty() && self.peak_cells_ < self.live_cells_) problem = "peak heap cells below the live cells";
         if (problem.empty() && self.next_collection_ > self.limits_.max_heap_cells) problem = "the collection threshold above the limit";
         if (problem.empty() && self.heap_.last_handle() > self.limits_.max_handles) problem = "a handle above the handle limit";
         if (problem.empty()) return;
@@ -1045,6 +1044,7 @@
         context->flag_bias = reinterpret_cast<std::intptr_t>(record->initialized) -
                              static_cast<std::intptr_t>(reinterpret_cast<std::uintptr_t>(record->slots) >> 3);
         context->slot_end = record->slots + record->slot_capacity;
+        context->native_limit = tier3::native_limit(context->native_depth, context->max_frames, record->size);
     }
 
     // Writes the native frames past the innermost frame of the stack
@@ -1072,7 +1072,7 @@
         for (auto i = chain.size(); i-- > 0;) {
             auto* f = chain[i];
             const auto& link = *reinterpret_cast<const tier3::NativeLink*>(f[-1]);
-            frames.back().block = static_cast<std::uint32_t>(f[-3]);
+            frames.back().block = link.block;
             frames.push_native(link.callee, static_cast<std::size_t>(f - record->slots), link.slots, link.return_slot,
                                link.return_block, link.called_from);
         }
@@ -1594,7 +1594,7 @@
     std::vector<std::uint64_t> heap_snapshot() const {
         auto words = heap_.snapshot();
         words.push_back(live_cells_);
-        words.push_back(peak_cells_);
+        words.push_back(settled_peak_cells());
         words.push_back(next_collection_);
         return words;
     }

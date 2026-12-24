@@ -534,7 +534,7 @@
         }
         if (d.differs(heap_.last_handle(), other.heap_.last_handle(), [] { return std::string("last handle"); }) ||
             d.differs(live_cells_, other.live_cells_, [] { return std::string("live heap cells"); }) ||
-            d.differs(peak_cells_, other.peak_cells_, [] { return std::string("peak heap cells"); }) ||
+            d.differs(settled_peak_cells(), other.settled_peak_cells(), [] { return std::string("peak heap cells"); }) ||
             d.differs(next_collection_, other.next_collection_, [] { return std::string("collection threshold"); }) ||
             d.differs(live_stack_cells_, other.live_stack_cells_, [] { return std::string("live stack cells"); }) ||
             d.differs(peak_stack_cells_, other.peak_stack_cells_, [] { return std::string("peak stack cells"); }) ||

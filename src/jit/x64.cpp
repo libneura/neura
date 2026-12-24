@@ -169,9 +169,10 @@ void Assembler::encode(const Encoding& e, unsigned reg, const RawRm& rm) {
     operand(e, reg, rm);
 }
 
-// The three-byte VEX prefix (128-bit or scalar), the opcode and the operands:
-// `map` is 2 for 0F38 and 3 for 0F3A, `pp` 3 for F2, and `v` the register of
-// the second operand (0 when there is none, which encodes as 1111).
+// The VEX prefix (128-bit or scalar), the opcode and the operands: `map` is 1
+// for 0F, 2 for 0F38 and 3 for 0F3A, `pp` 1 for 66, 2 for F3 and 3 for F2,
+// and `v` the register of the second operand (0 when there is none, which
+// encodes as 1111). The two-byte prefix has map 0F, no W and no X or B.
 void Assembler::vex(const Encoding& e, unsigned map, unsigned pp, unsigned reg, unsigned v, const RawRm& rm) {
     unsigned extend = (reg >> 3) << 2;
     if (rm.memory) {
@@ -183,10 +184,16 @@ void Assembler::vex(const Encoding& e, unsigned map, unsigned pp, unsigned reg, 
     } else {
         extend |= rm.reg >> 3U;
     }
-    byte(0xC4);
     // R, X and B are inverted, and so is vvvv.
-    byte(static_cast<std::uint8_t>(((~extend & 7U) << 5) | map));
-    byte(static_cast<std::uint8_t>((e.w ? 0x80U : 0U) | ((~v & 15U) << 3) | pp));
+    const unsigned last = ((~v & 15U) << 3) | pp;
+    if (map == 1 && !e.w && (extend & 3U) == 0) {
+        byte(0xC5);
+        byte(static_cast<std::uint8_t>((extend == 0 ? 0x80U : 0U) | last));
+    } else {
+        byte(0xC4);
+        byte(static_cast<std::uint8_t>(((~extend & 7U) << 5) | map));
+        byte(static_cast<std::uint8_t>((e.w ? 0x80U : 0U) | last));
+    }
     for (unsigned i = 0; i < e.length; ++i) byte(e.opcode[i]);
     operand(e, reg, rm);
 }
@@ -653,6 +660,10 @@ void Assembler::arith(Fp op, Prec prec, Xmm to, const XmmRm& from) {
     sse(scalar_prefix(prec), static_cast<std::uint8_t>(op), to.n, from);
 }
 
+void Assembler::arith(Fp op, Prec prec, Xmm to, Xmm a, const XmmRm& b) {
+    vex(Encoding{static_cast<std::uint8_t>(op)}, 1, prec == Prec::dbl ? 3 : 2, to.n, a.n, b);
+}
+
 void Assembler::ucomis(Prec prec, Xmm a, const XmmRm& b) {
     sse(prec == Prec::dbl ? 0x66 : 0x00, 0x2E, a.n, b);
 }
@@ -662,6 +673,7 @@ void Assembler::movaps(Xmm to, Xmm from) { sse(0x00, 0x28, to.n, XmmRm(from)); }
 void Assembler::andpd(Xmm to, const XmmRm& from) { sse(0x66, 0x54, to.n, from); }
 void Assembler::andnpd(Xmm to, const XmmRm& from) { sse(0x66, 0x55, to.n, from); }
 void Assembler::xorpd(Xmm to, const XmmRm& from) { sse(0x66, 0x57, to.n, from); }
+void Assembler::vxorpd(Xmm to, Xmm a, const XmmRm& b) { vex(Encoding{0x57}, 1, 1, to.n, a.n, b); }
 
 void Assembler::cvtsi2s(Prec prec, Xmm to, Size from_size, const Rm& from) {
     require(from_size == Size::b32 || from_size == Size::b64, "the integer source is 32 or 64 bits");

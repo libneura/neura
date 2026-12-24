@@ -46,6 +46,7 @@ namespace neura::jit::native {
 // processor has them. NEURA_TIER3_CPU=baseline uses none.
 struct Features {
     bool bmi = false;  // BMI1 and BMI2: andn, rorx
+    bool avx = false;  // AVX, enabled by the system: scalar floats with three operands
 };
 const Features& features();
 

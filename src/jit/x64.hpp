@@ -235,10 +235,14 @@ public:
     void movaps(Xmm to, Xmm from);
     // addsd, subsd, mulsd, divsd, sqrtsd and the ss forms.
     void arith(Fp op, Prec prec, Xmm to, const XmmRm& from);
+    // vaddsd and its peers, the scalar VEX forms: `to` = a op b, bits 64 to
+    // 127 from `a`. Only on a processor with AVX, as is vxorpd.
+    void arith(Fp op, Prec prec, Xmm to, Xmm a, const XmmRm& b);
     void ucomis(Prec prec, Xmm a, const XmmRm& b);
     void andpd(Xmm to, const XmmRm& from);
     void andnpd(Xmm to, const XmmRm& from);
     void xorpd(Xmm to, const XmmRm& from);
+    void vxorpd(Xmm to, Xmm a, const XmmRm& b);
     // cvtsi2sd and cvtsi2ss from a 32 or 64-bit integer.
     void cvtsi2s(Prec prec, Xmm to, Size from_size, const Rm& from);
     // cvttsd2si and cvttss2si to a 32 or 64-bit integer.

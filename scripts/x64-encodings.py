@@ -474,6 +474,20 @@ def gen_sse():
                 add(f"{op}{suffix}", f"{op}{suffix} xmm{x}, xmm{y}", f"a.arith(Fp::{op}, Prec::{prec}, xmm{x}, xmm{y});")
             for m, r in with_mems(mems_tiny()):
                 add(f"{op}{suffix}", f"{op}{suffix} xmm{r}, {ptr} ptr {{m}}", f"a.arith(Fp::{op}, Prec::{prec}, xmm{r}, {{m}});", m)
+        for op in ("add", "sub", "mul", "div"):
+            for v, (x, y) in enumerate(xpairs):
+                v = (5 * v + 3) % 16
+                # An assembler may swap the operands of a commuting operation
+                # for a shorter prefix, which changes the payload of a NaN. The
+                # encoder never does; sub and div cover those registers.
+                if op in ("add", "mul") and y >= 8 and v < 8:
+                    continue
+                add(f"v{op}{suffix}", f"v{op}{suffix} xmm{x}, xmm{v}, xmm{y}",
+                    f"a.arith(Fp::{op}, Prec::{prec}, xmm{x}, xmm{v}, xmm{y});")
+            for m, r in with_mems(mems_tiny()):
+                v = (7 * r + 2) % 16
+                add(f"v{op}{suffix}", f"v{op}{suffix} xmm{r}, xmm{v}, {ptr} ptr {{m}}",
+                    f"a.arith(Fp::{op}, Prec::{prec}, xmm{r}, xmm{v}, {{m}});", m)
         for x, y in xpairs:
             add("ucomi" + suffix, f"ucomi{suffix} xmm{x}, xmm{y}", f"a.ucomis(Prec::{prec}, xmm{x}, xmm{y});")
         for m, r in with_mems(mems_tiny()):
@@ -492,6 +506,12 @@ def gen_sse():
             add(mn, f"{mn} xmm{x}, xmm{y}", f"a.{fn}(xmm{x}, xmm{y});")
         for m, r in with_mems(mems_tiny()):
             add(mn, f"{mn} xmm{r}, xmmword ptr {{m}}", f"a.{fn}(xmm{r}, {{m}});", m)
+    for m, r in with_mems(mems_tiny()):
+        v = (7 * r + 2) % 16
+        add("vxorpd", f"vxorpd xmm{r}, xmm{v}, xmmword ptr {{m}}", f"a.vxorpd(xmm{r}, xmm{v}, {{m}});", m)
+    for x, y in xpairs:
+        if y < 8:
+            add("vxorpd", f"vxorpd xmm{x}, xmm{15 - x}, xmm{y}", f"a.vxorpd(xmm{x}, xmm{15 - x}, xmm{y});")
     for mn, fn, ptr in (("cvtss2sd", "cvtss2sd", "dword"), ("cvtsd2ss", "cvtsd2ss", "qword")):
         for x, y in xpairs:
             add(mn, f"{mn} xmm{x}, xmm{y}", f"a.{fn}(xmm{x}, xmm{y});")

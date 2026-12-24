@@ -4486,7 +4486,8 @@ private:
     }
 
     // A Lift whose operands or result are floats in XMM registers (design
-    // 7.1), each the scalar SSE2 form of lift::evaluate_float.
+    // 7.1), each the scalar SSE2 form of lift::evaluate_float, or its AVX form with
+    // a separate result.
     template <typename Fail>
     void float_xmm(const t3::Inst& ir, const Step& step, const LiftShape& shape, const mir::InstAllocation& ia,
                    const Fail& fail) {
@@ -4508,7 +4509,11 @@ private:
                             : in.op == Opcode::FloatSubtract ? x64::Fp::sub
                             : in.op == Opcode::FloatMultiply ? x64::Fp::mul
                                                              : x64::Fp::div;
-            a_.arith(op, prec, d, b());
+            // Without AVX the allocation gives `a` the result's register. The
+            // operands keep their order: it decides the payload of a NaN.
+            const auto a = xmm(ia.uses.at(0));
+            if (a == d) a_.arith(op, prec, d, b());
+            else a_.arith(op, prec, d, a, b());
             // ADDSS and its peers preserve the high lanes of their left
             // input. A binary32 arithmetic result is a zero-extended word.
             if (!dbl && step.a_width > 32) a_.andpd(d, constant(0xFFFFFFFFULL));
@@ -4518,7 +4523,13 @@ private:
         }
         case Opcode::FloatNegate:
             // The sign bit flipped, of a NaN too.
-            a_.xorpd(xmm(ia.defs.at(0)), constant(dbl ? 0x8000000000000000ULL : 0x80000000ULL));
+            {
+                const auto sign = constant(dbl ? 0x8000000000000000ULL : 0x80000000ULL);
+                const auto a = xmm(ia.uses.at(0));
+                const auto d = xmm(ia.defs.at(0));
+                if (a == d) a_.xorpd(d, sign);
+                else a_.vxorpd(d, a, sign);
+            }
             return;
         case Opcode::FloatEqual:
         case Opcode::FloatNotEqual:
@@ -4667,6 +4678,8 @@ const Features& features() {
         if (text != nullptr && std::string_view(text) == "baseline") return f;
         __builtin_cpu_init();
         f.bmi = __builtin_cpu_supports("bmi") && __builtin_cpu_supports("bmi2");
+        // Also asks the system (XGETBV) whether it saves the registers.
+        f.avx = __builtin_cpu_supports("avx");
 #endif
         return f;
     }();

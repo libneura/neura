@@ -1471,7 +1471,9 @@
                 context.region = running.ir.region;
                 tier3_values(context, running);
                 tier3_native_frame(&context);
+                const auto before = context.C;
                 running.enter(context, selected.address);
+                running.count_lazy(selected.index, tier3_tasks_ ? tier3::packed::steps(context.C - before) : context.C - before);
                 result.outcome = static_cast<tier3::Outcome>(context.outcome);
                 if (result.outcome == tier3::Outcome::Return) result.outcome = tier3::Outcome::Leave;
                 if (result.outcome != tier3::Outcome::Leave || !tier3_go_on(context, selected)) break;

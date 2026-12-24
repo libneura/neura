@@ -514,6 +514,56 @@ NEURA_TEST(tier3_backoff, recursive_backoff_reuses_refreshed_programs) {
     check(stats.refreshed > 0 && stats.native.steps > 0, "a program refreshes and machine code runs");
 }
 
+// An OSR graph without a heap preflight is compiled only once the generic code
+// of its entry has run for long, and serves the entry only when it costs less.
+NEURA_TEST(tier3, a_loop_without_a_preflight_is_replaced_once_its_code_has_run_for_long) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-deferred.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const auto reference = run_at(image, 0, nullptr, {"2000"}, serial);
+    check(reference.result.completed, "tier 0 completes");
+    for (const bool soon : {false, true}) {
+        const std::string label = soon ? "soon" : "late";
+        // The wait before a replacement grows with native_after. Both are
+        // over the turns of the first loop, so that a run enters the others.
+        auto options = machine_options();
+        options.native_after = soon ? 100 : 5000;
+        nvm::TierCache cache(image, options);
+        const auto visit = [&](auto&& each) {
+            for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+                const auto* region = cache.program(f, 0).region;
+                if (!region) continue;
+                for (unsigned v = 0; v < t3::variant_count; ++v) {
+                    const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+                    if (code && code->lazy_entries) each(*code);
+                }
+            }
+        };
+        for (int run = 0; run < 3; ++run) {
+            check_same(run_at(image, 2, &cache, {"2000"}, serial), reference, label + ": run " + std::to_string(run));
+        }
+        std::size_t replaced = 0;
+        std::size_t waiting = 0;
+        visit([&](const t3::Program& code) {
+            for (std::size_t e = 0; e < code.entry_code.size(); ++e) {
+                const auto& slot = code.lazy_entries[e];
+                const auto* better = slot.replacement.load();
+                if (slot.waiting) ++waiting;
+                if (!better) continue;
+                ++replaced;
+                check(!slot.waiting && !slot.candidate && slot.program == &code, label + ": the replacement is final");
+                check(std::ranges::none_of(better->ir.states, &t3::FrameState::loop_preflight),
+                      label + ": a loop with a preflight does not wait");
+                const auto generated = jit::native::generate(better->ir, false);
+                check(generated.failure.empty() && generated.code.cost < slot.generic_cost,
+                      label + ": the replacement is estimated to cost less");
+            }
+        });
+        check(soon ? replaced > 0 : replaced == 0, label + ": replaced only after a long run");
+        check(soon || waiting > 0, label + ": an entry waits in its generic code");
+    }
+}
+
 NEURA_TEST(tier3_osr, specialised_heap_preheaders_replay_and_back_off) {
     check(machine_code_runs() && t3::passes_enabled(), "this test requires the native Tier 3 passes");
     const auto image = build_program({backend_dir(environment) / "tier3" / "osr-preheader.nra"});

@@ -4681,6 +4681,41 @@ bool supported() {
 
 namespace {
 
+// Code::cost of one unit. Its blocks are in reverse postorder and its loops
+// are reducible, so an edge to an earlier or the same block closes a loop.
+std::uint64_t estimated_cost(const mir::Function& function, const mir::Allocation& allocation) {
+    constexpr std::uint32_t deepest = 8;
+    const auto& blocks = function.blocks;
+    std::vector<std::uint32_t> depth(blocks.size(), 0);
+    std::vector<std::uint32_t> work;
+    std::vector<std::uint32_t> loop_of(blocks.size(), 0);  // the last loop head a block was reached for, plus 1
+    for (std::uint32_t head = 0; head < blocks.size(); ++head) {
+        for (const auto p : blocks[head].preds) {
+            if (p >= head) work.push_back(p);
+        }
+        if (work.empty()) continue;
+        loop_of[head] = head + 1;
+        ++depth[head];
+        while (!work.empty()) {
+            const auto b = work.back();
+            work.pop_back();
+            if (loop_of[b] == head + 1) continue;
+            loop_of[b] = head + 1;
+            ++depth[b];
+            for (const auto p : blocks[b].preds) work.push_back(p);
+        }
+    }
+    std::uint64_t cost = 0;
+    for (std::size_t b = 0; b < blocks.size(); ++b) {
+        const auto& allocated = allocation.blocks[b];
+        std::uint64_t once = blocks[b].insts.size();
+        for (const auto& inst : allocated.insts) once += inst.before.size() + inst.after.size();
+        for (const auto& edge : allocated.edges) once += edge.size();
+        cost += once << (3 * std::min(depth[b], deepest));
+    }
+    return cost;
+}
+
 // The code of `units` of `function` in one piece, with the trampoline when
 // `with_trampoline`; the entries of other units are `lazy`.
 Generated generate_units(const nvm::tier3::Function& function, const std::vector<std::vector<std::uint32_t>>& units,
@@ -4695,6 +4730,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
         std::vector<x64::Label> entries(function.entries.size());
         std::vector<bool> here(function.entries.size(), false);
         std::uint32_t frame_bytes = 0;
+        std::uint64_t cost = 0;
         for (const auto& unit : units) {
             auto lowered = lower(function, unit);
             fold_zero_fields(function, lowered);
@@ -4738,6 +4774,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
                     std::abort();
                 }
             }
+            cost += estimated_cost(lowered.function, allocation);
             Emitter emitter(function, lowered, allocation, assembler);
             const auto labels = emitter.run(unit.size() == 1 && unit.front() == 0);
             for (std::size_t k = 0; k < unit.size(); ++k) {
@@ -4756,6 +4793,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
         }
         if (with_trampoline) code.trampoline = static_cast<std::uint32_t>(assembler.offset(stub));
         code.frame_bytes = frame_bytes;
+        code.cost = cost;
     } catch (const LoweringError& error) {
         result.failure = error.what();
     } catch (const EmitError& error) {

@@ -21,6 +21,7 @@
 #include <vector>
 
 namespace neura::nvm { class CompileObserver; }
+namespace neura::jit::native { struct Code; }
 
 namespace neura::nvm::tier3 {
 
@@ -634,12 +635,33 @@ struct Program {
     // run_native_program fills it; the context's `outcome` says how it ended.
     void enter(Context& context, const std::uint8_t* address) const;
 
+    // Makes the code of an entry's candidate, and publishes it when it is
+    // estimated to cost less than the generic code; otherwise null.
+    const Program* replace_entry(std::uint32_t index, std::uint64_t& bytes) const;
+    // Takes a specialized entry with its loaded code into osr_programs.
+    const Program* keep_osr(std::unique_ptr<Program> osr, std::uint32_t index, jit::native::Code& code) const;
+
     // The lazy entries' code and IR stay live with the parent, including when
     // callee settlement or loop preflight back-off replaces the parent.
     struct LazyEntry {
         std::atomic<const std::uint8_t*> address = nullptr;
         const Program* program = nullptr;
+        // The single-entry graph of an entry whose generic code runs for
+        // now (entry, below), under lazy_mutex, with that code's estimated
+        // cost. While `waiting`, `ran` counts the blocks runs entered here
+        // have done in the generic code. `replacement` is set at most once.
+        std::unique_ptr<Program> candidate;
+        std::uint64_t generic_cost = 0;
+        std::atomic<bool> waiting = false;
+        std::atomic<std::uint64_t> ran = 0;
+        std::atomic<const Program*> replacement = nullptr;
     };
+    // Counts blocks run in the generic code of a lazy entry.
+    void count_lazy(std::uint32_t index, std::uint64_t blocks) const {
+        if (!lazy_entries) return;
+        auto& slot = lazy_entries[index];
+        if (slot.waiting.load(std::memory_order_relaxed)) slot.ran.fetch_add(blocks, std::memory_order_relaxed);
+    }
     mutable std::mutex lazy_mutex;
     mutable std::unique_ptr<LazyEntry[]> lazy_entries;
     mutable std::vector<std::unique_ptr<jit::Program>> lazy_code;
@@ -649,6 +671,10 @@ struct Program {
     std::vector<std::uint32_t> osr_entries;
     mutable std::unique_ptr<Function> osr_template;
     std::vector<LoopSite> osr_checked_loops;
+    // The code of a specialization without a heap preflight is made once the
+    // entry's generic code has run this many blocks for each instruction of
+    // the graph, so that a short run does not pay for a second compilation.
+    std::uint64_t osr_blocks = 0;
     mutable unsigned osr_attempts = 0;
     mutable std::vector<std::unique_ptr<Program>> osr_programs;
 

@@ -1,0 +1,41 @@
+// A loop whose OSR graph hoists no heap preflight: its index is computed from
+// a running state. The first argument is the number of rounds.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let OsrDeferred = module:program.Entry (
+    const Size: int = 64;
+
+    let Cell = class (
+        export let weight: int;
+        export last step: int;
+
+        export let init = func(start: int, stride: int) {
+            weight = start;
+            step = stride;
+        };
+    );
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last rounds = result.value_or<int32>(int32s.parse(args[0]), 0);
+        last cells: List<Cell> = new;
+        for (let i = 0; i < Size; i += 1) {
+            cells.append(new Cell(i, i % 7 + 1));
+        }
+        console.println("{}", cells.length);
+        let state = 1;
+        let total = 0;
+        for (let round = 0; round < rounds; round += 1) {
+            for (let i = 0; i < Size; i += 1) {
+                state = (state * 5 + 3) & 63;
+                last cell = cells[state];
+                cell.weight = (cell.weight + cell.step) & 1023;
+                total = (total + cell.weight) & 1048575;
+            }
+        }
+        console.println("{}", total);
+        return program.ExitCode.Ok;
+    };
+);

@@ -76,8 +76,9 @@ static void wipe(void* memory, size_t size) {
 #define NEURA_ON_THE_STACK __attribute__((no_sanitize_address))
 #endif
 
-/* What a compiler leaves in registers of its own accord is cleared where it can be asked to. */
-#if defined(__has_attribute)
+/* What a compiler leaves in registers of its own accord is cleared where it can be asked to. Clang says it
+ * can for WebAssembly too, but fails on it there, and no caller could read the registers of that machine. */
+#if defined(__has_attribute) && !defined(__wasm__)
 #if __has_attribute(zero_call_used_regs)
 #define NEURA_CLEAR_REGISTERS __attribute__((zero_call_used_regs("all")))
 #endif

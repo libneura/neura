@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <sstream>
 
 namespace neura::nvm::tier3 {
@@ -1000,42 +1001,65 @@ private:
         }
         const auto n = f_.blocks.size();
         const auto m = result.values.size();
-        std::vector<std::vector<std::uint8_t>> in(n, std::vector<std::uint8_t>(m, 0));
         result.out.assign(n, std::vector<std::uint8_t>(m, 0));
-        for (bool changed = true; changed && m != 0;) {
+        if (m == 0) return result;
+        // What one block does to the set is the same in every round: the
+        // values its edges carry to phis, the ones it defines, and the ones
+        // it reads before it defines them.
+        struct Transfer {
+            std::vector<std::uint8_t> carried, defined, read;
+        };
+        std::vector<Transfer> transfers(n);
+        for (std::uint32_t b = 0; b < n; ++b) {
+            if (!reachable(b)) continue;
+            auto& [carried, defined, read] = transfers[b];
+            carried.assign(m, 0);
+            defined.assign(m, 0);
+            read.assign(m, 0);
+            for (const auto s : f_.blocks[b].succs) {
+                // A phi of the successor reads the value this edge carries.
+                const auto& successor = f_.blocks[s];
+                for (std::size_t k = 0; k < successor.preds.size(); ++k) {
+                    if (successor.preds[k] != b) continue;
+                    for (const auto id : successor.insts) {
+                        const auto& phi = f_.insts[id];
+                        if (phi.op != Op::Phi) break;
+                        const auto v = f_.extras[phi.extra + k];
+                        if (result.index[v] != none) carried[result.index[v]] = 1;
+                    }
+                }
+            }
+            const auto& insts = f_.blocks[b].insts;
+            for (std::size_t k = insts.size(); k-- > 0;) {
+                const auto& inst = f_.insts[insts[k]];
+                if (const auto own = result.index[insts[k]]; own != none) {
+                    defined[own] = 1;
+                    read[own] = 0;
+                }
+                if (inst.op == Op::Phi) continue;
+                for (const auto v : uses(inst)) {
+                    if (result.index[v] != none) read[result.index[v]] = 1;
+                }
+                if (inst.state != none) {
+                    for (const auto v : state_values(inst.state)) {
+                        if (result.index[v] != none) read[result.index[v]] = 1;
+                    }
+                }
+            }
+        }
+        std::vector<std::vector<std::uint8_t>> in(n, std::vector<std::uint8_t>(m, 0));
+        std::vector<std::uint8_t> live(m);
+        for (bool changed = true; changed;) {
             changed = false;
             for (std::uint32_t b = static_cast<std::uint32_t>(n); b-- > 0;) {
                 if (!reachable(b)) continue;
-                std::vector<std::uint8_t> live(m, 0);
+                const auto& [carried, defined, read] = transfers[b];
+                live = carried;
                 for (const auto s : f_.blocks[b].succs) {
                     for (std::size_t i = 0; i < m; ++i) live[i] |= in[s][i];
-                    // A phi of the successor reads the value this edge carries.
-                    const auto& successor = f_.blocks[s];
-                    for (std::size_t k = 0; k < successor.preds.size(); ++k) {
-                        if (successor.preds[k] != b) continue;
-                        for (const auto id : successor.insts) {
-                            const auto& phi = f_.insts[id];
-                            if (phi.op != Op::Phi) break;
-                            const auto v = f_.extras[phi.extra + k];
-                            if (result.index[v] != none) live[result.index[v]] = 1;
-                        }
-                    }
                 }
                 result.out[b] = live;
-                const auto& insts = f_.blocks[b].insts;
-                for (std::size_t k = insts.size(); k-- > 0;) {
-                    const auto& inst = f_.insts[insts[k]];
-                    if (result.index[insts[k]] != none) live[result.index[insts[k]]] = 0;
-                    if (inst.op == Op::Phi) continue;
-                    for (const auto v : uses(inst)) {
-                        if (result.index[v] != none) live[result.index[v]] = 1;
-                    }
-                    if (inst.state != none) {
-                        for (const auto v : state_values(inst.state)) {
-                            if (result.index[v] != none) live[result.index[v]] = 1;
-                        }
-                    }
-                }
+                for (std::size_t i = 0; i < m; ++i) live[i] = static_cast<std::uint8_t>(read[i] | (live[i] & (defined[i] ^ 1)));
                 if (live != in[b]) {
                     in[b] = live;
                     changed = true;
@@ -1045,7 +1069,19 @@ private:
         return result;
     }
 
-    std::vector<std::uint32_t> state_values(std::uint32_t s) const {
+    // The values a frame state and its callers' states name. The function does
+    // not change while it is checked, and the liveness rules ask for the same
+    // states once per safepoint, so each state's list is built once.
+    const std::vector<std::uint32_t>& state_values(std::uint32_t s) const {
+        static const std::vector<std::uint32_t> nothing;
+        if (s >= f_.states.size()) return nothing;
+        if (state_values_.empty()) state_values_.resize(f_.states.size());
+        auto& cached = state_values_[s];
+        if (!cached) cached = collect_state_values(s);
+        return *cached;
+    }
+
+    std::vector<std::uint32_t> collect_state_values(std::uint32_t s) const {
         std::vector<std::uint32_t> list;
         for (std::uint32_t depth = 0; s != none && s < f_.states.size() && depth < 64; ++depth) {
             const auto& state = f_.states[s];
@@ -2121,6 +2157,7 @@ private:
     std::vector<std::uint32_t> number_;
     std::map<std::uint32_t, std::vector<std::uint8_t>> written_before_;
     std::map<std::uint32_t, detail::FrameLiveness> frame_liveness_;
+    mutable std::vector<std::optional<std::vector<std::uint32_t>>> state_values_;
     std::uint32_t root_ = 0;
 };
 

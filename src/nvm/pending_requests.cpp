@@ -1295,7 +1295,12 @@ std::vector<PendingRequests::Done> PendingRequests::wait(std::optional<std::int6
     if (wait_on_event_loop(clock_deadline)) return collect();
     check(0);
     if (auto done = collect(); !done.empty()) return done;
-    if (!clock_.virtual_time()) platform::before_blocking();
+    if (!clock_.virtual_time() && platform::current_blocking_hook() != nullptr) {
+        // A timer or a deadline of the run that is due already: there is
+        // nothing to wait for, and the event loop is not given away.
+        if (clock_deadline && *clock_deadline <= clock_.now()) return {};
+        platform::before_blocking();
+    }
     auto earliest = clock_deadline.value_or(none);
     bool has_native_wait = false;
     bool retry_soon = false;

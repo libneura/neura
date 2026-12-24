@@ -249,6 +249,53 @@ void live_through_loop_test() {
     verified(b.f, "live through a loop");
 }
 
+// Two loops, one inside the other. The outer loop reads eleven values, three
+// times each on a turn; the inner loop reads three others, once each. A read
+// in the inner loop happens more often, so its values have registers there
+// and it reads nothing from memory.
+void inner_loop_first_test() {
+    Builder b;
+    const auto entry = b.block(), outer = b.block(1), inner = b.block(2), latch = b.block(1), exit = b.block();
+    b.edge(entry, outer);
+    b.edge(outer, inner);
+    b.edge(inner, inner);
+    b.edge(inner, latch);
+    b.edge(latch, outer);
+    b.edge(latch, exit);
+    std::vector<VReg> inside, outside;
+    for (int i = 0; i < 3; ++i) {
+        inside.push_back(b.gpr());
+        b.inst(entry, {reg(inside.back())}, {});
+    }
+    for (int i = 0; i < 11; ++i) {
+        outside.push_back(b.gpr());
+        b.inst(entry, {reg(outside.back())}, {});
+    }
+    b.inst(entry, {}, {});
+    for (const auto v : outside) b.inst(outer, {}, {reg(v)});
+    b.inst(outer, {}, {});
+    for (const auto v : inside) {
+        const auto t = b.gpr();
+        b.inst(inner, {reg(t)}, {reg(v)});
+        b.inst(inner, {}, {reg(t)});
+    }
+    for (int turn = 0; turn < 2; ++turn) {
+        for (const auto v : outside) b.inst(latch, {}, {reg(v)});
+    }
+    const auto a = verified(b.f, "inner loop first");
+    if (a.blocks.size() != 5) return;
+    bool memory = false;
+    const auto look = [&](const std::vector<Move>& moves) {
+        for (const auto& m : moves) memory = memory || m.from.kind != LocKind::Reg || m.to.kind != LocKind::Reg;
+    };
+    for (const auto& inst : a.blocks[inner].insts) {
+        look(inst.before);
+        look(inst.after);
+    }
+    look(a.blocks[inner].edges[0]);
+    expect(!memory, "inner loop first: the inner loop moves nothing through memory");
+}
+
 // A loop-carried value whose new value only the loop's phi reads (and the
 // frame state of the loop's check): the phi reads it on the back edge, so it
 // stays in a register and the back edge moves nothing through memory.
@@ -2280,6 +2327,7 @@ int main(int argc, char** argv) {
     const auto t0 = std::chrono::steady_clock::now();
     pressure_test();
     live_through_loop_test();
+    inner_loop_first_test();
     loop_carried_test();
     stored_once_test();
     state_only_phis_leave_the_loop_registers_test();

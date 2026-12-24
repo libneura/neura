@@ -122,6 +122,15 @@ public:
 
 enum class MigrateMode { Manual, OnStart };
 
+// Experiment, off by default: PostgreSQL statements that stay prepared when a
+// lease ends (docs/runtime/Sql.md, "Experiment: statements that stay prepared").
+enum class PreparedMode {
+    Off,
+    Safe,    // Statements stay; plans and everything else are reset.
+    Guarded, // Plans stay too.
+    Unreset, // As a driver without a reset. For measurements only.
+};
+
 // The bound on one string or blob value, and on one statement's text, that a
 // program's own pool (neura run, neura test) has unless --sql-pool
 // <name>.max_value_bytes sets another, up to the maximum. A server host's
@@ -158,6 +167,7 @@ struct PoolConfig {
     std::size_t max_value_bytes = default_max_value_bytes;
     std::optional<std::filesystem::path> migrations;
     MigrateMode migrate = MigrateMode::Manual;
+    PreparedMode prepared = PreparedMode::Off;
     std::optional<std::string> migrations_sha256{};
 
     // The URL with any password replaced by "***", for messages.

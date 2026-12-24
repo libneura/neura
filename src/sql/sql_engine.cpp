@@ -285,6 +285,12 @@ void apply_pool_setting(std::map<std::string, PoolConfig, std::less<>>& pools, s
         if (value == "manual") config.migrate = MigrateMode::Manual;
         else if (value == "on_start") config.migrate = MigrateMode::OnStart;
         else throw std::runtime_error(full + " is manual or on_start");
+    } else if (setting == "experimental_prepared") {
+        if (value == "off") config.prepared = PreparedMode::Off;
+        else if (value == "safe") config.prepared = PreparedMode::Safe;
+        else if (value == "guarded") config.prepared = PreparedMode::Guarded;
+        else if (value == "unreset") config.prepared = PreparedMode::Unreset;
+        else throw std::runtime_error(full + " is off, safe, guarded or unreset");
     } else {
         throw std::runtime_error("unknown SQL setting " + full);
     }

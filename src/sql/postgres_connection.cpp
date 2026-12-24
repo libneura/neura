@@ -26,6 +26,10 @@ extern char** environ;
 #endif
 
 #include <array>
+#include <iterator>
+#include <map>
+#include <random>
+#include <set>
 #include <charconv>
 #include <cmath>
 #include <cstring>
@@ -301,6 +305,48 @@ int wait_socket(PGconn* connection, short events, const Wait& wait) {
 // blocking calls only.
 constexpr auto cancel_limit = std::chrono::seconds(1);
 
+// Experiment (PreparedMode): whether a statement may stay prepared when its
+// lease ends. 0: no; 1: yes, it returns no rows; 2: yes, it returns rows;
+// 3: yes, a setting of its transaction only. Only a text without string
+// literals, quoted names, comments and calls qualifies. What a view, trigger,
+// policy or operator behind it does is not visible here.
+int kept_kind(std::string_view sql) {
+    if (sql == "SET TRANSACTION ISOLATION LEVEL READ COMMITTED" || sql == "SET LOCAL synchronous_commit = on") return 3;
+    if (sql.size() > 4096) return 0;
+    std::vector<std::string> words;
+    for (std::size_t i = 0; i < sql.size();) {
+        const char c = sql[i];
+        const auto ident = [](char x) { return (x >= 'a' && x <= 'z') || (x >= 'A' && x <= 'Z') || (x >= '0' && x <= '9') || x == '_'; };
+        if (static_cast<unsigned char>(c) >= 128 || c == '\'' || c == '"' || c == ';' || c == '\\') return 0;
+        if ((c == '-' && sql.substr(i, 2) == "--") || (c == '/' && sql.substr(i, 2) == "/*")) return 0;
+        if (c == '$' && !(i + 1 < sql.size() && sql[i + 1] >= '0' && sql[i + 1] <= '9')) return 0;
+        if (c == ' ' || c == '\n' || c == '\t' || c == '\r') { ++i; continue; }
+        if (ident(c)) {
+            std::string w;
+            for (; i < sql.size() && ident(sql[i]); ++i) w += static_cast<char>(sql[i] >= 'A' && sql[i] <= 'Z' ? sql[i] + 32 : sql[i]);
+            words.push_back(w);
+        } else { words.emplace_back(1, c); ++i; }
+    }
+    if (words.empty()) return 0;
+    const auto& first = words[0];
+    if (first != "select" && first != "insert" && first != "update" && first != "delete") return 0;
+    static const std::set<std::string, std::less<>> calls{"values", "in", "and", "or", "not", "where", "on", "select", "from", "exists", "by", "limit",
+        "offset", "having", "set", "as", "using", "any", "all", "count", "sum", "min", "max", "coalesce", "returning", "when", "then", "else", "over"};
+    bool returning = false;
+    for (std::size_t i = 0; i < words.size(); ++i) {
+        returning |= words[i] == "returning";
+        if (words[i].starts_with("pg_") || words[i] == "null" || words[i] == "operator" || words[i] == "information_schema") return 0;
+        if (words[i] != "(" || i == 0) continue;
+        const auto& before = words[i - 1];
+        const char c = before.back();
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') || calls.contains(before)) continue;
+        // The column list of INSERT INTO [schema.]table (
+        if (first == "insert" && ((i == 3 && words[1] == "into") || (i == 5 && words[1] == "into" && words[3] == "."))) continue;
+        return 0; // A function, perhaps the program's own.
+    }
+    return first == "select" || returning ? 2 : 1;
+}
+
 std::string trimmed(const char* text) {
     std::string message = text ? text : "";
     while (!message.empty() && (message.back() == '\n' || message.back() == ' ')) message.pop_back();
@@ -439,8 +485,8 @@ private:
 
 class PostgresConnection final : public Connection {
 public:
-    PostgresConnection(PGconn* connection, std::size_t max_value_bytes)
-        : connection_(connection), max_value_bytes_(max_value_bytes) {}
+    PostgresConnection(PGconn* connection, std::size_t max_value_bytes, PreparedMode prepared)
+        : connection_(connection), max_value_bytes_(max_value_bytes), prepared_(prepared) {}
     ~PostgresConnection() override { PQfinish(connection_); }
 
     Status execute(std::string_view sql, const std::vector<Value>& parameters, const Wait& wait,
@@ -495,6 +541,18 @@ public:
         PGresult* first = next(wait, status);
         if (!first) return status.ok() ? Status::failure(host_error::other, "no result") : status;
         status = check(first, wait);
+        if (!status.ok() && guarded() && used_kept_ && read_only_ && !explicit_read_) {
+            // Nothing of the statement has run: its table changed, or the
+            // program removed it. It goes again as its text.
+            const char* state = PQresultErrorField(first, PG_DIAG_SQLSTATE);
+            if (state && (std::string_view(state) == "0A000" || std::string_view(state) == "26000")) {
+                PQclear(first);
+                drain(wait);
+                unclean();
+                texts_.clear();
+                return open(sql, parameters, wait, cursor);
+            }
+        }
         const auto kind = PQresultStatus(first);
         if (status.ok() && kind != PGRES_SINGLE_TUPLE && kind != PGRES_TUPLES_OK) {
             // A statement without rows: an empty cursor.
@@ -603,6 +661,8 @@ public:
         if (auto status = check_script(sql, strings && std::strcmp(strings, "off") == 0); !status.ok())
             return status;
         if (auto status = begin_now(wait); !status.ok()) return status;
+        unclean();
+        qualified_ = false;
         if (!send_simple(std::string(sql))) return lost("cannot send the script");
         Status status;
         while (PGresult* result = next(wait, status)) {
@@ -618,7 +678,26 @@ public:
         // only when the server confirmed it and nothing was sent since.
         if (!discarded_ || PQtransactionStatus(connection_) != PQTRANS_IDLE) {
             if (PQtransactionStatus(connection_) != PQTRANS_IDLE && !command("ROLLBACK", wait).ok()) return false;
-            if (!command("DISCARD ALL", wait).ok()) return false;
+            if (guarded() && clean_ && fixed_ready_ && PQtransactionStatus(connection_) == PQTRANS_IDLE) {
+                if (PQenterPipelineMode(connection_) != 1 || !queue("DISCARD ALL") || !queue_sync() || !flush(wait) ||
+                    !settle(wait))
+                    return false;
+            }
+            if (!discarded_ && (prepared_ != PreparedMode::Unreset || !fixed_ready_)) {
+                if (!command("DISCARD ALL", wait).ok()) return false;
+                parts_ = false;
+            }
+        }
+        if (prepared_ != PreparedMode::Off) {
+            if (prepared_ == PreparedMode::Unreset) {
+                if (!fixed_ready_ && !prepare_all(wait)) return false;
+            } else if (!parts_) {
+                forget_prepared();
+                if (qualified_ && !texts_.empty() && !prepare_all(wait)) return false;
+            }
+            clean_ = fixed_ready_;
+            qualified_ = true;
+            parts_ = false;
         }
         read_only_ = explicit_read_ = discarded_ = begin_pending_ = false;
         use_ = LeaseUse::Open;
@@ -767,7 +846,135 @@ private:
     // segments_ counts the Syncs whose answer has not been read; while it is
     // not zero, libpq is in pipeline mode and accepts no simple query.
     bool queue(const char* sql) {
+        const std::string_view text = sql;
+        if (clean_ && fixed_ready_) {
+            if (text == "DISCARD ALL" && guarded()) {
+                // The parts of DISCARD ALL without DEALLOCATE ALL and, unless
+                // the mode keeps them, plans.
+                parts_ = true;
+                if (!queue_fixed(std::size(fixed_texts))) return false; // The check.
+                for (std::size_t i = first_part; i < std::size(fixed_texts); ++i) {
+                    if (prepared_ == PreparedMode::Guarded && std::string_view(fixed_texts[i]) == "DISCARD PLANS") continue;
+                    if (!queue_fixed(i)) return false;
+                }
+                return true;
+            }
+            for (std::size_t i = 0; i < first_part; ++i) if (text == fixed_texts[i]) return queue_fixed(i);
+        }
         return PQsendQueryParams(connection_, sql, 0, nullptr, nullptr, nullptr, nullptr, 0) == 1;
+    }
+
+    // Experiment (PreparedMode). Statements this connection has prepared for
+    // its later leases, under names no program can guess.
+    static constexpr const char* fixed_texts[] = {
+        "BEGIN", "BEGIN READ ONLY", "ROLLBACK", "CLOSE ALL", "SET SESSION AUTHORIZATION DEFAULT", "RESET ALL",
+        "UNLISTEN *", "SELECT pg_advisory_unlock_all()", "DISCARD PLANS", "DISCARD TEMP", "DISCARD SEQUENCES"};
+    static constexpr std::size_t first_part = 3;
+    struct Text {
+        std::string sql;
+        std::vector<Oid> types;
+        int kind = 0;
+        int uses = 0;
+        std::string name; // Empty while it is not prepared.
+    };
+
+    bool guarded() const { return prepared_ == PreparedMode::Safe || prepared_ == PreparedMode::Guarded; }
+    void unclean() {
+        if (guarded()) clean_ = false;
+    }
+    std::string fixed_name(std::size_t i) const { return prefix_ + "f" + std::to_string(i); }
+    bool queue_fixed(std::size_t i) {
+        return PQsendQueryPrepared(connection_, fixed_name(i).c_str(), 0, nullptr, nullptr, nullptr, 0) == 1;
+    }
+    void forget_prepared() {
+        fixed_ready_ = clean_ = false;
+        for (auto& [key, text] : texts_) text.name.clear();
+    }
+    // On a connection in its initial state: nothing of a program ran since.
+    bool prepare_all(const Wait& wait) {
+        if (prefix_.empty()) {
+            std::random_device device;
+            prefix_ = "neura_";
+            for (int i = 0; i < 4; ++i) prefix_ += std::to_string(device()) + "_";
+        }
+        bool queued = PQenterPipelineMode(connection_) == 1;
+        for (std::size_t i = 0; queued && i < std::size(fixed_texts); ++i)
+            queued = PQsendPrepare(connection_, fixed_name(i).c_str(), fixed_texts[i], 0, nullptr) == 1;
+        if (guarded()) {
+            for (auto& [key, text] : texts_) {
+                text.name = prefix_ + "s" + std::to_string(made_++);
+                queued = queued && PQsendPrepare(connection_, text.name.c_str(), text.sql.c_str(),
+                                                 static_cast<int>(text.types.size()), text.types.data()) == 1;
+            }
+        }
+        if (guarded()) {
+            // Fails, and with it the reset in parts, when the session's
+            // prepared statements are not the host's own: a trigger or
+            // function can prepare or remove some unseen.
+            const auto check = "SELECT 1 / (count(*) = " + std::to_string(std::size(fixed_texts) + 1 + texts_.size()) +
+                               " AND NOT bool_or(from_sql))::int FROM pg_catalog.pg_prepared_statements";
+            queued = queued && PQsendPrepare(connection_, fixed_name(std::size(fixed_texts)).c_str(), check.c_str(), 0,
+                                             nullptr) == 1;
+        }
+        segment_failed_ = false;
+        if (!queued || !queue_sync() || !flush(wait) || !settle(wait)) {
+            broken_ = true;
+            return false;
+        }
+        if (segment_failed_) {
+            // One of the texts cannot be prepared any more. This connection
+            // goes on without.
+            prepared_ = PreparedMode::Off;
+            forget_prepared();
+            texts_.clear();
+            return command("DISCARD ALL", wait).ok();
+        }
+        fixed_ready_ = true;
+        return true;
+    }
+    // The prepared form of a program's statement, or null: send its text.
+    const Text* prepared_form(std::string_view sql, const std::pmr::vector<Oid>& types, bool own_transaction,
+                              const Wait& wait, Status& status) {
+        if (prepared_ == PreparedMode::Off) return nullptr;
+        const int kind = guarded() ? kept_kind(sql) : 2;
+        if (kind == 0) {
+            qualified_ = false;
+            unclean();
+            return nullptr;
+        }
+        std::string key(sql);
+        for (const auto type : types) key += '/' + std::to_string(type);
+        auto found = texts_.find(key);
+        if (found == texts_.end()) {
+            if (texts_.size() >= (guarded() ? 32 : 256)) {
+                unclean();
+                return nullptr;
+            }
+            found = texts_.emplace(key, Text{std::string(sql), {types.begin(), types.end()}, kind, 0, {}}).first;
+        }
+        auto& text = found->second;
+        if (guarded()) {
+            // One that returns rows fails once its table has changed, so it
+            // is used only where it can be sent again.
+            if (clean_ && !text.name.empty() && (kind != 2 || own_transaction)) return &text;
+            unclean();
+            return nullptr;
+        }
+        if (++text.uses >= 5 && text.name.empty() && fixed_ready_) {
+            const auto name = prefix_ + "s" + std::to_string(made_++);
+            if (!PQsendPrepare(connection_, name.c_str(), text.sql.c_str(), static_cast<int>(text.types.size()),
+                               text.types.data()) || !flush(wait)) {
+                status = lost("cannot send the statement");
+                return nullptr;
+            }
+            while (PGresult* result = next(wait, status)) {
+                if (status.ok()) status = check(result, wait);
+                PQclear(result);
+            }
+            if (!status.ok()) return nullptr;
+            text.name = name;
+        }
+        return text.name.empty() ? nullptr : &text;
     }
 
     bool queue_sync() {
@@ -799,7 +1006,7 @@ private:
             if (kind == PGRES_COMMAND_OK) {
                 const std::string_view tag = PQcmdStatus(result);
                 if (tag == "ROLLBACK") rolled_back_ = true;
-                if (tag == "DISCARD ALL") discarded_ = true;
+                if (tag == (parts_ ? "DISCARD SEQUENCES" : "DISCARD ALL")) discarded_ = true;
             }
             if (kind == PGRES_FATAL_ERROR) segment_failed_ = true;
             PQclear(result);
@@ -823,6 +1030,7 @@ private:
     // with it. The server answers COMMIT before it starts on DISCARD ALL.
     bool send_commit_and_reset() {
         discarded_ = false;
+        if (prepared_ == PreparedMode::Unreset && fixed_ready_) return send_simple("COMMIT");
         return PQenterPipelineMode(connection_) == 1 && queue("COMMIT") && queue_sync() && queue("DISCARD ALL") &&
                queue_sync() && flush(Wait{Clock::now() + std::chrono::seconds(30), nullptr});
     }
@@ -1007,7 +1215,15 @@ private:
         const bool begins = begin_pending_;
         discarded_ = rolled_back_ = false;
         const std::pmr::string text(sql, &memory);
+        Status prepared;
+        const Text* kept = prepared_form(sql, types, own_transaction, wait, prepared);
+        if (!prepared.ok()) return prepared;
+        used_kept_ = kept != nullptr;
         const auto post = [&] {
+            if (kept) {
+                return PQsendQueryPrepared(connection_, kept->name.c_str(), static_cast<int>(parameters.size()),
+                                           values.data(), lengths.data(), formats.data(), 0) == 1;
+            }
             return PQsendQueryParams(connection_, text.c_str(), static_cast<int>(parameters.size()), types.data(),
                                      values.data(), lengths.data(), formats.data(), 0) == 1;
         };
@@ -1032,7 +1248,8 @@ private:
             // DISCARD ALL that was refused, or skipped because the statement
             // failed.
             bool queued = PQenterPipelineMode(connection_) == 1 && queue("BEGIN READ ONLY") && post() && queue("ROLLBACK");
-            if (queued && use_ == LeaseUse::Statement) queued = queue("DISCARD ALL");
+            if (queued && use_ == LeaseUse::Statement && !(prepared_ == PreparedMode::Unreset && fixed_ready_))
+                queued = queue("DISCARD ALL");
             queued = queued && queue_sync();
             if (!queued) return lost(trimmed(PQerrorMessage(connection_)));
             if (!flush(wait)) return lost("cannot send the statement");
@@ -1073,6 +1290,16 @@ private:
     bool rolled_back_ = false;  // The ROLLBACK sent with the last read succeeded.
     bool segment_failed_ = false;
     bool discarded_ = false;    // DISCARD ALL succeeded, and nothing was sent since.
+    // Experiment (PreparedMode).
+    PreparedMode prepared_;
+    std::map<std::string, Text, std::less<>> texts_; // Seen and qualified.
+    std::string prefix_;
+    std::size_t made_ = 0;
+    bool fixed_ready_ = false; // fixed_texts are prepared.
+    bool clean_ = false;       // Since the reset only BEGIN and prepared statements ran.
+    bool qualified_ = true;    // Every text of the lease could have been prepared.
+    bool parts_ = false;       // The reset under way is the one in parts.
+    bool used_kept_ = false;   // The last statement went in its prepared form.
 };
 
 PostgresCursor::~PostgresCursor() {
@@ -1231,7 +1458,7 @@ Status finish_connecting(const PoolConfig& config, const Wait& wait, std::unique
     // Server notices (such as "table does not exist, skipping") are not
     // errors; libpq would print them on standard error.
     PQsetNoticeProcessor(raw, [](void*, const char*) {}, nullptr);
-    connection = std::make_unique<PostgresConnection>(raw, config.max_value_bytes);
+    connection = std::make_unique<PostgresConnection>(raw, config.max_value_bytes, config.prepared);
     current->raw = nullptr;
     return Status::success();
 }

@@ -426,6 +426,7 @@ struct Database {
         config.password = password;
         config.max_connections = 1;
         config.acquire_timeout = 20s;
+        config.prepared = prepared;
         return config;
     }
     std::string prefix, suffix;
@@ -434,6 +435,7 @@ struct Database {
         return std::string(value ? value : "");
     }();
     int server_port = 0;
+    static inline sql::PreparedMode prepared = sql::PreparedMode::Off;
 };
 
 // Everything a session could hand to the next lease of its connection.
@@ -1660,15 +1662,178 @@ void print_parity(Fixture& f) {
 
 } // namespace
 
+// What a request can observe of an earlier one on the same connection, with
+// each sql::PreparedMode. Prints one line for each program; with
+// DISCARD ALL every line shows the expected value.
+void observe_modes(Fixture& f) {
+    const auto config = f.database.pool(f.database.server_port); // One connection.
+    Database::prepared = sql::PreparedMode::Off;
+    sql::Engine other({f.database.pool(f.database.server_port)});
+    sql::Engine* engine = nullptr;
+    const auto run = [&](sql::Engine& on, const std::vector<std::string>& statements, std::int64_t wait, bool read_only) {
+        Client client(on, read_only);
+        const auto lease = client.acquire(wait);
+        std::string last;
+        for (const auto& statement : statements)
+            last = (statement[0] == '!' ? client.execute(lease, statement.substr(1)) : client.query(lease, statement)).outcome();
+        return last;
+    };
+    const auto one = [&](const std::vector<std::string>& statements) { return run(*engine, statements, open_lease, false); };
+    const auto read = [&](const std::string& statement) { return run(*engine, {statement}, for_statement, true); };
+    const auto apart = [&](const std::string& statement) { return run(other, {statement}, open_lease, false); };
+    for (const auto* statement : {
+             "!DROP TABLE IF EXISTS o_items, o_sets, o_uses, o_log, o_prep, o_free CASCADE",
+             "!CREATE TABLE o_items (id int PRIMARY KEY, who text)",
+             "!INSERT INTO o_items SELECT i, 'permanent' FROM generate_series(1, 20000) i",
+             "!CREATE TABLE o_sets (a int)", "!CREATE TABLE o_uses (a int)", "!CREATE TABLE o_prep (a int)",
+             "!CREATE TABLE o_free (a int)", "!CREATE TABLE o_log (v text)",
+             "!CREATE OR REPLACE FUNCTION o_set() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+             "PERFORM set_config('DateStyle', 'ISO, DMY', false); PERFORM set_config('enable_indexscan', 'off', false); "
+             "PERFORM set_config('enable_bitmapscan', 'off', false); RETURN NEW; END $$",
+             "!CREATE OR REPLACE FUNCTION o_use() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+             "INSERT INTO o_log VALUES (('01/02/2024'::date)::text); RETURN NEW; END $$",
+             "!CREATE OR REPLACE FUNCTION o_pre() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+             "EXECUTE 'PREPARE left_behind AS SELECT 1'; RETURN NEW; END $$",
+             "!CREATE OR REPLACE FUNCTION o_dealloc() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+             "EXECUTE 'DEALLOCATE ALL'; RETURN NEW; END $$",
+             "!CREATE OR REPLACE FUNCTION o_day() RETURNS date LANGUAGE plpgsql STABLE AS $$ BEGIN "
+             "RETURN '01/02/2024'::date; END $$",
+             "!CREATE OR REPLACE FUNCTION o_dmy() RETURNS int LANGUAGE plpgsql AS $$ BEGIN "
+             "PERFORM set_config('DateStyle', 'ISO, DMY', false); RETURN 1; END $$",
+             "!CREATE TRIGGER t BEFORE INSERT ON o_sets FOR EACH ROW EXECUTE FUNCTION o_set()",
+             "!CREATE TRIGGER t BEFORE INSERT ON o_uses FOR EACH ROW EXECUTE FUNCTION o_use()",
+             "!CREATE TRIGGER t BEFORE INSERT ON o_prep FOR EACH ROW EXECUTE FUNCTION o_pre()",
+             "!CREATE TRIGGER t BEFORE INSERT ON o_free FOR EACH ROW EXECUTE FUNCTION o_dealloc()",
+             "!CREATE OR REPLACE VIEW o_view AS SELECT o_day()::text AS d", "!CREATE OR REPLACE VIEW o_dmy_view AS SELECT o_dmy() AS one, o_day()::text AS d",
+         }) {
+        const auto done = apart(statement);
+        check(done.starts_with("ok"), std::string(statement) + ": " + done);
+    }
+    const auto say = [&](const std::string& program, const std::string& expected, const std::function<std::string()>& body) {
+        sql::Engine fresh({config});
+        engine = &fresh;
+        apart("!TRUNCATE o_log");
+        const auto got = body();
+        std::cout << (got == expected ? "same      " : "DIFFERENT ") << program << ": " << got
+                  << (got == expected ? "" : "   (expected " + expected + ")") << std::endl;
+    };
+    const auto times = [](int n, const std::function<void()>& body) { for (int i = 0; i < n; ++i) body(); };
+    const std::string item = "SELECT who FROM o_items WHERE id = 1";
+    say("SQL texts of other requests in pg_prepared_statements", "ok ", [&] {
+        times(7, [&] { read(item); });
+        return one({"SELECT string_agg(statement, ' ; ') FROM pg_prepared_statements WHERE statement LIKE '%o_items%'"});
+    });
+    say("DateStyle set by one request, a date literal in the next", "ok 2024-01-02", [&] {
+        times(7, [&] { read(item); });
+        one({"SELECT set_config('DateStyle', 'ISO, DMY', false)"});
+        return one({"SELECT ('01/02/2024'::date)::text"});
+    });
+    say("literal first read under another request's DateStyle", "ok 2024-01-02", [&] {
+        times(6, [&] { one({"SELECT set_config('DateStyle', 'ISO, DMY', false)", "SELECT ('01/02/2024'::date)::text"}); });
+        one({"SELECT set_config('DateStyle', 'ISO, MDY', false)"});
+        return one({"SELECT ('01/02/2024'::date)::text"});
+    });
+    say("a trigger sets DateStyle, another trigger's literal in the next request", "ok 2024-01-02", [&] {
+        times(7, [&] { one({"!INSERT INTO o_sets VALUES (1)", "!INSERT INTO o_uses VALUES (1)"}); });
+        one({"!INSERT INTO o_uses VALUES (1)"});
+        return apart("SELECT v FROM o_log ORDER BY ctid DESC LIMIT 1");
+    });
+    say("a view's function sets DateStyle, a read of a view in the next request", "ok 2024-01-02", [&] {
+        times(7, [&] { read("SELECT one::text, d FROM o_dmy_view"); });
+        return read("SELECT d FROM o_view");
+    });
+    say("a trigger runs PREPARE, the next request inserts the same", "ok 1", [&] {
+        times(7, [&] { one({"!INSERT INTO o_prep VALUES (1)"}); });
+        return one({"!INSERT INTO o_prep VALUES (1)"});
+    });
+    say("a trigger runs DEALLOCATE ALL, the next request inserts the same", "ok 1", [&] {
+        times(7, [&] { one({"!INSERT INTO o_free VALUES (1)"}); });
+        return one({"!INSERT INTO o_free VALUES (1)"});
+    });
+    say("a trigger runs DEALLOCATE ALL, the next request reads", "ok permanent", [&] {
+        times(7, [&] { read(item); one({"!INSERT INTO o_free VALUES (1)"}); });
+        return read(item);
+    });
+    say("a program runs DEALLOCATE ALL, the next request reads", "ok permanent", [&] {
+        times(7, [&] { read(item); });
+        one({"!DEALLOCATE ALL"});
+        return read(item);
+    });
+    say("a program leaves its own PREPARE", "ok 0", [&] {
+        times(7, [&] { read(item); });
+        one({"!PREPARE mine AS SELECT 1"});
+        return one({"SELECT count(*)::text FROM pg_prepared_statements WHERE from_sql"});
+    });
+    say("a temporary table of the same name in an earlier request", "ok permanent", [&] {
+        times(7, [&] { read(item); });
+        one({"!CREATE TEMP TABLE o_items (id int, who text)", "!INSERT INTO o_items VALUES (1, 'temporary')"});
+        return read(item);
+    });
+    say("search_path set by an earlier request", "ok permanent", [&] {
+        times(7, [&] { read(item); });
+        one({"!SET search_path TO pg_catalog"});
+        return read(item);
+    });
+    say("role set by an earlier request", "ok none", [&] {
+        times(7, [&] { read(item); });
+        one({"!SET ROLE lease_role"});
+        return one({"SELECT current_setting('role')"});
+    });
+    say("a column added elsewhere, SELECT *", "ok permanent", [&] {
+        times(7, [&] { read("SELECT * FROM o_items WHERE id = 1"); });
+        apart("!ALTER TABLE o_items ADD COLUMN extra int");
+        const auto got = read("SELECT * FROM o_items WHERE id = 1");
+        apart("!ALTER TABLE o_items DROP COLUMN extra");
+        return got;
+    });
+    say("a session lock taken by an earlier request, tried by another session", "ok true", [&] {
+        times(7, [&] { read(item); });
+        one({"SELECT pg_advisory_lock(4712)::text"});
+        return apart("SELECT pg_try_advisory_lock(4712)::text");
+    });
+    say("sequential scans of five indexed updates after a trigger turned index scans off", "ok 0", [&] {
+        const std::string update = "!UPDATE o_items SET who = who WHERE id = 1";
+        const auto scans = [&] {
+            // A session reports its statistics with the first statement after
+            // a second without a report.
+            std::this_thread::sleep_for(1200ms);
+            one({update});
+            std::this_thread::sleep_for(100ms);
+            return std::stol(apart("SELECT seq_scan::text FROM pg_stat_user_tables WHERE relname = 'o_items'").substr(3));
+        };
+        times(9, [&] { one({"!INSERT INTO o_sets VALUES (1)", update}); });
+        scans();
+        const auto before = scans();
+        times(4, [&] { one({update}); });
+        return "ok " + std::to_string(scans() - before);
+    });
+}
+
 int main(int argc, char** argv) try {
-    const std::string_view option = argc == 3 ? argv[1] : "";
+    std::string_view option = argc == 3 ? argv[1] : "";
+    const bool observe = option.starts_with("--observe=");
+    if (observe || option.starts_with("--prepared=")) {
+        const auto mode = option.substr(option.find('=') + 1);
+        if (mode == "off") Database::prepared = sql::PreparedMode::Off;
+        else if (mode == "safe") Database::prepared = sql::PreparedMode::Safe;
+        else if (mode == "guarded") Database::prepared = sql::PreparedMode::Guarded;
+        else if (mode == "unreset") Database::prepared = sql::PreparedMode::Unreset;
+        else throw std::runtime_error("the mode is off, safe, guarded or unreset");
+        option = {};
+        argc = 2;
+        argv[1] = argv[2];
+    }
     const bool parity = option == "--parity";
     const bool pooler = option == "--pooler";
     if (argc != 2 && !parity && !pooler) {
-        std::cerr << "usage: neura_sql_postgres_lease_tests [--parity | --pooler] <url>\n";
+        std::cerr << "usage: neura_sql_postgres_lease_tests [--parity | --pooler | --prepared=<mode> | --observe=<mode>] <url>\n";
         return 2;
     }
     Fixture fixture(argv[argc - 1], pooler);
+    if (observe) {
+        observe_modes(fixture);
+        return 0;
+    }
     if (parity) {
         print_parity(fixture);
         return 0;

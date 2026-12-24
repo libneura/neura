@@ -892,7 +892,9 @@ private:
     // was sent with it, and is sent again when the read failed, since the
     // server then skipped it. A connection whose ROLLBACK itself fails, or
     // is not answered in time, is not used again. The answer to a reset sent
-    // along is left to reset(), which has a time of its own for it.
+    // along is left to reset(). The server sends short answers only at the
+    // Sync behind that reset, though, so a reset that takes long there
+    // counts against the time of the read.
     void finish_read(const Wait& wait) {
         if (!read_only_ || explicit_read_ || broken_ || rolled_back_) return;
         segment_failed_ = false;

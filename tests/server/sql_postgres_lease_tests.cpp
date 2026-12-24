@@ -960,15 +960,21 @@ void test_deadlines_and_cancellation_at_every_step(Fixture& f) {
                 {
                     Client client(f.engine, true, cancelled ? 60s : 300ms);
                     const auto lease = client.acquire(wait);
+                    std::atomic<bool> answered{false};
                     std::thread waker([&] {
+                        // A cancellation during the reset is one after the
+                        // answer, however long the server takes for that.
+                        for (int i = 0; i < 2000 && cancelled && reset && !answered; ++i) std::this_thread::sleep_for(5ms);
                         std::this_thread::sleep_for(300ms);
                         if (cancelled) client.session.cancel();
                         std::this_thread::sleep_for(300ms);
                         f.relay.disarm();
                     });
                     const auto answer = client.query(lease, "SELECT lease_mark()");
-                    // The answer of the read itself was complete before the
-                    // later steps.
+                    answered = true;
+                    // The relay asks the server for the answers to what went
+                    // before the held message, so the read's own answer was
+                    // complete before the later steps.
                     if (reset || std::strcmp(at, "ROLLBACK") == 0) {
                         check_equal(answer.outcome(), "ok marked", what);
                     } else {
@@ -1007,12 +1013,31 @@ void test_deadlines_and_cancellation_at_every_step(Fixture& f) {
         Client client(f.engine, true);
         const auto lease = client.acquire(for_statement);
         check_equal(client.query(lease, "SELECT lease_mark()").outcome(), "ok marked", "the read before the reset");
-        check(sql::Clock::now() - started < 2s, "the read does not wait for the reset's answer");
+        check(sql::Clock::now() - started < 2s, "a read whose answer has arrived does not wait for the reset's");
         check(client.release(lease).ok, "release");
     }
     const auto took = sql::Clock::now() - started;
     check(took > 4s && took < 15s, "the reset had its 5 s");
     check(f.next_lease_is_clean("a reset without an answer") != before, "a connection in an unknown state was kept");
+    // The reset of an announced read shares its synchronization point, and
+    // the server sends a short answer there: a reset that takes long at the
+    // server counts against the read's deadline. The one behind a COMMIT
+    // does not.
+    f.relay.arm(Fault::Replace, "DISCARD ALL", "SELECT pg_sleep(1)");
+    {
+        Client client(f.engine, true, 300ms);
+        const auto answer = client.query(client.acquire(for_statement), "SELECT lease_mark()");
+        check(answer.code == host_error::timed_out, "a read with a slow reset: " + answer.outcome());
+    }
+    check(f.relay.fired(), "the reset behind the read was slow");
+    f.next_lease_is_clean("a read with a slow reset");
+    f.relay.arm(Fault::Replace, "DISCARD ALL", "SELECT pg_sleep(1)");
+    {
+        Client client(f.engine, true);
+        check_equal(client.query(client.acquire(for_statement), "SELECT lease_mark()").outcome(), "ok marked",
+                    "a read with a slow reset and time for it");
+    }
+    f.next_lease_is_clean("a read that waited for a slow reset");
 }
 
 // The statement ends by itself after its deadline, and its cancel request

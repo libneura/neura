@@ -239,9 +239,8 @@ let Tier3CopyLoops = module:program.Entry (
         return total + sum_of(out);
     };
 
-    // One long text into a list of each short length: how the list grows
-    // depends on whether the reference appends it byte by byte, by one
-    // append-run, or by three bytes and a run.
+    // A long text into lists of short lengths, which grow for one byte at a
+    // time (append-runs.nra has the loops that grow at once).
     let grown = func(length: int32) -> int64 {
         let total: int64 = 0;
         last long = Letters + Letters + Letters;
@@ -258,14 +257,7 @@ let Tier3CopyLoops = module:program.Entry (
             kept.append(fours);
             copy(fours, Letters, 0, first);
             copy_fours(fours, long, length);
-            last b = builders.create();
-            b.append(Letters.slice(0, first));
-            b.append(long.slice(0, length));
-            last parts: List<string> = new;
-            parts.append(Letters.slice(0, first));
-            parts.append(long.slice(0, length));
-            last text = b.to_string() + strings.join(parts, "");
-            total = (total * 31 + sum_of(bytes) + sum_of(threes) + sum_of(fours) + (strings.hash(text) as int64) % 997) % 1000003;
+            total = (total * 31 + sum_of(bytes) + sum_of(threes) + sum_of(fours)) % 1000003;
         }
         return total;
     };

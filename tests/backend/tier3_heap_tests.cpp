@@ -568,8 +568,7 @@ NEURA_TEST(tier3, copy_loops_leave_the_heap_the_reference_leaves_word_for_word) 
     const auto image = build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"});
     const std::vector<std::vector<std::string>> cases{{"lengths", "40"}, {"builder", "60"}, {"joined", "60"}, {"others", "30"},
                                                       {"beyond", "0"},   {"beyond", "3"},   {"before", "2"},   {"groups", "40"},
-                                                      {"grown", "15"},   {"grown", "16"},   {"grown", "19"},   {"grown", "60"},
-                                                      {"grown", "64"},   {"grown", "100"},  {"grown", "200"},  {"grown", "390"}};
+                                                      {"grown", "60"},   {"grown", "100"},  {"grown", "200"}};
     in_each_mode([&] {
         const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
         nvm::TierCache cache(image, heap_options());
@@ -602,6 +601,56 @@ NEURA_TEST(tier3, copy_loops_leave_the_heap_the_reference_leaves_word_for_word) 
         for (const auto* name : {"copy_nines", "every_second", "swapped", "one_ahead", "counted", "to_two", "to_words", "from_list"}) {
             check(!found.contains(name), mode + ": the loop of " + name + " is no copy loop");
         }
+    });
+}
+
+// tests/backend/tier3/append-runs.nra: how a list grows depends on whether
+// the reference appends its bytes one at a time or by an append-run, and the
+// heaps hold the capacities.
+NEURA_TEST(tier3, copy_loops_grow_a_list_as_the_append_runs_of_the_reference_do) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "append-runs.nra"});
+    std::set<std::uint32_t> kinds;
+    for (const auto& function : image.functions) {
+        for (const auto& block : function.blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind == nvr::ExitKind::State && exit.operation == nvr::StateOp::AppendRun) kinds.insert(exit.immediate);
+            }
+        }
+    }
+    check(kinds.contains(static_cast<std::uint32_t>(nvr::AppendRunKind::TextFieldRange)), "the builder has an append-run");
+    check(kinds.contains(static_cast<std::uint32_t>(nvr::AppendRunKind::TextQuadRange)), "the join has one of four bytes a turn");
+    in_each_mode([&] {
+        const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
+        nvm::TierCache cache(image, heap_options());
+        for (const auto* length : {"0", "7", "15", "16", "17", "18", "19", "20", "60", "64", "65", "100", "200", "393"}) {
+            // Without collections, and with the ones of a small heap.
+            for (const std::uint64_t window : {256U, 1U << 20}) {
+                const auto after = [&](nvm::RunLimits limits) {
+                    limits.soft_heap_window = window;
+                    const std::vector<std::string> arguments{length};
+                    nvm::Execution execution(image, arguments, limits);
+                    const auto event = execution.advance();
+                    return std::pair{execution.heap_snapshot(), event.kind};
+                };
+                const auto label = mode + ", length " + length + ", window " + std::to_string(window);
+                const auto expected = after(heap_limits(0));
+                const auto actual = after(heap_limits(2, &cache));
+                check(actual.second == expected.second, label + ": the run ends as tier 0's");
+                check(actual.first == expected.first, label + ": the heap is tier 0's");
+            }
+        }
+        for (const auto* length : {"19", "40"}) {
+            const auto reference = run_captured(image, heap_limits(0), std::nullopt, {length});
+            const auto step = std::max<std::uint64_t>(1, reference.result.steps / 1500);
+            for (std::uint64_t limit = 1; limit <= reference.result.steps + step; limit += step) {
+                same_as_tier_0(image, cache, mode + ", length " + length + ", step limit " + std::to_string(limit), {length},
+                               [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+            }
+        }
+        check(cache.statistics().jit_failures.empty(), mode + ": every program has machine code");
+        if (nvm::tier_ceiling() < 2 || !cache.statistics().native.entered) return;
+        const auto found = copying_functions(image, cache);
+        for (const auto* name : {"append", "append_bytes"}) check(found.contains(name), mode + ": the loop of " + name);
     });
 }
 

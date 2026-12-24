@@ -617,8 +617,12 @@ void cancelled_waits() {
         }
         return operations;
     };
-    end_all(named());
+    // A lookup whose exchange was cancelled above may still hold a turn, so the
+    // four are awaited before the run ends. They go on after it.
+    auto names = named();
     assert(eventually([] { return lookups.load() == 4; }));
+    end_all(names);
+    assert(lookups.load() == 4);
     cancel_all(named());
     endless = false;
     assert(eventually([] { return lookups.load() == 0; }));

@@ -3,10 +3,13 @@
 //
 // Closed loop (rate 0): every connection sends its next request as soon as the
 // previous response is read; latency runs from the send. Open loop (rate R):
-// slot n of a phase is due at n/R seconds after the phase start and belongs to
-// connection n % conns; latency runs from the due time, so a slow server cannot
-// hide behind a waiting generator. A request unanswered at due+timeout counts
-// as failed. Only arrivals inside the phases (after the warmup) are counted.
+// slot n of a phase is due at n/R seconds after the phase start; latency runs
+// from the due time, so a slow server cannot hide behind a waiting generator.
+// -assign says which connection takes it: "free", the one unused for longest, or
+// the next to become free when all are busy; "fixed", connection n % conns, for
+// which the slot waits even while others are idle. A request unanswered at
+// due+timeout counts as failed. Only arrivals inside the phases (after the
+// warmup) are counted.
 package main
 
 import (
@@ -51,6 +54,7 @@ type config struct {
 	quantum    time.Duration
 	engine     string
 	lanes      int
+	free       bool  // -assign free
 	lead       int64 // ns before the window at which a lane reads the CPU counters
 
 	start, wStart, wEnd int64
@@ -222,8 +226,9 @@ func (c *client) dispatch(s slot, now int64) bool {
 	return !expired
 }
 
-// pacer releases slot n to connection n % conns at its due time. It waits on a
-// timerfd so that wakeups keep hrtimer precision.
+// pacer releases slot n at its due time, to connection n % conns or, with one
+// channel for all, to the connection that has waited longest for a slot. It waits
+// on a timerfd so that wakeups keep hrtimer precision.
 func pacer(cfg *config, chans []chan slot, lost []*stats) {
 	fd, _, errno := syscall.RawSyscall(syscall.SYS_TIMERFD_CREATE, 1, 0x800|0x80000, 0)
 	if errno != 0 {
@@ -283,11 +288,15 @@ func runClients(cfg *config, clients []*client, lost []*stats) {
 			top = max(top, p.rate)
 		}
 		chans := make([]chan slot, cfg.conns)
-		depth := int(top*(cfg.timeout+time.Second).Seconds())/cfg.conns + 1024
+		if cfg.free {
+			chans = chans[:1]
+		}
 		for i := range chans {
-			chans[i] = make(chan slot, depth)
+			chans[i] = make(chan slot, int(top*(cfg.timeout+time.Second).Seconds())/len(chans)+1024)
+		}
+		for i, c := range clients {
 			wg.Add(1)
-			go func() { defer wg.Done(); openLoop(clients[i], chans[i]) }()
+			go func() { defer wg.Done(); openLoop(c, chans[i%len(chans)]) }()
 		}
 		wg.Add(1)
 		go func() { defer wg.Done(); pacer(cfg, chans, lost) }()
@@ -407,7 +416,7 @@ func (cfg *config) chooseEngine() error {
 
 func main() {
 	cfg := &config{}
-	var mode, keyFile, phases string
+	var mode, keyFile, phases, assign string
 	var warmup, duration, rate float64
 	var level int
 	var inject faults
@@ -422,6 +431,7 @@ func main() {
 	flag.StringVar(&phases, "phases", "", "open loop rate:seconds,... instead of -rate and -duration")
 	flag.DurationVar(&cfg.timeout, "timeout", 100*time.Millisecond, "request deadline from the scheduled arrival")
 	flag.StringVar(&cfg.engine, "engine", "auto", "poll (one polling loop per CPU), wait (the same, sleeping when idle), net (a goroutine per connection) or auto")
+	flag.StringVar(&assign, "assign", "fixed", "open loop: which connection takes a slot, free (any that is free) or fixed (slot number modulo connections)")
 	flag.DurationVar(&inject.delay, "control-delay", 0, "control mode: extra delay of every -control-delay-every'th answer")
 	flag.Int64Var(&inject.every, "control-delay-every", 0, "control mode: 0 = delay none")
 	flag.DurationVar(&inject.pause, "control-pause", 0, "control mode: stand still this long every -control-pause-every")
@@ -472,6 +482,10 @@ func main() {
 		idle(cfg, level)
 		return
 	}
+	if assign != "free" && assign != "fixed" {
+		fatal(fmt.Errorf("unknown assignment %q", assign))
+	}
+	cfg.free = assign == "free"
 	cfg.lanes = min(runtime.NumCPU(), cfg.conns)
 	fatal(cfg.chooseEngine())
 
@@ -558,7 +572,7 @@ func main() {
 		confirmed += c.tot.confirmed
 		uncertain += c.tot.uncertain
 	}
-	out := []kv{{"workload", cfg.workload}, {"conns", cfg.conns}, {"engine", cfg.engine}, {"engine_mode", engineModes[cfg.engine]}, {"gen_threads", cfg.lanes}, {"warmup_s", warmup}, {"seconds", seconds}}
+	out := []kv{{"workload", cfg.workload}, {"conns", cfg.conns}, {"engine", cfg.engine}, {"engine_mode", engineModes[cfg.engine]}, {"assign", assign}, {"gen_threads", cfg.lanes}, {"warmup_s", warmup}, {"seconds", seconds}}
 	for _, k := range []string{"offered", "sent", "ok", "ok_per_second", "rejected", "errors", "timeouts", "expired",
 		"overflow", "incorrect", "late", "statuses", "p50_ms", "p99_ms", "p999_ms", "max_ms", "failure_fraction",
 		"dispatch_p50_ms", "dispatch_p99_ms", "dispatch_max_ms", "conn_wait_p99_ms", "conn_wait_max_ms", "fast", "paced"} {

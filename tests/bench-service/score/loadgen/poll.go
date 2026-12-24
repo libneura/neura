@@ -83,7 +83,7 @@ type link struct {
 	in     []byte // received, not yet a complete answer
 	k      kind
 	slot   slot
-	next   int64 // open loop: number of the next slot of this connection
+	next   int64 // open loop, -assign fixed: number of the next slot of this connection
 	giveUp int64
 }
 
@@ -96,6 +96,9 @@ type lane struct {
 	links    []*link
 	plan     *schedule // nil: closed loop
 	left     int64     // slots, or closed-loop connections, not finished
+	next     int64     // the lane's first slot that has not been given to a connection
+	due      int64     // when it is due
+	idle     []*link   // -assign free: usable connections, the longest unused first
 	events   []syscall.EpollEvent
 	sockaddr syscall.SockaddrInet4
 	sleepy   bool  // sleep until something is due instead of polling
@@ -145,7 +148,6 @@ func (l *lane) drop(k *link) {
 // finish leaves the counted slot behind.
 func (l *lane) finish(k *link) {
 	if l.plan != nil {
-		k.next += int64(l.cfg.conns)
 		l.left--
 	}
 }
@@ -185,7 +187,7 @@ func (l *lane) connected(k *link) {
 	}
 	l.watch(syscall.EPOLL_CTL_MOD, k, syscall.EPOLLIN)
 	l.send(k)
-	l.begin(k, mono())
+	l.freed(k, mono())
 }
 
 func (l *lane) send(k *link) {
@@ -194,6 +196,35 @@ func (l *lane) send(k *link) {
 	n, e := rawIO(syscall.SYS_SENDTO, k.fd, k.c.req, syscall.MSG_NOSIGNAL|syscall.MSG_DONTWAIT)
 	if k.broken || e != 0 || n != len(k.c.req) {
 		l.fail(k, resError, mono())
+	}
+}
+
+// freed gives a connection that can be used again to the slots that wait.
+func (l *lane) freed(k *link, now int64) {
+	if l.plan == nil || !l.cfg.free {
+		l.begin(k, now)
+	} else if k.state == linkIdle || k.state == linkDown {
+		l.idle = append(l.idle, k)
+		l.serve(now)
+	}
+}
+
+// serve gives the due slots, in order, to the connections that are free.
+func (l *lane) serve(now int64) {
+	for l.due <= now && len(l.idle) > 0 {
+		k := l.idle[0]
+		l.idle = l.idle[:copy(l.idle, l.idle[1:])]
+		l.begin(k, now)
+	}
+}
+
+// advance moves to the lane's next slot.
+func (l *lane) advance() {
+	conns := int64(l.cfg.conns)
+	for l.next++; l.next < l.plan.total && int(l.next%conns)%l.cfg.lanes != l.id; l.next++ {
+	}
+	if l.due = never; l.next < l.plan.total {
+		l.due = l.plan.at(l.next).due
 	}
 }
 
@@ -211,6 +242,13 @@ func (l *lane) begin(k *link, now int64) {
 			if now >= l.cfg.wStart {
 				k.slot.index = 0
 			}
+		} else if l.cfg.free {
+			if l.due > now {
+				l.idle = append(l.idle, k)
+				return
+			}
+			k.slot = l.plan.at(l.next)
+			l.advance()
 		} else {
 			if k.next >= l.plan.total {
 				return
@@ -218,6 +256,7 @@ func (l *lane) begin(k *link, now int64) {
 			if k.slot = l.plan.at(k.next); k.slot.due > now {
 				return
 			}
+			k.next += int64(l.cfg.conns)
 		}
 		l.did = true
 		k.c.build(l.cfg.workload, k.slot.n, &k.k)
@@ -254,7 +293,7 @@ func (l *lane) receive(k *link) {
 	}
 	if e != 0 || n <= 0 {
 		l.fail(k, resError, end)
-		l.begin(k, mono())
+		l.freed(k, mono())
 		return
 	}
 	k.in = k.in[:have+n]
@@ -268,7 +307,7 @@ func (l *lane) receive(k *link) {
 	}
 	if err != nil {
 		l.fail(k, resError, end)
-		l.begin(k, mono())
+		l.freed(k, mono())
 		return
 	}
 	if k.slot.index >= 0 {
@@ -282,7 +321,7 @@ func (l *lane) receive(k *link) {
 	}
 	c.account(&k.k, &resp, resOK, k.slot.due, end, k.slot.index)
 	l.finish(k)
-	l.begin(k, mono())
+	l.freed(k, mono())
 }
 
 // spoil marks an idle connection that the service closed or misused: the next
@@ -324,7 +363,7 @@ func (l *lane) expire(now int64) {
 		default:
 			continue
 		}
-		l.begin(k, now)
+		l.freed(k, now)
 	}
 }
 
@@ -332,22 +371,17 @@ const never = int64(1) << 62
 
 func (l *lane) run() {
 	cfg, conns := l.cfg, int64(l.cfg.conns)
-	next, due := int64(0), never // the lane's first slot that has not come due yet
+	l.next, l.due = -1, never
 	l.left = int64(len(l.links))
-	upcoming := func() {
-		for next < l.plan.total && int(next%conns)%cfg.lanes != l.id {
-			next++
-		}
-		if due = never; next < l.plan.total {
-			due = l.plan.at(next).due
-		}
-	}
 	if l.plan != nil {
 		l.left = 0
 		for _, k := range l.links {
 			l.left += max(0, l.plan.total-k.next+conns-1) / conns
 		}
-		upcoming()
+		l.advance()
+		if cfg.free {
+			l.idle = append(make([]*link, 0, len(l.links)), l.links...)
+		}
 	}
 	l.pin()
 	if l.atStart != nil && l.startAt <= cfg.start { // no warmup to hide it in
@@ -381,15 +415,24 @@ func (l *lane) run() {
 			l.expire(now)
 			check = now + 1e6
 		}
-		for due <= now {
-			// A connection that is still busy takes its slot when it is free.
-			l.begin(l.links[int(next%conns)/cfg.lanes], now)
-			next++
-			upcoming()
+		for l.due <= now {
+			if cfg.free {
+				if len(l.idle) == 0 { // the next connection that is free takes it
+					break
+				}
+				l.serve(now)
+			} else { // a connection that is still busy takes its slot when it is free
+				l.begin(l.links[int(l.next%conns)/cfg.lanes], now)
+				l.advance()
+			}
 			now = mono()
 		}
+		wake := check
+		if l.due > now { // else no connection is free, and only an answer helps
+			wake = min(l.due, check)
+		}
 		look := mono()
-		for _, ev := range l.events[:l.poll(min(due, check)-look)] {
+		for _, ev := range l.events[:l.poll(wake-look)] {
 			switch k := l.links[ev.Fd]; k.state {
 			case linkDialing:
 				l.connected(k)

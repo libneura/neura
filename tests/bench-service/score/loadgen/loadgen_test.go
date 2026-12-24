@@ -40,7 +40,8 @@ func command(cpus string, args ...string) *exec.Cmd {
 
 func generate(t *testing.T, addr, engine string, args ...string) map[string]any {
 	t.Helper()
-	out, err := command("2-3", append([]string{"-addr", addr, "-engine", engine}, args...)...).Output()
+	drive, assign, _ := strings.Cut(engine, "/")
+	out, err := command("2-3", append([]string{"-addr", addr, "-engine", drive, "-assign", assign}, args...)...).Output()
 	if err != nil {
 		t.Fatalf("%s: %v", engine, err)
 	}
@@ -96,7 +97,8 @@ func slack() float64 {
 	return 1000
 }
 
-var engines = []string{"net", "poll", "wait"}
+// Every engine with both ways to give slots to connections.
+var engines = []string{"net/free", "poll/free", "wait/free", "net/fixed", "poll/fixed", "wait/fixed"}
 
 func TestScheduleIsTheFormula(t *testing.T) {
 	for _, rates := range [][]float64{{1000}, {3333.3}, {7, 100000.1, 0.8}, {59999.9, 1}} {
@@ -357,6 +359,31 @@ func TestClosedLoopCounts(t *testing.T) {
 			}
 			if _, present := m["dispatch_p99_ms"]; present {
 				t.Error("a closed loop has no dispatch time")
+			}
+		})
+	}
+}
+
+// Two of 16 connections are held for 80 ms, out of every 100 slots. While others
+// are idle no slot waits, unless it belongs to a held connection.
+func TestFreeConnectionsTakeTheSlots(t *testing.T) {
+	for _, engine := range engines {
+		t.Run(engine, func(t *testing.T) {
+			addr, stop := controlServer(t, "-control-delay-every", "50", "-control-delay", "80ms")
+			m := generate(t, addr, engine, "-conns", "16", "-warmup", "0", "-duration", "2", "-rate", "1000", "-timeout", "10s")
+			wait, p50 := num(t, m, "conn_wait_max_ms"), num(t, m, "p50_ms")
+			if strings.HasSuffix(engine, "/fixed") {
+				if wait < 60 { // the slot 16 ms after a held one waits for the other 64
+					t.Errorf("no slot waited for its held connection: %v", m)
+				}
+			} else if slack() < 2 && wait > 10 {
+				t.Errorf("a slot waited %v ms while connections were idle", wait)
+			}
+			if p50 > 10*slack() || num(t, m, "ok") != 2000 || num(t, stop(), "served") != 2000 {
+				t.Errorf("p50 %v ms, %v", p50, m)
+			}
+			if m["assign"] != strings.SplitN(engine, "/", 2)[1] {
+				t.Errorf("assign %v", m["assign"])
 			}
 		})
 	}

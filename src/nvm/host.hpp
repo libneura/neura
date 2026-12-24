@@ -109,6 +109,10 @@ struct PosixWait {
     // designate the same open file. Never reuse the owner on replacement.
     // An empty lease requires the driver to revalidate on every check.
     std::weak_ptr<const void> descriptor_lease{};
+    // Every descriptor of current() belongs to this one operation: nothing
+    // else waits for it, in this run or another. An event loop that serves
+    // many runs may then watch it for this one.
+    bool exclusive = false;
     Interest current() const { return current_interest ? current_interest() : interest; }
 };
 

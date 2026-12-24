@@ -3703,7 +3703,7 @@ private:
 #ifndef NEURA_WASM_RUNTIME
         const bool keep_static_for_reuse =
             reusable_mode_ && event.kind == Event::Kind::Completed && !used_reuse_blocker_ && regions_fit_reuse() &&
-            collections_ == 0 && !scheduler_ && !parallel_ && !shadow_ && !gc_journal_ && !verify_vm_roots_ &&
+            collections_ == 0 && tasks_fit_reuse() && !parallel_ && !shadow_ && !gc_journal_ && !verify_vm_roots_ &&
             !heap_log_ && !fleet_heap_ && frames_.empty() && (!concurrent_gc_ || auto_waiting_);
         if (concurrent_gc_ && !keep_static_for_reuse) concurrent_gc_->close();
         stop_resident_scope();
@@ -6681,8 +6681,18 @@ private:
                 heap_.last_handle() - initial_handles_ <= soft_window_floor_);
     }
 
+    // Whether a finished run with tasks left only its root behind: no other
+    // task, and no host request that is under way or whose answer waits. The
+    // next run gets a new scheduler, so channels, guards, timers and numbers
+    // need no look.
+    bool tasks_fit_reuse() const noexcept {
+        return !scheduler_ || (limits_.scheduler_execution == SchedulerExecution::Reference &&
+                               scheduler_->tasks.size() == 1 && scheduler_->scopes.empty() &&
+                               scheduler_->requests.empty() && scheduler_->started.empty());
+    }
+
     bool can_reuse_after_run() const noexcept {
-        return started_ && arguments_.empty() && !item_ && !start_function_ && !scheduler_ && !parallel_ && !shadow_ &&
+        return started_ && arguments_.empty() && !item_ && !start_function_ && tasks_fit_reuse() && !parallel_ && !shadow_ &&
                !gc_journal_ && !verify_vm_roots_ && !heap_log_ && !fleet_heap_ && finished_ &&
                finished_->kind == Event::Kind::Completed && collections_ == 0 && !used_reuse_blocker_ &&
                regions_fit_reuse() && !heap_.has_storage_aliases() && heap_.last_identity() == 0 &&
@@ -6749,6 +6759,14 @@ private:
         limits_.max_steps = limits.max_steps;
         ceiling_steps_ = limits.max_steps;
         const auto entry = entry_.value_or(image_.entry);
+        if (scheduler_) {
+            *scheduler_ = Scheduler{};
+            scheduler_->tasks.try_emplace(0);
+            tier3_alone_ = false;
+            // The frame of a task counts as heap cells.
+            push_frame(entry, std::vector<std::uint64_t>{initial_arguments_handle_}, nvr::absent, 0);
+            return;
+        }
         const std::array<std::uint64_t, 1> args_handle{initial_arguments_handle_};
         if (limits_.max_frames == 0) fault(TrapKind::FrameLimit, "calling function " + std::to_string(entry));
         make_frame(frames_, entry, args_handle, nvr::absent, 0);
@@ -23822,12 +23840,9 @@ void SteadyTaskClock::wait_until(std::int64_t deadline) {
 
 namespace {
 
-// Whether nothing watches, records, checks, schedules or replaces the parts
-// of this run: it is an image without tasks, advanced to its end by one
-// loop. Such a run may be reused (ReusableRunner), and its native code may
-// have requests served in place.
-bool plain_run(const nvr::Image& image, const Bindings& bindings, const RunLimits& limits) {
-    return !image.transferable_layouts && limits.scheduler_mode == SchedulerMode::Reference &&
+// Whether nothing watches, records, checks or replaces the parts of this run.
+bool unwatched_run(const Bindings& bindings, const RunLimits& limits) {
+    return limits.scheduler_mode == SchedulerMode::Reference &&
            limits.parallel_workers == 1 && !imports_background_work(bindings) && !limits.graph_device &&
            !limits.tier_shadow && !limits.tier_times && !limits.profile && !limits.observer && !limits.block_observer &&
            !limits.chooser && !limits.schedule && !limits.channel_commit_observer && !limits.join_commit_observer &&
@@ -23836,6 +23851,20 @@ bool plain_run(const nvr::Image& image, const Bindings& bindings, const RunLimit
            !limits.scoped_app_credit_lanes && !limits.keep_regions_at_end && !limits.background_heap_release &&
            !limits.verify_background_mark && !limits.verify_concurrent_object_mark && !tier_check_enabled() &&
            !tier_shadow_enabled();
+}
+
+// An unwatched run of an image without tasks, advanced to its end by one
+// loop. It may be reused (ReusableRunner), and its native code may have
+// requests served in place.
+bool plain_run(const nvr::Image& image, const Bindings& bindings, const RunLimits& limits) {
+    return !image.transferable_layouts && unwatched_run(bindings, limits);
+}
+
+// An unwatched run of an image with tasks under the reference scheduler and
+// drive(). It may be reused.
+bool plain_task_run(const nvr::Image& image, const Bindings& bindings, const RunLimits& limits) {
+    return image.transferable_layouts && limits.scheduler_execution == SchedulerExecution::Reference &&
+           !limits.host_modes && !limits.host_scope_tracking && unwatched_run(bindings, limits);
 }
 
 // NEURA_TIER3_HOST_CALLS=0: every host request leaves native code, to compare.
@@ -23865,6 +23894,18 @@ public:
 private:
     Execution::State& state_;
 };
+
+// Drives a run with tasks from its start.
+static RunResult drive_to_end(Execution& execution, const Bindings& bindings, TaskClock* clock) {
+    SteadyTaskClock steady;
+    std::uint64_t requests = 0;
+    detail::ServiceCallbacks callbacks(execution, bindings, requests);
+    DriveHooks hooks;
+    hooks.serve = [&](const Event& event) { return callbacks.serve(event.request); };
+    hooks.issued = [&](const Event&, bool) { ++requests; };
+    const auto last = drive(execution, bindings, clock ? *clock : steady, hooks);
+    return detail::finished_result(execution, last, requests);
+}
 
 RunResult run(const nvr::Image& image, const Bindings& bindings, std::span<const std::string> arguments,
               RunLimits limits, TaskClock* clock) {
@@ -23912,17 +23953,10 @@ RunResult run(const nvr::Image& image, const Bindings& bindings, std::span<const
             }
         }
     }
-    SteadyTaskClock steady;
-    if (!clock) clock = &steady;
     const auto modes = host_modes_for(image, bindings);
     if (!limits.host_modes) limits.host_modes = &modes;
     Execution execution(image, arguments, limits);
-    detail::ServiceCallbacks callbacks(execution, bindings, requests);
-    DriveHooks hooks;
-    hooks.serve = [&](const Event& event) { return callbacks.serve(event.request); };
-    hooks.issued = [&](const Event&, bool) { ++requests; };
-    const auto last = drive(execution, bindings, *clock, hooks);
-    return detail::finished_result(execution, last, requests);
+    return drive_to_end(execution, bindings, clock);
 }
 
 struct ReusableRunner::Cached {
@@ -23936,6 +23970,13 @@ struct ReusableRunner::Cached {
     std::uint64_t max_frames = 0;
     std::uint64_t max_stack_cells = 0;
     std::uint64_t soft_heap_window = 0;
+    // For an image with tasks only.
+    std::uint64_t max_tasks = 0;
+    std::uint64_t task_quantum = 0;
+    std::uint64_t max_queued_messages = 0;
+    std::uint64_t max_pending_requests = 0;
+    std::uint64_t max_held_answer_cells = 0;
+    std::vector<std::uint8_t> host_modes; // The execution's limits point here.
     std::optional<Execution> execution;
 };
 
@@ -23958,10 +23999,13 @@ std::string ReusableRunner::check_held() const {
 
 RunResult ReusableRunner::run(const nvr::Image& image, const Bindings& bindings, RunLimits limits, TaskClock* clock) {
     if (limits.scheduler_mode == SchedulerMode::Auto) resolve_auto_scheduler(image, limits);
-    if (!plain_run(image, bindings, limits)) {
+    const bool tasks = plain_task_run(image, bindings, limits);
+    if (!tasks && !plain_run(image, bindings, limits)) {
         cached_.reset();
         return nvm::run(image, bindings, {}, limits, clock);
     }
+    std::vector<std::uint8_t> host_modes;
+    if (tasks) host_modes = host_modes_for(image, bindings);
 
     const bool matches = cached_ && cached_->execution && cached_->image == &image &&
                          cached_->tier_cache == limits.tier_cache && cached_->tier == limits.tier &&
@@ -23969,7 +24013,13 @@ RunResult ReusableRunner::run(const nvr::Image& image, const Bindings& bindings,
                          cached_->max_heap_cells == limits.max_heap_cells &&
                          cached_->max_handles == limits.max_handles && cached_->max_frames == limits.max_frames &&
                          cached_->max_stack_cells == limits.max_stack_cells &&
-                         cached_->soft_heap_window == limits.soft_heap_window;
+                         cached_->soft_heap_window == limits.soft_heap_window &&
+                         (!tasks || (cached_->max_tasks == limits.max_tasks &&
+                                     cached_->task_quantum == limits.task_quantum &&
+                                     cached_->max_queued_messages == limits.max_queued_messages &&
+                                     cached_->max_pending_requests == limits.max_pending_requests &&
+                                     cached_->max_held_answer_cells == limits.max_held_answer_cells &&
+                                     cached_->host_modes == host_modes));
     if (matches) {
         cached_->execution->state_->reset_for_reuse(limits);
     } else {
@@ -23984,8 +24034,15 @@ RunResult ReusableRunner::run(const nvr::Image& image, const Bindings& bindings,
         cached_->max_frames = limits.max_frames;
         cached_->max_stack_cells = limits.max_stack_cells;
         cached_->soft_heap_window = limits.soft_heap_window;
+        cached_->max_tasks = limits.max_tasks;
+        cached_->task_quantum = limits.task_quantum;
+        cached_->max_queued_messages = limits.max_queued_messages;
+        cached_->max_pending_requests = limits.max_pending_requests;
+        cached_->max_held_answer_cells = limits.max_held_answer_cells;
+        cached_->host_modes = std::move(host_modes);
+        if (tasks) limits.host_modes = &cached_->host_modes;
         cached_->execution.emplace(image, std::span<const std::string>{}, limits);
-        cached_->execution->state_->allow_sparse_frames();
+        if (!tasks) cached_->execution->state_->allow_sparse_frames();
         cached_->execution->state_->reusable_mode_ = true;
     }
 
@@ -23993,6 +24050,11 @@ RunResult ReusableRunner::run(const nvr::Image& image, const Bindings& bindings,
     std::uint64_t requests = 0;
     detail::ServiceCallbacks callbacks(execution, bindings, requests);
     try {
+        if (tasks) {
+            auto result = drive_to_end(execution, bindings, clock);
+            if (!result.completed || !execution.state_->can_reuse_after_run()) cached_.reset();
+            return result;
+        }
         std::optional<InPlaceRequests> in_place(std::in_place, execution, bindings, callbacks);
         for (;;) {
             auto event = execution.advance();

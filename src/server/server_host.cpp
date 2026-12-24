@@ -1079,6 +1079,11 @@ public:
     }
 
 #ifdef __linux__
+    // Whether requests of the image may wait on their event loop for all their tasks.
+    bool runs_tasks_on_loops() const {
+        return inproc_image_ && inproc_image_->transferable_layouts && !options_.record_directory &&
+               options_.scheduler_mode != neura::nvm::SchedulerMode::Parallel;
+    }
     // Called once, before the first connection; the host then answers with
     // the reactor's metrics too.
     void count_reactor(const http::Reactor& reactor) { reactor_.store(&reactor, std::memory_order_release); }
@@ -2360,7 +2365,9 @@ private:
         bool cancellable() const override { return service_.cancellable(); }
         std::variant<neura::nvm::HostCompletion, neura::nvm::PendingOperation> begin(
             const neura::nvm::HostRequest& request) override {
-            neura::platform::before_blocking();
+            // A fetch waits in the run, and gives the loop away itself for the
+            // exchanges that need a thread (http_fetch_provider.cpp).
+            if (service_.signature().name != "neura.http.fetch") neura::platform::before_blocking();
             return service_.begin(request);
         }
         neura::nvm::BackgroundWork* background() const override { return service_.background(); }
@@ -2490,10 +2497,10 @@ private:
             run_host.application.reset(&exchange, caps.http_server, caps.app, options_.limits.http.response_bytes);
             if (sql_enabled) run_host.sql.reset(&*sql_exchange, true);
             run_host.services.set_request_deadline(limits.request_deadline);
-            // An image with tasks, or a parallel scheduler, waits in the run
-            // itself while every task does.
-            if (inproc_image_->transferable_layouts ||
-                options_.scheduler_mode == neura::nvm::SchedulerMode::Parallel || slot.bindings.background_work.value_or(true)) {
+            // These wait in the run itself while every task does. The
+            // reference scheduler leaves such a wait to the event loop or
+            // gives the loop away then (PendingRequests::wait).
+            if (options_.scheduler_mode == neura::nvm::SchedulerMode::Parallel || slot.bindings.background_work.value_or(true)) {
                 neura::platform::before_blocking();
             }
             const auto result = neura::runner::run_bound_reusable(
@@ -3588,7 +3595,7 @@ int serve(HostOptions options, const char* argv0) {
         http::Reactor::Options loops;
         loops.executors = std::min(options.executors, options.max_workers);
         loops.admission = counted;
-        loops.request_stacks = options.postgres;
+        loops.request_stacks = options.postgres || host->runs_tasks_on_loops();
         reactor.emplace(loops,
                         [counted](const http::RequestHead& head, http::RequestBody& body, http::ResponseWriter& writer,
                                   http::ConnectionClock::time_point deadline, const std::string& peer,

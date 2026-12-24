@@ -208,16 +208,6 @@ private:
     Piece last_{Status::End};
 };
 
-std::string hex(std::size_t value) {
-    constexpr std::string_view digits = "0123456789abcdef";
-    std::string text;
-    do {
-        text.insert(text.begin(), digits[value % 16]);
-        value /= 16;
-    } while (value != 0);
-    return text;
-}
-
 // The response of one request, written to the connection as it is produced.
 class ConnectionWriter final : public ResponseWriter {
 public:
@@ -300,11 +290,11 @@ public:
             return result(status);
         }
         if (!chunked_) return result(stream_.write_all(bytes, deadline_));
-        std::string frame = hex(bytes.size());
-        frame += "\r\n";
-        frame.append(bytes);
-        frame += "\r\n";
-        return result(stream_.write_all(frame, deadline_));
+        std::array<char, 2 * sizeof(std::size_t) + 2> size; // In hexadecimal, and CRLF.
+        auto* end = std::to_chars(size.data(), size.data() + size.size() - 2, bytes.size(), 16).ptr;
+        *end++ = '\r';
+        *end++ = '\n';
+        return result(stream_.write_framed({size.data(), end}, bytes, "\r\n", deadline_));
     }
 
     StreamStatus finish() override {

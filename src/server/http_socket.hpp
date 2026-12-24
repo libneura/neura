@@ -19,6 +19,7 @@
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/uio.h>
 #endif
 
 namespace neura::server::http::socket_io {
@@ -97,6 +98,19 @@ inline ssize_t send(int descriptor, const void* data, std::size_t size) {
     constexpr int flags = 0;
 #endif
     return ::send(descriptor, data, size, flags);
+}
+
+// The parts one after another, as one send().
+inline ssize_t send(int descriptor, std::span<iovec> parts) {
+#ifdef MSG_NOSIGNAL
+    constexpr int flags = MSG_NOSIGNAL;
+#else
+    constexpr int flags = 0;
+#endif
+    msghdr message{};
+    message.msg_iov = parts.data();
+    message.msg_iovlen = static_cast<decltype(message.msg_iovlen)>(parts.size());
+    return ::sendmsg(descriptor, &message, flags);
 }
 
 inline int poll_until(std::span<pollfd> entries, ConnectionClock::time_point deadline) {

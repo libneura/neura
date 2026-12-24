@@ -437,13 +437,13 @@ fixed execution profile. The capture opens and retires one dispatcher
 request scope; this is a serial isolated service context, not a
 long-lived service or a new NVM task scheduling mode.
 
-The allowlist is one request projection, one empty body read, and one
-buffered 200 response intent. Capture uses only the real App provider
+The allowlist is one request projection and one buffered 200 response
+intent; the App reads no body, since the request has none. Capture uses only the real App provider
 against an in-memory exchange. Replay re-runs the exact image on one
 caller with no provider delegate and no physical response sink. It
 recomputes each typed intent digest, applies bounded archived completion
 values, and verifies the projected request against NWM2 Assign and the
-other two completions against empty success. Response content is
+other completion against empty success. Response content is
 validated as an intent, not sent; replay does not invoke the in-memory
 exchange's providers either. The adapter reserves capture space before
 effect invocation and does not seal partial captures. The archive is

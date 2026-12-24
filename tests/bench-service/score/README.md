@@ -1,15 +1,17 @@
 # Neura against Java over W1-W10
 
 `plan.json` fixes the weights, latency targets, run parameters and sizing
-sweeps. It was committed before any comparison was measured; editing it
-voids the results collected under it (each result records its hash).
+sweeps. It was committed before any comparison was measured. Each result
+records the hash of the parts that concern its workload and side (Java or
+Neura); editing them voids it. The report names other versions of the plan
+under which rows were recorded.
 
 - `loadgen/`: the Go load generator. One process per window, closed or open
   loop, latency from the scheduled arrival, every response checked against
   its own oracle. `-mode control` calibrates it, `-mode origins` serves the
   W3 downstreams, `-mode idle` is the W5 epoch.
   See "The generator" below.
-- `score.py`: `prepare`, `run`, `report`.
+- `score.py`: `prepare`, `run`, `report`, `merge`, `confirm`.
 
 ```sh
 python3 score.py prepare --out OUT --neura build/neura --jars DIR_WITH_TOMCAT_JARS
@@ -43,10 +45,19 @@ model. Each Neura row also records which executable and `libneura-core` the runn
 host mapped. A copied host can load the library of the tree it was built in; such a
 host is refused, and the run stops. `run` and `report` refuse a set that mixes them. Java's sizing does
 not depend on the Neura part, so it can be done before a merge
-(`run --sizing-only --engines java`).
+(`run --sizing-only --engines java`). `merge --out NEW --from OLD` copies the rows
+that would still be measured the same way, and says how many it left and why.
+
+Workloads may be divided over machines with the same CPU model, kernel and
+microcode: copy one prepared `OUT` to each, use `run --workloads`, and `merge` the
+results. A workload stays on one machine, with its sizing, control and
+runs, and W6 stays with W1; anything else is refused. A machine is
+told by a random name that `score.py` keeps in the home directory.
 
 A workload counts only if neither side failed a gate in any repetition
-(commit audit, recovery, wrong answers, a crash, no passing rate). The
+(commit audit, recovery, a crash, no passing rate). One wrong answer in any
+window of any of its trials, warm-up, sizing and ladder included, fails it
+as well; refusals and timeouts are failures under the 0.1% limit instead. The
 report prints a North Star score only when all ten workloads count.
 
 Every service is warmed before it is measured: 5 s closed-loop windows
@@ -260,6 +271,49 @@ nothing fails as well. The recovery gate judges the whole third phase, including
 the queue left by the second. Tomcat missed it in every run at 170,000/s and above,
 with 64 connections as well (p99 63-100 ms, limit 2 ms).
 
+So W6 follows W1: its claim is about twice the rate that meets the limit, not about
+an overload of the service. Its score is the share of C answered on time meanwhile,
+so that a side with a higher C does not count twice. The recovery gate is that of
+`../w6/README.md`: one-second bins within W1's limits from at most the fifth second after
+the overload to the end. The runs above were judged by a stricter gate.
+
+Neura gets `--max-connections 8192`, as Tomcat has. With the host's default of 1,024,
+half of the requests over 2,048 connections failed at 20,000/s (29,864 of 60,000
+answered; with 8,192 all of them), which plan v5 overlooked.
+
+How long the queue may be is sized for W6 and W9, where more connections than the
+shortest default can ask at once: the chosen configuration runs with a long queue
+(Neura 1,024, Tomcat 4,096) and with its engine's default (64 and 100). On the
+other throughput workloads 64 connections cannot fill either queue of Neura.
+
+### The machine that could measure all ten
+
+Not tried; derived from what limits the machine above. Twelve physical cores
+of one socket and 32 GB, not shared with other tenants (an own host, or a
+virtual machine with dedicated cores), hyper-threads off:
+
+| cores | for |
+| --- | --- |
+| 0-1 | the service, as here, so that results stay comparable |
+| 2-7 | the generator, and for W1 and W6 nothing else |
+| 8-11 | PostgreSQL and the origins |
+
+The control has to pass at three times W1's rate with 2,048 connections, about
+200,000/s if W1 is near 65,000/s, and at 1.5 times W9's rate, where one machine with
+two generator CPUs passed 150 streams/s. The kernel needs
+`kernel.sched_autogroup_enabled=0` and a descriptor limit of 20,000 or more; frequency
+scaling should be fixed. `plan.json` has one CPU list for the generator and
+the dependencies, so three lists are a change of plan and runner, to be made and
+checked with the control before anything is measured there:
+
+```sh
+sysctl -w kernel.sched_autogroup_enabled=0
+python3 score.py prepare --out OUT --jars JARS
+python3 score.py run --out OUT --engines java --sizing-only --lock 'nice -n -10'
+python3 score.py run --out OUT --engines java,neura-inproc --lock 'nice -n -10'
+python3 score.py report --out OUT
+```
+
 ### Why Java falls behind its closed loop in W1
 
 Measured on the machine of 24 December, Tomcat alone, 57,000 to 88,000
@@ -283,11 +337,23 @@ Two settings of the machine matter: `kernel.sched_autogroup_enabled` must be
 
 One-shot has one round, the other engines three (more while the interval
 of the in-process score is wider than +/-7%). The interval uses Student's t
-with Welch-Satterthwaite degrees of freedom on the log ratios. Machine
-noise biases a ratio in favour of whichever engine sustains the larger
-share of its own peak (+1.7% to -1.5% at the noise of the surveys, up to
-+-4% at 20-50% noise), so 1.50x is claimed only if the lower end of the
-interval, less 4%, is above it.
+with Welch-Satterthwaite degrees of freedom on the log ratios.
+
+A step can fail because of one disturbance, so the lowest failing rate has to
+fail twice. In a simulation of the ladder with five kinds of scatter that brought
+its result closer to the rate that really just meets the limit, each time: with 20% of the
+windows stalling from about -3.3% to -2.0%, with 35% from as much as -10.7% to -7.5%
+(a steady service reads -1.7%, from the search's resolution). Wide scatter can now read
+high, up to +1.2% there. Two sides that scatter differently still differ, in either
+direction. So the report runs the ladder on a model of each side with the scatter
+measured, and 1.50x is claimed only if the lower end of the interval, less that
+difference summed over the workloads and at least 4%, is above it.
+
+W2, W3, W7 and W10 share CPUs between generator and database or origins; the report
+lists what each used. An earlier generator polled in W2, W3 and W7 and took CPU from them. No
+number of the plan rests on it: the pool sizes are from before the generator was
+written, and the ladders start at a share of each run's own closed loop. Java's
+candidates were chosen on W1.
 
 Known difference: the Java services send a 35-byte Date header and Neura's
 do not. W1's request validation is the same on both sides

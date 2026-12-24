@@ -23,6 +23,7 @@ class FakeLoad:
     def __init__(self, *_):
         self.ready_s, self.command, self.outside_max = 0, [], 0
         self.confirmed = self.uncertain = 0
+        self.wrong, self.wrong_seen = 0, []
         self.engines = set(type(self).engines)
         self.service = types.SimpleNamespace(pid=1, process=types.SimpleNamespace(poll=lambda: None),
                                              stop=lambda: None)
@@ -97,8 +98,10 @@ class Measurability(unittest.TestCase):
                         row["levels"] = [dict(level=score.PLAN["w5_level"], failures=0, pss_before_kib=1,
                                               pss_idle_kib=int(1000000 / rate))]
                     elif workload == "w6":
-                        row["overload"] = dict(window, phases=[window] * 3)
+                        row.update(capacity=1000.0, overload=dict(window, phases=[window] * 22))
                     else:
+                        if workload == "w9":
+                            window.update(fast=dict(p99_ms=1, first_byte_p99_ms=1), paced=dict(p99_ms=1, first_byte_p99_ms=1))
                         row.update(closed=window, ladder=[], sustained=dict(window, windows=[window], passed=True))
                     if workload != "w5":
                         ok = passed or workload != "w1"
@@ -120,7 +123,7 @@ class Measurability(unittest.TestCase):
 
     def test_every_control_passed(self):
         text = self.report(self.rows(True))
-        self.assertIn("neura-inproc: North Star score 2.000", text)
+        self.assertIn(f"{score.titled('neura-inproc')}: North Star score 2.000", text)
         self.assertIn("W1 information, outside the score", text)
         self.assertNotIn("NOT MEASURABLE", text)
 
@@ -165,14 +168,14 @@ class Measurability(unittest.TestCase):
                              control=dict(passed=False, rate=1)))
         self.assertTrue(score.unmeasurable(rows, "w1", "neura-oneshot"))
         self.assertFalse(score.unmeasurable(rows, "w1", "neura-inproc"))
-        self.assertIn("neura-inproc: North Star score 2.000", self.report(rows))
+        self.assertIn(f"{score.titled('neura-inproc')}: North Star score 2.000", self.report(rows))
 
     def test_lost_sizing_counts_for_its_engine(self):
         unsized = dict(self.rows(True)[0], workload="w2", kind="unsized", rep=0, engine="neura-oneshot", reason="late")
         rows = self.rows(True) + [unsized]
         self.assertTrue(score.unmeasurable(rows, "w2", "neura-oneshot"))
         self.assertFalse(score.unmeasurable(rows, "w2", "neura-inproc"))
-        self.assertIn("neura-inproc: North Star score 2.000", self.report(rows))
+        self.assertIn(f"{score.titled('neura-inproc')}: North Star score 2.000", self.report(rows))
         unsized["engine"] = "java"
         self.assertTrue(score.unmeasurable(rows, "w2", "neura-inproc"))
 
@@ -281,6 +284,173 @@ class Generator(unittest.TestCase):
         self.assertEqual(set(engines), set(score.WORKLOADS) - {"w5", "w6"})  # these two send W1's requests
         self.assertLessEqual(set(engines.values()), {"poll", "wait", "net"})
         self.assertIn(score.PLAN["generator"]["assign"], ("free", "fixed"))
+
+
+class PlanParts(unittest.TestCase):
+    def changed(self, path, value):
+        """Which (workload, engine) a change of the plan voids."""
+        sides = [(w, e) for w in score.WORKLOADS for e in ("java", "neura-inproc")]
+        before = {one: score.plan_part(*one) for one in sides}
+        plan = json.loads(json.dumps(score.FILED_PLAN))
+        node = plan
+        for key in path[:-1]:
+            node = node[key]
+        self.assertIn(path[-1], node)
+        node[path[-1]] = value
+        with mock.patch.object(score, "FILED_PLAN", plan):
+            return {one for one in sides if score.plan_part(*one) != before[one]}
+
+    def test_a_change_voids_what_it_concerns(self):
+        both = lambda *names: {(w, e) for w in names for e in ("java", "neura-inproc")}
+        self.assertEqual(self.changed(["w6_connections"], 1), both("w6"))
+        self.assertEqual(self.changed(["workload_scores", "w6"], "x"), both("w6"))
+        self.assertEqual(self.changed(["p99_ms", "w4"], 1), both("w4"))
+        self.assertEqual(self.changed(["p99_ms", "w1"], 1), both("w1", "w6"))  # W6 runs at W1's rate
+        self.assertEqual(self.changed(["sizing", "neura_inproc_workers"], 1), {(w, "neura-inproc") for w in score.WORKLOADS})
+        self.assertEqual(self.changed(["measure_seconds"], 1), both(*score.WORKLOADS))
+        self.assertEqual(self.changed(["cost_minutes"], 1), set())
+
+    def row(self, workload, engine="java", kind="run", **other):
+        have = dict(cpu="c", kernel="k", microcode="m", machine="one", generator="g", java="j", neura="n",
+                    plan=score.plan_part(workload, engine))
+        return dict(workload=workload, engine=engine, kind=kind, identity=dict(have, **other))
+
+    def test_one_workload_one_machine(self):
+        score.check_identity([self.row("w1"), self.row("w4", machine="two")])
+        for rows in ([self.row("w4"), self.row("w4", "neura-inproc", machine="two")],
+                     [self.row("w1"), self.row("w6", machine="two")],
+                     [self.row("w1"), self.row("w4", machine="two", kernel="other")]):
+            with self.assertRaisesRegex(SystemExit, "refused"):
+                score.check_identity(rows)
+
+    def test_merge_keeps_what_still_holds(self):
+        now = self.row("w1")["identity"]
+        rows = [self.row("w4", kind="sizing", neura="old", machine="two"),  # Java's sizing does not need Neura
+                self.row("w4", neura="old", machine="two"), self.row("w2", plan="old", machine="two")]
+        with tempfile.TemporaryDirectory() as source, tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(score, "identity", lambda *_: {k: v for k, v in now.items() if k != "plan"}), \
+                contextlib.redirect_stdout(io.StringIO()) as text:
+            (Path(source) / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+            args = types.SimpleNamespace(out=out, source=[source], java_home="j")
+            score.merge(args)
+            score.merge(args)  # nothing twice
+            self.assertEqual(score.results(dict(out=Path(out))), rows[:1])
+        self.assertIn("1 row(s) copied; 1 left, other neura; 1 left, other plan", text.getvalue())
+
+
+class Overload(unittest.TestCase):
+    def phases(self, sick):
+        good = dict(failure_fraction=0, p99_ms=1, sent=100, ok=100)
+        return [good, good] + [dict(good, p99_ms=50) if i in sick else good for i in range(20)]
+
+    def test_recovery_is_the_rule_of_w6(self):
+        for sick, fine in (((), True), (range(5), True), (range(6), False), ((0, 12), False), ((19,), False)):
+            self.assertEqual(score.recovered(self.phases(sick)), fine, sick)
+        lost = self.phases(())
+        lost[2] = dict(lost[2], ok=70)  # 1.5% of the phase, all of it in its first second
+        self.assertFalse(score.recovered(lost))
+
+    def test_the_score_is_a_share_of_the_own_rate(self):
+        row = dict(capacity=50.0, overload=dict(phases=[{}, dict(ok_per_second=40.0)]))
+        self.assertEqual(score.value("w6", row, "sustained"), 0.8)
+
+    def commands(self, workload, engine, candidate):
+        s = dict(images=Path("i"), jdk=Path("j"), java=Path("c"), keys="k")
+        with tempfile.TemporaryDirectory() as work:
+            command = score.command_for(types.SimpleNamespace(host="h", pg_host="h"), s, workload, engine, candidate,
+                                        Path(work), None, None)[0]
+        return [str(c) for c in command]
+
+    def test_no_engine_has_fewer_connections_than_the_load(self):
+        for workload in ("w1", "w5", "w6", "w9"):
+            wanted = score.PLAN["w5_level"] if workload == "w5" else score.connections(workload)
+            command = self.commands(workload, "neura-inproc", "8")
+            self.assertGreater(int(command[command.index("--max-connections") + 1]), wanted)
+        java = self.commands("w6", "java", "G1-2g-p3")
+        self.assertGreater(int(java[java.index("TomcatInfo") + 2]), score.connections("w6"))
+
+    def test_queue_candidates(self):
+        neura = self.commands("w6", "neura-inproc", "loops2-dq")
+        self.assertEqual(neura[neura.index("--max-queue") + 1], "64")
+        self.assertEqual(neura[neura.index("--in-process-executors") + 1], "2")
+        java = self.commands("w9", "java", "G1-2g-p3-dq")
+        self.assertEqual(java[java.index("TomcatStream") + 3], "100")
+        rows = [dict(workload=w, engine="java", kind="sizing", rep=0, candidate=c, sustained=dict(ok_per_second=r))
+                for w in ("w1", "w9") for c, r in (("a", 5), ("b", 9), ("b-dq", 10))]
+        self.assertEqual(score.queue_trials(rows, "w9", "java"), [("b-dq", None)])
+        self.assertEqual(score.queue_trials(rows, "w6", "java"), [("b", 9), ("b-dq", 9)])
+        self.assertEqual(score.queue_trials(rows, "w1", "java"), [])
+        self.assertEqual(score.choose(rows, "w9", "java")["candidate"], "b-dq")
+
+
+class Ladder(unittest.TestCase):
+    def climb(self, verdict):
+        """measure() on a service with a peak of 1000/s; verdict(rate, how often it was tried)."""
+        tried = []
+
+        def step(_, __, rate):
+            tried.append(rate)
+            return dict(offered=rate, passed=verdict(rate, tried.count(rate)))
+        closed = dict(ok_per_second=1000.0)
+        with mock.patch.object(score, "run_step", step), mock.patch.object(score, "valid_window", lambda *_: closed):
+            return score.measure(types.SimpleNamespace(generate=None), "w1")["sustained"], tried
+
+    def test_the_lowest_failing_rate_fails_twice(self):
+        best, tried = self.climb(lambda rate, _: rate <= 700)
+        self.assertLessEqual(best["offered"], 700)
+        self.assertGreater(best["offered"], 700 / 1.06)
+        lowest = min(rate for rate in tried if rate > 700)
+        self.assertEqual(tried.count(lowest), 2)
+
+    def test_one_disturbed_step_does_not_end_the_search(self):
+        steady = self.climb(lambda rate, _: rate <= 900)[0]["offered"]
+        for bad in (850.0, 950.0):
+            best = self.climb(lambda rate, n: rate <= 900 and not (rate == bad and n == 1))[0]
+            self.assertGreater(best["offered"], 900 / 1.06, steady)
+
+    def test_a_service_that_never_passes(self):
+        best, tried = self.climb(lambda *_: False)
+        self.assertIsNone(best)
+        self.assertEqual(tried.count(min(tried)), 2)
+
+
+class WrongAnswers(unittest.TestCase):
+    def test_one_in_any_trial_fails_the_gate(self):
+        self.assertEqual(score.wrong_answers(dict(incorrect=5, statuses={"502": 3, "504": 1, "500": 1})), 1)
+        for kind in ("sizing", "run", "capacity"):
+            rows = [dict(workload="w4", engine="java", kind=kind, rep=1, hold="h", candidate="x", wrong_answers=1,
+                         sustained=dict(windows=[]))]
+            self.assertIn("1 wrong answer(s)", score.gate_failures("w4", rows, "java")[0])
+
+    def test_every_generator_run_is_counted(self):
+        load = object.__new__(score.Load)
+        load.s, load.workload, load.address = dict(loadgen="g", keys="k"), "w6", "a"
+        load.database = load.origins = None
+        load.service, load.engines = types.SimpleNamespace(pid=1), set()
+        load.next_key = load.confirmed = load.uncertain = load.wrong = load.outside_max = 0
+        load.wrong_seen = []
+        part = lambda n: dict(offered=1, incorrect=n)
+        with mock.patch.object(score, "generator_run", lambda *_: dict(part(2), outside_cpus=0, phases=[part(2), part(0), part(1)])):
+            load.generate()
+        self.assertEqual((load.wrong, len(load.wrong_seen)), (3, 2))
+
+
+class Bias(unittest.TestCase):
+    def rows(self, engine, scatter):
+        step = lambda rate, p99: dict(offered=rate, windows=[dict(p99_ms=p99 * f) for f in scatter])
+        ladder = [step(1200.0, 20.0), step(1000.0, 9.0)]
+        return [dict(workload="w4", engine=engine, kind="run", rep=1, closed=dict(ok_per_second=1300.0),
+                     ladder=ladder, sustained=ladder[1])]
+
+    def test_sides_that_scatter_differently_raise_the_allowance(self):
+        steady, wild = (1, 1, 1), (0.3, 1, 4)
+        rows = self.rows("java", wild) + self.rows("neura-inproc", steady)
+        allowance, found = score.bias_allowance(rows, ["w4"], "neura-inproc")
+        self.assertNotEqual(found["w4"], 0)
+        self.assertGreater(allowance, score.PLAN["bias_allowance_floor"])
+        self.assertEqual(score.bias_allowance(rows, ["w4"], "neura-inproc")[0], allowance)  # the same every time
+        rows = self.rows("java", steady) + self.rows("neura-inproc", steady)
+        self.assertEqual(score.bias_allowance(rows, ["w4"], "neura-inproc")[0], score.PLAN["bias_allowance_floor"])
 
 
 class SlowOpening(unittest.TestCase):

@@ -216,7 +216,6 @@ GRANT CONNECT ON DATABASE w2 TO w2_reader;
                             "--config", "sql.w2.max_waiting=64", "--config", "sql.w2.acquire_timeout=1",
                             str(image)], NATIVE_READY),
                 "java": ([args.java, "-Djava.net.preferIPv4Stack=true", "-Xmx256m", "-XX:ActiveProcessorCount=2",
-                           "-Djdk.virtualThreadScheduler.parallelism=2", "-Djdk.virtualThreadScheduler.maxPoolSize=2",
                            "-cp", args.classpath, "TomcatRecord", "0", "128", "128", str(work / "java"), str(db_port)], None),
             }
             (work / "java").mkdir(mode=0o700)

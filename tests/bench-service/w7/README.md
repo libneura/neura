@@ -72,7 +72,6 @@ build/neura-server-host --listen 127.0.0.1:18081 --request-timeout 2 \
 
 # Separately:
 java -Xms512m -Xmx512m -XX:+UseG1GC -XX:ActiveProcessorCount=2 \
-  -Djdk.virtualThreadScheduler.parallelism=2 -Djdk.virtualThreadScheduler.maxPoolSize=2 \
   -cp 'build/w7-java/classes:build/w7-java/*' TomcatWrite 18082 128 128 "$(mktemp -d)" "$DB_PORT"
 ```
 

@@ -48,7 +48,6 @@ build/neura-server-host --listen 127.0.0.1:18081 --config-file "$fixture/keys" \
 
 # Separately:
 java -Xms512m -Xmx512m -XX:+UseG1GC -XX:ActiveProcessorCount=2 \
-  -Djdk.virtualThreadScheduler.parallelism=2 -Djdk.virtualThreadScheduler.maxPoolSize=2 \
   -cp 'build/w10-java/classes:build/w10-java/*' TomcatMixed 18082 128 128 \
   "$(mktemp -d)" "$fixture/keys" "$P0" "$P1" "$P2"
 ```

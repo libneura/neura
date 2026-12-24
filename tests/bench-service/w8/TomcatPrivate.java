@@ -20,10 +20,20 @@ import javax.crypto.spec.SecretKeySpec;
 public final class TomcatPrivate extends HttpServlet {
     private static final Pattern KEY = Pattern.compile("0|[1-9][0-9]{0,7}");
     private static final Pattern HEADER = Pattern.compile("W8 (alpha|beta|auditor)\\.([0-9a-f]{64})");
-    private final Map<String, byte[]> keys;
+    // One keyed Mac per principal, cloned per request: no provider lookup on the request path.
+    private final Map<String, Mac> macs = new java.util.HashMap<>();
 
     TomcatPrivate(Map<String, byte[]> keys) {
-        this.keys = keys;
+        try {
+            for (var entry : keys.entrySet()) {
+                Mac mac = Mac.getInstance("HmacSHA256");
+                mac.init(new SecretKeySpec(entry.getValue(), "HmacSHA256"));
+                mac.clone(); // fail at start if the provider cannot
+                macs.put(entry.getKey(), mac);
+            }
+        } catch (GeneralSecurityException | CloneNotSupportedException error) {
+            throw new IllegalStateException(error);
+        }
     }
 
     @Override
@@ -47,15 +57,14 @@ public final class TomcatPrivate extends HttpServlet {
         }
         String principal = match.group(1);
         try {
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(keys.get(principal), "HmacSHA256"));
+            Mac mac = (Mac) macs.get(principal).clone();
             byte[] expected = mac.doFinal(("w8-v1\nGET\n/private\n" + query + "\n" + principal)
                     .getBytes(StandardCharsets.US_ASCII));
             if (!MessageDigest.isEqual(expected, HexFormat.of().parseHex(match.group(2)))) {
                 unauthorized(resp);
                 return;
             }
-        } catch (GeneralSecurityException error) {
+        } catch (CloneNotSupportedException error) {
             answer(resp, 500, "{\"error\":\"configuration\"}");
             return;
         }

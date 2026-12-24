@@ -1,0 +1,282 @@
+{
+  "plan": "neura-vs-java-score-v3",
+  "changes_in_v3": {
+    "when": "2026-12-22, after an independent review of the v2 runner. v2 was NEVER SCORED: only one-repetition survey rows exist under it, and they had been seen (W1, W2 wiring, W4, W8 and profiles). Nothing from v2 is pooled with v3.",
+    "gates": "a failed commit audit, a failed W6 recovery gate, wrong answers at or above the failure limit (closed loop, sustained step, W6 phases), no passing rate, or a crash or error of Neura's service in any repetition makes that workload's ratio 0; the same on the Java side makes the workload invalid and there is no score until it is fixed",
+    "headline": "a North Star score and its geomean are printed only when all ten workloads have a valid ratio (design 14.12); otherwise NOT QUALIFIED, the table, and at most a geomean over the valid workloads marked not a score",
+    "identity": "every result carries hashes of the host binaries, images, Java classes and jars, JDK version, generator, runner, plan and CPU model; report and resume refuse mixed sets (Java sizing need not match on the Neura part)",
+    "ratio": "geometric mean of the per-hold ratios with min and max; 95% interval of the score from Student's t on the weighted mean log ratio with Welch-Satterthwaite degrees of freedom (a bootstrap over 3 holds is too narrow)",
+    "ladder": "after the first passing and failing rates, bisection until within 5%; a step whose windows disagree is measured again; above the top rung in steps of 15% for as long as steps pass, without a cap",
+    "java_jdbc": "W2 and W7 Java use the JDBC driver's default prepareThreshold instead of 0: turning a default off handicapped Java",
+    "one_hold": "a hold has Java and one Neura engine, so that warming them fits; Java is never split from the engine it is compared with",
+    "unchanged": "weights, latency targets, deadlines, failure limit, CPUs, connections, window length, candidates",
+    "holds": "3 per workload; further rounds only by repetition_rule; one-shot 1 round",
+    "wrong_answers": "the wrong-answer gate covers closed loop, sustained step and W6 phases; explicit refusals (429, 502, 503, 504) are failures under the failure limit of the sustained step, not wrong answers, because an overloaded closed loop may refuse (small-scale check: W10 Java 504 from its 80 ms fan-out deadline, W10 and W3 in-process 502)",
+    "window_validity": "a window whose generator dispatch p99 exceeds 10% of the workload's p99 limit is neither pass nor fail and is repeated at most twice; in the same hold a trivial server is measured at 1.5x the highest rate used and its p99 must be at most 25% of the limit; otherwise the workload has no ratio and the score is NOT QUALIFIED",
+    "equal_work": "Neura's W1, W5 and W6 image is tests/bench-service/w1/info.nra, which validates the request as TomcatInfo does, instead of the server host's test fixture",
+    "invalid_holds": "a hold with an invalid step or a failed trivial-server check is repeated whole at most twice, decided by validity only; invalid holds stay in the results, marked and counted; crashes, audit failures and wrong answers in them still count; three invalid holds: no ratio",
+    "w9_windows": "W9 warmup 3 s and window 6 s, both longer than one paced stream (about 2.7 s on either service): with shorter windows a closed loop counts no stream that started in them",
+    "prewarm": "6 windows against 6 and at least 60 s; 3 against 3 could stop early (reviewer's synthetic curves)",
+    "java_services": "W3 and W10 size java.net.http (virtual-thread executor) and a blocking HttpURLConnection client, same checks and deadline, the better one scored (candidate suffix -blocking); W8 Java clones one keyed Mac per principal instead of looking the provider up per request",
+    "w9_ladder": "W9 uses the same descending ladder as the other workloads instead of an ascending grid: with longer windows the grid did not fit a 600 s hold",
+    "control_rate": "fixed per workload: a rate following each engine's top rung threw out more trials of the faster engine",
+    "bias": "the bias favours whichever engine sustains the larger share of its own peak, not always Neura",
+    "outside_cpu": "windows during which other processes used more than the limit are invalid (a disturbed survey hold)",
+    "event_loops": "in-process event loops are sizing candidates",
+    "hold_limit": "score holds may take 1200 s",
+    "w5": "one level of 10,000 connections and the total memory, not the increment: after the prewarm Java's heap had grown and its increment at 1,000 connections measured 0 KiB, which became a ratio of about a billion (reviewer). Only a light warm-up, and each side sized on W5 itself",
+    "outside_cpu_limit": "0.25 CPU: 12 quiet windows of 6 s gave 0.104-0.193 (reviewer)",
+    "claim": "must also hold with ratios capped at 3; a side under 10% of its own peak blocks it until explained (one workload at 1/s on the Java side gave 3.36 and a claim, reviewer)",
+    "sizing": "a warm-up-only pass first; a candidate lost to the generator stops the run instead of dropping out",
+    "outside_cpu_method": "busy time of /proc/stat less our process tree, so that orphans and children of a parent that ignores SIGCHLD count",
+    "w9_limits": "512 threads as a further candidate; generator lateness judged against the 150 ms first-byte limit; a coarser ladder (resolution 10%) so that a hold stays under 1100 s",
+    "generator_engine": "each row records the generator's engine, engine mode and thread count; the trivial-server check uses the measured one, and two sides driven differently are not compared"
+  },
+  "changes_in_v2": {
+    "when": "2026-12-21. W1 results under v1 (Java and Neura sizing, one Java and one Neura ladder) had been seen; no other workload had been compared. All v1 results are void and kept in results-void-v1.jsonl.",
+    "java_pool_caps": "removed jdk.virtualThreadScheduler.parallelism/maxPoolSize: JDK defaults cannot be called a handicap. Measured effect: none found (W1, 4 fresh JVM starts each: closed-loop peak median 96,200/s capped, 94,700/s uncapped; p99 at 46,000/s median 1.9 ms both). An earlier single-start difference did not reproduce",
+    "pairing": "Java and neura-inproc trials of one repetition run back to back under one hold of the machine, whose speed moves by tens of percent between holds",
+    "java_heap": "-XX:+AlwaysPreTouch added (not W5), as the W1 baseline script uses it",
+    "windows": "one 8 s window per step became three 5 s windows: repeated windows at one rate gave p99 from 1.9 to 91 ms",
+    "sizing": "candidates are chosen by sustained rate, the scored quantity, not by closed-loop peak; fewer worker candidates to bound the run time",
+    "generator": "the socket deadline runs from the send (v1 runner could collapse into reconnects under overload)",
+    "unchanged": "weights, latency targets, deadlines, failure limit, CPUs, connections, ladder fractions, repetitions, workload scores"
+  },
+  "declared": "2026-12-21, before any comparison measurement; changing this file voids results collected under it",
+  "north_star": "weighted geometric mean of sustainable successful throughput ratios Neura/Java over W1-W10 >= 1.50 (docs/design/NVMMulticoreScheduler.md 14.1, 14.11, 14.12)",
+  "weights": {
+    "w1": 0.15,
+    "w2": 0.18,
+    "w3": 0.15,
+    "w4": 0.1,
+    "w5": 0.05,
+    "w6": 0.05,
+    "w7": 0.12,
+    "w8": 0.12,
+    "w9": 0.04,
+    "w10": 0.04
+  },
+  "mandatory": [
+    "w1",
+    "w2",
+    "w3",
+    "w4",
+    "w7",
+    "w8",
+    "w6"
+  ],
+  "p99_ms": {
+    "w1": 2,
+    "w2": 10,
+    "w3": 25,
+    "w4": 10,
+    "w7": 30,
+    "w8": 10,
+    "w9": 5000,
+    "w10": 200
+  },
+  "deadline_ms": {
+    "w1": 100,
+    "w2": 100,
+    "w3": 100,
+    "w4": 100,
+    "w7": 100,
+    "w8": 100,
+    "w9": 10000,
+    "w10": 1000
+  },
+  "max_failure_fraction_exclusive": 0.001,
+  "min_achieved_over_offered": 0.99,
+  "cpus": {
+    "service": "0-1",
+    "generator_and_dependencies": "2-3"
+  },
+  "connections": 64,
+  "w9_connections": 512,
+  "prewarm_window_seconds": 5,
+  "prewarm_min_seconds": 60,
+  "prewarm_max_seconds": 180,
+  "prewarm_max_seconds_by_workload": {},
+  "warmup_pass_max_seconds": 600,
+  "warmup_pass_rule": "before sizing, `run --warmup-only` records every candidate's warm-up curve and nothing else; the prewarm maxima are set from it, the plan is frozen, and only then is anything sized",
+  "prewarm_max_rise": 0.05,
+  "prewarm_rule": "closed-loop windows with the plan's deadline until the mean of the last six is at most 5% above the mean of the six before, at least 60 s and at most 180 s (or the workload's entry in prewarm_max_seconds_by_workload), the same for every engine; the curve is recorded. A candidate still rising at the maximum stops the run during sizing: the maximum of that workload is raised, for every engine, before any score; in a measured hold it makes the hold invalid. The peak and the ladder are measured anew afterwards",
+  "warmup_seconds": 1,
+  "measure_seconds": 5,
+  "windows_per_step": 3,
+  "max_dispatch_over_limit": 0.1,
+  "generator_limit_ms": {
+    "w9": 150
+  },
+  "by_workload": {
+    "w9": {
+      "ladder_fractions_of_own_closed_loop": [
+        1.0,
+        0.5,
+        0.25,
+        0.12,
+        0.06,
+        0.03
+      ],
+      "ladder_extension_step": 0.5,
+      "ladder_resolution": 0.1
+    }
+  },
+  "window_retries": 2,
+  "hold_retries": 2,
+  "w9_warmup_seconds": 3,
+  "w9_measure_seconds": 6,
+  "control_rate_factor": 1.5,
+  "control_rate_rule": "one rate per workload, fixed from sizing and the same for every engine: the factor times the highest rate any candidate sustained (twice that for W6, which offers twice the capacity)",
+  "max_outside_cpus": 0.25,
+  "outside_cpu_rule": "busy CPU time of the machine (user, nice, system) less that of the hold's process tree and database, in CPUs, over a generator run; above the maximum the window is invalid",
+  "hold_limit_seconds": 1200,
+  "bias_allowance": 0.04,
+  "claim_ratio_cap": 3,
+  "min_sustained_over_peak": 0.1,
+  "claim_rule": "1.50x is claimed only if the lower end of the interval, less bias_allowance, is above the target both as measured and with every ratio capped at claim_ratio_cap, and no side sustains under min_sustained_over_peak of its own closed-loop peak unless the report explains it. The score without each workload in turn is printed. A sizing candidate that loses every attempt to a cold start stops the run; one that loses every attempt to the generator makes its workload not measurable",
+  "target": 1.5,
+  "control_p99_over_limit": 0.25,
+  "step_rule": "a step passes if the median of the windows' p99 meets the target and every window meets the failure limit and the achieved-over-offered floor (for W9, the median of each class's p99); its rate is the median successful rate. If some of the first windows_per_step windows miss the latency target and others meet it, as many again are measured and the step is decided on all of them (not W9). A step is abandoned as soon as it can no longer pass. The same for every engine.",
+  "closed_loop": "one window after the prewarm, same service instance; reported as peak, never as the sustainable rate",
+  "ladder_fractions_of_own_closed_loop": [
+    1.05,
+    0.95,
+    0.85,
+    0.75,
+    0.65,
+    0.55,
+    0.45,
+    0.35,
+    0.25,
+    0.15,
+    0.08,
+    0.04
+  ],
+  "ladder_resolution": 0.05,
+  "ladder_extension_step": 0.15,
+  "confirm_warmup_seconds": 120,
+  "confirm_seconds": 900,
+  "ladder_rule": "open loop, latency from scheduled arrival, descending from fractions of the closed-loop peak measured after the prewarm; bisection between the highest passing and lowest failing rate until within ladder_resolution; above the top rung for as long as steps pass; the sustainable throughput of a run is the successful rate of the highest passing step",
+  "repetitions": 3,
+  "oneshot_repetitions": 1,
+  "max_repetitions": 7,
+  "interval_half_width": 0.07,
+  "repetition_rule": "3 rounds; if the 95% interval of the in-process score is then wider than +/-7% of it, one further round over all ten workloads at a time, at most 7; only the width decides, never the score. One-shot has oneshot_repetitions rounds, its own score line, and never causes further rounds. The report uses only rounds that every workload has completed",
+  "statistic": "per hold, the ratio Neura/Java; a workload's ratio is the geometric mean of its per-hold ratios, printed with min and max; engine order alternates",
+  "ratio": "geometric mean over holds of the per-hold ratio of sustainable rates, per Neura engine",
+  "aggregate": {
+    "sustainable": "weighted geomean of the ratios, printed as the North Star score only when all ten workloads are valid, with a 95% bootstrap interval over holds; otherwise NOT QUALIFIED",
+    "peak": "closed-loop peak ratios are shown per workload, diagnostic only; no geomean of them"
+  },
+  "workload_scores": {
+    "w5": "total PSS of the service's process tree (one-shot workers included) holding 10,000 open idle connections, each probed before and after; ratio Java's total / Neura's; the increment over the total before the connections is reported, not scored; an engine that does not hold them all gets the gate result",
+    "w6": "each engine gets its own W1 sustainable rate C: 20 s at 0.8C, 20 s at 2C, 20 s at 0.8C; score is on-time successful rate in the 2C phase; Neura/Java. Gate: the third phase passes the W1 SLO",
+    "w9": "highest offered streams/s of the W9 ladder meeting per-class first-byte p99 <= 150 ms, fast completion p99 <= 1200 ms, paced completion p99 <= 5000 ms and failure < 0.001",
+    "w10": "the W10 mix (7 light, 5 auth, 4 digest, 3 fan-out, 1 128 KiB stream per 20) on the ladder; this replaces the 24 h fixed-offer soak, which is not run"
+  },
+  "w5_level": 10000,
+  "w5_warmup_rate": 1000,
+  "w5_warmup_seconds": 5,
+  "w5_open_floor_seconds": 8,
+  "w5_open_over_control": 4,
+  "w5_open_rule": "the idle epoch is run against a server that does nothing right before and right after the service's. If either control fails a connection or takes longer than the floor to open, the trial is invalid, for Java and Neura alike. If both pass and the service's opening takes longer than the larger of the floor and w5_open_over_control times the slower control, the trial failed and counts against that side like a level it did not hold",
+  "engines": {
+    "neura-inproc": "--isolation=in-process, experimental: no process isolation between requests",
+    "neura-oneshot": "default: one forked worker process per request",
+    "java": "Tomcat 11.0.30, virtual threads, ActiveProcessorCount=2, JDK scheduler pool defaults"
+  },
+  "sizing": {
+    "rule": "per workload and engine, one full ladder of each candidate before the repetitions; the candidate with the highest sustained rate is used (closed-loop peak only if none sustains a rate); S-1 and S-16 are set to the same value",
+    "neura_inproc_workers": {
+      "cpu": [
+        2,
+        8,
+        64
+      ],
+      "io": [
+        8,
+        64,
+        256
+      ]
+    },
+    "neura_oneshot_workers": {
+      "cpu": [
+        3,
+        8
+      ],
+      "io": [
+        8,
+        64
+      ]
+    },
+    "w5_java": "G1 -Xms32m -Xmx1g, so that idle connections and not a preallocated heap are measured",
+    "java_tomcat": {
+      "max_connections": 8192,
+      "accept_count": 4096
+    },
+    "neura_max_queue": 1024,
+    "java_configs": [
+      "G1 -Xms512m -Xmx512m",
+      "Parallel -Xms512m -Xmx512m"
+    ],
+    "io_workloads": [
+      "w2",
+      "w3",
+      "w7",
+      "w9",
+      "w10"
+    ],
+    "database_pool": {
+      "max_connections": 8,
+      "max_waiting": 64
+    },
+    "neura_inproc_event_loops": [
+      1,
+      2
+    ],
+    "event_loops_rule": "in-process is also sized with --in-process-executors 1 and 2 (candidates loops1, loops2; S-1 and S-16 at the largest thread candidate of the workload); this needs a host that has the option, the report says if it did not, and names the scored configuration",
+    "w5_java_collectors": [
+      "Serial",
+      "G1",
+      "Parallel"
+    ],
+    "w5_java_heaps": [
+      "128m",
+      "256m",
+      "512m"
+    ],
+    "w5_neura_inproc_workers": [
+      1,
+      2,
+      8
+    ],
+    "w5_neura_oneshot_workers": [
+      1,
+      3,
+      8
+    ],
+    "w5_rule": "W5 is sized on itself: the candidate that holds every connection in the smallest total memory",
+    "more_inproc_workers": {
+      "w9": [
+        512
+      ]
+    }
+  },
+  "deviations_from_design": [
+    "5 s windows after the prewarm, not 15 minutes at the operating point after 120 s (design 14.7), because of machine time; `score.py confirm` holds a workload at its sustained rate for 15 minutes on both sides, which a public claim needs and the internal score does not",
+    "CPU affinity only; no cgroup quota or memory limit",
+    "4-vCPU shared VM; generator, database and origins share CPUs 2-3",
+    "JDK 21, not 25; PostgreSQL 16 server, not 18.7",
+    "W3 origins are a Go server admitting 1024 active requests, not the 16+32 Python fixture, so the dependency is not the limit",
+    "W10 is a rate ladder, not the 24 h soak",
+    "the Java services send a Date header (35 bytes) that Neura's do not",
+    "W5: design section 14 asks for 100,000 idle connections; the descriptor limit of this machine is 20,000, so the level is 10,000 and the score is total memory at that level"
+  ],
+  "priority_rule": "a hold runs at nice -10 with everything it starts (service, generator, database, origins), the same for Java and Neura; every row records the service's and the database's nice value; kernel.sched_autogroup_enabled must be 0, or nice has no effect on services started in their own sessions: run and confirm refuse to start when it is 1, every row records it, and a row measured with 1 cannot qualify; a trial whose service or database is not at required_nice is invalid; run stops at the first hold that was not",
+  "measurability_rule": "every latency workload (all but W5) needs a passing control, a trivial server at the workload's fixed control rate driven with the same generator settings in the same hold. Without one the workload is not measurable on this machine, for both sides; a workload whose sizing the generator loses entirely is the same, and W6 follows W1. The W1-W10 score is then printed as incomplete and not qualified, naming the missing workloads and their weights, and nothing is claimed; the result over the measurable ones, weights renormalised, is printed separately and is not the target of design section 14. No limit is relaxed. The control thresholds are provisional until the loadgen lane has checked W2-W10. A run without any control counts as without a passing one. Once a repetition has no passing control after its retries the workload is not measured further. Each Neura engine is judged by its own holds: a failed control in a one-shot hold does not touch the in-process score. A lost sizing counts the same way: Java's for every engine, a Neura engine's only for itself",
+  "snapshot_rule": "a window in which the generator read its CPU counters (snapshot_in_window) is invalid, for both sides",
+  "w1_information": "W1 closed-loop throughput and CPU per request are printed for every engine as information, outside the score",
+  "required_nice": -10,
+  "outside_cpu_known_limit": "under the hold's own load the measure reads low, by at least 0.04 CPU (amount not measured): it is clamped at 0"
+}

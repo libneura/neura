@@ -823,8 +823,17 @@ std::vector<std::pair<std::string, nvm::RunLimits>> tier_limits() {
 }
 
 // The smallest max_heap_cells at which the run completes, by bisection; a
-// run that completes in a heap completes in every larger one.
-std::uint64_t smallest_heap(const nvr::Image& image, nvm::RunLimits limits, const std::vector<std::string>& arguments) {
+// run that completes in a heap completes in every larger one. `expected`, the
+// answer another configuration gave, costs two runs when it holds here too.
+std::uint64_t smallest_heap(const nvr::Image& image, nvm::RunLimits limits, const std::vector<std::string>& arguments,
+                            std::optional<std::uint64_t> expected = {}) {
+    if (expected) {
+        limits.max_heap_cells = *expected;
+        if (completed(observe(image, limits, arguments))) {
+            limits.max_heap_cells = *expected - 1;
+            if (!completed(observe(image, limits, arguments))) return *expected;
+        }
+    }
     std::uint64_t low = 64;
     std::uint64_t high = std::uint64_t{1} << 20;
     limits.max_heap_cells = high;
@@ -868,7 +877,7 @@ NEURA_TEST(heap, the_soft_window_changes_how_often_the_collector_runs_and_nothin
             output = free.output;
             if (collections) check(free.collections <= *collections, what + ": no more collections than a smaller window");
             collections = free.collections;
-            const auto cells = smallest_heap(image, limits, arguments);
+            const auto cells = smallest_heap(image, limits, arguments, smallest);
             if (smallest) check_equal(cells, *smallest, what + ": the smallest heap");
             smallest = cells;
             limits.max_heap_cells = cells - 1;
@@ -930,7 +939,7 @@ NEURA_TEST(heap, semantic_heap_limit_holds_with_soft_eviction) {
             // schedule the same in every mode.
             base.task_quantum = std::uint64_t{1} << 40;
             const auto what = std::string(mode) + " at " + name;
-            const auto cells = smallest_heap(image, base, arguments);
+            const auto cells = smallest_heap(image, base, arguments, agreed);
             if (agreed) check_equal(cells, *agreed, what + ": the smallest heap is the same in every tier");
             agreed = cells;
             auto limits = base;
@@ -979,7 +988,7 @@ NEURA_TEST(heap, atomic_pointer_sequences_survive_collections) {
             for (auto [name, limits] : tier_limits()) {
                 const auto what = mode + ", quantum " + std::to_string(quantum) + ", " + name;
                 limits.task_quantum = quantum;
-                const auto cells = smallest_heap(image, limits, arguments);
+                const auto cells = smallest_heap(image, limits, arguments, agreed);
                 if (agreed) check_equal(cells, *agreed, what + ": the smallest heap is the same in every tier");
                 agreed = cells;
                 limits.max_heap_cells = cells;

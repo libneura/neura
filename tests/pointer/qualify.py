@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
-"""Exercise managed pointer lifetimes, bounds, and isolation through the SDK."""
+"""Exercise managed pointer lifetimes, bounds, and isolation through the SDK.
 
+usage: qualify.py NEURA [--native] [TEST...]. Without test names every test
+runs, four at a time: they share nothing, and each waits for its programs.
+"""
+
+import concurrent.futures
 import functools
+import io
 import json
 import os
 import pathlib
@@ -1921,5 +1927,23 @@ const reject = func {
                 self.assertEqual(diagnostic["spans"][0]["line"], line, result.stderr)
 
 
+def run_all():
+    """Runs every test, four at a time, and reports them in their order. Returns whether all passed."""
+    def run(test):
+        stream = io.StringIO()
+        return unittest.TextTestRunner(stream=stream, verbosity=2).run(test).wasSuccessful(), stream.getvalue()
+
+    tests = list(unittest.defaultTestLoader.loadTestsFromTestCase(PointerTests))
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(run, tests))
+    for passed, report in results:
+        print(report, file=sys.stderr)
+    failed = [test.id() for test, (passed, _) in zip(tests, results) if not passed]
+    print(f"{len(tests) - len(failed)} of {len(tests)} pointer tests passed", *failed, sep="\n  ", file=sys.stderr)
+    return bool(tests) and not failed
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) > 1:
+        unittest.main()
+    sys.exit(0 if run_all() else 1)

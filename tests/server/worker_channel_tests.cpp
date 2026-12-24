@@ -4,6 +4,7 @@
 // reads ends at its deadline. On Windows the pair is platform::socket_pair's
 // AF_UNIX pair, which the host makes for each worker there (W27).
 
+#include "nvm/providers.hpp"
 #include "server/worker_messages.hpp"
 #include "server/sql_channel.hpp"
 
@@ -73,6 +74,50 @@ void sql_answer_limit() {
         const auto fits = encode_sql_return(1, answer).size() + frame_header_bytes <= default_frame_bytes;
         check(sql_return_fits(answer) == fits, "in-process SQL reply size differed from the channel");
     }
+}
+
+// The release of a lease the worker holds is posted once; every other call,
+// a release of anything else included, waits for the host's answer.
+void sql_release_is_posted() {
+    using neura::nvm::HostValue;
+    using neura::nvm::SqlOperation;
+    int waited = 0;
+    int posted = 0;
+    bool open = true;
+    bool acquires = true;
+    ChannelSql sql(
+        [&](const std::vector<std::uint8_t>& arguments, std::uint32_t&) {
+            ++waited;
+            neura::nvm::SqlAnswer answer;
+            const bool acquire = arguments[0] == static_cast<std::uint8_t>(SqlOperation::Acquire);
+            answer.completion = acquire && acquires
+                ? neura::nvm::HostCompletion::ok(HostValue{7, {}, {}})
+                : neura::nvm::HostCompletion::failed(HostValue{neura::nvm::host_error::invalid_input, {}, {}});
+            answer.detail = answer.completion.success ? "" : "refused";
+            const auto body = encode_sql_return(1, answer);
+            return std::optional(std::vector<std::uint8_t>(body.begin() + 8, body.end()));
+        },
+        [&](const std::vector<std::uint8_t>& arguments) {
+            if (!open) return false;
+            check(arguments == encode_sql_arguments(SqlOperation::Release, {HostValue{7, {}, {}}}), "another call was posted");
+            ++posted;
+            return true;
+        });
+    const std::vector<HostValue> pool{HostValue{0, "main", {}}, HostValue{0, {}, {}}};
+    const std::vector<HostValue> lease{HostValue{7, {}, {}}};
+    check(!sql.call(SqlOperation::Release, lease).completion.success && posted == 0, "a lease never given was posted");
+    check(sql.call(SqlOperation::Acquire, pool).completion.success, "the acquire failed");
+    check(!sql.call(SqlOperation::Commit, lease).completion.success && posted == 0, "a commit was posted");
+    check(sql.call(SqlOperation::Release, lease).completion.success && posted == 1 && waited == 3, "the release waited");
+    check(!sql.call(SqlOperation::Release, lease).completion.success && posted == 1, "a second release was posted");
+    open = false; // The response has ended: the host's silence has to show.
+    check(sql.call(SqlOperation::Acquire, pool).completion.success, "the second acquire failed");
+    const auto late = sql.call(SqlOperation::Release, lease);
+    check(!late.completion.success && late.detail == "refused" && posted == 1, "a release that cannot be posted was lost");
+    open = true;
+    acquires = false;
+    check(!sql.call(SqlOperation::Acquire, pool).completion.success, "the acquire did not fail");
+    check(!sql.call(SqlOperation::Release, lease).completion.success && posted == 1, "a failed acquire gave a lease");
 }
 
 // A blocking socket pair, like the one the host makes for each worker.
@@ -288,6 +333,7 @@ void cut_write_of_a_bodyless_request() {
 int main() {
     try {
         sql_answer_limit();
+        sql_release_is_posted();
         descriptor_is_nonblocking();
         both_send_at_once();
         send_ends_at_deadline();

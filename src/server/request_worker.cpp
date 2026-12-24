@@ -72,6 +72,7 @@ public:
         if (complete && body.size() <= worker::max_body_chunk_bytes) {
             const std::span<const std::uint8_t> body_bytes(
                 reinterpret_cast<const std::uint8_t*>(body.data()), body.size());
+            ended_ = true;
             return channel_.send_complete_response(head, body_bytes, deadline_) == Channel::Status::Ok ? 0 : failure();
         }
         if (channel_.send(FrameKind::Head, head, deadline_) != Channel::Status::Ok) return failure();
@@ -90,6 +91,7 @@ public:
     }
 
     std::uint32_t close_body() override {
+        ended_ = true;
         if (channel_.send(FrameKind::BodyEnd, {}, deadline_) != Channel::Status::Ok ||
             channel_.send(FrameKind::Done, {}, deadline_) != Channel::Status::Ok) {
             return failure();
@@ -176,10 +178,23 @@ public:
         return answer;
     }
 
+    // Sends an SQL call whose answer the caller knows; its Return is read
+    // when it comes, by whichever wait is next, at the latest by drain().
+    // False when nothing was sent: after the end of the response the host
+    // answers no calls, and the caller has to find that out.
+    bool post_sql_call(const std::vector<std::uint8_t>& arguments) {
+        if (ended_ || channel_.status() != Channel::Status::Ok) return false;
+        const auto id = ++calls_;
+        if (!send_call(id, worker::sql_call_operation, arguments)) return false;
+        posted_.push_back(id);
+        return true;
+    }
+
     // Reads and discards what is left of the request body, so the host is
-    // never blocked sending it to a worker that has finished.
+    // never blocked sending it to a worker that has finished, and the
+    // Returns still owed, which the host could not send to one that is gone.
     void drain() {
-        while (!body_ended_ && take_frame()) {
+        while ((!body_ended_ || (!posted_.empty() && !body_broken_)) && take_frame()) {
             pending_.clear();
             offset_ = 0;
         }
@@ -195,21 +210,37 @@ private:
         return value;
     }
 
+    bool send_call(std::uint32_t id, std::uint32_t operation, const std::vector<std::uint8_t>& arguments) {
+        std::vector<std::uint8_t> body;
+        body.reserve(8 + arguments.size());
+        put(body, id);
+        put(body, operation);
+        body.insert(body.end(), arguments.begin(), arguments.end());
+        return channel_.send(FrameKind::Call, body, deadline_) == Channel::Status::Ok;
+    }
+
+    // Whether the frame is the Return of a posted call, which is then settled.
+    // The host answers in order, so it is the oldest one's.
+    bool settles_posted(const worker::Frame& frame) {
+        if (posted_.empty() || frame.kind != FrameKind::Return || frame.body.size() < 8 ||
+            get(frame.body, 0) != posted_.front()) {
+            return false;
+        }
+        posted_.erase(posted_.begin());
+        return true;
+    }
+
     // Sends a Call and waits for its Return; the result is the Return body
     // after its identifier and error code, or nothing (with the code, when
     // the host answered one).
     std::optional<std::vector<std::uint8_t>> call(std::uint32_t operation, const std::vector<std::uint8_t>& arguments,
                                                   std::uint32_t* error = nullptr) {
         const auto id = ++calls_;
-        std::vector<std::uint8_t> body;
-        put(body, id);
-        put(body, operation);
-        body.insert(body.end(), arguments.begin(), arguments.end());
-        if (channel_.send(FrameKind::Call, body, deadline_) != Channel::Status::Ok) return std::nullopt;
+        if (!send_call(id, operation, arguments)) return std::nullopt;
         for (;;) {
             auto frame = channel_.receive(deadline_);
             if (!frame) return std::nullopt;
-            if (frame->kind == FrameKind::Cancel) continue;
+            if (frame->kind == FrameKind::Cancel || settles_posted(*frame)) continue;
             if (frame->kind == FrameKind::BodyChunk || frame->kind == FrameKind::BodyEnd) {
                 queue(*frame);
                 continue;
@@ -229,6 +260,7 @@ private:
     // the channel or on a frame out of place.
     bool take_frame() {
         auto frame = channel_.receive(deadline_);
+        if (frame && settles_posted(*frame)) return true;
         if (!frame || (frame->kind != FrameKind::Cancel && frame->kind != FrameKind::BodyChunk &&
                        frame->kind != FrameKind::BodyEnd)) {
             body_ended_ = true;
@@ -280,6 +312,8 @@ private:
     std::optional<nvm::CredentialHeaders> credentials_;
     Clock::time_point deadline_;
     std::uint32_t calls_ = 0;
+    std::vector<std::uint32_t> posted_; // Calls whose Return nothing waits for.
+    bool ended_ = false;                // The response has been sent to its end.
 };
 
 // The host's deadline, a Unix time, as a point on the steady clock.
@@ -497,7 +531,7 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
         // the exchange, which keeps the request body frames that arrive meanwhile.
         worker::ChannelSql sql([&exchange](const std::vector<std::uint8_t>& arguments, std::uint32_t& code) {
             return exchange.sql_call(arguments, code);
-        });
+        }, [&exchange](const std::vector<std::uint8_t>& arguments) { return exchange.post_sql_call(arguments); });
         std::optional<nvm::TierCache> tiers;
         if (initial_tiers && options.reuse) {
             nvm::TierOptions tier_opts;

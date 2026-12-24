@@ -347,6 +347,41 @@ def test_sqlite_probes(args):
         host.stop()
 
 
+def test_released_leases(args):
+    """A program goes on without the answer to its connection's release. On a pool of one connection each
+    acquire still finds the last release done, in a worker of one request and in one that serves several,
+    also while the body arrives; and a worker's close after the response still fails."""
+    image = build(args, "tests/server/fixtures/sql-probe.nra", "sql-probe.nvr")
+    database = Path(args.work) / "released.db"
+    for requests in ("1", "3"):
+        host = Host(args, image, "--worker-requests", requests, "--max-workers", "1", "--ready-workers", "1",
+                    "--sql-pool", f"main=sqlite:{database}", "--config", "sql.main.max_connections=1",
+                    "--config", "sql.main.max_waiting=0")
+        try:
+            for turn in range(8):
+                for method, body in (("GET", None), ("POST", b"x" * 300_000)):
+                    status, text = call(args, host.port, method, "/turns?20", body)
+                    check(status == 200 and text == b"40",
+                          f"{requests} requests a worker, turn {turn}: 20 leases of one connection: {status} {text!r}")
+            # In process nothing separates a program from its connection, and the host ends a worker of
+            # several requests that calls after its response.
+            if requests == "1" and "--isolation=in-process" not in HOST_OPTIONS:
+                status, text = call(args, host.port, "GET", "/late")
+                check(status == 200 and text == b"kept", f"/late: {status} {text!r}")
+                status, text = call(args, host.port, "GET", "/turns?1")
+                check(status == 200 and text == b"2", f"the pool after /late: {status} {text!r}")
+                deadline = time.time() + 10
+                while "late close: " not in host.stderr() and time.time() < deadline:
+                    time.sleep(0.05)
+                # Which of the two depends on whether the send or the wait finds the channel gone.
+                check(any(f"late close: {code}" in host.stderr() for code in ("sql.connection_lost", "sql.other")),
+                      f"a close after the response: {host.stderr()[-600:]}")
+        finally:
+            host.stop()
+        check("broke the protocol" not in host.stderr() and "ended abnormally" not in host.stderr(),
+              f"{requests} requests a worker: {host.stderr()[-600:]}")
+
+
 def write_migrations(directory, files):
     shutil.rmtree(directory, ignore_errors=True)
     directory.mkdir(parents=True)
@@ -1304,7 +1339,8 @@ def main():
             return SKIP
         tests = [test_postgres]
     else:
-        tests = [test_sqlite_crud, test_sqlite_probes, test_migrations, test_record_replay, test_without_pools]
+        tests = [test_sqlite_crud, test_sqlite_probes, test_released_leases, test_migrations, test_record_replay,
+                 test_without_pools]
     for test in tests:
         if args.only and args.only != test.__name__:
             continue

@@ -54,15 +54,24 @@ std::optional<nvm::SqlAnswer> decode_sql_answer(std::span<const std::uint8_t> pa
 // Return body after its identifier and transport error, or nothing with
 // the error code to report. A call above the channel's frame limit
 // answers too_large (16) without being sent.
+//
+// The host answers the release of a lease with success whatever becomes of
+// its connection, so the release of a lease this side was given goes to
+// `post`, which sends the call and does not wait for its Return. Post
+// returns false when it has sent nothing; the call then waits as any other.
 class ChannelSql final : public nvm::SqlExchange {
 public:
     using Transport =
         std::function<std::optional<std::vector<std::uint8_t>>(const std::vector<std::uint8_t>&, std::uint32_t&)>;
-    explicit ChannelSql(Transport transport) : transport_(std::move(transport)) {}
+    using Post = std::function<bool(const std::vector<std::uint8_t>&)>;
+    explicit ChannelSql(Transport transport, Post post = {})
+        : transport_(std::move(transport)), post_(std::move(post)) {}
     nvm::SqlAnswer call(nvm::SqlOperation operation, const std::vector<nvm::HostValue>& arguments) override;
 
 private:
     Transport transport_;
+    Post post_;
+    std::vector<std::uint64_t> leases_; // Acquired and not released.
 };
 
 } // namespace neura::server::worker

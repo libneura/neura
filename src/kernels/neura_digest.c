@@ -89,16 +89,25 @@ static void sha256_compress(uint32_t h[8], const uint8_t* block) {
 }
 
 #ifdef NEURA_SHA_X86
-/* Dispatch once for a long contiguous input. Short and partial blocks
- * keep the portable compressor, including final padding. */
+/* Whether the processor has the SHA extensions. CPUID leaves a virtual
+ * machine, which costs more than hashing a short message, so the answer is
+ * kept: 0 is not asked yet, 1 no, 2 yes. Both compressors compute the same
+ * function, so neither the answer nor a race to store it can be observed in
+ * a result. */
 static int sha256_accelerated(void) {
-    unsigned a, b, c, d;
-    return __get_cpuid(1, &a, &b, &c, &d) && (c & bit_SSSE3) &&
-           __get_cpuid_count(7, 0, &a, &b, &c, &d) && (b & bit_SHA);
+    static int known;
+    int answer = __atomic_load_n(&known, __ATOMIC_RELAXED);
+    if (answer == 0) {
+        unsigned a, b, c, d;
+        answer = __get_cpuid(1, &a, &b, &c, &d) && (c & bit_SSSE3) &&
+                 __get_cpuid_count(7, 0, &a, &b, &c, &d) && (b & bit_SHA) ? 2 : 1;
+        __atomic_store_n(&known, answer, __ATOMIC_RELAXED);
+    }
+    return answer == 2;
 }
 
 __attribute__((target("sha,ssse3")))
-static void sha256_blocks(uint32_t h[8], const uint8_t* bytes, uint64_t blocks) {
+static void sha256_blocks_x86(uint32_t h[8], const uint8_t* bytes, uint64_t blocks) {
     const __m128i swap = _mm_setr_epi8(3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12);
     const __m128i badc = _mm_shuffle_epi32(_mm_loadu_si128((const __m128i*)h), 0xb1);
     const __m128i fehg = _mm_shuffle_epi32(_mm_loadu_si128((const __m128i*)(h + 4)), 0xb1);
@@ -131,6 +140,19 @@ static void sha256_blocks(uint32_t h[8], const uint8_t* bytes, uint64_t blocks) 
     _mm_storeu_si128((__m128i*)(h + 4), _mm_shuffle_epi32(_mm_unpacklo_epi64(abef, cdgh), 0xb1));
 }
 #endif
+
+/* Whole 64-byte blocks, in order. */
+static void sha256_blocks(uint32_t h[8], const uint8_t* bytes, uint64_t blocks) {
+#ifdef NEURA_SHA_X86
+    if (sha256_accelerated()) {
+        sha256_blocks_x86(h, bytes, blocks);
+        return;
+    }
+#endif
+    for (; blocks; --blocks, bytes += 64) {
+        sha256_compress(h, bytes);
+    }
+}
 
 /* The unpacked form of the state bytes. */
 typedef struct sha256_context {
@@ -214,19 +236,13 @@ static void sha256_add(sha256_context* ctx, const uint8_t* bytes, uint64_t count
         if (ctx->pending_length < 64) {
             return;
         }
-        sha256_compress(ctx->h, ctx->pending);
+        sha256_blocks(ctx->h, ctx->pending, 1);
         ctx->pending_length = 0;
     }
-#ifdef NEURA_SHA_X86
-    if (count - i >= 1024 && sha256_accelerated()) {
+    if (count - i >= 64) {
         const uint64_t blocks = (count - i) / 64;
         sha256_blocks(ctx->h, bytes + i, blocks);
         i += blocks * 64;
-    }
-#endif
-    while (count - i >= 64) {
-        sha256_compress(ctx->h, bytes + i);
-        i += 64;
     }
     while (i < count) {
         ctx->pending[ctx->pending_length++] = bytes[i++];
@@ -250,9 +266,7 @@ static void sha256_end(sha256_context* ctx, uint8_t digest[32]) {
     for (int shift = 56; shift >= 0; shift -= 8) {
         tail[length++] = (uint8_t)(bits >> shift);
     }
-    for (unsigned offset = 0; offset < length; offset += 64) {
-        sha256_compress(ctx->h, tail + offset);
-    }
+    sha256_blocks(ctx->h, tail, length / 64);
     for (unsigned i = 0; i < 8; i++) {
         digest[4 * i] = (uint8_t)(ctx->h[i] >> 24);
         digest[4 * i + 1] = (uint8_t)(ctx->h[i] >> 16);
@@ -286,6 +300,56 @@ neura_status neura_k_digest_sha256(neura_bytes bytes, neura_out_bytes* out) {
     sha256_add(&ctx, bytes.data, bytes.len);
     sha256_end(&ctx, digest);
     digest_write(out, digest);
+    return NEURA_OK;
+}
+
+/* One of the two keyed hashes of RFC 2104: the key block with every byte
+ * exclusive-or'd with `mask`, then the bytes. */
+static void hmac_sha256_pass(const uint8_t key_block[64], uint8_t mask, const uint8_t* bytes, uint64_t count,
+                             uint8_t digest[32]) {
+    sha256_context ctx;
+    uint8_t pad[64];
+    for (unsigned i = 0; i < 64; i++) {
+        pad[i] = (uint8_t)(key_block[i] ^ mask);
+    }
+    sha256_start(&ctx);
+    sha256_add(&ctx, pad, 64);
+    sha256_add(&ctx, bytes, count);
+    sha256_end(&ctx, digest);
+}
+
+neura_status neura_k_digest_hmac_sha256(neura_bytes key, neura_bytes message, neura_out_bytes* out) {
+    if (!digest_fits(out)) {
+        return NEURA_NEED_CAPACITY;
+    }
+    uint8_t key_block[64] = {0};
+    if (key.len > 64) {
+        sha256_context ctx;
+        sha256_start(&ctx);
+        sha256_add(&ctx, key.data, key.len);
+        sha256_end(&ctx, key_block);
+    } else {
+        for (uint64_t i = 0; i < key.len; i++) {
+            key_block[i] = key.data[i];
+        }
+    }
+    uint8_t digest[32];
+    hmac_sha256_pass(key_block, 0x36, message.data, message.len, digest);
+    hmac_sha256_pass(key_block, 0x5c, digest, 32, digest);
+    digest_write(out, digest);
+    return NEURA_OK;
+}
+
+neura_status neura_k_digest_sha256_state(neura_out_bytes* out) {
+    if (out->cap < NEURA_SHA256_STATE_SIZE) {
+        out->len = NEURA_SHA256_STATE_SIZE;
+        return NEURA_NEED_CAPACITY;
+    }
+    sha256_context ctx;
+    neura_state state = {out->data, NEURA_SHA256_STATE_SIZE};
+    sha256_start(&ctx);
+    sha256_pack(&ctx, &state);
+    out->len = NEURA_SHA256_STATE_SIZE;
     return NEURA_OK;
 }
 

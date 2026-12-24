@@ -7,7 +7,9 @@
  *  - Pure. A kernel reads only its arguments and writes only the buffers,
  *    state, and result pointers it is given. It has no global mutable state,
  *    never allocates, never calls back into the runtime, and never reads the
- *    clock, the environment, the locale, or a file.
+ *    clock, the environment, the locale, or a file. The one thing it may keep
+ *    is which instructions the processor has, to choose between
+ *    implementations that compute the same results.
  *  - Self-contained. A kernel calls no libm function and no locale-dependent
  *    libc function. Floating point uses only C's + - * / and comparisons on
  *    IEEE 754 binary64 with round-to-nearest-even, compiled with

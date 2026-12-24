@@ -1707,7 +1707,7 @@ Entropy host responses, including bytes, are [recorded and replayed](../runtime/
 | `Blake3` | `Blake3` implements `ExtendableOutput`, and a 32-byte key gives the keyed mode. `hash(bytes, length)`, `keyed_hash(key, bytes, length)` and `derive_key(context, material, length)`. It is the serial reference algorithm, so the result equals the specification's but no SIMD or multithreading is used. |
 | `MerkleTree` | `MerkleTree<H: StreamingDigest<H>>` is append-only and hashes as RFC 6962 and RFC 9162, section 2.1 do: a leaf is H(0x00 ‖ data), a node is H(0x01 ‖ left ‖ right), and the empty tree is H(""). It has `append(data) -> index`, `size`, `leaf`, `root`, `root_at(size)`, `inclusion_proof(index, size)` and `consistency_proof(old_size, new_size)`. The module functions `leaf_hash<H>`, `node_hash<H>`, `verify_inclusion<H>` and `verify_consistency<H>` follow the algorithms of RFC 9162, sections 2.1.3.2 and 2.1.4.2. A root or proof costs time in proportion to the tree size. |
 
-Every digest checks the policy when it is created. An `update` after the output was read, or a second `finish` of a fixed-length digest, traps with `invalid state: digest finished`. No hardware acceleration (SHA-NI, AVX-512) is used.
+Every digest checks the policy when it is created. An `update` after the output was read, or a second `finish` of a fixed-length digest, traps with `invalid state: digest finished`. SHA-256 uses the processor's SHA instructions (SHA-NI) where it has them; no other digest is accelerated.
 
 ### 21.5 `Std.Crypto.Mac`
 

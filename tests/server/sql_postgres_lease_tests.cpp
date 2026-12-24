@@ -551,7 +551,7 @@ void test_round_trips(Fixture& f) {
         check(!c.query(lease, "SELECT (1 / 0)::text").ok, "the read fails");
         check(c.release(lease).ok, "release");
     });
-    trips("a transaction with four statements", 6, false, [](Client& c) {
+    trips("a transaction with four statements", 5, false, [](Client& c) {
         const auto lease = c.acquire(for_transaction);
         check(c.begin(lease).ok, "begin");
         check(c.execute(lease, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED").ok, "set transaction");
@@ -562,6 +562,113 @@ void test_round_trips(Fixture& f) {
         check(c.release(lease).ok, "release");
     });
     check_equal(f.observe("SELECT count(*)::text FROM lease_log WHERE v IN ('t1', 't2')"), "ok 2", "committed rows");
+    trips("a transaction without a statement, rolled back", 1, false, [](Client& c) { // The reset.
+        const auto lease = c.acquire(for_transaction);
+        check(c.begin(lease).ok, "begin");
+        check(c.rollback(lease).ok, "rollback");
+    });
+}
+
+// BEGIN travels with the first statement of its transaction. Whatever happens
+// to it, that statement never runs on its own, and a program that goes on
+// after the error is never told that it committed.
+void test_the_first_statement_brings_its_transaction(Fixture& f) {
+    const std::string insert = "INSERT INTO lease_log VALUES ('first')";
+    const auto rows = "SELECT count(*)::text FROM lease_log WHERE v = 'first'";
+    for (const auto wait : {open_lease, for_transaction}) {
+        const auto label = " (wait " + std::to_string(wait) + ")";
+        for (const auto fault : {Fault::Replace, Fault::Cut, Fault::Lose, Fault::Stall}) {
+            for (const bool cursor : {false, true}) {
+                const auto what = "a first statement whose BEGIN fails, fault " + std::to_string(static_cast<int>(fault)) +
+                                  (cursor ? ", by cursor" : "") + label;
+                const auto before = f.next_lease_is_clean("before " + what);
+                f.relay.arm(fault, "BEGIN", "SELECT 1 / 0");
+                {
+                    Client client(f.engine, false, fault == Fault::Stall ? 300ms : 60s);
+                    const auto lease = client.acquire(wait);
+                    check(client.begin(lease).ok, what + ": begin");
+                    const auto first = cursor ? client.query(lease, insert + " RETURNING v") : client.execute(lease, insert);
+                    const auto expected = fault == Fault::Replace ? std::uint64_t{host_error::invalid_input}
+                                          : fault == Fault::Stall ? std::uint64_t{host_error::timed_out}
+                                                                  : std::uint64_t{host_error::connection_reset};
+                    check_equal(first.code, expected, what + ": " + first.outcome());
+                    const auto next = client.execute(lease, insert);
+                    check(next.code == host_error::connection_reset, what + ": the next statement: " + next.outcome());
+                    const auto committed = client.commit(lease);
+                    check(committed.code == host_error::connection_reset, what + ": COMMIT: " + committed.outcome());
+                    check(client.release(lease).ok, what + ": release");
+                }
+                check(f.relay.fired(), what + ": the fault was used");
+                check(f.next_lease_is_clean(what) != before, what + ": the connection was kept");
+                check_equal(f.observe(rows), "ok 0", what + ": the rows");
+            }
+        }
+        {
+            // The statement fails, not its BEGIN.
+            const auto before = f.next_lease_is_clean("before a failing first statement" + label);
+            {
+                Client client(f.engine, false);
+                const auto lease = client.acquire(wait);
+                check(client.begin(lease).ok, "begin" + label);
+                check_equal(client.query(lease, "SELECT (1 / 0)::text").outcome(),
+                            "error 4 invalid data value (SQLSTATE 22012)", "a failing first statement" + label);
+                check_equal(client.execute(lease, insert).outcome(),
+                            "error 4 a statement of the transaction failed; roll it back", "the statement after it" + label);
+                check_equal(client.commit(lease).outcome(),
+                            "error 4 a statement of the transaction failed; COMMIT rolled it back", "its COMMIT" + label);
+                check(client.begin(lease).ok, "begin again" + label);
+                check(client.execute(lease, insert).ok, "a first statement" + label);
+                check(client.rollback(lease).ok, "rollback" + label);
+                check(client.begin(lease).ok, "begin a third time" + label);
+                std::this_thread::sleep_for(300ms);
+                // Refused by the host, before anything is sent: the
+                // transaction is as it was.
+                check_equal(client.call(SqlOperation::Execute, {bits(lease), text("SELECT $1"),
+                                        HostValue{0, std::string(1, static_cast<char>(nvm::sql_kind::text)), {}},
+                                        HostValue{0, {}, {bits(0)}}, HostValue{0, {}, {text(std::string(1, '\0'))}}, {}}).code,
+                            std::uint64_t{host_error::invalid_input}, "a refused first statement" + label);
+                check_equal(client.query(lease, "SELECT (statement_timestamp() - now() < interval '200 ms')::text || "
+                                                "current_setting('transaction_isolation')").outcome(),
+                            "ok trueread committed", "the transaction begins with its first statement" + label);
+                check(client.commit(lease).ok, "commit" + label);
+                // One without a statement.
+                check(client.begin(lease).ok, "begin an empty transaction" + label);
+                check(client.commit(lease).ok, "commit an empty transaction" + label);
+            }
+            check_equal(f.next_lease_is_clean("a failing first statement" + label), before, "the connection is kept" + label);
+            check_equal(f.observe(rows), "ok 0", "the rows of transactions that were rolled back" + label);
+        }
+        {
+            Client client(f.engine, false);
+            const auto lease = client.acquire(wait);
+            f.relay.arm(Fault::Cut, "BEGIN");
+            check(client.begin(lease).ok, "begin on a lost connection" + label);
+            const auto committed = client.commit(lease);
+            check(committed.code == host_error::connection_reset, "an empty COMMIT on it" + label + ": " + committed.outcome());
+        }
+        f.next_lease_is_clean("an empty transaction on a lost connection" + label);
+        {
+            // SET TRANSACTION has to come first, and still does.
+            Client client(f.engine, false);
+            const auto lease = client.acquire(wait);
+            check(client.begin(lease).ok, "begin" + label);
+            check(client.execute(lease, "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE").ok, "the isolation level" + label);
+            check_equal(client.query(lease, "SELECT current_setting('transaction_isolation')").outcome(), "ok serializable",
+                        "the isolation level" + label);
+        }
+    }
+    // Rows of a first statement stay readable while the transaction goes on.
+    Client client(f.engine, false);
+    const auto lease = client.acquire(for_transaction);
+    check(client.begin(lease).ok, "begin");
+    const auto cursor = client.call(SqlOperation::OpenCursor, {bits(lease), text("SELECT g::text FROM "
+                                    "generate_series(1, 20000) g"), {}, {}, {}, {}});
+    check(cursor.ok, "a cursor as the first statement: " + cursor.outcome());
+    check(client.call(SqlOperation::Fetch, {bits(std::stoll(cursor.value)), bits(3)}).ok, "fetch");
+    check(client.call(SqlOperation::CloseCursor, {bits(std::stoll(cursor.value))}).ok, "close it early");
+    check(client.execute(lease, "INSERT INTO lease_log VALUES ('behind')").ok, "a statement behind it");
+    check(client.commit(lease).ok, "commit");
+    check_equal(f.observe("SELECT count(*)::text FROM lease_log WHERE v = 'behind'"), "ok 1", "its row");
 }
 
 struct Way {
@@ -1232,8 +1339,10 @@ void test_copy_is_refused(Fixture& f) {
         for (const std::string& statement : {std::string("COPY lease_log TO STDOUT"), endless,
                                              std::string("COPY lease_log FROM STDIN")}) {
             for (const bool cursor : {false, true}) {
-                for (const bool transaction : {false, true}) {
-                    const auto what = statement + (cursor ? ", by cursor" : "") + (transaction ? ", in a transaction" : "") +
+                for (const int inside : {0, 1, 2}) {
+                    const bool transaction = inside != 0;
+                    const auto what = statement + (cursor ? ", by cursor" : "") +
+                                      (inside == 2 ? ", first in a transaction" : inside ? ", in a transaction" : "") +
                                       " (wait " + std::to_string(wait) + ")";
                     const auto before = f.next_lease_is_clean("before " + what);
                     const auto started = sql::Clock::now();
@@ -1242,7 +1351,8 @@ void test_copy_is_refused(Fixture& f) {
                         const auto lease = client.acquire(wait);
                         if (transaction) {
                             check(client.begin(lease).ok, what + ": begin");
-                            check(client.execute(lease, "INSERT INTO lease_log VALUES ('copied')").ok, what + ": insert");
+                            check(inside == 2 || client.execute(lease, "INSERT INTO lease_log VALUES ('copied')").ok,
+                                  what + ": insert");
                         }
                         const auto answer = cursor ? client.query(lease, statement) : client.execute(lease, statement);
                         check(answer.code == host_error::unsupported && answer.detail.starts_with(refused),
@@ -1537,6 +1647,7 @@ int main(int argc, char** argv) try {
     }
     const std::pair<const char*, void (*)(Fixture&)> tests[] = {
         {"round trips", test_round_trips},
+        {"the first statement brings its transaction", test_the_first_statement_brings_its_transaction},
         {"nothing reaches the next lease", test_nothing_reaches_the_next_lease},
         {"reads cannot write", test_reads_cannot_write},
         {"the first statement cannot leave read-only", test_the_first_statement_cannot_leave_read_only},

@@ -3262,6 +3262,58 @@ NEURA_TEST(tier3, a_value_only_the_heads_state_reads_is_no_phi_of_an_inverted_lo
     check_equal(ir.f.states[budget.state].slots[1].value, std::uint64_t{twice}, "the head's state has the turn's temporary");
 }
 
+NEURA_TEST(tier3, the_entrys_copy_of_a_loops_head_keeps_its_checks_and_flags) {
+    // The head computes i + n, which can fail, and its state says that slot 1
+    // is initialized once a turn has run: 0 on the way in, 1 from the latch.
+    LoopOptions options;
+    options.middle_entry = false;
+    auto l = counted_loop(options, [](Loop& loop) { increment(loop, 32); });
+    auto& ir = l->ir;
+    const auto before_last = [&](std::uint32_t block) {
+        auto& insts = ir.f.blocks[block].insts;
+        std::rotate(insts.end() - 2, insts.end() - 1, insts.end());
+    };
+    const auto unset = ir.konst(l->pre, 0, 1);
+    before_last(l->pre);
+    const auto set = ir.konst(l->latch, 1, 1);
+    before_last(l->latch);
+    const auto flag = ir.phi(l->head, 1, 2);
+    ir.set_phi(flag, 0, unset);
+    ir.set_phi(flag, 1, set);
+    auto& head = ir.f.blocks[l->head].insts;
+    std::rotate(head.begin(), head.end() - 1, head.end());
+    ir.f.states[l->head_state].flags[1] = {t3::StateFlag::Kind::Value, flag};
+    const auto sum = ir.lift(l->head, Opcode::Add, true, l->i, l->n, true, l->head_state);
+    std::rotate(head.end() - 3, head.end() - 1, head.end());
+    ir.f.insts[l->compare].operands[0] = sum;
+    ir.finish();
+    ir.expect_valid("before");
+    check(d3::invert_loops(ir.f, ir.counts), "the loop is inverted");
+    ir.finish();
+    ir.expect_valid("inverted");
+    std::size_t sums = 0;
+    for (std::uint32_t b = 0; b < ir.f.blocks.size(); ++b) {
+        const auto& block = ir.f.blocks[b];
+        if (block.origin_block != 1 || !block.image_start) continue;
+        for (const auto id : block.insts) {
+            const auto& in = ir.f.insts[id];
+            if (in.op != t3::Op::Lift || in.lifted.op != Opcode::Add) continue;
+            ++sums;
+            check(ir.checked(id) && in.state != t3::none, "each sum keeps its overflow check and a state");
+            const auto& said = ir.f.states[in.state].flags[1];
+            const bool turn = b == l->head;
+            if (turn) {
+                check(said.kind == t3::StateFlag::Kind::One, "after a turn the slot is initialized");
+            } else {
+                check(said.kind == t3::StateFlag::Kind::Value && ir.f.insts[said.value].op == t3::Op::Const &&
+                          (ir.f.insts[said.value].imm & 1U) == 0,
+                      "on the way in it is not");
+            }
+        }
+    }
+    check_equal(sums, std::size_t{2}, "the head and its copy have the sum");
+}
+
 NEURA_TEST(tier3, a_constant_of_an_inverted_loops_head_stays_one_value) {
     // The proof of an element access (V10) reads the constants of its index:
     // a phi of two copies of one would hide it.
@@ -3487,7 +3539,7 @@ NEURA_TEST(tier3, an_inverted_nest_keeps_every_value_where_its_paths_meet) {
     }
     check(inverted >= 3, "the program's loops are inverted: " + std::to_string(inverted));
     for (const auto after : {1U, 7U}) {
-        for (const auto* mode : {"nest", "search", "last", "none", "chain", "fail"}) {
+        for (const auto* mode : {"nest", "search", "last", "none", "chain", "fail", "sum", "part"}) {
             nvm::TierCache cache(image, native_options(after, true));
             const auto label = std::string(mode) + " after " + std::to_string(after);
             compare_with_tier_0(image, cache, label, {mode, "9"});

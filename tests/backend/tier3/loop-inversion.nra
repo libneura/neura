@@ -125,6 +125,26 @@ let Tier3LoopInversion = module:program.Entry (
         return total;
     };
 
+    // The test itself fails: its sum overflows, or its divisor is zero, when
+    // the loop is entered, before a first turn.
+    let sum = func(start: int32, step: int32, size: int32) -> int32 {
+        let turns: int32 = 0;
+        let i: int32 = start;
+        while (i + step < size) {
+            i = i + 1;
+            turns = turns + 1;
+        }
+        return turns;
+    };
+
+    let part = func(size: int32, start: int32) -> int32 {
+        let divisor: int32 = start;
+        while (size / divisor > 1) {
+            divisor = divisor + 1;
+        }
+        return divisor;
+    };
+
     let number = func(text: string) -> int32 {
         return result.value_or<int32>(int32s.parse(text), 0);
     };
@@ -148,12 +168,20 @@ let Tier3LoopInversion = module:program.Entry (
                 total = total * 3 + chain(size + call);
             } else if (args[0] == "last") {
                 total = total + swaps(size + call);
+            } else if (args[0] == "sum") {
+                total = total + (sum(call, 2, size) as int64);
+            } else if (args[0] == "part") {
+                total = total + (part(size, call + 1) as int64);
             } else {
                 total = total + (fail(data, size - 4 + call) as int64);
             }
         }
         if (args[0] == "fail") {
             total = total + (fail(data, size) as int64);
+        } else if (args[0] == "sum") {
+            total = total + (sum(size, 2147483640, size) as int64);
+        } else if (args[0] == "part") {
+            total = total + (part(size, 0) as int64);
         }
         console.print_line(total.to_string());
         return program.ExitCode.Ok;

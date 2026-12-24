@@ -3615,6 +3615,133 @@ NEURA_TEST(tier3, a_block_of_pure_operations_joins_its_only_predecessor_and_othe
     }
 }
 
+NEURA_TEST(tier3, a_branch_on_two_tests_becomes_two_branches) {
+    // Whether each reachable way ends in `yes`, for both kinds and every pair of outcomes.
+    for (const auto kind : {Opcode::Or, Opcode::And}) {
+        Ir ir(2);
+        const auto head = ir.block(1);
+        const auto yes = ir.block(2);
+        const auto no = ir.block(3);
+        const auto last = ir.block(4);
+        const auto entry = ir.entry(1, head);
+        const auto counter = ir.counter_add(head, entry.counter, 3);
+        const auto x = ir.lift(head, Opcode::Less, true, entry.slot[0], entry.slot[1]);
+        const auto only_y = ir.lift(head, Opcode::AddWrapping, true, entry.slot[0], entry.slot[1]);
+        const auto both = ir.lift(head, Opcode::BitXor, false, entry.slot[0], entry.slot[1]);
+        const auto y = ir.lift(head, Opcode::Equal, true, only_y, both);
+        const auto test = ir.lift(head, kind, false, x, y);
+        ir.branch(head, test, yes, no);
+        ir.jump(yes, last);
+        ir.jump(no, last);
+        const auto merged = ir.phi(last, 32, 2);
+        ir.set_phi(merged, 0, entry.slot[0]);
+        ir.set_phi(merged, 1, both);
+        ir.deopt(last, counter, ir.state(4, counter, {{0, merged}}));
+        ir.finish();
+        ir.expect_valid("before");
+        check(d3::split_tests(ir.f, ir.counts), "the test is split");
+        ir.finish();
+        ir.expect_valid("split");
+        check_equal(ir.count_of("split.test"), std::uint64_t{1}, "one split is counted");
+        check_equal(ir.block_of(test), t3::none, "nothing joins the two tests");
+        const auto next = ir.block_of(y);
+        check(next != head && ir.block_of(only_y) == next, "the second test is in the new block, with what only it reads");
+        check(ir.block_of(both) == head && ir.block_of(counter) == head, "a value with another reader and the steps stay");
+        const auto& first = ir.f.blocks[head];
+        const auto& second = ir.f.blocks[next];
+        check(ir.f.insts[first.insts.back()].operands[0] == x && ir.f.insts[second.insts.back()].operands[0] == y,
+              "each block branches on its test");
+        for (const bool a : {false, true}) {
+            for (const bool b : {false, true}) {
+                auto to = first.succs[a ? 0 : 1];
+                if (to == next) to = second.succs[b ? 0 : 1];
+                check_equal(to, (kind == Opcode::Or ? a || b : a && b) ? yes : no, "both outcomes lead where the test did");
+            }
+        }
+        check(!d3::split_tests(ir.f, ir.counts), "nothing is left to split");
+    }
+}
+
+NEURA_TEST(tier3, a_split_test_gives_the_phis_of_a_shared_successor_the_same_values) {
+    Ir ir(2);
+    const auto head = ir.block(1);
+    const auto side = ir.block(2);
+    const auto join = ir.block(3);
+    const auto entry = ir.entry(1, head);
+    const auto x = ir.lift(head, Opcode::Less, true, entry.slot[0], entry.slot[1]);
+    const auto y = ir.lift(head, Opcode::Equal, true, entry.slot[1], ir.konst(head, 7));
+    ir.branch(head, ir.lift(head, Opcode::Or, false, x, y), join, side);
+    ir.jump(side, join);
+    const auto merged = ir.phi(join, 32, 2);
+    ir.set_phi(merged, 0, entry.slot[0]);
+    ir.set_phi(merged, 1, entry.slot[1]);
+    ir.deopt(join, entry.counter, ir.state(3, entry.counter, {{0, merged}}));
+    ir.finish();
+    ir.expect_valid("before");
+    check(d3::split_tests(ir.f, ir.counts), "the test is split");
+    ir.finish();
+    ir.expect_valid("split");
+    const auto& phi = ir.f.insts[merged];
+    check_equal(phi.count, 3U, "the join has one more way in");
+    for (std::uint32_t k = 0; k < phi.count; ++k) {
+        const auto from = ir.f.blocks[join].preds[k];
+        check_equal(ir.f.extras[phi.extra + k], entry.slot[from == side ? 1 : 0], "each way brings the value it brought");
+    }
+}
+
+NEURA_TEST(tier3, a_test_of_the_other_kind_or_with_another_reader_or_a_check_stays_whole) {
+    // `x || y || (y2 && z)`: two splits, and the && stays one test.
+    {
+        Ir ir(2);
+        const auto head = ir.block(1);
+        const auto yes = ir.block(2);
+        const auto no = ir.block(3);
+        const auto entry = ir.entry(1, head);
+        const auto compare = [&](std::uint64_t with) {
+            return ir.lift(head, Opcode::Less, true, entry.slot[0], ir.konst(head, with));
+        };
+        const auto either = ir.lift(head, Opcode::Or, false, compare(3), compare(5));
+        const auto inner = ir.lift(head, Opcode::And, false, compare(7), compare(9));
+        ir.branch(head, ir.lift(head, Opcode::Or, false, either, inner), yes, no);
+        ir.deopt(yes, entry.counter, ir.state(2, entry.counter));
+        ir.deopt(no, entry.counter, ir.state(3, entry.counter));
+        ir.finish();
+        ir.expect_valid("before");
+        check(d3::split_tests(ir.f, ir.counts), "the outer tests are split");
+        ir.finish();
+        ir.expect_valid("split");
+        check_equal(ir.count_of("split.test"), std::uint64_t{2}, "both of one kind");
+        check(ir.block_of(inner) != t3::none, "the && is still computed");
+        check_equal(ir.f.insts[ir.f.blocks[ir.block_of(inner)].insts.back()].operands[0], inner, "and branched on as one");
+    }
+    for (const int kind : {0, 1, 2}) {
+        Ir ir(2);
+        const auto head = ir.block(1);
+        const auto yes = ir.block(2);
+        const auto no = ir.block(3);
+        const auto entry = ir.entry(1, head);
+        const auto x = ir.lift(head, Opcode::Less, true, entry.slot[0], entry.slot[1]);
+        auto left = entry.slot[0];
+        if (kind == 2) left = ir.lift(head, Opcode::Add, true, left, entry.slot[1], true, ir.state(1, entry.counter));
+        const auto y = ir.lift(head, Opcode::Equal, true, left, entry.slot[1]);
+        const auto test = ir.lift(head, Opcode::Or, false, x, y);
+        ir.branch(head, test, yes, no);
+        // 0: the joined test has another reader; 1: one of its parts has; 2: the part reads a checked sum.
+        const auto named = kind == 0 ? test : y;
+        const auto wide = kind == 2 ? t3::none : ir.lift(yes, Opcode::Not, false, named, t3::none);
+        if (wide != t3::none) ir.branch(yes, wide, no, no);
+        else ir.jump(yes, no);
+        ir.deopt(no, entry.counter, ir.state(3, entry.counter));
+        ir.finish();
+        const std::string label = "kind " + std::to_string(kind);
+        ir.expect_valid(label + " before");
+        check_equal(d3::split_tests(ir.f, ir.counts), kind == 2, label + ": split only where nothing else reads it");
+        ir.finish();
+        ir.expect_valid(label + " after");
+        if (kind == 2) check_equal(ir.block_of(left), head, "a check stays before both branches");
+    }
+}
+
 NEURA_TEST(tier3, programs_whose_paths_decide_later_branches_match_tier_0_at_every_step_limit) {
     if (!programs_run() || !t3::passes_enabled()) return;
     const auto image = build_program({backend_dir(environment) / "tier3" / "branch-threading.nra"});
@@ -3623,6 +3750,7 @@ NEURA_TEST(tier3, programs_whose_paths_decide_later_branches_match_tier_0_at_eve
         nvm::TierCache cache(image, native_options());
         run_captured(image, limits_at(2, &cache), std::nullopt, {"order", "9"});
         run_captured(image, limits_at(2, &cache), std::nullopt, {"both", "9"});
+        run_captured(image, limits_at(2, &cache), std::nullopt, {"digits", "9"});
         for (auto& built : build_all(image, cache)) {
             if (!built.result.program) continue;
             auto& ir = built.result.program->ir;
@@ -3630,11 +3758,11 @@ NEURA_TEST(tier3, programs_whose_paths_decide_later_branches_match_tier_0_at_eve
             for (const auto& [name, count] : ir.pass_counts) total[name] += count;
         }
     }
-    for (const auto* name : {"thread.branch", "imply.test", "merge.block"}) {
+    for (const auto* name : {"thread.branch", "imply.test", "merge.block", "split.test"}) {
         check(total[name] > 0, std::string("the passes did `") + name + "`");
     }
     for (const auto after : {1U, 7U}) {
-        for (const auto* mode : {"both", "either", "order", "fail"}) {
+        for (const auto* mode : {"both", "either", "order", "digits", "fail"}) {
             nvm::TierCache cache(image, native_options(after, true));
             const auto label = std::string(mode) + " after " + std::to_string(after);
             compare_with_tier_0(image, cache, label, {mode, "9"});

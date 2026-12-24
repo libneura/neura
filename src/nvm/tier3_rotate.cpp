@@ -41,6 +41,8 @@ namespace neura::nvm::tier3::detail {
 namespace {
 
 constexpr std::size_t head_limit = 16;
+// Tests split in one function: each adds a block.
+constexpr std::uint64_t split_limit = 256;
 
 // Whether the native code may keep a table of this loop's trips (Emitter::recurrence in jit/tier3_emit.cpp): a loop
 // that ends on a 64-bit value unlike a constant and touches no heap. It has the loop in its source shape.
@@ -712,6 +714,149 @@ bool thread_branches(Function& f, Counts& counts) {
     }
     if (copies != 0) counts["thread.branch"] += copies;
     return copies != 0;
+}
+
+// A branch on `x || y` or `x && y` whose operands are tests of their own, read by nothing else, becomes a branch on x
+// and, in a new block, one on y:
+//
+//     b: x = ..; y = ..; branch (x || y) -> T, F
+//
+// becomes
+//
+//     b: x = ..; branch x -> T, n        n: y = ..; branch y -> T, F
+//
+// The native code then branches on each comparison's flags and holds none of them in a register. What the block does
+// besides the test (its steps, states and effects) stays in b, before both; n has pure ops only, and it has what
+// nothing but y reads.
+//
+// An operand of the other kind, the `y && z` of `x || (y && z)`, stays one test. Its first half would often decide
+// nothing: y goes either way where `y && z` is always false, and the processor has one more branch to predict. Measured
+// on a parser's check of a digit, that made the loop 8% slower than no split, and leaving it joined 5% faster.
+bool split_tests(Function& f, Counts& counts) {
+    const auto joined = [&](std::uint32_t b) -> std::uint32_t {
+        const auto& block = f.blocks[b];
+        if (block.insts.empty() || block.succs.size() != 2 || block.succs[0] == block.succs[1]) return none;
+        const auto& branch = f.insts[block.insts.back()];
+        if (branch.op != Op::Branch || branch.operands[0] == none) return none;
+        const auto& test = f.insts[branch.operands[0]];
+        if (test.op != Op::Lift || (test.flags & Checked) != 0 || test.operands[0] == test.operands[1]) return none;
+        return test.lifted.op == lift::Opcode::And || test.lifted.op == lift::Opcode::Or ? branch.operands[0] : none;
+    };
+    // Most functions have no such branch: nothing is counted for them.
+    const auto blocks = static_cast<std::uint32_t>(f.blocks.size());
+    std::uint32_t first = 0;
+    while (first < blocks && joined(first) == none) ++first;
+    if (first == blocks) return false;
+
+    std::vector<std::uint32_t> uses(f.insts.size(), 0);
+    for (const auto& block : f.blocks) {
+        for (const auto id : block.insts) {
+            const auto& in = f.insts[id];
+            for_each_operand(f, in, [&](std::uint32_t v) { ++uses[v]; });
+            for_each_state_value(f, in.state, [&](std::uint32_t v) { ++uses[v]; });
+            if (in.guard != none) ++uses[in.guard];
+        }
+    }
+    const auto pure = [&](std::uint32_t id) {
+        const auto& in = f.insts[id];
+        return in.op == Op::Const || (in.op == Op::Lift && (in.flags & Checked) == 0 && in.state == none);
+    };
+    std::vector<std::uint32_t> moved_uses(f.insts.size(), 0);
+    // For a block that branches on a part of a test: the test's kind.
+    std::vector<std::optional<lift::Opcode>> part_of(f.blocks.size());
+    std::uint64_t split = 0;
+    // The blocks made here are looked at in their turn: `x || y || z` is a test within a test.
+    for (auto b = first; b < f.blocks.size(); ++b) {
+        while (split < split_limit) {
+            const auto test = joined(b);
+            if (test == none || uses[test] != 1) break;
+            auto& insts = f.blocks[b].insts;
+            if (std::find(insts.begin(), insts.end(), test) == insts.end()) break;
+            const auto x = f.insts[test].operands[0];
+            const auto y = f.insts[test].operands[1];
+            const auto own = [&](std::uint32_t v) {
+                return uses[v] == 1 && f.insts[v].op == Op::Lift && pure(v) &&
+                       std::find(insts.begin(), insts.end(), v) != insts.end();
+            };
+            if (!own(x) || !own(y)) break;
+            const auto kind = f.insts[test].lifted.op;
+            if (part_of[b] && *part_of[b] != kind) break;
+            part_of[b] = kind;
+            part_of.push_back(kind);
+            const bool either = kind == lift::Opcode::Or;
+
+            const auto n = static_cast<std::uint32_t>(f.blocks.size());
+            Block next;
+            next.origin_block = f.blocks[b].origin_block;
+            next.origin_function = f.blocks[b].origin_function;
+            next.loop_depth = f.blocks[b].loop_depth;
+            next.cold = f.blocks[b].cold;
+            next.succs = f.blocks[b].succs;
+            next.preds = {b};
+
+            // From the end: an op goes along when each of its readers does.
+            const auto old_branch = insts.back();
+            std::vector<std::uint32_t> stay;
+            std::vector<std::uint32_t> go;
+            std::vector<std::uint32_t> touched{y};
+            moved_uses[y] = 1;
+            for (std::size_t i = insts.size() - 1; i-- > 0;) {
+                const auto id = insts[i];
+                if (id == test) continue;
+                if (moved_uses[id] == 0 || moved_uses[id] != uses[id] || !pure(id)) {
+                    stay.push_back(id);
+                    continue;
+                }
+                go.push_back(id);
+                for_each_operand(f, f.insts[id], [&](std::uint32_t v) {
+                    ++moved_uses[v];
+                    touched.push_back(v);
+                });
+                if (f.insts[id].guard != none) {
+                    ++moved_uses[f.insts[id].guard];
+                    touched.push_back(f.insts[id].guard);
+                }
+            }
+            for (const auto v : touched) moved_uses[v] = 0;
+            std::reverse(stay.begin(), stay.end());
+            std::reverse(go.begin(), go.end());
+
+            auto second = f.insts[old_branch];
+            second.operands[0] = y;
+            f.insts[old_branch].operands[0] = x;
+            const auto new_branch = static_cast<std::uint32_t>(f.insts.size());
+            f.insts.push_back(std::move(second));
+            uses.push_back(0);
+            moved_uses.push_back(0);
+            stay.push_back(old_branch);
+            go.push_back(new_branch);
+            next.insts = std::move(go);
+            f.blocks[b].insts = std::move(stay);
+
+            // `both` keeps b's edge and gets one from n, with the same values; the other's edge now comes from n.
+            const auto both = f.blocks[b].succs[either ? 0 : 1];
+            const auto other = f.blocks[b].succs[either ? 1 : 0];
+            f.blocks[b].succs[either ? 1 : 0] = n;
+            std::replace(f.blocks[other].preds.begin(), f.blocks[other].preds.end(), b, n);
+            std::uint32_t k = 0;
+            while (f.blocks[both].preds[k] != b) ++k;
+            f.blocks[both].preds.push_back(n);
+            for (const auto id : f.blocks[both].insts) {
+                auto& phi = f.insts[id];
+                if (phi.op != Op::Phi) break;
+                std::vector<std::uint32_t> inputs(f.extras.begin() + phi.extra, f.extras.begin() + phi.extra + phi.count);
+                inputs.push_back(inputs[k]);
+                ++uses[inputs[k]];
+                phi.extra = static_cast<std::uint32_t>(f.extras.size());
+                phi.count = static_cast<std::uint32_t>(inputs.size());
+                f.extras.insert(f.extras.end(), inputs.begin(), inputs.end());
+            }
+            f.blocks.push_back(std::move(next));
+            ++split;
+        }
+    }
+    if (split != 0) counts["split.test"] += split;
+    return split != 0;
 }
 
 } // namespace neura::nvm::tier3::detail

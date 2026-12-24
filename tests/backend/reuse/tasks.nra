@@ -8,6 +8,7 @@ import Std.Concurrent.Timer as timers;
 import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Time.Duration as durations;
+import Std.Time.SystemClock as system;
 
 let Table = class (
     export static last row: int[] = [2, 3, 5];
@@ -80,6 +81,11 @@ const nested = func(depth: int) -> int {
 
 const leave = func(status: int) {
     program.Process.exit(status);
+};
+
+const pause = func(millis: int64) -> int => match (new system.SystemClock().sleep(durations.of_millis(millis))) {
+    Result.Ok(_) => 1,
+    Result.Err(_) => 0,
 };
 
 const timer = func(millis: int64) -> timers.Timer => match (timers.after(durations.of_millis(millis))) {
@@ -178,6 +184,16 @@ let Main = module:program.Entry (
                 total = made.join();
             }
             console.print_line("in time " + total.to_string());
+        } else if (name == "s") {
+            // Three host requests are under way at once.
+            let total = 0;
+            scope {
+                last first = spawn pause(3);
+                last second = spawn pause(2);
+                last third = spawn pause(1);
+                total = first.join() + second.join() + third.join();
+            }
+            console.print_line("slept " + total.to_string());
         } else if (name == "n") {
             console.print_line("nested " + nested(3).to_string());
         } else if (name == "k") {

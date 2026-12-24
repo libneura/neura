@@ -29,10 +29,12 @@ PATIENCE = 60 if os.environ.get("NEURA_TEST_SANITIZERS") == "1" else 20
 
 class Origin:
     """Answers `/echo?x` with x at once, `/hold...?x` with x once `count` such
-    fetches have arrived since the last `expect(count)`, and `/stall?x`
-    never: it waits for the client to close. After `expect(count,
-    release=False)` the held answers also wait for `release()`. `peak` has the
-    largest number of unanswered fetches of each `/hold...` path."""
+    fetches have arrived since the last `expect(count)`, `/slow?x` with x once
+    all but one of them have and a moment has passed, and `/stall?x` never: it
+    waits for the client to close. After `expect(count, release=False)` the
+    held answers also wait for `release()`. What was held for too long is
+    answered `late`. `peak` has the largest number of unanswered fetches of
+    each `/hold...` path."""
 
     def __init__(self):
         self.listener = socket.create_server(("127.0.0.1", 0), backlog=512)
@@ -83,9 +85,14 @@ class Origin:
                     self.open[name] = self.open.get(name, 0) + 1
                     self.peak[name] = max(self.peak.get(name, 0), self.open[name])
                     self.changed.notify_all()
-                    self.changed.wait_for(
-                        lambda: self.closed or (self.released and self.arrived >= self.wanted), PATIENCE / 2)
+                    if not self.changed.wait_for(
+                            lambda: self.closed or (self.released and self.arrived >= self.wanted), PATIENCE / 2):
+                        query = b"late"
                     self.open[name] -= 1
+            if path == b"/slow":
+                with self.changed:
+                    self.changed.wait_for(lambda: self.closed or self.arrived >= self.wanted - 1, PATIENCE / 2)
+                time.sleep(0.1)  # The run waits for all of its fetches by now.
             try:
                 connection.sendall(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s"
                                    % (len(query), query))
@@ -221,6 +228,41 @@ def test_loop_waits(args, image, origin):
         closed.close()
 
 
+def test_loop_order(args, image, origin):
+    """What ends a wait on an event loop: the limit of a fetch whose origin is
+    silent, long before the request's, and the answer to the last of several
+    fetches while the others are held."""
+    options = ("--isolation=in-process", "--scheduler=reference", "--in-process-executors", "1")
+    host = start(args, image, origin, "--request-timeout", str(PATIENCE), *options, workers=2)
+    try:
+        started = time.monotonic()
+        reply = answer(host, "/brief")
+        check(reply == (200, "timed out"), f"loop order: a fetch past its limit: {reply}")
+        check(time.monotonic() - started < PATIENCE / 2, "loop order: the limit of a fetch ended the wait late")
+        for held in (1, 3):
+            origin.expect(held + 1)
+            reply = answer(host, f"/last?{held}")
+            check(reply == (200, f"first {held} released 0"), f"loop order: the last of {held + 1} fetches: {reply}")
+    finally:
+        host.stop()
+
+
+def test_refused(args, image, *options):
+    """A port where nothing listens: the server cannot have acted, so the
+    failure is the refusal and not an unknown outcome."""
+    closed = socket.socket()
+    closed.bind(("127.0.0.1", 0))
+    url = f"http://127.0.0.1:{closed.getsockname()[1]}"
+    host = Host(args, image, "--allow-http-client=" + url, "--config", "fetch.origin=" + url,
+                "--no-startup-check", *options)
+    try:
+        reply = answer(host, "/brief")
+        check(reply[0] == 200 and "ConnectionRefused" in reply[1], f"{' '.join(options)}: a refused connection: {reply}")
+    finally:
+        host.stop()
+        closed.close()
+
+
 def frame(kind, flags, stream, body=b""):
     return struct.pack(">I", len(body))[1:] + bytes([kind, flags]) + struct.pack(">I", stream) + body
 
@@ -272,6 +314,10 @@ def main():
             test_budgets(args, image, origin, *options)
             test_slot_reuse(args, image, origin, *options)
         test_loop_waits(args, image, origin)
+        test_loop_order(args, image, origin)
+        for options in (("--isolation=process",), ("--isolation=in-process",),
+                        ("--isolation=in-process", "--in-process-executors", "1")):
+            test_refused(args, image, *options)
         # The reference scheduler sees a cancel while it waits only at the deadline.
         if args.http2:
             test_reset_stream(args, image, origin, "--isolation=in-process", "--scheduler=parallel")

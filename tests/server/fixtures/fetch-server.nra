@@ -4,6 +4,7 @@ import Std.Core.Int32 as integers;
 import Std.Core.Optional as optional;
 import Std.Net.Http.Fetch as http;
 import Std.Program as program;
+import Std.Time.Duration as durations;
 import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
@@ -13,7 +14,52 @@ let FetchServer = module:program.Entry (
     let serve = func(context: app.Context) -> Result<Unit> {
         last origin = optional.value_or<string>(context.config("fetch.origin"), "");
         return context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> =>
-            Result<app.Response>.Ok(app.text(200, fan(context, origin, request)))));
+            Result<app.Response>.Ok(app.text(200, answer(context, origin, request)))));
+    };
+
+    let answer = func(context: app.Context, origin: string, request: app.Request) -> string =>
+        if (request.path == "/brief") brief(origin + "/stall?0")
+        else if (request.path == "/last") last_first(origin, request.query)
+        else fan(context, origin, request);
+
+    /// @brief What a fetch with a limit of 300 ms came to.
+    let brief = func(url: string) -> string =>
+        match (http.request("GET", url).with_timeout(durations.of_millis(300)).send()) {
+            Result.Ok(_) => "answered",
+            Result.Err(problem) => match (http.failure_of(problem)) {
+                http.FetchFailure.TimedOut => "timed out",
+                http.FetchFailure.OutcomeUnknown => "outcome unknown",
+                _ => problem.to_string(),
+            },
+        };
+
+    /// @brief Starts fetches that the origin holds, and one after them that it answers at once.
+    /// Its answer is what lets the run send the fetch for which the origin holds the others.
+    let last_first = func(origin: string, query: string) -> string {
+        last held = match (integers.parse(query)) {
+            Result.Ok(parsed) => parsed,
+            Result.Err(_) => 0,
+        };
+        last ends = channels.open<int>(held + 1);
+        let first = 0 - 1;
+        let released = 0;
+        scope {
+            for (let index = 0; index < held; index++) {
+                spawn report_index(ends[0], origin + "/hold?" + index.to_string(), index);
+            }
+            spawn report_index(ends[0], origin + "/slow?" + held.to_string(), held);
+            first = match (ends[1].receive()) {
+                channels.Received.Value(index) => index,
+                _ => 0 - 1,
+            };
+            released = fetch(origin + "/hold?last", "last");
+        }
+        return "first " + first.to_string() + " released " + released.to_string();
+    };
+
+    let report_index = func(indexes: channels.Sender<int>, url: string, index: int) {
+        last outcome = fetch(url, index.to_string());
+        let _ = indexes.send(if (outcome == 0) index else 0 - 2);
     };
 
     /// @brief Starts as many overlapping fetches of the request's path at the origin as its query

@@ -66,16 +66,40 @@ struct Console {
         add({"neura.console.write_line", 1, {{Kind::Text}}, {Kind::Void}, error}, [] { return HostCompletion::ok(); });
         add({"neura.clock.monotonic", 1, {}, {Kind::Signed, 64}, error},
             [this] { return HostCompletion::ok({static_cast<std::uint64_t>(clock.time), {}, {}}); });
+        // Overlaps: each request waits for its own time.
+        services.push_back(std::make_unique<nvm::FunctionService>(
+            nvm::HostSignature{"neura.clock.sleep", 2, {{Kind::Signed, 64}}, {Kind::Void}, error},
+            [this](const HostRequest& request) {
+                note(request);
+                return HostCompletion::ok();
+            },
+            [this](const HostRequest& request) -> std::variant<HostCompletion, nvm::PendingOperation> {
+                note(request);
+                nvm::PendingOperation operation;
+                operation.deadline = clock.time + static_cast<std::int64_t>(request.arguments.at(0).bits);
+                operation.attempt = [](bool cancelled) -> std::optional<HostCompletion> {
+                    if (cancelled) return HostCompletion::failed({nvm::host_error::cancelled, {}, {}});
+                    return std::nullopt;
+                };
+                operation.expire = [] { return HostCompletion::ok(); };
+                return operation;
+            },
+            true));
+        registry.add(*services.back());
         add({"neura.process.exit", 1, {{Kind::Signed, 32}}, {Kind::Void}, error},
             [this] { return HostCompletion::terminate(static_cast<std::int32_t>(requests.back().arguments.at(0).bits)); });
+    }
+
+    void note(const HostRequest& request) {
+        requests.push_back(request);
+        requests.back().callbacks = nullptr;
+        arrived(requests.size());
     }
 
     void add(nvm::HostSignature signature, std::function<HostCompletion()> answer) {
         services.push_back(std::make_unique<nvm::FunctionService>(
             std::move(signature), [this, answer = std::move(answer)](const HostRequest& request) {
-                requests.push_back(request);
-                requests.back().callbacks = nullptr;
-                arrived(requests.size());
+                note(request);
                 return answer();
             }));
         registry.add(*services.back());
@@ -407,7 +431,7 @@ NEURA_TEST(reuse, large_regions_do_not_stay_with_the_runner) {
 
 // What each letter does is in tasks.nra. Those of `ending` end the run in the
 // middle of a scope or a trap, or collect, and leave no state.
-const std::string task_operations = "jcugtaoinkpGxXfd";
+const std::string task_operations = "jcugtaoinskpGxXfd";
 const std::string ending = "GxXfd";
 
 // Each operation with tasks after each other one, on every tier.
@@ -497,6 +521,18 @@ NEURA_TEST(reuse, requests_with_tasks_after_any_others_run_as_the_first) {
             before = line;
         }
         check(kept > 100, "requests with tasks whose state was kept");
+    }
+}
+
+// The most host requests at once are those of the request itself, not of an
+// earlier one on the same state.
+NEURA_TEST(reuse, pending_requests_are_counted_for_each_request) {
+    Service service(environment, "tasks.nra");
+    for (const std::uint8_t level : {0, 1, 2}) {
+        nvm::ReusableRunner runner;
+        check_equal(service.answer("s", &runner, level).result.peak_pending_requests, std::uint64_t{3}, "three at once");
+        check(runner.held().handles != 0, "the state is kept");
+        check_equal(service.answer("j", &runner, level).result.peak_pending_requests, std::uint64_t{0}, "none after three");
     }
 }
 

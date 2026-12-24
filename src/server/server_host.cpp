@@ -1302,7 +1302,7 @@ private:
         if (const auto verdict = admit_locked(peer); verdict != Verdict::Handler) return verdict == Verdict::Admitted;
         SlotWaiter self(peer);
         const auto place = slot_waiters_.insert(slot_waiters_.end(), &self);
-        if (neura::platform::blocking_hook != nullptr) {
+        if (neura::platform::current_blocking_hook() != nullptr) {
             // In the queue, so the slot can be granted meanwhile.
             lock.unlock();
             neura::platform::before_blocking();
@@ -2274,29 +2274,39 @@ private:
 
     class InProcessSqlExchange final : public neura::nvm::SqlExchange {
     public:
-        // `remote`: some pool is a server across a connection, not SQLite.
-        InProcessSqlExchange(std::shared_ptr<neura::sql::Session> session, bool remote)
-            : session_(std::move(session)), remote_(remote) {}
+        explicit InProcessSqlExchange(std::shared_ptr<neura::sql::Session> session) : session_(std::move(session)) {}
 
         neura::nvm::SqlAnswer call(neura::nvm::SqlOperation operation,
                                    const std::vector<neura::nvm::HostValue>& arguments) override {
-            if (remote_ || waits(operation)) neura::platform::before_blocking();
-            std::lock_guard lock(session_mutex_);
+            // The providers and the pools give the loop away where they wait.
+            const Turn turn(*this);
             return SqlHost::call(session_.get(), operation, arguments);
         }
 
     private:
-        // On SQLite: what takes the write lock or syncs the file. A read ends
-        // sooner than a loop changes hands, and the wait for a pool's lease
-        // has its own hook (sql_engine.cpp).
-        static bool waits(neura::nvm::SqlOperation operation) {
-            using enum neura::nvm::SqlOperation;
-            return operation == Begin || operation == Commit || operation == Rollback || operation == Execute;
-        }
+        // One call at a time. The mutex is not held across the call: a
+        // request that waits in it may end it on another thread. (A
+        // std::binary_semaphore makes a system call at each release.)
+        struct Turn {
+            InProcessSqlExchange& exchange;
+            explicit Turn(InProcessSqlExchange& owner) : exchange(owner) {
+                std::unique_lock lock(exchange.mutex_);
+                exchange.free_.wait(lock, [this] { return !exchange.busy_; });
+                exchange.busy_ = true;
+            }
+            ~Turn() {
+                std::lock_guard lock(exchange.mutex_);
+                exchange.busy_ = false;
+                exchange.free_.notify_one();
+            }
+            Turn(const Turn&) = delete;
+            Turn& operator=(const Turn&) = delete;
+        };
 
         std::shared_ptr<neura::sql::Session> session_;
-        bool remote_;
-        std::mutex session_mutex_;
+        std::mutex mutex_;
+        std::condition_variable free_;
+        bool busy_ = false;
     };
 
     // Whether a host service of an in-process run returns without waiting for
@@ -2305,7 +2315,7 @@ private:
     // of the run waits for that, and nothing gives the loop away there.
     static bool returns_at_once(std::string_view name) {
         return name.starts_with("neura.http.server.") || name.starts_with("neura.app.") ||
-               name.starts_with("neura.sql.") || // InProcessSqlExchange decides.
+               name.starts_with("neura.sql.") || // Its providers and pools decide.
                name.starts_with("neura.entropy.") || name.starts_with("neura.memory.lock.") ||
                name.starts_with("neura.console.write") || name == "neura.clock.wall" ||
                name == "neura.clock.monotonic" || name == "neura.env.get" || name == "neura.process.exit" ||
@@ -2406,7 +2416,7 @@ private:
         InProcessServerExchange exchange(*this, request, std::move(filtered), body, writer, deadline,
                                          route, session, outcome, cancelled);
         std::optional<InProcessSqlExchange> sql_exchange;
-        if (sql_enabled) sql_exchange.emplace(sql_session, options_.postgres);
+        if (sql_enabled) sql_exchange.emplace(sql_session);
         neura::nvm::Capabilities caps = options_.capabilities;
         caps.clock = true;
         caps.entropy = true;
@@ -2611,6 +2621,8 @@ private:
                 add("neura_inproc_executor_handoffs_total", "counter",
                     "Event loops that changed threads: before a wait, and because of a long request.",
                     {{"{cause=\"wait\"}", stats.handed_over}, {"{cause=\"long\"}", stats.taken_over}});
+                add("neura_inproc_executor_suspensions_total", "counter",
+                    "Waits of requests that kept no thread meanwhile.", {{"", stats.suspended}});
                 add("neura_inproc_executor_moves_total", "counter",
                     "Connections that a busy event loop gave to an idle one.", {{"", stats.moved}});
             }
@@ -3545,6 +3557,7 @@ int serve(HostOptions options, const char* argv0) {
         http::Reactor::Options loops;
         loops.executors = std::min(options.executors, options.max_workers);
         loops.admission = counted;
+        loops.request_stacks = options.postgres;
         reactor.emplace(loops,
                         [counted](const http::RequestHead& head, http::RequestBody& body, http::ResponseWriter& writer,
                                   http::ConnectionClock::time_point deadline, const std::string& peer,

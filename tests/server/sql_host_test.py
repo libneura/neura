@@ -21,6 +21,7 @@ import argparse
 import http.client
 import json
 import os
+import platform
 import shutil
 import signal
 import socket
@@ -1003,6 +1004,107 @@ def lease_journey(args, server, env, probe, label):
         check(result.returncode == 0, f"{label}: replay of a lease with an announced end: {result.stderr}")
 
 
+def waiting_journey(args, server, env, probe, label):
+    """Requests of event loops that wait for PostgreSQL or for the pool: many on few threads, each with its own answer."""
+    label = f"{label} in-process executors"
+    server.psql("CREATE DATABASE waits")
+    admin = free_port()
+    host = Host(args, probe, "--isolation=in-process", "--in-process-executors", "1", "--max-workers", "32",
+                "--max-client-workers", "32", "--request-timeout", str(PROBE_DEADLINE), "--admin-listen", f"127.0.0.1:{admin}",
+                "--sql-pool", f"main={server.url('waits')}", "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD",
+                "--config", "sql.main.max_connections=3", "--config", "probe.db=postgresql", env=env)
+
+    def metric(name):
+        text = call(args, admin, "GET", "/metrics")[1].decode()
+        return next(int(line.rpartition(" ")[2]) for line in text.splitlines() if line.startswith(name + " "))
+
+    def together(count, work):
+        problems = []
+
+        def one(index):
+            try:
+                work(index)
+            except Exception as error:  # noqa: BLE001 - reported as a failure
+                problems.append(f"{index}: {error!r}")
+        threads = [threading.Thread(target=one, args=(index,)) for index in range(count)]
+        for thread in threads:
+            thread.start()
+        return threads, problems
+
+    def expect(method, path, status, body=None):
+        got = call(args, host.port, method, path)
+        if got[0] != status or (body is not None and got[1] != body):
+            raise RuntimeError(f"{method} {path}: {got}")
+
+    try:
+        check(call(args, host.port, "POST", "/setup")[0] == 200, f"{label}: setup")
+        # Short statements of 16 clients on three connections. An insert that
+        # is refused names its own value.
+        def client(index):
+            for step in range(12):
+                value = f"{index}-{step}"
+                expect("POST", f"/insert?{value}", 200)
+                status, text = call(args, host.port, "POST", f"/insert?{value}")
+                if status != 409:
+                    raise RuntimeError(f"a duplicate: {status} {text!r}")
+                expect("GET", f"/config?{value}", 200, b"none")
+                expect("GET", f"/repeat?{index * 1000 + step + 1}", 200, str(index * 1000 + step + 1).encode())
+        threads, problems = together(16, client)
+        for thread in threads:
+            thread.join()
+        check(not problems, f"{label}: short statements: {problems[:3]}")
+        check(call(args, host.port, "GET", "/count") == (200, b"192"), f"{label}: the inserts")
+        # Three statements that do not end take the pool, and twelve requests
+        # wait for a connection. The loop goes on. The three end at S-8, and
+        # the others then too or, begun a little later, with new connections.
+        def endless(index):
+            started = time.monotonic()
+            if index < 3:
+                expect("GET" if index % 2 else "POST", "/slow", 504)
+            else:
+                got = call(args, host.port, "GET", "/count")
+                if got != (200, b"192") and got[0] != 504:
+                    raise RuntimeError(f"a request that waited for a connection: {got}")
+            elapsed = time.monotonic() - started
+            if elapsed > PROBE_DEADLINE + 1 + 2 * TIMEOUT_SCALE:
+                raise RuntimeError(f"answered after {elapsed:.1f} s")
+        threads, problems = together(3, endless)
+        time.sleep(PROBE_DEADLINE / 4)
+        more, more_problems = together(12, lambda index: endless(index + 3))
+        time.sleep(PROBE_DEADLINE / 4)
+        held = metric("neura_inproc_executor_threads")
+        started = time.monotonic()
+        for index in range(10):
+            check(call(args, host.port, "GET", f"/config?{index}") == (200, b"none"), f"{label}: beside waiting requests")
+        elapsed = time.monotonic() - started
+        check(elapsed < PROBE_DEADLINE / 4 * TIMEOUT_SCALE, f"{label}: ten requests beside waiting ones took {elapsed:.2f} s")
+        for thread in threads + more:
+            thread.join()
+        check(not problems and not more_problems, f"{label}: endless statements: {(problems + more_problems)[:3]}")
+        if platform.machine() in ("x86_64", "AMD64"):
+            check(held <= 6, f"{label}: 15 waiting requests held {held} threads")
+            check(metric("neura_inproc_executor_suspensions_total") >= 192, f"{label}: requests kept their threads")
+        check(call(args, host.port, "GET", "/count") == (200, b"192"), f"{label}: after the endless statements")
+        # The server ends the connections under running statements.
+        threads, problems = together(3, lambda index: call(args, host.port, "GET", "/slow"))
+        time.sleep(PROBE_DEADLINE / 4)
+        server.psql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'waits'")
+        for thread in threads:
+            thread.join()
+        check(not problems, f"{label}: lost connections: {problems[:3]}")
+        for _ in range(4):
+            check(call(args, host.port, "GET", "/count") == (200, b"192"), f"{label}: after lost connections")
+        # The end of the host waits for a request that waits.
+        threads, problems = together(4, lambda index: expect("GET", "/slow", 504))
+        time.sleep(PROBE_DEADLINE / 4)
+        check(host.stop() == 0, f"{label}: SIGTERM beside waiting requests: exit {host.process.returncode}")
+        for thread in threads:
+            thread.join()
+        check(not problems, f"{label}: requests at the host's end: {problems[:3]}")
+    finally:
+        host.stop()
+
+
 def lease_tests(args, server, env, label):
     if not args.lease_tests:
         return
@@ -1059,6 +1161,8 @@ def test_postgres(args):
             cancel_journey(args, server, env, probe, label)
             lease_tests(args, server, env, label)
             lease_journey(args, server, env, probe, label)
+            if sys.platform.startswith("linux"):
+                waiting_journey(args, server, env, probe, label)
 
             host = Host(args, parts, "--sql-pool", f"main={server.url('parts')}",
                         "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD",

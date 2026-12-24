@@ -3,6 +3,7 @@
 // up every other connection.
 #include "platform/blocking_hook.hpp"
 #include "server/http_reactor.hpp"
+#include "server/request_stack.hpp"
 
 #include <arpa/inet.h>
 #include <array>
@@ -21,7 +22,10 @@
 #include <poll.h>
 #include <random>
 #include <stdexcept>
+#include <sys/eventfd.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <thread>
 #include <utility>
 #include <unistd.h>
@@ -223,13 +227,17 @@ private:
     Counts counts_;
 };
 
+// Whether the servers give each request a stack: every case runs with and
+// without, since the rules for a loop are the same.
+bool request_stacks = false;
+
 // A listener, its accept loop and a reactor, as the server host has them.
 class Server {
 public:
     explicit Server(Responder respond, std::size_t executors = 1, ListenerLimits limits = {},
                     Limits* admission = nullptr, std::chrono::microseconds stall_tick = 1ms)
         : listeners_(std::array{ListenEndpoint{"127.0.0.1", 0, std::nullopt}}, counted(limits, admission)),
-          reactor_(std::in_place, Reactor::Options{executors, stall_tick, admission},
+          reactor_(std::in_place, Reactor::Options{executors, stall_tick, admission, request_stacks},
                    [respond = std::move(respond), admission](
                        const RequestHead& head, RequestBody& body, ResponseWriter& writer,
                        ConnectionClock::time_point deadline, const string& peer, Admission::Verdict verdict) {
@@ -964,6 +972,411 @@ void busy_loops_share() {
     }
 }
 
+// -- Requests that wait without a thread --------------------------------------
+
+using neura::platform::Waited;
+using neura::platform::WaitPoint;
+using neura::platform::wait_descriptor;
+
+class Event {
+public:
+    Event() : descriptor_(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK | EFD_SEMAPHORE)) { check(descriptor_ >= 0, "no event descriptor"); }
+    Event(const Event&) = delete;
+    Event& operator=(const Event&) = delete;
+    ~Event() { ::close(descriptor_); }
+    void add(std::uint64_t count = 1) const { check(::write(descriptor_, &count, sizeof count) == sizeof count, "eventfd"); }
+    bool take() const {
+        std::uint64_t count = 0;
+        return ::read(descriptor_, &count, sizeof count) == sizeof count;
+    }
+    int get() const { return descriptor_; }
+
+private:
+    int descriptor_;
+};
+
+// As a provider waits: without a thread if the hook can, else on this one.
+bool wait_for(int descriptor, short events, std::chrono::milliseconds time) {
+    const auto until = ConnectionClock::now() + time;
+    for (;;) {
+        switch (wait_descriptor(descriptor, events, until)) {
+        case Waited::Ready: return true;
+        case Waited::TimedOut: return false;
+        case Waited::NotHere: break;
+        }
+        before_blocking();
+        pollfd entry{descriptor, events, 0};
+        const auto left = std::chrono::ceil<std::chrono::milliseconds>(until - ConnectionClock::now()).count();
+        const int ready = ::poll(&entry, 1, static_cast<int>(std::max<std::int64_t>(left, 0)));
+        if (ready >= 0) return ready == 1;
+    }
+}
+
+[[gnu::noinline]] std::thread::id this_thread() { return std::this_thread::get_id(); }
+
+// Many requests wait, each for a descriptor or for another, while one thread
+// serves them and the rest.
+void waits_without_threads() {
+    constexpr int count = 60;
+    const std::vector<Event> events(count);
+    std::mutex mutex;
+    WaitPoint point;
+    bool open = false;
+    Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        if (head.target.starts_with("/event")) {
+            const auto& event = events[static_cast<std::size_t>(std::stoi(head.target.substr(6)))];
+            check(wait_for(event.get(), POLLIN, 10s) && event.take(), "a wait for a descriptor timed out");
+        } else if (head.target == "/point") {
+            std::unique_lock lock(mutex);
+            while (!open) point.wait_until(lock, ConnectionClock::now() + 10s);
+        } else if (head.target == "/open") {
+            std::lock_guard lock(mutex);
+            open = true;
+            point.notify();
+        }
+        answer(writer, head.target);
+    });
+    std::vector<Client> clients;
+    const auto suspended = server.stats().suspended;
+    for (int i = 0; i < count; ++i) {
+        clients.emplace_back(server.port());
+        clients.back().send(get("/event" + std::to_string(i)) + get("/after"));
+    }
+    const Client parked(server.port());
+    parked.send(get("/point"));
+    server.wait_until([&](const auto& stats) { return stats.suspended == suspended + count + 1; }, "the requests did not wait");
+    const Client other(server.port());
+    for (int i = 0; i < 20; ++i) other.ask("/other", "beside waiting requests");
+    // The monitor may take the loop for a slow machine's long request, once or twice.
+    check(server.stats().threads <= 4 && server.stats().handed_over == 0, "waiting requests hold threads");
+    other.ask("/open", "a request that ends another's wait");
+    parked.expect(ok("/point"), "a request that another has woken");
+    for (const auto& event : events) event.add();
+    for (int i = 0; i < count; ++i) {
+        clients[static_cast<std::size_t>(i)].expect(ok("/event" + std::to_string(i)) + ok("/after"), "a request that waited");
+    }
+    other.ask("/other", "after the waits");
+    check(server.stats().handed_over == 0, "a wait gave its loop away");
+}
+
+// Requests that go on again and again, more of them than a round has time for,
+// do not keep a new one from beginning.
+void new_requests_beside_resumed_ones() {
+    const std::vector<Event> always(12); // One each, as each has a connection to a server.
+    for (const auto& event : always) event.add();
+    std::atomic<bool> stop{false};
+    std::atomic<int> ran_out{0};
+    std::atomic<int> busy{0};
+    Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        if (head.target == "/many") {
+            const auto& event = always[static_cast<std::size_t>(busy++)];
+            const auto end = ConnectionClock::now() + 5s;
+            while (!stop) {
+                const auto now = ConnectionClock::now();
+                if (now > end) {
+                    ++ran_out;
+                    break;
+                }
+                while (ConnectionClock::now() < now + 100us) {}
+                check(wait_for(event.get(), POLLIN, 5s), "a wait for what is there timed out");
+            }
+        }
+        answer(writer, head.target);
+    });
+    const Client other(server.port());
+    other.ask("/warm", "a first request");
+    std::vector<Client> many;
+    for (std::size_t i = 0; i < always.size(); ++i) {
+        many.emplace_back(server.port());
+        many.back().send(get("/many"));
+    }
+    server.wait_until([&](const auto&) { return busy >= 6; }, "the requests did not begin");
+    for (int i = 0; i < 20; ++i) other.ask("/other", "beside requests that go on again and again");
+    check(ran_out == 0, "a new request began only when those before it had ended");
+    stop = true;
+    for (const auto& client : many) client.expect(ok("/many"), "a request of many waits");
+}
+
+// A wait ends at its time, also while another request holds the loop, and
+// neither a descriptor that has timed out nor a new one with its number
+// reaches the wrong request.
+void timeouts_without_threads() {
+    std::atomic<bool> stop{false};
+    Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        if (head.target == "/busy") {
+            const auto end = ConnectionClock::now() + 5s;
+            while (!stop && ConnectionClock::now() < end) {}
+        } else if (head.target == "/late") {
+            const Event never;
+            const auto start = ConnectionClock::now();
+            check(!wait_for(never.get(), POLLIN, 60ms), "a wait was ready without an event");
+            const auto took = ConnectionClock::now() - start;
+            check(took >= 59ms && took < 2s, "a wait ended at the wrong time");
+            std::mutex mutex;
+            WaitPoint point;
+            std::unique_lock lock(mutex);
+            const auto parked = ConnectionClock::now();
+            while (ConnectionClock::now() < parked + 30ms) point.wait_until(lock, parked + 30ms);
+            check(ConnectionClock::now() < parked + 2s, "a wait for another thread ended at the wrong time");
+            never.add();
+            check(wait_for(never.get(), POLLIN, 2s), "a descriptor that had timed out was not waited for again");
+        } else if (head.target == "/again") {
+            for (int i = 0; i < 200; ++i) {
+                const Event event;
+                if (i % 2 == 0) event.add();
+                check(wait_for(event.get(), POLLIN, i % 2 == 0 ? 2000ms : 1ms) == (i % 2 == 0), "a descriptor's number confused its waits");
+            }
+        } else if (head.target == "/closed") {
+            check(wait_descriptor(1 << 20, POLLIN, ConnectionClock::now() + 5s) == Waited::NotHere, "a wait for no descriptor");
+        }
+        answer(writer, head.target);
+    });
+    const Client late(server.port());
+    const Client busy(server.port());
+    const Client again(server.port());
+    late.ask("/late", "a wait that times out");
+    late.send(get("/late"));
+    server.wait_until([](const auto& stats) { return stats.suspended >= 4; }, "the request did not wait");
+    busy.send(get("/busy"));
+    late.expect(ok("/late"), "a wait that times out beside a long request");
+    stop = true;
+    busy.expect(ok("/busy"), "the long request");
+    again.ask("/again", "descriptors that are used again");
+    again.ask("/closed", "a descriptor that is not open");
+}
+
+// Requests take turns on a stack each while their exceptions are thrown, held
+// and rethrown; what the C++ runtime keeps for a thread must follow them.
+struct Unwinding {
+    const Event& event;
+    int& seen;
+    ~Unwinding() {
+        seen = std::uncaught_exceptions();
+        (void)wait_for(event.get(), POLLIN, 3ms);
+        if (std::uncaught_exceptions() != seen) seen = -1;
+    }
+};
+void exceptions_across_waits() {
+    std::atomic<int> moved{0};
+    Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        if (head.target.starts_with("/spin")) {
+            const auto end = ConnectionClock::now() + 5ms; // The monitor takes the loop.
+            while (ConnectionClock::now() < end) {}
+        }
+        const Event never;
+        const auto thread = this_thread();
+        string caught;
+        int seen = 0;
+        try {
+            try {
+                const Unwinding unwinding{never, seen};
+                throw std::runtime_error(head.target);
+            } catch (const std::exception& error) {
+                (void)wait_for(never.get(), POLLIN, 2ms);
+                try {
+                    throw std::logic_error(head.target + "!");
+                } catch (const std::logic_error& inner) {
+                    (void)wait_for(never.get(), POLLIN, 1ms);
+                    check(inner.what() == head.target + "!", "an inner exception changed");
+                }
+                check(error.what() == head.target, "a caught exception changed");
+                throw;
+            }
+        } catch (const std::exception& error) {
+            caught = error.what();
+        }
+        check(std::uncaught_exceptions() == 0 && std::current_exception() == nullptr, "an exception was left behind");
+        if (seen != 1) caught += " in flight: " + std::to_string(seen);
+        if (this_thread() != thread) ++moved;
+        answer(writer, caught);
+    }, 2);
+    std::vector<std::future<void>> clients;
+    for (int c = 0; c < 12; ++c) {
+        clients.push_back(std::async(std::launch::async, [&, c] {
+            const Client client(server.port());
+            for (int i = 0; i < 40; ++i) {
+                client.ask((i % 10 == c % 10 ? "/spin" : "/") + std::to_string(c) + "-" + std::to_string(i), "an exception across a wait");
+            }
+        }));
+    }
+    for (auto& client : clients) client.get();
+    if (request_stacks) check(moved > 0, "no request changed its thread, so the case showed nothing");
+}
+
+// After before_blocking() a request keeps its thread, whatever it waits for.
+void waits_after_blocking() {
+    Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        const Event never;
+        (void)wait_for(never.get(), POLLIN, 1ms);
+        const auto thread = this_thread();
+        before_blocking();
+        for (int i = 0; i < 5; ++i) {
+            check(wait_descriptor(never.get(), POLLIN, ConnectionClock::now()) == Waited::NotHere, "a wait took a thread's request away");
+            (void)wait_for(never.get(), POLLIN, 1ms);
+        }
+        check(this_thread() == thread, "a request left the thread that it had asked for");
+        answer(writer, head.target);
+    });
+    std::vector<Client> clients;
+    for (int i = 0; i < 10; ++i) clients.emplace_back(server.port());
+    for (int round = 0; round < 10; ++round) {
+        for (const auto& client : clients) client.send(get("/keep"));
+        for (const auto& client : clients) client.expect(ok("/keep"), "a request that keeps its thread");
+    }
+}
+
+// Requests on several loops hand one another a token, as those that wait for
+// a pool's connection do, with time limits that end at about the same time.
+void handing_over_between_requests() {
+    struct Waiter {
+        WaitPoint wake;
+        bool given = false;
+    };
+    std::mutex mutex;
+    std::list<Waiter*> waiting;
+    int tokens = 3;
+    int most = 0, held = 0;
+    std::atomic<int> late{0};
+    const auto take = [&](std::chrono::microseconds time) {
+        const auto until = ConnectionClock::now() + time;
+        std::unique_lock lock(mutex);
+        Waiter self;
+        if (tokens > 0) {
+            --tokens;
+        } else {
+            const auto place = waiting.insert(waiting.end(), &self);
+            while (!self.given && ConnectionClock::now() < until) self.wake.wait_until(lock, until);
+            if (!self.given) {
+                waiting.erase(place);
+                return false;
+            }
+        }
+        most = std::max(most, ++held);
+        return true;
+    };
+    const auto give = [&] {
+        std::lock_guard lock(mutex);
+        --held;
+        if (waiting.empty()) {
+            ++tokens;
+            return;
+        }
+        auto& next = *waiting.front();
+        waiting.pop_front();
+        next.given = true;
+        next.wake.notify();
+    };
+    Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        const Event never;
+        std::minstd_rand random(static_cast<unsigned>(std::hash<string>{}(head.target)) | 1);
+        for (int i = 0; i < 3; ++i) {
+            if (!take(std::chrono::microseconds(500 + random() % 3000))) {
+                ++late;
+                continue;
+            }
+            if (random() % 2 == 0) (void)wait_for(never.get(), POLLIN, std::chrono::milliseconds(random() % 2));
+            if (random() % 40 == 0) before_blocking();
+            give();
+        }
+        answer(writer, head.target);
+    }, 3);
+    std::vector<std::future<void>> clients;
+    for (int c = 0; c < 24; ++c) {
+        clients.push_back(std::async(std::launch::async, [&, c] {
+            const Client client(server.port());
+            for (int i = 0; i < 150; ++i) client.ask("/" + std::to_string(c) + "-" + std::to_string(i), "a request that hands over");
+        }));
+    }
+    for (auto& client : clients) client.get();
+    std::lock_guard lock(mutex);
+    check(tokens == 3 && held == 0 && most <= 3 && waiting.empty(), "tokens were lost or given twice");
+}
+
+// Clients that leave while their requests wait, and the end of the reactor
+// with requests that wait, are told to by another request, or run.
+void ends_during_waits() {
+    std::atomic<int> done{0};
+    std::atomic<int> begun{0};
+    std::array<Event, 30> events;
+    std::optional<Server> server(std::in_place, [&](const RequestHead& head, RequestBody&, ResponseWriter& writer,
+                                                    ConnectionClock::time_point) {
+        if (head.target != "/quick") {
+            const auto& event = events[static_cast<std::size_t>(begun++)];
+            if (head.target == "/long") {
+                const auto end = ConnectionClock::now() + 150ms;
+                while (ConnectionClock::now() < end) {}
+            }
+            if (head.target == "/thread") before_blocking();
+            (void)wait_for(event.get(), POLLIN, head.target == "/event" ? 10000ms : 100ms);
+            (void)wait_for(event.get(), POLLOUT, 100ms);
+            ++done;
+        }
+        answer(writer, head.target);
+    }, 2);
+    const Client other(server->port());
+    for (int i = 0; i < 10; ++i) {
+        Client gone(server->port());
+        gone.send(get("/time"));
+        while (begun <= i) std::this_thread::sleep_for(100us);
+        if (i % 2 == 0) gone.reset();
+        else gone.finish_writes();
+        other.ask("/quick", "beside a client that has left");
+    }
+    server->wait_until([&](const auto& stats) { return done == 10 && stats.connections == 1; }, "a client that left kept its connection");
+    std::vector<Client> clients;
+    const std::array<string, 4> targets{"/event", "/time", "/thread", "/long"};
+    for (int i = 0; i < 20; ++i) {
+        clients.emplace_back(server->port());
+        clients.back().send(get(targets[static_cast<std::size_t>(i) % 4]));
+    }
+    while (begun < 30) std::this_thread::sleep_for(100us);
+    std::jthread later([&] {
+        std::this_thread::sleep_for(50ms);
+        for (const auto& event : events) event.add();
+    });
+    server.reset();
+    check(done == 30, "the reactor ended before its requests");
+    for (int i = 0; i < 20; ++i) check(clients[static_cast<std::size_t>(i)].rest() == ok(targets[static_cast<std::size_t>(i) % 4]), "a waiting request was cut off");
+}
+
+[[gnu::noinline]] std::size_t recurse(std::size_t depth) {
+    volatile char frame[4096];
+    frame[0] = static_cast<char>(depth);
+    return depth == 0 ? 0 : recurse(depth - 1) + 1 + static_cast<std::size_t>(frame[0] - static_cast<char>(depth));
+}
+
+// A stack of its own is as deep as a thread's, and ends in a guard.
+void deep_stacks() {
+    pthread_attr_t attributes;
+    std::size_t size = 0;
+    check(::pthread_attr_init(&attributes) == 0 && ::pthread_attr_getstacksize(&attributes, &size) == 0, "no stack size");
+    ::pthread_attr_destroy(&attributes);
+    const auto depth = size * 5 / 8 / 4300; // Of frames of a little over 4 KiB; the sanitizers' are larger.
+    Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        const Event never;
+        (void)wait_for(never.get(), POLLIN, 1ms);
+        check(recurse(depth) == depth, "wrong depth");
+        answer(writer, head.target);
+    });
+    const Client client(server.port());
+    for (int i = 0; i < 3; ++i) client.ask("/deep", "a deep request");
+    if (!request_stacks) return;
+    const auto child = ::fork();
+    check(child >= 0, "fork failed");
+    if (child == 0) {
+        const rlimit none{0, 0};
+        ::setrlimit(RLIMIT_CORE, &none);
+        ::close(2);
+        RequestStack stack;
+        stack.prepare([](void* size) noexcept { (void)recurse(*static_cast<std::size_t*>(size)); }, &size); // 4 KiB times the size.
+        (void)stack.resume();
+        ::_exit(0);
+    }
+    int status = 0;
+    check(::waitpid(child, &status, 0) == child, "waitpid failed");
+    check(!(WIFEXITED(status) && WEXITSTATUS(status) == 0), "a request ran past the end of its stack");
+}
+
 } // namespace
 
 // With an argument, runs only the cases whose names contain it.
@@ -988,16 +1401,30 @@ int main(int argc, char** argv) {
         {"admission churn", admission_churn},
         {"queued requests move", queued_requests_move},
         {"busy loops share", busy_loops_share},
+        {"waits without threads", waits_without_threads},
+        {"new requests beside resumed ones", new_requests_beside_resumed_ones},
+        {"timeouts without threads", timeouts_without_threads},
+        {"exceptions across waits", exceptions_across_waits},
+        {"waits after blocking", waits_after_blocking},
+        {"handing over between requests", handing_over_between_requests},
+        {"ends during waits", ends_during_waits},
+        {"deep stacks", deep_stacks},
     };
     const string_view only = argc > 1 ? argv[1] : "";
     int failures = 0;
-    for (const auto& [name, run] : cases) {
-        if (name.find(only) == string_view::npos) continue;
-        try {
-            run();
-        } catch (const std::exception& error) {
-            std::cerr << name << ": " << error.what() << '\n';
-            ++failures;
+    for (const bool stacks : {false, true}) {
+        if (stacks && !RequestStack::supported()) break;
+        request_stacks = stacks;
+        for (const auto& [name, run] : cases) {
+            if (name.find(only) == string_view::npos) continue;
+            // These two are about the loop that is not given away.
+            if (!stacks && (name == "waits without threads" || name == "timeouts without threads")) continue;
+            try {
+                run();
+            } catch (const std::exception& error) {
+                std::cerr << name << (stacks ? " (request stacks)" : "") << ": " << error.what() << '\n';
+                ++failures;
+            }
         }
     }
     return failures == 0 ? 0 : 1;

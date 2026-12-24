@@ -1,7 +1,6 @@
 #include "sql/sql_engine.hpp"
 
 #include "nvm/providers.hpp"
-#include "platform/blocking_hook.hpp"
 #include "platform/text.hpp"
 #include "sql/sql_providers.hpp"
 
@@ -110,6 +109,7 @@ Status Pool::acquire(const Wait& wait, std::chrono::nanoseconds limit, std::uniq
                 unfinished = std::move(unfinished_.front());
                 unfinished_.erase(unfinished_.begin());
             }
+            offer_place(); // Of several, each acquire that takes one offers the next.
             lock.unlock();
             auto status = connect(wait, unfinished, connection);
             if (!status.ok()) {
@@ -118,28 +118,50 @@ Status Pool::acquire(const Wait& wait, std::chrono::nanoseconds limit, std::uniq
                 // server needs to accept a connection get one in the end.
                 if (unfinished.connecting) unfinished_.push_back(std::move(unfinished));
                 else --open_;
-                available_.notify_one();
+                offer_place();
             }
             return status;
         }
-        if (waiting_ >= config_.max_waiting) {
+        if (waiting_.size() >= config_.max_waiting) {
             return Status::failure(host_error::pool_exhausted,
-                                   "pool " + config_.name + " has " + std::to_string(waiting_) +
+                                   "pool " + config_.name + " has " + std::to_string(waiting_.size()) +
                                        " acquires waiting (S-10)");
         }
-        ++waiting_;
-        platform::before_blocking();
-        const bool woke = available_.wait_until(lock, deadline, [&] {
-            return !idle_.empty() || !unfinished_.empty() || open_ < config_.max_connections ||
-                   wait.cancel_requested();
-        });
-        --waiting_;
-        if (wait.cancel_requested()) return wait.interrupted();
-        if (!woke) {
+        Waiter self;
+        const auto place = waiting_.insert(waiting_.end(), &self);
+        while (!self.connection && !has_place() && !wait.cancel_requested() && Clock::now() < deadline) {
+            self.wake.wait_until(lock, deadline);
+        }
+        if (!self.connection) waiting_.erase(place); // hand_on() has done so otherwise.
+        if (wait.cancel_requested()) {
+            if (self.connection) hand_on(std::move(self.connection));
+            else offer_place();
+            return wait.interrupted();
+        }
+        if (self.connection) {
+            connection = std::move(self.connection);
+            return Status::success();
+        }
+        if (!has_place()) {
             return Status::failure(host_error::timed_out,
                                    "no connection of pool " + config_.name + " became free in time (S-10)");
         }
     }
+}
+
+void Pool::hand_on(std::unique_ptr<Connection> connection) {
+    if (waiting_.empty()) {
+        idle_.push_back(std::move(connection));
+        return;
+    }
+    auto& next = *waiting_.front();
+    waiting_.pop_front();
+    next.connection = std::move(connection);
+    next.wake.notify();
+}
+
+void Pool::offer_place() {
+    if (has_place() && !waiting_.empty()) waiting_.front()->wake.notify();
 }
 
 void Pool::give_back(std::unique_ptr<Connection> connection, bool discard) {
@@ -152,12 +174,12 @@ void Pool::give_back(std::unique_ptr<Connection> connection, bool discard) {
     }
     std::lock_guard lock(mutex_);
     if (keep) {
-        idle_.push_back(std::move(connection));
+        hand_on(std::move(connection));
     } else {
         connection.reset();
         --open_;
+        offer_place();
     }
-    available_.notify_one();
 }
 
 Status Pool::check() {

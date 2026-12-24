@@ -12,6 +12,7 @@
 #include "sql/sql_providers.hpp"
 
 #ifdef NEURA_SQL_POSTGRES
+#include "platform/blocking_hook.hpp"
 #include "platform/socket.hpp"
 #include "sql/lexical.hpp"
 #include <libpq-fe.h>
@@ -262,7 +263,8 @@ bool all_loopback(const ParsedOptions& parsed) {
 }
 
 // Waits for the connection's socket: 1 ready, 0 when the wait ended, -1 on
-// an error. Polls in slices so that a cancel request is seen.
+// an error. Waits in slices so that a cancel request is seen; without a
+// thread where the request's event loop can wait for it.
 int wait_socket(int descriptor, short events, const Wait& wait) {
     // PQsocket exposes an int, with -1 for no socket. On Windows this is the
     // same conversion to SOCKET that libpq's own FD_SET uses in PQsocketPoll.
@@ -273,6 +275,13 @@ int wait_socket(int descriptor, short events, const Wait& wait) {
         if (wait.cancel_requested()) return 0;
         const int left = milliseconds_left(wait);
         if (left == 0) return 0;
+#ifdef __linux__
+        const auto waited = platform::wait_descriptor(
+            descriptor, events, Clock::now() + std::chrono::milliseconds(std::min(left, 50)));
+        if (waited == platform::Waited::Ready) return 1;
+        if (waited == platform::Waited::TimedOut) continue;
+#endif
+        platform::before_blocking();
         const int ready = platform::poll(std::span(&entry, 1), std::min(left, 50));
         if (ready > 0) return (entry.revents & platform::poll_invalid) ? -1 : 1;
         if (ready < 0 && !platform::last_socket_error().interrupted()) return -1;
@@ -835,6 +844,7 @@ private:
     // Terminate message is sent only as far as the socket takes it.)
     void cancel() {
         broken_ = true;
+        platform::before_blocking(); // PQcancelStart may look up the server's name.
         PGcancelConn* request = PQcancelCreate(connection_);
         if (request && PQcancelStart(request)) {
             const Wait limit{Clock::now() + cancel_limit, nullptr};
@@ -1201,6 +1211,7 @@ Status finish_connecting(const PoolConfig& config, const Wait& wait, std::unique
 
 Status open_postgres(const PoolConfig& config, const Wait& wait, std::unique_ptr<Connecting>& connecting,
                      std::unique_ptr<Connection>& connection) {
+    platform::before_blocking(); // libpq looks up the server's name and derives the password's key.
     if (connecting) {
         std::unique_ptr<PostgresConnecting> current(static_cast<PostgresConnecting*>(connecting.release()));
         return finish_connecting(config, wait, std::move(current), connecting, connection);

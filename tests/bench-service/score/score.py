@@ -36,9 +36,11 @@ ROOT = BENCH.parent.parent
 PLAN = json.loads((SOURCE / "plan.json").read_text())
 PLAN_HASH = hashlib.sha256((SOURCE / "plan.json").read_bytes()).hexdigest()[:16]
 if os.environ.get("SCORE_SMOKE"):  # wiring check only: tiny windows, its own plan hash
-    PLAN.update(prewarm_window_seconds=1, prewarm_min_seconds=12, prewarm_max_seconds=14, max_outside_cpus=1000, prewarm_max_rise=1000,
+    PLAN.update(prewarm_window_seconds=0.25, prewarm_min_seconds=3, prewarm_max_seconds=4, max_outside_cpus=1000, prewarm_max_rise=1000,
                 warmup_seconds=0.5, measure_seconds=1, windows_per_step=2, ladder_fractions_of_own_closed_loop=[0.2],
                 w5_level=1000, w5_warmup_seconds=1, connections=16, w9_connections=16,
+                w9_measure_seconds=3, prewarm_max_seconds_by_workload=dict(w9=40),  # twelve windows, as warm() needs
+                p99_ms=dict.fromkeys(PLAN["p99_ms"], 5000),  # so that W6 has a W1 rate to double
                 max_dispatch_over_limit=1000, control_p99_over_limit=1000)  # a busy machine is expected
     PLAN_HASH = "smoke"
 SURVEY = "survey, 1 repetition, not a score"

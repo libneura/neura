@@ -431,7 +431,7 @@ func main() {
 	flag.StringVar(&phases, "phases", "", "open loop rate:seconds,... instead of -rate and -duration")
 	flag.DurationVar(&cfg.timeout, "timeout", 100*time.Millisecond, "request deadline from the scheduled arrival")
 	flag.StringVar(&cfg.engine, "engine", "auto", "poll (one polling loop per CPU), wait (the same, sleeping when idle), net (a goroutine per connection) or auto")
-	flag.StringVar(&assign, "assign", "fixed", "open loop: which connection takes a slot, free (any that is free) or fixed (slot number modulo connections)")
+	flag.StringVar(&assign, "assign", "free", "open loop: which connection takes a slot, free (any that is free) or fixed (slot number modulo connections)")
 	flag.DurationVar(&inject.delay, "control-delay", 0, "control mode: extra delay of every -control-delay-every'th answer")
 	flag.Int64Var(&inject.every, "control-delay-every", 0, "control mode: 0 = delay none")
 	flag.DurationVar(&inject.pause, "control-pause", 0, "control mode: stand still this long every -control-pause-every")

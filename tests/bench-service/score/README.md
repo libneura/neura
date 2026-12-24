@@ -106,6 +106,29 @@ slow (`-control-delay`, `-control-delay-every`, `-control-pause`,
 `-control-pause-every`), so that the generator's figures can be checked
 against known delays; on SIGTERM it prints how many requests it served.
 
+### Which connection takes a slot
+
+Decided on 24 December 2026, before Neura was measured with it. `-assign free`,
+the default: a due slot goes to the connection that has been free for longest,
+and when all are busy it waits for the next one that is answered. Each loop does
+this for its own share of the slots and connections, as two client processes
+with a pool each would. `-assign fixed`, the rule until then, bound slot n to
+connection n % conns, so that a slot waited behind its own connection while
+others were idle.
+
+The reason is what the connections stand for. The arrivals are independent of
+each other and 64 connections carry them, which is a proxy or a client with a
+connection pool: such a client does not queue a request behind an unanswered one
+while another connection is idle. Longest free first, and not last used first,
+keeps the load spread over all connections, and equals the fixed rule as long as
+nothing is late. Nothing is hidden by it: latency still runs from the due time,
+and a slot that finds every connection busy waits and expires as before.
+
+It was not chosen for its effect, which on Java was none that could be told from
+noise (W1, Tomcat, six collector, heap and JDK settings, three windows of 5 s
+each per rule at 57,000, 70,000 and 88,000 requests/s): a service that stalls
+holds up all 64 connections within about a millisecond, whichever takes the slot.
+
 ### How the engine of each workload is chosen
 
 Fixed on 22 December 2026, before the windows it is applied to. W1 uses

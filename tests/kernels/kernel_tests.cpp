@@ -645,6 +645,40 @@ int encoding_suite() {
     EXPECT_DECODED(hex_decode("abz"), NEURA_ERR_INVALID_HEX_DIGIT, "", 2);
     EXPECT_DECODED(hex_decode("ab z"), NEURA_ERR_INVALID_HEX_DIGIT, "", 2);
 
+    // Every byte value at every position of a text that spans two words of eight digits and a rest, against
+    // the definition of a digit, and every byte pair through encode and back.
+    for (int position = 0; position < 19; ++position) {
+        for (int value = 0; value < 256; ++value) {
+            std::string digits = "0123456789abcdefABC";
+            digits[position] = static_cast<char>(value);
+            const bool digit = (value >= '0' && value <= '9') || (value >= 'a' && value <= 'f') ||
+                               (value >= 'A' && value <= 'F');
+            EXPECT_DECODED(hex_decode(digits), digit ? NEURA_ERR_ODD_HEX_DIGITS : NEURA_ERR_INVALID_HEX_DIGIT, "",
+                           digit ? 19 : position);
+            digits += '0';
+            std::string expected;
+            for (std::size_t i = 0; digit && i < digits.size(); i += 2) {
+                expected += static_cast<char>(std::stoi(digits.substr(i, 2), nullptr, 16));
+            }
+            EXPECT_DECODED(hex_decode(digits), digit ? NEURA_OK : NEURA_ERR_INVALID_HEX_DIGIT, expected, position);
+        }
+    }
+    for (int pair = 0; pair < 65536; ++pair) {
+        const std::string in = {static_cast<char>(pair >> 8), static_cast<char>(pair), static_cast<char>(pair >> 8),
+                                static_cast<char>(pair ^ 0x5a), static_cast<char>(pair)};
+        Out out;
+        CHECK(with_output<neura_out_text>(out, 0, [&](neura_out_text* o) {
+                  return neura_k_encoding_hex_encode(bytes(in), o);
+              }) == NEURA_OK);
+        std::string expected;
+        for (const char c : in) {
+            expected += "0123456789abcdef"[static_cast<unsigned char>(c) >> 4];
+            expected += "0123456789abcdef"[static_cast<unsigned char>(c) & 15];
+        }
+        if (out.str() != expected) CHECK_EQ(out.str(), expected);
+        EXPECT_DECODED(hex_decode(expected), NEURA_OK, in, 0);
+    }
+
     // UTF-8: Unicode Table 3-7 boundaries and the three error kinds.
     EXPECT_DECODED(utf8(""), NEURA_OK, "", 0);
     EXPECT_DECODED(utf8("a\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80"), NEURA_OK, "a\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80", 0);

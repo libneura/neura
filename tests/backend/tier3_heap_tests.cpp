@@ -537,7 +537,7 @@ NEURA_TEST(tier3, inline_slices_leave_the_heap_the_reference_leaves_word_for_wor
 // So does the text of every integer width and a join of a few short texts
 // (tests/backend/tier3/small-texts.nra).
 NEURA_TEST(tier3, inline_integer_texts_and_joins_leave_the_heap_the_reference_leaves_word_for_word) {
-    small_texts_leave_the_heap_of_tier_0(environment, "small-texts.nra", 120000, 10000);
+    small_texts_leave_the_heap_of_tier_0(environment, "small-texts.nra", 160000, 10000);
 }
 
 // --- Copy loops ---------------------------------------------------------------------------

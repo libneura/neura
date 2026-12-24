@@ -1,8 +1,8 @@
-// The text of integers and the join of short texts, which tier 3 makes in
-// machine code up to 104 bytes (docs/runtime/NVM.md, "Tier 3's text
-// operations"): every width at its ends and around each power of ten, and
-// joins of two to five texts of every short length, around the longest length
-// that stays inline. It writes nothing: tests/backend/tier3_heap_tests.cpp
+// The text of integers, the join of short texts and a text of bytes, which
+// tier 3 makes in machine code up to 104 bytes (docs/runtime/NVM.md, "Tier
+// 3's text operations"): every width at its ends and around each power of
+// ten, joins of two to five texts of every short length, bytes with one above
+// 0x7F in every place, and lengths around the longest that stays inline. It writes nothing: tests/backend/tier3_heap_tests.cpp
 // compares the heaps the runs leave, word for word.
 import Std.Program as program;
 
@@ -88,12 +88,41 @@ let Tier3SmallTexts = module:program.Entry (
         }
     };
 
+    let from_bytes = func(longest: int32) {
+        for (let length = 0; length <= longest; length++) {
+            last bytes: List<uint8> = new;
+            for (let i = 0; i < length; i++) {
+                bytes.append(Letters.byte_at(i));
+            }
+            let (valid, text) = string.from_utf8(bytes);
+            if (valid) {
+                kept.append(text);
+            }
+            // A byte no text has, at a place that moves with the length.
+            for (let i = 0; i < length; i += 1 + length / 12) {
+                bytes[i] = 200;
+                let (broken, none) = string.from_utf8(bytes);
+                kept.append(if (broken) "?" else none);
+                bytes[i] = 97;
+            }
+            if (length >= 2) {
+                bytes[length - 2] = 195;
+                bytes[length - 1] = 169;
+                let (accented, word) = string.from_utf8(bytes);
+                if (accented) {
+                    kept.append(word);
+                }
+            }
+        }
+    };
+
     export let main = func(args: string[]) -> program.ExitCode {
         for (let round = 0; round < 3; round++) {
             kept = new;
             numbers();
             joins(18);
             around_the_inline_limit();
+            from_bytes(112);
         }
         return program.ExitCode.Ok;
     };

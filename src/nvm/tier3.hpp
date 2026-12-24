@@ -608,6 +608,9 @@ struct Function {
     // callee's entry (a call's enter helper checks them, and so does native
     // code that enters from the callee's cell).
     std::map<std::uint32_t, std::vector<std::uint8_t>> call_widths;
+    // The type of the text in the result of a FastOp TextFromUtf8, by the
+    // result's layout.
+    std::map<std::uint32_t, std::uint32_t> utf8_texts;
     // What the passes did, by kind (tier3_passes.cpp lists the names), for
     // the tests and for NEURA_TIER_DUMP.
     std::map<std::string, std::uint64_t> pass_counts;

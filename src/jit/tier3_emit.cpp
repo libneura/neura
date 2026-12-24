@@ -3123,12 +3123,13 @@ private:
             check_heap();
         };
         if (inline_text_slice(ia, step) || inline_empty_list(ia, step) || inline_int_text(ia, step) ||
-            inline_concat_text(ia, step)) {
+            inline_concat_text(ia, step) || inline_utf8_text(ia, step)) {
             // The common case in machine code; anything else is the call.
             const auto helper = a_.label();
             if (inline_empty_list(ia, step)) empty_list(ia, step, d, helper);
             else if (inline_int_text(ia, step)) int_text(ia, step, d, helper);
             else if (inline_concat_text(ia, step)) concat_text(ia, step, d, helper);
+            else if (inline_utf8_text(ia, step)) utf8_text(ia, step, d, helper);
             else text_slice(ia, step, d, helper);
             check_heap();
             a_.bind(done);
@@ -3155,8 +3156,13 @@ private:
                inline_text(ia);
     }
 
-    // Whether a fast op may make a text of up to 104 bytes
-    // inline (allocate_text).
+    // The largest payload inline: a 24-byte header plus 104 bytes is the
+    // 128-byte class, below which the classes are 8 bytes apart.
+    static constexpr std::uint64_t max_inline = 128 - H::inline_data_offset();
+    static_assert(H::inline_data_offset() == 24);
+
+    // Whether a fast op may make a text of up to max_inline bytes inline
+    // (allocate_text).
     bool inline_text(const mir::InstAllocation& ia) const {
         return ia.temps_gpr.size() >= 6 && !t3::concurrent_variant(f_.variant) && H::allocator_largest() >= 128;
     }
@@ -3175,6 +3181,14 @@ private:
     bool inline_concat_text(const mir::InstAllocation& ia, const Step& step) const {
         return (step.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::ConcatText) && step.arguments >= 2 &&
                step.arguments <= 4 && inline_text(ia);
+    }
+
+    // TextFromUtf8 (FastOpKind) inline: ASCII bytes, under allocate_text's
+    // conditions, and room for the result object beside the text.
+    bool inline_utf8_text(const mir::InstAllocation& ia, const Step& step) const {
+        return (step.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::TextFromUtf8) && step.arguments == 1 &&
+               f_.utf8_texts.contains(static_cast<std::uint32_t>((step.imm >> 8) & 0xFFFFFFFFU)) && inline_text(ia) &&
+               H::object_block_bytes(2) <= H::allocator_largest();
     }
 
     // AllocEmptyCollection (FastOpKind) of a list inline: the fast op's
@@ -3267,7 +3281,7 @@ private:
         }
         a_.alu(Alu::sub, S64, n, s);  // n: the slice's length
         a_.alu(Alu::add, S64, s, scratch);  // s: its first byte
-        allocate_text(step, e, n, h, page, w, miss);
+        allocate_text(static_cast<std::uint32_t>((step.imm >> 8) & 0xFFFFFFFFU), e, n, h, page, w, miss);
         // The bytes: e is the slice's data. Whole words, then the last
         // word again (overlapping); below eight bytes, two overlapping
         // halves or single bytes. Nothing outside either range is read or
@@ -3319,6 +3333,13 @@ private:
     // The text entry of the handle in `e` through the flat table, else
     // `miss`. `scratch` is destroyed.
     void find_text(Gpr e, Label miss) {
+        find_entry(e, miss);
+        a_.alu(Alu::cmp, S8, Mem::at(e, static_cast<std::int32_t>(H::kind_offset())),
+               imm32(static_cast<std::uint8_t>(nvm::EntryKind::Text)));
+        a_.jcc(Cond::ne, miss);
+    }
+
+    void find_entry(Gpr e, Label miss) {
         namespace o3 = nvm::tier3::offsets;
         a_.alu(Alu::cmp, S64, e, Mem::at(context, o3::flat_capacity));
         a_.jcc(Cond::ae, miss);
@@ -3326,25 +3347,17 @@ private:
         a_.mov(S64, e, Mem::at(scratch, e, 8, 0));
         a_.test(S64, e, e);
         a_.jcc(Cond::e, miss);
-        a_.alu(Alu::cmp, S8, Mem::at(e, static_cast<std::int32_t>(H::kind_offset())),
-               imm32(static_cast<std::uint8_t>(nvm::EntryKind::Text)));
-        a_.jcc(Cond::ne, miss);
     }
 
-    // A new text of the fast op's result type with n bytes, at most 104, for
+    // A new text of type `type` with n bytes, at most 104, for
     // the caller to write at `e`; h: its handle. Otherwise `miss` before
     // anything is written. Keeps n; page, w and `scratch` are destroyed. The
     // caller counts it with count_text.
-    void allocate_text(const Step& step, Gpr e, Gpr n, Gpr h, Gpr page, Gpr w, Label miss) {
+    void allocate_text(std::uint32_t type, Gpr e, Gpr n, Gpr h, Gpr page, Gpr w, Label miss) {
         namespace o3 = nvm::tier3::offsets;
-        const auto type = static_cast<std::uint32_t>((step.imm >> 8) & 0xFFFFFFFFU);
         // A text charges more cells than the small-object allowance
         // (object_limit) reserves for its handle: it ends the allowance.
         discard_object_limit();
-        // The largest payload inline: a 24-byte header plus 104 bytes is the
-        // 128-byte class, below which the classes are 8 bytes apart.
-        constexpr std::uint64_t max_inline = 128 - H::inline_data_offset();
-        static_assert(H::inline_data_offset() == 24);
         a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
         a_.jcc(Cond::e, miss);
         a_.alu(Alu::cmp, S64, n, imm32(max_inline));
@@ -3509,7 +3522,7 @@ private:
             a_.shift(Shift::shr, size, w, Imm8{static_cast<std::uint8_t>(width == 64 ? 63 : 31)});
             a_.alu(Alu::add, S64, n, w);
         }
-        allocate_text(step, e, n, h, page, w, miss);
+        allocate_text(static_cast<std::uint32_t>((step.imm >> 8) & 0xFFFFFFFFU), e, n, h, page, w, miss);
         count_text(n, page, w);
         if (is_signed) {
             const auto positive = a_.label();
@@ -3560,6 +3573,137 @@ private:
         a_.mov(S64, d, h);
     }
 
+    // What Heap::try_fast_utf8_result makes: a text of the bytes of an array
+    // or list, then the object of a true and its handle. The object's
+    // handle, cells and block are looked at before the text is made, so that
+    // a miss comes before the first write. Bytes above 0x7F are the call's.
+    void utf8_text(const mir::InstAllocation& ia, const Step& step, Gpr d, Label miss) {
+        namespace o3 = nvm::tier3::offsets;
+        const Gpr e{ia.temps_gpr.at(0)}, s{ia.temps_gpr.at(1)}, n{ia.temps_gpr.at(2)};
+        const Gpr h{ia.temps_gpr.at(3)}, page{ia.temps_gpr.at(4)}, w{ia.temps_gpr.at(5)};
+        const auto layout = static_cast<std::uint32_t>((step.imm >> 8) & 0xFFFFFFFFU);
+        static_assert(static_cast<int>(nvm::EntryKind::Array) + 1 == static_cast<int>(nvm::EntryKind::List));
+        a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
+        a_.jcc(Cond::e, miss);
+        load(s, ia.uses[0]);
+        find_entry(s, miss);
+        a_.alu(Alu::cmp, S32, Mem::at(s, static_cast<std::int32_t>(H::type_offset())), imm32(step.imm >> 40));
+        a_.jcc(Cond::ne, miss);
+        a_.movzx(S32, w, S8, Mem::at(s, static_cast<std::int32_t>(H::kind_offset())));
+        a_.alu(Alu::sub, S32, w, imm32(static_cast<std::uint8_t>(nvm::EntryKind::Array)));
+        a_.alu(Alu::cmp, S32, w, Imm32{1});
+        a_.jcc(Cond::a, miss);
+        a_.alu(Alu::cmp, S8, Mem::at(s, static_cast<std::int32_t>(H::storage_width_offset())), Imm32{1});
+        a_.jcc(Cond::ne, miss);
+        a_.mov(S64, n, Mem::at(s, static_cast<std::int32_t>(H::count_offset())));
+        a_.alu(Alu::cmp, S64, n, imm32(max_inline));
+        a_.jcc(Cond::a, miss);
+        a_.mov(S64, s, Mem::at(s, static_cast<std::int32_t>(H::data_offset())));
+        // w: every byte or'ed into some byte of it.
+        {
+            const auto small = a_.label();
+            const auto tiny = a_.label();
+            const auto words = a_.label();
+            const auto read = a_.label();
+            a_.alu(Alu::xor_, S32, w, w);
+            a_.alu(Alu::cmp, S64, n, Imm32{8});
+            a_.jcc(Cond::b, small);
+            a_.alu(Alu::xor_, S32, page, page);
+            a_.bind(words);
+            a_.alu(Alu::or_, S64, w, Mem::at(s, page, 1, 0));
+            a_.lea(S64, e, Mem::at(page, 16));
+            a_.alu(Alu::add, S64, page, Imm32{8});
+            a_.alu(Alu::cmp, S64, e, n);
+            a_.jcc(Cond::be, words);
+            a_.alu(Alu::or_, S64, w, Mem::at(s, n, 1, -8));
+            a_.jmp(read);
+            a_.bind(small);
+            a_.alu(Alu::cmp, S64, n, Imm32{4});
+            a_.jcc(Cond::b, tiny);
+            a_.mov(S32, w, Mem::at(s));
+            a_.alu(Alu::or_, S32, w, Mem::at(s, n, 1, -4));
+            a_.jmp(read);
+            // One to three: the first, the middle and the last byte.
+            a_.bind(tiny);
+            a_.test(S64, n, n);
+            a_.jcc(Cond::e, read);
+            a_.movzx(S32, w, S8, Mem::at(s));
+            a_.mov(S64, page, n);
+            a_.shift(Shift::shr, S64, page, Imm8{1});
+            a_.movzx(S32, e, S8, Mem::at(s, page, 1, 0));
+            a_.alu(Alu::or_, S32, w, e);
+            a_.movzx(S32, e, S8, Mem::at(s, n, 1, -1));
+            a_.alu(Alu::or_, S32, w, e);
+            a_.bind(read);
+            a_.mov_constant(scratch, 0x8080808080808080ULL);
+            a_.test(S64, w, scratch);
+            a_.jcc(Cond::ne, miss);
+        }
+        // Two handles under the limit, on one page.
+        const auto bytes = H::object_block_bytes(2);
+        const auto c = H::allocator_class_of(bytes);
+        const auto size = static_cast<std::int32_t>(H::allocator_class_size(c));
+        const auto next_at = Mem::at(e, static_cast<std::int32_t>(offsetof(H::NativeAllocator, next) + 8 * c));
+        const auto end_at = Mem::at(e, static_cast<std::int32_t>(offsetof(H::NativeAllocator, end) + 8 * c));
+        const auto last_at = Mem::at(e, static_cast<std::int32_t>(offsetof(H::NativeAllocator, last)));
+        a_.mov(S64, e, Mem::at(context, o3::allocator));
+        a_.mov(S64, h, last_at);
+        a_.alu(Alu::add, S64, h, Imm32{2});
+        a_.alu(Alu::cmp, S64, h, Mem::at(context, o3::max_handles));
+        a_.jcc(Cond::a, miss);
+        a_.test(S32, h, imm32(H::handle_page_mask()));
+        a_.jcc(Cond::e, miss);
+        // The object's block in the bump range of its class, also when the
+        // text takes one there first.
+        a_.mov(S64, w, end_at);
+        a_.alu(Alu::sub, S64, w, next_at);
+        a_.alu(Alu::cmp, S64, w, imm32(static_cast<std::uint64_t>(2 * size)));
+        a_.jcc(Cond::b, miss);
+        // The cells of both.
+        a_.mov(S64, page, Mem::at(context, o3::live_cells));
+        a_.mov(S64, page, Mem::at(page));
+        a_.mov(S64, w, Mem::at(context, o3::next_collection));
+        a_.mov(S64, w, Mem::at(w));
+        a_.alu(Alu::sub, S64, w, page);
+        a_.jcc(Cond::b, miss);
+        a_.lea(S64, page, Mem::at(n, 4));
+        a_.alu(Alu::cmp, S64, w, page);
+        a_.jcc(Cond::b, miss);
+        allocate_text(f_.utf8_texts.at(layout), e, n, h, page, w, miss);
+        count_text(n, page, w);
+        const auto copied = a_.label();
+        a_.test(S64, n, n);
+        a_.jcc(Cond::e, copied);
+        copy_bytes(e, s, n);
+        a_.bind(copied);
+        // The object, as allocate() writes it, with both fields.
+        a_.mov(S64, e, Mem::at(context, o3::allocator));
+        a_.mov(S64, scratch, next_at);
+        a_.lea(S64, w, Mem::at(scratch, size));
+        a_.mov(S64, next_at, w);
+        a_.mov_constant(w, std::uint64_t{0x08080000} | (std::uint64_t{layout} << 32));
+        a_.mov(S64, Mem::at(scratch, 0), w);
+        a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::count_offset())), Imm32{2});
+        a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::identity_offset())), Imm32{0});
+        a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::initialized_offset())), Imm32{3});
+        a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::initialized_offset()) + 8), Imm32{1});
+        a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::initialized_offset()) + 16), h);
+        a_.alu(Alu::add, S64, h, Imm32{1});
+        a_.mov(S64, last_at, h);
+        a_.mov(S64, e, Mem::at(context, o3::handle_table));
+        a_.mov(S64, e, Mem::at(e, static_cast<std::int32_t>(offsetof(H::HandleTable, pages))));
+        a_.mov(S64, page, h);
+        a_.shift(Shift::shr, S64, page, Imm8{static_cast<std::uint8_t>(H::handle_page_bits())});
+        a_.mov(S64, page, Mem::at(e, page, 8, 0));
+        store_page_slot(h, page, w);
+        a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_counts_offset())), imm32(H::page_count(3)));
+        a_.mov(S64, page, Mem::at(context, o3::live_cells));
+        a_.mov(S64, w, Mem::at(page));
+        count_cells(3, w, page);
+        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_allocations), Imm32{1});
+        a_.mov(S64, d, h);
+    }
+
     void concat_text(const mir::InstAllocation& ia, const Step& step, Gpr d, Label miss) {
         const Gpr e{ia.temps_gpr.at(0)}, s{ia.temps_gpr.at(1)}, n{ia.temps_gpr.at(2)};
         const Gpr h{ia.temps_gpr.at(3)}, page{ia.temps_gpr.at(4)}, w{ia.temps_gpr.at(5)};
@@ -3570,7 +3714,7 @@ private:
             find_text(s, miss);
             a_.alu(Alu::add, S64, n, Mem::at(s, static_cast<std::int32_t>(H::length_offset())));
         }
-        allocate_text(step, e, n, h, page, w, miss);
+        allocate_text(static_cast<std::uint32_t>((step.imm >> 8) & 0xFFFFFFFFU), e, n, h, page, w, miss);
         count_text(n, page, w);
         for (std::uint32_t i = 0; i < step.arguments; ++i) {
             const auto empty = a_.label();

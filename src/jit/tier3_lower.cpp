@@ -2045,12 +2045,13 @@ private:
             // An inline text slice (tier3_emit's text_slice) takes six.
             const bool slice = in.op == Op::FastOp && (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::TextSlice) &&
                                in.count == 3;
-            // So do the text of an integer (int_text) and a join of up to
-            // four texts (concat_text).
+            // So do the text of an integer (int_text), a join of up to four
+            // texts (concat_text) and a text from bytes (utf8_text).
             const auto fast_kind = static_cast<t3::FastOpKind>(in.op == Op::FastOp ? in.imm & 0xFFU : 0U);
             const bool small_text = in.op == Op::FastOp &&
                                     ((fast_kind == t3::FastOpKind::IntText && ((in.imm >> 40) & 0xFFU) != 0) ||
-                                     (fast_kind == t3::FastOpKind::ConcatText && in.count <= 4));
+                                     (fast_kind == t3::FastOpKind::ConcatText && in.count <= 4) ||
+                                     (fast_kind == t3::FastOpKind::TextFromUtf8 && in.count == 1));
             // An inline empty list (tier3_emit's empty_list) takes four.
             const bool empty_list = in.op == Op::FastOp &&
                                     (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::AllocEmptyCollection) &&

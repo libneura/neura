@@ -730,6 +730,7 @@ private:
         f.call_frames.insert(g.call_frames.begin(), g.call_frames.end());
         f.call_results.insert(g.call_results.begin(), g.call_results.end());
         f.call_widths.insert(g.call_widths.begin(), g.call_widths.end());
+        f.utf8_texts.insert(g.utf8_texts.begin(), g.utf8_texts.end());
 
         // Frame states: the callee's own level becomes an inlined frame
         // below the call's state.

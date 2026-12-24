@@ -69,7 +69,7 @@ def file_digest(*paths):
 
 def identity(args, s):
     """What a result depends on. Rows are compared and reused only when equal."""
-    java_version = subprocess.run(["java", "-version"], capture_output=True, text=True, env=clean_env()).stderr
+    java_version = java_release(s)
     java_files = sorted(s["java"].glob("*.jar")) + sorted((s["java"] / "classes").rglob("*.class"))
     return dict(cpu=cpu_model(), plan=PLAN_HASH,
                 generator=file_digest(s["loadgen"], SOURCE / "score.py"),
@@ -101,10 +101,19 @@ def check_identity(rows, current=None):
                    "(Java sizing may be copied over if cpu, plan, generator and java are unchanged).")
 
 
+def java_release(s):
+    """What `java -version` says; the plan fixes the feature release, so another one stops the run."""
+    said = subprocess.run([s["jdk"] / "bin/java", "-version"], capture_output=True, text=True, env=clean_env()).stderr
+    want = PLAN["java"]["release"]
+    if f'version "{want}' not in said:
+        sys.exit(f"the plan measures JDK {want}, --java-home {s['jdk']} has: {said.splitlines()[:1]}")
+    return said
+
+
 def settings(args):
     """Paths of everything outside the source tree."""
     out = Path(args.out).resolve()
-    return dict(out=out, java=out / "java", images=out / "images", loadgen=out / "scoreload",
+    return dict(out=out, jdk=Path(args.java_home), java=out / "java", images=out / "images", loadgen=out / "scoreload",
                 keys=out / "w8.keys", passwords=out / "db.passwords", pg=out / "pg")
 
 
@@ -130,9 +139,11 @@ def prepare(args):
         for jar in Path(args.jars).glob("*.jar"):
             shutil.copy(jar, s["java"])
     run(["sh", BENCH / "w2/build.sh", "fetch", s["java"]])
-    run(["sh", BENCH / "w2/build.sh", "build", s["java"]])
+    java_release(s)
+    javac = s["jdk"] / "bin/javac"
+    run(["sh", BENCH / "w2/build.sh", "build", s["java"]], env=clean_env(dict(JAVAC=str(javac))))
     classpath = f"{s['java']}/classes:{s['java']}/*"
-    run(["javac", "--release", "21", "-cp", classpath, "-d", s["java"] / "classes",
+    run([javac, "--release", "21", "-cp", classpath, "-d", s["java"] / "classes",
          *[BENCH / p for p in ("Info.java", "TomcatInfo.java", "w3/TomcatFanout.java", "w4/TomcatDigest.java",
                                "w5/TomcatIdle.java", "w7/TomcatWrite.java", "w8/TomcatPrivate.java",
                                "w9/TomcatStream.java", "w10/TomcatMixed.java", "w2/TomcatRecord.java")]])
@@ -329,6 +340,21 @@ class Origins:
         self.process.wait()
 
 
+def java_flags(candidate):
+    """JVM options of a candidate COLLECTOR-HEAP[-pN][-blocking]: a fixed heap, N carrier
+    threads (default: the JDK's, one per CPU) and the blocking W3 client."""
+    collector, heap, *rest = candidate.split("-")
+    flags = [f"-Xms{heap}", f"-Xmx{heap}", "-XX:+AlwaysPreTouch", f"-XX:+Use{collector}GC"]
+    for part in rest:
+        if part == "blocking":  # its pool keeps 5 idle connections per host unless told otherwise
+            flags += ["-Dfanout.client=blocking", f"-Dhttp.maxConnections={PLAN['connections']}"]
+        elif part[:1] == "p" and part[1:].isdigit():
+            flags.append(f"-Djdk.virtualThreadScheduler.parallelism={part[1:]}")
+        else:
+            raise ValueError(f"unknown Java candidate {candidate}")
+    return flags
+
+
 def command_for(args, s, workload, engine, candidate, work, database, origins):
     """The service command line and environment."""
     env = clean_env()
@@ -336,9 +362,11 @@ def command_for(args, s, workload, engine, candidate, work, database, origins):
         env.update(json.loads(s["passwords"].read_text()))
     ports = origins.ports if origins else []
     if engine == "java":
-        collector = candidate.split("-")[0]
-        client = "blocking" if candidate.endswith("-blocking") else "http"
-        heap = ["-Xms8m", "-Xmx" + candidate.split("-")[1]] if workload == "w5" else ["-Xms512m", "-Xmx512m", "-XX:+AlwaysPreTouch"]
+        if workload == "w5":  # a growing heap: idle connections are measured, not a preallocated heap
+            collector, heap = candidate.split("-")
+            flags = ["-Xms8m", f"-Xmx{heap}", f"-XX:+Use{collector}GC"]
+        else:
+            flags = java_flags(candidate)
         tail = [0, 200000 if workload == "w5" else PLAN["sizing"]["java_tomcat"]["max_connections"],
                 PLAN["sizing"]["java_tomcat"]["accept_count"], work / "instance"]
         (work / "instance").mkdir()
@@ -350,8 +378,7 @@ def command_for(args, s, workload, engine, candidate, work, database, origins):
             tail += ports
         elif workload in ("w2", "w7"):
             tail.append(database.port)
-        return ["java", *heap, f"-XX:+Use{collector}GC", "-XX:ActiveProcessorCount=2",
-                f"-Dfanout.client={client}",
+        return [s["jdk"] / "bin/java", *flags, "-XX:ActiveProcessorCount=2",
                 "-Djava.net.preferIPv4Stack=true", "-cp", f"{s['java']}/classes:{s['java']}/*",
                 SERVLETS[workload], *tail], env
     host = args.pg_host if workload in ("w2", "w7") else args.host
@@ -429,7 +456,8 @@ class Load:
                    "-addr", self.address, "-workload", workload, "-conns", conns, "-timeout", f"{deadline}ms",
                    "-warmup", PLAN["warmup_seconds"] if warmup is None else warmup,
                    "-duration", PLAN["measure_seconds"] if duration is None else duration, "-rate", rate,
-                   "-service-pid", self.service.pid, "-id-base", self.next_key, *extra]
+                   "-service-pid", self.service.pid, "-id-base", self.next_key, "-engine",
+                   PLAN["generator"]["engine"][workload], "-assign", PLAN["generator"]["assign"], *extra]
         if workload in ("w8", "w10"):
             command += ["-keys", self.s["keys"]]
         if self.database:
@@ -440,7 +468,7 @@ class Load:
         result = generator_run(command, 120 + seconds, self.database)
         self.outside_max = max(self.outside_max, result["outside_cpus"])
         if result.get("engine"):
-            self.engines.add((result["engine"], result.get("engine_mode", ""), result.get("gen_threads")))
+            self.engines.add((result["engine"], result.get("engine_mode", ""), result.get("gen_threads"), result.get("assign")))
         self.next_key += keys_used(result, rate, float(command[command.index("-warmup") + 1]),
                                    float(command[command.index("-duration") + 1]))
         self.confirmed += result.get("confirmed_all", 0)
@@ -551,7 +579,7 @@ def control_check(s, workload, rate, engine=None):
         command = ["taskset", "-c", PLAN["cpus"]["generator_and_dependencies"], s["loadgen"], "-addr",
                    service.address(False), "-workload", "w1", "-conns", PLAN["connections"], "-timeout",
                    f"{deadline}ms", "-warmup", PLAN["warmup_seconds"], "-duration", PLAN["measure_seconds"],
-                   "-rate", round(rate, 1), "-service-pid", service.pid, *(["-engine", engine] if engine else [])]
+                   "-rate", round(rate, 1), "-service-pid", service.pid, "-assign", PLAN["generator"]["assign"], *(["-engine", engine] if engine else [])]
         make = lambda: generator_run(command, 120)
         discarded = []
         window = valid_window(workload, make, discarded)
@@ -862,7 +890,7 @@ def candidates_for(workload, engine, host=None):
         return found
     if engine == "java":
         clients = ["", "-blocking"] if workload in ("w3", "w10") else [""]
-        return [collector + client for collector in ("G1", "Parallel") for client in clients]
+        return [config + client for config in sizing["java_configs"] for client in clients]
     key = "neura_inproc_workers" if engine == "neura-inproc" else "neura_oneshot_workers"
     found = [str(n) for n in sizing[key][group]]
     if engine == "neura-inproc":
@@ -943,7 +971,7 @@ def run_all(args):
     engines = args.engines.split(",")
     lock = args.lock.split() if args.lock else []
     base = [sys.executable, str(Path(__file__).resolve()), "trial", "--out", args.out, "--host", args.host,
-            "--pg-host", args.pg_host, "--neura", args.neura, *(["--survey"] if args.survey else [])]
+            "--pg-host", args.pg_host, "--neura", args.neura, "--java-home", args.java_home, *(["--survey"] if args.survey else [])]
 
     if not args.warmup_only:
         check_identity(results(s), identity(args, s))
@@ -1619,6 +1647,7 @@ def confirm(args):
             check = control_rate(rows, workload)
             subprocess.run([*lock, sys.executable, str(Path(__file__).resolve()), "trial", "--out", args.out,
                             "--host", args.host, "--pg-host", args.pg_host, "--neura", args.neura,
+                            "--java-home", args.java_home,
                             "--workload", workload, "--engine", engine, "--kind", "confirm",
                             "--candidates", found[-1]["candidate"], "--capacity", str(rate),
                             *(["--control-rate", str(check)] if check else [])], check=True)
@@ -1630,6 +1659,8 @@ def main():
     parser.add_argument("--out", required=True, help="build outputs and results (outside the repository)")
     parser.add_argument("--neura", default=str(ROOT / "build/neura"))
     parser.add_argument("--host", default=str(ROOT / "build/neura-server-host"))
+    parser.add_argument("--java-home", default=os.environ.get("JAVA_HOME", "/usr/lib/jvm/default-java"),
+                        help="the JDK of the release that the plan names")
     parser.add_argument("--pg-host", help="server host built with NEURA_ENABLE_POSTGRES (W2, W7)")
     parser.add_argument("--jars", help="prepare: directory with already fetched jars")
     parser.add_argument("--lock", default="", help="run: command that gives a trial the machine")

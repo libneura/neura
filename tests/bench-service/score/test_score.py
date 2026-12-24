@@ -41,7 +41,7 @@ class TrialAlwaysWritesItsRow(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()):
             score.trial(types.SimpleNamespace(
                 out=out, workload="w1", engine="java", kind="run", rep=1, candidates="G1", survey=False,
-                host="h", pg_host="h", control_rate=100, capacity=None, neura="n"))
+                host="h", pg_host="h", control_rate=100, capacity=None, neura="n", java_home="j"))
             lines = (Path(out) / "results.jsonl").read_text().splitlines()
         self.assertEqual(len(lines), 1)
         return json.loads(lines[0])
@@ -111,7 +111,7 @@ class Measurability(unittest.TestCase):
             (Path(out) / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
             text = io.StringIO()
             with contextlib.redirect_stdout(text):
-                score.report(types.SimpleNamespace(out=out, survey=False))
+                score.report(types.SimpleNamespace(out=out, survey=False, java_home="j"))
         return text.getvalue()
 
     def test_every_control_passed(self):
@@ -175,6 +175,46 @@ class Measurability(unittest.TestCase):
     def test_snapshot_in_the_window(self):
         self.assertTrue(score.precise("w1", dict(dispatch_p99_ms=0.1)))
         self.assertFalse(score.precise("w1", dict(dispatch_p99_ms=0.1, snapshot_in_window=True)))
+
+
+class JavaCandidates(unittest.TestCase):
+    def test_flags(self):
+        flags = score.java_flags("Parallel-2g-p3-blocking")
+        for flag in ("-Xms2g", "-Xmx2g", "-XX:+UseParallelGC", "-Djdk.virtualThreadScheduler.parallelism=3",
+                     "-Dfanout.client=blocking", f"-Dhttp.maxConnections={score.PLAN['connections']}"):
+            self.assertIn(flag, flags)
+        self.assertFalse([f for f in score.java_flags("G1-512m") if "parallelism" in f or "fanout" in f])
+        with self.assertRaises(ValueError):
+            score.java_flags("G1-2g-x3")
+
+    def test_every_candidate_of_the_plan_is_understood(self):
+        for workload in score.WORKLOADS:
+            found = score.candidates_for(workload, "java")
+            self.assertEqual(len(found), len(set(found)))
+            for candidate in found if workload != "w5" else ():
+                score.java_flags(candidate)
+            self.assertEqual(any("blocking" in c for c in found), workload in ("w3", "w10"))
+
+    def test_the_jdk_is_the_plans(self):
+        for release, fine in ((score.PLAN["java"]["release"], True), (17, False)):
+            with tempfile.TemporaryDirectory() as home:
+                java = Path(home) / "bin/java"
+                java.parent.mkdir()
+                java.write_text(f"#!/bin/sh\necho 'openjdk version \"{release}.0.1\"' >&2\n")
+                java.chmod(0o755)
+                if fine:
+                    self.assertIn(str(release), score.java_release(dict(jdk=Path(home))))
+                else:
+                    with self.assertRaises(SystemExit):
+                        score.java_release(dict(jdk=Path(home)))
+
+
+class Generator(unittest.TestCase):
+    def test_the_plan_names_an_engine_for_every_load(self):
+        engines = score.PLAN["generator"]["engine"]
+        self.assertEqual(set(engines), set(score.WORKLOADS) - {"w5", "w6"})  # these two send W1's requests
+        self.assertLessEqual(set(engines.values()), {"poll", "wait", "net"})
+        self.assertIn(score.PLAN["generator"]["assign"], ("free", "fixed"))
 
 
 class SlowOpening(unittest.TestCase):

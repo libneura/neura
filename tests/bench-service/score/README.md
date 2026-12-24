@@ -14,9 +14,14 @@ voids the results collected under it (each result records its hash).
 ```sh
 python3 score.py prepare --out OUT --neura build/neura --jars DIR_WITH_TOMCAT_JARS
 python3 score.py run --out OUT --neura build/neura --host build/neura-server-host \
-    --pg-host path/to/postgres-enabled/neura-server-host --lock 'quiet.sh'
+    --pg-host path/to/postgres-enabled/neura-server-host --lock 'nice -n -10'
 python3 score.py report --out OUT
 ```
+
+`--java-home` (default: `JAVA_HOME`) names the JDK for all three; it must be of
+the release that the plan measures. `OUT` must be readable by the `postgres` user
+for W2 and W7, so not below a private directory. `SCORE_SMOKE=1` runs the same
+steps with tiny windows and no limits, to check the wiring of all workloads.
 
 `--host` selects the server host under test. `run --survey` takes one
 repetition with short candidate sizing, to show which workloads run and
@@ -26,8 +31,9 @@ for a survey and for each tree measured.
 
 `run` holds the lock for one sizing candidate at a time, and for the runs
 of all engines of one repetition together, so that every ratio comes from
-one hold of one machine (a few minutes each; a scheduler may stop a hold
-at 10). Run the same command again to resume: recorded sizing is kept, a
+one hold of one machine (at most 20 minutes). `--lock` is the command that
+gives a hold the machine: `nice -n -10` if nothing else runs on it, or a queue
+that also sets that priority. Run the same command again to resume: recorded sizing is kept, a
 repetition is skipped only if one hold has all its engines, and a ratio is
 never taken across holds or CPUs.
 
@@ -43,7 +49,7 @@ report prints a North Star score only when all ten workloads count.
 
 Every service is warmed before it is measured: 5 s closed-loop windows
 until the mean of the last six is at most 5% above the six before (60 to
-180 s; a workload may be given more for both engines). The curve is kept
+300 s; a workload may be given more for both engines). The curve is kept
 in the result. A hold has Java and one Neura engine and may take 1200 s.
 
 A measured window counts only if the generator sent it on time (dispatch
@@ -84,7 +90,10 @@ may use (`gen_threads`):
 - `poll`: one loop per CPU owns its connections and never sleeps.
 - `wait`: the same loop, but it sleeps in `epoll_pwait2` until the next slot
   is due or an answer arrives, which leaves the CPU to a dependency.
-- `net`: a goroutine per connection (paced readers, streams, W9 and W10).
+- `net`: a goroutine per connection; the only one with paced readers.
+
+`plan.json` names the engine of each workload and the rule by which slots go to
+connections; `-engine auto` is for use by hand.
 
 Every slot is counted: answered, wrong, refused, timed out, or expired before
 it could be sent. The run fails if planned and counted slots differ. Latency
@@ -92,7 +101,8 @@ runs from the scheduled time. What is not the service's doing is shown apart:
 
 - `dispatch_p50/p99/max_ms`: from the moment the slot was due and its
   connection free to the send.
-- `conn_wait_p99/max_ms`: how long due slots waited for a busy connection.
+- `conn_wait_p99/max_ms`: how long due slots waited because every connection
+  (with `-assign fixed`, their own) was busy.
 - `read_delay_p99/max_ms`: upper bound of how late an answer was read.
 - `gen_loop_max_ms`: longest turn of the loop, that is, its longest absence.
 - `steal_ms`, `gen_gc_runs`, `gen_gc_pause_ms`.
@@ -191,27 +201,55 @@ against one on the build measured). Both services always get the same engine.
 4. One run. Its result stands, whichever it is, unless the hold was invalid by
    point 2.
 
+It ran on 24 December 2026, on another machine than the two before it: probe at
+400 queries/s from the service's CPUs, generator at 10,000 requests/s, 5 s per
+window, no round repeated. No window of either engine was late. PostgreSQL's p99,
+median and range in ms: no generator 0.64 (0.56-0.99), `net` 0.57 (0.45-2.7),
+`poll` 3.4 (2.7-5.3); p < 0.001. W2 takes `net`.
+
 ### Can this machine measure it? Run the control first
 
 The control answers how late a server that does nothing already is. If it
 does not pass, the limit cannot be judged on that machine, for either side.
-On the 4-CPU virtual machine of 22 December 2026 (service on CPUs 0-1,
-generator on 2-3) it mostly fails for W1. `poll` against a server that does
-nothing, nine windows of 2 s per rate, median and range in ms:
+W1 allows 2 ms and its control 0.5 ms, at 1.5 times the highest rate that any
+candidate sustained. On the 4-CPU virtual machine of 24 December 2026 (service on
+CPUs 0-1, generator on 2-3), `poll` with free assignment, five windows of 5 s per
+rate, median and range in ms:
 
-| requests/s | response p99 | dispatch p99 |
-| ---: | ---: | ---: |
-| 5,000 | 1.6 (0.32-6.1) | 0.12 (0.03-1.9) |
-| 20,000 | 0.75 (0.17-4.8) | 0.11 (0.05-1.1) |
-| 40,000 | 2.1 (0.92-10.7) | 0.18 (0.09-0.27) |
-| 60,000 | 5.2 (1.6-101) | 0.16 (0.08-0.35) |
+| requests/s | response p99 | dispatch p99 | correct and on time /s |
+| ---: | ---: | ---: | ---: |
+| 100,000 | 0.60 (0.42-1.7) | 0.03 (0.02-0.06) | 100,000 |
+| 150,000 | 2.6 (2.0-12.9) | 0.03 (0.03-0.03) | 150,000 |
+| 200,000 | 37 (3.0-82) | 0.03 (0.02-0.03) | 200,000 |
+| 225,000 | 100 (96-100) | 0.02 (0.01-0.03) | 169,000-224,000 |
+| 300,000 | 100 | 0.01 (0.01-0.02) | 68,000-245,000 |
 
-W1 allows 2 ms, and its control 0.5 ms. Response p99 rose with the time the
-hypervisor took the CPUs away (`steal_ms`; rank correlation 0.86 at 5,000/s and
-0.84 at 20,000/s, weaker at higher rates and in another run). Keeping the
-service's CPUs from halting, a shorter scheduling slice and a server that never
-sleeps did not help; real-time priority made it worse, because the kernel then
-leaves the CPU idle for 50 ms of every second.
+Its closed loop answers 235,000-259,000/s. So a W1 rate above about 65,000/s, and
+W6, whose control runs at three times W1's rate, cannot be scored on such a
+machine, unless a lucky window passes. That takes dedicated cores, and more of them for the
+generator. On the machine of 22 December the same control was already at 2.1 ms at
+40,000/s; its response p99 rose with the time the hypervisor took the CPUs away
+(`steal_ms`). Keeping the service's CPUs from halting, a shorter scheduling slice and
+a server that never sleeps did not help; real-time priority made it worse,
+because the kernel then leaves the CPU idle for 50 ms of every second.
+
+### Why Java falls behind its closed loop in W1
+
+Measured on the machine of 24 December, Tomcat alone, 57,000 to 88,000
+requests/s. It is not the collector, the heap, safepoints or compilation: windows
+without any collection had a p99 of 7-20 ms at 57,000/s as well. In a scheduler
+trace Linux kept both carrier threads on one CPU for 50-80 ms at a time, while the
+other CPU ran only Tomcat's poller and was partly idle. All 64 connections are
+then busy within a millisecond, and the slots queue. With three carriers it
+happens less, which is why their number is a candidate (closed loop: mean of the
+last three warm-up windows, one value per JVM start; the p99 of six windows of 5 s):
+
+| Parallel collector, 2 GB | closed loop /s | p99 at 57,000/s | p99 at 70,000/s |
+| --- | ---: | ---: | ---: |
+| JDK 21, three carriers | 96,000-102,000 | 0.75-18 ms | 11-34 ms |
+| JDK 25, two carriers | 114,000-122,000 | 1.8-7.0 ms | 15-53 ms |
+| JDK 25, three carriers | 115,000-130,000 | 0.57-3.7 ms | 6.5-24 ms |
+| JDK 25, four carriers | 115,000-128,000 | 0.20-5.0 ms | 5.5-18 ms |
 
 Two settings of the machine matter: `kernel.sched_autogroup_enabled` must be
 0, or nice has no effect between sessions, and nothing else may run.
@@ -259,7 +297,7 @@ check uses the same, and two sides driven differently are not compared.
 
 `confirm --workloads w1 --engines java,neura-inproc` holds each engine at
 its sustained rate for 15 minutes (design 14.7). It is separate because of
-machine time and does not fit a lock that stops a hold at 20 minutes. A
+machine time and does not fit a queue that stops a hold at 20 minutes. A
 public claim needs it; an internal score does not.
 
 W2 and W7 need PostgreSQL 16 binaries in `/usr/lib/postgresql/16/bin`; the

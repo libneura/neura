@@ -394,12 +394,13 @@ var engineModes = map[string]string{"poll": "loop, never sleeps", "wait": "loop,
 
 // chooseEngine settles -engine auto. A stream has paced readers, which only
 // the goroutine engine has. The database and the origins of W2, W3 and W7
-// share the generator's CPUs, so nothing may poll there without a pause.
+// share the generator's CPUs, so nothing polls there without a pause. The
+// scoring plan names the engine itself.
 func (cfg *config) chooseEngine() error {
 	stream := cfg.workload == "w9" || cfg.workload == "w10"
 	switch cfg.engine {
 	case "auto":
-		cfg.engine = map[string]string{"w1": "poll", "w2": "poll", "w3": "net", "w4": "poll", "w7": "wait", "w8": "poll"}[cfg.workload]
+		cfg.engine = map[string]string{"w1": "poll", "w2": "net", "w3": "net", "w4": "poll", "w7": "wait", "w8": "poll"}[cfg.workload]
 		if cfg.engine == "" {
 			cfg.engine = "net"
 		}

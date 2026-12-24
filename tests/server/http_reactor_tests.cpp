@@ -712,6 +712,21 @@ void lending_while_freeing() {
         for (const auto& client : clients) client.expect(ok("/b"), "after the wait");
         server.wait_until([](const auto& stats) { return stats.exchanges <= 16; }, "buffers stayed after a burst");
     }
+    // Some are lent while others are being freed: fewer are left than were to be freed.
+    for (std::size_t some = 40; some < count; some += 24) {
+        for (const auto& client : clients) client.send("GET /a HTTP/1.1\r\n");
+        server.wait_until([](const auto& stats) { return stats.exchanges >= count; }, "too few buffers");
+        for (const auto& client : clients) client.send("Host: test\r\n\r\n");
+        for (const auto& client : clients) client.expect(ok("/a"), "in a burst");
+        server.wait_until([](const auto& stats) { return stats.exchanges < count; }, "no buffer was freed");
+        for (std::size_t i = 0; i < some; ++i) clients[i].send("GET /b HTTP/1.1\r\n");
+        server.wait_until([&](const auto& stats) { return stats.exchanges <= some + 16; }, "buffers stayed beside others");
+        std::this_thread::sleep_for(5ms);
+        check(server.stats().exchanges >= some, "more buffers were freed than were spare");
+        for (std::size_t i = 0; i < some; ++i) clients[i].send("Host: test\r\n\r\n");
+        for (std::size_t i = 0; i < some; ++i) clients[i].expect(ok("/b"), "beside the freeing");
+        server.wait_until([](const auto& stats) { return stats.exchanges <= 16; }, "buffers stayed after a burst");
+    }
 }
 
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
@@ -1219,6 +1234,15 @@ void busy_loops_share() {
         check(problem.empty(), problem);
         check(!crossed, "two requests of a connection ran at once");
         check(server.stats().connections == 2 * active, "a moved connection was miscounted");
+        // Those that moved with their buffer give it back to the loop they went to.
+        for (int round = 0; round < 2; ++round) {
+            for (int i = round * 80; i < 80; ++i) clients.emplace_back(server.port());
+            for (const auto& client : clients) client.send("GET /warm HTTP/1.1\r\n");
+            server.wait_until([&](const auto& stats) { return stats.exchanges >= clients.size(); }, "too few buffers");
+            for (const auto& client : clients) client.send("Host: test\r\n\r\n");
+            for (const auto& client : clients) client.expect(ok("/warm"), "after a move");
+            server.wait_until([](const auto& stats) { return stats.exchanges <= 2 * 16; }, "a buffer stayed after a move");
+        }
     }
 }
 

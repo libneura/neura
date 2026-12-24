@@ -42,10 +42,11 @@ namespace neura::server::http {
 // the wait ends, which need not be the one it began on. A request that has
 // called before_blocking() stays on its thread from there on.
 //
-// A connection that waits for its next request, no byte of which has come,
+// A connection that has been idle for a while, with no byte of its next request,
 // costs only a small record: the input buffer, the decoder and what else a
-// request needs belong to the loop, which lends them from the first byte of a
-// head to the end of its response and keeps a few for the next.
+// request needs belong to the loop, which lends them at the first byte of a
+// head, takes them back a tenth of a second or two after the last response, and
+// keeps a few for the next.
 //
 // With an Admission, a request is counted against its limits as soon as it
 // could run, not when the loop comes to it: it holds a slot while it is queued,

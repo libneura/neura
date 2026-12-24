@@ -2621,6 +2621,8 @@ private:
                 add("neura_inproc_executor_handoffs_total", "counter",
                     "Event loops that changed threads: before a wait, and because of a long request.",
                     {{"{cause=\"wait\"}", stats.handed_over}, {"{cause=\"long\"}", stats.taken_over}});
+                add("neura_inproc_executor_suspensions_total", "counter",
+                    "Waits of requests that kept no thread meanwhile.", {{"", stats.suspended}});
                 add("neura_inproc_executor_moves_total", "counter",
                     "Connections that a busy event loop gave to an idle one.", {{"", stats.moved}});
             }
@@ -3555,6 +3557,7 @@ int serve(HostOptions options, const char* argv0) {
         http::Reactor::Options loops;
         loops.executors = std::min(options.executors, options.max_workers);
         loops.admission = counted;
+        loops.request_stacks = options.postgres;
         reactor.emplace(loops,
                         [counted](const http::RequestHead& head, http::RequestBody& body, http::ResponseWriter& writer,
                                   http::ConnectionClock::time_point deadline, const std::string& peer,

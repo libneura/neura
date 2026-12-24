@@ -538,9 +538,13 @@ export let App = module (
             return bytes.ok();
         };
 
-        /// @brief The whole request body.
+        /// @brief The whole request body of `length` bytes, or -1 for a length that is not known in advance. A request
+        /// without a body asks the host for nothing.
         const read_all = func(length: int64) -> Result<List<uint8>> {
             last collected: List<uint8> = new;
+            if (length == 0) {
+                return Result<List<uint8>>.Ok(collected);
+            }
             let wanted = 65536;
             if (length > 0 && length <= 1048576) {
                 wanted = length as int;

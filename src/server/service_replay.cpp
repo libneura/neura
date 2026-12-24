@@ -157,10 +157,8 @@ public:
     const nvm::HostSignature& signature() const override { return signature_; }
     Started begin_async(const nvm::HostRequest& request, std::shared_ptr<RequestReadiness> wake) override {
         constexpr std::uint64_t next = 2;
-        constexpr std::uint64_t read_body = 3;
         constexpr std::uint64_t respond = 4;
         const auto site = signature_.name == "neura.http.server.next" ? next :
-                          signature_.name == "neura.http.server.body.read" ? read_body :
                           signature_.name == "neura.http.server.respond" ? respond : 0;
         if (!site || request.callbacks || request.sequence != audit_.boundaries)
             throw trace::InvalidCapture("unrepresented App operation: " + signature_.name + " sequence=" +
@@ -174,12 +172,9 @@ public:
         if (site == next && (audit_.boundaries != 0 || !request.arguments.empty())) {
             reject("unexpected request projection");
         }
-        if (site == read_body && (audit_.boundaries != 1 ||
-            request.arguments != std::vector<nvm::HostValue>{{65'536, {}, {}}})) {
-            reject("expected one bodyless EOF read");
-        }
         if (site == respond) {
-            if (audit_.boundaries != 2 || audit_.responses++ || !supported_response(request.arguments))
+            // Std.App does not read the body of a request that has none.
+            if (audit_.boundaries != 1 || audit_.responses++ || !supported_response(request.arguments))
                 reject("response outside local buffered success profile");
             audit_.response = digest;
         }

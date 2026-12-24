@@ -1004,25 +1004,11 @@ private:
         const auto first = first_pc_[b - region_.entries.size()];
         if (loop_headers_[b] && region_.code[first].code != Code::Budget) budget(image_block_);
         bool terminated = false;
-        std::uint32_t test = none;
-        std::vector<std::pair<std::uint32_t, std::uint32_t>> before;
         for (std::uint32_t pc = first; pc < block_end_[b] && error_.empty(); ++pc) {
             terminated = translate(pc);
             // The turns of a copy loop at once, at its head.
             if (pc == first && region_.code[pc].code == Code::Budget && f_->blocks[b].image_start) {
-                if (const auto loop = copy_loop(pc)) {
-                    before = text_run(*loop);
-                    test = loop->test;
-                }
-            }
-            // A run of one byte a turn ends at the loop's end: where the test
-            // sends the loop into a turn, none was made, and the slots a turn
-            // writes are as they were.
-            if (pc == test && terminated && error_.empty()) {
-                const auto turn = pc_block_[region_.code[pc].target];
-                if (f_->blocks[turn].preds.size() == 1) {
-                    for (const auto& [var, old] : before) def_[turn][var] = old;
-                }
+                if (const auto loop = copy_loop(pc)) text_run(*loop);
             }
         }
         if (error_.empty() && !terminated) terminate(Op::Jump);
@@ -1062,7 +1048,6 @@ private:
         TurnValue list;               // Slot or Field
         std::uint32_t list_type = none;
         const nvr::Exit* field = nullptr;  // the ReadField of a Field
-        std::uint32_t test = none;    // the Branch into a turn
         std::uint32_t group = 0;
         std::uint64_t charge = 0;
         // From this distance on the loop makes one append-run (0: never).
@@ -1219,7 +1204,6 @@ private:
                     loop.index = test.slot;
                     loop.end = test.other;
                     loop.group = static_cast<std::uint32_t>(test.add);
-                    loop.test = pc;
                     pc = op.target;
                     continue;
                 }
@@ -1323,10 +1307,8 @@ private:
     }
 
     // TextRun for `loop` at its head, and the slots, flags and counter the
-    // turns leave: what follows is a later arrival at the same head. The
-    // variables other than the index and the counter that it changed, with
-    // their values before, when the loop makes no turn after a run.
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> text_run(const CopyLoop& loop) {
+    // turns leave: what follows is a later arrival at the same head.
+    void text_run(const CopyLoop& loop) {
         using Kind = TurnValue::Kind;
         const auto state = entry_state(image_block_);
         const auto index = value(loop.index);
@@ -1412,18 +1394,12 @@ private:
             set_extras(select, {old, made});
             values.emplace_back(slot, emit(std::move(select)));
         }
-        std::vector<std::pair<std::uint32_t, std::uint32_t>> before_run;
         for (const auto& [slot, v] : values) {
             const auto flag = read(flag_var(slot), cur_);
-            if (loop.group == 1) {
-                before_run.emplace_back(flag_var(slot), flag);
-                before_run.emplace_back(slot_var(slot), value(slot));
-            }
             def_[cur_][flag_var(slot)] = pure(lift::Opcode::Or, 1, integer(1), flag, ran);
             def_[cur_][slot_var(slot)] = v;
         }
         entry_states_[image_block_] = commit_state(image_block_, def_[cur_][c_var()]);
-        return before_run;
     }
 
     // --- Heap access (the inline state operations) ------------------------------

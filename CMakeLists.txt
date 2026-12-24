@@ -684,7 +684,8 @@ if(UNIX AND NOT EMSCRIPTEN)
     neura_target_defaults(neura_server_http)
 
     # http_reactor.cpp is empty outside Linux.
-    add_library(neura_server_listeners STATIC EXCLUDE_FROM_ALL src/server/http_listener.cpp src/server/http_reactor.cpp)
+    add_library(neura_server_listeners STATIC EXCLUDE_FROM_ALL src/server/http_listener.cpp src/server/http_reactor.cpp
+        src/server/request_stack.cpp)
     target_include_directories(neura_server_listeners PUBLIC src)
     target_link_libraries(neura_server_listeners PRIVATE neura_server_http)
     neura_target_defaults(neura_server_listeners)

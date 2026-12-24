@@ -114,8 +114,12 @@ namespace detail {
 // This thread's `Cache`, or null once the thread has destroyed it. An object
 // of the thread that is older than the cache, such as a thread_local owner of
 // a heap, is destroyed after it and must free what it would have cached.
+//
+// Looked up at each call: a request of the server host may wait in a host
+// call and go on on another thread, and a function that this is inlined into
+// could keep the first thread's address.
 template<typename Cache>
-Cache* thread_cache() noexcept {
+NEURA_HEAP_OUT_OF_LINE Cache* thread_cache() noexcept {
     static thread_local bool ended = false; // Has no destructor: readable until the thread is gone.
     struct Owner : Cache {
         ~Owner() { ended = true; }

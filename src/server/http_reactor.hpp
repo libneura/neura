@@ -32,8 +32,15 @@ namespace neura::server::http {
 //   quarter of a stall tick.
 //
 // The thread that lost its loop finishes its request, returns the connection
-// to the loop and becomes a spare. No request moves between threads once it
-// has begun.
+// to the loop and becomes a spare.
+//
+// With `request_stacks` each request runs on a stack of its own (x86-64). A
+// wait that its caller can leave to the hook (a descriptor or an unpark(),
+// platform/blocking_hook.hpp) then takes the request off the thread: the loop
+// waits for it with everything else and goes on with other requests, and no
+// thread is woken. The request goes on on the thread that owns the loop when
+// the wait ends, which need not be the one it began on. A request that has
+// called before_blocking() stays on its thread from there on.
 //
 // With an Admission, a request is counted against its limits as soon as it
 // could run, not when the loop comes to it: it holds a slot while it is queued,
@@ -53,6 +60,7 @@ public:
         std::size_t executors = 1;
         std::chrono::microseconds stall_tick{1000};
         Admission* admission = nullptr; // Outlives the reactor.
+        bool request_stacks = false;    // Where RequestStack::supported().
     };
 
     // Counters since the start, and gauges, for /metrics and tests.
@@ -62,6 +70,7 @@ public:
         std::uint64_t handed_over = 0;  // Loops given away before a wait.
         std::uint64_t taken_over = 0;   // Loops the monitor took from a long request.
         std::uint64_t moved = 0;        // Connections a busy loop gave to a sleeping one.
+        std::uint64_t suspended = 0;    // Waits that took a request off its thread.
     };
 
     // Throws std::system_error when a descriptor or thread cannot be created.

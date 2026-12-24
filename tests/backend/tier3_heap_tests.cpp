@@ -16,9 +16,13 @@
 #include "nvm/tier1.hpp"
 #include "nvm/tier2.hpp"
 #include "nvm/tier3.hpp"
+#include "nvm/trace.hpp"
+#include "nvm/trace_file.hpp"
 #include "nvr/names.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <functional>
 #include <map>
@@ -654,6 +658,71 @@ NEURA_TEST(tier3, copy_loops_grow_a_list_as_the_append_runs_of_the_reference_do)
         if (nvm::tier_ceiling() < 2 || !cache.statistics().native.entered) return;
         const auto found = copying_functions(image, cache);
         for (const auto* name : {"append", "append_bytes"}) check(found.contains(name), mode + ": the loop of " + name);
+    });
+}
+
+// A request's clock read that falls into the turns of a copy loop is made
+// there (State::tier3_native_renew_room): the loop does not leave native code
+// for it, and the run is tier 0's, in its heap, at a step limit near a read,
+// and in what it records.
+NEURA_TEST(tier3, a_clock_read_in_the_turns_of_a_copy_loop_is_made_there) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "append-runs.nra"});
+    const auto now = [] {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    };
+    const std::atomic<bool> cancelled{false};
+    const Adjust request = [&](nvm::RunLimits& limits) {
+        limits.request_cancelled = &cancelled;
+        limits.request_deadline = now() + 600'000'000'000;
+    };
+    in_each_mode([&] {
+        const bool native = heap_mode == nvm::TierOptions::Tier3::Native;
+        const auto mode = std::string(native ? "machine code" : "IR interpreter");
+        nvm::TierCache cache(image, heap_options());
+        for (const auto* length : {"17", "64", "100", "150", "200"}) {
+            const std::vector<std::string> arguments{length};
+            const auto label = mode + ", length " + length;
+            for (int i = 0; i < 3; ++i) same_as_tier_0(image, cache, label, arguments);
+            const auto start = cache.statistics().native;
+            same_as_tier_0(image, cache, label, arguments);
+            const auto plain = cache.statistics().native;
+            const auto whole = same_as_tier_0(image, cache, label + ", as a request", arguments, request).result;
+            const auto timed = cache.statistics().native;
+            if (native && machine_code_runs() && !nvm::tier_check_enabled() && !nvm::tier_shadow_enabled()) {
+                check(timed.clock_reads > plain.clock_reads, label + ": native code reads the clock");
+                check_equal(timed.exits - plain.exits, plain.exits - start.exits, label + ": no more exits as a request");
+            }
+            const auto after = [&](std::uint8_t tier) {
+                auto limits = heap_limits(tier, tier == 0 ? nullptr : &cache);
+                request(limits);
+                nvm::Execution execution(image, arguments, limits);
+                const auto event = execution.advance();
+                return std::pair{execution.heap_snapshot(), event.kind};
+            };
+            check(after(2) == after(0), label + ", as a request: the heap is tier 0's");
+            for (std::uint64_t read = 1024; read < whole.steps; read += 1024) {
+                for (std::uint64_t limit = read - 40; limit < read + 40; limit += 7) {
+                    same_as_tier_0(image, cache, label + ", as a request with " + std::to_string(limit) + " steps", arguments,
+                                   [&](nvm::RunLimits& limits) {
+                                       request(limits);
+                                       limits.max_steps = limit;
+                                   });
+                }
+            }
+            nvm::StringSink output;
+            nvm::ConsoleWriteLine console{output};
+            nvm::HostRegistry registry;
+            registry.add(console);
+            const auto bindings = nvm::bind(image, registry);
+            auto limits = heap_limits(2, &cache);
+            request(limits);
+            const auto recorded = nvm::record(image, bindings, arguments, limits);
+            check(recorded.outcome.completed, label + ": the recorded run completes");
+            check_equal(recorded.steps, whole.steps, label + ": recorded steps");
+            const auto replayed = nvm::replay(image, nvm::read_trace(nvm::write_trace(recorded)), arguments, heap_limits(0));
+            check(replayed.matches, label + ": tier 0 replays it: " + replayed.difference);
+            check_equal(replayed.trace.steps, recorded.steps, label + ": replayed steps");
+        }
     });
 }
 

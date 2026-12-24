@@ -4056,6 +4056,8 @@ private:
         }
         turns_of(t, n);
         a_.imul(S64, t, t, imm32(charge));
+        // A request's clock read that falls into the turns is made here.
+        const auto fail = renews_room() ? renew_room(ia.uses.size() > 4 ? &ia.uses[4] : nullptr, none) : none;
         const auto after = static_cast<std::uint64_t>(step.index) + pending_;
         if (after <= 0x7FFFFFFFULL) {
             a_.lea(S64, scratch, Mem::at(counter, t, 1, static_cast<std::int32_t>(after)));
@@ -4068,7 +4070,7 @@ private:
             a_.alu(Alu::add, S64, scratch, gpr(ia.uses[4]));
             a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::K));
         }
-        check_room(none);
+        check_room(fail);
         // The list grows as the reference's appends grow it.
         const auto retry = a_.label();
         const auto grow = a_.label();

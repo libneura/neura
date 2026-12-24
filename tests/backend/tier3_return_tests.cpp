@@ -12,6 +12,7 @@
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <functional>
@@ -136,6 +137,34 @@ struct Watched {
     std::string error;
     std::vector<std::uint64_t> slices;  // the steps after each slice
     bool finished = false;
+    std::vector<nvm::Execution::Tier3Frame> frames;
+    std::vector<std::uint64_t> heap;
+
+    // The run stopped by a cancellation at the step `at`.
+    void stop(const nvr::Image& image, nvm::RunLimits limits, const Arguments& arguments, std::uint64_t at) {
+        std::atomic<bool> cancelled{false};
+        limits.request_cancelled = &cancelled;
+        nvm::Execution execution(image, arguments, limits);
+        while (execution.steps() < at) {
+            const auto event = execution.advance_slice(at - execution.steps());
+            if (!event) continue;
+            if (event->kind != nvm::Event::Kind::HostRequest) break;
+            execution.complete(nvm::HostCompletion::ok());
+        }
+        cancelled = true;
+        try {
+            execution.advance();
+        } catch (const std::exception& thrown) {
+            error = thrown.what();
+        }
+        end(execution);
+    }
+
+    void end(const nvm::Execution& execution) {
+        steps = execution.steps();
+        frames = execution.tier3_frames();
+        heap = execution.heap_snapshot();
+    }
 
     void run(const nvr::Image& image, nvm::RunLimits limits, const Arguments& arguments,
              std::int64_t deadline = std::numeric_limits<std::int64_t>::max(), std::uint64_t slice = 0) {
@@ -162,7 +191,7 @@ struct Watched {
         } catch (const std::exception& thrown) {
             error = thrown.what();
         }
-        steps = execution.steps();
+        end(execution);
     }
 };
 
@@ -514,6 +543,17 @@ NEURA_TEST(tier3, native_code_reads_a_requests_clock_where_the_interpreter_does)
             check_equal(stopped.error, std::string("request cancelled"), label);
             check_equal(stopped.reads.size(), std::size_t{4}, label + ": no reading after the cancellation");
             check(stopped.steps <= stopped.reads.back() + interval + kernel, label + ": it ends at its cancellation");
+            // Tier 0 stopped at the same step has the same frames and heap.
+            for (const Watched* ended : {&late, static_cast<const Watched*>(&stopped)}) {
+                Watched same;
+                same.stop(image, limits_at(0), arguments, ended->steps);
+                const auto at = label + " stopped at step " + std::to_string(ended->steps);
+                check_equal(same.error, std::string("request cancelled"), at);
+                check_equal(same.steps, ended->steps, at + ": steps");
+                check(!same.frames.empty(), at + ": there are frames");
+                check_same_frames(ended->frames, same.frames, at);
+                check(same.heap == ended->heap, at + ": the heap is tier 0's");
+            }
         }
     }
 }

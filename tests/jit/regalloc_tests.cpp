@@ -256,13 +256,16 @@ void live_through_loop_test() {
 // and it reads nothing from memory.
 void inner_loop_first_test() {
     Builder b;
-    const auto entry = b.block(), outer = b.block(1), inner = b.block(2), latch = b.block(1), exit = b.block();
+    const auto entry = b.block(), outer = b.block(1), inner = b.block(2), again = b.block(2), latch = b.block(1),
+               next = b.block(1), exit = b.block();
     b.edge(entry, outer);
     b.edge(outer, inner);
-    b.edge(inner, inner);
+    b.edge(inner, again);
     b.edge(inner, latch);
-    b.edge(latch, outer);
+    b.edge(again, inner);
+    b.edge(latch, next);
     b.edge(latch, exit);
+    b.edge(next, outer);
     std::vector<VReg> inside, outside;
     for (int i = 0; i < 3; ++i) {
         inside.push_back(b.gpr());
@@ -284,7 +287,7 @@ void inner_loop_first_test() {
         for (const auto v : outside) b.inst(latch, {}, {reg(v)});
     }
     const auto a = verified(b.f, "inner loop first");
-    if (a.blocks.size() != 5) return;
+    if (a.blocks.size() != 7) return;
     bool memory = false;
     const auto look = [&](const std::vector<Move>& moves) {
         for (const auto& m : moves) memory = memory || m.from.kind != LocKind::Reg || m.to.kind != LocKind::Reg;
@@ -294,6 +297,7 @@ void inner_loop_first_test() {
         look(inst.after);
     }
     look(a.blocks[inner].edges[0]);
+    look(a.blocks[again].edges[0]);
     expect(!memory, "inner loop first: the inner loop moves nothing through memory");
 }
 

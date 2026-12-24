@@ -948,8 +948,9 @@ private:
 
     // Where to split between `lo` (exclusive) and `hi` (inclusive): the
     // latest split position, unless a block entry in between lies in a
-    // shallower loop, so that spill and reload code leaves loops. kNever when
-    // there is no split position in between.
+    // shallower loop, or the block of `lo` does, whose last gap serves then:
+    // spill and reload code leaves loops. kNever when there is no split
+    // position in between.
     Pos split_position(Pos lo, Pos hi) const {
         const Pos latest = gap_at_or_before(hi);
         if (latest <= lo) return kNever;
@@ -960,6 +961,8 @@ private:
         if (first_block <= last_block) {
             const auto c = shallowest(first_block, last_block);
             if (depth_[c] < depth_[last_block]) best = start_[c];
+            const Pos before = start_[first_block] - kStride;
+            if (before > lo && depth_[first_block - 1] < std::min(depth_[c], depth_[last_block])) best = before;
         }
         return best;
     }

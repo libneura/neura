@@ -1068,9 +1068,9 @@ private:
         return loop == nullptr ? kNever : start_[loop->body.back() + 1];
     }
 
-    // How many times the instructions of `loop` read or write the vreg of
-    // `it`, on one pass through each: what a register for it saves there. A
-    // temp counts as more than any vreg.
+    // How often the instructions of `loop` read or write the vreg of `it` on
+    // one turn, where a loop inside it is taken to turn eight times: what a
+    // register for it saves there. A temp counts as more than any vreg.
     std::uint32_t weight_in(const Loop& loop, const Interval& it) {
         if (it.vreg == kNone) return std::numeric_limits<std::uint32_t>::max();
         const auto key = (static_cast<std::uint64_t>(&loop - loops_.data()) << 32) | it.vreg;
@@ -1078,9 +1078,13 @@ private:
         if (!fresh) return known->second;
         const auto& wants = wants_[it.vreg];
         std::uint32_t n = 0;
+        const auto outer = depth_[loop.header];
         auto w = std::lower_bound(wants.begin(), wants.end(), start_[loop.body.front()]);
         for (const Pos end = start_[loop.body.back() + 1]; w != wants.end() && *w < end; ++w) {
-            if (std::binary_search(loop.body.begin(), loop.body.end(), block_containing(*w))) ++n;
+            const auto b = block_containing(*w);
+            if (!std::binary_search(loop.body.begin(), loop.body.end(), b)) continue;
+            // Far below a temp's weight, and without wrapping.
+            n = std::min(n + (1U << (3 * std::min(depth_[b] - outer, 6U))), 1U << 30);
         }
         known->second = n;
         return n;

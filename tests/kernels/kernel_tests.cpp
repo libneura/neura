@@ -10,6 +10,7 @@
 #include "kernel_table.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -24,6 +25,10 @@
 #include <string>
 #include <vector>
 
+#ifndef _WIN32
+#include <pthread.h>
+#endif
+
 // The two SHA-256 compressors (src/kernels/neura_digest.c), which no header declares.
 extern "C" {
 void neura_digest_blocks_portable(std::uint32_t h[8], std::uint32_t w[64], const std::uint8_t* bytes, std::uint64_t blocks);
@@ -33,6 +38,69 @@ int neura_digest_blocks_accelerated(std::uint32_t h[8], const std::uint8_t* byte
 namespace {
 
 int failures = 0;
+
+#ifndef _WIN32
+// Runs HMAC-SHA-256 on a stack of its own and counts the 32-bit words left there that show the key: words of the
+// message schedules of the blocks made from it, in either byte order, and of the states after those blocks.
+std::size_t key_words_left_by_hmac(const std::string& key, const std::string& data) {
+    std::set<std::uint32_t> secret;
+    std::array<std::uint32_t, 8> state{};
+    const auto start = [&] {
+        state = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    };
+    const auto block = [&](const std::string& bytes64) {
+        std::uint32_t schedule[64];
+        neura_digest_blocks_portable(state.data(), schedule, reinterpret_cast<const std::uint8_t*>(bytes64.data()), 1);
+        for (const auto word : schedule) secret.insert({word, __builtin_bswap32(word)});
+        for (const auto word : state) secret.insert({word, __builtin_bswap32(word)});
+    };
+    std::string key_block = key;
+    if (key.size() > 64) {
+        auto padded = key + '\x80';
+        while (padded.size() % 64 != 56) padded.push_back('\0');
+        for (int shift = 56; shift >= 0; shift -= 8) padded.push_back(static_cast<char>((key.size() * 8) >> shift));
+        start();
+        for (std::size_t at = 0; at < padded.size(); at += 64) block(padded.substr(at, 64));
+        key_block.clear();
+        for (const auto word : state)
+            for (int shift = 24; shift >= 0; shift -= 8) key_block.push_back(static_cast<char>(word >> shift));
+    }
+    key_block.resize(64, '\0');
+    for (const char mask : {'\x36', '\x5c'}) {
+        auto pad = key_block;
+        for (auto& c : pad) c = static_cast<char>(c ^ mask);
+        start();
+        block(pad);
+    }
+    // Words that show nothing of the key: the padding of a short one, and the end bit and length of a hashed one.
+    const auto bits = static_cast<std::uint32_t>(key.size() * 8);
+    for (const auto word : {0x00000000u, 0x36363636u, 0x5c5c5c5cu, 0x80000000u, bits}) {
+        secret.erase(word);
+        secret.erase(__builtin_bswap32(word));
+    }
+
+    std::vector<std::uint32_t> stack(std::size_t{1} << 18, 0);
+    std::uint8_t digest[32];
+    struct Call {
+        neura_bytes key, data;
+        neura_out_bytes out;
+    } call{{reinterpret_cast<const std::uint8_t*>(key.data()), key.size()},
+           {reinterpret_cast<const std::uint8_t*>(data.data()), data.size()},
+           {digest, 0, sizeof digest}};
+    pthread_attr_t attributes;
+    pthread_t thread;
+    if (pthread_attr_init(&attributes) != 0 ||
+        pthread_attr_setstack(&attributes, stack.data(), stack.size() * sizeof stack[0]) != 0 ||
+        pthread_create(&thread, &attributes, [](void* argument) -> void* {
+            auto& c = *static_cast<Call*>(argument);
+            neura_k_digest_hmac_sha256(c.key, c.data, &c.out);
+            return nullptr;
+        }, &call) != 0 || pthread_join(thread, nullptr) != 0) return stack.size();
+    pthread_attr_destroy(&attributes);
+    return static_cast<std::size_t>(
+        std::count_if(stack.begin(), stack.end(), [&](std::uint32_t word) { return secret.count(word) != 0; }));
+}
+#endif
 
 void check(bool condition, const std::string& what, int line) {
     if (condition) return;
@@ -401,6 +469,11 @@ int digest_suite() {
             CHECK_EQ(hmac(key, data), sha256_hex(outer + raw(inner + data)));
         }
     }
+#ifndef _WIN32
+    for (const std::size_t key_length : {32, 64, 100}) {
+        CHECK_EQ(key_words_left_by_hmac(message.substr(1, key_length), "a message"), std::size_t{0});
+    }
+#endif
     CHECK(neura_k_digest_sha256_update(&short_state, bytes("")) == NEURA_TRAP_INVALID_STATE);
     neura_k_digest_sha256_init(&st);
     state[104] = 64;

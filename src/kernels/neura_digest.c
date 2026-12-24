@@ -67,6 +67,19 @@ static void wipe(void* memory, size_t size) {
 #endif
 }
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#define NEURA_OUT_OF_LINE __declspec(noinline)
+#define NEURA_ON_THE_STACK
+#else
+#define NEURA_OUT_OF_LINE __attribute__((noinline))
+/* AddressSanitizer moves the arrays of the functions it checks elsewhere. */
+#define NEURA_ON_THE_STACK __attribute__((no_sanitize_address))
+#endif
+
+/* More than the frames of hmac_sha256 and of what it calls take together:
+ * about 1.3 KiB optimized, 2.3 KiB not, and 3 KiB with sanitizers. */
+enum { HMAC_STACK = 4096 };
+
 /* Sha256.compress: one 64-byte block. The message schedule `w` belongs to the
  * caller, so that a caller with a secret message can clear it once at its end
  * instead of after every block. */
@@ -363,10 +376,9 @@ static void hmac_sha256_pass(const uint8_t key_block[64], uint8_t mask, const ui
     wipe(&ctx, sizeof ctx);
 }
 
-neura_status neura_k_digest_hmac_sha256(neura_bytes key, neura_bytes message, neura_out_bytes* out) {
-    if (!digest_fits(out)) {
-        return NEURA_NEED_CAPACITY;
-    }
+/* HMAC-SHA-256 into out->data, which has room. Out of line, so that what the
+ * compiler spills of the compression lies in this frame or below it. */
+static NEURA_OUT_OF_LINE void hmac_sha256(neura_bytes key, neura_bytes message, neura_out_bytes* out) {
     uint8_t key_block[64] = {0};
     if (key.len > 64) {
         sha256_context ctx;
@@ -385,6 +397,22 @@ neura_status neura_k_digest_hmac_sha256(neura_bytes key, neura_bytes message, ne
     digest_write(out, digest);
     wipe(key_block, sizeof key_block);
     wipe(digest, sizeof digest);
+}
+
+/* Clears the stack the call before this one used, down to HMAC_STACK bytes:
+ * the wipes above reach named variables, not the copies of message schedule
+ * and state that the compiler spilled between rounds. */
+static NEURA_OUT_OF_LINE NEURA_ON_THE_STACK void wipe_called_stack(void) {
+    uint8_t frames[HMAC_STACK];
+    wipe(frames, sizeof frames);
+}
+
+neura_status neura_k_digest_hmac_sha256(neura_bytes key, neura_bytes message, neura_out_bytes* out) {
+    if (!digest_fits(out)) {
+        return NEURA_NEED_CAPACITY;
+    }
+    hmac_sha256(key, message, out);
+    wipe_called_stack();
     return NEURA_OK;
 }
 

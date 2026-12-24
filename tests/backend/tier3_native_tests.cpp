@@ -910,7 +910,21 @@ NEURA_TEST(tier3, dead_and_live_slots_share_no_entry_flag) {
                             "slots that share a flag at function " + std::to_string(function) + " block " +
                                 std::to_string(entry.block) + " are all dead or all live");
             }
-            if (dead_class && live_class) ++separated;
+            if (!dead_class || !live_class) continue;
+            ++separated;
+            // The verifier takes the facts as they are, and refuses one class.
+            const auto built = t3::build(image, *resolved.region, true);
+            check(built.program != nullptr, "the program builds and verifies: " + built.reason);
+            auto merged = *resolved.region;
+            for (auto& flag : merged.entries.at(static_cast<std::size_t>(&entry - resolved.region->entries.data())).flags) {
+                if (flag > 1 && flag != nvm::tier2::Region::flag_unknown) flag = 2;
+            }
+            auto broken = built.program->ir;
+            broken.region = &merged;
+            const auto violations = t3::verify(image, broken);
+            check(std::ranges::any_of(violations, [](const auto& text) {
+                return text.starts_with("V3") && text.find("one initialized flag") != std::string::npos;
+            }), "V3 refuses a flag that a dead and a live slot share");
         }
     }
     check(separated != 0, "the loop has a dead and a live class of flags at one entry");

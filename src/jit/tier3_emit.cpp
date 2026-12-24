@@ -249,9 +249,9 @@ public:
             // A forward edge is skipped when no step has to be added on it.
             if (empty_[b] && !flushes_[blocks[b].preds[0]] && pending_in[b] != 0) empty_[b] = false;
         }
-        next_.assign(blocks.size(), 0);
+        next_block_.assign(blocks.size(), 0);
         for (auto b = static_cast<std::uint32_t>(blocks.size()), next = b; b-- > 0;) {
-            next_[b] = next;
+            next_block_[b] = next;
             if (empty_[b]) block_labels_[b] = block_labels_[blocks[b].succs[0]];
             else next = b;
         }
@@ -291,7 +291,7 @@ public:
                     a_.mov(S64, book(2), memo_->key);
                     a_.mov(S64, book(3), memo_->tally);
                 }
-                if (landing(block.succs[0]) != next_[b]) a_.jmp(block_labels_[block.succs[0]]);
+                if (landing(block.succs[0]) != next_block_[b]) a_.jmp(block_labels_[block.succs[0]]);
             }
         }
 
@@ -612,7 +612,7 @@ private:
     // instruction, the predecessor adds them before its branch (flushes_).
     std::vector<bool> empty_, flushes_;
     // The next block in the layout that has code.
-    std::vector<std::uint32_t> next_;
+    std::vector<std::uint32_t> next_block_;
 
     std::uint32_t landing(std::uint32_t b) const { return empty_[b] ? l_.function.blocks[b].succs[0] : b; }
 
@@ -999,9 +999,9 @@ private:
     }
 
     void branch(Cond cc, std::uint32_t taken, std::uint32_t other) {
-        if (landing(other) == next_[block_]) {
+        if (landing(other) == next_block_[block_]) {
             a_.jcc(cc, block_labels_[taken]);
-        } else if (landing(taken) == next_[block_]) {
+        } else if (landing(taken) == next_block_[block_]) {
             a_.jcc(x64::invert(cc), block_labels_[other]);
         } else {
             a_.jcc(cc, block_labels_[taken]);

@@ -3396,7 +3396,7 @@ NEURA_TEST(tier3, an_inverted_nest_keeps_every_value_where_its_paths_meet) {
     }
     check(inverted >= 3, "the program's loops are inverted: " + std::to_string(inverted));
     for (const auto after : {1U, 7U}) {
-        for (const auto* mode : {"nest", "search", "last", "none", "fail"}) {
+        for (const auto* mode : {"nest", "search", "last", "none", "chain", "fail"}) {
             nvm::TierCache cache(image, native_options(after, true));
             const auto label = std::string(mode) + " after " + std::to_string(after);
             compare_with_tier_0(image, cache, label, {mode, "9"});
@@ -3407,6 +3407,26 @@ NEURA_TEST(tier3, an_inverted_nest_keeps_every_value_where_its_paths_meet) {
             }
         }
     }
+}
+
+NEURA_TEST(tier3, inverting_many_loops_writes_each_state_a_few_times_at_most) {
+    // Eight loops in a row: a repair for each loop on its own would write
+    // the states after them once per loop.
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "loop-inversion.nra"});
+    nvm::TierCache cache(image, native_options());
+    run_captured(image, limits_at(2, &cache), std::nullopt, {"chain", "9"});
+    bool many = false;
+    for (auto& built : build_all(image, cache)) {
+        if (!built.result.program) continue;
+        auto& f = built.result.program->ir;
+        d3::Counts counts;
+        const auto before = f.states.size();
+        if (!d3::invert_loops(f, counts)) continue;
+        many = many || counts["loop.inverted"] >= 8;
+        check(f.states.size() <= 3 * before, "states " + std::to_string(before) + " to " + std::to_string(f.states.size()));
+    }
+    check(many, "one function has all eight loops inverted");
 }
 
 // --- Branches decided before their paths join --------------------------------------------------------------

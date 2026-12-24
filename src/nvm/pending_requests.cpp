@@ -1,11 +1,15 @@
 #include "driver.hpp"
 
+#include "platform/blocking_hook.hpp"
+
 #include "providers.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <climits>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <thread>
 
@@ -692,7 +696,8 @@ public:
         throw std::logic_error("a Windows handle wait needs Win32");
     }
 
-    void wait(int timeout_ms, [[maybe_unused]] IoBackend backend) {
+    // Not inlined: see wait_without_thread.
+    [[gnu::noinline]] void wait(int timeout_ms, [[maybe_unused]] IoBackend backend) {
         if (descriptors_.empty()) return;
 #ifdef __linux__
         if (backend == IoBackend::Epoll) {
@@ -1093,6 +1098,12 @@ void PendingRequests::check(int timeout_ms, std::optional<std::uint64_t> only) {
         }
     }
 #endif
+    // Probing one cancellation must not rewrite a full epoll set. A
+    // level-triggered poll on one descriptor has the same ready/failure mask.
+    check_sources(timeout_ms, only, only && backend_ == IoBackend::Epoll ? IoBackend::Poll : backend_);
+}
+
+void PendingRequests::check_sources(int timeout_ms, std::optional<std::uint64_t> only, IoBackend backend) {
     struct Check {
         Entry* entry;
         std::optional<std::size_t> native_index{};
@@ -1133,9 +1144,7 @@ void PendingRequests::check(int timeout_ms, std::optional<std::uint64_t> only) {
             }
         }
     }
-    // Probing one cancellation must not rewrite a full epoll set. A
-    // level-triggered poll on one descriptor has the same ready/failure mask.
-    native.wait(timeout_ms, only && backend_ == IoBackend::Epoll ? IoBackend::Poll : backend_);
+    native.wait(timeout_ms, backend);
     for (auto* work : live) work->run();
     for (auto& check : checks) {
         check.ready = check.native_index ? native.ready(*check.native_index) : !check.external || check.external->take();
@@ -1223,9 +1232,64 @@ std::vector<PendingRequests::Done> PendingRequests::poll() {
     return collect();
 }
 
+namespace {
+
+// A run that has waited on its event loop may go on on another thread, and a
+// compiler may keep the address of a thread_local, that of errno included, for
+// a whole function. So the wait and what follows it are calls of their own.
+#if defined(_MSC_VER) && !defined(__clang__)
+__declspec(noinline)
+#else
+[[gnu::noinline]]
+#endif
+platform::Waited wait_without_thread(std::span<const platform::DescriptorWait> waits,
+                                     platform::WaitClock::time_point until) noexcept {
+    return platform::wait_descriptors(waits, until);
+}
+
+} // namespace
+
+bool PendingRequests::wait_on_event_loop(std::optional<std::int64_t> clock_deadline) {
+#ifdef __linux__
+    if (platform::current_blocking_hook() == nullptr || clock_.virtual_time() || background_live()) return false;
+    constexpr std::size_t most = 64;
+    std::array<platform::DescriptorWait, most> waits;
+    if (entries_.size() > most) return false;
+    std::size_t count = 0;
+    auto earliest = clock_deadline.value_or(none);
+    for (const auto& [sequence, entry] : entries_) {
+        const auto* posix = std::get_if<PosixWait>(&entry.operation.wait_source);
+        if (entry.answer || entry.operation.wake_at || !posix || !posix->exclusive) return false;
+        const auto current = posix->current();
+        if (current.descriptor < 0) return false;
+        waits[count++] = {static_cast<int>(current.descriptor), poll_events(current.events)};
+        earliest = std::min(earliest, entry.operation.deadline);
+    }
+    if (count == 0 && earliest == none) return false;
+    auto until = platform::WaitClock::time_point::max();
+    if (earliest != none) {
+        const auto now = clock_.now();
+        if (earliest <= now) return false;
+        const auto start = platform::WaitClock::now();
+        const std::chrono::nanoseconds left(earliest - now);
+        if (left < until - start) until = start + left;
+    }
+    if (wait_without_thread(std::span(waits).first(count), until) == platform::Waited::NotHere) return false;
+    // One look at them all, as after a wait on this thread: what is ready by
+    // now is attempted in the order of the requests.
+    check_sources(0, std::nullopt, IoBackend::Poll);
+    return true;
+#else
+    (void)clock_deadline;
+    return false;
+#endif
+}
+
 std::vector<PendingRequests::Done> PendingRequests::wait(std::optional<std::int64_t> clock_deadline) {
+    if (wait_on_event_loop(clock_deadline)) return collect();
     check(0);
     if (auto done = collect(); !done.empty()) return done;
+    if (!clock_.virtual_time()) platform::before_blocking();
     auto earliest = clock_deadline.value_or(none);
     bool has_native_wait = false;
     bool retry_soon = false;

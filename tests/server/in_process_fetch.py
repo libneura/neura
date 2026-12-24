@@ -11,6 +11,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+import platform
 import socket
 import struct
 import subprocess
@@ -19,7 +20,7 @@ import threading
 import time
 
 import server_host_test
-from server_host_test import Host, check, request
+from server_host_test import Host, check, metric, request
 
 LIMIT = 16
 # Every step below ends by itself; the bound only keeps a failure short.
@@ -180,6 +181,46 @@ def test_slot_reuse(args, image, origin, *options):
         check(time.monotonic() - started < PATIENCE / 2, f"{name}: a slow stop")
 
 
+def test_loop_waits(args, image, origin):
+    """One event loop serves requests that all wait for their fetches at once,
+    without a thread for each, and others meanwhile."""
+    options = ("--isolation=in-process", "--scheduler=reference", "--in-process-executors", "1")
+    host = start(args, image, origin, "--admin-listen", "127.0.0.1:0", *options, workers=40)
+    try:
+        origin.expect(32 * 3 + 1)
+        with ThreadPoolExecutor(32) as clients:
+            waiting = [clients.submit(answer, host, "/hold?3") for _ in range(32)]
+            with origin.changed:
+                check(origin.changed.wait_for(lambda: origin.arrived == 32 * 3, PATIENCE),
+                      f"loop waits: {origin.arrived} fetches arrived")
+            check(answer(host, "/echo?2") == (200, "own 2 busy 0 other 0"), "loop waits: a request beside those")
+            admin = host.ports["admin"]
+            handoffs = metric(admin, 'neura_inproc_executor_handoffs_total{cause="wait"}')
+            suspensions = metric(admin, "neura_inproc_executor_suspensions_total")
+            check(answer(host, "/hold?1") == (200, "own 1 busy 0 other 0"), "loop waits: the last fetch")
+            answers = [one.result() for one in waiting]
+        check(answers == [(200, "own 3 busy 0 other 0")] * 32, f"loop waits: {answers}")
+        if platform.machine() == "x86_64":  # Elsewhere a request has no stack of its own.
+            check(handoffs == 0 and suspensions >= 32,
+                  f"loop waits: {handoffs} loops given away, {suspensions} waits without a thread")
+    finally:
+        host.stop()
+    # Exchanges with a thread, as TLS needs, here to a port where nothing
+    # listens: the run keeps its own thread, and each ends with its failure.
+    closed = socket.socket()
+    closed.bind(("127.0.0.1", 0))
+    secure = f"https://127.0.0.1:{closed.getsockname()[1]}"
+    host = Host(args, image, "--allow-http-client=" + secure, "--config", "fetch.origin=" + secure,
+                "--no-startup-check", *options)
+    try:
+        with ThreadPoolExecutor(4) as clients:
+            answers = list(clients.map(lambda _: answer(host, "/echo?3"), range(8)))
+        check(answers == [(200, "own 0 busy 0 other 3")] * 8, f"loop waits: exchanges with threads: {answers}")
+    finally:
+        host.stop()
+        closed.close()
+
+
 def frame(kind, flags, stream, body=b""):
     return struct.pack(">I", len(body))[1:] + bytes([kind, flags]) + struct.pack(">I", stream) + body
 
@@ -225,6 +266,12 @@ def main():
                 print("--", *options, flush=True)
                 test_budgets(args, image, origin, *options)
                 test_slot_reuse(args, image, origin, *options)
+        for scheduler in ("reference", "parallel"):
+            options = ("--isolation=in-process", f"--scheduler={scheduler}", "--in-process-executors", "2")
+            print("--", *options, flush=True)
+            test_budgets(args, image, origin, *options)
+            test_slot_reuse(args, image, origin, *options)
+        test_loop_waits(args, image, origin)
         # The reference scheduler sees a cancel while it waits only at the deadline.
         if args.http2:
             test_reset_stream(args, image, origin, "--isolation=in-process", "--scheduler=parallel")

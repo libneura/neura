@@ -15,6 +15,7 @@
 #include <mutex>
 #include <optional>
 #include <pthread.h>
+#include <span>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <system_error>
@@ -74,7 +75,7 @@ protected:
 // `left`) and for the loop's owner while it is suspended.
 class Run final : public platform::BlockingHook {
 public:
-    enum class Wait : std::uint8_t { None, Descriptor, Unpark };
+    enum class Wait : std::uint8_t { None, Descriptor, Several, Unpark };
 
     explicit Run(Connection& connection) : connection_(connection) {}
 
@@ -84,9 +85,15 @@ public:
     }
     platform::Waited wait_descriptor(int number, short wanted, Clock::time_point until) noexcept override {
         if (stack == nullptr || stays_) return platform::Waited::NotHere;
-        descriptor = number;
-        events = wanted;
+        single = {number, wanted};
+        descriptors = {&single, 1};
         return suspend(Wait::Descriptor, until);
+    }
+    platform::Waited wait_descriptors(std::span<const platform::DescriptorWait> waits,
+                                      Clock::time_point until) noexcept override {
+        if (stack == nullptr || stays_) return platform::Waited::NotHere;
+        descriptors = waits; // On the request's stack, which keeps them.
+        return suspend(Wait::Several, until);
     }
     bool prepare_park() noexcept override {
         if (stack == nullptr || stays_) return false;
@@ -124,8 +131,8 @@ public:
     bool left = false; // The loop has been given away.
     // What a suspended request waits for, and how that ended.
     Wait wait = Wait::None;
-    int descriptor = -1;
-    short events = 0;
+    platform::DescriptorWait single;
+    std::span<const platform::DescriptorWait> descriptors; // Of a wait for descriptors.
     Clock::time_point until{};
     platform::Waited ended = platform::Waited::NotHere;
     bool listed = false; // In the loop's `suspended` or `parked`, by `wait`.
@@ -339,6 +346,7 @@ constexpr std::uint64_t wake_id = 0;
 // In an identifier: the event is for what the connection's request waits
 // for, not for its socket. No table has so many slots.
 constexpr std::uint64_t request_bit = std::uint64_t{1} << 31;
+constexpr std::uint64_t several_bit = std::uint64_t{1} << 30; // With it: of a wait for several descriptors.
 
 struct Loop {
     Loop() : epoll(::epoll_create1(EPOLL_CLOEXEC), "create an epoll descriptor"),
@@ -537,7 +545,10 @@ private:
                 if (id == wake_id) {
                     drain(loop, now);
                 } else if ((id & request_bit) != 0) {
-                    if (auto* connection = loop.connections.find(id & ~request_bit)) descriptor_ready(loop, *connection);
+                    if (auto* connection = loop.connections.find(id & ~(request_bit | several_bit))) {
+                        const bool several = (id & several_bit) != 0;
+                        descriptor_ready(loop, *connection, several ? Run::Wait::Several : Run::Wait::Descriptor);
+                    }
                 } else if (auto* connection = loop.connections.find(id)) {
                     readable(loop, *connection, now);
                 }
@@ -627,8 +638,7 @@ private:
         }
         while (!loop.suspended.empty() && loop.suspended.first()->due <= now) {
             auto& connection = *loop.suspended.first();
-            epoll_event event{};
-            (void)::epoll_ctl(loop.epoll.get(), EPOLL_CTL_DEL, connection.run.descriptor, &event);
+            forget(loop, connection.run.descriptors);
             resume(loop, connection, platform::Waited::TimedOut);
         }
         while (!loop.parked.empty() && loop.parked.first()->due <= now) {
@@ -686,8 +696,11 @@ private:
         loop.unparked_now.clear();
     }
 
-    void descriptor_ready(Loop& loop, Connection& connection) {
-        if (connection.state == Connection::State::Suspended && connection.run.wait == Run::Wait::Descriptor) {
+    // `wait` is the kind of wait that the descriptor was watched for. Of
+    // several, the ones that did not end the wait are still watched, and may
+    // report during a later one.
+    void descriptor_ready(Loop& loop, Connection& connection, Run::Wait wait) {
+        if (connection.state == Connection::State::Suspended && connection.run.wait == wait) {
             resume(loop, connection, platform::Waited::Ready);
         }
     }
@@ -697,15 +710,21 @@ private:
         auto& run = connection.run;
         loop.suspensions.store(loop.suspensions.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
         connection.state = Connection::State::Suspended;
-        if (run.wait == Run::Wait::Descriptor) {
+        if (run.wait != Run::Wait::Unpark) {
             // Reported once. The descriptor then stays with epoll, asleep, for
             // the next wait of whichever request has it; closing it removes it.
-            epoll_event event{};
-            event.events = static_cast<std::uint32_t>(run.events) | EPOLLONESHOT; // EPOLLIN is POLLIN, and so on.
-            event.data.u64 = connection.id | request_bit;
+            const auto id = connection.id | request_bit | (run.wait == Run::Wait::Several ? several_bit : 0);
             const auto epoll = loop.epoll.get();
-            if (::epoll_ctl(epoll, EPOLL_CTL_MOD, run.descriptor, &event) != 0 &&
-                (errno != ENOENT || ::epoll_ctl(epoll, EPOLL_CTL_ADD, run.descriptor, &event) != 0)) {
+            for (std::size_t i = 0; i < run.descriptors.size(); ++i) {
+                const auto& wait = run.descriptors[i];
+                epoll_event event{};
+                event.events = static_cast<std::uint32_t>(wait.events) | EPOLLONESHOT; // EPOLLIN is POLLIN, and so on.
+                event.data.u64 = id;
+                if (::epoll_ctl(epoll, EPOLL_CTL_MOD, wait.descriptor, &event) == 0 ||
+                    (errno == ENOENT && ::epoll_ctl(epoll, EPOLL_CTL_ADD, wait.descriptor, &event) == 0)) {
+                    continue;
+                }
+                forget(loop, run.descriptors.first(i));
                 resume(loop, connection, platform::Waited::NotHere);
                 return;
             }
@@ -718,8 +737,15 @@ private:
         loop.asleep.store(loop.asleep.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
     }
 
+    static void forget(Loop& loop, std::span<const platform::DescriptorWait> descriptors) {
+        epoll_event event{};
+        for (const auto& wait : descriptors) {
+            (void)::epoll_ctl(loop.epoll.get(), EPOLL_CTL_DEL, wait.descriptor, &event);
+        }
+    }
+
     static WaitList& list_of(Loop& loop, const Run& run) {
-        return run.wait == Run::Wait::Descriptor ? loop.suspended : loop.parked;
+        return run.wait == Run::Wait::Unpark ? loop.parked : loop.suspended;
     }
 
     static void unlist(Loop& loop, Connection& connection) {

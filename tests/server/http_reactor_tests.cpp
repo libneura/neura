@@ -1009,6 +1009,8 @@ void busy_loops_share() {
 using neura::platform::Waited;
 using neura::platform::WaitPoint;
 using neura::platform::wait_descriptor;
+using neura::platform::DescriptorWait;
+using neura::platform::wait_descriptors;
 
 class Event {
 public:
@@ -1175,6 +1177,79 @@ void timeouts_without_threads() {
     busy.expect(ok("/busy"), "the long request");
     again.ask("/again", "descriptors that are used again");
     again.ask("/closed", "a descriptor that is not open");
+}
+
+// A request waits for any of several descriptors, or for the time alone. Those
+// that did not end a wait may report later: neither the next wait of one kind
+// nor the next request of the connection takes that for its own.
+void waits_for_several() {
+    std::vector<Event> events(6);
+    std::atomic<std::uint64_t> woken{0};
+    const auto any = [&](std::span<const DescriptorWait> waits, std::chrono::milliseconds time) {
+        const auto result = wait_descriptors(waits, ConnectionClock::now() + time);
+        ++woken;
+        return result;
+    };
+    Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        std::string seen;
+        if (head.target == "/any") {
+            std::vector<DescriptorWait> waits;
+            for (const auto& event : events) waits.push_back({event.get(), POLLIN});
+            const auto end = ConnectionClock::now() + 10s;
+            while (seen.size() < events.size() && ConnectionClock::now() < end) {
+                check(any(waits, 10s) == Waited::Ready, "a wait for several descriptors timed out");
+                for (std::size_t i = 0; i < events.size(); ++i) {
+                    if (events[i].take()) seen += static_cast<char>('0' + i);
+                }
+            }
+        } else if (head.target == "/late") {
+            const Event first, second;
+            const std::array waits{DescriptorWait{first.get(), POLLIN}, DescriptorWait{second.get(), POLLIN}};
+            const auto start = ConnectionClock::now();
+            check(any(waits, 30ms) == Waited::TimedOut, "a wait for several was ready without an event");
+            check(any({}, 30ms) == Waited::TimedOut, "a wait for the time alone was ready");
+            const auto took = ConnectionClock::now() - start;
+            check(took >= 58ms && took < 3s, "a wait for several ended at the wrong time");
+            first.add();
+            second.add();
+            check(any(waits, 5s) == Waited::Ready, "descriptors that had timed out were not waited for again");
+        } else if (head.target == "/stale") {
+            // The second of two reports while the request waits for another descriptor alone.
+            const Event first, second, other;
+            const std::array waits{DescriptorWait{first.get(), POLLIN}, DescriptorWait{second.get(), POLLIN}};
+            first.add();
+            check(any(waits, 5s) == Waited::Ready, "a wait for one of two timed out");
+            second.add();
+            check(!wait_for(other.get(), POLLIN, 30ms), "a wait for one descriptor took another's event");
+        } else if (head.target == "/closed") {
+            const Event open;
+            const std::array waits{DescriptorWait{open.get(), POLLIN}, DescriptorWait{1 << 20, POLLIN}};
+            check(any(waits, 5s) == Waited::NotHere, "a wait for several with no descriptor");
+            open.add();
+            check(wait_for(open.get(), POLLIN, 5s), "a descriptor whose wait had failed");
+        } else if (head.target == "/thread") {
+            before_blocking();
+            check(any({}, 5s) == Waited::NotHere, "a wait took a thread's request away");
+        }
+        answer(writer, head.target + seen);
+    });
+    const Client client(server.port());
+    const Client other(server.port());
+    client.send(get("/any") + get("/after"));
+    std::string expected = "/any";
+    for (const int next : {4, 0, 5, 1, 3, 2}) {
+        const auto before = woken.load();
+        events[static_cast<std::size_t>(next)].add();
+        server.wait_until([&](const auto&) { return woken > before; }, "an event did not end the wait");
+        other.ask("/other", "beside a wait for several");
+        expected += std::to_string(next);
+    }
+    client.expect(ok(expected) + ok("/after"), "a wait for several");
+    check(server.stats().handed_over == 0, "a wait for several gave its loop away");
+    for (int round = 0; round < 5; ++round) {
+        for (const char* target : {"/late", "/stale", "/closed", "/other"}) client.ask(target, "waits for several");
+    }
+    client.ask("/thread", "a wait for several after blocking");
 }
 
 // Requests take turns on a stack each while their exceptions are thrown, held
@@ -1437,6 +1512,7 @@ int main(int argc, char** argv) {
         {"waits without threads", waits_without_threads},
         {"new requests beside resumed ones", new_requests_beside_resumed_ones},
         {"timeouts without threads", timeouts_without_threads},
+        {"waits for several", waits_for_several},
         {"exceptions across waits", exceptions_across_waits},
         {"waits after blocking", waits_after_blocking},
         {"handing over between requests", handing_over_between_requests},
@@ -1450,8 +1526,9 @@ int main(int argc, char** argv) {
         request_stacks = stacks;
         for (const auto& [name, run] : cases) {
             if (name.find(only) == string_view::npos) continue;
-            // These two are about the loop that is not given away.
-            if (!stacks && (name == "waits without threads" || name == "timeouts without threads")) continue;
+            // These are about the loop that is not given away.
+            if (!stacks && (name == "waits without threads" || name == "timeouts without threads" ||
+                            name == "waits for several")) continue;
             try {
                 run();
             } catch (const std::exception& error) {

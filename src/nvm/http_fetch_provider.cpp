@@ -1,5 +1,6 @@
 #include "http_fetch_provider.hpp"
 #include "client_socket.hpp"
+#include "platform/blocking_hook.hpp"
 #include "platform/socket.hpp"
 #include "sigpipe_guard.hpp"
 
@@ -1532,6 +1533,8 @@ void leave_fetches(StandardServices::Tables& tables) {
 
 namespace {
 void start_thread(FetchJobs::Job& job, const std::shared_ptr<FetchState>& state, Hops hops) {
+    // The end of the run joins the thread, and nothing gives an event loop away there.
+    platform::before_blocking();
     state->wakeup.open();
     job.thread = std::thread([state, hops = std::move(hops)]() mutable {
         HostCompletion answer;
@@ -1706,7 +1709,9 @@ class FetchOperation {
 #ifdef _WIN32
         return operation->state_->wakeup.wait_source();
 #else
-        return PosixWait{{}, [state = operation->state_] { return state->interest(); }};
+        PosixWait wait{{}, [state = operation->state_] { return state->interest(); }};
+        wait.exclusive = true;
+        return wait;
 #endif
     }
 };

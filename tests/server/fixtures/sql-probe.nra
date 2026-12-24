@@ -20,10 +20,6 @@
 //   GET  /blob?N      a statement that builds a blob of N bytes in the host: its length, or the error's code
 //   GET  /repeat?N    PostgreSQL: a row with a text of N bytes: its length, or the error's code
 //   GET  /two         holds a connection and acquires a second: the second acquire's error code
-//   GET or POST /turns?N  leases a connection N times in turn, each after the last was closed: the sum of the N
-//                     statements' answers. A body is left unread
-//   GET  /late        acquires a connection that is closed only after the response has been sent, and logs what
-//                     closing it returned
 //   GET  /many        pages a cursor over 1,000 rows of 50 short text columns: the rows it read
 import Std.App as app;
 import Std.Core.Error as errors;
@@ -39,19 +35,6 @@ import * from Std.Core.Unit;
 let SqlProbe = module:program.Entry (
     export let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
-    /// @brief A connection that outlives its request's handler.
-    const Kept = class (
-        /// @brief The connection, once the handler has acquired it.
-        export let connection: sql.Connection? = Optional<sql.Connection>.None;
-
-        /// @brief Holds no connection yet.
-        export const init = func() {
-        };
-
-        /// @brief Whether a connection is held.
-        export override const to_string = func -> string => "Kept";
-    );
-
     /// @brief Serves one request with the pool "main".
     let serve = func(context: app.Context) -> Result<Unit> {
         match (context.sql_pool("main")) {
@@ -60,40 +43,10 @@ let SqlProbe = module:program.Entry (
             },
             Result.Ok(pool) => {
                 last database = optional.value_or<string>(context.config("probe.db"), "sqlite");
-                last kept = new Kept();
-                last served = context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> =>
-                    if (request.path == "/late") keep(pool, kept) else route(context, pool, database, request)));
-                match (kept.connection) {
-                    Optional.Some(connection) => {
-                        context.log(app.LogLevel.Info, "late close: " + match (connection.close()) {
-                            Result.Ok(_) => "closed",
-                            Result.Err(problem) => code_of(problem),
-                        });
-                    },
-                    Optional.None => {},
-                }
-                return served;
+                return context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> =>
+                    route(context, pool, database, request)));
             },
         }
-    };
-
-    /// @brief Acquires a connection and leaves it to be closed after the response.
-    let keep = func(pool: sql.Pool, kept: Kept) -> Result<app.Response> {
-        match (pool.acquire()) {
-            Result.Err(problem) => {
-                return Result<app.Response>.Err(problem);
-            },
-            Result.Ok(connection) => {
-                kept.connection = Optional<sql.Connection>.Some(connection);
-                return Result<app.Response>.Ok(app.text(200, "kept"));
-            },
-        }
-    };
-
-    /// @brief The code of an error that has one, and its message otherwise.
-    let code_of = func(problem: errors.Error) -> string => match (problem) {
-        errors.Error.Custom(detail) => detail.code(),
-        _ => errors.message(problem),
     };
 
     /// @brief The probe of the request's path.
@@ -194,24 +147,6 @@ let SqlProbe = module:program.Entry (
                 },
             }
         }
-        if (request.path == "/turns") {
-            last turns = match (integers.parse(request.query)) {
-                Result.Ok(number) => number,
-                Result.Err(_) => 0,
-            };
-            let total: int64 = 0;
-            for (let i in 0 .. turns) {
-                match (pool.query_one("SELECT 2 AS n")) {
-                    Result.Err(problem) => {
-                        return Result<app.Response>.Err(problem);
-                    },
-                    Result.Ok(row) => {
-                        total += result_or(row.int64("n"), 0);
-                    },
-                }
-            }
-            return Result<app.Response>.Ok(app.text(200, total.to_string()));
-        }
         if (request.path == "/many") {
             let columns = "";
             for (let i = 0; i < 50; i += 1) {
@@ -271,12 +206,6 @@ let SqlProbe = module:program.Entry (
             };
         }
         return Result<app.Response>.Ok(app.text(404, "not found"));
-    };
-
-    /// @brief The value, or `other` for an error.
-    let result_or = func(outcome: Result<int64>, other: int64) -> int64 => match (outcome) {
-        Result.Ok(value) => value,
-        Result.Err(_) => other,
     };
 
     /// @brief Leaves session state behind on a lease taken in the given way.

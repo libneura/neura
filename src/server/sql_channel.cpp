@@ -2,8 +2,6 @@
 
 #include "nvm/providers.hpp"
 
-#include <algorithm>
-
 namespace neura::server::worker {
 
 namespace {
@@ -172,13 +170,6 @@ nvm::SqlAnswer ChannelSql::call(nvm::SqlOperation operation, const std::vector<n
     if (body.size() + 8 + frame_header_bytes > default_frame_bytes) {
         return failed(nvm::host_error::too_large, "the statement and its parameters exceed the channel's 1 MiB frame");
     }
-    if (operation == nvm::SqlOperation::Release && arguments.size() == 1) {
-        const auto held = std::find(leases_.begin(), leases_.end(), arguments[0].bits);
-        if (held != leases_.end()) {
-            leases_.erase(held);
-            if (post_ && post_(body)) return nvm::SqlAnswer{nvm::HostCompletion::ok(), {}};
-        }
-    }
     std::uint32_t code = 0;
     const auto payload = transport_(body, code);
     if (!payload) {
@@ -186,9 +177,6 @@ nvm::SqlAnswer ChannelSql::call(nvm::SqlOperation operation, const std::vector<n
     }
     auto answer = decode_sql_answer(*payload);
     if (!answer) return failed(nvm::host_error::connection_reset, "malformed SQL answer");
-    if (operation == nvm::SqlOperation::Acquire && answer->completion.success) {
-        leases_.push_back(answer->completion.value.bits);
-    }
     return std::move(*answer);
 }
 

@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <map>
 #include <set>
 
 namespace neura::testing {
@@ -166,6 +167,40 @@ NEURA_TEST(tier3, inlined_calls_match_tier_0_at_every_frame_and_step_limit) {
         }
         check(!thresholds_kept() || cache.statistics().native_inlined > 0, label + ": calls were inlined");
     }
+}
+
+// Inlined code tests an entry's kind and type with the type test of the
+// caller, or of an earlier callee, that is the same: value numbering then
+// knows a check that was made before for the same one.
+NEURA_TEST(tier3, inlined_callees_share_the_equal_type_tests) {
+    if (!programs_run() || !thresholds_kept()) return;
+    const auto image = inline_image(environment);
+    std::size_t sharing = 0;
+    for (const auto* mode : {"single", "dispatch", "closure"}) {
+        nvm::TierCache cache(image, inline_options());
+        compare_with_tier_0(image, cache, mode, {mode, "40"});
+        for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+            const auto* ir = native_ir(cache, function);
+            if (ir == nullptr) continue;
+            for (auto test = ir->type_tests.begin(); test != ir->type_tests.end(); ++test) {
+                check(std::find(ir->type_tests.begin(), test, *test) == test,
+                      std::string(mode) + ": the type tests of function " + std::to_string(function) + " differ");
+            }
+            // The functions whose code uses each test.
+            std::map<std::uint64_t, std::set<std::uint32_t>> users;
+            for (const auto& block : ir->blocks) {
+                for (const auto id : block.insts) {
+                    const auto& in = ir->insts[id];
+                    if (in.op == t3::Op::CheckKind || in.op == t3::Op::TestKind) users[in.imm].insert(in.origin_function);
+                }
+            }
+            for (const auto& [test, functions] : users) {
+                check(test < ir->type_tests.size(), std::string(mode) + ": a check names a type test");
+                if (functions.size() > 1) ++sharing;
+            }
+        }
+    }
+    check(sharing > 0, "some type test is used by the code of two functions");
 }
 
 NEURA_TEST(tier3, a_native_activation_is_entered_with_exactly_room_for_its_inlined_frames) {

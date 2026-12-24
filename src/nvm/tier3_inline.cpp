@@ -647,7 +647,14 @@ private:
         const auto oe = static_cast<std::uint32_t>(f.exits.size());
         const auto od = static_cast<std::uint32_t>(f.dispatch_tables.size());
         const auto op = static_cast<std::uint32_t>(f.programs.size());
-        const auto ot = static_cast<std::uint32_t>(f.type_tests.size());
+        // The callee's type tests, each as the equal one `f` has already:
+        // equal checks of one entry then have one key in value numbering.
+        std::vector<std::uint32_t> tests;
+        for (const auto& test : g.type_tests) {
+            const auto found = std::find(f.type_tests.begin(), f.type_tests.end(), test);
+            tests.push_back(static_cast<std::uint32_t>(found - f.type_tests.begin()));
+            if (found == f.type_tests.end()) f.type_tests.push_back(test);
+        }
         const auto entry = g.entries.front().ir_block;
 
         // What the callee's entry values are here: the arguments for its
@@ -718,13 +725,11 @@ private:
             // kernels see the caller's K, which does not change in it.
             if ((in.op == Op::Budget || in.op == Op::TextRun) && in.operands[1] == none) in.operands[1] = kernel;
             if (in.op == Op::Return && in.operands[2] == none) in.operands[2] = kernel;
-            // The callee's type tests follow the caller's.
-            if (in.op == Op::CheckKind || in.op == Op::TestKind) in.imm += ot;
+            if (in.op == Op::CheckKind || in.op == Op::TestKind) in.imm = tests.at(in.imm);
             f.insts.push_back(std::move(in));
         }
         f.exits.insert(f.exits.end(), g.exits.begin(), g.exits.end());
         f.dispatch_tables.insert(f.dispatch_tables.end(), g.dispatch_tables.begin(), g.dispatch_tables.end());
-        f.type_tests.insert(f.type_tests.end(), g.type_tests.begin(), g.type_tests.end());
         for (const auto& [program, table] : g.dispatch_origins) f.dispatch_origins.emplace_back(program + op, table);
         f.programs.insert(f.programs.end(), g.programs.begin(), g.programs.end());
         f.call_frames.insert(g.call_frames.begin(), g.call_frames.end());

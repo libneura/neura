@@ -71,11 +71,12 @@ bool same_name(std::string_view a, std::string_view b) {
     return true;
 }
 
-bool valid_fields(const std::vector<Header>& headers) {
-    for (const auto& header : headers) {
-        if (header.name.empty()) return false;
-        for (const char c : header.name) if (!token_char(c)) return false;
-        for (const char c : header.value) {
+bool valid_fields(const FieldView& fields) {
+    for (std::size_t i = 0; i < fields.count; ++i) {
+        const auto [name, value] = fields[i];
+        if (name.empty()) return false;
+        for (const char c : name) if (!token_char(c)) return false;
+        for (const char c : value) {
             const auto byte = static_cast<unsigned char>(c);
             if ((byte < 0x20 && byte != '\t') || byte == 0x7f) return false;
         }
@@ -219,6 +220,10 @@ public:
 
     StreamStatus start(int status, const std::vector<Header>& headers,
                        std::optional<std::uint64_t> length) override {
+        return start_fields(status, FieldView::of(headers), length);
+    }
+
+    StreamStatus start_fields(int status, const FieldView& fields, std::optional<std::uint64_t> length) override {
         if (started_) return fail();
         started_ = true;
         // A response that starts within the host's margin of the deadline, or
@@ -230,7 +235,7 @@ public:
             deadline_ = ConnectionClock::now() + late_response_window;
         }
         const bool no_content = status == 204 || status == 304;
-        if (status < 200 || status > 599 || !valid_fields(headers) ||
+        if (status < 200 || status > 599 || !valid_fields(fields) ||
             ((no_content || status == 205) && length && *length != 0)) {
             invalid_ = true;
             (void)close_with_status(stream_, 500, ConnectionEnd::ResponseClosed);
@@ -241,7 +246,10 @@ public:
         chunked_ = !no_content && !length;
         const bool coalesce = !chunked_ && !suppress_ && *length_ != 0 && *length_ <= coalesce_bytes;
         std::size_t reserve_bytes = 96 + (coalesce ? static_cast<std::size_t>(*length_) : 0);
-        for (const auto& header : headers) reserve_bytes += header.name.size() + header.value.size() + 4;
+        for (std::size_t i = 0; i < fields.count; ++i) {
+            const auto [name, value] = fields[i];
+            reserve_bytes += name.size() + value.size() + 4;
+        }
         pending_.clear();
         if (pending_.capacity() < reserve_bytes) pending_.reserve(reserve_bytes);
         auto& head = pending_;
@@ -252,11 +260,12 @@ public:
         head.push_back(' ');
         head.append(reason_phrase(status));
         head.append("\r\n");
-        for (const auto& header : headers) {
-            if (framing_field(header.name)) continue;
-            head.append(header.name);
+        for (std::size_t i = 0; i < fields.count; ++i) {
+            const auto [name, value] = fields[i];
+            if (framing_field(name)) continue;
+            head.append(name);
             head.append(": ");
-            head.append(header.value);
+            head.append(value);
             head.append("\r\n");
         }
         if (chunked_) {

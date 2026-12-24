@@ -228,6 +228,11 @@ public:
     virtual ~HostService() = default;
     virtual const HostSignature& signature() const = 0;
     virtual HostCompletion invoke(const HostRequest& request) = 0;
+    // As `completion = invoke(request)`, where `completion` still holds an
+    // earlier answer. A service that every request of a server calls fills it
+    // in place, so that its strings and lists keep their storage. Nothing of
+    // the earlier answer may remain in the value.
+    virtual void answer(const HostRequest& request, HostCompletion& completion) { completion = invoke(request); }
 
     // Whether the service overlaps: in an image with tasks, a request does
     // not hold up the other tasks. Then begin() is used instead of invoke().

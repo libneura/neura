@@ -305,31 +305,35 @@
             self.check_request(true);
             self.reject_gc_journal_epoch();
             const auto& import = self.image_.imports[exit.target];
-            HostRequest request;
+            if (self.host_kept_.empty()) self.host_kept_.resize(self.image_.imports.size());
+            auto& [request, completion] = self.host_kept_[exit.target];
             request.sequence = self.sequence_++;
             request.import = exit.target;
             auto remaining = self.limits_.max_heap_cells;
-            request.arguments.reserve(count);
+            request.arguments.resize(count);
             for (std::uint32_t i = 0; i < count; ++i) {
-                request.arguments.push_back(self.value_to_host(arguments[i], import.parameter_types[i], remaining, 0));
+                self.value_to_host(request.arguments[i], arguments[i], import.parameter_types[i], remaining, 0);
             }
             // The run waits for its host, as it does between events.
-            HostCompletion completion;
             {
                 self.pending_ = Pending{exit.target, exit.result_slot, exit.resume, exit.error_slot, exit.error_resume};
                 self.serving_in_place_ = true;
                 struct Served {
                     State& state;
+                    HostRequest& request;
                     ~Served() {
+                        request.callbacks = nullptr;
                         state.serving_in_place_ = false;
                         state.pending_.reset();
                     }
-                } const served{self};
-                completion = self.in_place_->serve_owned(request);
+                } const served{self, request};
+                self.in_place_->serve_into(request, completion);
             }
             ++self.native_counts_.host_calls;
             // complete()
             const auto word = self.completion_word(exit.target, completion);
+            const bool success = completion.success;
+            self.release_host_scratch();
             if (self.finished_) return tier3::Status::Trapped;  // a process exit: the event is ready
             // advance(), up to the first block after the request.
             self.serve_dump_request();
@@ -343,20 +347,20 @@
                                          : blocks + left;
             }
             self.tier3_room(*context);
-            *result = completion.success ? 1 : 0;
-            context->result_words[0] = completion.success ? word.value_or(0) : 0;
-            context->result_words[1] = completion.success ? 0 : word.value_or(0);
+            *result = success ? 1 : 0;
+            context->result_words[0] = success ? word.value_or(0) : 0;
+            context->result_words[1] = success ? 0 : word.value_or(0);
             if (lift::float_environment_is_default() == context->float_default) return tier3::Status::Ok;
             // The service changed the floating-point environment, which
             // decides what native code may run: the frame goes on where the
             // answer sends it, and the dispatcher looks again.
             auto frame = self.frames_.back();
             if (word) {
-                const auto slot = completion.success ? exit.result_slot : exit.error_slot;
+                const auto slot = success ? exit.result_slot : exit.error_slot;
                 frame.slots[slot] = *word;
                 frame.initialized[slot] = 1;
             }
-            tier3_leave(context, completion.success ? exit.resume : exit.error_resume);
+            tier3_leave(context, success ? exit.resume : exit.error_resume);
             return tier3::Status::Left;
         } catch (const Fault& failure) {
             self.trap(failure);

@@ -1692,6 +1692,70 @@ def test_in_process_slots(args, image):
         host.stop()
 
 
+def test_in_process_storage(args, image):
+    # A slot keeps the storage of its host requests and answers. No byte of
+    # one request may show in the next, whose fields are shorter, fewer or
+    # absent: /mirror answers with everything its request holds, and the
+    # answer has to be the one a worker of its own gives.
+    def message(fill, target, fields, length, method="POST"):
+        lines = [f"{method} /mirror?{fill * target} HTTP/1.1", "Host: localhost"]
+        lines += [f"{fill}{n}: {fill * size}" for n, size in enumerate(fields)]
+        if method == "POST":
+            lines.append(f"Content-Length: {length}")
+        return "\r\n".join(lines).encode() + b"\r\n\r\n" + fill.encode() * length
+
+    large = [message("s", 900, [700, 1, 60, 0, 300] * 4, 9000), message("t", 40, [40] * 30, 300000),
+             message("u", 3000, [], 1)]
+    # A slot is given up after a run that collected its heap, as those for
+    # the large ones do. These leave it, with its storage, to the next.
+    small = [message("a", 1, [1], 1), message("b", 0, [], 0, "GET"), message("c", 17, [0, 16, 15] * 3, 40),
+             message("d", 0, [], 0), message("e", 90, [80, 0, 1, 30], 120)]
+
+    def answer(connection, data):
+        connection.sendall(data)
+        response = http.client.HTTPResponse(connection)
+        response.begin()
+        fields = [field for field in response.getheaders() if field[0].lower() not in ("date", "x-request-id")]
+        return response.status, fields, response.read()
+
+    alone = Host(args, image, "--no-startup-check")
+    try:
+        expected = {}
+        for data in large + small:
+            with socket.create_connection(("127.0.0.1", alone.port), timeout=30) as connection:
+                expected[data] = answer(connection, data)
+                check(expected[data][0] == 200, f"a mirrored request: {expected[data][0]}")
+        lines = [dict(fields)["X-Line"] for _, fields, _ in expected.values()]
+        check(len(set(lines)) == len(lines), f"the requests differ: {len(set(lines))} of {len(lines)}")
+    finally:
+        alone.stop()
+
+    host = Host(args, image, "--isolation=in-process", "--max-workers", "1", "--max-client-workers", "1",
+                "--no-startup-check", env={**os.environ, "NEURA_TIER3_COUNTS": "1"})
+    try:
+        with socket.create_connection(("127.0.0.1", host.port), timeout=30) as first, \
+                socket.create_connection(("127.0.0.1", host.port), timeout=30) as second:
+            # Long enough for the handler to run in native code, which is what
+            # serves its host requests from kept storage.
+            for n in range(500):
+                order = [small[(n + i * (1 + n % 4)) % len(small)] for i in range(len(small))]
+                if n % 10 == 9:
+                    order.insert(2, large[n // 10 % len(large)])
+                for i, sent in enumerate(order):
+                    for connection in (first, second)[:1 + i % 2]:
+                        actual = answer(connection, sent)
+                        if actual != expected[sent]:
+                            check(False, f"round {n}: {sent[:60]!r} got {actual[0]} {actual[1]} {actual[2][:60]!r}")
+                            return
+    finally:
+        host.stop()
+    counts = [int(line.rsplit("HostCalls=", 1)[1]) for line in host.stderr().splitlines() if "HostCalls=" in line]
+    if not counts:
+        print("SKIP: this build runs no native code that could serve a request", flush=True)
+        return
+    check(sum(count >= 2 for count in counts) > 500, f"few runs served their requests in place: {len(counts)}")
+
+
 def test_in_process_connections_end(args, image):
     # The state a connection's last request left goes when the connection
     # does. That must neither harm the host, whatever ran before on the
@@ -2400,7 +2464,7 @@ def main():
              test_stream_before_body, test_http_body_adapters, test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_cut_assignment, test_stopped_worker, test_zygote_restart,
              test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check, test_host_memory_failure,
              test_in_process_resolver, test_in_process_deadline, test_in_process_static_arrays,
-             test_in_process_connections_end, test_in_process_slots, test_in_process_trap_then_close,
+             test_in_process_connections_end, test_in_process_slots, test_in_process_storage, test_in_process_trap_then_close,
              test_in_process_late_answer,
              test_in_process_admission, test_in_process_executors,
              test_in_process_waits_in_native_code, test_parallel_isolation, test_record_replay, test_without_host, test_tls,

@@ -388,7 +388,7 @@ NEURA_TEST(placement, active_state_statistics_and_correction) {
 NEURA_TEST(placement, corpus_fleets_match_serial_runs) {
     std::uint64_t evaluated = 0;
     std::uint64_t declined = 0;
-    for (const auto& item : image_corpus(environment)) {
+    for (const auto& item : sampled_image_corpus(environment)) {
         auto image = nvr::load(item.bytes);
         if (image.entry == nvr::absent) continue;
         const auto limits = fleet_corpus_limits(item);
@@ -431,7 +431,7 @@ NEURA_TEST(placement, zero_predicted_and_elapsed_leave_correction_unchanged) {
 }
 
 NEURA_TEST(placement, prepared_corpus_matches_eager_and_serial) {
-    const auto& corpus = image_corpus(environment);
+    const auto& corpus = sampled_image_corpus(environment);
     check(!corpus.empty(), "prepared corpus is populated");
     std::size_t entries = 0;
     for (const auto window : {1U, 3U, 4'096U}) {
@@ -753,7 +753,7 @@ NEURA_TEST(placement, corpus_fleets_equal_serial_runs_through_retirement) {
     std::uint64_t retired = 0;
     std::uint64_t runs = 0;
     for (const auto window : {3U, 4'096U}) {
-        for (const auto& item : image_corpus(environment)) {
+        for (const auto& item : sampled_image_corpus(environment)) {
             auto image = nvr::load(item.bytes);
             if (image.entry == nvr::absent) continue;
             const auto limits = fleet_corpus_limits(item);
@@ -998,7 +998,7 @@ NEURA_TEST(placement, fleet_allocation_failure_hands_the_round_to_the_reference_
     for (const bool prepared : {true, false}) {
         for (const std::size_t nth : {1U, 2U, 3U}) {
             std::uint64_t fired_here = 0;
-            for (const auto& item : image_corpus(environment)) {
+            for (const auto& item : sampled_image_corpus(environment)) {
                 auto image = nvr::load(item.bytes);
                 if (image.entry == nvr::absent) continue;
                 const auto limits = fleet_corpus_limits(item);

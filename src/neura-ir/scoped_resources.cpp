@@ -49,7 +49,6 @@ class ScopeCheck {
 public:
     ScopeCheck(const IrProgram& program, const PurityAnalysis& purity)
         : program_(program),
-          purity_(purity),
           walker_(program, purity, [this](Escape kind, const Span& at, const std::string& callee) {
               throw Diagnostic(at, "'" + name_ + "' is closed at the end of its 'using' block and cannot be " +
                                        how(kind, callee))
@@ -74,7 +73,6 @@ public:
 
 private:
     const IrProgram& program_;
-    const PurityAnalysis& purity_;
     EscapeWalker walker_;
 
     // The block's close is a call on the token, the last call that receives

@@ -2,9 +2,12 @@
 // mode in every tier setting, recorded and replayed). Modes:
 //   select    4 MiB to a peer that never reads, in a select against a 300 ms
 //             timer: the timer wins, then cancel reports the bytes sent
-//   slow      the same against a peer task that reads 64 KiB every 50 ms: the
-//             timer wins, since the write is not done when the first part is,
-//             and the write then completes; the peer gets every byte
+//   slow      the same against a peer task that reads nothing until the
+//             select is over and then 64 KiB every 50 ms: the timer wins,
+//             since the write is not done when the first part is, and the
+//             write then completes; the peer gets every byte. (A peer that
+//             reads from the start lets the kernel widen its buffers, and on
+//             some hosts they then take all 4 MiB before the timer.)
 //   progress  a peer task that reads everything and then tells the main task,
 //             which only waits for that message: the write goes on without
 //             wait(), and wait() then returns Ok
@@ -250,10 +253,15 @@ const reported_sent = func(outcome: result.Result<Unit>) -> int {
 
 // Connects to `port` and reads until the end, `chunk` bytes at a time with a
 // pause of `pause` ms after each; tells `done` how many bytes it received.
-const drain = func(port: int, chunk: int, pause: int64, done: channels.Sender<int>) {
+const drain = func(port: int, chunk: int, pause: int64, begin: channels.Receiver<int>, done: channels.Sender<int>) {
     let stream = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", port, duration.of_seconds(5)),
         "connect");
     let total = 0;
+    if (pause > 0) {
+        match (begin.receive()) {
+            _ => {},
+        }
+    }
     while (true) {
         match (stream.read(chunk)) {
             result.Result.Ok(part) => {
@@ -335,8 +343,9 @@ const prefix_then_tail = func(received: Received) -> bool {
 
 const with_slow_peer = func(listener: tcp_listener.TcpListener, chunk: int, pause: int64, mode: string) {
     const (done, received, closer) = channels.open<int>(1);
+    const (go, begin, go_closer) = channels.open<int>(1);
     scope {
-        spawn drain(listener.local_port, chunk, pause, done);
+        spawn drain(listener.local_port, chunk, pause, begin, done);
         let sender = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
         last writing = tcp_pending.start_write(sender, data());
         if (mode == "slow") {
@@ -349,6 +358,7 @@ const with_slow_peer = func(listener: tcp_listener.TcpListener, chunk: int, paus
                     console.print_line("timer arm first");
                 },
             }
+            go.send(1);
             console.print_line("write: " + describe(writing.wait()));
         } else if (mode == "compute") {
             let spins: int64 = 0;

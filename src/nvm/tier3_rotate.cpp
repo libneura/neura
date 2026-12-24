@@ -28,8 +28,11 @@
 
 #include "tier3_passes.hpp"
 
+#include "lift/evaluate.hpp"
+
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <tuple>
 #include <utility>
 
@@ -106,32 +109,17 @@ std::vector<std::uint8_t> single_definitions(const Function& f) {
     return marked;
 }
 
-class Inversion {
+// Gives one predecessor P of block H a copy E of H, and puts the values H defines right where the two meet.
+class BlockCopy {
 public:
-    Inversion(Function& f, const Loop& loop, const std::vector<std::uint8_t>& single)
-        : f_(f), loop_(loop), single_(single), h_(loop.header) {}
+    BlockCopy(Function& f, std::uint32_t block, const std::vector<std::uint8_t>& single)
+        : f_(f), single_(single), h_(block) {}
 
-    // The blocks an inversion adds, for the loops around this one.
-    std::uint32_t preheader = none;
-    std::uint32_t entry_copy = none;
-
-    bool run() {
-        if (!suitable()) return false;
-        // One value per phi from outside.
-        preheader = make_preheader(f_, loop_);
-        copy_head();
-        entry_copy = e_;
-        repair();
-        drop_head_phis();
-        return true;
-    }
-
-private:
+protected:
     Function& f_;
-    const Loop& loop_;
     const std::vector<std::uint8_t>& single_;
     const std::uint32_t h_;
-    std::uint32_t e_ = none;  // the copy of the head that an entry runs
+    std::uint32_t e_ = none;
     std::vector<std::uint8_t> defined_;           // by value: H defines it
     std::map<std::uint32_t, std::uint32_t> copy_;  // H's values: what E has for them
     std::vector<std::uint32_t> idom_;
@@ -139,38 +127,15 @@ private:
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> phi_;  // (value, block)
     std::vector<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>> open_;  // phis without operands yet
 
-    bool suitable() const {
-        const auto& head = f_.blocks[h_];
-        if (head.entry != none || !head.image_start || head.succs.size() != 2) return false;
-        const auto& branch = f_.insts[head.insts.back()];
-        if (branch.op != Op::Branch || branch.operands[0] == none) return false;
-        const bool first = loop_.in_body[head.succs[0]] != 0;
-        const bool second = loop_.in_body[head.succs[1]] != 0;
-        if (first == second) return false;
-        const auto on = head.succs[first ? 0 : 1];
-        if (on == h_ || f_.blocks[on].preds.size() != 1 || f_.blocks[on].entry != none) return false;
-        std::size_t ops = 0;
-        bool budget = false;
-        for (const auto id : head.insts) {
-            const auto& in = f_.insts[id];
-            if (id < single_.size() && single_[id]) return false;
-            if (in.op == Op::Phi) {
-                if (in.type.type == Type::Ptr) return false;
-                continue;
-            }
-            if (!budget) {
-                if (in.op != Op::Budget || in.state == none) return false;
-                budget = true;
-                continue;
-            }
-            if (id == head.insts.back()) break;
-            const bool plain = in.op == Op::Const || in.op == Op::RunConst || in.op == Op::Lift || in.op == Op::Mask ||
-                               in.op == Op::Select || in.op == Op::CounterAdd || is_heap_read(in.op) ||
-                               is_heap_check(in.op);
-            if (!plain) return false;
-            if (in.op != Op::Const && ++ops > head_limit) return false;
-        }
-        return !table_shape(f_, loop_, branch);
+    // An op that can run twice in two places, or once in either.
+    static bool plain(const Inst& in) {
+        return in.op == Op::Const || in.op == Op::RunConst || in.op == Op::Lift || in.op == Op::Mask ||
+               in.op == Op::Select || in.op == Op::CounterAdd || is_heap_read(in.op) || is_heap_check(in.op);
+    }
+    // Whether `id` of H has to stay one definition (rules V6 and V10).
+    bool one_definition(std::uint32_t id) const {
+        const auto& in = f_.insts[id];
+        return (id < single_.size() && single_[id]) || (in.op == Op::Phi && in.type.type == Type::Ptr);
     }
 
     std::uint32_t copied(std::uint32_t v) const {
@@ -236,28 +201,30 @@ private:
         f_.extras.insert(f_.extras.end(), extras.begin(), extras.end());
     }
 
-    void copy_head() {
+    // H's constants go to `constants`, a block that dominates H and E, or to E when it is none (E then dominates H).
+    void copy(std::uint32_t from_block, std::uint32_t constants) {
         e_ = static_cast<std::uint32_t>(f_.blocks.size());
         {
             Block block;
             const auto& head = f_.blocks[h_];
             block.origin_block = head.origin_block;
             block.origin_function = head.origin_function;
-            block.loop_depth = f_.blocks[preheader].loop_depth;
-            block.image_start = true;
+            block.loop_depth = std::min(head.loop_depth, f_.blocks[from_block].loop_depth);
+            block.image_start = head.image_start;
             block.cold = head.cold;
             block.succs = head.succs;
-            block.preds = {preheader};
+            block.preds = {from_block};
             f_.blocks.push_back(std::move(block));
         }
         defined_.assign(f_.insts.size(), 0);
         std::uint32_t from = 0;
-        while (f_.blocks[h_].preds[from] != preheader) ++from;
+        while (f_.blocks[h_].preds[from] != from_block) ++from;
         const auto insts = f_.blocks[h_].insts;
         for (const auto id : insts) {
             if (f_.insts[id].op == Op::Const) {
-                // One copy will do, in E, which dominates the loop and H.
-                f_.blocks[e_].insts.push_back(id);
+                // One copy will do.
+                auto& home = f_.blocks[constants == none ? e_ : constants].insts;
+                home.insert(constants == none ? home.end() : home.end() - 1, id);
                 continue;
             }
             defined_[id] = 1;
@@ -283,9 +250,9 @@ private:
             copy_[id] = made;
         }
         std::erase_if(f_.blocks[h_].insts, [&](std::uint32_t id) { return f_.insts[id].op == Op::Const; });
-        // The edges: the preheader's goes to E, and E's join H's.
-        std::replace(f_.blocks[preheader].succs.begin(), f_.blocks[preheader].succs.end(), h_, e_);
-        remove_edge_target(f_, preheader, h_);
+        // The edges: P's goes to E, and E's join H's.
+        std::replace(f_.blocks[from_block].succs.begin(), f_.blocks[from_block].succs.end(), h_, e_);
+        remove_edge_target(f_, from_block, h_);
         const auto succs = f_.blocks[e_].succs;
         for (const auto s : succs) {
             std::uint32_t k = 0;
@@ -419,9 +386,9 @@ private:
         }
     }
 
-    // With one back edge, H's phis have one operand each. None of them is
-    // another phi of H: the values of the turn that ended come through B.
-    void drop_head_phis() {
+    // With one predecessor left, H's phis have one operand each. None of them
+    // is another phi of H: what comes round to H comes through a join.
+    void drop_phis() {
         if (f_.blocks[h_].preds.size() != 1) return;
         Replacements replace(f_.insts.size());
         auto& insts = f_.blocks[h_].insts;
@@ -432,6 +399,131 @@ private:
         }
         insts.erase(insts.begin(), insts.begin() + static_cast<std::ptrdiff_t>(phis));
         replace.apply(f_);
+    }
+};
+
+class Inversion : BlockCopy {
+public:
+    Inversion(Function& f, const Loop& loop, const std::vector<std::uint8_t>& single)
+        : BlockCopy(f, loop.header, single), loop_(loop) {}
+
+    // The blocks an inversion adds, for the loops around this one.
+    std::uint32_t preheader = none;
+    std::uint32_t entry_copy = none;
+
+    bool run() {
+        if (!suitable()) return false;
+        // One value per phi from outside.
+        preheader = make_preheader(f_, loop_);
+        copy(preheader, none);
+        entry_copy = e_;
+        repair();
+        drop_phis();
+        return true;
+    }
+
+private:
+    const Loop& loop_;
+
+    bool suitable() const {
+        const auto& head = f_.blocks[h_];
+        if (head.entry != none || !head.image_start || head.succs.size() != 2) return false;
+        const auto& branch = f_.insts[head.insts.back()];
+        if (branch.op != Op::Branch || branch.operands[0] == none) return false;
+        const bool first = loop_.in_body[head.succs[0]] != 0;
+        const bool second = loop_.in_body[head.succs[1]] != 0;
+        if (first == second) return false;
+        const auto on = head.succs[first ? 0 : 1];
+        if (on == h_ || f_.blocks[on].preds.size() != 1 || f_.blocks[on].entry != none) return false;
+        std::size_t ops = 0;
+        bool budget = false;
+        for (const auto id : head.insts) {
+            const auto& in = f_.insts[id];
+            if (one_definition(id)) return false;
+            if (in.op == Op::Phi) continue;
+            if (!budget) {
+                if (in.op != Op::Budget || in.state == none) return false;
+                budget = true;
+                continue;
+            }
+            if (id == head.insts.back()) break;
+            if (!plain(in)) return false;
+            if (in.op != Op::Const && ++ops > head_limit) return false;
+        }
+        return !table_shape(f_, loop_, branch);
+    }
+};
+
+// --- Branch threading ---------------------------------------------------------------------------------
+
+constexpr std::size_t thread_limit = 6;    // ops of a block worth a second copy
+constexpr std::uint64_t thread_copies = 24;  // copies in one function
+
+// A block that joins paths and then branches on what one of them has decided
+// (`a && b`, the 0, 1 or 2 of a comparison) sends that path on to the
+// successor it will take: the path gets a copy of the block, whose branch is
+// then on a constant.
+class Threading : BlockCopy {
+public:
+    Threading(Function& f, std::uint32_t block, const std::vector<std::uint8_t>& single) : BlockCopy(f, block, single) {}
+
+    // Copies the block for its first predecessor that decides its branch.
+    bool run(const Cfg& cfg) {
+        const auto& block = f_.blocks[h_];
+        if (block.entry != none || block.preds.size() < 2 || block.succs.size() != 2 || !cfg.reachable(h_)) return false;
+        const auto& branch = f_.insts[block.insts.back()];
+        if (branch.op != Op::Branch || branch.operands[0] == none || f_.insts[block.insts.front()].op != Op::Phi) return false;
+        std::size_t ops = 0;
+        for (const auto id : block.insts) {
+            const auto& in = f_.insts[id];
+            if (id == block.insts.back()) break;
+            if (one_definition(id) || (in.op != Op::Phi && !plain(in))) return false;
+            if (in.op != Op::Phi && in.op != Op::Const && in.op != Op::CounterAdd && ++ops > thread_limit) return false;
+        }
+        // A copy of a loop's head would be a second way in, and one of a
+        // latch a second way round.
+        for (const auto s : block.succs) {
+            if (cfg.dominates(s, h_) || s == h_) return false;
+        }
+        for (const auto p : block.preds) {
+            if (!cfg.reachable(p) || cfg.dominates(h_, p)) return false;
+        }
+        for (std::uint32_t k = 0; k < block.preds.size(); ++k) {
+            const auto p = block.preds[k];
+            if (std::count(block.preds.begin(), block.preds.end(), p) != 1) continue;
+            if (!known(branch.operands[0], k, 0)) continue;
+            const auto home = cfg.idom[h_];
+            if (home == cfg.root) return false;
+            copy(p, home);
+            repair();
+            drop_phis();
+            return true;
+        }
+        return false;
+    }
+
+private:
+    // The value of `v` when the block is entered from predecessor `k`.
+    std::optional<std::uint64_t> known(std::uint32_t v, std::uint32_t k, unsigned depth) const {
+        const auto& in = f_.insts[v];
+        if (in.op == Op::Const) return in.imm;
+        if (depth > thread_limit) return std::nullopt;
+        const auto& insts = f_.blocks[h_].insts;
+        if (in.op != Op::Phi && in.op != Op::Lift && in.op != Op::Mask) return std::nullopt;
+        if (std::find(insts.begin(), insts.end(), v) == insts.end()) return std::nullopt;
+        if (in.op == Op::Phi) {
+            const auto& input = f_.insts[f_.extras[in.extra + k]];
+            return input.op == Op::Const ? std::optional(input.imm) : std::nullopt;
+        }
+        const auto a = known(in.operands[0], k, depth + 1);
+        if (!a) return std::nullopt;
+        if (in.op == Op::Mask) return in.imm >= 64 ? *a : *a & ((std::uint64_t{1} << in.imm) - 1);
+        if (lift::float_opcode(in.lifted.op)) return std::nullopt;
+        const auto b = in.operands[1] == none ? std::optional<std::uint64_t>(0) : known(in.operands[1], k, depth + 1);
+        if (!b) return std::nullopt;
+        bool failed = false;
+        const auto result = lift::evaluate(in.lifted, *a, *b, failed);
+        return failed ? std::nullopt : std::optional(result);
     }
 };
 
@@ -462,6 +554,129 @@ bool invert_loops(Function& f, Counts& counts) {
         }
     }
     return any;
+}
+
+bool merge_blocks(Function& f, Counts& counts) {
+    const auto movable = [&](const Block& block) {
+        for (const auto id : block.insts) {
+            const auto& in = f.insts[id];
+            if (id == block.insts.back()) return in.op == Op::Jump || in.op == Op::Branch;
+            const bool pure = in.op == Op::Const || in.op == Op::RunConst || in.op == Op::Mask || in.op == Op::Select ||
+                              in.op == Op::CounterAdd || (in.op == Op::Lift && (in.flags & Checked) == 0);
+            if (!pure || in.state != none) return false;
+        }
+        return false;
+    };
+    std::uint64_t merged = 0;
+    for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+        if (b != 0 && f.blocks[b].preds.empty() && f.blocks[b].entry == none) continue;
+        while (f.blocks[b].succs.size() == 1) {
+            const auto next = f.blocks[b].succs[0];
+            auto& into = f.blocks[b];
+            auto& from = f.blocks[next];
+            if (next == b || into.preheader || from.preheader || from.entry != none || from.preds.size() != 1 ||
+                f.insts[into.insts.back()].op != Op::Jump || into.cold != from.cold) {
+                break;
+            }
+            // A second execution of the same image block keeps its start (V5).
+            if (from.image_start && from.origin_block == into.origin_block && from.origin_function == into.origin_function) break;
+            if (!movable(from)) break;
+            into.insts.pop_back();
+            into.insts.insert(into.insts.end(), from.insts.begin(), from.insts.end());
+            into.succs = std::move(from.succs);
+            for (const auto s : into.succs) std::replace(f.blocks[s].preds.begin(), f.blocks[s].preds.end(), next, b);
+            from.succs.clear();
+            from.preds.clear();
+            from.insts.clear();
+            ++merged;
+        }
+    }
+    if (merged != 0) {
+        counts["merge.block"] += merged;
+        remove_unreachable(f);
+    }
+    return merged != 0;
+}
+
+bool imply_tests(Function& f, Counts& counts) {
+    std::uint64_t implied = 0;
+    const auto blocks = f.blocks.size();
+    for (std::uint32_t b = 0; b < blocks; ++b) {
+        const auto preds = f.blocks[b].preds;
+        if (preds.size() < 2) continue;
+        for (std::uint32_t k = 0; k < preds.size(); ++k) {
+            // The branches that decided the way here, up a line of blocks.
+            auto to = b;
+            auto at = preds[k];
+            for (unsigned steps = 0; steps < 8; ++steps) {
+                if (f.blocks[at].insts.empty()) break;
+                const auto& branch = f.insts[f.blocks[at].insts.back()];
+                const auto& succs = f.blocks[at].succs;
+                if (branch.op == Op::Branch && branch.operands[0] != none && succs.size() == 2 && succs[0] != succs[1]) {
+                    const auto test = branch.operands[0];
+                    const std::uint64_t bit = succs[0] == to ? 1 : 0;
+                    const auto phis = f.blocks[b].insts;
+                    std::uint32_t constant = none;
+                    for (const auto id : phis) {
+                        if (f.insts[id].op != Op::Phi) break;
+                        if (f.extras[f.insts[id].extra + k] != test || f.insts[test].op == Op::Const) continue;
+                        if (constant == none) {
+                            Inst in = f.insts[test];
+                            in.origin_block = f.blocks[preds[k]].origin_block;
+                            in.origin_function = f.blocks[preds[k]].origin_function;
+                            in.guard = none;
+                            in.state = none;
+                            in.flags = 0;
+                            in.extra = in.count = 0;
+                            make_constant(in, bit);
+                            constant = static_cast<std::uint32_t>(f.insts.size());
+                            f.insts.push_back(std::move(in));
+                            auto& home = f.blocks[preds[k]].insts;
+                            home.insert(home.end() - 1, constant);
+                        }
+                        f.extras[f.insts[id].extra + k] = constant;
+                        ++implied;
+                    }
+                }
+                if (f.blocks[at].preds.size() != 1 || f.blocks[at].entry != none) break;
+                to = at;
+                at = f.blocks[at].preds[0];
+            }
+        }
+    }
+    if (implied != 0) counts["imply.test"] += implied;
+    return implied != 0;
+}
+
+bool thread_branches(Function& f, Counts& counts) {
+    // Most functions have no candidate: nothing is computed for them.
+    const auto candidate = [&](std::uint32_t b) {
+        const auto& block = f.blocks[b];
+        if (block.preds.size() < 2 || block.succs.size() != 2 || f.insts[block.insts.front()].op != Op::Phi) return false;
+        for (const auto id : block.insts) {
+            const auto& phi = f.insts[id];
+            if (phi.op != Op::Phi) break;
+            for (std::uint32_t k = 0; k < phi.count; ++k) {
+                if (f.insts[f.extras[phi.extra + k]].op == Op::Const) return true;
+            }
+        }
+        return false;
+    };
+    std::optional<Cfg> cfg;
+    std::vector<std::uint8_t> single;
+    std::uint64_t copies = 0;
+    const auto blocks = static_cast<std::uint32_t>(f.blocks.size());
+    for (std::uint32_t b = 0; b < blocks; ++b) {
+        while (copies < thread_copies && candidate(b)) {
+            if (!cfg) cfg.emplace(f);
+            if (single.empty()) single = single_definitions(f);
+            if (!Threading(f, b, single).run(*cfg)) break;
+            cfg.reset();
+            ++copies;
+        }
+    }
+    if (copies != 0) counts["thread.branch"] += copies;
+    return copies != 0;
 }
 
 } // namespace neura::nvm::tier3::detail

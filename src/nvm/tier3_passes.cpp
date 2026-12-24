@@ -453,7 +453,8 @@ bool is_const(const Function& f, std::uint32_t v) { return v != none && f.insts[
 
 std::uint64_t mask_bits(unsigned width) { return lift::mask_of(width); }
 
-// Rewrites `in` into a constant of its own type, keeping its place and id.
+} // namespace
+
 void make_constant(Inst& in, std::uint64_t bits) {
     in.op = Op::Const;
     in.operands[0] = in.operands[1] = in.operands[2] = none;
@@ -466,6 +467,8 @@ void make_constant(Inst& in, std::uint64_t bits) {
     in.flags = 0;
     in.aux = none;
 }
+
+namespace {
 
 // Integer operations whose result and failure do not depend on the order of
 // their operands. (A float's NaN payload may.)
@@ -1478,6 +1481,15 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
     const bool has_soft_cells = image_uses_soft_cells(image);
     run("fold and propagate", [&] { simplify(f, counts); });
     run("value numbering", [&] { number_values(f, counts, has_soft_cells); });
+    // Fewer blocks for the passes after this.
+    if (merge_blocks(f, counts)) run("block merging", [] {});
+    const bool threaded = thread_branches(f, counts);
+    if (imply_tests(f, counts) || threaded) {
+        run("branch threading", [&] {
+            simplify(f, counts);
+            merge_blocks(f, counts);
+        });
+    }
     run("check elimination", [&] { eliminate_checks(image, f, counts); });
     run("fold and propagate", [&] { simplify(f, counts); });
     run("loop-invariant code motion", [&] { hoist_invariants(image, f, counts, checked_loops); });

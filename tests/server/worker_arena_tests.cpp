@@ -62,6 +62,8 @@ int main(int argc, char** argv) {
     std::memset(before_grown, 'b', 100);
     check(!in_worker_arena(before) && worker_arena_used() == 0, "no region before activation");
     if (!neura::server::activate_worker_arena(capacity)) {
+        std::free(before);
+        std::free(before_grown);
         std::puts("worker arena tests skipped: this build has no arena");
         return 0;
     }

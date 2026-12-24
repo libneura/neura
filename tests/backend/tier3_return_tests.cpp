@@ -150,6 +150,24 @@ NEURA_TEST(tier3, a_return_past_the_native_depth_goes_on_in_native_code) {
     check(entered < 60, "the dispatcher entered native code " + std::to_string(entered) + " times");
 }
 
+NEURA_TEST(tier3, a_functions_first_call_in_a_run_stays_in_native_code) {
+    // A run that calls each function a time or two, as a request does, on a
+    // cache other runs have warmed: its calls enter native code themselves
+    // and do not leave for the dispatcher to look the callee up.
+    const auto image = returns_image(environment);
+    Pair pair(image);
+    for (int i = 0; i < 3; ++i) pair.compare("warm", {"mutual", "40", "3"});
+    const Arguments once{"mutual", "1", "1"};
+    pair.compare(named(once), once);
+    const auto before = pair.counts();
+    pair.compare(named(once) + " again", once);
+    const auto after = pair.counts();
+    if (!goes_on()) return;
+    const auto continued = after.continued - before.continued;
+    check(after.entered > before.entered, "the run is in native code");
+    check(continued < 10, "calls did not leave native code: " + std::to_string(continued));
+}
+
 NEURA_TEST(tier3, native_code_that_goes_on_ends_where_a_limit_does) {
     const auto image = returns_image(environment);
     struct Case {
@@ -271,6 +289,55 @@ NEURA_TEST(tier3, native_code_that_goes_on_keeps_the_interval_between_clock_read
         check(reference <= 1024, "tier 0 reads the clock within 1024 steps");
         check_equal(stopped_after(2, arguments), reference, named(arguments) + ": steps after the request");
     }
+}
+
+NEURA_TEST(tier3, a_request_with_time_left_stays_in_native_code_at_its_clock_reads) {
+    const auto image = returns_image(environment);
+    const auto now = [] {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    };
+    const std::atomic<bool> cancelled{false};
+    for (const auto& arguments : std::vector<Arguments>{{"mutual", "40", "400"}, {"nest", "60", "200"}, {"hold", "40", "200"},
+                                                        {"fall", "6", "400"}}) {
+        Pair pair(image);
+        for (int i = 0; i < 3; ++i) pair.compare(named(arguments), arguments);
+        const auto before = pair.counts();
+        const auto run = pair.compare(named(arguments) + " as a request", arguments, [&](nvm::RunLimits& limits) {
+            limits.request_cancelled = &cancelled;
+            limits.request_deadline = now() + 600'000'000'000;
+        });
+        const auto after = pair.counts();
+        const auto stopped = after.budget - before.budget;
+        check(stopped <= run.result.steps / 1000 + 2,
+              named(arguments) + ": native code stops once for a clock read: " + std::to_string(stopped) + " times in " +
+                  std::to_string(run.result.steps) + " steps");
+        // A step limit a few steps past a clock read, or short of one, is
+        // still met at its step.
+        for (std::uint64_t steps = 1000; steps < 1060; steps += 3) {
+            pair.compare(named(arguments) + " as a request with " + std::to_string(steps) + " steps", arguments,
+                         [&](nvm::RunLimits& limits) {
+                             limits.request_cancelled = &cancelled;
+                             limits.request_deadline = now() + 600'000'000'000;
+                             limits.max_steps = steps;
+                         });
+        }
+    }
+    // The deadline passes in the middle of a run that would take hours.
+    nvm::TierCache cache(image, options_for(Tier3::Native));
+    for (int i = 0; i < 3; ++i) run_captured(image, limits_at(2, &cache), std::nullopt, {"mutual", "40", "3"});
+    auto limits = limits_at(2, &cache);
+    limits.max_steps = std::numeric_limits<std::uint64_t>::max();
+    limits.request_cancelled = &cancelled;
+    limits.request_deadline = now() + 100'000'000;
+    const auto begun = now();
+    std::string error;
+    try {
+        run_captured(image, limits, std::nullopt, {"mutual", "40", "2000000000"});
+    } catch (const std::exception& thrown) {
+        error = thrown.what();
+    }
+    check(error.find("request deadline passed") != std::string::npos, "a run in native code stops at its deadline: " + error);
+    check(now() - begun < 60'000'000'000, "it stops soon after its deadline");
 }
 
 NEURA_TEST(tier3, native_code_that_goes_on_agrees_with_the_shadow_oracle) {

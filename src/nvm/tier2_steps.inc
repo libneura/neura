@@ -173,11 +173,34 @@
         }
     }
 
+#ifndef NEURA_WASM_RUNTIME
+    // Native code stops before a stretch of blocks that does not fit what is
+    // left until a request's next clock read. Reads the clock there, so that
+    // the next read is due 1024 steps from here and native code goes on
+    // instead of tier 1 running the last blocks one at a time. Only a request
+    // with time left goes on: past its deadline, or cancelled, it stops at
+    // the step it would have stopped at without this. False also when the
+    // clock was read at this step already, so another limit is the nearer.
+    bool clock_read_early() {
+        if (!limits_.request_cancelled || limits_.interrupted()) return false;
+        const auto next = steps_ + std::min<std::uint64_t>(1024, UINT64_MAX - steps_);
+        if (next <= request_check_at_) return false;
+        const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (now >= limits_.request_deadline) return false;
+        request_check_at_ = next;
+        return true;
+    }
+#endif
+
     // Runs regions from the current block while there are any, at most
     // `allowance` blocks in all. Returns the blocks run. When it returns,
     // the current block has no region, or a region deoptimized there, or
     // the allowance is spent: the next block runs at tier 1.
     std::uint64_t run_regions(std::uint64_t allowance, bool fleet_admission = false) {
+#ifndef NEURA_WASM_RUNTIME
+        const auto limit = std::min(allowance, frames_.remaining_steps());
+#endif
         if (limits_.request_cancelled) {
             check_request();
             allowance = std::min(allowance, request_check_at_ - steps_);
@@ -202,7 +225,10 @@
                     time_as(TierTimes::Category::Regions);
                     const auto outcome = run_native_program(*code, entry, allowance - total);
                     total += outcome.blocks;
-                    if (outcome.deoptimized) break;
+                    if (outcome.deoptimized) {
+                        if (tier3_context_.reason != tier3::Reason::Budget || !clock_read_early()) break;
+                        allowance = std::min(limit, total + (request_check_at_ - steps_));
+                    }
                     continue;
                 }
             }

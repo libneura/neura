@@ -563,10 +563,20 @@
     // The native code a call enters: the callee's program has its native
     // code, run_program's conditions for entering a callee hold (its early
     // reads are parameters, which fit their types, and the floating-point
-    // environment suits it), and there is room for its frames.
+    // environment suits it), and there is room for its frames. The run's
+    // first call of a function takes the program every run of the image
+    // shares, as the dispatcher does (tier3_final_code): a run that calls
+    // most functions once, as a request does, would otherwise leave native
+    // code at each of its calls. A function whose program can still be formed
+    // again is left to the dispatcher, whose plans count the arrivals.
     static const tier3::Program* tier3_callee_code(tier3::Context* context, std::uint32_t callee) {
         auto& self = tier3_self(context);
         if (callee >= self.function_programs_.size()) return nullptr;
+        if (self.function_programs_[callee] == nullptr) {
+            const auto* shared = self.tier_->final_program(callee);
+            if (shared == nullptr) return nullptr;
+            self.use_program(callee, *shared);
+        }
         const auto* program = self.function_programs_[callee];
         if (program == nullptr || (program->uses_float && !context->float_default) || program->entries.empty() ||
             program->entries.front().block != 0) {

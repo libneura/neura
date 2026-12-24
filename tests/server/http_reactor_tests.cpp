@@ -1219,6 +1219,15 @@ void busy_loops_share() {
         check(problem.empty(), problem);
         check(!crossed, "two requests of a connection ran at once");
         check(server.stats().connections == 2 * active, "a moved connection was miscounted");
+        // Those that moved with their buffer give it back to the loop they went to.
+        for (int round = 0; round < 2; ++round) {
+            for (int i = round * 80; i < 80; ++i) clients.emplace_back(server.port());
+            for (const auto& client : clients) client.send("GET /warm HTTP/1.1\r\n");
+            server.wait_until([&](const auto& stats) { return stats.exchanges >= clients.size(); }, "too few buffers");
+            for (const auto& client : clients) client.send("Host: test\r\n\r\n");
+            for (const auto& client : clients) client.expect(ok("/warm"), "after a move");
+            server.wait_until([](const auto& stats) { return stats.exchanges <= 2 * 16; }, "a buffer stayed after a move");
+        }
     }
 }
 

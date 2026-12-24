@@ -4627,7 +4627,8 @@ if(BUILD_TESTING AND NEURA_SDK)
         # The original suite's scheduling weight was 2640 seconds.
         set_tests_properties(backend-reference-library-${shard} PROPERTIES
             ENVIRONMENT "NEURA_REFERENCE_SHARD=${shard}/${reference_shards}"
-            TIMEOUT "${NEURA_REFERENCE_TEST_TIMEOUT}" COST 528)
+            TIMEOUT "${NEURA_REFERENCE_TEST_TIMEOUT}" COST 528
+            PROCESSORS 4) # It compares up to four files at a time.
     endforeach()
 
     foreach(suite IN ITEMS lossless lift)

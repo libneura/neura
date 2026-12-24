@@ -6,23 +6,32 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cerrno>
 #include <condition_variable>
 #include <deque>
 #include <exception>
 #include <iterator>
 #include <list>
+#include <map>
 #include <mutex>
+#include <new>
 #include <optional>
+#include <set>
+#include <span>
 #include <pthread.h>
 #include <span>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
+#include <sys/mman.h>
 #include <system_error>
 #include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 namespace neura::server::http {
 namespace {
@@ -161,9 +170,130 @@ struct Exchange {
     Exchange(const Reactor::Handler& handler, const ConnectionLimits& limits, Clock::time_point now);
 
     Connection* connection = nullptr;
-    ConnectionSession session;
     const Responder respond;
     Run run{*this};
+    ConnectionSession session; // Last: it ends with its input buffer, of which most requests touch little.
+};
+
+// The memory of a reactor's exchanges, mapped in blocks. Not from malloc: a
+// loop changes its thread, so the exchanges of each burst would come from
+// another of its arenas, and an arena keeps what it has. Here what is given
+// back returns to the system at once.
+class ExchangeStore {
+public:
+    ExchangeStore() = default;
+    ExchangeStore(const ExchangeStore&) = delete;
+    ExchangeStore& operator=(const ExchangeStore&) = delete;
+    ~ExchangeStore() {
+        for (const auto& [start, block] : blocks_) (void)::munmap(start, block_size);
+    }
+
+    struct Delete {
+        ExchangeStore* store = nullptr;
+        void operator()(Exchange* exchange) const noexcept { store->free({&exchange, 1}); }
+    };
+    using Pointer = std::unique_ptr<Exchange, Delete>;
+
+    template <typename... Arguments>
+    Pointer make(Arguments&&... arguments) {
+        void* slot = take();
+        try {
+            return Pointer(::new (slot) Exchange(std::forward<Arguments>(arguments)...), Delete{this});
+        } catch (...) {
+            std::lock_guard lock(mutex_);
+            give_back({&slot, 1});
+            throw;
+        }
+    }
+
+    // Together, neighbours cost one system call.
+    void free(std::span<Exchange* const> exchanges) noexcept {
+        std::array<void*, at_once> slots;
+        while (!exchanges.empty()) {
+            const auto count = std::min(exchanges.size(), slots.size());
+            for (std::size_t i = 0; i < count; ++i) {
+                exchanges[i]->~Exchange();
+                slots[i] = exchanges[i];
+            }
+            std::lock_guard lock(mutex_);
+            give_back(std::span(slots).first(count));
+            exchanges = exchanges.subspan(count);
+        }
+    }
+
+    static constexpr std::size_t at_once = 256;
+
+private:
+    static constexpr std::size_t slots_per_block = 64;
+    // Whole pages for each, so that one can be given back alone.
+    static std::size_t page() {
+        static const auto size = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+        return size;
+    }
+    const std::size_t slot_size = (sizeof(Exchange) + page() - 1) / page() * page();
+    const std::size_t block_size = slot_size * slots_per_block;
+
+    void* take() {
+        std::lock_guard lock(mutex_);
+        if (with_space_.empty()) {
+            void* start = ::mmap(nullptr, block_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            if (start == MAP_FAILED) throw std::bad_alloc();
+            // A huge page would hold the unused parts of the buffers.
+            (void)::madvise(start, block_size, MADV_NOHUGEPAGE);
+            try {
+                blocks_.try_emplace(static_cast<char*>(start));
+                with_space_.insert(static_cast<char*>(start));
+            } catch (...) {
+                blocks_.erase(static_cast<char*>(start));
+                (void)::munmap(start, block_size);
+                throw;
+            }
+        }
+        // The lowest first, so that the others empty.
+        char* const start = *with_space_.begin();
+        auto& block = blocks_.find(start)->second;
+        const auto index = static_cast<std::size_t>(std::countr_one(block.used));
+        block.used |= std::uint64_t{1} << index;
+        if (~block.used == 0) block.full = with_space_.extract(with_space_.begin());
+        return start + index * slot_size;
+    }
+
+    // Reorders `slots`. Holds the mutex.
+    void give_back(std::span<void*> slots) noexcept {
+        std::ranges::sort(slots, std::less<>());
+        while (!slots.empty()) {
+            const auto at = std::prev(blocks_.upper_bound(static_cast<char*>(slots.front())));
+            char* const start = at->first;
+            auto& block = at->second;
+            std::uint64_t freed = 0;
+            while (!slots.empty() && static_cast<char*>(slots.front()) < start + block_size) {
+                freed |= std::uint64_t{1} << (static_cast<std::size_t>(static_cast<char*>(slots.front()) - start) / slot_size);
+                slots = slots.subspan(1);
+            }
+            block.used &= ~freed;
+            if (!block.full.empty()) with_space_.insert(std::move(block.full)); // Allocates nothing.
+            // Unmapping can fail where it would split a mapping; the block then stays, without its pages.
+            if (block.used == 0 && ::munmap(start, block_size) == 0) {
+                with_space_.erase(start);
+                blocks_.erase(at);
+                continue;
+            }
+            while (freed != 0) {
+                const auto first = static_cast<std::size_t>(std::countr_zero(freed));
+                const auto count = static_cast<std::size_t>(std::countr_one(freed >> first));
+                (void)::madvise(start + first * slot_size, count * slot_size, MADV_DONTNEED);
+                freed &= count == slots_per_block ? 0 : ~(((std::uint64_t{1} << count) - 1) << first);
+            }
+        }
+    }
+
+    std::mutex mutex_;
+    struct Block {
+        std::uint64_t used = 0; // A bit for each slot.
+        std::set<char*>::node_type full; // Its entry of with_space_, while it has none to give.
+    };
+    std::map<char*, Block> blocks_; // By start.
+    std::set<char*> with_space_;    // The starts of those with a free slot.
 };
 
 struct Connection final : Admission::Waiter {
@@ -187,7 +317,7 @@ struct Connection final : Admission::Waiter {
     AcceptedConnection accepted; // Destroyed last: the S-4 slot outlives the socket.
     const std::string& peer; // Of `accepted`.
     ReactorStream stream;
-    std::unique_ptr<Exchange> exchange; // Attached and detached by the loop's owner.
+    ExchangeStore::Pointer exchange; // Attached and detached by the loop's owner.
 
     // Written by the thread that serves a request, read by the loop's owner
     // once it has the connection back.
@@ -212,26 +342,31 @@ struct Connection final : Admission::Waiter {
 };
 
 Exchange::Exchange(const Reactor::Handler& handler, const ConnectionLimits& limits, Clock::time_point now)
-    : session(limits, now),
-      respond([this, &handler](const RequestHead& head, RequestBody& body, ResponseWriter& writer,
+    : respond([this, &handler](const RequestHead& head, RequestBody& body, ResponseWriter& writer,
                                Clock::time_point deadline) {
           auto& served = *connection;
           served.received = false;
           handler(head, body, writer, deadline, served.peer,
                   std::exchange(served.verdict, Admission::Verdict::Handler));
-      }) {}
+      }),
+      session(limits, now) {}
 
 // The exchanges of one loop that no connection has, the warmest last. A few
 // stay; of the others, those that none has needed for a while are freed.
 class ExchangePool {
 public:
+    explicit ExchangePool(ExchangeStore& store) : store_(store) {}
+    ~ExchangePool() {
+        while (!spare_.empty()) free_first(std::min(spare_.size(), ExchangeStore::at_once));
+    }
+
     // For `connection`, whose next head's deadline is `due`: nothing of the
     // exchange's earlier connections is left to read in it.
     void attach(Connection& connection, const Reactor::Handler& handler) {
         const auto& limits = connection.accepted.limits();
         const auto started = connection.due - limits.head_timeout;
         if (spare_.empty()) {
-            connection.exchange = std::make_unique<Exchange>(handler, limits, started);
+            connection.exchange = store_.make(handler, limits, started);
             count(1);
         } else {
             connection.exchange = std::move(spare_.back());
@@ -252,25 +387,50 @@ public:
     std::ptrdiff_t made() const { return made_.load(std::memory_order_relaxed); }
 
     // When trim() has something to do, or never.
-    Clock::time_point due() const { return spare_.size() > kept ? trim_at_ : Clock::time_point::max(); }
-    void trim(Clock::time_point now) {
-        if (now < trim_at_ || spare_.size() <= kept) return;
-        // Those at the front have lain there since the last time.
-        const auto unused = std::min(least_, spare_.size() - kept);
-        spare_.erase(spare_.begin(), spare_.begin() + static_cast<std::ptrdiff_t>(unused));
-        count(-static_cast<std::ptrdiff_t>(unused));
-        least_ = spare_.size();
-        trim_at_ = now + interval;
+    Clock::time_point due() const {
+        if (excess_ != 0) return Clock::time_point{}; // Now.
+        return spare_.size() > kept ? trim_at_ : Clock::time_point::max();
+    }
+    // Frees a part at a time: the loop's requests come between. True at the
+    // end of what a burst of many connections has left.
+    bool trim(Clock::time_point now) {
+        if (excess_ == 0) {
+            if (now < trim_at_ || spare_.size() <= kept) return false;
+            // Those at the front have lain there since the last time.
+            excess_ = std::min(least_, spare_.size() - kept);
+            many_ = excess_ >= many;
+            least_ = spare_.size();
+            trim_at_ = now + interval;
+        }
+        excess_ = std::min(excess_, spare_.size() > kept ? spare_.size() - kept : 0); // Some have been lent since.
+        const auto part = std::min(excess_, ExchangeStore::at_once);
+        if (part == 0) return false;
+        free_first(part);
+        count(-static_cast<std::ptrdiff_t>(part));
+        excess_ -= part;
+        least_ = std::min(least_, spare_.size());
+        return excess_ == 0 && many_;
     }
 
 private:
     static constexpr std::size_t kept = 16;
+    static constexpr std::size_t many = 1024;
     static constexpr std::chrono::milliseconds interval{100};
 
     void count(std::ptrdiff_t change) { made_.store(made() + change, std::memory_order_relaxed); }
 
-    std::vector<std::unique_ptr<Exchange>> spare_;
-    std::size_t least_ = 0; // Of them, since the last trim().
+    void free_first(std::size_t number) noexcept {
+        std::array<Exchange*, ExchangeStore::at_once> exchanges;
+        for (std::size_t i = 0; i < number; ++i) exchanges[i] = spare_[i].release();
+        spare_.erase(spare_.begin(), spare_.begin() + static_cast<std::ptrdiff_t>(number));
+        store_.free(std::span(exchanges).first(number));
+    }
+
+    ExchangeStore& store_;
+    std::vector<ExchangeStore::Pointer> spare_;
+    std::size_t least_ = 0;  // Of them, since trim() last looked.
+    std::size_t excess_ = 0; // Of them, still to be freed.
+    bool many_ = false;      // They were, when trim() last looked.
     Clock::time_point trim_at_{};
     std::atomic<std::ptrdiff_t> made_{0}; // Written by the loop's owner.
 };
@@ -420,8 +580,9 @@ constexpr std::uint64_t request_bit = std::uint64_t{1} << 31;
 constexpr std::uint64_t several_bit = std::uint64_t{1} << 30; // With it: of a wait for several descriptors.
 
 struct Loop {
-    Loop() : epoll(::epoll_create1(EPOLL_CLOEXEC), "create an epoll descriptor"),
-             wake(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK), "create an event descriptor") {
+    explicit Loop(ExchangeStore& store)
+        : epoll(::epoll_create1(EPOLL_CLOEXEC), "create an epoll descriptor"),
+          wake(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK), "create an event descriptor"), exchanges(store) {
         epoll_event event{};
         event.events = EPOLLIN;
         event.data.u64 = wake_id;
@@ -530,7 +691,7 @@ public:
           kept_spares_(std::max<std::size_t>(16, 2 * options.executors)) {
         const auto count = std::max<std::size_t>(options.executors, 1);
         loops_.reserve(count);
-        for (std::size_t i = 0; i < count; ++i) loops_.push_back(std::make_unique<Loop>());
+        for (std::size_t i = 0; i < count; ++i) loops_.push_back(std::make_unique<Loop>(exchanges_));
         try {
             for (auto& loop : loops_) {
                 if (!reserve_spare()) throw std::system_error(EAGAIN, std::generic_category(), "start an executor");
@@ -628,7 +789,10 @@ private:
                     readable(loop, *connection, now);
                 }
             }
-            loop.exchanges.trim(now);
+            if (loop.exchanges.trim(now)) {
+                burst_over_.store(true, std::memory_order_seq_cst);
+                if (monitor_idle_.load(std::memory_order_seq_cst)) wake_monitor();
+            }
             expire(loop, now); // After the reads: what has arrived is not late because the loop was.
             if (loops_.size() > 1 && !loop.ready.empty()) balance(loop, now);
             auto last_end = now;
@@ -1253,6 +1417,15 @@ private:
         return ::poll(&entry, 1, 0) > 0;
     }
 
+    // After a burst, what its heads and responses had from malloc is free, but
+    // spread over the arenas of the threads that had the loop, which keep it.
+    // A few milliseconds for a hundred megabytes, so no loop does it.
+    static void return_memory() {
+#ifdef __GLIBC__
+        (void)::malloc_trim(0);
+#endif
+    }
+
     void monitor() {
         constexpr int quiet_ticks = 100;  // Without a request, before the monitor sleeps.
         constexpr int longest_hold = 100; // Ticks one request may hold a loop that seems idle: its timers wait.
@@ -1266,7 +1439,7 @@ private:
         while (!monitor_stops_.load(std::memory_order_acquire)) {
             if (quiet >= quiet_ticks) {
                 monitor_idle_.store(true, std::memory_order_seq_cst);
-                if (!any_running()) {
+                if (!any_running() && !burst_over_.load(std::memory_order_seq_cst)) {
                     monitor_wake_.wait(lock, [this] {
                         return !monitor_idle_.load(std::memory_order_seq_cst) || monitor_stops_.load(std::memory_order_acquire);
                     });
@@ -1275,6 +1448,9 @@ private:
                 quiet = 0;
             }
             monitor_wake_.wait_for(lock, stall_tick_);
+            if (burst_over_.load(std::memory_order_relaxed) && burst_over_.exchange(false, std::memory_order_seq_cst)) {
+                return_memory();
+            }
             ++quiet;
             for (std::size_t i = 0; i < loops_.size(); ++i) {
                 auto& loop = *loops_[i];
@@ -1332,10 +1508,12 @@ private:
     const std::chrono::microseconds stall_tick_;
     const bool request_stacks_;
     const std::size_t kept_spares_;
+    ExchangeStore exchanges_; // Outlives the loops' connections.
     std::vector<std::unique_ptr<Loop>> loops_;
     std::atomic<std::size_t> next_loop_{0};
     std::atomic<bool> stopping_{false};
     std::atomic<bool> monitor_stops_{false};
+    std::atomic<bool> burst_over_{false}; // For the monitor: return_memory().
     std::atomic<std::uint64_t> handed_over_{0};
     std::atomic<std::uint64_t> taken_over_{0};
     std::atomic<std::uint64_t> moved_{0};

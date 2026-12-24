@@ -1494,6 +1494,59 @@ void waits_for_several() {
     client.ask("/thread", "a wait for several after blocking");
 }
 
+// A descriptor of an earlier wait reports when its connection is idle and the
+// buffer and run state it had serve another connection's wait. After a wait
+// that timed out nothing is watched any more; after one that another
+// descriptor ended, the rest still are.
+void late_reports() {
+    std::vector<Event> earlier(4);
+    const Event own;
+    std::atomic<int> woken{0};
+    const Responder respond = [&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        if (head.target == "/earlier") {
+            const std::array timed_out{DescriptorWait{earlier[0].get(), POLLIN}, DescriptorWait{earlier[1].get(), POLLIN}};
+            check(wait_descriptors(timed_out, ConnectionClock::now() + 20ms) == Waited::TimedOut, "a wait without an event was ready");
+            const Event ready;
+            ready.add();
+            const std::array ended{DescriptorWait{ready.get(), POLLIN}, DescriptorWait{earlier[2].get(), POLLIN},
+                                   DescriptorWait{earlier[3].get(), POLLIN}};
+            check(wait_descriptors(ended, ConnectionClock::now() + 5s) == Waited::Ready, "a wait with an event timed out");
+        } else if (head.target == "/several" || head.target == "/one") {
+            const Event silent;
+            const std::array waits{DescriptorWait{own.get(), POLLIN}, DescriptorWait{silent.get(), POLLIN}};
+            const auto how = head.target == "/one" ? wait_descriptor(own.get(), POLLIN, ConnectionClock::now() + 10s)
+                                                   : wait_descriptors(waits, ConnectionClock::now() + 10s);
+            ++woken;
+            check(how == Waited::Ready && own.take(), "a wait ended without its event");
+        }
+        answer(writer, head.target);
+    };
+    for (const char* target : {"/several", "/one"}) {
+        // Until the second connection has had the first one's buffer, which that gives back once it has been idle for a while.
+        bool shared = false;
+        for (auto idle = 300ms; !shared && idle < 5s; idle *= 2) {
+            Server server(respond);
+            const Client first(server.port());
+            const Client second(server.port());
+            first.ask("/earlier", "a request of two waits for several");
+            std::this_thread::sleep_for(idle);
+            const auto suspended = server.stats().suspended;
+            woken = 0;
+            second.send(get(target));
+            server.wait_until([&](const auto& stats) { return stats.suspended > suspended; }, "the request did not wait");
+            shared = server.stats().exchanges == 1;
+            for (const auto& event : earlier) event.add();
+            std::this_thread::sleep_for(20ms);
+            check(woken == 0, "an earlier wait's event ended another connection's wait");
+            own.add();
+            second.expect(ok(target), "a wait beside an earlier one's events");
+            for (auto& event : earlier) check(event.take(), "an event was taken");
+            first.ask("/after", "after a late event");
+        }
+        check(shared, "the connections did not share a buffer");
+    }
+}
+
 // Requests take turns on a stack each while their exceptions are thrown, held
 // and rethrown; what the C++ runtime keeps for a thread must follow them.
 struct Unwinding {
@@ -1758,6 +1811,7 @@ int main(int argc, char** argv) {
         {"new requests beside resumed ones", new_requests_beside_resumed_ones},
         {"timeouts without threads", timeouts_without_threads},
         {"waits for several", waits_for_several},
+        {"late reports", late_reports},
         {"exceptions across waits", exceptions_across_waits},
         {"waits after blocking", waits_after_blocking},
         {"handing over between requests", handing_over_between_requests},
@@ -1773,7 +1827,7 @@ int main(int argc, char** argv) {
             if (name.find(only) == string_view::npos) continue;
             // These are about the loop that is not given away.
             if (!stacks && (name == "waits without threads" || name == "timeouts without threads" ||
-                            name == "waits for several")) continue;
+                            name == "waits for several" || name == "late reports")) continue;
             try {
                 run();
             } catch (const std::exception& error) {

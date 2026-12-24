@@ -3102,6 +3102,149 @@ NEURA_TEST(tier3, a_loop_whose_turns_cannot_be_counted_keeps_its_heads_budget) {
     wrapping->ir.expect_valid("< with a wrapping addition");
 }
 
+// --- Loop inversion ----------------------------------------------------------------------------------------
+
+NEURA_TEST(tier3, a_loop_that_tests_at_its_head_is_made_to_test_at_its_end) {
+    for (const bool middle_entry : {true, false}) {
+        LoopOptions options;
+        options.middle_entry = middle_entry;
+        auto l = counted_loop(options, [](Loop& loop) { increment(loop, 32); });
+        auto& ir = l->ir;
+        ir.expect_valid("before");
+        check(d3::invert_loops(ir.f, ir.counts), "the loop is inverted");
+        ir.finish();
+        ir.expect_valid("inverted");
+        check_equal(ir.count_of("loop.inverted"), std::uint64_t{1}, "one loop is counted");
+        // The head is reached from the latch alone, its phis are gone, and
+        // its Budget's state names what the turn computed.
+        const auto& head = ir.f.blocks[l->head];
+        check_equal(head.preds.size(), std::size_t{1}, "only the back edge comes to the head");
+        const auto& budget = ir.f.insts[head.insts.front()];
+        check(budget.op == t3::Op::Budget, "the head starts with its Budget");
+        check_equal(ir.f.states[budget.state].slots[0].value, std::uint64_t{l->next}, "with the next i in its state");
+        check_equal(budget.operands[0], l->c_next, "and the counter of the turn");
+        check_equal(ir.f.insts[l->compare].operands[0], l->next, "the test reads the next i");
+        // The entries run a copy of it, with a Budget and state of its own.
+        const auto budgets = ir.all_of(t3::Op::Budget);
+        check_equal(budgets.size(), std::size_t{3}, "the function's Budget, the head's and its copy's");
+        const auto copies = std::ranges::count_if(ir.f.blocks, [&](const t3::Block& b) {
+            return b.origin_block == 1 && b.image_start && b.succs == head.succs;
+        });
+        check_equal(copies, std::ptrdiff_t{2}, "the head and its copy branch to the same blocks");
+        // The body has the phis: i, and the counter; the exit has one for
+        // each value its state reads.
+        const auto& body = ir.f.blocks[l->body];
+        check_equal(body.preds.size(), std::size_t{2}, "the body is reached from both");
+        const auto& step = ir.f.insts[l->next];
+        check(ir.f.insts[step.operands[0]].op == t3::Op::Phi && ir.block_of(step.operands[0]) == l->body,
+              "the body steps a phi of its own");
+        const auto& body_state = ir.f.states[step.state];
+        check_equal(body_state.slots[0].value, std::uint64_t{step.operands[0]}, "which its state names");
+        const auto& ending = ir.f.insts[ir.f.blocks[l->exit].insts.back()];
+        const auto last = static_cast<std::uint32_t>(ir.f.states[ending.state].slots[0].value);
+        check(ir.f.insts[last].op == t3::Op::Phi && ir.block_of(last) == l->exit, "the exit joins the two last values of i");
+        check(!d3::invert_loops(ir.f, ir.counts), "an inverted loop is left");
+    }
+}
+
+NEURA_TEST(tier3, a_value_only_the_heads_state_reads_is_no_phi_of_an_inverted_loop) {
+    // Slot 1 is the last turn's temporary: the body writes it and reads it
+    // nowhere, so only the states of the head and the exit want it.
+    LoopOptions options;
+    options.constant_bound = 100;
+    auto l = counted_loop(options, [](Loop& loop) { increment(loop, 32); });
+    auto& ir = l->ir;
+    const auto twice = ir.lift(l->body, Opcode::AddWrapping, true, l->i, l->i);
+    auto& insts = ir.f.blocks[l->body].insts;
+    std::rotate(insts.end() - 2, insts.end() - 1, insts.end());
+    ir.set_phi(l->n, 2, twice);
+    ir.f.states[l->body_state].slots[1] = {t3::StateSlot::Kind::Const, 0};
+    ir.expect_valid("before");
+    check(d3::invert_loops(ir.f, ir.counts), "the loop is inverted");
+    d3::remove_dead(ir.f, ir.counts);
+    ir.finish();
+    ir.expect_valid("inverted");
+    std::size_t phis = 0;
+    for (const auto id : ir.f.blocks[l->body].insts) phis += ir.f.insts[id].op == t3::Op::Phi ? 1 : 0;
+    check_equal(phis, std::size_t{2}, "the body joins i and the counter, not the temporary");
+    const auto& budget = ir.f.insts[ir.f.blocks[l->head].insts.front()];
+    check_equal(ir.f.states[budget.state].slots[1].value, std::uint64_t{twice}, "the head's state has the turn's temporary");
+}
+
+NEURA_TEST(tier3, a_constant_of_an_inverted_loops_head_stays_one_value) {
+    // The proof of an element access (V10) reads the constants of its index:
+    // a phi of two copies of one would hide it.
+    LoopOptions options;
+    options.constant_bound = 100;
+    std::uint32_t reader = 0;
+    auto l = counted_loop(options, [&](Loop& loop) {
+        increment(loop, 32);
+        reader = loop.ir.lift(loop.body, Opcode::Add, true, loop.next, loop.next, true, loop.body_state, 32);
+    });
+    auto& ir = l->ir;
+    const auto bound = ir.f.insts[l->compare].operands[1];
+    ir.f.insts[reader].operands[1] = bound;
+    ir.expect_valid("before");
+    check(d3::invert_loops(ir.f, ir.counts), "the loop is inverted");
+    ir.finish();
+    ir.expect_valid("inverted");
+    check_equal(ir.f.insts[reader].operands[1], bound, "the body reads the constant itself");
+    check_equal(ir.f.insts[l->compare].operands[1], bound, "and so does the test");
+    const auto home = ir.block_of(bound);
+    check(home != l->head && ir.f.blocks[home].succs == ir.f.blocks[l->head].succs, "which is in the head's copy");
+}
+
+NEURA_TEST(tier3, a_loop_whose_head_is_more_than_a_test_keeps_its_head) {
+    const auto left = [](std::unique_ptr<Loop> l, const std::string& label) {
+        auto& ir = l->ir;
+        ir.expect_valid(label + " before");
+        const auto before = t3::describe(ir.f);
+        check(!d3::invert_loops(ir.f, ir.counts), label + ": the loop is left");
+        check_equal(t3::describe(ir.f), before, label + ": as it was");
+    };
+    {
+        // Two entries: no block dominates the loop.
+        LoopOptions options;
+        options.body_entry = true;
+        left(counted_loop(options, [](Loop& loop) {
+            loop.next = loop.ir.lift(loop.body, Opcode::AddWrapping, false, loop.ir.konst(loop.body, 1), loop.ir.konst(loop.body, 1));
+        }), "a loop entered in its body");
+    }
+    {
+        LoopOptions options;
+        options.width = 64;
+        options.constant_bound = 1;
+        options.test = Opcode::NotEqual;
+        left(counted_loop(options, [](Loop& loop) { increment(loop, 64); }), "a recurrence the native code tabulates");
+    }
+    {
+        // More ops than are worth a second copy.
+        LoopOptions options;
+        auto l = counted_loop(options, [](Loop& loop) { increment(loop, 32); });
+        auto& ir = l->ir;
+        auto& head = ir.f.blocks[l->head].insts;
+        auto v = l->i;
+        for (int k = 0; k < 20; ++k) {
+            v = ir.lift(l->head, Opcode::BitXor, false, v, l->n);
+            std::rotate(head.end() - 3, head.end() - 1, head.end());
+        }
+        ir.f.insts[l->compare].operands[1] = v;
+        left(std::move(l), "a head of many ops");
+    }
+    {
+        // An effect in the head would run on another image block's behalf.
+        LoopOptions options;
+        auto l = counted_loop(options, [](Loop& loop) { increment(loop, 32); });
+        auto& ir = l->ir;
+        ir.effect(l->head, t3::Op::WriteBack, l->head_state, l->c);
+        auto& head = ir.f.blocks[l->head].insts;
+        std::rotate(head.end() - 2, head.end() - 1, head.end());
+        const auto before = t3::describe(ir.f);
+        check(!d3::invert_loops(ir.f, ir.counts), "a head with an effect: the loop is left");
+        check_equal(t3::describe(ir.f), before, "a head with an effect: as it was");
+    }
+}
+
 nvm::TierOptions bound_options(std::uint32_t native_after) {
     auto options = native_options(native_after, true);
     options.loop_bounds = true;
@@ -3233,6 +3376,37 @@ NEURA_TEST(tier3, a_field_read_stays_in_the_loop_when_its_preheader_only_proves_
     }
     check(checked_cell_in_preheader && read_special_in_loop,
           "the preheader proves the base layout while the loop retains the subclass load");
+}
+
+NEURA_TEST(tier3, an_inverted_nest_keeps_every_value_where_its_paths_meet) {
+    if (!programs_run() || !t3::passes_enabled()) return;
+    // Loops in loops, with early exits and values read after them.
+    const auto image = build_program({backend_dir(environment) / "tier3" / "loop-inversion.nra"});
+    std::uint64_t inverted = 0;
+    {
+        nvm::TierCache cache(image, native_options());
+        run_captured(image, limits_at(2, &cache), std::nullopt, {"nest", "9"});
+        for (auto& built : build_all(image, cache)) {
+            if (!built.result.program) continue;
+            auto& ir = built.result.program->ir;
+            t3::optimize(image, ir, true);
+            const auto found = ir.pass_counts.find("loop.inverted");
+            if (found != ir.pass_counts.end()) inverted += found->second;
+        }
+    }
+    check(inverted >= 3, "the program's loops are inverted: " + std::to_string(inverted));
+    for (const auto after : {1U, 7U}) {
+        for (const auto* mode : {"nest", "search", "last", "none", "fail"}) {
+            nvm::TierCache cache(image, native_options(after, true));
+            const auto label = std::string(mode) + " after " + std::to_string(after);
+            compare_with_tier_0(image, cache, label, {mode, "9"});
+            const auto steps = run_captured(image, limits_at(0), std::nullopt, {mode, "9"}).result.steps;
+            for (const auto limit : limit_points(steps)) {
+                compare_with_tier_0(image, cache, label + " with " + std::to_string(limit) + " steps", {mode, "9"},
+                                    [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+            }
+        }
+    }
 }
 
 NEURA_TEST(tier3, the_passes_leave_every_function_program_of_the_test_programs_well_formed_and_remove_checks_from_them) {

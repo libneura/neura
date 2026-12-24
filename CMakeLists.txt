@@ -351,6 +351,7 @@ set(neura_nvm_common_sources
     src/nvm/tier3_inline.cpp
     src/nvm/tier3_interp.cpp
     src/nvm/tier3_chunk.cpp
+    src/nvm/tier3_rotate.cpp
     src/nvm/tier3_licm.cpp
     src/nvm/tier3_passes.cpp
     src/nvm/tier3_range.cpp

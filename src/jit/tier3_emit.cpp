@@ -242,11 +242,23 @@ public:
         left_exit_ = a_.label();
         std::vector<bool> entry(blocks.size(), false);
         for (const auto b : l_.entry_blocks) entry[b] = true;
+        find_empty(entry);
         const auto pending_in = pending_counts(entry);
+        for (std::size_t b = 0; b < blocks.size(); ++b) {
+            // A forward edge is skipped when no step has to be added on it.
+            if (empty_[b] && !flushes_[blocks[b].preds[0]] && pending_in[b] != 0) empty_[b] = false;
+        }
+        next_.assign(blocks.size(), 0);
+        for (auto b = static_cast<std::uint32_t>(blocks.size()), next = b; b-- > 0;) {
+            next_[b] = next;
+            if (empty_[b]) block_labels_[b] = block_labels_[blocks[b].succs[0]];
+            else next = b;
+        }
 
         for (std::uint32_t b = 0; b < blocks.size(); ++b) {
             const auto& block = blocks[b];
             const auto& allocated = alloc_.blocks[b];
+            if (empty_[b]) continue;
             if (l_.loop_head[b]) a_.align(16);
             a_.bind(block_labels_[b]);
             if (entry[b]) {
@@ -266,6 +278,7 @@ public:
             for (std::size_t j = 0; j < block.insts.size(); ++j) {
                 block_ = b;
                 const auto& ia = allocated.insts[j];
+                if (flushes_[b] && j + 1 == block.insts.size()) materialize();
                 for (const auto& move : ia.before) emit_move(move);
                 emit(block.insts[j], ia);
                 for (const auto& move : ia.after) emit_move(move);
@@ -277,7 +290,7 @@ public:
                     a_.mov(S64, book(2), memo_->key);
                     a_.mov(S64, book(3), memo_->tally);
                 }
-                if (block.succs[0] != b + 1) a_.jmp(block_labels_[block.succs[0]]);
+                if (landing(block.succs[0]) != next_[b]) a_.jmp(block_labels_[block.succs[0]]);
             }
         }
 
@@ -591,6 +604,37 @@ private:
         return kind == Kind::Helper || kind == Kind::Call || kind == Kind::Return || kind == Kind::Leave;
     }
 
+    // The blocks that are nothing but an edge: no instruction and no move.
+    // A branch to one goes to its successor (block_labels_), and no code is
+    // made for it. The steps its predecessor counted are added at the end of
+    // the edge; on a loop's back edge, where that would be the edge's only
+    // instruction, the predecessor adds them before its branch (flushes_).
+    std::vector<bool> empty_, flushes_;
+    // The next block in the layout that has code.
+    std::vector<std::uint32_t> next_;
+
+    std::uint32_t landing(std::uint32_t b) const { return empty_[b] ? l_.function.blocks[b].succs[0] : b; }
+
+    void find_empty(const std::vector<bool>& entry) {
+        const auto& blocks = l_.function.blocks;
+        empty_.assign(blocks.size(), false);
+        flushes_.assign(blocks.size(), false);
+        for (std::uint32_t b = 0; b < blocks.size(); ++b) {
+            const auto& block = blocks[b];
+            if (entry[b] || l_.loop_head[b] || !block.insts.empty() || block.preds.size() != 1 || block.succs.size() != 1) continue;
+            if (block.succs[0] == b || !alloc_.blocks[b].edges.at(0).empty()) continue;
+            const auto p = block.preds[0];
+            const auto& succs = blocks[p].succs;
+            // A block after another of one successor falls through already.
+            if (succs.size() < 2 || blocks[block.succs[0]].preds.size() < 2) continue;
+            const auto k = static_cast<std::size_t>(std::find(succs.begin(), succs.end(), b) - succs.begin());
+            if (!alloc_.blocks[p].edges.at(k).empty()) continue;
+            if (memo_ && (b == memo_->pre || b == memo_->exit || block.succs[0] == memo_->exit)) continue;
+            empty_[b] = true;
+            if (block.succs[0] <= p) flushes_[p] = true;
+        }
+    }
+
     // The pending count at each block's start: 0 at an entry and at a block
     // with several predecessors (each adds its own before the jump), else the
     // count its predecessor ends with.
@@ -610,6 +654,7 @@ private:
                     else if (reads_counter(step.kind)) count = 0;
                 }
                 if (block.succs.size() == 1 && blocks[block.succs[0]].preds.size() > 1) count = 0;
+                if (flushes_[b]) count = 0;
                 if (start != in[b] || count != out[b]) {
                     in[b] = start;
                     out[b] = count;
@@ -953,9 +998,9 @@ private:
     }
 
     void branch(Cond cc, std::uint32_t taken, std::uint32_t other) {
-        if (other == block_ + 1) {
+        if (landing(other) == next_[block_]) {
             a_.jcc(cc, block_labels_[taken]);
-        } else if (taken == block_ + 1) {
+        } else if (landing(taken) == next_[block_]) {
             a_.jcc(x64::invert(cc), block_labels_[other]);
         } else {
             a_.jcc(cc, block_labels_[taken]);

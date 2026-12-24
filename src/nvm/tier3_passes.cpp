@@ -1501,6 +1501,13 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
     run("dead code removal", [&] { remove_dead(f, counts); });
     run("fresh write barriers", [&] { elide_fresh_ref_writes(f, counts); });
     run("counted loops", [&] { chunk_counted_loops(f, counts); });
+    if (invert_loops(f, counts)) {
+        // The edges the copies share join equal values, and the last turn's
+        // phis have lost readers.
+        check("loop inversion");
+        copy_phis(f, counts);
+        remove_dead(f, counts);
+    }
     run("checkpoint lengths", [&] { compute_budgets(f); });
     f.pass_counts = std::move(counts);
 }

@@ -78,6 +78,22 @@ let Tier3BranchThreading = module:program.Entry (
         return less * 10000 + more * 100 + same % 100;
     };
 
+    // A parser's check of a digit: tests joined by ||, the last one an &&,
+    // each of which ends the loop for one of the calls.
+    let digits = func(data: List<int32>, bad: int32) -> int64 {
+        let value: int64 = 0;
+        let count: int32 = 0;
+        for (let i: int32 = 0; i < data.length; i = i + 1) {
+            let digit: int32 = data[i] + (if (i == 5) bad else 0);
+            if (digit < 0 || digit > 9 || count >= 8 || (count > 0 && value == 0)) {
+                return value * 100 + (count as int64) - 50;
+            }
+            value = value * 10 + (digit as int64);
+            count = count + 1;
+        }
+        return value;
+    };
+
     // The index is out of the list only where the first test let it pass.
     let fail = func(data: List<int32>, size: int32) -> int32 {
         let total: int32 = 0;
@@ -107,6 +123,9 @@ let Tier3BranchThreading = module:program.Entry (
                 total = total + either(size + call);
             } else if (args[0] == "order") {
                 total = total + order(data);
+            } else if (args[0] == "digits") {
+                total = total + digits(data, call * 9 - 18);
+                data[0] = 1;
             } else {
                 total = total + (fail(data, size - 4 + call) as int64);
             }

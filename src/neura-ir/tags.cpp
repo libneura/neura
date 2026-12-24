@@ -1031,7 +1031,7 @@ void finish_tags(const IrProgram& program, SymbolId first, std::size_t mark,
                     report_scoped_warning(program, id, std::move(warning));
                 }
             }
-            if (item.type.kind == TypeKind::Void && has_tag(item, TagId::NoDiscard) &&
+            if (item.type.kind == TypeKind::Void && !declared->has_result && has_tag(item, TagId::NoDiscard) &&
                 item.overload_group == no_symbol) {
                 const auto tag = tag_span(item, TagId::NoDiscard);
                 throw Diagnostic(tag.value_or(declared->name), ".NoDiscard on " +

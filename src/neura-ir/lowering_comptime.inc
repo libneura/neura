@@ -1935,6 +1935,27 @@ void Lowering::save_template(SymbolId id, const Declaration& decl) {
     }
 }
 
+// Whether a function template declares a result. Its symbol keeps the type
+// void until it is specialized, so the declaration is read: `void`, or an
+// alias of it, is no result. A type parameter is never void (E0417), and
+// neither is a type written with arguments or a suffix.
+bool Lowering::template_has_result(SymbolId id) {
+    const auto& decl = *entries_[id].declaration;
+    if (decl.kind != DeclKind::Function || !decl.type) return false;
+    const auto& result = *decl.type;
+    const auto root = result.name.substr(0, result.name.find('.'));
+    if (!result.arguments.empty() || !result.suffixes.empty() ||
+        std::ranges::find(decl.generics, root, &GenericParameter::name) != decl.generics.end())
+        return true;
+    SpeculativeDiagnostics speculative(SpeculativeDiagnostics::Discard::All);
+    try {
+        return type(result, context(symbol(id).owner)).kind != TypeKind::Void;
+    } catch (const Diagnostic&) {
+        // Not a type outside a specialization, so not void.
+        return true;
+    }
+}
+
 // Imported constants may contain literal constructors but never arbitrary
 // loads, branches, or calls supplied by an artifact.
 bool Lowering::constant_tree(const IrNode& value) const {

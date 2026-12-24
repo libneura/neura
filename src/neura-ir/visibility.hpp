@@ -34,7 +34,9 @@ bool library_declaration(const IrProgram& program, SymbolId id);
 // counts. A variant follows its enum; a parameter, local or type parameter
 // follows its owner; the `$static` scope of a class is transparent. A
 // specialized instance follows the generic declaration it copies, and is
-// library-internal as well when one of its type arguments is; the class of a
+// library-internal as well when one of its type arguments is; a function that
+// lowering specialized at compile time (Comptime.md) follows its template, the
+// declaration that the source names; the class of a
 // function value is library-internal when a parameter or result type is. Program
 // declarations, and compiler-made symbols that belong to no file, are never
 // library-internal. A declaration tagged `.Internal`, or one inside a tagged
@@ -48,6 +50,9 @@ public:
     // Whether `type` names a library-internal class, interface or enum, in
     // itself or in a type argument.
     bool internal(const IrType& type) const;
+    // The declaration that source names to reach `id`: the template of a
+    // library function specialized at compile time, and `id` for any other.
+    SymbolId declaration(SymbolId id) const;
 
 private:
     enum class State : unsigned char { Unknown, Visiting, Visible, Internal };
@@ -55,6 +60,7 @@ private:
     const IrProgram& program_;
     std::vector<bool> aliased_;
     std::map<SymbolId, const IrInstance*> instances_;
+    std::map<SymbolId, SymbolId> templates_;
     mutable std::vector<State> states_;
 
     bool compute(SymbolId id) const;

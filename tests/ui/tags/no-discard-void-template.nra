@@ -1,0 +1,10 @@
+// .NoDiscard on a function specialized at compile time that returns nothing, here by an alias of void (E0916).
+const Nothing = void;
+
+.NoDiscard
+const log = func<T>(message: string) -> Nothing {
+    comptime match (T) {
+        int => { },
+        _ => { },
+    }
+};

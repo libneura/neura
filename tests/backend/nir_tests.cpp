@@ -4090,6 +4090,144 @@ export let Main = module : program.Entry (
     fs::remove_all(directory);
 }
 
+// A library function that lowering specializes at compile time (Comptime.md)
+// follows its template: a program may call the instance when source could name
+// the template, and names a library-internal declaration when it could not. This
+// adds a file with such functions and methods to a copy of the library.
+NEURA_TEST(nir, a_library_function_specialized_at_compile_time_is_as_visible_as_its_template) {
+    const auto directory = scratch_path("neura-nir-library-template");
+    fs::remove_all(directory);
+    fs::create_directories(directory);
+    const auto library = directory / "library";
+    fs::copy(environment.source_dir / "stdlib", library, fs::copy_options::recursive);
+    std::ofstream(library / "std" / "core" / "probe.nra") << R"(export let Probe = module (
+    export const name = func<H>() -> int {
+        comptime match (H) { int => { return 1; }, _ => { return 2; }, }
+    };
+
+    const hidden = func<H>() -> int {
+        comptime match (H) { int => { return 3; }, _ => { return 4; }, }
+    };
+
+    .Internal
+    export const marked = func<H>() -> int {
+        comptime match (H) { int => { return 5; }, _ => { return 6; }, }
+    };
+
+    export const through = func<H>() -> int => hidden<H>() + marked<H>();
+
+    export const Box = class (
+        export const kind = func<H>() -> int {
+            comptime match (H) { int => { return 1; }, _ => { return 2; }, }
+        };
+
+        const secret = func<H>() -> int {
+            comptime match (H) { int => { return 3; }, _ => { return 4; }, }
+        };
+
+        .Internal
+        export const tagged = func<H>() -> int {
+            comptime match (H) { int => { return 5; }, _ => { return 6; }, }
+        };
+
+        export const reveal = func() -> int => secret<int>() + tagged<int>();
+    );
+
+    export const Sized = class<comptime N: int> (
+        export const kind = func<H>() -> int {
+            comptime match (H) { int => { return N; }, _ => { return 0; }, }
+        };
+    );
+);
+)";
+    const auto trusted = fs::canonical(library);
+    const auto lowered_with = [&](std::string_view text) {
+        const auto source = directory / "use.nra";
+        std::ofstream(source) << R"(import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Probe as lib;
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        const box = new lib.Box();
+        const sized = new lib.Sized<7>();
+        console.print_line($")" << text << R"(");
+        return program.ExitCode.Ok;
+    };
+);
+)";
+        const auto canonical = fs::canonical(source);
+        return lower_sources({canonical}, {canonical.parent_path()}, trusted);
+    };
+
+    const auto honest = lowered_with("{lib.name<int>()} {lib.name<string>()} {lib.through<int>()} {lib.through<string>()} "
+                                     "{box.kind<int>()} {box.kind<string>()} {box.reveal()} "
+                                     "{sized.kind<int>()} {sized.kind<string>()}");
+    require_valid_lowered_ir(honest, "before specialization");
+    for (const bool optimize : {true, false}) {
+        const auto run = run_program(honest, optimize);
+        check(run.result.completed, "the program completes");
+        check_equal(run.output, std::string("1 2 8 10 1 2 8 7 0\n"), "each call runs its own specialization");
+    }
+
+    // Source that names the declarations a program may not.
+    for (const auto& [text, code] : {std::pair<std::string_view, std::string_view>{"{lib.hidden<int>()}", "E0305"},
+                                     {"{lib.marked<int>()}", "E0911"},
+                                     {"{box.secret<int>()}", "E0305"},
+                                     {"{box.tagged<int>()}", "E0911"}}) {
+        try {
+            lowered_with(text);
+            fail(std::string(text) + " was accepted");
+        } catch (const Diagnostic& error) {
+            check_equal(std::string(error.code()), std::string(code), std::string(text) + ": " + error.what());
+        }
+    }
+
+    // An artifact whose program names one instead: the instance that a body
+    // of the library calls, in place of the one that source names.
+    const auto instance = [&](std::string_view of) {
+        for (SymbolId id = 0; id < honest.symbols.size(); ++id) {
+            const auto& symbol = honest.symbols[id];
+            if (symbol.kind == SymbolKind::Function && symbol.name.starts_with(std::string(of) + "$") &&
+                library_file_of(honest, id) == "std/core/probe.nra")
+                return id;
+        }
+        fail("the library file holds no instance of " + std::string(of));
+        return no_symbol;
+    };
+    const auto forge = [&](std::string_view from, std::string_view to, std::string_view reason) {
+        const auto named = instance(from);
+        const auto target = instance(to);
+        if (named == no_symbol || target == no_symbol) return;
+        auto forged = honest;
+        bool done = false;
+        const std::function<void(IrNode&)> visit = [&](IrNode& node) {
+            if (node.symbol == named && (node.op == IrOp::Call || node.op == IrOp::VirtualCall)) {
+                node.symbol = target;
+                done = true;
+            }
+            for (auto* region : {&node.operands, &node.body, &node.alternative})
+                for (auto& child : *region) visit(child);
+        };
+        for (auto& body : forged.bodies)
+            if (library_file_of(forged, body.owner).empty())
+                for (auto& node : body.instructions) visit(node);
+        check(done, std::string(from) + ": the forge found its call");
+        try {
+            require_valid_lowered_ir(forged, "before specialization");
+            fail(std::string(to) + ": a program that names its instance was accepted");
+        } catch (const Diagnostic& error) {
+            check_equal(std::string(error.code()), std::string("E0899"), std::string(to) + ": " + error.what());
+            check(std::string(error.what()).find(reason) != std::string::npos, std::string(to) + ": " + error.what());
+        }
+    };
+    forge("name", "hidden", "a program names the library-internal 'Probe.hidden$");
+    forge("name", "marked", "a program names the .Internal-tagged 'Probe.marked$");
+    forge("kind", "secret", "a member reached through a value is the unexported");
+    forge("kind", "tagged", "a member reached through a value is the .Internal-tagged");
+    fs::remove_all(directory);
+}
+
 // A dependency that lowering adds to a library file (`$primitive`,
 // `$concurrent`) is left out of the pairing, so nothing may be declared
 // under one: a symbol there would be compared with nothing.

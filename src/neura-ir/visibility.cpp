@@ -68,6 +68,28 @@ bool library_declaration(const IrProgram& program, SymbolId id) {
 LibraryVisibility::LibraryVisibility(const IrProgram& program)
     : program_(program), aliased_(program.symbols.size()), states_(program.symbols.size(), State::Unknown) {
     for (const auto& instance : program.instances) instances_.emplace(instance.instance, &instance);
+    // Lowering names a function it specializes at compile time after its
+    // template, with `$` and a number, and puts it beside the template
+    // (lowering_comptime.inc, specialize_call). No other declaration has such
+    // a name: source cannot write `$` in one, and a .nir file cannot add a
+    // member to a library file (linker.cpp).
+    std::map<std::pair<SymbolId, std::string_view>, SymbolId> templates;
+    for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+        const auto& item = program.symbols[id];
+        if (item.kind == SymbolKind::Function && has_attribute(item, AttributeId::ComptimeTemplate) &&
+            library_declaration(program, id))
+            templates.emplace(std::pair{item.owner, std::string_view(item.name)}, id);
+    }
+    for (SymbolId id = 0; !templates.empty() && id < program.symbols.size(); ++id) {
+        const auto& item = program.symbols[id];
+        const std::string_view name = item.name;
+        const auto mark = name.rfind('$');
+        if (item.kind != SymbolKind::Function || mark == std::string_view::npos || mark + 1 == name.size() ||
+            name.find_first_not_of("0123456789", mark + 1) != std::string_view::npos)
+            continue;
+        if (const auto found = templates.find({item.owner, name.substr(0, mark)}); found != templates.end())
+            templates_.emplace(id, found->second);
+    }
     // An exported alias makes the declaration it names visible when the alias
     // itself is; an alias can name a declaration that another alias makes
     // visible, so this repeats until nothing changes.
@@ -108,7 +130,12 @@ bool LibraryVisibility::compute(SymbolId id) const {
         if (internal(found->second->generic)) return true;
         return std::ranges::any_of(found->second->arguments, [&](const IrType& part) { return internal(part); });
     }
-    return declared_internal(id);
+    return declared_internal(declaration(id));
+}
+
+SymbolId LibraryVisibility::declaration(SymbolId id) const {
+    const auto found = templates_.find(id);
+    return found == templates_.end() ? id : found->second;
 }
 
 bool LibraryVisibility::declared_internal(SymbolId id) const {
@@ -325,9 +352,10 @@ private:
         const bool through_value = !node.operands.empty() && node.operands.front().type.kind != TypeKind::Module;
         if (member(target) && through_value && node.op != IrOp::Allocate && node.op != IrOp::BaseInitialize) {
             if (!library_declaration(program_, target)) return;
-            if (!symbol(target).exported)
+            const auto& declared = symbol(visibility_.declaration(target));
+            if (!declared.exported)
                 report(node.span, target, "a member reached through a value is the unexported");
-            else if (has_tag(symbol(target), TagId::Internal))
+            else if (has_tag(declared, TagId::Internal))
                 report_library(node.span, target, "a member reached through a value is the .Internal-tagged");
             return;
         }

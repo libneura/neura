@@ -339,6 +339,51 @@ let Main = module:program.Entry (
         return program.ExitCode.Ok;
     };
 );"""), "1 0 3 two 5\n")
+    # A template keeps the result it declares for .NoDiscard (Tags.md), also
+    # one that depends on its inputs; W0003 names each discarded call.
+    tagged = """import Std.Io.Console as console;
+import Std.Program as program;
+comptime chosen = func(large: bool) -> type => if (large) int64 else int;
+comptime Wide = chosen(true);
+.NoDiscard
+const kind = func<H>() -> int { comptime match (H) { int => { return 1; }, _ => { return 2; }, } };
+.NoDiscard
+const same = func<H>(x: H) -> H { comptime match (H) { int => { return x; }, _ => { return x; }, } };
+.NoDiscard
+const maybe = func<H>(x: H) -> H? { comptime match (H) { int => { return x; }, _ => { return nil; }, } };
+.NoDiscard
+const next = func(comptime n: int) -> int => n + 1;
+.NoDiscard
+const wide = func(comptime n: int) -> Wide => 5;
+const Box = class (
+    .NoDiscard
+    export const kind = func<H>() -> int { comptime match (H) { int => { return 3; }, _ => { return 4; }, } };
+);
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        %s
+        return program.ExitCode.Ok;
+    };
+);"""
+    used = write(tagged % """console.print_line($"{kind<int>()} {kind<string>()} {same("x")} {maybe(7) ?? 0} {next(8)}");
+        console.print_line($"{wide(1)} {new Box().kind<int>()} {new Box().kind<string>()}");""")
+    images(used, "1 2 x 7 9\n5 3 4\n")
+    assert run("check", used).stderr == ""
+    unused = run("check", write(tagged % "kind<int>(); new Box().kind<int>();")).stderr
+    assert unused.count("warning[W0003]: unused result of .NoDiscard") == 2, unused
+    # Without a result the tag is still E0916, with or without a call: a
+    # result left out, void, and an alias of void.
+    body = "{ comptime match (H) { int => { }, _ => { }, } }"
+    for source in [
+        ".NoDiscard const f = func<H>() " + body + ";",
+        ".NoDiscard const f = func<H>() -> void " + body + "; const g = func() { f<int>(); };",
+        "const Nothing = void; .NoDiscard const f = func<H>() -> Nothing " + body + ";",
+        "const M = module (export const Nothing = void;); .NoDiscard const f = func<H>() -> M.Nothing " + body + ";",
+        ".NoDiscard const f = func(comptime n: int) -> void { };",
+        "const Box = class (.NoDiscard export const f = func<H>() -> void " + body + ";);",
+        ".NoDiscard const f = func<H>() -> void { };",
+    ]:
+        assert "which returns nothing" in reject(source, "E0916")
     # A function is a template only for a reason found from resolved names:
     # a generic calling a user function named `of` stays an ordinary generic,
     # checked at its declaration and stored as lowered IR.

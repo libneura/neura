@@ -1,0 +1,11 @@
+error[E0916]: .NoDiscard on function 'log', which returns nothing
+ --> $DIR/no-discard-void-template.nra:4:1
+  |
+4 | .NoDiscard
+  | ^^^^^^^^^^ there is no result to discard
+5 | const log = func<T>(message: string) -> Nothing {
+  |       --- 'log' returns void
+  |
+  = help: remove .NoDiscard, or return a value
+
+For more information about this error, try `neura explain E0916`.

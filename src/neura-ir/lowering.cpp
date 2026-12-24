@@ -474,6 +474,7 @@ private:
     bool provisional_ = false;
     // The declaration check of a function template (check_template).
     void check_template(SymbolId, const Declaration&);
+    bool template_has_result(SymbolId);
     void abstract_statement(std::vector<IrNode>&, const Statement&, Context&);
     IrType abstract_type(const TypeSyntax&, const Context&, const std::string& name);
     std::set<SymbolId> abstract_, abstract_inputs_;
@@ -10020,10 +10021,18 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     // which a match's arms or a chain's comparisons reach without deep
     // source, it is declined, so that the fixed file is not E0810.
     decline_deep_conversions(linked_bodies);
+    // Found before the checks, which hold on to symbols that naming a type
+    // could move.
+    std::set<SymbolId> with_result;
+    for (const auto id : templates_)
+        if (id >= linked_symbols && has_tag(symbol(id), TagId::NoDiscard) && template_has_result(id)) with_result.insert(id);
     finish_tags(program_, linked_symbols, warning_mark, [&](SymbolId id) -> std::optional<TagDeclarationSpans> {
-        if (id >= entries_.size() || !entries_[id].declaration) return std::nullopt;
+        // The copy that checked a template's declaration (check_template) is
+        // discarded: the template itself is checked.
+        if (id >= entries_.size() || !entries_[id].declaration || abstract_.contains(id)) return std::nullopt;
         const auto& decl = *entries_[id].declaration;
-        TagDeclarationSpans spans{decl.base ? std::optional<Span>(decl.base->span) : std::nullopt, {}, name_span(id)};
+        TagDeclarationSpans spans{decl.base ? std::optional<Span>(decl.base->span) : std::nullopt, {}, name_span(id),
+                                  with_result.contains(id)};
         for (const auto& item : decl.interfaces) spans.interfaces.push_back(item.span);
         return spans;
     });

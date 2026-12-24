@@ -348,6 +348,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Fixed
 
+- A function or method specialized at compile time ([Compile-time evaluation](docs/lang/Comptime.md)), such as a generic whose body is a `comptime match`, may carry `.NoDiscard` when it declares a result; the tag was E0916, as if the function returned `void`. An exported one of a standard library module can be called from a program, which was E0899.
 - The timeout of an HTTP client exchange counts from its request. A run that waited in a task lost the time that the start of the exchange took, so a request could time out just before its own deadline.
 - `neura runtime shutdown` waits until the supervisor process has exited. It could report that the service has shut down some milliseconds earlier.
 - On a machine without IPv6, a connection to `localhost` that fails reports why `127.0.0.1` failed, such as `ConnectionRefused`. It reported `InvalidInput`, the error of the IPv6 address that could not be tried. HTTP client fetches do the same.

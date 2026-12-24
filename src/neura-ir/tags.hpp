@@ -163,6 +163,10 @@ struct TagDeclarationSpans {
     std::optional<Span> base;
     std::vector<Span> interfaces;
     Span name;
+    // Whether the declaration has a result that its symbol's type does not
+    // tell: a compile-time template keeps the type void whatever it declares
+    // (Comptime.md).
+    bool has_result = false;
 };
 
 // The checks that need every symbol resolved: `const` and `sealed` against

@@ -8,7 +8,18 @@ export let Digest = module (
     /// Step charge: `1 + bytes / 64`.
     export let sha256 = func(bytes: List<uint8>) -> List<uint8> kernel("neura.digest.sha256", 1);
 
-    /// @brief new Sha256(): a fresh running digest.
+    /// @brief Hmac.mac<Sha256>: the 32-byte HMAC-SHA-256 tag (RFC 2104) of the message under the key. The work
+    /// depends only on the two lengths. The charge counts the blocks of both passes and of a key longer than a
+    /// block, which is hashed first.
+    /// Step charge: `6 + (key + message) / 64`.
+    export let hmac_sha256 = func(key: List<uint8>, message: List<uint8>) -> List<uint8>
+        kernel("neura.digest.hmac_sha256", 1);
+
+    /// @brief new Sha256(): the state of a fresh running digest, as a new list.
+    /// Step charge: `2`.
+    export let sha256_state = func() -> List<uint8> kernel("neura.digest.sha256_state", 1);
+
+    /// @brief Writes the state of a fresh running digest over an existing one.
     /// Step charge: `1`.
     export let sha256_init = func(state: List<uint8>) kernel("neura.digest.sha256_init", 1);
 

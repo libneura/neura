@@ -539,7 +539,8 @@ sorting an array. The kernels live in [`src/kernels/`](../../src/kernels/) and b
 errors, and traps exactly; the Neura implementation stays as its test oracle.
 
 **Status.** Every kernel below can be bound, and the generated modules `Std.Internal.Kernels.*` declare them.
-The standard library calls them from `Std.Digest.Sha256` and `Std.Digest.Crc32`; every function of
+The standard library calls them from `Std.Digest.Sha256` and `Std.Digest.Crc32`; the SHA-256 of
+`Std.Crypto.Hash.Sha2`, and `mac` and `verify` of `Std.Crypto.Mac.Hmac` with it; every function of
 `Std.Math.Math`; `Std.Collections.Sorting.sort_ascending`; `Std.Text.Strings` (searches, comparisons, trims,
 `split`, `split_limit`, `lines`, replacements, ASCII case mappings, `scalar_count`, `hash`, and the error path of
 `from_bytes`) and the `String` companion (comparisons, ASCII case comparison, `trim`, and the members built on
@@ -558,7 +559,8 @@ The authoritative text is the comment at the top of
 
 - **Pure.** A kernel reads only its arguments and writes only the buffers, state, and result pointers it is
   given. It has no global mutable state, never allocates, never calls back into the runtime, and never reads the
-  clock, the environment, the locale, or a file.
+  clock, the environment, the locale, or a file. It may keep which instructions the processor has, to choose
+  between implementations with the same results.
 - **Self-contained.** No kernel calls a libm function or a locale-dependent libc function.
   `scripts/check-kernels.sh` fails if the archive has an undefined libm symbol. Floating point uses C's
   `+ - * /` and comparisons on IEEE 754 binary64 with round-to-nearest-even, compiled with

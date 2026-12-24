@@ -141,6 +141,78 @@ std::string sha256_hex(const std::string& message) {
     return hex_of(out.storage);
 }
 
+// FIPS 180-4 as it is written, bit by bit where that is shortest: a
+// reference that shares nothing with the kernel's compressors.
+std::string reference_sha256_hex(std::string message) {
+    // The round constants and the initial words are the fractional parts of
+    // the cube and square roots of the first primes, found in integers.
+    std::vector<std::uint32_t> k, h;
+    const auto root_fraction = [](std::uint32_t prime, int power) {
+        // The largest r with r^power <= prime * 2^(32 * power); r fits 36 bits.
+        std::uint64_t r = 0;
+        for (int bit = 36; bit >= 0; --bit) {
+            const std::uint64_t next = r | std::uint64_t{1} << bit;
+            // Compare as 32-bit limbs, least significant first.
+            std::vector<std::uint64_t> product{1};
+            for (int i = 0; i < power; ++i) {
+                std::vector<std::uint64_t> grown(product.size() + 2);
+                for (const std::size_t half : {0, 1}) {
+                    const auto factor = half == 0 ? next & 0xffffffffu : next >> 32;
+                    for (std::size_t a = 0; a < product.size(); ++a) {
+                        const auto sum = grown[a + half] + product[a] * factor;
+                        grown[a + half] = sum & 0xffffffffu;
+                        grown[a + half + 1] += sum >> 32;
+                    }
+                }
+                product = std::move(grown);
+            }
+            std::vector<std::uint64_t> target(product.size());
+            target[static_cast<std::size_t>(power)] = prime;
+            const bool fits = !std::lexicographical_compare(target.rbegin(), target.rend(), product.rbegin(), product.rend());
+            if (fits) r = next;
+        }
+        return static_cast<std::uint32_t>(r);
+    };
+    for (std::uint32_t n = 2; k.size() < 64; ++n) {
+        bool prime = true;
+        for (std::uint32_t d = 2; d * d <= n; ++d) prime = prime && n % d != 0;
+        if (!prime) continue;
+        k.push_back(root_fraction(n, 3));
+        if (h.size() < 8) h.push_back(root_fraction(n, 2));
+    }
+    const std::uint64_t bits = message.size() * 8;
+    message.push_back('\x80');
+    while (message.size() % 64 != 56) message.push_back('\0');
+    for (int shift = 56; shift >= 0; shift -= 8) message.push_back(static_cast<char>(bits >> shift));
+    const auto rotate = [](std::uint32_t x, int n) { return x >> n | x << (32 - n); };
+    for (std::size_t at = 0; at < message.size(); at += 64) {
+        std::vector<std::uint32_t> w(64);
+        for (std::size_t i = 0; i < 64; ++i) {
+            w[i / 4] = w[i / 4] << 8 | static_cast<std::uint8_t>(message[at + i]);
+        }
+        for (std::size_t i = 16; i < 64; ++i) {
+            w[i] = w[i - 16] + w[i - 7] + (rotate(w[i - 15], 7) ^ rotate(w[i - 15], 18) ^ w[i - 15] >> 3) +
+                   (rotate(w[i - 2], 17) ^ rotate(w[i - 2], 19) ^ w[i - 2] >> 10);
+        }
+        auto v = h;
+        for (std::size_t i = 0; i < 64; ++i) {
+            const auto t1 = v[7] + (rotate(v[4], 6) ^ rotate(v[4], 11) ^ rotate(v[4], 25)) +
+                            ((v[4] & v[5]) ^ (~v[4] & v[6])) + k[i] + w[i];
+            const auto t2 = (rotate(v[0], 2) ^ rotate(v[0], 13) ^ rotate(v[0], 22)) +
+                            ((v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]));
+            v.pop_back();
+            v.insert(v.begin(), t1 + t2);
+            v[4] += t1;
+        }
+        for (std::size_t i = 0; i < 8; ++i) h[i] += v[i];
+    }
+    std::vector<std::uint8_t> digest;
+    for (const auto word : h) {
+        for (int shift = 24; shift >= 0; shift -= 8) digest.push_back(static_cast<std::uint8_t>(word >> shift));
+    }
+    return hex_of(digest);
+}
+
 int digest_suite() {
     // FIPS 180-4 examples (also RFC 6234 section 8.5).
     CHECK_EQ(sha256_hex("abc"), std::string("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
@@ -166,12 +238,13 @@ int digest_suite() {
     const std::string whole = sha256_hex(message);
     std::vector<std::uint8_t> state(NEURA_SHA256_STATE_SIZE);
     neura_state st{state.data(), state.size()};
-    // Compare the bulk path to updates that only use the portable compressor.
-    // Include unaligned starts, both sides of dispatch and both padding sizes.
-    for (const auto n : {1023, 1024, 1025, 1079, 1080, 1088, 2113, 8191}) {
+    // Every way through the kernel against the reference above, whichever compressor this processor uses:
+    // unaligned starts, one block and many, and both padding sizes.
+    for (const auto n : {0, 1, 55, 56, 63, 64, 65, 119, 120, 128, 400, 1023, 1024, 1025, 1079, 1080, 1088, 2113, 8191}) {
         std::string input;
         for (int i = 0; i < n; ++i) input += static_cast<char>(i * 73 + i / 17);
-        const auto expected = sha256_hex(input);
+        const auto expected = reference_sha256_hex(input);
+        CHECK_EQ(sha256_hex(input), expected);
         for (const auto chunk : {63, 127, 2049}) {
             CHECK(neura_k_digest_sha256_init(&st) == NEURA_OK);
             for (int at = 0; at < n; at += chunk)
@@ -226,6 +299,53 @@ int digest_suite() {
     // Invalid states.
     neura_state short_state{state.data(), 111};
     CHECK(neura_k_digest_sha256_init(&short_state) == NEURA_TRAP_INVALID_STATE);
+    // sha256_state returns the bytes that sha256_init writes.
+    neura_k_digest_sha256_init(&st);
+    Out fresh;
+    CHECK(with_output<neura_out_bytes>(fresh, 111, [&](neura_out_bytes* o) { return neura_k_digest_sha256_state(o); }) ==
+          NEURA_OK);
+    CHECK(fresh.storage == std::vector<std::uint8_t>(st.data, st.data + st.len));
+
+    // HMAC-SHA-256: RFC 4231 cases 1, 2, 3, 6 and 7, then every key length around the block against the two
+    // passes written out with the plain digest.
+    const auto hmac = [](const std::string& key, const std::string& data) {
+        Out out;
+        CHECK(with_output<neura_out_bytes>(out, 0, [&](neura_out_bytes* o) {
+                  return neura_k_digest_hmac_sha256(bytes(key), bytes(data), o);
+              }) == NEURA_OK);
+        return hex_of(out.storage);
+    };
+    CHECK_EQ(hmac(std::string(20, '\x0b'), "Hi There"),
+             std::string("b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"));
+    CHECK_EQ(hmac("Jefe", "what do ya want for nothing?"),
+             std::string("5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"));
+    CHECK_EQ(hmac(std::string(20, '\xaa'), std::string(50, '\xdd')),
+             std::string("773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe"));
+    CHECK_EQ(hmac(std::string(131, '\xaa'), "Test Using Larger Than Block-Size Key - Hash Key First"),
+             std::string("60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"));
+    CHECK_EQ(hmac(std::string(131, '\xaa'),
+                  "This is a test using a larger than block-size key and a larger than block-size data. The key needs "
+                  "to be hashed before being used by the HMAC algorithm."),
+             std::string("9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2"));
+    const auto raw = [](const std::string& data) {
+        Out out;
+        with_output<neura_out_bytes>(out, 32, [&](neura_out_bytes* o) { return neura_k_digest_sha256(bytes(data), o); });
+        return out.str();
+    };
+    for (const std::size_t key_length : {0, 1, 31, 32, 63, 64, 65, 127, 128, 129}) {
+        for (const std::size_t length : {0, 1, 55, 56, 63, 64, 65, 200}) {
+            const auto key = message.substr(0, key_length);
+            const auto data = message.substr(7, length);
+            auto block = key_length > 64 ? raw(key) : key;
+            block.resize(64, '\0');
+            std::string inner, outer;
+            for (const char c : block) {
+                inner.push_back(static_cast<char>(c ^ 0x36));
+                outer.push_back(static_cast<char>(c ^ 0x5c));
+            }
+            CHECK_EQ(hmac(key, data), sha256_hex(outer + raw(inner + data)));
+        }
+    }
     CHECK(neura_k_digest_sha256_update(&short_state, bytes("")) == NEURA_TRAP_INVALID_STATE);
     neura_k_digest_sha256_init(&st);
     state[104] = 64;
@@ -1214,6 +1334,8 @@ int table_suite() {
         {"neura.encoding.base64_decode", {mega, 0, 0, 0, 0}, mega},
         {"neura.integer.parse_i64", {64, 10, 0, 0}, 64},
         {"neura.digest.sha256_update", {112, mega}, mega},
+        {"neura.digest.hmac_sha256", {mega, mega, 32}, 2 * mega},
+        {"neura.digest.hmac_sha256", {32, mega, 32}, mega},
     };
     for (const Charge& c : charges) {
         const KernelInfo* k = find(c.name);

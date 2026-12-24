@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <new>
 #include <utility>
@@ -13,7 +14,26 @@
 #include <thread>
 #endif
 
+#if defined(__linux__) && !defined(NEURA_WASM_RUNTIME)
+#include <sys/mman.h>
+#endif
+
 namespace neura::nvm::detail {
+
+// Asks for huge pages for the whole ones in a block of many megabytes, such
+// as the buffer of a long text: one fault for 2 MiB instead of 512. Only a
+// request, and only for blocks that hold at least one whole huge page, so
+// that a smaller list never takes one for a few bytes at its end.
+inline void prefer_huge_pages([[maybe_unused]] void* block, [[maybe_unused]] std::size_t bytes) noexcept {
+#if defined(__linux__) && !defined(NEURA_WASM_RUNTIME) && defined(MADV_HUGEPAGE)
+    constexpr std::uintptr_t page = std::uintptr_t{2} << 20;
+    if (bytes < 2 * page) return;
+    const auto address = reinterpret_cast<std::uintptr_t>(block);
+    const auto first = (address + page - 1) & ~(page - 1);
+    const auto last = (address + bytes) & ~(page - 1);
+    if (first < last) (void)::madvise(reinterpret_cast<void*>(first), last - first, MADV_HUGEPAGE);
+#endif
+}
 
 // A heap block that does not come from a size class: from malloc, so that
 // one that grows can be reallocated, and back to free. A failure is
@@ -21,7 +41,10 @@ namespace neura::nvm::detail {
 // exits for want of memory), and with none set std::bad_alloc is thrown.
 inline void* allocate_unpooled(std::size_t bytes) {
     for (;;) {
-        if (void* block = std::malloc(bytes)) return block;
+        if (void* block = std::malloc(bytes)) {
+            prefer_huge_pages(block, bytes);
+            return block;
+        }
         auto handler = std::get_new_handler();
         if (!handler) throw std::bad_alloc();
         handler();
@@ -32,7 +55,10 @@ inline void* allocate_unpooled(std::size_t bytes) {
 // its contents up to the smaller size. On failure the block is unchanged.
 inline void* reallocate_unpooled(void* block, std::size_t bytes) {
     for (;;) {
-        if (void* moved = std::realloc(block, bytes)) return moved;
+        if (void* moved = std::realloc(block, bytes)) {
+            prefer_huge_pages(moved, bytes);
+            return moved;
+        }
         auto handler = std::get_new_handler();
         if (!handler) throw std::bad_alloc();
         handler();

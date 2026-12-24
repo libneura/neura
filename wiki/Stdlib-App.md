@@ -156,9 +156,9 @@ The following public declarations are taken from the module source; each links t
   Like `serve`, but calls `handler` at once with an empty `Request.body` and a `BodyReader`, so the handler reads the body as the client sends it: a large upload is processed without holding it whole. What the handler leaves unread is discarded. Tagged `.NoDiscard`.
 - **App.Context** · [`export const serve = func(handler: Handler) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L494)
   Receives the request the host assigned, calls `handler` and sends its response. A startup check is answered with 204 without calling the handler. A handler error is answered with status 500 and the body {"error":"internal"}, and the error is logged with the request identifier; it does not make `serve` fail. `serve` fails when there is no assigned request (for example under `neura run`), when it is called a second time, and when the response cannot be sent. Tagged `.NoDiscard`.
-- **App.Context** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L599)
+- **App.Context** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L603)
   A fixed description.
-- **App** · [`export let run = func(serve: func(Context) -> Result<Unit>) -> program.ExitCode`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L634)
+- **App** · [`export let run = func(serve: func(Context) -> Result<Unit>) -> program.ExitCode`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L638)
   Builds the context, calls `serve` and turns its result into the exit code: Ok for Ok; for an error, Failure after the error's message is written to the log (or, without a host, to the console's error stream). Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

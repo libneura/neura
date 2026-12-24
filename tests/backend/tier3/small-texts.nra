@@ -1,0 +1,100 @@
+// The text of integers and the join of short texts, which tier 3 makes in
+// machine code up to 104 bytes (docs/runtime/NVM.md, "Tier 3's text
+// operations"): every width at its ends and around each power of ten, and
+// joins of two to five texts of every short length, around the longest length
+// that stays inline. It writes nothing: tests/backend/tier3_heap_tests.cpp
+// compares the heaps the runs leave, word for word.
+import Std.Program as program;
+
+let Tier3SmallTexts = module:program.Entry (
+    // No byte value repeats within a word's distance.
+    const Letters: string =
+        "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-*/=<>()[]{}.,:;!?#%&@_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ";
+
+    let kept: List<string> = new;
+
+    let in_each_width = func(value: int64) {
+        kept.append(value.to_string());
+        if (value >= -128 && value <= 127) {
+            kept.append((value as int8).to_string());
+        }
+        if (value >= -32768 && value <= 32767) {
+            kept.append((value as int16).to_string());
+        }
+        if (value >= -2147483648 && value <= 2147483647) {
+            kept.append((value as int32).to_string());
+        }
+        if (value >= 0) {
+            kept.append((value as uint64).to_string());
+            if (value <= 255) {
+                kept.append((value as uint8).to_string());
+            }
+            if (value <= 65535) {
+                kept.append((value as uint16).to_string());
+            }
+            if (value <= 4294967295) {
+                kept.append((value as uint32).to_string());
+            }
+        }
+    };
+
+    let around = func(value: int64) {
+        for (let delta: int64 = -2; delta <= 2; delta++) {
+            in_each_width(value + delta);
+            in_each_width(0 - value + delta);
+        }
+    };
+
+    let numbers = func() {
+        let power: int64 = 1;
+        for (let digits = 0; digits < 18; digits++) {
+            around(power);
+            around(power * 5);
+            power = power * 10;
+        }
+        let bit: int64 = 1;
+        for (let i = 0; i < 62; i++) {
+            around(bit);
+            bit = bit * 2;
+        }
+        in_each_width(9223372036854775807);
+        in_each_width(-9223372036854775807 - 1);
+        let top: uint64 = 18446744073709551615;
+        kept.append(top.to_string());
+        // Every two-digit pair in every place.
+        for (let i: int64 = 0; i < 10000; i += 7) {
+            in_each_width(i * 100019 % 4294967296);
+        }
+    };
+
+    let joins = func(longest: int32) {
+        for (let a = 0; a <= longest; a++) {
+            last first = Letters.slice(0, a);
+            for (let b = 0; b <= longest; b++) {
+                last second = Letters.slice(a, a + b);
+                kept.append(first + second);
+                kept.append("${first}-${second}");
+                kept.append("${second}${first}, ${a}");
+                kept.append("<${first}|${second}>");
+            }
+        }
+    };
+
+    let around_the_inline_limit = func() {
+        for (let length = 40; length <= 64; length++) {
+            last part = Letters.slice(3, 3 + length);
+            kept.append(part + Letters.slice(0, 50));
+            kept.append("${part}:${part}");
+        }
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        for (let round = 0; round < 3; round++) {
+            kept = new;
+            numbers();
+            joins(18);
+            around_the_inline_limit();
+        }
+        return program.ExitCode.Ok;
+    };
+);

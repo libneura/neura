@@ -325,20 +325,32 @@ protected:
             }
         }
         const auto ours = [&](std::uint32_t v) { return v < defined_.size() && defined_[v] != 0; };
-        std::vector<std::uint8_t> named(f_.states.size(), 0);  // states that name a value of H
-        for (std::uint32_t s = 0; s < named.size(); ++s) {
-            const auto& state = f_.states[s];
-            bool names = (state.blocks != none && ours(state.blocks)) || (state.kernel_steps != none && ours(state.kernel_steps));
-            for (const auto& slot : state.slots) {
-                names = names || (slot.kind == StateSlot::Kind::Value && ours(static_cast<std::uint32_t>(slot.value)));
-            }
-            for (const auto& flag : state.flags) names = names || (flag.kind == StateFlag::Kind::Value && ours(flag.value));
-            named[s] = names ? 1 : 0;
+        // A value of H is read only where H, E or a block that joins the two
+        // dominates: the rest of the function is not looked at.
+        std::vector<std::uint8_t> below(n, 0);
+        for (const auto b : cfg.rpo) {
+            below[b] = b == h_ || b == e_ || joins_[b] || (b != cfg.root && idom_[b] < n && below[idom_[b]]) ? 1 : 0;
         }
+        // Whether a state names a value of H, asked once: 1 no, 2 yes.
+        std::vector<std::uint8_t> asked(f_.states.size(), 0);
+        const auto names = [&](std::uint32_t s) {
+            if (asked[s] != 0) return asked[s] == 2;
+            const auto& state = f_.states[s];
+            bool found = (state.blocks != none && ours(state.blocks)) || (state.kernel_steps != none && ours(state.kernel_steps));
+            for (std::size_t k = 0; k < state.slots.size() && !found; ++k) {
+                found = state.slots[k].kind == StateSlot::Kind::Value && ours(static_cast<std::uint32_t>(state.slots[k].value));
+            }
+            for (std::size_t k = 0; k < state.flags.size() && !found; ++k) {
+                found = state.flags[k].kind == StateFlag::Kind::Value && ours(state.flags[k].value);
+            }
+            asked[s] = found ? 2 : 1;
+            return found;
+        };
         // E and H define their own: what meets at H itself is what its phis are for.
         std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> states;  // (state, block)
         for (std::uint32_t b = 0; b < n; ++b) {
             if (!cfg.reachable(b) || b == e_) continue;
+            if (!below[b]) continue;
             for (const auto id : f_.blocks[b].insts) {
                 if (f_.insts[id].op == Op::Phi) {
                     const auto extra = f_.insts[id].extra;
@@ -355,7 +367,7 @@ protected:
                 bool reads = false;
                 for_each_operand(f_, f_.insts[id], [&](std::uint32_t v) { reads = reads || ours(v); });
                 for (auto s = f_.insts[id].state; s != none && !reads; s = f_.states[s].caller) {
-                    reads = s < named.size() && named[s] != 0;
+                    reads = s < asked.size() && names(s);
                 }
                 if (!reads) continue;
                 const auto value = [&](std::uint32_t v) { return ours(v) ? at_start(v, b) : v; };

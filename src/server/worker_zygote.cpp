@@ -106,6 +106,11 @@ bool send_all(int descriptor, const void* data, std::size_t size) {
 void release_free_memory() {
 #ifdef __GLIBC__
     ::malloc_trim(0);
+    // glibc sorts the chunks this leaves when it next serves a large block,
+    // which writes to each of them. Have it do so here, once, and not in
+    // every worker, whose heap asks for such a block at the start of its run.
+    void* volatile block = std::malloc(std::size_t{1} << 20); // Volatile, or the compiler drops the pair.
+    std::free(block);
 #endif
 }
 // Whether this build runs under a sanitizer, whose reports find a function

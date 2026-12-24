@@ -1,5 +1,9 @@
 # Neura against Java over W1-W10
 
+**On a machine with 4 virtual CPUs no claim over all ten workloads is possible, whatever
+Neura does.** W1, W6 and W9 (weight 0.24) need more from the generator than two such CPUs
+give. The others can be measured; the report then says INCOMPLETE and names what is missing.
+
 `plan.json` fixes the weights, latency targets, run parameters and sizing
 sweeps. It was committed before any comparison was measured. Each result
 records the hash of the parts that concern its workload and side (Java or
@@ -342,6 +346,8 @@ virtual machine with dedicated cores), hyper-threads off:
 | 2-7 | the generator, and for W1 and W6 nothing else |
 | 8-11 | PostgreSQL and the origins |
 
+This was estimated with Tomcat in mind. Against a faster Java server the generator needs
+more cores, in proportion to that server's W1 rate.
 The control has to pass at 1.5 times the highest W1 rate and at 1.5 times W9's, where
 two generator CPUs passed 150 streams/s. The kernel needs
 `kernel.sched_autogroup_enabled=0` and a descriptor limit of 20,000 or more; frequency
@@ -389,8 +395,11 @@ windows stalling from about -3.3% to -2.0%, with 35% from as much as -10.7% to -
 (a steady service reads -1.7%, from the search's resolution). Wide scatter can now read
 high, up to +1.2% there. Two sides that scatter differently still differ, in either
 direction. So the report runs the ladder on a model of each side with the scatter
-measured, and 1.50x is claimed only if the lower end of the interval, less that
+measured (widened by 1.13, because deviations from the median of three understate it), and 1.50x is claimed only if the lower end of the interval, less that
 difference summed over the workloads and at least 4%, is above it.
+
+The model draws every window independently. A disturbance that lasts over several steps
+is not in it.
 
 W2, W3, W7 and W10 share CPUs between generator and database or origins; the report
 lists what each used. An earlier generator polled in W2, W3 and W7 and took CPU from them. No

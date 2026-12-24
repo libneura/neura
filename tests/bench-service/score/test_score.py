@@ -314,7 +314,7 @@ class PlanParts(unittest.TestCase):
 
     def row(self, workload, engine="java", kind="run", **other):
         have = dict(cpu="c", kernel="k", microcode="m", machine="one", generator="g", java="j", neura="n",
-                    plan=score.plan_part(workload, engine))
+                    plan=score.plan_part(workload, engine), runner=score.runner_part(workload), database="d")
         return dict(workload=workload, engine=engine, kind=kind, identity=dict(have, **other))
 
     def test_one_workload_one_machine(self):
@@ -327,6 +327,9 @@ class PlanParts(unittest.TestCase):
 
     def test_merge_keeps_what_still_holds(self):
         now = self.row("w1")["identity"]
+        self.assertEqual(score.misfits(self.row("w2", database="old"), now), ["database"])
+        self.assertEqual(score.misfits(self.row("w4", database="old"), now), [])  # it has no database
+        self.assertEqual(score.misfits(self.row("w6", runner=score.runner_part("w1")), now), ["runner"])
         rows = [self.row("w4", kind="sizing", neura="old", machine="two"),  # Java's sizing does not need Neura
                 self.row("w4", neura="old", machine="two"), self.row("w2", plan="old", machine="two")]
         with tempfile.TemporaryDirectory() as source, tempfile.TemporaryDirectory() as out, \
@@ -379,8 +382,29 @@ class Overload(unittest.TestCase):
             flood = dict(sent=2000 * 20, expired=(2000 - sent) * 20, overflow=0)
             load = types.SimpleNamespace(service=types.SimpleNamespace(pid=os.getpid()),
                                          generate=lambda *_, flood=flood: dict(phases=[{}, flood]))
-            with mock.patch.object(score, "valid_window", lambda _, make, __: make()):
-                self.assertEqual("invalid" not in score.overload(load, 500, 1000), judged)
+            for load.engine, mark in (("neura-inproc", "invalid"), ("java", "not_overloaded")):
+                with mock.patch.object(score, "valid_window", lambda _, make, __: make()):
+                    found = score.overload(load, 500, 1000)
+                self.assertEqual({"invalid", "not_overloaded"} & set(found), set() if judged else {mark})
+
+    def test_a_flood_without_answers_is_no_pass(self):
+        for flood in (dict(sent=6_000_000, ok=0, timeouts=6_000_000, ok_per_second=0),
+                      dict(sent=60_000, ok=0, timeouts=60_000, ok_per_second=0), dict(sent=0, ok=0, ok_per_second=0)):
+            self.assertTrue(score.overload_failures(self.gate(**flood)))
+
+    def test_runner_part(self):
+        text = (score.SOURCE / "score.py").read_text()
+        before = {w: score.runner_part(w) for w in ("w4", "w6")}
+        for old, new, changed in (("def spread(values, digits=0):", "def spread(values, digits=1):", set()),
+                                  ("peak:.1f}", "peak:.2f}", {"w6"}), ("above = pid", "above = root", {"w6"}),
+                                  ('"-XX:ActiveProcessorCount=2"', '"-XX:ActiveProcessorCount=3"', {"w4", "w6"}),
+                                  ("CAPACITY_TIMEOUT_MS = 10000", "CAPACITY_TIMEOUT_MS = 1", {"w4", "w6"}),
+                                  ("def sound(window):", "def sound(window, x=1):", {"w4", "w6"}),
+                                  ("# Printing a row", "# Printing one row", set())):
+            self.assertEqual(text.count(old), 1, old)
+            with tempfile.TemporaryDirectory() as path, mock.patch.object(score, "SOURCE", Path(path)):
+                Path(path, "score.py").write_text(text.replace(old, new))
+                self.assertEqual({w for w in before if score.runner_part(w) != before[w]}, changed, old)
 
     def test_memory_of_a_process_tree(self):
         with subprocess.Popen(["sh", "-c", "sleep 5 & echo; wait"], stdout=subprocess.PIPE) as process:

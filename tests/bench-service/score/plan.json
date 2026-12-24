@@ -1,5 +1,13 @@
 {
-  "plan": "neura-vs-java-score-v8",
+  "plan": "neura-vs-java-score-v9",
+  "changes_in_v9": {
+    "when": "2026-12-24, about an hour after v8, by reviews of v7 and v8; still no trial measured under any plan since v4",
+    "w6_java": "a flood that did not overload a Java server is a note on that server. In v8 it voided the round for Neura too, although Java's result decides nothing there",
+    "w6_open": "the floor of 0.8 x C within 1 s of the due time is under test with healthy and faulty servers and may change before any W6 trial; W6 rows are recorded only after that",
+    "identity": "a row now carries the PostgreSQL release (W2, W7), and instead of the hash of all of score.py that of the code its trial runs, so that a change to the report or to W6 does not void the sizing of another workload",
+    "bias_model": "the simulated scatter is widened by 1.13, since deviations from the median of three understate it",
+    "w3": "stays at 64 connections: a review measured Tomcat at 8,040/s with 64 and 7,927/s with 256, Helidon at 8,379/s and 8,629/s, less apart than the ladder resolves, and with 256 the closed loop's p99 was about 50 ms"
+  },
   "changes_in_v8": {
     "when": "2026-12-24, about an hour after v7, by the same review; still no trial measured under any plan since v4, and Neura has run in the smoke mode only",
     "java_servers": "Jetty 12.1.16 and Helidon 4.5.8 beside Tomcat 11.0.30, all on virtual threads, with the same handlers, limits and candidates (tests/bench-service/java-servers). In W3 and W10 they use the blocking client only, which was the better one on Tomcat",
@@ -344,6 +352,7 @@
     "W5: design section 14 asks for 100,000 idle connections; the descriptor limit of this machine is 20,000, so the level is 10,000 and the score is total memory at that level",
     "memory: Java may use a 2 GB heap; Neura has no matching limit and its memory is not capped or compared outside W5",
     "neura-inproc has no process isolation between requests; it is experimental and opt-in, and is not equal to the default mode",
+    "W2: Neura's pool sends BEGIN READ ONLY, the statement, ROLLBACK and DISCARD ALL for each request and keeps no prepared statements, the Java client uses autocommit and server-prepared statements; this costs Neura time and is measured as it is",
     "W6: 20 s phases, not the 60 s of w6/profile.json, a flood of twice the closed-loop peak instead of twice the sustainable rate, and 1 s to answer; the profile's gates on rejection p99, late answers and the first phase are not applied. No cgroup memory limit"
   ],
   "priority_rule": "a hold runs at nice -10 with everything it starts (service, generator, database, origins), the same for Java and Neura; every row records the service's and the database's nice value; kernel.sched_autogroup_enabled must be 0, or nice has no effect on services started in their own sessions: run and confirm refuse to start when it is 1, every row records it, and a row measured with 1 cannot qualify; a trial whose service or database is not at required_nice is invalid; run stops at the first hold that was not",

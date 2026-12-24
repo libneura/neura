@@ -12,6 +12,8 @@ already recorded is not repeated. Nothing here changes the plan.
 """
 
 import argparse
+import ast
+import functools
 import ctypes
 import hashlib
 import json
@@ -107,6 +109,41 @@ def plan_part(workload, engine):
     return hashlib.sha256(json.dumps(part(told), sort_keys=True).encode()).hexdigest()[:16]
 
 
+def runner_part(workload):
+    return runner_code(SOURCE / "score.py", workload == "w6")
+
+
+@functools.lru_cache(None)
+def runner_code(source, flood):
+    """Hash of this file as far as it decides how a trial of the workload is measured: `trial`
+    and what it reaches. Changes to the report, to the choice among recorded rows, or to W6's
+    flood leave the other rows valid. Comments do not count."""
+    tree, defined = ast.parse(source.read_text()), {}
+    for node in tree.body:
+        for name in ([node.name] if hasattr(node, "name") else
+                     [t.id for t in getattr(node, "targets", []) if isinstance(t, ast.Name)]):
+            defined.setdefault(name, []).append(node)
+    # Printing a row and this bookkeeping measure nothing; the plan's hash covers PLAN.
+    seen = {"summarise", "identity", "PLAN", "FILED_PLAN", "PLAN_HASH"} | (set() if flood else {"overload"})
+    used, todo = [], ["trial"]
+    while todo:
+        name = todo.pop()
+        if name in seen or name not in defined:
+            continue
+        seen.add(name)
+        used.append(name)
+        todo += [n.id for node in defined[name] for n in ast.walk(node) if isinstance(n, ast.Name)]
+    text = "\n".join(ast.dump(node) for name in sorted(used) for node in defined[name])
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def database_release():
+    try:
+        return subprocess.run([PG_BIN / "postgres", "--version"], capture_output=True, text=True, check=True).stdout.strip()
+    except OSError:
+        return "none"
+
+
 def machine_id():
     """A random name of this machine, outside --out, which is copied between machines."""
     path = Path.home() / ".neura-score-machine"
@@ -120,8 +157,8 @@ def identity(args, s, workload=None, engine=None):
     java_version = java_release(s)
     java_files = [f for kind in ("*.jar", "*.class") for f in sorted(s["java"].rglob(kind))]
     return dict(cpu=cpu_model(), kernel=os.uname().release, microcode=cpu_model("microcode"), machine=machine_id(),
-                **({"plan": plan_part(workload, engine)} if workload else {}),
-                generator=file_digest(s["loadgen"], SOURCE / "score.py"),
+                **({"plan": plan_part(workload, engine), "runner": runner_part(workload)} if workload else {}),
+                generator=file_digest(s["loadgen"]), database=database_release(),
                 java=hashlib.sha256((file_digest(*java_files) + java_version).encode()).hexdigest()[:16],
                 neura=file_digest(args.host, args.pg_host, *core_libraries(args.host),
                                   *core_libraries(args.pg_host), *sorted(s["images"].glob("*.nvr"))))
@@ -129,7 +166,9 @@ def identity(args, s, workload=None, engine=None):
 
 def identity_keys(row):
     """Java's candidate sizing does not depend on Neura and survives a merge."""
-    keys = ("cpu", "kernel", "microcode", "machine", "plan", "generator", "java")
+    keys = ("cpu", "kernel", "microcode", "machine", "plan", "runner", "generator", "java")
+    if row["workload"] in ("w2", "w7"):
+        keys += ("database",)
     return keys if is_java(row["engine"]) and row["kind"] == "sizing" else keys + ("neura",)
 
 
@@ -138,12 +177,14 @@ def scope(key, row):
     (and Java's or Neura's), and only one workload has to stay on one machine (W6 on W1's)."""
     if key == "plan":
         return key, row["workload"], is_java(row["engine"])
+    if key == "runner":
+        return key, row["workload"] == "w6"
     return (key, "w1" if row["workload"] == "w6" else row["workload"]) if key == "machine" else (key,)
 
 
 def misfits(row, current):
     """The keys in which a row differs from what would be measured now."""
-    now = dict(current, plan=plan_part(row["workload"], row["engine"]))
+    now = dict(current, plan=plan_part(row["workload"], row["engine"]), runner=runner_part(row["workload"]))
     return [key for key in identity_keys(row) if row.get("identity", {}).get(key) != now[key]]
 
 
@@ -554,7 +595,7 @@ class Load:
 
     def __init__(self, args, s, workload, engine, candidate, database, origins, work):
         command, env = command_for(args, s, workload, engine, candidate, work, database, origins)
-        self.s, self.workload, self.database, self.origins = s, workload, database, origins
+        self.s, self.workload, self.engine, self.database, self.origins = s, workload, engine, database, origins
         self.command = [str(c) for c in command]
         self.next_key = 0
         self.outside_max = 0
@@ -735,7 +776,8 @@ def overload(load, capacity, peak):
     record["overload"] = found
     sent = on_wire(found["phases"][1]) / seconds
     if sent <= peak and not os.environ.get("SCORE_SMOKE"):
-        record["invalid"] = (f"only {sent:.0f}/s of the flood were sent, not more than the closed-loop peak of {peak:.0f}/s: "
+        # Java's result decides nothing in W6, so it must not void Neura's either.
+        record["not_overloaded" if is_java(load.engine) else "invalid"] = (f"only {sent:.0f}/s of the flood were sent, not more than the closed-loop peak of {peak:.0f}/s: "
                              "the engine was not overloaded")
     return record
 
@@ -743,6 +785,8 @@ def overload(load, capacity, peak):
 def overload_failures(row):
     """Why a W6 trial does not pass; W6 is a gate and has no rate of its own."""
     flood, found = row["overload"]["phases"][1], []
+    if "not_overloaded" in row:
+        found.append(row["not_overloaded"])
     wire = max(1, on_wire(flood))
     if any(p.get("incorrect") for p in row["overload"]["phases"]):
         found.append("answers that are neither correct nor a 503 or 429")
@@ -1769,7 +1813,8 @@ def ladder_bias(rows, workload, engine, runs=300):
         peaks.append(row["closed"]["ok_per_second"] / held)
         for step in row["ladder"] or [row["sustained"]]:
             values = [over(w) for w in step["windows"]]
-            scatter += [v - statistics.median(values) for v in values]
+            # The median of three is one of them, which makes normal scatter look 0.884 as wide.
+            scatter += [1.13 * (v - statistics.median(values)) for v in values]
             if 0.5 <= step["offered"] / held <= 1.5:
                 points.append((math.log(step["offered"]), statistics.median(values)))
         slopes += [(b[1] - a[1]) / (b[0] - a[0]) for a in points for b in points if b[0] - a[0] > 0.02]

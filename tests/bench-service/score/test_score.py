@@ -3,6 +3,10 @@
 import contextlib
 import io
 import json
+import os
+import shutil
+import subprocess
+import sys
 import tempfile
 import types
 import unittest
@@ -209,7 +213,69 @@ class JavaCandidates(unittest.TestCase):
                         score.java_release(dict(jdk=Path(home)))
 
 
+class MappedLibrary(unittest.TestCase):
+    """mapped_files on a process that runs a copy of `sleep` with a library file mapped."""
+
+    def check(self, mapped_beside):
+        with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as other:
+            host = Path(one) / "neura-server-host"
+            shutil.copy(sys.executable, host)
+            for home in (one, other):
+                (Path(home) / "lib/neura").mkdir(parents=True)
+                (Path(home) / "lib/neura/libneura-core-1.so").write_bytes(home.encode() * 500)
+            library = Path(one if mapped_beside else other) / "lib/neura/libneura-core-1.so"
+            code = ("import mmap,sys; f=open(sys.argv[1],'rb'); m=mmap.mmap(f.fileno(),0,prot=mmap.PROT_READ); "
+                    "print(flush=True); sys.stdin.read()")
+            with subprocess.Popen([host, "-c", code, library], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  env=dict(os.environ, PYTHONHOME=sys.base_prefix)) as process:
+                process.stdout.readline()
+                try:
+                    return score.mapped_files(process.pid, host), dict(path=str(library.resolve()),
+                                                                        sha=score.file_digest(library))
+                finally:
+                    process.stdin.close()
+
+    def test_the_library_beside_the_host(self):
+        found, library = self.check(True)
+        self.assertEqual(found["core"], library)
+
+    def test_the_library_of_another_tree_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, "not the library beside it"):
+            self.check(False)
+
+
+class ControlOfStreams(unittest.TestCase):
+    def control(self, workload, first_byte):
+        part = dict(p99_ms=2700, first_byte_p99_ms=first_byte)
+        window = dict(p99_ms=2700 if workload == "w9" else 0.1, failure_fraction=0, ok_per_second=10, offered=10,
+                      dispatch_p99_ms=0.1, fast=part, paced=part)
+        commands = []
+        service = types.SimpleNamespace(address=lambda _: "a", pid=1, stop=lambda: None)
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(score, "Service", lambda *_: service), \
+                mock.patch.object(score, "generator_run", lambda c, _: commands.append(c) or window):
+            result = score.control_check(dict(out=out, loadgen="g"), workload, 10, "net")
+        return result, commands[0]
+
+    def test_w9_is_checked_with_streams(self):
+        result, command = self.control("w9", 10)
+        self.assertTrue(result["passed"])
+        self.assertEqual(command[command.index("-workload") + 1], "w9")
+        self.assertEqual(command[command.index("-conns") + 1], score.PLAN["w9_connections"])
+        self.assertFalse(self.control("w9", 38)[0]["passed"])  # a quarter of 150 ms is 37.5
+
+    def test_w6_is_checked_with_its_connections(self):
+        command = self.control("w6", 0)[1]
+        self.assertEqual(command[command.index("-workload") + 1], "w1")
+        self.assertEqual(command[command.index("-conns") + 1], score.PLAN["w6_connections"])
+
+
 class Generator(unittest.TestCase):
+    def test_steal_above_the_limit_spoils_a_window(self):
+        limit = score.PLAN["max_steal_fraction"] * 5 * os.cpu_count() * 1000
+        for steal, fine in ((0, True), (limit * 0.99, True), (limit * 1.01, False)):
+            self.assertEqual(score.precise("w1", dict(dispatch_p99_ms=0.1, seconds=5, steal_ms=steal)), fine)
+
     def test_the_plan_names_an_engine_for_every_load(self):
         engines = score.PLAN["generator"]["engine"]
         self.assertEqual(set(engines), set(score.WORKLOADS) - {"w5", "w6"})  # these two send W1's requests

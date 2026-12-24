@@ -1,5 +1,13 @@
 {
-  "plan": "neura-vs-java-score-v4",
+  "plan": "neura-vs-java-score-v5",
+  "changes_in_v5": {
+    "when": "2026-12-24, before any trial under v4 was finished: its first run was stopped in the first warm-up. Neura had still run in the smoke mode only",
+    "w6": "2,048 connections instead of 64, for both sides, so that what a service cannot answer at once queues in the service: more than Neura's queue of 1,024 and its workers hold, fewer than the 8,192 that Tomcat accepts. The control uses as many. Measured before on Java and the control server only",
+    "w9_control": "the trivial server of W9 streams the same bodies to the same readers; until now it answered W1's requests at W9's few hundred per second, which said nothing about the generator's streaming. It must send the first byte within a quarter of the limit at p99, in both classes",
+    "steal": "a window in which the hypervisor took more than 2% of the machine's CPU time is invalid and repeated under the same limit as every other invalid window, for every engine and the control alike. Windows of Java and of the control server on this machine had 0.1% to 1.7%",
+    "library": "each Neura row records path and hash of the executable and the libneura-core that the running host maps; a host that maps one from elsewhere is refused, and the library is part of a result's identity",
+    "java_carriers": "four carrier threads are a candidate again: no better than three on W1, but the other workloads are not W1"
+  },
   "changes_in_v4": {
     "when": "2026-12-24, on a new machine, after measuring Java, the control server and PostgreSQL alone. Neura had run in the smoke mode only (wiring, no limits, several trials at once), whose rates are no measurement. Nothing from v3 is pooled with v4.",
     "jdk": "JDK 25 instead of 21, for Java's benefit: W1 closed loop 115,000-129,000/s against 96,000-102,000/s with the same three carriers and Parallel collector (three JVM starts each)",
@@ -104,6 +112,7 @@
   },
   "connections": 64,
   "w9_connections": 512,
+  "w6_connections": 2048,
   "prewarm_window_seconds": 5,
   "prewarm_min_seconds": 60,
   "prewarm_max_seconds": 300,
@@ -141,6 +150,8 @@
   "control_rate_rule": "one rate per workload, fixed from sizing and the same for every engine: the factor times the highest rate any candidate sustained (twice that for W6, which offers twice the capacity)",
   "max_outside_cpus": 0.25,
   "outside_cpu_rule": "busy CPU time of the machine (user, nice, system) less that of the hold's process tree and database, in CPUs, over a generator run; above the maximum the window is invalid",
+  "max_steal_fraction": 0.02,
+  "steal_rule": "steal time of all CPUs over the window, as a share of its length times the number of CPUs; above the maximum the window is invalid, whatever it measured and for whomever",
   "hold_limit_seconds": 1200,
   "bias_allowance": 0.04,
   "claim_ratio_cap": 3,
@@ -182,7 +193,7 @@
   },
   "workload_scores": {
     "w5": "total PSS of the service's process tree (one-shot workers included) holding 10,000 open idle connections, each probed before and after; ratio Java's total / Neura's; the increment over the total before the connections is reported, not scored; an engine that does not hold them all gets the gate result",
-    "w6": "each engine gets its own W1 sustainable rate C: 20 s at 0.8C, 20 s at 2C, 20 s at 0.8C; score is on-time successful rate in the 2C phase; Neura/Java. Gate: the third phase passes the W1 SLO. C is the rate that meets the latency limit, as in w6/profile.json, not the peak: an engine that sustains less than half of its peak is not overloaded by 2C, and its score is then what it was offered. With 64 connections neither service ever holds more than 64 requests, so what is above its capacity waits and expires in the generator; the services' own queues and refusals are not reached",
+    "w6": "each engine gets its own W1 sustainable rate C: 20 s at 0.8C, 20 s at 2C, 20 s at 0.8C; score is on-time successful rate in the 2C phase; Neura/Java. Gate: the third phase passes the W1 SLO. C is the rate that meets the latency limit (design 14.1 and w6/profile.json), not the closed-loop peak, so an engine that sustains less than half of its peak is not overloaded by 2C, and its score is then what it was offered. Late, refused, expired and lost requests are not successful work",
     "w9": "highest offered streams/s of the W9 ladder meeting per-class first-byte p99 <= 150 ms, fast completion p99 <= 1200 ms, paced completion p99 <= 5000 ms and failure < 0.001",
     "w10": "the W10 mix (7 light, 5 auth, 4 digest, 3 fan-out, 1 128 KiB stream per 20) on the ladder; this replaces the 24 h fixed-offer soak, which is not run"
   },
@@ -195,7 +206,7 @@
   "engines": {
     "neura-inproc": "--isolation=in-process, experimental: no process isolation between requests",
     "neura-oneshot": "default: one forked worker process per request",
-    "java": "Tomcat 11.0.30, virtual threads, JDK 25, ActiveProcessorCount=2, two or three carrier threads (sized)"
+    "java": "Tomcat 11.0.30, virtual threads, JDK 25, ActiveProcessorCount=2, two to four carrier threads (sized)"
   },
   "sizing": {
     "rule": "per workload and engine, one full ladder of each candidate before the repetitions; the candidate with the highest sustained rate is used (closed-loop peak only if none sustains a rate); S-1 and S-16 are set to the same value",
@@ -229,6 +240,7 @@
     "neura_max_queue": 1024,
     "java_configs": [
       "Parallel-2g-p3",
+      "Parallel-2g-p4",
       "Parallel-2g",
       "G1-2g-p3"
     ],
@@ -289,7 +301,7 @@
     "neura-inproc has no process isolation between requests; it is experimental and opt-in, and is not equal to the default mode"
   ],
   "priority_rule": "a hold runs at nice -10 with everything it starts (service, generator, database, origins), the same for Java and Neura; every row records the service's and the database's nice value; kernel.sched_autogroup_enabled must be 0, or nice has no effect on services started in their own sessions: run and confirm refuse to start when it is 1, every row records it, and a row measured with 1 cannot qualify; a trial whose service or database is not at required_nice is invalid; run stops at the first hold that was not",
-  "measurability_rule": "every latency workload (all but W5) needs a passing control, a trivial server at the workload's fixed control rate driven with the same generator settings in the same hold. Without one the workload is not measurable on this machine, for both sides; a workload whose sizing the generator loses entirely is the same, and W6 follows W1. The W1-W10 score is then printed as incomplete and not qualified, naming the missing workloads and their weights, and nothing is claimed; the result over the measurable ones, weights renormalised, is printed separately and is not the target of design section 14. No limit is relaxed. The control thresholds are provisional until the loadgen lane has checked W2-W10. A run without any control counts as without a passing one. Once a repetition has no passing control after its retries the workload is not measured further. Each Neura engine is judged by its own holds: a failed control in a one-shot hold does not touch the in-process score. A lost sizing counts the same way: Java's for every engine, a Neura engine's only for itself",
+  "measurability_rule": "every latency workload (all but W5) needs a passing control, a trivial server (W1's answers, for W9 its streams) at the workload's fixed control rate driven with the same generator settings in the same hold. Without one the workload is not measurable on this machine, for both sides; a workload whose sizing the generator loses entirely is the same, and W6 follows W1. The W1-W10 score is then printed as incomplete and not qualified, naming the missing workloads and their weights, and nothing is claimed; the result over the measurable ones, weights renormalised, is printed separately and is not the target of design section 14. No limit is relaxed. The control thresholds are provisional until the loadgen lane has checked W2-W10. A run without any control counts as without a passing one. Once a repetition has no passing control after its retries the workload is not measured further. Each Neura engine is judged by its own holds: a failed control in a one-shot hold does not touch the in-process score. A lost sizing counts the same way: Java's for every engine, a Neura engine's only for itself",
   "snapshot_rule": "a window in which the generator read its CPU counters (snapshot_in_window) is invalid, for both sides",
   "w1_information": "W1 closed-loop throughput and CPU per request are printed for every engine as information, outside the score",
   "required_nice": -10,
@@ -314,7 +326,7 @@
   },
   "cost_minutes": {
     "what": "estimate for java and neura-inproc, three rounds, one trial at a time",
-    "sizing": "about 260: 72 trials of about 3.5",
+    "sizing": "about 295: 81 trials of about 3.5, and W5",
     "rounds": "about 200",
     "one_shot": "about 150 more",
     "further_rounds": "about 65 each, at most four"

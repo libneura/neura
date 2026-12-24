@@ -98,7 +98,9 @@ type lane struct {
 	left     int64     // slots, or closed-loop connections, not finished
 	next     int64     // the lane's first slot that has not been given to a connection
 	due      int64     // when it is due
-	idle     []*link   // -assign free: usable connections, the longest unused first
+	idle     []*link   // -assign free: ring of the usable connections, the longest unused first
+	idleAt   int       // where the ring begins
+	idleN    int       // how many there are
 	events   []syscall.EpollEvent
 	sockaddr syscall.SockaddrInet4
 	sleepy   bool  // sleep until something is due instead of polling
@@ -204,18 +206,25 @@ func (l *lane) freed(k *link, now int64) {
 	if l.plan == nil || !l.cfg.free {
 		l.begin(k, now)
 	} else if k.state == linkIdle || k.state == linkDown {
-		l.idle = append(l.idle, k)
+		l.park(k)
 		l.serve(now)
 	}
 }
 
 // serve gives the due slots, in order, to the connections that are free.
 func (l *lane) serve(now int64) {
-	for l.due <= now && len(l.idle) > 0 {
-		k := l.idle[0]
-		l.idle = l.idle[:copy(l.idle, l.idle[1:])]
+	for l.due <= now && l.idleN > 0 {
+		k := l.idle[l.idleAt]
+		l.idleAt = (l.idleAt + 1) % len(l.idle)
+		l.idleN--
 		l.begin(k, now)
 	}
+}
+
+// park puts a usable connection behind the others that wait for a slot.
+func (l *lane) park(k *link) {
+	l.idle[(l.idleAt+l.idleN)%len(l.idle)] = k
+	l.idleN++
 }
 
 // advance moves to the lane's next slot.
@@ -244,7 +253,7 @@ func (l *lane) begin(k *link, now int64) {
 			}
 		} else if l.cfg.free {
 			if l.due > now {
-				l.idle = append(l.idle, k)
+				l.park(k)
 				return
 			}
 			k.slot = l.plan.at(l.next)
@@ -380,7 +389,7 @@ func (l *lane) run() {
 		}
 		l.advance()
 		if cfg.free {
-			l.idle = append(make([]*link, 0, len(l.links)), l.links...)
+			l.idle, l.idleN = append([]*link(nil), l.links...), len(l.links)
 		}
 	}
 	l.pin()
@@ -417,7 +426,7 @@ func (l *lane) run() {
 		}
 		for l.due <= now {
 			if cfg.free {
-				if len(l.idle) == 0 { // the next connection that is free takes it
+				if l.idleN == 0 { // the next connection that is free takes it
 					break
 				}
 				l.serve(now)

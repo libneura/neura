@@ -39,7 +39,9 @@ never taken across holds or CPUs.
 
 Every result records hashes of the host binaries, images, Java classes and
 jars, the JDK version, the generator, the runner, the plan and the CPU
-model. `run` and `report` refuse a set that mixes them. Java's sizing does
+model. Each Neura row also records which executable and `libneura-core` the running
+host mapped. A copied host can load the library of the tree it was built in; such a
+host is refused, and the run stops. `run` and `report` refuse a set that mixes them. Java's sizing does
 not depend on the Neura part, so it can be done before a merge
 (`run --sizing-only --engines java`).
 
@@ -53,10 +55,11 @@ until the mean of the last six is at most 5% above the six before (60 to
 in the result. A hold has Java and one Neura engine and may take 1200 s.
 
 A measured window counts only if the generator sent it on time (dispatch
-p99 at most 10% of the workload's p99 limit) and other processes used at
-most 0.25 CPU during it; otherwise it is repeated at most twice. At the end
-of each trial the same generator drives a server that does nothing, at one
-rate per workload fixed from sizing and the same for every engine, which
+p99 at most 10% of the workload's p99 limit), other processes used at
+most 0.25 CPU during it and the hypervisor took at most 2% of the machine's
+CPU time; otherwise it is repeated at most twice, whoever was measured. At the end
+of each trial the same generator drives a server that does nothing (W9: that
+streams the same bodies), at one rate per workload fixed from sizing and the same for every engine, which
 must answer with a p99 within a quarter of the limit. Otherwise the
 workload has no ratio. None of these is a failure of a service. A hold in
 which that happened is repeated whole, at most twice, whatever its numbers
@@ -161,7 +164,7 @@ windows per engine in rotated order, and nothing measured on Neura or Java:
    less of the CPUs that the dependency needs.
 
 One engine per workload, the same for every service. `steal_ms` is published
-per window; no window is dropped for it.
+per window; no window of these engine holds was dropped for it.
 
 What it gave, from two holds of eight windows each (dispatch from the first;
 the dependency's p99 from the second, medians in ms; first row: no generator):
@@ -224,14 +227,38 @@ rate, median and range in ms:
 | 225,000 | 100 (96-100) | 0.02 (0.01-0.03) | 169,000-224,000 |
 | 300,000 | 100 | 0.01 (0.01-0.02) | 68,000-245,000 |
 
-Its closed loop answers 235,000-259,000/s. So a W1 rate above about 65,000/s, and
-W6, whose control runs at three times W1's rate, cannot be scored on such a
-machine, unless a lucky window passes. That takes dedicated cores, and more of them for the
-generator. On the machine of 22 December the same control was already at 2.1 ms at
+Its closed loop answers 235,000-259,000/s. Unless a lucky window passes, such a
+machine cannot score a W1 rate above about 65,000/s, nor W6, whose control runs at
+three times W1's rate. W9's control, one window per rate, passed at 60, 120 and 150
+streams/s and was late from 190/s, so a W9 rate above about 100 streams/s cannot be
+scored either. That takes dedicated cores, and more of them for the generator.
+On the machine of 22 December the same control was already at 2.1 ms at
 40,000/s; its response p99 rose with the time the hypervisor took the CPUs away
 (`steal_ms`). Keeping the service's CPUs from halting, a shorter scheduling slice and
 a server that never sleeps did not help; real-time priority made it worse,
 because the kernel then leaves the CPU idle for 50 ms of every second.
+
+### What W6 can show
+
+W6 offers twice the rate C that meets W1's limit, over 2,048 connections, and
+counts what is answered correctly and on time. C is not the peak. Beyond the peak
+both reference servers collapse, however many connections there are, because
+the requests queue in order until they are nearly 100 ms old, and are then
+answered late. One run of 6 s per phase, 44,000/s before and after:
+
+| offered | server | 64 connections | 1,024 | 4,096 | 8,000 |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 110,000/s | does nothing | 110,000 | 110,000 | 110,000 | 91,700 |
+| 110,000/s | Tomcat (closed loop 111,000/s) | 110,000 | 110,000 | 63,200 | 13,400 |
+| 170,000/s | does nothing | 170,000 | 128,000 | 136,000 | 170,000 |
+| 170,000/s | Tomcat | 5,300 | 5,700 | 6,100 | 4,300 |
+| 240,000/s | does nothing | 152,000 | 205,000 | 24,500 | 12,200 |
+| 240,000/s | Tomcat | 3,800 | 3,300 | 3,800 | 3,000 |
+
+On this machine two generator CPUs cannot offer twice the peak: the server that does
+nothing fails as well. The recovery gate judges the whole third phase, including
+the queue left by the second. Tomcat missed it in every run at 170,000/s and above,
+with 64 connections as well (p99 63-100 ms, limit 2 ms).
 
 ### Why Java falls behind its closed loop in W1
 

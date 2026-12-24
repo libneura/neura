@@ -388,3 +388,21 @@ func TestFreeConnectionsTakeTheSlots(t *testing.T) {
 		})
 	}
 }
+
+// The control server streams W9's blocks, to fast and to paced readers.
+func TestControlStreams(t *testing.T) {
+	addr, stop := controlServer(t)
+	m := generate(t, addr, "net/free", "-workload", "w9", "-conns", "32", "-warmup", "0", "-duration", "2", "-rate", "10", "-timeout", "10s")
+	if num(t, m, "ok") != 20 || num(t, stop(), "served") != 20 {
+		t.Errorf("not every stream was correct: %v", m)
+	}
+	for _, class := range []string{"fast", "paced"} {
+		if part, ok := m[class].(map[string]any); !ok || num(t, part, "ok") != 10 {
+			t.Errorf("%s readers: %v", class, m[class])
+		}
+	}
+	// 127 pauses of 20 ms lie between the 128 parts that a paced reader takes.
+	if paced := m["paced"].(map[string]any); num(t, paced, "p99_ms") < 2540 {
+		t.Errorf("paced readers finished early: %v", paced)
+	}
+}

@@ -36,7 +36,7 @@ ROOT = BENCH.parent.parent
 PLAN = json.loads((SOURCE / "plan.json").read_text())
 PLAN_HASH = hashlib.sha256((SOURCE / "plan.json").read_bytes()).hexdigest()[:16]
 if os.environ.get("SCORE_SMOKE"):  # wiring check only: tiny windows, its own plan hash
-    PLAN.update(prewarm_window_seconds=0.25, prewarm_min_seconds=3, prewarm_max_seconds=4, max_outside_cpus=1000, prewarm_max_rise=1000,
+    PLAN.update(prewarm_window_seconds=0.25, prewarm_min_seconds=3, prewarm_max_seconds=4, max_outside_cpus=1000, max_steal_fraction=1, prewarm_max_rise=1000,
                 warmup_seconds=0.5, measure_seconds=1, windows_per_step=2, ladder_fractions_of_own_closed_loop=[0.2],
                 w5_level=1000, w5_warmup_seconds=1, connections=16, w9_connections=16,
                 w9_measure_seconds=3, prewarm_max_seconds_by_workload=dict(w9=40),  # twelve windows, as warm() needs
@@ -74,7 +74,8 @@ def identity(args, s):
     return dict(cpu=cpu_model(), plan=PLAN_HASH,
                 generator=file_digest(s["loadgen"], SOURCE / "score.py"),
                 java=hashlib.sha256((file_digest(*java_files) + java_version).encode()).hexdigest()[:16],
-                neura=file_digest(args.host, args.pg_host, *sorted(s["images"].glob("*.nvr"))))
+                neura=file_digest(args.host, args.pg_host, *core_libraries(args.host),
+                                  *core_libraries(args.pg_host), *sorted(s["images"].glob("*.nvr"))))
 
 
 def identity_keys(row):
@@ -355,6 +356,29 @@ def java_flags(candidate):
     return flags
 
 
+def core_libraries(host):
+    """The libneura-core files that belong to a server host: beside it, or in the lib of its prefix."""
+    home = Path(host).resolve().parent
+    return sorted({f.resolve() for d in (home, home / "lib/neura", home.parent / "lib/neura")
+                   for f in d.glob("libneura-core*.so*")})
+
+
+def mapped_files(pid, host):
+    """Path and hash of the executable and of the libneura-core that a running host maps.
+    Stops the run if either is not the host's own: a copied host can load the library
+    of the tree it was built in, and then measures that tree."""
+    program = Path(f"/proc/{pid}/exe").resolve()
+    maps = {line.split(None, 5)[5] for line in Path(f"/proc/{pid}/maps").read_text().splitlines()
+            if "libneura-core" in line}
+    if program != Path(host).resolve():
+        sys.exit(f"the service runs {program}, not {host}")
+    if len(maps) != 1 or Path(next(iter(maps))).resolve() not in core_libraries(host):
+        sys.exit(f"{host} maps {sorted(maps) or 'no libneura-core'}, which is not the library beside it: refused")
+    library = Path(next(iter(maps))).resolve()
+    return dict(host=dict(path=str(program), sha=file_digest(program)),
+                core=dict(path=str(library), sha=file_digest(library)))
+
+
 def command_for(args, s, workload, engine, candidate, work, database, origins):
     """The service command line and environment."""
     env = clean_env()
@@ -425,6 +449,10 @@ def keys_used(result, rate, warmup, duration):
     return int(2 * max(measured, result.get("confirmed_all", 0) + result.get("uncertain_all", 0))) + 100_000
 
 
+def connections(workload):
+    return PLAN.get(f"{workload}_connections", PLAN["connections"])
+
+
 class Load:
     """One service instance and the generator invocations against it."""
 
@@ -448,7 +476,7 @@ class Load:
     def generate(self, *extra, warmup=None, duration=None, rate=0, workload=None):
         workload = workload or {"w5": "w1", "w6": "w1"}.get(self.workload, self.workload)
         deadline = PLAN["deadline_ms"]["w1" if self.workload in ("w5", "w6") else self.workload]
-        conns = PLAN["w9_connections"] if workload == "w9" else PLAN["connections"]
+        conns = connections(self.workload)
         if workload == "w9":  # longer than one paced stream, whatever the service
             warmup = PLAN["w9_warmup_seconds"] if warmup is None else warmup
             duration = PLAN["w9_measure_seconds"] if duration is None else duration
@@ -515,12 +543,18 @@ def of(workload, key):
     return PLAN["by_workload"].get(workload, {}).get(key, PLAN[key])
 
 
+def stolen(window):
+    """Share of the machine's CPU time that the hypervisor took during a window."""
+    return window.get("steal_ms", 0) / 1000 / max(window.get("seconds", 0), 0.001) / os.cpu_count()
+
+
 def precise(workload, window):
     """The generator sent this window on time (closed loop has no dispatch time)
-    and others left the machine alone."""
+    and others, on this machine or beside it, left the CPUs alone."""
     dispatch = window.get("dispatch_p99_ms")
     return ((dispatch is None or dispatch <= PLAN["max_dispatch_over_limit"] * timing_limit(workload))
             and window.get("outside_cpus", 0) <= PLAN["max_outside_cpus"]
+            and (not window.get("steal_ms") or stolen(window) <= PLAN["max_steal_fraction"])
             and not window.get("snapshot_in_window"))  # the generator read CPU counters while measuring
 
 
@@ -537,6 +571,7 @@ def valid_window(workload, make, discarded):
 def flaws(windows):
     return (f"dispatch p99 {[w.get('dispatch_p99_ms') for w in windows]} ms, "
             f"CPUs used outside {[w.get('outside_cpus') for w in windows]}, "
+            f"steal {[w.get('steal_ms') for w in windows]} ms, "
             f"counter snapshot in the window {[bool(w.get('snapshot_in_window')) for w in windows]}")
 
 
@@ -570,15 +605,18 @@ def run_step(load, workload, rate):
 
 def control_check(s, workload, rate, engine=None):
     """The same generator, on time and fast, against a server that does nothing."""
-    workload = "w1" if workload in ("w5", "w6") else workload
+    conns, workload = connections(workload), "w1" if workload in ("w5", "w6") else workload
     deadline = PLAN["deadline_ms"][workload]
+    # Streams are checked with streams: their readers cost the generator most.
+    sent, warmup, seconds = ("w9", PLAN["w9_warmup_seconds"], PLAN["w9_measure_seconds"]) if workload == "w9" else (
+        "w1", PLAN["warmup_seconds"], PLAN["measure_seconds"])
     work = Path(tempfile.mkdtemp(prefix="control-", dir=s["out"]))
     service = Service([s["loadgen"], "-mode", "control", "-addr", "127.0.0.1:0"], clean_env(), work,
                       PLAN["cpus"]["service"])
     try:
         command = ["taskset", "-c", PLAN["cpus"]["generator_and_dependencies"], s["loadgen"], "-addr",
-                   service.address(False), "-workload", "w1", "-conns", PLAN["connections"], "-timeout",
-                   f"{deadline}ms", "-warmup", PLAN["warmup_seconds"], "-duration", PLAN["measure_seconds"],
+                   service.address(False), "-workload", sent, "-conns", conns, "-timeout",
+                   f"{deadline}ms", "-warmup", warmup, "-duration", seconds,
                    "-rate", round(rate, 1), "-service-pid", service.pid, "-assign", PLAN["generator"]["assign"], *(["-engine", engine] if engine else [])]
         make = lambda: generator_run(command, 120)
         discarded = []
@@ -588,7 +626,10 @@ def control_check(s, workload, rate, engine=None):
         shutil.rmtree(work, ignore_errors=True)
     limit = PLAN["control_p99_over_limit"] * timing_limit(workload)
     result = dict(rate=round(rate, 1), window=window, discarded=discarded, p99_limit_ms=limit)
-    result["passed"] = bool(window) and sound(window) and window["p99_ms"] <= limit
+    late = [window[c]["first_byte_p99_ms"] for c in ("fast", "paced")] if window and sent == "w9" else (
+        [window["p99_ms"]] if window else [])
+    result["response_p99_ms"] = max(late, default=None)  # streams: of the first byte
+    result["passed"] = bool(window) and sound(window) and max(late) <= limit
     return result
 
 
@@ -666,6 +707,12 @@ def trial(args):
             origins = Origins(s)
         candidate = args.candidates
         load = Load(args, s, workload, engine, candidate, database, origins, work)
+        if engine != "java":
+            try:
+                record["mapped"] = mapped_files(load.service.pid, record["host"])
+            except SystemExit:
+                load.stop()
+                raise
         record.update(candidate=candidate, ready_s=load.ready_s, command=load.command, sched_autogroup=autogroup())
         record["nice"] = dict(service=os.getpriority(os.PRIO_PROCESS, int(load.service.pid)),
                               database=database and os.getpriority(os.PRIO_PROCESS, int(database.pid)))
@@ -981,7 +1028,7 @@ def run_all(args):
         # Java's sizing alone may fill gaps in the machine's queue.
         filler = all("java" in one and "sizing" in one for one in trials)
         tag = "export SCORE_TAG=java-sizing; " if filler else ""
-        script = tag + f"export SCORE_HOLD={os.getpid()}-{time.time_ns()}; " + "; ".join(
+        script = tag + f"export SCORE_HOLD={os.getpid()}-{time.time_ns()}; " + " && ".join(
             shlex.join([*base, *map(str, extra)]) for extra in trials)
         subprocess.run([*lock, "sh", "-c", script], check=True,
                        env=dict(os.environ, SCHED_BENCH_LIMIT=str(PLAN["hold_limit_seconds"])))
@@ -1286,7 +1333,7 @@ def unmeasurable(rows, workload, engine):
                 if not control["passed"]:
                     window = control.get("window") or (control.get("discarded") or [{}])[-1]
                     return (f"no passing control: trivial server at {control['rate']:.0f}/s, response p99 "
-                            f"{window.get('p99_ms', '-')} ms (limit {control.get('p99_limit_ms')}), dispatch p99 "
+                            f"{control.get('response_p99_ms') or window.get('p99_ms', '-')} ms (limit {control.get('p99_limit_ms')}), dispatch p99 "
                             f"{window.get('dispatch_p99_ms', '-')} ms, steal {window.get('steal_ms', '-')} ms, "
                             f"CPUs used outside {window.get('outside_cpus', '-')}, counter snapshot in the window "
                             f"{window.get('snapshot_in_window', '-')}")
@@ -1467,6 +1514,8 @@ def report(args):
     needed = lambda engine: 1 if args.survey else rounds_of(engine)
     print(f"CPU: {', '.join(sorted({r['cpu'] for r in rows}))}")
     print(f"server hosts: {', '.join(sorted({r['host'] for r in rows if r['engine'] != 'java'}))}")
+    cores = sorted({f"{r['mapped']['core']['sha']} ({r['mapped']['core']['path']})" for r in rows if r.get("mapped")})
+    print(f"libneura-core mapped by the measured hosts: {', '.join(cores) or 'not recorded'}")
     engines = ["java", "neura-inproc", "neura-oneshot"]
     print(f"plan {PLAN_HASH}. neura-inproc gives NO process isolation between requests; neura-oneshot is the default.\n")
     print("| W | engine | n | sizing | sustainable /s (min-max) | peak /s (min-max) | CPU ms/req | "

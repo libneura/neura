@@ -24,7 +24,7 @@ type faults struct {
 	pause, pauseEvery time.Duration // stand still for pause at the start of every pauseEvery
 }
 
-// control is a W1-conformant server that does nothing: one loop per CPU, so
+// control is a W1- and W9-conformant server that does nothing: one loop per CPU, so
 // that what the generator measures against it is the generator, the kernel and
 // the machine. It sleeps between requests as a service does; spinning, it would
 // leave no CPU to the rest of the machine, which then interrupts the generator.
@@ -78,12 +78,36 @@ func control(addr string, f faults) error {
 	return nil
 }
 
+// streamed is the whole answer to /stream?N, built once per N: chunks of 64 KiB
+// with the numbered blocks that the oracle of W9 expects.
+var streamed sync.Map
+
+func streamAnswer(blocks int) []byte {
+	if ready, ok := streamed.Load(blocks); ok {
+		return ready.([]byte)
+	}
+	b := []byte("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\n\r\n")
+	for first := 0; first < blocks; first += 16 {
+		n := min(16, blocks-first)
+		b = fmt.Appendf(b, "%x\r\n", n*blockBytes)
+		for i := first; i < first+n; i++ {
+			b = binary.BigEndian.AppendUint32(b, uint32(i))
+			b = append(b, blockTail[4:]...)
+		}
+		b = append(b, "\r\n"...)
+	}
+	b = append(b, "0\r\n\r\n"...)
+	streamed.Store(blocks, b)
+	return b
+}
+
 type peer struct {
 	fd    int
 	name  string
 	in    []byte
 	query []byte
-	due   int64 // of a delayed answer
+	due   int64  // of a delayed answer
+	rest  []byte // of a stream, not yet accepted by the socket
 }
 
 type answerer struct {
@@ -137,7 +161,12 @@ func (a *answerer) run(lanes []*answerer, stop *atomic.Bool) {
 			a.mu.Lock()
 			p := a.conns[ev.Fd]
 			a.mu.Unlock()
-			a.receive(p)
+			if ev.Events&syscall.EPOLLOUT != 0 {
+				a.push(p)
+			}
+			if ev.Events&^syscall.EPOLLOUT != 0 && p.fd >= 0 {
+				a.receive(p)
+			}
 		}
 	}
 }
@@ -158,6 +187,36 @@ func (a *answerer) accept(lanes []*answerer) {
 	owner.mu.Unlock()
 	ev := syscall.EpollEvent{Events: syscall.EPOLLIN, Fd: int32(fd)}
 	syscall.EpollCtl(owner.ep, syscall.EPOLL_CTL_ADD, fd, &ev)
+}
+
+// push sends what the socket takes of a stream and waits for room for the rest.
+func (a *answerer) push(p *peer) {
+	waited := len(p.rest) > 0
+	for len(p.rest) > 0 {
+		n, e := rawIO(syscall.SYS_SENDTO, p.fd, p.rest, syscall.MSG_NOSIGNAL|syscall.MSG_DONTWAIT)
+		if e == syscall.EINTR {
+			continue
+		}
+		if e == syscall.EAGAIN {
+			break
+		}
+		if e != 0 { // the client went away; its close is an event of its own
+			p.rest = nil
+			a.abandoned++
+			break
+		}
+		if p.rest = p.rest[n:]; len(p.rest) == 0 {
+			a.served++
+		}
+	}
+	want := uint32(syscall.EPOLLIN)
+	if len(p.rest) > 0 {
+		want |= syscall.EPOLLOUT
+	}
+	if waited {
+		ev := syscall.EpollEvent{Events: want, Fd: int32(p.fd)}
+		syscall.EpollCtl(a.ep, syscall.EPOLL_CTL_MOD, p.fd, &ev)
+	}
 }
 
 func (a *answerer) receive(p *peer) {
@@ -184,7 +243,16 @@ func (a *answerer) receive(p *peer) {
 		a.malformed++
 	}
 	p.query = append(p.query[:0], query...)
+	streaming := bytes.HasPrefix(p.in, []byte("GET /stream?"))
 	p.in = p.in[:0]
+	if streaming {
+		if blocks, err := strconv.Atoi(string(p.query)); err == nil && blocks > 0 && blocks <= 2048 {
+			p.rest = streamAnswer(blocks)
+			a.push(p)
+			return
+		}
+		a.malformed++
+	}
 	if a.seen++; a.every > 0 && a.seen%a.every == 0 {
 		a.delayed++
 		p.due = mono() + int64(a.delay)

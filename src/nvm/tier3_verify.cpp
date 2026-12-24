@@ -6,6 +6,7 @@
 #include "tier3_passes.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <map>
 #include <optional>
 #include <span>
@@ -171,6 +172,8 @@ std::string type_name(ValueType type) {
 std::size_t words_for(std::size_t bits) { return (bits + 63) / 64; }
 
 void set_bit(std::span<std::uint64_t> set, std::size_t i) { set[i / 64] |= std::uint64_t{1} << (i % 64); }
+
+void clear_bit(std::span<std::uint64_t> set, std::size_t i) { set[i / 64] &= ~(std::uint64_t{1} << (i % 64)); }
 
 bool test_bit(std::span<const std::uint64_t> set, std::size_t i) { return ((set[i / 64] >> (i % 64)) & 1U) != 0; }
 
@@ -794,17 +797,31 @@ private:
     // --- Frame states -----------------------------------------------------------
 
     void states() {
-        std::vector<std::uint8_t> checked_chain(f_.states.size(), 0);
+        // Many ops share one state. What the rules say of a chain itself does
+        // not depend on the op, but for the values it names, which must be
+        // available there, and the scalars it omits, which only some ops may.
+        // Once an op has passed, the definitions of the values all dominate
+        // it, so one of them, the last, is dominated by all the others: they
+        // are available wherever that one is.
+        struct Accepted {
+            bool chain = false;   // some op has passed
+            bool omits = false;   // the chain has a Dead slot
+            std::uint32_t last = none;  // the last definition the chain names
+        };
+        std::vector<Accepted> accepted(f_.states.size());
         // A listed state's writes are exactly the slots it writes, in order:
         // recovery visits no other slot (tier3_write_level).
         for (std::uint32_t s = 0; s < f_.states.size(); ++s) {
             const auto& state = f_.states[s];
             if (!state.writes_listed || state.flags.size() != state.slots.size()) continue;
-            std::vector<std::uint32_t> expected;
-            for (std::uint32_t slot = 0; slot < state.slots.size(); ++slot) {
-                if (state_writes(state, slot)) expected.push_back(slot);
+            std::size_t listed = 0;
+            bool same = true;
+            for (std::uint32_t slot = 0; same && slot < state.slots.size(); ++slot) {
+                if (!state_writes(state, slot)) continue;
+                same = listed < state.writes.size() && state.writes[listed] == slot;
+                ++listed;
             }
-            if (state.writes != expected) {
+            if (!same || listed != state.writes.size()) {
                 fail("V3", "frame state " + std::to_string(s) + " lists other writes than its slots and flags make");
             }
         }
@@ -853,112 +870,143 @@ private:
                 fail("V3", at(id) + " has no frame state");
                 continue;
             }
-            // The chain, innermost first.
-            std::uint32_t depth = 0;
-            std::uint32_t s = in.state;
-            bool good = true;
-            while (s != none) {
-                if (s >= f_.states.size() || ++depth > 64) {
-                    fail("V3", at(id) + " has a frame state chain that does not end");
-                    good = false;
-                    break;
-                }
-                const auto& state = f_.states[s];
-                if (state.function >= image_.functions.size()) {
-                    fail("V3", at(id) + " has a frame state of a function that does not exist");
-                    good = false;
-                    break;
-                }
-                const auto slots = image_.functions[state.function].frame_types.size();
-                if (state.slots.size() != slots || state.flags.size() != slots) {
-                    fail("V3", at(id) + " has a frame state with " + std::to_string(state.slots.size()) +
-                                   " slots and " + std::to_string(state.flags.size()) + " flags for a frame of " +
-                                   std::to_string(slots));
-                    good = false;
-                }
-                if (state.program >= f_.programs.size()) {
-                    fail("V3", at(id) + " has a frame state of a program that does not exist");
-                    good = false;
-                }
-                for (std::uint32_t r = 0; r < state.slots.size(); ++r) {
-                    const auto& slot = state.slots[r];
-                    if (slot.kind == StateSlot::Kind::Dead) {
-                        auto it = frame_liveness_.find(state.function);
-                        if (it == frame_liveness_.end()) it = frame_liveness_.emplace(state.function, detail::FrameLiveness(image_, state.function)).first;
-                        if (!sparse_frames(f_.variant) || !detail::precommit_deopt(in) ||
-                            !it->second.dead_scalar(state.block, r)) {
-                            fail("V3", at(id) + " omits a scalar needed at its frame continuation");
-                            good = false;
+            auto& known = accepted[in.state];
+            if (!known.chain || (known.omits && !detail::precommit_deopt(in)) ||
+                (known.last != none && !available(known.last, block_of_[id], position_[id]))) {
+                const auto before = violations_.size();
+                state_chain(id);
+                if (violations_.size() == before && !known.chain) {
+                    known.chain = true;
+                    const auto named = [&](std::uint32_t v) {
+                        if (v == none) return;
+                        if (known.last == none || !available(v, block_of_[known.last], position_[known.last])) known.last = v;
+                    };
+                    named(f_.states[in.state].blocks);
+                    named(f_.states[in.state].kernel_steps);
+                    for (auto s = in.state; s != none; s = f_.states[s].caller) {
+                        for (const auto& slot : f_.states[s].slots) {
+                            known.omits = known.omits || slot.kind == StateSlot::Kind::Dead;
+                            if (slot.kind == StateSlot::Kind::Value) named(static_cast<std::uint32_t>(slot.value));
+                        }
+                        for (const auto& flag : f_.states[s].flags) {
+                            if (flag.kind == StateFlag::Kind::Value) named(flag.value);
                         }
                     }
-                    if (slot.kind != StateSlot::Kind::Value) continue;
-                    const auto v = static_cast<std::uint32_t>(slot.value);
-                    if (v >= f_.insts.size() || block_of_[v] == none ||
-                        !available(v, block_of_[id], position_[id])) {
-                        fail("V3", at(id) + " names a slot value that does not dominate it");
-                        good = false;
-                    }
                 }
-                for (const auto& flag : state.flags) {
-                    if (flag.kind != StateFlag::Kind::Value) continue;
-                    if (flag.value >= f_.insts.size() || block_of_[flag.value] == none ||
-                        !available(flag.value, block_of_[id], position_[id])) {
-                        fail("V3", at(id) + " names a flag value that does not dominate it");
-                        good = false;
-                    }
-                }
-                if (state.caller == none && state.function != f_.function) {
-                    fail("V3", at(id) + " has a frame state chain that ends in another function's frame");
-                    good = false;
-                }
-                if (state.program < f_.programs.size() && f_.programs[state.program] != nullptr &&
-                    f_.programs[state.program]->function != state.function) {
-                    fail("V3", at(id) + " has a frame state whose program is another function's");
-                    good = false;
-                }
-                if (state.caller != none && !called_at(state)) {
-                    fail("V3", at(id) + " has an inlined frame whose caller's block is not a call of it with its "
-                                        "return slot and block");
-                    good = false;
-                }
-                s = state.caller;
             }
-            if (good && depth > f_.max_inline_depth + 1) {
-                fail("V3", at(id) + " has " + std::to_string(depth - 1) + " inlined frames, more than the " +
-                               std::to_string(f_.max_inline_depth) + " the program declares");
-            }
-            const auto& leaf = f_.states[in.state];
-            const auto counter = [&](std::uint32_t v, const char* what) {
-                if (v == none) return false;
-                if (v >= f_.insts.size() || block_of_[v] == none || !available(v, block_of_[id], position_[id]) ||
-                    f_.insts[v].type.type != Type::Int || f_.insts[v].type.width != 64) {
-                    fail("V3", at(id) + " has a frame state whose " + what + " is not a counter that dominates it");
-                }
-                return true;
-            };
-            if (!counter(leaf.blocks, "block count")) fail("V3", at(id) + " has a frame state without a block count");
-            counter(leaf.kernel_steps, "kernel step count");
             // An entry the frame is said to hold already must not have been
             // written since the activation started.
-            const auto* root = &leaf;
-            for (std::uint32_t depth = 0; root->caller != none && root->caller < f_.states.size() && depth < 64; ++depth) {
-                root = &f_.states[root->caller];
-            }
-            const auto before = written_before_.find(id);
-            if (before != written_before_.end() && root->function == f_.function) {
-                const auto count = before->second.size() / 2;
-                for (std::size_t r = 0; r < count && r < root->slots.size(); ++r) {
-                    if (root->slots[r].kind == StateSlot::Kind::Unchanged && before->second[r]) {
-                        fail("V3", at(id) + " has a frame state that leaves slot " + std::to_string(r) +
-                                       " unchanged after the frame's slot was written");
-                    }
-                    if (root->flags[r].kind == StateFlag::Kind::Unchanged && before->second[count + r]) {
-                        fail("V3", at(id) + " has a frame state that leaves the flag of slot " + std::to_string(r) +
-                                       " unchanged after it was written");
-                    }
+            const auto level = physical_level(in.state);
+            const auto& root = f_.states[level];
+            if (root.function != f_.function) continue;
+            const auto before = written_before(id);
+            const auto unchanged = frame_words(level).unchanged;
+            bool wrong = false;
+            for (std::size_t w = 0; w < before.size(); ++w) wrong = wrong || (before[w] & unchanged[w]) != 0;
+            if (!wrong) continue;
+            const std::size_t count = f_.slot_count;
+            for (std::size_t r = 0; r < count && r < root.slots.size(); ++r) {
+                if (test_bit(unchanged, r) && test_bit(before, r)) {
+                    fail("V3", at(id) + " has a frame state that leaves slot " + std::to_string(r) +
+                                   " unchanged after the frame's slot was written");
+                }
+                if (test_bit(unchanged, count + r) && test_bit(before, count + r)) {
+                    fail("V3", at(id) + " has a frame state that leaves the flag of slot " + std::to_string(r) +
+                                   " unchanged after it was written");
                 }
             }
         }
+    }
+
+    // The rules of a frame state's chain at the op `id`, but for what the
+    // frame is said to hold already.
+    void state_chain(std::uint32_t id) {
+        const auto& in = f_.insts[id];
+        // The chain, innermost first.
+        std::uint32_t depth = 0;
+        std::uint32_t s = in.state;
+        bool good = true;
+        while (s != none) {
+            if (s >= f_.states.size() || ++depth > 64) {
+                fail("V3", at(id) + " has a frame state chain that does not end");
+                good = false;
+                break;
+            }
+            const auto& state = f_.states[s];
+            if (state.function >= image_.functions.size()) {
+                fail("V3", at(id) + " has a frame state of a function that does not exist");
+                good = false;
+                break;
+            }
+            const auto slots = image_.functions[state.function].frame_types.size();
+            if (state.slots.size() != slots || state.flags.size() != slots) {
+                fail("V3", at(id) + " has a frame state with " + std::to_string(state.slots.size()) +
+                               " slots and " + std::to_string(state.flags.size()) + " flags for a frame of " +
+                               std::to_string(slots));
+                good = false;
+            }
+            if (state.program >= f_.programs.size()) {
+                fail("V3", at(id) + " has a frame state of a program that does not exist");
+                good = false;
+            }
+            for (std::uint32_t r = 0; r < state.slots.size(); ++r) {
+                const auto& slot = state.slots[r];
+                if (slot.kind == StateSlot::Kind::Dead) {
+                    auto it = frame_liveness_.find(state.function);
+                    if (it == frame_liveness_.end()) it = frame_liveness_.emplace(state.function, detail::FrameLiveness(image_, state.function)).first;
+                    if (!sparse_frames(f_.variant) || !detail::precommit_deopt(in) ||
+                        !it->second.dead_scalar(state.block, r)) {
+                        fail("V3", at(id) + " omits a scalar needed at its frame continuation");
+                        good = false;
+                    }
+                }
+                if (slot.kind != StateSlot::Kind::Value) continue;
+                const auto v = static_cast<std::uint32_t>(slot.value);
+                if (v >= f_.insts.size() || block_of_[v] == none ||
+                    !available(v, block_of_[id], position_[id])) {
+                    fail("V3", at(id) + " names a slot value that does not dominate it");
+                    good = false;
+                }
+            }
+            for (const auto& flag : state.flags) {
+                if (flag.kind != StateFlag::Kind::Value) continue;
+                if (flag.value >= f_.insts.size() || block_of_[flag.value] == none ||
+                    !available(flag.value, block_of_[id], position_[id])) {
+                    fail("V3", at(id) + " names a flag value that does not dominate it");
+                    good = false;
+                }
+            }
+            if (state.caller == none && state.function != f_.function) {
+                fail("V3", at(id) + " has a frame state chain that ends in another function's frame");
+                good = false;
+            }
+            if (state.program < f_.programs.size() && f_.programs[state.program] != nullptr &&
+                f_.programs[state.program]->function != state.function) {
+                fail("V3", at(id) + " has a frame state whose program is another function's");
+                good = false;
+            }
+            if (state.caller != none && !called_at(state)) {
+                fail("V3", at(id) + " has an inlined frame whose caller's block is not a call of it with its "
+                                    "return slot and block");
+                good = false;
+            }
+            s = state.caller;
+        }
+        if (good && depth > f_.max_inline_depth + 1) {
+            fail("V3", at(id) + " has " + std::to_string(depth - 1) + " inlined frames, more than the " +
+                           std::to_string(f_.max_inline_depth) + " the program declares");
+        }
+        const auto& leaf = f_.states[in.state];
+        const auto counter = [&](std::uint32_t v, const char* what) {
+            if (v == none) return false;
+            if (v >= f_.insts.size() || block_of_[v] == none || !available(v, block_of_[id], position_[id]) ||
+                f_.insts[v].type.type != Type::Int || f_.insts[v].type.width != 64) {
+                fail("V3", at(id) + " has a frame state whose " + what + " is not a counter that dominates it");
+            }
+            return true;
+        };
+        if (!counter(leaf.blocks, "block count")) fail("V3", at(id) + " has a frame state without a block count");
+        counter(leaf.kernel_steps, "kernel step count");
     }
 
     // An inlined frame's caller level stands at its call block: a block of
@@ -1053,13 +1101,37 @@ private:
     // --- V6: pointers ---------------------------------------------------------------
 
     // Values live after each instruction, by backward dataflow over the values
-    // `wanted` selects.
+    // `wanted` selects, as rows of bits.
     struct Liveness {
-        // live-out of each block.
-        std::vector<std::vector<std::uint8_t>> out;
+        std::size_t width = 0;
+        // live-out of each block, a row of `width` words.
+        std::vector<std::uint64_t> out;
         std::vector<std::uint32_t> index;
         std::vector<std::uint32_t> values;
     };
+
+    // Takes the instruction `id`, met going backwards, into `current`: ends
+    // the life of the value it defines and starts that of each value it and
+    // its frame state read. `applied` is the last state whose values are in
+    // `current` already, for the ops in a row that share one.
+    void live_before(const Liveness& live, std::uint32_t id, std::span<std::uint64_t> current, std::uint32_t& applied) const {
+        const auto& inst = f_.insts[id];
+        if (const auto own = live.index[id]; own != none) {
+            clear_bit(current, own);
+            applied = none;
+        }
+        if (inst.op == Op::Phi) return;
+        const auto read = [&](std::uint32_t v) {
+            if (live.index[v] != none) set_bit(current, live.index[v]);
+        };
+        each_use(inst, read);
+        if (inst.state != none && inst.state != applied) {
+            for (const auto v : state_values(inst.state)) {
+                if (v < live.index.size()) read(v);
+            }
+            applied = inst.state;
+        }
+    }
 
     template <typename Wanted>
     Liveness liveness(Wanted&& wanted) {
@@ -1072,22 +1144,19 @@ private:
             }
         }
         const auto n = f_.blocks.size();
-        const auto m = result.values.size();
-        result.out.assign(n, std::vector<std::uint8_t>(m, 0));
-        if (m == 0) return result;
+        const auto width = words_for(result.values.size());
+        result.width = width;
+        result.out.assign(n * width, 0);
+        if (width == 0) return result;
         // What one block does to the set is the same in every round: the
         // values its edges carry to phis, the ones it defines, and the ones
         // it reads before it defines them.
-        struct Transfer {
-            std::vector<std::uint8_t> carried, defined, read;
-        };
-        std::vector<Transfer> transfers(n);
-        for (std::uint32_t b = 0; b < n; ++b) {
-            if (!reachable(b)) continue;
-            auto& [carried, defined, read] = transfers[b];
-            carried.assign(m, 0);
-            defined.assign(m, 0);
-            read.assign(m, 0);
+        std::vector<std::uint64_t> carried(n * width, 0);
+        std::vector<std::uint64_t> defined(n * width, 0);
+        std::vector<std::uint64_t> read(n * width, 0);
+        const auto row = [&](std::vector<std::uint64_t>& rows, std::size_t b) { return std::span(rows.data() + b * width, width); };
+        for (const auto b : order_) {
+            if (b == root_) continue;
             for (const auto s : f_.blocks[b].succs) {
                 // A phi of the successor reads the value this edge carries.
                 const auto& successor = f_.blocks[s];
@@ -1097,48 +1166,67 @@ private:
                         const auto& phi = f_.insts[id];
                         if (phi.op != Op::Phi) break;
                         const auto v = f_.extras[phi.extra + k];
-                        if (result.index[v] != none) carried[result.index[v]] = 1;
+                        if (result.index[v] != none) set_bit(row(carried, b), result.index[v]);
                     }
                 }
             }
             const auto& insts = f_.blocks[b].insts;
+            auto applied = none;
             for (std::size_t k = insts.size(); k-- > 0;) {
-                const auto& inst = f_.insts[insts[k]];
-                if (const auto own = result.index[insts[k]]; own != none) {
-                    defined[own] = 1;
-                    read[own] = 0;
-                }
-                if (inst.op == Op::Phi) continue;
-                for (const auto v : uses(inst)) {
-                    if (result.index[v] != none) read[result.index[v]] = 1;
-                }
-                if (inst.state != none) {
-                    for (const auto v : state_values(inst.state)) {
-                        if (result.index[v] != none) read[result.index[v]] = 1;
-                    }
-                }
+                if (const auto own = result.index[insts[k]]; own != none) set_bit(row(defined, b), own);
+                live_before(result, insts[k], row(read, b), applied);
             }
         }
-        std::vector<std::vector<std::uint8_t>> in(n, std::vector<std::uint8_t>(m, 0));
-        std::vector<std::uint8_t> live(m);
+        // `carried` grows into the live-out rows, `read` into the live-in
+        // ones: a union over the successors from the blocks' own sets.
+        result.out = std::move(carried);
         for (bool changed = true; changed;) {
             changed = false;
-            for (std::uint32_t b = static_cast<std::uint32_t>(n); b-- > 0;) {
-                if (!reachable(b)) continue;
-                const auto& [carried, defined, read] = transfers[b];
-                live = carried;
-                for (const auto s : f_.blocks[b].succs) {
-                    for (std::size_t i = 0; i < m; ++i) live[i] |= in[s][i];
-                }
-                result.out[b] = live;
-                for (std::size_t i = 0; i < m; ++i) live[i] = static_cast<std::uint8_t>(read[i] | (live[i] & (defined[i] ^ 1)));
-                if (live != in[b]) {
-                    in[b] = live;
-                    changed = true;
+            for (auto i = order_.size(); i-- > 0;) {
+                const auto b = order_[i];
+                if (b == root_) continue;
+                const auto out = row(result.out, b);
+                for (const auto s : f_.blocks[b].succs) add_bits(out, row(read, s));
+                const auto in = row(read, b);
+                const auto ends = row(defined, b);
+                for (std::size_t w = 0; w < width; ++w) {
+                    const auto more = out[w] & ~ends[w] & ~in[w];
+                    in[w] |= more;
+                    changed = changed || more != 0;
                 }
             }
         }
         return result;
+    }
+
+    // For each instruction of block `b` that `asked` selects, in the order of
+    // the block: its position, and the wanted values live just after it
+    // (excluding the one it defines), in increasing order.
+    template <typename Asked>
+    std::vector<std::pair<std::size_t, std::vector<std::uint32_t>>> live_after(const Liveness& live, std::uint32_t b,
+                                                                               Asked&& asked) const {
+        std::vector<std::pair<std::size_t, std::vector<std::uint32_t>>> points;
+        const auto& insts = f_.blocks[b].insts;
+        const auto first = std::find_if(insts.begin(), insts.end(), [&](std::uint32_t id) { return asked(f_.insts[id]); });
+        if (first == insts.end()) return points;
+        const auto begin = live.out.begin() + static_cast<std::ptrdiff_t>(b * live.width);
+        std::vector<std::uint64_t> current(begin, begin + static_cast<std::ptrdiff_t>(live.width));
+        auto applied = none;
+        for (std::size_t k = insts.size(); k-- > static_cast<std::size_t>(first - insts.begin());) {
+            if (asked(f_.insts[insts[k]])) {
+                std::vector<std::uint32_t> list;
+                for (std::size_t w = 0; w < current.size(); ++w) {
+                    for (auto word = current[w]; word != 0; word &= word - 1) {
+                        const auto v = live.values[w * 64 + static_cast<std::size_t>(std::countr_zero(word))];
+                        if (v != insts[k]) list.push_back(v);
+                    }
+                }
+                points.emplace_back(k, std::move(list));
+            }
+            live_before(live, insts[k], current, applied);
+        }
+        std::reverse(points.begin(), points.end());
+        return points;
     }
 
     // The values a frame state and its callers' states name. The function does
@@ -1170,37 +1258,26 @@ private:
         return list;
     }
 
-    // The values live just after instruction `k` of block `b` (excluding the
-    // value it defines), for the wanted values.
-    std::vector<std::uint32_t> live_after(const Liveness& live, std::uint32_t b, std::size_t k) const {
-        auto current = live.out[b];
-        const auto& insts = f_.blocks[b].insts;
-        for (std::size_t i = insts.size(); i-- > k + 1;) {
-            const auto& inst = f_.insts[insts[i]];
-            if (live.index[insts[i]] != none) current[live.index[insts[i]]] = 0;
-            if (inst.op == Op::Phi) continue;
-            for (const auto v : uses(inst)) {
-                if (live.index[v] != none) current[live.index[v]] = 1;
-            }
-            if (inst.state != none) {
-                for (const auto v : state_values(inst.state)) {
-                    if (live.index[v] != none) current[live.index[v]] = 1;
-                }
-            }
-        }
-        std::vector<std::uint32_t> list;
-        for (std::size_t i = 0; i < current.size(); ++i) {
-            if (current[i] && live.values[i] != insts[k]) list.push_back(live.values[i]);
-        }
-        return list;
-    }
-
     void pointers() {
         const auto is_ptr = [](const Inst& in) { return in.type.type == Type::Ptr; };
         bool any = false;
         for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
             if (block_of_[id] != none && is_ptr(f_.insts[id])) any = true;
         }
+        // Whether a frame state names a pointer, found once per state.
+        enum class Names : std::uint8_t { Unknown, Values, Pointer };
+        std::vector<Names> names(f_.states.size(), Names::Unknown);
+        const auto names_pointer = [&](std::uint32_t s) {
+            if (s >= names.size()) return false;
+            if (names[s] == Names::Unknown) {
+                const auto& values = state_values(s);
+                names[s] = std::any_of(values.begin(), values.end(),
+                                       [&](std::uint32_t v) { return v < f_.insts.size() && is_ptr(f_.insts[v]); })
+                               ? Names::Pointer
+                               : Names::Values;
+            }
+            return names[s] == Names::Pointer;
+        };
         // A pointer in a frame state or as an argument of a helper.
         for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
             const auto& in = f_.insts[id];
@@ -1212,25 +1289,19 @@ private:
                     if (v < f_.insts.size() && is_ptr(f_.insts[v])) fail("V6", at(id) + " takes a pointer as an argument");
                 }
             }
-            if (in.state != none) {
-                for (const auto v : state_values(in.state)) {
-                    if (v < f_.insts.size() && is_ptr(f_.insts[v])) {
-                        fail("V6", at(id) + " has a frame state that names a pointer");
-                        break;
-                    }
-                }
-            }
+            if (names_pointer(in.state)) fail("V6", at(id) + " has a frame state that names a pointer");
         }
         if (!any) return;
         const auto live = liveness(is_ptr);
         for (std::uint32_t b = 0; b < f_.blocks.size(); ++b) {
             if (!reachable(b)) continue;
             const auto& insts = f_.blocks[b].insts;
-            for (std::size_t k = 0; k < insts.size(); ++k) {
+            const auto points = live_after(live, b, [](const Inst& in) { return in.op == Op::Widen || safepoint(in); });
+            for (const auto& [k, after] : points) {
                 // A Widen moves the elements of an array or list: no data
                 // pointer read before it is used after it.
                 if (f_.insts[insts[k]].op == Op::Widen) {
-                    for (const auto v : live_after(live, b, k)) {
+                    for (const auto v : after) {
                         if (f_.insts[v].op == Op::LoadData) {
                             fail("V6", "data pointer %" + std::to_string(v) + " is live across " + at(insts[k]));
                         }
@@ -1243,7 +1314,7 @@ private:
                 // there. A data pointer may not (an append moves the data),
                 // and nothing may across a helper, a call or a state call.
                 const bool keeps_entries = fast_path(f_.insts[insts[k]].op);
-                for (const auto v : live_after(live, b, k)) {
+                for (const auto v : after) {
                     if (keeps_entries && f_.insts[v].op == Op::Lookup) continue;
                     fail("V6", "pointer %" + std::to_string(v) + " is live across " + at(insts[k]));
                 }
@@ -1381,11 +1452,19 @@ private:
         for (std::uint32_t b = 0; b < f_.blocks.size(); ++b) {
             if (!reachable(b)) continue;
             const auto& insts = f_.blocks[b].insts;
-            for (std::size_t k = 0; k < insts.size(); ++k) {
+            const auto points = live_after(live, b, [](const Inst& in) {
+                return in.op == Op::Helper || in.op == Op::Call || fast_path(in.op);
+            });
+            if (points.empty()) continue;
+            const auto pointers = live_after(entries, b, [](const Inst& in) { return fast_path(in.op); });
+            auto pointer_point = pointers.begin();
+            for (const auto& [k, after] : points) {
                 const auto& in = f_.insts[insts[k]];
-                if (in.op != Op::Helper && in.op != Op::Call && !fast_path(in.op)) continue;
+                // The entry pointers live after a fast path.
+                static const std::vector<std::uint32_t> nothing;
+                const auto& entries_after = fast_path(in.op) ? (pointer_point++)->second : nothing;
                 if (in.state == none || in.state >= f_.states.size()) {
-                    if (fast_path(in.op) && !live_after(entries, b, k).empty()) {
+                    if (!entries_after.empty()) {
                         fail("V6", "a pointer is live across " + at(insts[k]) + ", which has no frame state");
                     }
                     continue;
@@ -1466,12 +1545,11 @@ private:
                         if (std::binary_search(canonical_named.begin(), canonical_named.end(), same_value(v))) return true;
                     }
                     // The frame already holds an unchanged slot's value.
-                    const auto written = written_before_.find(insts[k]);
                     return frame_slot[v] != none && physical.caller == none && frame_slot[v] < physical.slots.size() &&
                            physical.slots[frame_slot[v]].kind == StateSlot::Kind::Unchanged &&
-                           written != written_before_.end() && !written->second[frame_slot[v]];
+                           frame_slot[v] < 2 * std::size_t{f_.slot_count} && !test_bit(written_before(insts[k]), frame_slot[v]);
                 };
-                for (const auto v : live_after(live, b, k)) {
+                for (const auto v : after) {
                     if (held(v)) continue;
                     fail("V7", "reference " + at(v) + " is live across " + at(insts[k]) +
                                    " but no frame holds it");
@@ -1479,8 +1557,7 @@ private:
                 // V6: the collection this op may run keeps an entry only
                 // while a frame names its handle (a constant's and nil's
                 // aside), whether or not the handle itself is read again.
-                if (!fast_path(in.op)) continue;
-                for (const auto pointer : live_after(entries, b, k)) {
+                for (const auto pointer : entries_after) {
                     const auto handle = f_.insts[pointer].operands[0];
                     if (handle != none && handle < f_.insts.size() && f_.insts[handle].type.type == Type::Ref &&
                         (!is_ref(f_.insts[handle]) || held(handle))) {
@@ -1854,6 +1931,14 @@ private:
     // reference's NaN, and a frame state names only values whose frame write
     // gives the reference's bits, canonicalizing exactly the deferred ones.
     void floats() {
+        // Only a Deferred op makes a value of a class but the exact ones
+        // (tier3_float.cpp, transfer). Without one every use may read every
+        // value, no entry has a slot to check, and only a frame write that
+        // canonicalizes a value anyway would be wrong.
+        if (std::none_of(f_.insts.begin(), f_.insts.end(), [](const Inst& in) { return (in.flags & Deferred) != 0; }) &&
+            std::all_of(f_.frame_canon.begin(), f_.frame_canon.end(), [](std::uint8_t bits) { return bits == 0; })) {
+            return;
+        }
         const auto classes = detail::nan_classes(f_);
         clean_entries(classes);
         const auto name = [](detail::NanClass c) {
@@ -1877,9 +1962,9 @@ private:
                 fail("V9", at(id) + " is Deferred but is no float arithmetic or Sqrt");
             }
             if (in.op != Op::Phi) {
-                for (const auto position : detail::value_positions(in)) {
+                detail::for_each_operand_position(in, [&](unsigned position) {
                     const auto v = detail::operand_value(f_, in, position);
-                    if (v >= classes.size()) continue;
+                    if (v >= classes.size()) return;
                     const auto c = classes[v];
                     const auto use = detail::bits_use(f_, in, position);
                     const bool readable =
@@ -1891,7 +1976,7 @@ private:
                     if (!readable) {
                         fail("V9", at(id) + " reads the bits of %" + std::to_string(v) + ", which is " + name(c));
                     }
-                }
+                });
             }
             if (in.state == none) continue;
             for (auto s = in.state; s != none && s < f_.states.size(); s = f_.states[s].caller) {
@@ -2167,12 +2252,15 @@ private:
     }
 
     void entries() {
-        std::vector<std::vector<std::uint32_t>> kinds(f_.insts.size());
+        // The CheckKinds of each entry, as a list through `next_kind`.
+        std::vector<std::uint32_t> first_kind(f_.insts.size(), none);
+        std::vector<std::uint32_t> next_kind(f_.insts.size(), none);
         for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
             const auto& in = f_.insts[id];
             if (in.op == Op::CheckKind && in.operands[0] != none && in.operands[0] < f_.insts.size() &&
                 block_of_[id] != none) {
-                kinds[in.operands[0]].push_back(id);
+                next_kind[id] = first_kind[in.operands[0]];
+                first_kind[in.operands[0]] = id;
             }
         }
         const auto check_entry = [&](std::uint32_t id, const Inst& in, std::uint32_t entry) {
@@ -2183,11 +2271,12 @@ private:
             }
             if (in.op == Op::LoadTag) return;
             const auto words = in.op == Op::CheckInit ? none : in.aux;
-            const bool checked = std::any_of(kinds[entry].begin(), kinds[entry].end(), [&](std::uint32_t k) {
+            bool checked = false;
+            for (auto k = first_kind[entry]; !checked && k != none; k = next_kind[k]) {
                 const auto& test_id = f_.insts[k].imm;
-                return test_id < f_.type_tests.size() && available(k, block_of_[id], position_[id]) &&
-                       kind_admits(in.op, f_.type_tests[test_id], in.imm, words);
-            });
+                checked = test_id < f_.type_tests.size() && available(k, block_of_[id], position_[id]) &&
+                          kind_admits(in.op, f_.type_tests[test_id], in.imm, words);
+            }
             if (!checked) {
                 fail("V12", at(id) + " has no dominating kind check of entry %" + std::to_string(entry) +
                                 " that admits only entries with the words it accesses");
@@ -2225,9 +2314,19 @@ private:
     std::vector<std::string> violations_;
     std::vector<std::uint32_t> block_of_;
     std::vector<std::uint32_t> position_;
-    std::vector<std::uint32_t> idom_;
+    // The virtual root and the blocks it reaches, in reverse postorder.
+    std::vector<std::uint32_t> order_;
     std::vector<std::uint32_t> number_;
-    std::map<std::uint32_t, std::vector<std::uint8_t>> written_before_;
+    std::vector<std::uint32_t> preorder_;
+    std::vector<std::uint32_t> subtree_;
+    // Rows of `frame_width_` words, a bit for each slot and then each flag of
+    // the physical frame: by op, through `written_row_`, and by frame state
+    // (two rows each), through `frame_row_`.
+    std::size_t frame_width_ = 0;
+    std::vector<std::uint64_t> written_before_;
+    std::vector<std::uint32_t> written_row_;
+    std::vector<std::uint64_t> frame_words_;
+    std::vector<std::uint32_t> frame_row_;
     std::map<std::uint32_t, detail::FrameLiveness> frame_liveness_;
     mutable std::vector<std::optional<std::vector<std::uint32_t>>> state_values_;
     std::uint32_t root_ = 0;

@@ -22,17 +22,17 @@ Cfg::Cfg(const Function& f) {
     std::vector<std::uint32_t> order;
     std::vector<std::pair<std::uint32_t, std::size_t>> stack{{root, 0}};
     seen[root] = 1;
-    const auto successors = [&](std::uint32_t b) -> std::vector<std::uint32_t> {
-        if (b == root) {
-            std::vector<std::uint32_t> roots;
-            for (const auto& entry : f.entries) roots.push_back(entry.ir_block);
-            return roots;
-        }
-        return f.blocks[b].succs;
-    };
+    // The root's successors are the entries' blocks.
+    std::vector<std::uint32_t> roots;
+    std::vector<std::uint8_t> entered(n, 0);
+    for (const auto& entry : f.entries) {
+        roots.push_back(entry.ir_block);
+        entered[entry.ir_block] = 1;
+    }
+    order.reserve(n + 1);
     while (!stack.empty()) {
         auto& [b, next] = stack.back();
-        const auto succs = successors(b);
+        const auto& succs = b == root ? roots : f.blocks[b].succs;
         if (next == succs.size()) {
             order.push_back(b);
             stack.pop_back();
@@ -52,23 +52,16 @@ Cfg::Cfg(const Function& f) {
     }
     idom.assign(n + 1, none);
     idom[root] = root;
-    const auto predecessors = [&](std::uint32_t b) {
-        std::vector<std::uint32_t> list = f.blocks[b].preds;
-        for (const auto& entry : f.entries) {
-            if (entry.ir_block == b) list.push_back(root);
-        }
-        return list;
-    };
     for (bool changed = true; changed;) {
         changed = false;
         for (const auto b : order) {
             if (b == root) continue;
             std::uint32_t chosen = none;
-            for (const auto p : predecessors(b)) {
-                if (number[p] == none || idom[p] == none) continue;
+            const auto join = [&](std::uint32_t p) {
+                if (number[p] == none || idom[p] == none) return;
                 if (chosen == none) {
                     chosen = p;
-                    continue;
+                    return;
                 }
                 auto x = p;
                 auto y = chosen;
@@ -77,7 +70,9 @@ Cfg::Cfg(const Function& f) {
                     while (number[y] > number[x]) y = idom[y];
                 }
                 chosen = x;
-            }
+            };
+            for (const auto p : f.blocks[b].preds) join(p);
+            if (entered[b]) join(root);
             if (chosen != idom[b]) {
                 idom[b] = chosen;
                 changed = true;

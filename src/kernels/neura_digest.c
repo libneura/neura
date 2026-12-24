@@ -76,6 +76,17 @@ static void wipe(void* memory, size_t size) {
 #define NEURA_ON_THE_STACK __attribute__((no_sanitize_address))
 #endif
 
+/* What a compiler leaves in registers of its own accord is cleared where it can be asked to. Clang says it
+ * can for WebAssembly too, but fails on it there, and no caller could read the registers of that machine. */
+#if defined(__has_attribute) && !defined(__wasm__)
+#if __has_attribute(zero_call_used_regs)
+#define NEURA_CLEAR_REGISTERS __attribute__((zero_call_used_regs("all")))
+#endif
+#endif
+#ifndef NEURA_CLEAR_REGISTERS
+#define NEURA_CLEAR_REGISTERS
+#endif
+
 /* More than the frames of hmac_sha256 and of what it calls take together:
  * about 1.3 KiB optimized, 2.3 KiB not, and 3 KiB with sanitizers. */
 enum { HMAC_STACK = 4096 };
@@ -407,7 +418,7 @@ static NEURA_OUT_OF_LINE NEURA_ON_THE_STACK void wipe_called_stack(void) {
     wipe(frames, sizeof frames);
 }
 
-neura_status neura_k_digest_hmac_sha256(neura_bytes key, neura_bytes message, neura_out_bytes* out) {
+NEURA_CLEAR_REGISTERS neura_status neura_k_digest_hmac_sha256(neura_bytes key, neura_bytes message, neura_out_bytes* out) {
     if (!digest_fits(out)) {
         return NEURA_NEED_CAPACITY;
     }

@@ -13,20 +13,24 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <functional>
 #include <iostream>
 #include <limits>
 #include <map>
+#include <memory>
 #include <random>
 #include <set>
+#include <span>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #ifndef _WIN32
 #include <pthread.h>
+#include <unistd.h>
 #endif
 
 // The two SHA-256 compressors (src/kernels/neura_digest.c), which no header declares.
@@ -79,7 +83,13 @@ std::size_t key_words_left_by_hmac(const std::string& key, const std::string& da
         secret.erase(__builtin_bswap32(word));
     }
 
-    std::vector<std::uint32_t> stack(std::size_t{1} << 18, 0);
+    // macOS takes a stack only at the start of a page.
+    constexpr std::size_t stack_words = std::size_t{1} << 18;
+    void* memory = nullptr;
+    if (posix_memalign(&memory, static_cast<std::size_t>(sysconf(_SC_PAGESIZE)), stack_words * sizeof(std::uint32_t)) != 0) return stack_words;
+    const std::unique_ptr<void, void (*)(void*)> owner(memory, std::free);
+    const std::span stack(static_cast<std::uint32_t*>(memory), stack_words);
+    std::fill(stack.begin(), stack.end(), 0u);
     std::uint8_t digest[32];
     struct Call {
         neura_bytes key, data;

@@ -61,7 +61,8 @@ public:
     // For an event loop that serves the connection itself (http_reactor.hpp).
     // Whether it speaks only HTTP/1.1 over plain TCP.
     bool plain_http1() const;
-    // The connection's limits, valid while this object lives.
+    // The client's address and the connection's limits, valid while this object lives.
+    const std::string& peer() const;
     const ConnectionLimits& limits() const;
     // Gives up the non-blocking socket. This object keeps the S-4 slot until
     // it is destroyed, which the caller does after closing the socket.

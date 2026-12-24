@@ -787,6 +787,33 @@ void resumable_session() {
     check(feed(over, get) == Step::Rejected, "an oversized head was not rejected");
     check(over.reject(stream) == ConnectionEnd::RejectedRequest && stream.closed, "a rejection did not close");
     check_error(stream.written, "431");
+
+    // restart(): as a new session, with other limits, whatever was left.
+    const auto fresh = [&](ConnectionSession& used, string_view what) {
+        const auto then = ConnectionClock::now() - 1s;
+        used.restart(limits, then);
+        check(used.untouched() && !used.after_response() && used.head_started() == then, what);
+        check(used.advance_head() == Step::NeedInput && used.end_of_input() == ConnectionEnd::PeerClosed, what);
+        used.restart(limits, then);
+        served.clear();
+        stream.written.clear();
+        check(feed(used, get.substr(0, 1)) == Step::NeedInput && !used.untouched(), what);
+        check(feed(used, get.substr(1)) == Step::Ready, what);
+        check(used.request().headers.size() == 1, what);
+        check(!used.serve_request(stream, respond, ConnectionClock::now()) && used.untouched(), what);
+        check(served == std::vector<string>{"GET /parts?q=bolt "} && stream.written == ok("/parts?q=bolt"), what);
+    };
+    fresh(over, "a rejected session did not restart");
+    fresh(cut, "an ended session did not restart");
+    check(feed(cut, "GET /secret HTTP/1.1\r\nHost: a\r\nX-Secret: b") == Step::NeedInput, "a partial head was complete");
+    fresh(cut, "a session with a partial head did not restart");
+    check(feed(cut, string(get) + "GET /secret HTTP/1.1\r\n") == Step::Ready, "a head was not ready");
+    fresh(cut, "a session with unread input did not restart");
+    check(feed(cut, string(post) + "Content-Length: 9\r\n\r\nsecret") == Step::Ready &&
+              cut.advance_body() == ConnectionSession::BodyStep::Started, "a body did not start");
+    fresh(cut, "a session with a body begun did not restart");
+    cut.restart(small, ConnectionClock::now());
+    check(feed(cut, get) == Step::Rejected, "a restarted session kept the earlier limits");
 }
 
 void response_limit() {

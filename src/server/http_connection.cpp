@@ -383,14 +383,24 @@ ConnectionEnd serve_connection(ConnectionStream& stream, const BufferedResponder
 }
 
 ConnectionSession::ConnectionSession(const ConnectionLimits& limits, ConnectionClock::time_point now)
-    : limits_(limits), decoder_(limits.request) {
+    : limits_(&limits), decoder_(limits.request) {
+    begin_head(now);
+}
+
+void ConnectionSession::restart(const ConnectionLimits& limits, ConnectionClock::time_point now) {
+    limits_ = &limits;
+    decoder_.reset(limits.request);
+    unread_ = {};
+    pending_.clear();
+    rejection_ = 0;
+    after_response_ = false;
     begin_head(now);
 }
 
 void ConnectionSession::begin_head(ConnectionClock::time_point now) {
     decoder_.reset();
     body_start_.reset();
-    head_deadline_ = now + limits_.head_timeout;
+    head_deadline_ = now + limits_->head_timeout;
 }
 
 void ConnectionSession::received(std::size_t size) { unread_ = {buffer_.data(), size}; }
@@ -440,14 +450,14 @@ ConnectionEnd ConnectionSession::reject(ConnectionStream& stream) {
 std::optional<ConnectionEnd> ConnectionSession::serve_request(ConnectionStream& stream, const Responder& respond,
                                                               ConnectionClock::time_point now) {
     // S-8 runs from the end of the head.
-    const auto deadline = now + limits_.request_timeout;
+    const auto deadline = now + limits_->request_timeout;
     const auto& head = decoder_.head();
     if (head.expect_continue) {
         const auto sent = stream.write_all(continue_reply, deadline);
         if (sent != StreamStatus::Ready) return write_failure(sent);
     }
 
-    ConnectionBody body(stream, decoder_, buffer_, unread_, deadline, limits_, std::exchange(body_start_, {}));
+    ConnectionBody body(stream, decoder_, buffer_, unread_, deadline, *limits_, std::exchange(body_start_, {}));
     ConnectionWriter writer(stream, head.method == "HEAD", head.connection_close, deadline, pending_);
     {
         struct Finished {
@@ -455,7 +465,7 @@ std::optional<ConnectionEnd> ConnectionSession::serve_request(ConnectionStream& 
             ~Finished() {
                 if (notify) notify();
             }
-        } finished{limits_.response_finished};
+        } finished{limits_->response_finished};
         respond(head, body, writer, deadline);
 
         if (!writer.started()) {

@@ -56,6 +56,7 @@ private:
 
 struct Client;
 struct Connection;
+struct Exchange;
 struct Loop;
 
 // What a run asks of the reactor.
@@ -76,7 +77,7 @@ class Run final : public platform::BlockingHook {
 public:
     enum class Wait : std::uint8_t { None, Descriptor, Unpark };
 
-    explicit Run(Connection& connection) : connection_(connection) {}
+    explicit Run(Exchange& exchange) : exchange_(exchange) {}
 
     void before_blocking() noexcept override {
         stays_ = true;
@@ -141,14 +142,27 @@ private:
         return ended;
     }
 
-    Connection& connection_;
+    Exchange& exchange_;
     std::atomic<Unparked> state_{Unparked::No};
     bool stays_ = false; // On its thread, to its end.
 };
 
+// What a connection needs from the first byte of a head to the end of its
+// response, and the bulk of its memory. A connection that waits for a head has
+// none: it borrows one of its loop's (ExchangePool) when bytes come.
+struct Exchange {
+    Exchange(const Reactor::Handler& handler, const ConnectionLimits& limits, Clock::time_point now);
+
+    Connection* connection = nullptr;
+    ConnectionSession session;
+    const Responder respond;
+    Run run{*this};
+};
+
 struct Connection final : Admission::Waiter {
     enum class State {
-        Idle,      // Waiting for (the rest of) a head: in `idle`, until the head's deadline.
+        Idle,      // Waiting for (the rest of) a head: in `idle`, until the head's deadline. Without a byte of it,
+                   // also without an exchange, like one that lingers; all others have one.
         Waiting,   // For an S-1 slot: in `waiting`, until its host's time for that ends.
         Queued,    // A request can run or be refused: in `ready`.
         Running,   // A thread serves it. The loop touches nothing but `registered`.
@@ -157,23 +171,16 @@ struct Connection final : Admission::Waiter {
         Lingering, // Its last response is written: in `lingering`, reads are discarded.
     };
 
-    Connection(AcceptedConnection from, const Reactor::Handler& handler, Clock::time_point now)
-        : accepted(std::move(from)), peer(accepted.peer_address()), stream(accepted.release_socket()),
-          session(accepted.limits(), now),
-          respond([this, &handler](const RequestHead& head, RequestBody& body, ResponseWriter& writer,
-                                   Clock::time_point deadline) {
-              received = false;
-              handler(head, body, writer, deadline, peer, std::exchange(verdict, Admission::Verdict::Handler));
-          }) {}
+    Connection(AcceptedConnection from, Clock::time_point now)
+        : accepted(std::move(from)), peer(accepted.peer()), stream(accepted.release_socket()),
+          due(now + accepted.limits().head_timeout) {}
 
     void decided(Admission::Verdict given) noexcept override;
 
     AcceptedConnection accepted; // Destroyed last: the S-4 slot outlives the socket.
-    const std::string peer;
+    const std::string& peer; // Of `accepted`.
     ReactorStream stream;
-    ConnectionSession session;
-    const Responder respond;
-    Run run{*this};
+    std::unique_ptr<Exchange> exchange; // Attached and detached by the loop's owner.
 
     // Written by the thread that serves a request, read by the loop's owner
     // once it has the connection back.
@@ -190,11 +197,75 @@ struct Connection final : Admission::Waiter {
     bool rejected = false;
     bool body_missing = false;   // While queued: no byte of the request's body has been received.
     bool registered = false;     // With the loop's epoll descriptor.
-    Clock::time_point due{};     // The end of the wait, while in a list.
+    Clock::time_point due;       // The end of the wait, while in a list; until the first, that of the wait for a head.
     Clock::time_point ready_at{}; // When the queued head was complete: S-8 runs from here.
     std::size_t linger_left = 0;
     Connection* previous = nullptr; // In the one list it is in.
     Connection* next = nullptr;
+};
+
+Exchange::Exchange(const Reactor::Handler& handler, const ConnectionLimits& limits, Clock::time_point now)
+    : session(limits, now),
+      respond([this, &handler](const RequestHead& head, RequestBody& body, ResponseWriter& writer,
+                               Clock::time_point deadline) {
+          auto& served = *connection;
+          served.received = false;
+          handler(head, body, writer, deadline, served.peer,
+                  std::exchange(served.verdict, Admission::Verdict::Handler));
+      }) {}
+
+// The exchanges of one loop that no connection has, the warmest last. A few
+// stay; of the others, those that none has needed for a while are freed.
+class ExchangePool {
+public:
+    // For `connection`, whose next head's deadline is `due`: nothing of the
+    // exchange's earlier connections is left to read in it.
+    void attach(Connection& connection, const Reactor::Handler& handler) {
+        const auto& limits = connection.accepted.limits();
+        const auto started = connection.due - limits.head_timeout;
+        if (spare_.empty()) {
+            connection.exchange = std::make_unique<Exchange>(handler, limits, started);
+            count(1);
+        } else {
+            connection.exchange = std::move(spare_.back());
+            spare_.pop_back();
+            least_ = std::min(least_, spare_.size());
+            connection.exchange->session.restart(limits, started);
+        }
+        connection.exchange->connection = &connection;
+    }
+    void detach(Connection& connection) {
+        if (connection.exchange == nullptr) return;
+        connection.exchange->connection = nullptr;
+        spare_.push_back(std::move(connection.exchange));
+    }
+
+    // Made here less freed here; an exchange can move to another loop with its
+    // connection, so only the sum over the loops means something.
+    std::ptrdiff_t made() const { return made_.load(std::memory_order_relaxed); }
+
+    // When trim() has something to do, or never.
+    Clock::time_point due() const { return spare_.size() > kept ? trim_at_ : Clock::time_point::max(); }
+    void trim(Clock::time_point now) {
+        if (now < trim_at_ || spare_.size() <= kept) return;
+        // Those at the front have lain there since the last time.
+        const auto unused = std::min(least_, spare_.size() - kept);
+        spare_.erase(spare_.begin(), spare_.begin() + static_cast<std::ptrdiff_t>(unused));
+        count(-static_cast<std::ptrdiff_t>(unused));
+        least_ = spare_.size();
+        trim_at_ = now + interval;
+    }
+
+private:
+    static constexpr std::size_t kept = 16;
+    static constexpr std::chrono::milliseconds interval{100};
+
+    void count(std::ptrdiff_t change) { made_.store(made() + change, std::memory_order_relaxed); }
+
+    std::vector<std::unique_ptr<Exchange>> spare_;
+    std::size_t least_ = 0; // Of them, since the last trim().
+    Clock::time_point trim_at_{};
+    std::atomic<std::ptrdiff_t> made_{0}; // Written by the loop's owner.
 };
 
 // The loop's connections from one address, and those of them that are queued.
@@ -379,6 +450,7 @@ struct Loop {
     // The owner's.
     std::unordered_map<std::string, Client> clients;
     ConnectionTable connections;
+    ExchangePool exchanges;
     WaitList idle;
     WaitList waiting;
     WaitList lingering;
@@ -427,7 +499,7 @@ void Run::unpark() noexcept {
     auto& home = *loop;
     {
         std::lock_guard lock(home.inbound_mutex);
-        home.unparked.push_back(&connection_);
+        home.unparked.push_back(exchange_.connection);
     }
     // The connection's request may have ended by now.
     if (const auto* here = static_cast<const Run*>(platform::current_blocking_hook());
@@ -466,7 +538,7 @@ public:
     ~Impl() { stop(); }
 
     void adopt(AcceptedConnection accepted) {
-        auto connection = std::make_unique<Connection>(std::move(accepted), handler_, Clock::now());
+        auto connection = std::make_unique<Connection>(std::move(accepted), Clock::now());
         if (!socket_io::configure_options(connection->stream.descriptor())) return;
         // The loop with the fewest connections; among equals, in turn.
         const auto start = next_loop_.fetch_add(1, std::memory_order_relaxed);
@@ -494,6 +566,9 @@ public:
         stats.handed_over = handed_over_.load(std::memory_order_relaxed);
         stats.taken_over = taken_over_.load(std::memory_order_relaxed);
         stats.moved = moved_.load(std::memory_order_relaxed);
+        std::ptrdiff_t exchanges = 0;
+        for (const auto& loop : loops_) exchanges += loop->exchanges.made();
+        stats.exchanges = static_cast<std::size_t>(std::max<std::ptrdiff_t>(exchanges, 0)); // One may be on its way.
         for (const auto& loop : loops_) stats.suspended += loop->suspensions.load(std::memory_order_relaxed);
         std::lock_guard lock(spares_mutex_);
         stats.threads = threads_.size();
@@ -542,6 +617,7 @@ private:
                     readable(loop, *connection, now);
                 }
             }
+            loop.exchanges.trim(now);
             expire(loop, now); // After the reads: what has arrived is not late because the loop was.
             if (loops_.size() > 1 && !loop.ready.empty()) balance(loop, now);
             auto last_end = now;
@@ -587,8 +663,9 @@ private:
     }
 
     static Clock::time_point end_of_run(Connection& connection) {
-        const bool next_head = connection.run.wait == Run::Wait::None && !connection.ended;
-        return next_head ? connection.session.head_started() : Clock::now();
+        const auto& exchange = *connection.exchange;
+        const bool next_head = exchange.run.wait == Run::Wait::None && !connection.ended;
+        return next_head ? exchange.session.head_started() : Clock::now();
     }
 
     static void note_queued(Loop& loop) {
@@ -597,7 +674,7 @@ private:
 
     int wait_time(const Loop& loop, bool stopping) const {
         if (loop.resumable != 0 || (!loop.ready.empty() && !stopping)) return 0;
-        auto due = Clock::time_point::max();
+        auto due = loop.exchanges.due();
         for (const auto* list : {&loop.idle, &loop.waiting, &loop.lingering, &loop.suspended, &loop.parked}) {
             if (!list->empty()) due = std::min(due, list->first()->due);
         }
@@ -628,12 +705,12 @@ private:
         while (!loop.suspended.empty() && loop.suspended.first()->due <= now) {
             auto& connection = *loop.suspended.first();
             epoll_event event{};
-            (void)::epoll_ctl(loop.epoll.get(), EPOLL_CTL_DEL, connection.run.descriptor, &event);
+            (void)::epoll_ctl(loop.epoll.get(), EPOLL_CTL_DEL, connection.exchange->run.descriptor, &event);
             resume(loop, connection, platform::Waited::TimedOut);
         }
         while (!loop.parked.empty() && loop.parked.first()->due <= now) {
             auto& connection = *loop.parked.first();
-            if (connection.run.stop_awaiting()) {
+            if (connection.exchange->run.stop_awaiting()) {
                 resume(loop, connection, platform::Waited::TimedOut);
             } else {
                 unlist(loop, connection); // On its way to take_unparked().
@@ -687,14 +764,15 @@ private:
     }
 
     void descriptor_ready(Loop& loop, Connection& connection) {
-        if (connection.state == Connection::State::Suspended && connection.run.wait == Run::Wait::Descriptor) {
+        if (connection.state == Connection::State::Suspended &&
+            connection.exchange->run.wait == Run::Wait::Descriptor) {
             resume(loop, connection, platform::Waited::Ready);
         }
     }
 
     // Waits for what the request has suspended itself for.
     void await(Loop& loop, Connection& connection) {
-        auto& run = connection.run;
+        auto& run = connection.exchange->run;
         loop.suspensions.store(loop.suspensions.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
         connection.state = Connection::State::Suspended;
         if (run.wait == Run::Wait::Descriptor) {
@@ -723,15 +801,16 @@ private:
     }
 
     static void unlist(Loop& loop, Connection& connection) {
-        if (!std::exchange(connection.run.listed, false)) return;
-        list_of(loop, connection.run).remove(connection);
+        auto& run = connection.exchange->run;
+        if (!std::exchange(run.listed, false)) return;
+        list_of(loop, run).remove(connection);
         loop.asleep.store(loop.asleep.load(std::memory_order_relaxed) - 1, std::memory_order_relaxed);
     }
 
     // The request's wait is over: it goes on when its turn comes.
     void resume(Loop& loop, Connection& connection, platform::Waited how) {
         unlist(loop, connection);
-        connection.run.ended = how;
+        connection.exchange->run.ended = how;
         connection.state = Connection::State::Resumable;
         link_back(connection, loop.resumable_first, loop.resumable_last);
         ++loop.resumable;
@@ -751,14 +830,18 @@ private:
             unwatch(loop, connection);
             return;
         case Connection::State::Idle: {
-            const auto space = connection.session.input_space();
-            const auto count = tcp_io::receive(connection.stream.descriptor(), space);
+            if (connection.exchange == nullptr) loop.exchanges.attach(connection, handler_);
+            auto& session = connection.exchange->session;
+            const auto count = tcp_io::receive(connection.stream.descriptor(), session.input_space());
             if (count > 0) {
-                connection.session.received(static_cast<std::size_t>(count));
+                session.received(static_cast<std::size_t>(count));
                 next_head(loop, connection, now);
                 return;
             }
-            if (count < 0 && (tcp_io::interrupted() || tcp_io::would_block())) return;
+            if (count < 0 && (tcp_io::interrupted() || tcp_io::would_block())) {
+                if (session.untouched()) loop.exchanges.detach(connection);
+                return;
+            }
             loop.idle.remove(connection); // Closed by the client, between requests or within a head.
             close(loop, connection);
             return;
@@ -782,7 +865,7 @@ private:
     // Decodes what the connection has received and queues it when that
     // completes a head, whose S-8 deadline then runs from `now`.
     void next_head(Loop& loop, Connection& connection, Clock::time_point now) {
-        const auto step = connection.session.advance_head();
+        const auto step = connection.exchange->session.advance_head();
         if (step == ConnectionSession::HeadStep::NeedInput) {
             // One that was idle already keeps its place: the wait for a head
             // ends at the same time however its bytes trickle in.
@@ -810,13 +893,14 @@ private:
     // (S-15), and its handler asks then: the loop comes to such a request
     // before the client's others, which cost it more.
     void admit(Loop& loop, Connection& connection) {
-        const auto body = connection.session.advance_body();
+        auto& session = connection.exchange->session;
+        const auto body = session.advance_body();
         if (body != ConnectionSession::BodyStep::Started) {
             connection.body_missing = body == ConnectionSession::BodyStep::NeedInput;
             enqueue(loop, connection, connection.body_missing);
             return;
         }
-        const auto verdict = admission_->admit(connection.session.request(), connection.peer, connection);
+        const auto verdict = admission_->admit(session.request(), connection.peer, connection);
         if (!verdict) { // decided() may have run already: drain() comes after this.
             connection.state = Connection::State::Waiting;
             loop.waiting.insert(connection, connection.ready_at + connection.accepted.limits().request_timeout -
@@ -830,9 +914,10 @@ private:
     // For a queued request without its body's first byte: whether that has
     // come meanwhile, so that the request has been admitted like the others.
     bool receive_body(Loop& loop, Connection& connection) {
-        const auto count = tcp_io::receive(connection.stream.descriptor(), connection.session.input_space());
+        auto& session = connection.exchange->session;
+        const auto count = tcp_io::receive(connection.stream.descriptor(), session.input_space());
         if (count <= 0) return false;
-        connection.session.received(static_cast<std::size_t>(count));
+        session.received(static_cast<std::size_t>(count));
         admit(loop, connection);
         return true;
     }
@@ -902,13 +987,18 @@ private:
             return;
         }
         connection.state = Connection::State::Idle;
-        loop.idle.insert(connection, connection.session.head_deadline());
+        if (connection.exchange != nullptr) {
+            const auto& session = connection.exchange->session;
+            connection.due = session.head_deadline();
+            if (session.untouched()) loop.exchanges.detach(connection);
+        }
+        loop.idle.insert(connection, connection.due);
     }
 
     // Prepares the request of the queued head of `connection`.
     void begin(Loop& loop, Connection& connection) {
         ++loop.begun;
-        auto& run = connection.run;
+        auto& run = connection.exchange->run;
         run.begin(*this, loop);
         if (!request_stacks_) return;
         if (loop.stacks.empty()) {
@@ -923,7 +1013,7 @@ private:
         }
         run.stack->prepare([](void* argument) noexcept {
             auto& request = *static_cast<Connection*>(argument);
-            static_cast<Impl*>(request.run.giver)->serve(request);
+            static_cast<Impl*>(request.exchange->run.giver)->serve(request);
         }, &connection);
     }
 
@@ -931,7 +1021,7 @@ private:
     // thread no longer owns the loop: the connection has then been returned
     // to it.
     bool run(Loop& loop, Connection& connection) {
-        auto& run = connection.run;
+        auto& run = connection.exchange->run;
         const auto mine = loop.turn.load(std::memory_order_relaxed) + 1;
         run.turn = mine;
         run.left = false;
@@ -956,11 +1046,12 @@ private:
 
     // The whole request, on the stack it has been given.
     void serve(Connection& connection) noexcept {
+        auto& exchange = *connection.exchange;
         std::optional<ConnectionEnd> end;
         try {
             end = connection.rejected
-                ? connection.session.reject(connection.stream)
-                : connection.session.serve_request(connection.stream, connection.respond, connection.ready_at);
+                ? exchange.session.reject(connection.stream)
+                : exchange.session.serve_request(connection.stream, exchange.respond, connection.ready_at);
         } catch (...) {
             end = ConnectionEnd::StreamFailure;
         }
@@ -977,18 +1068,20 @@ private:
     // After a run: the request's wait, or after its end the next head, the
     // wait before the close, or the close.
     void settle(Loop& loop, Connection& connection, Clock::time_point now) {
-        if (connection.run.wait != Run::Wait::None) {
+        auto& exchange = *connection.exchange;
+        if (exchange.run.wait != Run::Wait::None) {
             await(loop, connection);
             return;
         }
         --loop.begun;
-        if (auto stack = std::move(connection.run.stack)) {
+        if (auto stack = std::move(exchange.run.stack)) {
             // As many again as wait now, and a few.
             if (loop.stacks.size() < loop.begun + kept_stacks) loop.stacks.push_back(std::move(stack));
         }
         if (!connection.ended) {
-            next_head(loop, connection, connection.session.head_started());
+            next_head(loop, connection, exchange.session.head_started());
         } else if (connection.stream.lingering() && watch(loop, connection)) {
+            loop.exchanges.detach(connection);
             connection.state = Connection::State::Lingering;
             connection.linger_left = TcpStream::linger_bytes;
             loop.lingering.insert(connection, now + TcpStream::linger_time);
@@ -1019,6 +1112,7 @@ private:
     // go on reporting that.
     void close(Loop& loop, Connection& connection) {
         unwatch(loop, connection);
+        loop.exchanges.detach(connection);
         remove(loop, connection);
     }
 

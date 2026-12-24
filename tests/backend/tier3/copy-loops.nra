@@ -239,6 +239,20 @@ let Tier3CopyLoops = module:program.Entry (
         return total + sum_of(out);
     };
 
+    // The loop inlined with a constant text and end, which are narrower than
+    // the loop's variables, and with a constant start.
+    let constants = func(rounds: int32) -> int64 {
+        let total: int64 = 0;
+        last out: List<uint8> = new;
+        kept.append(out);
+        for (let k = 0; k < rounds; k++) {
+            total = (total * 31 + copy(out, "abcdefghijkl", k % 5, 9)) % 1000003;
+            total = (total * 31 + copy(out, "abcdefghijkl", 2, 3 + k % 9)) % 1000003;
+            total = (total * 31 + copy(out, "abcdefghijkl", 3, 11)) % 1000003;
+        }
+        return total + sum_of(out);
+    };
+
     // A long text into lists of short lengths, which grow for one byte at a
     // time (append-runs.nra has the loops that grow at once).
     let grown = func(length: int32) -> int64 {
@@ -341,6 +355,8 @@ let Tier3CopyLoops = module:program.Entry (
             total = lengths(length);
         } else if (mode == "groups") {
             total = groups(length);
+        } else if (mode == "constants") {
+            total = constants(length);
         } else if (mode == "grown") {
             total = grown(length);
         } else if (mode == "builder") {

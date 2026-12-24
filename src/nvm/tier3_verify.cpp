@@ -645,15 +645,18 @@ private:
                 break;
             case Op::TextRun: {
                 if (!inline_insertions(f_.variant)) fail("V2", at(id) + " bypasses the variant's required state helper");
-                const auto word = ValueType{Type::Int, 32};
+                // A narrower value, as a folded constant is, stands for itself
+                // zero-extended, as in a Phi.
+                const auto word = [&](std::uint32_t v) {
+                    return v != none && f_.insts[v].type.type == Type::Int && f_.insts[v].type.width <= 32;
+                };
                 const auto index = in.operands[2];
                 const auto end = in.operands[3];
                 if (in.operands[0] == none || f_.insts[in.operands[0]].type != ValueType{Type::Int, 64}) {
                     fail("V2", at(id) + " takes a counter that is not a 64-bit integer");
                 }
-                if (in.type != word || index == none || end == none || f_.insts[index].type != word ||
-                    f_.insts[end].type != word) {
-                    fail("V2", at(id) + " runs over indices that are not 32-bit integers");
+                if (in.type != ValueType{Type::Int, 32} || !word(index) || !word(end)) {
+                    fail("V2", at(id) + " runs over indices that are not integers of at most 32 bits");
                 }
                 if (in.count != 2) fail("V2", at(id) + " does not take a list and a text");
                 for (std::uint32_t j = 0; j < in.count; ++j) pointer(f_.extras[in.extra + j], "an entry");

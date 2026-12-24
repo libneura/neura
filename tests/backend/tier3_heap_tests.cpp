@@ -567,7 +567,7 @@ std::set<std::string> copying_functions(const nvr::Image& image, nvm::TierCache&
 NEURA_TEST(tier3, copy_loops_leave_the_heap_the_reference_leaves_word_for_word) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"});
     const std::vector<std::vector<std::string>> cases{{"lengths", "40"}, {"builder", "60"}, {"joined", "60"}, {"others", "30"},
-                                                      {"beyond", "0"},   {"beyond", "3"},   {"before", "2"},   {"groups", "40"},
+                                                      {"beyond", "0"},   {"beyond", "3"},   {"before", "2"},   {"groups", "40"}, {"constants", "40"},
                                                       {"grown", "60"},   {"grown", "100"},  {"grown", "200"}};
     in_each_mode([&] {
         const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
@@ -593,6 +593,9 @@ NEURA_TEST(tier3, copy_loops_leave_the_heap_the_reference_leaves_word_for_word) 
             check(false, mode + ": " + std::to_string(count) + " programs without machine code: " + reason);
         }
         if (nvm::tier_ceiling() < 2 || !cache.statistics().native.entered) return;
+        for (const auto* ir : native_functions(image, cache)) {
+            for (const auto& violation : t3::verify(image, *ir)) check(false, mode + ": " + violation);
+        }
         const auto found = copying_functions(image, cache);
         for (const auto* name : {"copy", "copy_pairs", "copy_threes", "copy_fours", "copy_fives", "copy_sixes", "copy_sevens",
                                  "copy_eights", "append", "append_int", "append_bytes"}) {
@@ -703,6 +706,7 @@ NEURA_TEST(tier3, the_verifier_rejects_a_copy_loop_that_is_not_one) {
             check(std::ranges::any_of(violations, [](const auto& v) { return v.find("append-run") != std::string::npos; }),
                   "V2 rejects an append-run that ends inside a turn");
         }
+        rejects("V2", "a 64-bit end", [&](t3::Function& f) { f.insts[run].operands[3] = f.insts[run].operands[0]; });
         rejects("V8", "a run that keeps no room for the checks after it", [&](t3::Function& f) { f.insts[run].aux = 0; });
         rejects("V12", "a text in the list's place",
                 [&](t3::Function& f) { std::swap(f.extras[f.insts[run].extra], f.extras[f.insts[run].extra + 1]); });

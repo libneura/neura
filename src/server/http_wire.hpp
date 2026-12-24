@@ -61,6 +61,12 @@ public:
     ReadResult consume(std::string_view input);
     ReadResult finish_input(); // Permanent EOF, after feeding all buffered input.
     void reset() noexcept;     // Prepares the decoder for the next request on the same connection.
+    void reset(RequestLimits limits) noexcept { // As a new decoder with these limits, for another connection.
+        limits_ = limits;
+        reset();
+    }
+    // Whether no byte has come since the construction or the last reset().
+    bool untouched() const noexcept { return state_ == State::RequestLine && head_bytes_ == 0; }
     const RequestHead& head() const { return head_; } // Available from HeadReady.
 
 private:

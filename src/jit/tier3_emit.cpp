@@ -1244,7 +1244,10 @@ private:
     // With more room the Budget, whose code starts here, is tested again;
     // else `fail`. The clock is not read twice at a step, so the second
     // failure of a Budget deoptimizes.
-    Label renew_room(const mir::Location* kernel, Label fail) {
+    // `turns`: a register with steps that are to fit besides `ahead`; where
+    // they are more than a reading gives, none is made.
+    Label renew_room(const mir::Location* kernel, Label fail, std::optional<Gpr> turns = std::nullopt,
+                     std::uint64_t ahead = 0) {
         const auto again = a_.label(), full = a_.label();
         a_.bind(again);
         if (!have_renewal_) {
@@ -1252,8 +1255,12 @@ private:
             have_renewal_ = true;
         }
         const auto steps = kernel ? std::optional<Gpr>(gpr(*kernel)) : std::nullopt;
-        cold_.push_back([this, again, full, fail, steps, pending = pending_] {
+        cold_.push_back([this, again, full, fail, steps, turns, ahead, pending = pending_] {
             a_.bind(full);
+            if (turns) {
+                a_.alu(Alu::cmp, S64, *turns, imm32(nvm::tier3::clock_interval - ahead));
+                a_.jcc(Cond::a, fail);
+            }
             if (steps) {
                 // The room is for C with the context's K taken off: it goes
                 // with K, for code that goes on without more room.
@@ -4056,8 +4063,12 @@ private:
         }
         turns_of(t, n);
         a_.imul(S64, t, t, imm32(charge));
-        // A request's clock read that falls into the turns is made here.
-        const auto fail = renews_room() ? renew_room(ia.uses.size() > 4 ? &ia.uses[4] : nullptr, none) : none;
+        // A request's clock read that falls into the turns is made here, if
+        // they fit what it gives. Otherwise it would be made again at every
+        // turn of the loop's own code.
+        const auto fail = renews_room() && step.index <= t3::clock_interval
+                              ? renew_room(ia.uses.size() > 4 ? &ia.uses[4] : nullptr, none, t, step.index)
+                              : none;
         const auto after = static_cast<std::uint64_t>(step.index) + pending_;
         if (after <= 0x7FFFFFFFULL) {
             a_.lea(S64, scratch, Mem::at(counter, t, 1, static_cast<std::int32_t>(after)));

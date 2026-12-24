@@ -350,7 +350,12 @@ Candidates::Step Candidates::attempt() {
         }
         allowed_candidate_ = true;
     }
-    descriptor_ = ::socket(entry->ai_family, SOCK_STREAM, 0);
+#ifdef __linux__
+    constexpr int kind = SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC; // All that prepare_socket() would set.
+#else
+    constexpr int kind = SOCK_STREAM;
+#endif
+    descriptor_ = ::socket(entry->ai_family, kind, 0);
     if (descriptor_ == invalid_native_socket) {
         // A family that this machine lacks must not hide why another address failed.
         const auto code = platform::last_socket_error().code;
@@ -358,7 +363,7 @@ Candidates::Step Candidates::attempt() {
         return Step::Failed;
     }
     attempted_ = true;
-    if (!prepare_socket(descriptor_)) return failed(error_code(platform::last_socket_error().code));
+    if (kind == SOCK_STREAM && !prepare_socket(descriptor_)) return failed(error_code(platform::last_socket_error().code));
     if (::connect(descriptor_, entry->ai_addr, static_cast<int>(entry->ai_addrlen)) == 0) return Step::Connected;
     const auto problem = platform::last_socket_error();
     if (problem.would_block()) return Step::Waiting;

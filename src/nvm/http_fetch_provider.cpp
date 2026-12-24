@@ -1170,6 +1170,8 @@ class DirectExchange {
     bool elsewhere_ = false;
 
     void connect() {
+        head_.clear();
+        written_ = 0;
         auto filter = origin_filter(hops_.url, *origins_);
         filtered_ = static_cast<bool>(filter);
         permitted_address_ = false;
@@ -1184,6 +1186,29 @@ class DirectExchange {
         connecting_->numeric(hops_.url.host, hops_.url.port);
     }
 
+#ifdef __linux__
+    // Sends the first part of the request on a connection that connect() has
+    // left to be opened. Nothing when that is still so.
+    std::optional<client_socket::Candidates::Step> send_at_once() {
+        try {
+            head_ = http1_head(hops_.url, hops_.request);
+        } catch (const Failure&) {
+            return std::nullopt; // Reported once the connection is open.
+        }
+        for (;;) {
+            const auto count = ::send(connecting_->descriptor(), head_.data(), head_.size(), MSG_NOSIGNAL);
+            if (count >= 0) {
+                written_ = static_cast<std::size_t>(count);
+                return client_socket::Candidates::Step::Connected;
+            }
+            const auto error = platform::last_socket_error();
+            if (error.interrupted()) continue;
+            if (error.would_block()) return std::nullopt;
+            return connecting_->failed(client_socket::error_code(error.code)); // That of the connection: nothing was sent.
+        }
+    }
+#endif
+
     // Whether the connection is open. One to this machine is so at once.
     bool connected() {
         using Step = client_socket::Candidates::Step;
@@ -1196,6 +1221,14 @@ class DirectExchange {
                 }
                 step = connecting_->attempt();
                 if (step != Step::Waiting) continue;
+#ifdef __linux__
+                // A connection to this machine is open by now, although
+                // connect() does not say so: send() does.
+                if (auto sent = send_at_once()) {
+                    step = *sent;
+                    continue;
+                }
+#endif
             }
             platform::PollItem item{connecting_->descriptor(), platform::poll_out, 0};
             if (platform::poll({&item, 1}, 0) <= 0) return false;
@@ -1204,8 +1237,7 @@ class DirectExchange {
         socket_ = connecting_->release();
         connecting_.reset();
         // Now, because a refused connection is reported before a head past its limit.
-        head_ = http1_head(hops_.url, hops_.request);
-        written_ = 0;
+        if (head_.empty()) head_ = http1_head(hops_.url, hops_.request);
         reader_.emplace(hops_.request);
         return true;
     }
@@ -1296,6 +1328,8 @@ class DirectExchange {
             if (socket_ == invalid_native_socket) {
                 if (!connecting_) connect();
                 if (!connected()) return std::nullopt;
+                (void)sent();
+                return std::nullopt; // As below.
             }
             if (written_ < head_.size() + hops_.request.body.size()) {
                 // The peer needs time for its answer: do not look for it yet.

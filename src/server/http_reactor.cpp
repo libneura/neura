@@ -28,9 +28,6 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
-#ifdef __GLIBC__
-#include <malloc.h>
-#endif
 
 namespace neura::server::http {
 namespace {
@@ -199,7 +196,8 @@ public:
         }
     }
 
-    // Together, neighbours cost one system call.
+    // Together, neighbours cost one system call. Meanwhile other threads can
+    // wait for the process's address space: hence only a few at once.
     void free(std::span<Exchange* const> exchanges) noexcept {
         std::array<void*, at_once> slots;
         while (!exchanges.empty()) {
@@ -214,7 +212,7 @@ public:
         }
     }
 
-    static constexpr std::size_t at_once = 256;
+    static constexpr std::size_t at_once = 16;
 
 private:
     static constexpr std::size_t slots_per_block = 64;
@@ -381,34 +379,32 @@ public:
 
     // When trim() has something to do, or never.
     Clock::time_point due() const {
-        if (excess_ != 0) return Clock::time_point{}; // Now.
         return spare_.size() > kept ? trim_at_ : Clock::time_point::max();
     }
-    // Frees a part at a time: the loop's requests come between. True at the
-    // end of what a burst of many connections has left.
-    bool trim(Clock::time_point now) {
+    // Frees a few at a time, with pauses: other requests wait for each part,
+    // those of other loops too where they need the address space.
+    void trim(Clock::time_point now) {
+        if (now < trim_at_ || spare_.size() <= kept) return;
         if (excess_ == 0) {
-            if (now < trim_at_ || spare_.size() <= kept) return false;
             // Those at the front have lain there since the last time.
             excess_ = std::min(least_, spare_.size() - kept);
-            many_ = excess_ >= many;
             least_ = spare_.size();
-            trim_at_ = now + interval;
         }
-        excess_ = std::min(excess_, spare_.size() > kept ? spare_.size() - kept : 0); // Some have been lent since.
+        excess_ = std::min(excess_, spare_.size() - kept); // Some have been lent since.
         const auto part = std::min(excess_, ExchangeStore::at_once);
-        if (part == 0) return false;
-        free_first(part);
-        count(-static_cast<std::ptrdiff_t>(part));
-        excess_ -= part;
-        least_ = std::min(least_, spare_.size());
-        return excess_ == 0 && many_;
+        if (part != 0) {
+            free_first(part);
+            count(-static_cast<std::ptrdiff_t>(part));
+            excess_ -= part;
+            least_ = std::min(least_, spare_.size());
+        }
+        trim_at_ = now + (excess_ != 0 ? pause : interval);
     }
 
 private:
     static constexpr std::size_t kept = 16;
-    static constexpr std::size_t many = 1024;
     static constexpr std::chrono::milliseconds interval{100};
+    static constexpr std::chrono::milliseconds pause{1};
 
     void count(std::ptrdiff_t change) { made_.store(made() + change, std::memory_order_relaxed); }
 
@@ -423,7 +419,6 @@ private:
     std::vector<ExchangeStore::Pointer> spare_;
     std::size_t least_ = 0;  // Of them, since trim() last looked.
     std::size_t excess_ = 0; // Of them, still to be freed.
-    bool many_ = false;      // They were, when trim() last looked.
     Clock::time_point trim_at_{};
     std::atomic<std::ptrdiff_t> made_{0}; // Written by the loop's owner.
 };
@@ -778,10 +773,7 @@ private:
                     readable(loop, *connection, now);
                 }
             }
-            if (loop.exchanges.trim(now)) {
-                burst_over_.store(true, std::memory_order_seq_cst);
-                if (monitor_idle_.load(std::memory_order_seq_cst)) wake_monitor();
-            }
+            loop.exchanges.trim(now);
             expire(loop, now); // After the reads: what has arrived is not late because the loop was.
             if (loops_.size() > 1 && !loop.ready.empty()) balance(loop, now);
             auto last_end = now;
@@ -1302,8 +1294,8 @@ private:
             {
                 std::lock_guard lock(spares_mutex_);
                 --reserved_;
+                if (stopping_.load(std::memory_order_relaxed)) wake_spares();
             }
-            if (stopping_.load(std::memory_order_acquire)) spare_wanted_.notify_all();
             return Pass::Lost;
         }
         give(loop);
@@ -1314,8 +1306,19 @@ private:
         {
             std::lock_guard lock(spares_mutex_);
             vacant_.push_back(&loop);
+            wake_spare();
         }
-        spare_wanted_.notify_one();
+    }
+
+    // The last to have waited: its caches are the warmest, and the loops stay
+    // with few threads, each of which keeps memory of its own in malloc. One
+    // that has just started may come first; the woken thread then waits on.
+    // Both hold spares_mutex_.
+    void wake_spare() noexcept {
+        if (last_waiting_ != nullptr) last_waiting_->wake.notify_one();
+    }
+    void wake_spares() noexcept {
+        for (auto* spare = first_waiting_; spare != nullptr; spare = spare->next) spare->wake.notify_one();
     }
 
     // Sets a spare thread aside for the next give(), starting one if needed.
@@ -1353,14 +1356,21 @@ private:
         std::unique_lock lock(spares_mutex_);
         for (;;) {
             // At the end too, a loop that is about to be given away needs its thread.
-            spare_wanted_.wait(lock, [this] {
+            const auto wanted = [this] {
                 return !vacant_.empty() || (stopping_.load(std::memory_order_relaxed) && parked_ > reserved_);
-            });
+            };
+            if (!wanted()) {
+                WaitingSpare me;
+                link_back(me, first_waiting_, last_waiting_);
+                me.wake.wait(lock, wanted);
+                unlink(me, first_waiting_, last_waiting_);
+            }
             --parked_;
             if (vacant_.empty()) break;
             auto& loop = *vacant_.front();
             vacant_.pop_front();
             --reserved_;
+            if (!vacant_.empty()) wake_spare(); // The same thread may have been woken for both.
             lock.unlock();
             own(loop);
             lock.lock();
@@ -1392,15 +1402,6 @@ private:
         return ::poll(&entry, 1, 0) > 0;
     }
 
-    // After a burst, what its heads and responses had from malloc is free, but
-    // spread over the arenas of the threads that had the loop, which keep it.
-    // A few milliseconds for a hundred megabytes, so no loop does it.
-    static void return_memory() {
-#ifdef __GLIBC__
-        (void)::malloc_trim(0);
-#endif
-    }
-
     void monitor() {
         constexpr int quiet_ticks = 100;  // Without a request, before the monitor sleeps.
         constexpr int longest_hold = 100; // Ticks one request may hold a loop that seems idle: its timers wait.
@@ -1414,7 +1415,7 @@ private:
         while (!monitor_stops_.load(std::memory_order_acquire)) {
             if (quiet >= quiet_ticks) {
                 monitor_idle_.store(true, std::memory_order_seq_cst);
-                if (!any_running() && !burst_over_.load(std::memory_order_seq_cst)) {
+                if (!any_running()) {
                     monitor_wake_.wait(lock, [this] {
                         return !monitor_idle_.load(std::memory_order_seq_cst) || monitor_stops_.load(std::memory_order_acquire);
                     });
@@ -1423,9 +1424,6 @@ private:
                 quiet = 0;
             }
             monitor_wake_.wait_for(lock, stall_tick_);
-            if (burst_over_.load(std::memory_order_relaxed) && burst_over_.exchange(false, std::memory_order_seq_cst)) {
-                return_memory();
-            }
             ++quiet;
             for (std::size_t i = 0; i < loops_.size(); ++i) {
                 auto& loop = *loops_[i];
@@ -1447,8 +1445,8 @@ private:
         {
             std::lock_guard lock(spares_mutex_);
             stopping_.store(true, std::memory_order_release);
+            wake_spares();
         }
-        spare_wanted_.notify_all();
         for (auto& loop : loops_) loop->signal();
         const auto wait_for_threads = [this] {
             std::unique_lock lock(spares_mutex_);
@@ -1488,13 +1486,18 @@ private:
     std::atomic<std::size_t> next_loop_{0};
     std::atomic<bool> stopping_{false};
     std::atomic<bool> monitor_stops_{false};
-    std::atomic<bool> burst_over_{false}; // For the monitor: return_memory().
     std::atomic<std::uint64_t> handed_over_{0};
     std::atomic<std::uint64_t> taken_over_{0};
     std::atomic<std::uint64_t> moved_{0};
 
     mutable std::mutex spares_mutex_;
-    std::condition_variable spare_wanted_;
+    struct WaitingSpare {
+        std::condition_variable wake;
+        WaitingSpare* previous = nullptr;
+        WaitingSpare* next = nullptr;
+    };
+    WaitingSpare* first_waiting_ = nullptr;
+    WaitingSpare* last_waiting_ = nullptr; // The last to have come.
     std::condition_variable all_finished_;
     std::deque<Loop*> vacant_;           // Loops given away and not yet taken.
     std::size_t parked_ = 0;             // Threads waiting for a loop, those just started included.

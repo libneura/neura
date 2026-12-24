@@ -65,12 +65,12 @@ CASES = {
     "prompt": (1000, "status 0, 1 messages, inside", None),
     "unary-stall": (600, "status 4, 0 messages, on time", (READ,)),
 }
-# tcp-send's and tls-send's deadline per tier: the client must fill the socket buffers (about 27 messages of 64 KiB
-# on Linux) before it, so that a blocked write is what the deadline ends, and the status message must say so. Filling
-# them is computation the deadline does not interrupt, several seconds at tier 0; each message of it takes well under
-# GRANULARITY_MS, so the call still ends within the granularity if the deadline passes between two of them. It would
-# then end with STARTED_LATE, which these cases do not accept: they are here to show that the deadline ends a blocked
-# write.
+# tcp-send's and tls-send's deadline per tier: the client must fill the socket buffers before it, so that a blocked
+# write is what the deadline ends, and the status message must say so. On Linux the second message of 64 KiB blocks
+# with SEGMENT_BYTES, about the 40th without it. Filling them is computation the deadline does not interrupt; each
+# message of it takes less than GRANULARITY_MS, so the call still ends within the granularity if the deadline passes
+# between two of them. It would then end with STARTED_LATE, which these cases do not accept: they are here to show
+# that the deadline ends a blocked write.
 # Both stay well under a TLS stream's own 30 s write timeout, so the deadline, not that timeout, ends the write; a TCP
 # stream's own is no limit.
 FLOOD_DEADLINE_MS = {"tier 0": 15000, "tier 2": 6000}
@@ -78,6 +78,8 @@ FLOOD_DEADLINE_MS = {"tier 0": 15000, "tier 2": 6000}
 # deadline, once. tls-send has none: a longer deadline there would pass the TLS stream's own 30 s write timeout, and
 # that timeout, not the deadline, would end the write.
 RETRY_SCALE = 4
+# The segment size the flooded peers announce on Linux, a common one of small-MTU paths.
+SEGMENT_BYTES = 536
 # Building the flood's messages takes more than the default step limit at tier 0.
 BIG_STEPS = ["--max-steps", "4000000000"]
 
@@ -113,6 +115,11 @@ class Peer:
         if mode.endswith("-send") and mode != "send":
             # A small receive buffer, so the client's writes fill the path soon after the peer stops reading.
             self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+            if platform.system() == "Linux":
+                # The client's kernel sizes its send buffer by the segment size, and loopback's 64 KiB segments give
+                # it megabytes, which tier 0 on a slow machine does not fill before the deadline. A listener's
+                # TCP_MAXSEG is the segment size it announces, so it must be set before the connection arrives.
+                self.listener.setsockopt(socket.IPPROTO_TCP, socket.TCP_MAXSEG, SEGMENT_BYTES)
         self.listener.bind(("127.0.0.1", 0))
         self.listener.listen(1)
         self.port = self.listener.getsockname()[1]

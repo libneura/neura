@@ -13,12 +13,13 @@
 
 #include "nvm/sql_services.hpp"
 #include "migration_files.hpp"
+#include "platform/blocking_hook.hpp"
 
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstdint>
 #include <filesystem>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -184,6 +185,20 @@ public:
     std::size_t open_count() const;
 
 private:
+    // An acquire that waits. It gets a connection that is given back
+    // directly, or is told that it may open one.
+    struct Waiter {
+        platform::WaitPoint wake;
+        std::unique_ptr<Connection> connection;
+    };
+
+    // To the first acquire that waits, or to the idle ones. With the lock.
+    void hand_on(std::unique_ptr<Connection> connection);
+    // Tells the first acquire that waits that it may open a connection, if
+    // there is a place for one. With the lock.
+    void offer_place();
+    bool has_place() const { return !unfinished_.empty() || open_ < config_.max_connections; }
+
     // A connection being set up, and when that began.
     struct Unfinished {
         std::unique_ptr<Connecting> connecting;
@@ -196,11 +211,10 @@ private:
 
     PoolConfig config_;
     mutable std::mutex mutex_;
-    std::condition_variable available_;
-    std::vector<std::unique_ptr<Connection>> idle_;
+    std::vector<std::unique_ptr<Connection>> idle_; // None while an acquire waits.
     std::vector<Unfinished> unfinished_; // Oldest first.
     std::size_t open_ = 0;               // Leased, idle and unfinished ones.
-    std::size_t waiting_ = 0;
+    std::list<Waiter*> waiting_; // First come, first served.
 };
 
 // Parses `--sql-pool name=url`; throws std::runtime_error with the reason.

@@ -11,6 +11,7 @@
 
 #include "nvm/providers.hpp"
 #include "nvr/format.hpp"
+#include "platform/blocking_hook.hpp"
 #include "sql/sql_providers.hpp"
 
 #include <sqlite3.h>
@@ -256,6 +257,7 @@ public:
 
     Status execute(std::string_view sql, const std::vector<Value>& parameters, const Wait& wait,
                    std::int64_t& affected) override {
+        platform::before_blocking();
         sqlite3_stmt* statement = nullptr;
         if (auto status = prepare(sql, parameters, wait, statement); !status.ok()) return status;
         const bool read_only = sqlite3_stmt_readonly(statement) != 0;
@@ -289,6 +291,7 @@ public:
         // IMMEDIATE takes the write lock at once, so a transaction never
         // fails later on upgrading a read lock (docs/runtime/Sql.md). A
         // read-only lease never writes, and query_only refuses IMMEDIATE.
+        platform::before_blocking();
         return run(guard_.read_only ? "BEGIN DEFERRED" : "BEGIN IMMEDIATE", wait);
     }
 
@@ -301,6 +304,7 @@ public:
     }
 
     Status commit(const Wait& wait) override {
+        platform::before_blocking();
         auto status = run("COMMIT", wait);
         if (!status.ok() && !sqlite3_get_autocommit(db_)) {
             // A failed COMMIT (a deferred constraint, a busy reader) leaves
@@ -315,6 +319,7 @@ public:
 
     Status rollback(const Wait& wait) override {
         if (sqlite3_get_autocommit(db_)) return Status::success(); // SQLite already rolled it back.
+        platform::before_blocking();
         return run("ROLLBACK", wait);
     }
 

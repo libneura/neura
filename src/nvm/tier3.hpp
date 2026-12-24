@@ -263,12 +263,21 @@ enum class Op : std::uint8_t {
 };
 
 // TextRun and RunCounter: the blocks (Variant::Tasks: and polls) of a turn,
-// and the bytes it appends.
-constexpr std::uint64_t run_spec(std::uint32_t charge, std::uint32_t group) {
-    return charge | (std::uint64_t{group} << 32);
+// below 2^31, the bytes it appends, 1 to 8, and the length from which the
+// reference appends the bytes after the first turn's others in one
+// append-run (0: it never does; otherwise a multiple of the group, and at
+// least two turns).
+constexpr std::uint64_t run_spec(std::uint32_t charge, std::uint32_t group, std::uint32_t batch) {
+    return charge | (std::uint64_t{group} << 32) | (std::uint64_t{batch} << 40);
 }
 constexpr std::uint64_t run_charge(std::uint64_t spec) { return spec & 0xFFFFFFFFU; }
-constexpr std::uint64_t run_group(std::uint64_t spec) { return spec >> 32; }
+constexpr std::uint64_t run_group(std::uint64_t spec) { return (spec >> 32) & 0xFFU; }
+constexpr std::uint64_t run_batch(std::uint64_t spec) { return spec >> 40; }
+// How many of the n bytes of a run the reference appends one at a time,
+// before its append-run: they decide how the list grows.
+constexpr std::uint64_t run_singles(std::uint64_t spec, std::uint64_t n) {
+    return run_batch(spec) != 0 && n >= run_batch(spec) ? run_group(spec) - 1 : n;
+}
 // RunByte: the byte's place in its turn, the bytes of a turn, and the length
 // from which the reference makes the turns as one append-run, which reads the
 // first turn's bytes only (0: it never does).
@@ -1132,6 +1141,9 @@ struct Context {
         // Grows the full list whose entry is the second argument (Heap::grow);
         // status Ok, or Exception when the allocation fails.
         std::uint64_t (*grow_list)(Context*, void* entry);
+        // Grows it for the `bytes` of a TextRun of `spec` (Heap::grow_list_entry_for_run);
+        // status as grow_list.
+        std::uint64_t (*grow_run)(Context*, void* entry, std::uint64_t bytes, std::uint64_t spec);
         // Fast non-throwing helper for Op::FastOp: returns new handle (!= 0) on
         // success, or 0 without modifying the heap to fall back to slow_path.
         std::uint64_t (*fast_op)(Context*, std::uint64_t spec, const std::uint64_t* arguments, std::uint32_t count);
@@ -1292,6 +1304,8 @@ inline constexpr std::int32_t check_heap =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, check_heap));
 inline constexpr std::int32_t grow_list =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, grow_list));
+inline constexpr std::int32_t grow_run =
+    static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, grow_run));
 inline constexpr std::int32_t inlined_helper =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, inlined_helper));
 inline constexpr std::int32_t fast_op =

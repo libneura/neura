@@ -567,7 +567,9 @@ std::set<std::string> copying_functions(const nvr::Image& image, nvm::TierCache&
 NEURA_TEST(tier3, copy_loops_leave_the_heap_the_reference_leaves_word_for_word) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"});
     const std::vector<std::vector<std::string>> cases{{"lengths", "40"}, {"builder", "60"}, {"joined", "60"}, {"others", "30"},
-                                                      {"beyond", "0"},   {"beyond", "3"},   {"before", "2"}};
+                                                      {"beyond", "0"},   {"beyond", "3"},   {"before", "2"},   {"groups", "40"},
+                                                      {"grown", "15"},   {"grown", "16"},   {"grown", "19"},   {"grown", "60"},
+                                                      {"grown", "64"},   {"grown", "100"},  {"grown", "200"},  {"grown", "390"}};
     in_each_mode([&] {
         const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
         nvm::TierCache cache(image, heap_options());
@@ -587,12 +589,17 @@ NEURA_TEST(tier3, copy_loops_leave_the_heap_the_reference_leaves_word_for_word) 
                 check(actual.first == expected.first, label + ": the heap is tier 0's");
             }
         }
+        // What the builder accepts as a copy loop, the machine code takes.
+        for (const auto& [reason, count] : cache.statistics().jit_failures) {
+            check(false, mode + ": " + std::to_string(count) + " programs without machine code: " + reason);
+        }
         if (nvm::tier_ceiling() < 2 || !cache.statistics().native.entered) return;
         const auto found = copying_functions(image, cache);
-        for (const auto* name : {"copy", "copy_pairs", "append", "append_int", "append_bytes"}) {
+        for (const auto* name : {"copy", "copy_pairs", "copy_threes", "copy_fours", "copy_fives", "copy_sixes", "copy_sevens",
+                                 "copy_eights", "append", "append_int", "append_bytes"}) {
             check(found.contains(name), mode + ": the loop of " + name + " is a copy loop");
         }
-        for (const auto* name : {"every_second", "swapped", "one_ahead", "counted", "to_two", "to_words", "from_list"}) {
+        for (const auto* name : {"copy_nines", "every_second", "swapped", "one_ahead", "counted", "to_two", "to_words", "from_list"}) {
             check(!found.contains(name), mode + ": the loop of " + name + " is no copy loop");
         }
     });
@@ -603,7 +610,7 @@ NEURA_TEST(tier3, copy_loops_stop_where_the_reference_does_at_every_limit) {
     in_each_mode([&] {
         nvm::TierCache cache(image, heap_options());
         for (const auto& arguments : std::vector<std::vector<std::string>>{
-                 {"lengths", "6"}, {"builder", "16"}, {"joined", "16"}, {"beyond", "3"}, {"before", "2"}}) {
+                 {"lengths", "6"}, {"builder", "16"}, {"joined", "16"}, {"beyond", "3"}, {"before", "2"}, {"groups", "9"}}) {
             const auto reference = run_captured(image, heap_limits(0), std::nullopt, arguments);
             for (std::uint64_t limit = 1; limit <= reference.result.steps + 1; ++limit) {
                 same_as_tier_0(image, cache, arguments[0] + " at step limit " + std::to_string(limit), arguments,
@@ -639,7 +646,14 @@ NEURA_TEST(tier3, the_verifier_rejects_a_copy_loop_that_is_not_one) {
             check(std::any_of(violations.begin(), violations.end(), [&](const std::string& v) { return v.starts_with(rule); }),
                   rule + " rejects " + what);
         };
-        rejects("V2", "a turn without steps", [&](t3::Function& f) { f.insts[run].imm = t3::run_spec(0, 1); });
+        rejects("V2", "a turn without steps", [&](t3::Function& f) { f.insts[run].imm = t3::run_spec(0, 1, 0); });
+        {
+            auto broken = *ir;
+            broken.insts[run].imm = t3::run_spec(static_cast<std::uint32_t>(t3::run_charge(ir->insts[run].imm)), 2, 17);
+            const auto violations = t3::verify(image, broken);
+            check(std::ranges::any_of(violations, [](const auto& v) { return v.find("append-run") != std::string::npos; }),
+                  "V2 rejects an append-run that ends inside a turn");
+        }
         rejects("V8", "a run that keeps no room for the checks after it", [&](t3::Function& f) { f.insts[run].aux = 0; });
         rejects("V12", "a text in the list's place",
                 [&](t3::Function& f) { std::swap(f.extras[f.insts[run].extra], f.extras[f.insts[run].extra + 1]); });

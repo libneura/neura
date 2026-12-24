@@ -256,9 +256,9 @@ std::uint64_t text_run_inline(Context& context, const Inst& in, std::uint64_t li
         return index;
     }
     const auto count = load(list + Heap::count_offset(), 8);
-    while (count + n > load(list + Heap::list_capacity_offset(), 8)) {
-        if (context.heap_functions.grow_list == nullptr) return index;
-        context.heap_functions.grow_list(&context, reinterpret_cast<void*>(list));
+    if (count + n > load(list + Heap::list_capacity_offset(), 8)) {
+        if (context.heap_functions.grow_run == nullptr) return index;
+        context.heap_functions.grow_run(&context, reinterpret_cast<void*>(list), n, in.imm);
         if (context.status != static_cast<std::uint32_t>(NativeStatus::Ok)) {
             *failed = true;
             return index;

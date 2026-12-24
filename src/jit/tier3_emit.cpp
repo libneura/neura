@@ -3921,7 +3921,21 @@ private:
         const Gpr n{ia.temps_gpr.at(0)}, live{ia.temps_gpr.at(1)}, t{ia.temps_gpr.at(2)};
         const auto group = t3::run_group(step.imm);
         const auto charge = t3::run_charge(step.imm);
-        if (group == 0 || (group & (group - 1)) != 0 || charge == 0) throw EmitError("a run of turns of an odd size");
+        // to = from / group, for from below 2^31; `scratch` is destroyed.
+        // Rounding 2^34 / group up adds at most group / 2^34 to the factor,
+        // so less than 1 / group to the quotient, and the product is below
+        // 2^64. A group of 1 to 8 is all there is (V2).
+        const auto turns_of = [&](Gpr to, Gpr from) {
+            if (std::has_single_bit(group)) {
+                a_.mov(S64, to, from);
+                if (group != 1) a_.shift(Shift::shr, S64, to, Imm8{static_cast<std::uint8_t>(std::countr_zero(group))});
+                return;
+            }
+            a_.mov_constant(scratch, (std::uint64_t{1} << 34) / group + 1);
+            a_.mov(S64, to, from);
+            a_.imul(S64, to, scratch);
+            a_.shift(Shift::shr, S64, to, Imm8{34});
+        };
         const auto none = a_.label();
         const auto done = a_.label();
         cold_.push_back([this, none, done, d, i] {
@@ -3935,8 +3949,15 @@ private:
         a_.jcc(Cond::le, none);
         a_.test(S32, i, i);
         a_.jcc(Cond::s, none);
-        if (group != 1) {
-            a_.alu(Alu::and_, S32, n, Imm32{-static_cast<std::int32_t>(group)});
+        if (std::has_single_bit(group)) {
+            if (group != 1) {
+                a_.alu(Alu::and_, S32, n, Imm32{-static_cast<std::int32_t>(group)});
+                a_.jcc(Cond::e, none);
+            }
+        } else {
+            turns_of(n, n);
+            a_.imul(S32, n, n, imm32(group));
+            a_.test(S32, n, n);
             a_.jcc(Cond::e, none);
         }
         a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
@@ -3968,9 +3989,7 @@ private:
             a_.alu(Alu::cmp, S64, n, imm32(turns * group));
             a_.jcc(Cond::a, none);
         }
-        a_.mov(S64, t, n);
-        if (group != 1) a_.shift(Shift::shr, S64, t, Imm8{static_cast<std::uint8_t>(std::countr_zero(group))});
-        if (!simm32(charge)) throw EmitError("a turn's charge out of range");
+        turns_of(t, n);
         a_.imul(S64, t, t, imm32(charge));
         const auto after = static_cast<std::uint64_t>(step.index) + pending_;
         if (after <= 0x7FFFFFFFULL) {
@@ -3985,7 +4004,7 @@ private:
             a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::K));
         }
         check_room(none);
-        // The list grows as an append grows it, until they fit.
+        // The list grows as the reference's appends grow it.
         const auto retry = a_.label();
         const auto grow = a_.label();
         a_.bind(retry);
@@ -3993,9 +4012,14 @@ private:
         a_.alu(Alu::add, S64, scratch, n);
         a_.alu(Alu::cmp, S64, scratch, Mem::at(list, static_cast<std::int32_t>(H::list_capacity_offset())));
         a_.jcc(Cond::a, grow);
-        cold_.push_back([this, grow, retry, list] {
+        cold_.push_back([this, grow, retry, list, n, spec = step.imm] {
             a_.bind(grow);
-            call_saving(nvm::tier3::offsets::grow_list, [&] { a_.mov(S64, x64::rsi, list); });
+            call_saving(nvm::tier3::offsets::grow_run, [&] {
+                a_.push(n);
+                a_.mov(S64, x64::rsi, list);
+                a_.pop(x64::rdx);
+                a_.mov_constant(x64::rcx, spec);
+            });
             a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
             a_.jcc(Cond::e, retry);
             a_.jmp(exception_exit_);

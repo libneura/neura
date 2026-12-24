@@ -48,7 +48,106 @@ let Tier3CopyLoops = module:program.Entry (
         return i;
     };
 
+    let copy_threes = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i <= end - 3) {
+            out.append(text.byte_at(i));
+            out.append(text.byte_at(i + 1));
+            out.append(text.byte_at(i + 2));
+            i += 3;
+        }
+        return i;
+    };
+
+    let copy_fours = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i <= end - 4) {
+            out.append(text.byte_at(i));
+            out.append(text.byte_at(i + 1));
+            out.append(text.byte_at(i + 2));
+            out.append(text.byte_at(i + 3));
+            i += 4;
+        }
+        return i;
+    };
+
+    let copy_fives = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i <= end - 5) {
+            out.append(text.byte_at(i));
+            out.append(text.byte_at(i + 1));
+            out.append(text.byte_at(i + 2));
+            out.append(text.byte_at(i + 3));
+            out.append(text.byte_at(i + 4));
+            i += 5;
+        }
+        return i;
+    };
+
+    let copy_sixes = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i <= end - 6) {
+            out.append(text.byte_at(i));
+            out.append(text.byte_at(i + 1));
+            out.append(text.byte_at(i + 2));
+            out.append(text.byte_at(i + 3));
+            out.append(text.byte_at(i + 4));
+            out.append(text.byte_at(i + 5));
+            i += 6;
+        }
+        return i;
+    };
+
+    let copy_sevens = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i <= end - 7) {
+            out.append(text.byte_at(i));
+            out.append(text.byte_at(i + 1));
+            out.append(text.byte_at(i + 2));
+            out.append(text.byte_at(i + 3));
+            out.append(text.byte_at(i + 4));
+            out.append(text.byte_at(i + 5));
+            out.append(text.byte_at(i + 6));
+            i += 7;
+        }
+        return i;
+    };
+
+    let copy_eights = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i <= end - 8) {
+            out.append(text.byte_at(i));
+            out.append(text.byte_at(i + 1));
+            out.append(text.byte_at(i + 2));
+            out.append(text.byte_at(i + 3));
+            out.append(text.byte_at(i + 4));
+            out.append(text.byte_at(i + 5));
+            out.append(text.byte_at(i + 6));
+            out.append(text.byte_at(i + 7));
+            i += 8;
+        }
+        return i;
+    };
+
     // --- No copy loops: each differs from one in a single place ---
+
+    // More bytes a turn than a copy loop has.
+    let copy_nines = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i <= end - 9) {
+            out.append(text.byte_at(i));
+            out.append(text.byte_at(i + 1));
+            out.append(text.byte_at(i + 2));
+            out.append(text.byte_at(i + 3));
+            out.append(text.byte_at(i + 4));
+            out.append(text.byte_at(i + 5));
+            out.append(text.byte_at(i + 6));
+            out.append(text.byte_at(i + 7));
+            out.append(text.byte_at(i + 8));
+            i += 9;
+        }
+        return i;
+    };
 
     let every_second = func(out: List<uint8>, text: string, end: int32) -> int32 {
         let i = 0;
@@ -124,6 +223,53 @@ let Tier3CopyLoops = module:program.Entry (
         return total + sum_of(out);
     };
 
+    let groups = func(longest: int32) -> int64 {
+        let total: int64 = 0;
+        last out: List<uint8> = new;
+        kept.append(out);
+        for (let length = 0; length <= longest; length++) {
+            total = (total * 31 + (copy_threes(out, Letters, length) as int64)) % 1000003;
+            total = (total * 31 + (copy_fours(out, Letters, length) as int64)) % 1000003;
+            total = (total * 31 + (copy_fives(out, Letters, length) as int64)) % 1000003;
+            total = (total * 31 + (copy_sixes(out, Letters, length) as int64)) % 1000003;
+            total = (total * 31 + (copy_sevens(out, Letters, length) as int64)) % 1000003;
+            total = (total * 31 + (copy_eights(out, Letters, length) as int64)) % 1000003;
+            total = (total * 31 + (copy_nines(out, Letters, length) as int64)) % 1000003;
+        }
+        return total + sum_of(out);
+    };
+
+    // One long text into a list of each short length: how the list grows
+    // depends on whether the reference appends it byte by byte, by one
+    // append-run, or by three bytes and a run.
+    let grown = func(length: int32) -> int64 {
+        let total: int64 = 0;
+        last long = Letters + Letters + Letters;
+        for (let first = 0; first <= 70; first += 7) {
+            last bytes: List<uint8> = new;
+            kept.append(bytes);
+            copy(bytes, Letters, 0, first);
+            copy(bytes, long, 0, length);
+            last threes: List<uint8> = new;
+            kept.append(threes);
+            copy(threes, Letters, 0, first);
+            copy_threes(threes, long, length);
+            last fours: List<uint8> = new;
+            kept.append(fours);
+            copy(fours, Letters, 0, first);
+            copy_fours(fours, long, length);
+            last b = builders.create();
+            b.append(Letters.slice(0, first));
+            b.append(long.slice(0, length));
+            last parts: List<string> = new;
+            parts.append(Letters.slice(0, first));
+            parts.append(long.slice(0, length));
+            last text = b.to_string() + strings.join(parts, "");
+            total = (total * 31 + sum_of(bytes) + sum_of(threes) + sum_of(fours) + (strings.hash(text) as int64) % 997) % 1000003;
+        }
+        return total;
+    };
+
     let builder = func(longest: int32) -> int64 {
         let b = builders.create();
         for (let length = 0; length <= longest; length++) {
@@ -189,7 +335,7 @@ let Tier3CopyLoops = module:program.Entry (
         scope {
             let a = spawn builder(longest);
             let b = spawn joined(longest);
-            total = lengths(longest);
+            total = lengths(longest) + groups(longest);
             total += a.join() + b.join();
         }
         return total;
@@ -201,6 +347,10 @@ let Tier3CopyLoops = module:program.Entry (
         let total: int64 = 0;
         if (mode == "lengths") {
             total = lengths(length);
+        } else if (mode == "groups") {
+            total = groups(length);
+        } else if (mode == "grown") {
+            total = grown(length);
         } else if (mode == "builder") {
             total = builder(length);
         } else if (mode == "joined") {

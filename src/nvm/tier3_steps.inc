@@ -691,6 +691,18 @@
         return 0;
     }
 
+    static std::uint64_t tier3_native_grow_run(tier3::Context* context, void* entry, std::uint64_t bytes,
+                                               std::uint64_t spec) {
+        try {
+            tier3_self(context).heap_.grow_list_entry_for_run(entry, static_cast<std::size_t>(bytes),
+                                                              static_cast<std::size_t>(tier3::run_singles(spec, bytes)));
+            tier3_native_status(context, tier3::NativeStatus::Ok);
+        } catch (...) {
+            tier3_native_exception(context);
+        }
+        return 0;
+    }
+
     static std::uint64_t tier3_native_fast_op(tier3::Context* context, std::uint64_t spec,
                                               const std::uint64_t* arguments, std::uint32_t count) noexcept {
         if (context->fast_allocation == 0) return 0;
@@ -952,6 +964,7 @@
         context.native_calls = 0;
         context.heap_functions = {&State::tier3_native_set_element, &State::tier3_native_check_heap,
                                   &State::tier3_native_inlined_helper, &State::tier3_native_grow_list,
+                                  &State::tier3_native_grow_run,
                                   &State::tier3_native_fast_op};
     }
 

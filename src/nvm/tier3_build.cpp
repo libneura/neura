@@ -1272,8 +1272,12 @@ private:
             }
             // Under a scheduler it makes one turn only.
             if (task_variant(variant_)) loop.batch = 0;
+            // From that length on it is a run for every length of whole turns
+            // (run_singles), and never one turn alone.
+            if (loop.batch % loop.group != 0 || loop.batch == loop.group) return {};
         }
-        if (loop.charge > 0xFFFFFFFFU) return {};
+        // What the machine code takes (Emitter::text_run).
+        if (loop.charge > 0x7FFFFFFFU) return {};
         for (const auto& [reg, value] : now) {
             if (reg >= slots_ || value == TurnValue{Kind::Slot, reg}) continue;
             if (reg == loop.index) {
@@ -1324,7 +1328,7 @@ private:
         }
         const auto list = typed_entry(handle, loop.list_type, state);
         const auto before = read(c_var(), cur_);
-        const auto spec = run_spec(static_cast<std::uint32_t>(loop.charge), loop.group);
+        const auto spec = run_spec(static_cast<std::uint32_t>(loop.charge), loop.group, static_cast<std::uint32_t>(loop.batch));
         Inst in;
         in.op = Op::TextRun;
         in.type = integer(32);

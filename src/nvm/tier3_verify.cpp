@@ -659,8 +659,11 @@ private:
                 for (std::uint32_t j = 0; j < in.count; ++j) pointer(f_.extras[in.extra + j], "an entry");
                 const auto charge = run_charge(in.imm);
                 const auto steps = task_variant(f_.variant) ? packed::steps(charge) : charge;
-                if (run_group(in.imm) == 0 || run_group(in.imm) > 8 || steps < 3) {
+                const auto group = run_group(in.imm);
+                if (group == 0 || group > 8 || steps < 3 || charge > 0x7FFFFFFFU) {
                     fail("V2", at(id) + " has a turn that is no loop's");
+                } else if (const auto batch = run_batch(in.imm); batch % group != 0 || batch == group) {
+                    fail("V2", at(id) + " has an append-run that is no loop's");
                 }
                 break;
             }
@@ -680,7 +683,8 @@ private:
                     break;
                 }
                 if (in.type != ValueType{Type::Int, 8} || made.count != 2 || in.operands[2] != f_.extras[made.extra + 1] ||
-                    byte_group(in.imm) != run_group(made.imm) || byte_place(in.imm) >= byte_group(in.imm)) {
+                    byte_group(in.imm) != run_group(made.imm) || byte_place(in.imm) >= byte_group(in.imm) ||
+                    byte_batch(in.imm) != run_batch(made.imm)) {
                     fail("V2", at(id) + " does not read its run's text");
                 }
                 operand_bits(in.operands[3], "the byte before");

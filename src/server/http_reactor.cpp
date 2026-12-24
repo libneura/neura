@@ -128,7 +128,7 @@ public:
     short events = 0;
     Clock::time_point until{};
     platform::Waited ended = platform::Waited::NotHere;
-    bool listed = false; // In the loop's `suspended`.
+    bool listed = false; // In the loop's `suspended` or `parked`, by `wait`.
 
 private:
     enum class Unparked : std::uint8_t { No, Awaited, Yes };
@@ -382,7 +382,11 @@ struct Loop {
     WaitList idle;
     WaitList waiting;
     WaitList lingering;
+    // Requests that have suspended themselves for a descriptor, and for
+    // another request. The waits of a list end at about the same distance,
+    // and those for a pool's connection at a far greater one than the others.
     WaitList suspended;
+    WaitList parked;
     ReadyQueue ready;
     Connection* resumable_first = nullptr;
     Connection* resumable_last = nullptr;
@@ -563,12 +567,16 @@ private:
             }
             // At most those ready now; what they have pipelined goes behind
             // the requests of the next look at epoll, which is never far off.
-            for (auto left = stopping ? 0 : loop.ready.size(); left != 0 && last_end < look_again; --left) {
+            // At least one begins, even when what had begun took the round:
+            // requests of many short waits would keep all others out.
+            bool began = false;
+            for (auto left = stopping ? 0 : loop.ready.size(); left != 0 && (!began || last_end < look_again); --left) {
                 auto& connection = loop.ready.pop();
                 note_queued(loop);
                 if (std::exchange(connection.body_missing, false) && receive_body(loop, connection)) continue;
                 connection.state = Connection::State::Running;
                 const auto id = connection.id;
+                began = true;
                 begin(loop, connection);
                 if (!run(loop, connection)) return;
                 const auto end = end_of_run(connection);
@@ -590,7 +598,7 @@ private:
     int wait_time(const Loop& loop, bool stopping) const {
         if (loop.resumable != 0 || (!loop.ready.empty() && !stopping)) return 0;
         auto due = Clock::time_point::max();
-        for (const auto* list : {&loop.idle, &loop.waiting, &loop.lingering, &loop.suspended}) {
+        for (const auto* list : {&loop.idle, &loop.waiting, &loop.lingering, &loop.suspended, &loop.parked}) {
             if (!list->empty()) due = std::min(due, list->first()->due);
         }
         if (due == Clock::time_point::max()) return -1;
@@ -619,15 +627,17 @@ private:
         }
         while (!loop.suspended.empty() && loop.suspended.first()->due <= now) {
             auto& connection = *loop.suspended.first();
-            auto& run = connection.run;
-            if (run.wait == Run::Wait::Descriptor) {
-                epoll_event event{};
-                (void)::epoll_ctl(loop.epoll.get(), EPOLL_CTL_DEL, run.descriptor, &event);
-            } else if (!run.stop_awaiting()) {
-                unlist(loop, connection); // On its way to take_unparked().
-                continue;
-            }
+            epoll_event event{};
+            (void)::epoll_ctl(loop.epoll.get(), EPOLL_CTL_DEL, connection.run.descriptor, &event);
             resume(loop, connection, platform::Waited::TimedOut);
+        }
+        while (!loop.parked.empty() && loop.parked.first()->due <= now) {
+            auto& connection = *loop.parked.first();
+            if (connection.run.stop_awaiting()) {
+                resume(loop, connection, platform::Waited::TimedOut);
+            } else {
+                unlist(loop, connection); // On its way to take_unparked().
+            }
         }
     }
 
@@ -704,13 +714,17 @@ private:
             return;
         }
         run.listed = true;
-        loop.suspended.insert(connection, run.until);
+        list_of(loop, run).insert(connection, run.until);
         loop.asleep.store(loop.asleep.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+    }
+
+    static WaitList& list_of(Loop& loop, const Run& run) {
+        return run.wait == Run::Wait::Descriptor ? loop.suspended : loop.parked;
     }
 
     static void unlist(Loop& loop, Connection& connection) {
         if (!std::exchange(connection.run.listed, false)) return;
-        loop.suspended.remove(connection);
+        list_of(loop, connection.run).remove(connection);
         loop.asleep.store(loop.asleep.load(std::memory_order_relaxed) - 1, std::memory_order_relaxed);
     }
 

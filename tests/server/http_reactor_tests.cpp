@@ -1059,6 +1059,44 @@ void waits_without_threads() {
     check(server.stats().handed_over == 0, "a wait gave its loop away");
 }
 
+// Requests that go on again and again, more of them than a round has time for,
+// do not keep a new one from beginning.
+void new_requests_beside_resumed_ones() {
+    const std::vector<Event> always(12); // One each, as each has a connection to a server.
+    for (const auto& event : always) event.add();
+    std::atomic<bool> stop{false};
+    std::atomic<int> ran_out{0};
+    std::atomic<int> busy{0};
+    Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        if (head.target == "/many") {
+            const auto& event = always[static_cast<std::size_t>(busy++)];
+            const auto end = ConnectionClock::now() + 5s;
+            while (!stop) {
+                const auto now = ConnectionClock::now();
+                if (now > end) {
+                    ++ran_out;
+                    break;
+                }
+                while (ConnectionClock::now() < now + 100us) {}
+                check(wait_for(event.get(), POLLIN, 5s), "a wait for what is there timed out");
+            }
+        }
+        answer(writer, head.target);
+    });
+    const Client other(server.port());
+    other.ask("/warm", "a first request");
+    std::vector<Client> many;
+    for (std::size_t i = 0; i < always.size(); ++i) {
+        many.emplace_back(server.port());
+        many.back().send(get("/many"));
+    }
+    server.wait_until([&](const auto&) { return busy >= 6; }, "the requests did not begin");
+    for (int i = 0; i < 20; ++i) other.ask("/other", "beside requests that go on again and again");
+    check(ran_out == 0, "a new request began only when those before it had ended");
+    stop = true;
+    for (const auto& client : many) client.expect(ok("/many"), "a request of many waits");
+}
+
 // A wait ends at its time, also while another request holds the loop, and
 // neither a descriptor that has timed out nor a new one with its number
 // reaches the wrong request.
@@ -1364,6 +1402,7 @@ int main(int argc, char** argv) {
         {"queued requests move", queued_requests_move},
         {"busy loops share", busy_loops_share},
         {"waits without threads", waits_without_threads},
+        {"new requests beside resumed ones", new_requests_beside_resumed_ones},
         {"timeouts without threads", timeouts_without_threads},
         {"exceptions across waits", exceptions_across_waits},
         {"waits after blocking", waits_after_blocking},

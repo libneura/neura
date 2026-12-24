@@ -24,10 +24,12 @@
 extern char** environ;
 #endif
 
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <memory_resource>
 #ifdef __APPLE__
 #include <locale>
 #include <sstream>
@@ -496,6 +498,8 @@ public:
         std::vector<Oid> types;
         if (status.ok()) {
             const int count = PQnfields(first);
+            columns.reserve(static_cast<std::size_t>(count));
+            types.reserve(static_cast<std::size_t>(count));
             for (int i = 0; i < count; ++i) {
                 columns.emplace_back(PQfname(first, i));
                 types.push_back(PQftype(first, i));
@@ -910,11 +914,15 @@ private:
                                                                   std::to_string(max_value_bytes_) + " bytes");
             }
         }
-        std::vector<Oid> types(parameters.size(), 0);
-        std::vector<std::string> texts(parameters.size());
-        std::vector<const char*> values(parameters.size(), nullptr);
-        std::vector<int> lengths(parameters.size(), 0);
-        std::vector<int> formats(parameters.size(), 0);
+        // libpq copies all of it into its own buffer before the call ends;
+        // a statement with a few parameters needs no memory of the heap.
+        std::array<std::byte, 1024> room;
+        std::pmr::monotonic_buffer_resource memory(room.data(), room.size());
+        std::pmr::vector<Oid> types(parameters.size(), 0, &memory);
+        std::pmr::vector<std::pmr::string> texts(parameters.size(), &memory);
+        std::pmr::vector<const char*> values(parameters.size(), nullptr, &memory);
+        std::pmr::vector<int> lengths(parameters.size(), 0, &memory);
+        std::pmr::vector<int> formats(parameters.size(), 0, &memory);
         for (std::size_t i = 0; i < parameters.size(); ++i) {
             const auto& value = parameters[i];
             switch (value.kind) {
@@ -924,10 +932,13 @@ private:
                 types[i] = 16;
                 texts[i] = value.integer ? "t" : "f";
                 break;
-            case nvm::sql_kind::integer:
+            case nvm::sql_kind::integer: {
                 types[i] = 20;
-                texts[i] = std::to_string(value.integer);
+                char buffer[24];
+                const auto [end, error] = std::to_chars(buffer, buffer + sizeof buffer, value.integer);
+                texts[i].assign(buffer, end);
                 break;
+            }
             case nvm::sql_kind::real: {
                 types[i] = 701;
                 if (std::isnan(value.real)) texts[i] = "NaN";
@@ -943,8 +954,9 @@ private:
                 if (value.bytes.find('\0') != std::string::npos) {
                     return Status::failure(host_error::invalid_input, "PostgreSQL text cannot hold a NUL character");
                 }
-                texts[i] = value.bytes;
-                break;
+                values[i] = value.bytes.c_str();
+                lengths[i] = static_cast<int>(value.bytes.size());
+                continue;
             case nvm::sql_kind::bytes:
                 types[i] = 17;
                 formats[i] = 1;
@@ -967,7 +979,7 @@ private:
             if (auto status = rollback(wait); !status.ok()) return status;
         }
         discarded_ = rolled_back_ = false;
-        const std::string text(sql);
+        const std::pmr::string text(sql, &memory);
         const auto post = [&] {
             return PQsendQueryParams(connection_, text.c_str(), static_cast<int>(parameters.size()), types.data(),
                                      values.data(), lengths.data(), formats.data(), 0) == 1;
@@ -1072,6 +1084,7 @@ Status PostgresCursor::fetch(std::size_t max, std::size_t budget, const Wait& wa
                                                               " bytes, more than the channel carries; a cursor skips the row");
         }
         bytes += size;
+        if (values.empty()) values.reserve(static_cast<std::size_t>(fields));
         for (int i = 0; i < fields; ++i) {
             Value value;
             if (!PQgetisnull(pending_, 0, i) &&

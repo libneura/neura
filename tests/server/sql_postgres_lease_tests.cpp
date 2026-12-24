@@ -1289,6 +1289,80 @@ void test_large_statements_and_rows(Fixture& f) {
     f.next_lease_is_clean("large statements");
 }
 
+// Parameters and columns of every kind, few and more than a statement's own
+// buffer holds, arrive whole and in their order; an empty text or blob is not
+// NULL.
+void test_values_keep_their_kind_and_bytes(Fixture& f) {
+    const auto of = [](std::uint8_t kind, std::int64_t integer, double real, std::string bytes) {
+        sql::Value value;
+        value.kind = kind;
+        value.integer = integer;
+        value.real = real;
+        value.bytes = std::move(bytes);
+        return value;
+    };
+    const std::vector<sql::Value> kinds{
+        of(nvm::sql_kind::text, 0, 0, ""),
+        of(nvm::sql_kind::null, 0, 0, ""),
+        of(nvm::sql_kind::bytes, 0, 0, ""),
+        of(nvm::sql_kind::integer, INT64_MIN, 0, ""),
+        of(nvm::sql_kind::integer, INT64_MAX, 0, ""),
+        of(nvm::sql_kind::boolean, 1, 0, ""),
+        of(nvm::sql_kind::boolean, 0, 0, ""),
+        of(nvm::sql_kind::real, 0, -0.1, ""),
+        of(nvm::sql_kind::text, 0, 0, "short"),
+        of(nvm::sql_kind::bytes, 0, 0, std::string("\0\1\xff\0", 4)),
+        of(nvm::sql_kind::text, 0, 0, std::string(3000, 't')),
+        of(nvm::sql_kind::bytes, 0, 0, std::string(3000, '\0')),
+    };
+    for (const std::size_t count : {std::size_t{1}, kinds.size(), std::size_t{300}}) {
+        std::vector<sql::Value> sent;
+        std::string statement = "SELECT ";
+        for (std::size_t i = 0; i < count; ++i) {
+            sent.push_back(kinds[i % kinds.size()]);
+            // Texts that differ show an exchange of two of them.
+            if (sent.back().bytes == "short") sent.back().bytes += std::to_string(i);
+            statement += (i ? ", $" : "$") + std::to_string(i + 1);
+        }
+        statement += " FROM generate_series(1, 3)";
+        const auto compare = [&](const std::vector<HostValue>& fields, std::size_t first, std::size_t rows,
+                                 const std::string& what) {
+            const auto found = sql::decode_values(fields.at(first), fields.at(first + 1), fields.at(first + 2),
+                                                  fields.at(first + 3));
+            check(found.has_value(), what + ": the values can be read");
+            if (!found) return;
+            check_equal(found->size(), rows * count, what + ": how many values");
+            for (std::size_t i = 0; i < found->size(); ++i) {
+                const auto &got = (*found)[i], &want = sent[i % count];
+                check(got.kind == want.kind && got.integer == want.integer && got.real == want.real &&
+                          got.bytes == want.bytes,
+                      what + ": value " + std::to_string(i));
+            }
+        };
+        Client client(f.engine, true);
+        const auto lease = client.acquire();
+        const auto what = std::to_string(count) + " parameters";
+        std::vector<HostValue> arguments{bits(lease), text(statement)};
+        for (auto& list : sql::encode_values(sent)) arguments.push_back(std::move(list));
+        const auto cursor = client.session.call(SqlOperation::OpenCursor, arguments);
+        check(cursor.completion.success, what + ", a cursor: " + cursor.detail);
+        if (cursor.completion.success) {
+            const auto handle = cursor.completion.value.elements.at(0);
+            for (const std::size_t rows : {2, 1}) {
+                const auto page = client.session.call(SqlOperation::Fetch, {handle, bits(2)});
+                check(page.completion.success, what + ", a page: " + page.detail);
+                if (page.completion.success) compare(page.completion.value.elements, 0, rows, what + ", a page");
+            }
+            check(client.call(SqlOperation::CloseCursor, {handle}).ok, "close the cursor");
+        }
+        arguments.push_back(bits(3));
+        const auto answer = client.session.call(SqlOperation::Query, arguments);
+        check(answer.completion.success, what + ": " + answer.detail);
+        if (answer.completion.success) compare(answer.completion.value.elements, 1, 3, what);
+    }
+    f.next_lease_is_clean("values of every kind");
+}
+
 // Several threads on fewer connections: leases of every kind, each checking
 // that it starts clean.
 void test_concurrent_leases(Fixture& f) {
@@ -1454,6 +1528,7 @@ int main(int argc, char** argv) try {
         {"a session that ends itself", test_a_session_that_ends_itself},
         {"COPY is refused", test_copy_is_refused},
         {"large statements and rows", test_large_statements_and_rows},
+        {"values keep their kind and bytes", test_values_keep_their_kind_and_bytes},
         {"concurrent leases", test_concurrent_leases},
         {"a connection outlasts the request that began it", test_a_connection_outlasts_the_request_that_began_it},
     };

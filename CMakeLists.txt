@@ -1404,10 +1404,20 @@ if(BUILD_TESTING)
     # clang-cl; elsewhere the same expected values check __int128.
     add_executable(neura_util_tests tests/platform/util_tests.cpp)
     target_include_directories(neura_util_tests PRIVATE src)
+    target_link_libraries(neura_util_tests PRIVATE Threads::Threads)
     neura_target_defaults(neura_util_tests)
-    foreach(suite IN ITEMS int128 line-endings)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # The test sees how threads are created, and refuses one.
+        target_compile_definitions(neura_util_tests PRIVATE NEURA_TEST_WRAP_THREADS)
+        target_link_options(neura_util_tests PRIVATE -Wl,--wrap=pthread_create)
+    endif()
+    foreach(suite IN ITEMS int128 line-endings detached-thread)
         add_test(NAME util-${suite} COMMAND neura_util_tests ${suite})
     endforeach()
+    # Threads that nobody joins are started with util/detached_thread.hpp.
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME util-detached-thread-use COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/platform/detached-thread-use.py" "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
     # Synthetic PE files exercise the container reader on every native host.
     add_executable(neura_pe_container_tests tests/native/pe_container_cases.cpp)
@@ -4780,7 +4790,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(neura_client_resolver_tests tests/host-standalone/client-resolver.cpp)
         target_link_libraries(neura_client_resolver_tests PRIVATE neura_nvm)
-        target_link_options(neura_client_resolver_tests PRIVATE -Wl,--wrap=getaddrinfo)
+        target_link_options(neura_client_resolver_tests PRIVATE -Wl,--wrap=getaddrinfo -Wl,--wrap=pthread_create)
         neura_target_defaults(neura_client_resolver_tests)
         add_test(NAME client-resolver COMMAND neura_client_resolver_tests)
         set_tests_properties(client-resolver PROPERTIES TIMEOUT 10)

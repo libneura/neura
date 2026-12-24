@@ -31,6 +31,7 @@
 #include "server/worker_calls.hpp"
 #include "server/worker_messages.hpp"
 #include "server/worker_zygote.hpp"
+#include "util/detached_thread.hpp"
 #include "util/sha256.hpp"
 
 #include <algorithm>
@@ -3171,7 +3172,7 @@ private:
             if (accepted.status == http::AcceptStatus::Exhausted) std::this_thread::sleep_for(accept_backoff);
             if (accepted.status != http::AcceptStatus::Accepted) continue;
             const bool local = loopback(accepted.connection->peer_address());
-            std::thread([this, local, connection = std::move(*accepted.connection)]() mutable {
+            neura::util::start_detached([this, local, connection = std::move(*accepted.connection)]() mutable {
                 const http::BufferedResponder respond = [this, local](const http::RequestHead& head, std::string_view) {
                     if (local && !allowed(head)) {
                         http::BufferedResponse response;
@@ -3187,7 +3188,7 @@ private:
                     (void)std::move(connection).serve(respond);
                 } catch (const std::exception&) {
                 }
-            }).detach();
+            });
         }
     }
 

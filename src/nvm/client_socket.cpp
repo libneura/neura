@@ -1,5 +1,6 @@
 #include "client_socket.hpp"
 #include "platform/socket.hpp"
+#include "util/detached_thread.hpp"
 #include <algorithm>
 #include <cerrno>
 #include <condition_variable>
@@ -7,7 +8,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
 #include <utility>
 #ifdef _WIN32
 #include "platform/windows.hpp"
@@ -258,7 +258,7 @@ std::shared_ptr<Resolution> resolve(const std::string& host, std::int32_t port, 
     slot_lock.unlock();
     waiting.reset();
     try {
-        std::thread([resolution, pool, host, service = std::to_string(port)] {
+        util::start_detached([resolution, pool, host, service = std::to_string(port)] {
             addrinfo hints{};
             hints.ai_family = AF_UNSPEC;
             hints.ai_socktype = SOCK_STREAM;
@@ -273,7 +273,7 @@ std::shared_ptr<Resolution> resolve(const std::string& host, std::int32_t port, 
                 resolution->done = true;
             }
             resolution->ready.notify_one();
-        }).detach();
+        });
     } catch (...) {
         pool->release();
         error = host_error::other;

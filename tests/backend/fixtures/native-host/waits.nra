@@ -37,12 +37,15 @@ let Main = module:program.Entry (
     };
 
     // Reads `most` bytes, whatever each answer brings.
-    let receive = func(most: int, round: int64) -> int64 {
+    let receive = func(most: int, round: int64, pad: string) -> int64 {
         let bytes: List<uint8> = new;
         let kept = chain(3, round);
         let total: int64 = 0;
         while (bytes.length < most) {
             let before = chain(20 + (bytes.length as int64), round);
+            // One large text: the soft collection it starts is under way when
+            // the request begins to wait.
+            let filler = pad + pad;
             match (native.read(most)) {
                 native.BytesOutcome.Ok(chunk) => {
                     for (let i = 0; i < chunk.length; i = i + 1) {
@@ -57,6 +60,7 @@ let Main = module:program.Entry (
                 },
             }
             total = total + weigh(chain(150, round)) + weigh(before);
+            if (filler == pad) { return 0; }
         }
         for (let i = 0; i < bytes.length; i = i + 1) {
             total = total * 7 % 1000003 + (bytes[i] as int64);
@@ -66,13 +70,17 @@ let Main = module:program.Entry (
 
     export let main = func(args: string[]) -> program.ExitCode {
         let rounds = args.length as int64;
+        let pad = "0123456789abcdef";
+        for (let i = 0; i < 6; i = i + 1) {
+            pad = pad + pad;
+        }
         let total: int64 = 0;
         for (let round: int64 = 0; round < rounds; round = round + 1) {
             let held = chain(900 + round * 90 % 700, round);
             let passed = weigh(chain(round * 53 % 400 + 1, 1));
             let name = "round " + round.to_string();
             let other = chain(40, passed);
-            total = total + receive(40, round) + weigh(held) + weigh(other);
+            total = total + receive(40, round, pad) + weigh(held) + weigh(other);
             match (native.write(name + " " + total.to_string(), round + 1 == rounds)) {
                 native.DoneOutcome.Ok => {},
                 native.DoneOutcome.Error(code) => {

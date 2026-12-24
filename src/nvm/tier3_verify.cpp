@@ -880,7 +880,10 @@ private:
                         fail("V3", at(id) + " has a frame state that leaves slot " + std::to_string(r) +
                                        " unchanged after the frame's slot was written");
                     }
-                    if (root->flags[r].kind == StateFlag::Kind::Unchanged && before->second[count + r]) {
+                    // V3 above proves a Dead slot is written before it is read:
+                    // that write sets its flag, and nothing reads the old one.
+                    if (root->flags[r].kind == StateFlag::Kind::Unchanged && before->second[count + r] &&
+                        root->slots[r].kind != StateSlot::Kind::Dead) {
                         fail("V3", at(id) + " has a frame state that leaves the flag of slot " + std::to_string(r) +
                                        " unchanged after it was written");
                     }

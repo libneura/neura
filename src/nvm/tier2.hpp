@@ -242,7 +242,8 @@ struct Region {
         // By slot, what every frame that arrives at this block has of the
         // slot's initialized flag (Builder::analyse_flags): 0 or 1 when the
         // flag is that on every path from block 0, a number above 1 shared by
-        // the slots whose flags are equal on every path, and `flag_unknown`
+        // the slots whose flags are equal on every path and that are all dead
+        // or all live at the block (FrameLiveness), and `flag_unknown`
         // when no such fact is proven (including every slot when the
         // analysis gives up). Empty for a region that is not a program.
         std::vector<std::uint32_t> flags;

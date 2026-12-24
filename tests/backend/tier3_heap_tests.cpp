@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <functional>
+#include <limits>
 #include <map>
 #include <set>
 
@@ -673,6 +674,49 @@ NEURA_TEST(tier3, copy_loops_stop_where_the_reference_does_at_every_limit) {
                                [&](nvm::RunLimits& limits) { limits.max_heap_cells = limit; });
             }
         }
+    });
+}
+
+// tests/backend/tier3/copy-in-task.nra: a task that no poll stops has
+// room for more turns than the step field of its counter holds. A copy of
+// that many must not carry into the polls.
+NEURA_TEST(tier3, a_copy_longer_than_the_step_field_of_a_task_keeps_every_step) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "copy-in-task.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        same_as_tier_0(image, cache, "300000 bytes", {"300000"}, [](nvm::RunLimits& limits) {
+            limits.max_heap_cells = std::uint64_t{1} << 26;
+            limits.soft_heap_window = std::uint64_t{1} << 26;
+            limits.task_quantum = std::numeric_limits<std::uint64_t>::max();
+        });
+        if (nvm::tier_ceiling() < 2 || !cache.statistics().native.entered) return;
+        check(copying_functions(image, cache).contains("copy"), "the loop of copy is a copy loop");
+    });
+}
+
+// tests/backend/tier3/copy-between-objects.nra: small objects share an allowance of cells below the collection
+// threshold, checked once. The bytes of a copy take from the same cells, so
+// the objects after it need a new one: the collections, and with them the
+// peak and the heap, are tier 0's.
+NEURA_TEST(tier3, small_objects_after_a_copy_collect_where_the_reference_does) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "copy-between-objects.nra"});
+    const std::vector<std::string> arguments{"15"};
+    in_each_mode([&] {
+        const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
+        nvm::TierCache cache(image, heap_options());
+        for (const std::uint64_t window : {128U, 512U}) {
+            const auto label = mode + ", window " + std::to_string(window);
+            same_as_tier_0(image, cache, label, arguments, [&](nvm::RunLimits& limits) { limits.soft_heap_window = window; });
+            const auto after = [&](nvm::RunLimits limits) {
+                limits.soft_heap_window = window;
+                nvm::Execution execution(image, arguments, limits);
+                execution.advance();
+                return execution.heap_snapshot();
+            };
+            check(after(heap_limits(2, &cache)) == after(heap_limits(0)), label + ": the heap is tier 0's");
+        }
+        if (nvm::tier_ceiling() < 2 || !cache.statistics().native.entered) return;
+        check(copying_functions(image, cache).contains("copy"), mode + ": the loop of copy is a copy loop");
     });
 }
 

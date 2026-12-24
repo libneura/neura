@@ -285,6 +285,7 @@ public:
         for (std::size_t i = 0; i < cold_.size(); ++i) cold_[i]();
         cold_emitted_ = true;
         if (have_decoder_) stub_decoder();
+        if (have_renewal_) room_renewal();
         for (const auto& [key, label] : tails_) {
             a_.bind(label);
             sync_frames();
@@ -1116,6 +1117,8 @@ private:
     std::map<std::vector<std::uint64_t>, Label> tables_;  // by a table's words (stub)
     Label decoder_;
     bool have_decoder_ = false;
+    Label renewal_;
+    bool have_renewal_ = false;
 
     // The unit's one decoder of stub tables, entered with the table's
     // address in the scratch register, the stub's word (its pending steps
@@ -1229,6 +1232,59 @@ private:
         }
         a_.alu(Alu::cmp, S64, scratch, Mem::at(context, off::room));
         a_.jcc(Cond::a, fail);
+    }
+
+    // Whether a Budget asks for more room before it deoptimizes: the code of
+    // an ordinary run. A probe writes no counter, and the polls of a task
+    // are the scheduler's.
+    bool renews_room() const { return !probe_ && t3::fast_calls(f_.variant) && !t3::task_variant(f_.variant); }
+
+    // Where a Budget that does not fit goes (cold): C, and K when `kernel`
+    // holds it, into the context, then t3::Context::HeapFunctions::renew_room.
+    // With more room the Budget, whose code starts here, is tested again;
+    // else `fail`. The clock is not read twice at a step, so the second
+    // failure of a Budget deoptimizes.
+    Label renew_room(const mir::Location* kernel, Label fail) {
+        const auto again = a_.label(), full = a_.label();
+        a_.bind(again);
+        if (!have_renewal_) {
+            renewal_ = a_.label();
+            have_renewal_ = true;
+        }
+        const auto steps = kernel ? std::optional<Gpr>(gpr(*kernel)) : std::nullopt;
+        cold_.push_back([this, again, full, fail, steps, pending = pending_] {
+            a_.bind(full);
+            if (steps) a_.mov(S64, Mem::at(context, off::K), *steps);
+            if (pending == 0) {
+                a_.mov(S64, Mem::at(context, off::C), counter);
+            } else {
+                a_.lea(S64, scratch, Mem::at(counter, displacement(pending)));
+                a_.mov(S64, Mem::at(context, off::C), scratch);
+            }
+            a_.call(renewal_);
+            a_.jcc(Cond::ne, again);
+            a_.jmp(fail);
+        });
+        return full;
+    }
+
+    // The unit's one call of renew_room, with every allocatable register
+    // kept: "not equal" when there is more room. Its own return address and
+    // the eight registers leave the stack 8 bytes short of aligned.
+    void room_renewal() {
+        static constexpr Gpr saved[] = {x64::rax, x64::rcx, x64::rdx, x64::rsi, x64::rdi, x64::r8, x64::r9, x64::r10};
+        a_.bind(renewal_);
+        for (const auto r : saved) a_.push(r);
+        a_.alu(Alu::sub, S64, x64::rsp, Imm32{136});
+        for (std::uint8_t x = 0; x < 15; ++x) a_.movs(Prec::dbl, Mem::at(x64::rsp, 8 * x), Xmm{x});
+        a_.mov(S64, x64::rdi, context);
+        a_.call(Mem::at(context, off::renew_room));
+        for (std::uint8_t x = 0; x < 15; ++x) a_.movs(Prec::dbl, Xmm{x}, Mem::at(x64::rsp, 8 * x));
+        a_.test(S64, x64::rax, x64::rax);
+        // Neither lea nor pop changes the flags.
+        a_.lea(S64, x64::rsp, Mem::at(x64::rsp, 136));
+        for (auto i = std::size(saved); i > 0; --i) a_.pop(saved[i - 1]);
+        a_.ret();
     }
 
     // The cells of this function's frame off the live cells, as it is popped
@@ -1627,6 +1683,8 @@ private:
             // interpreter's sum); with inline kernels, C + (K - context.K) +
             // P (the room is for C, the chain's K taken off).
             const bool kernel = !inst.uses.empty();
+            auto fail = stub(inst, ia);
+            if (renews_room()) fail = renew_room(kernel ? &ia.uses[0] : nullptr, fail);
             if (step.imm + pending_ <= 0x7FFFFFFFULL) {
                 if (kernel) {
                     a_.lea(S64, scratch, Mem::at(counter, gpr(ia.uses[0]), 1, static_cast<std::int32_t>(step.imm + pending_)));
@@ -1639,7 +1697,7 @@ private:
                 if (kernel) a_.alu(Alu::add, S64, scratch, gpr(ia.uses[0]));
             }
             if (kernel) a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::K));
-            check_room(stub(inst, ia));
+            check_room(fail);
 #ifdef NEURA_TEST_FRAME_HOOKS
             if (frame_replay_seed_) {
                 // Sample by original continuation and executed block count. The

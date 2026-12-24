@@ -952,7 +952,7 @@
         context.native_calls = 0;
         context.heap_functions = {&State::tier3_native_set_element, &State::tier3_native_check_heap,
                                   &State::tier3_native_inlined_helper, &State::tier3_native_grow_list,
-                                  &State::tier3_native_fast_op};
+                                  &State::tier3_native_fast_op, &State::tier3_native_renew_room};
     }
 
     // The statistics of the inline allocations and appends of an activation.
@@ -1237,6 +1237,30 @@
         return value;
     }
 
+    // A Budget of native code that does not fit the room: where a request's
+    // next clock read is what stops it, the clock is read here, as the
+    // dispatcher reads it after such a deoptimization (clock_read_early), and
+    // the code goes on with every frame and activation as it is. Another
+    // nearer limit, a deadline that has passed and a cancellation deoptimize.
+    // Only the counters of the context are read: native frames may not be in
+    // the frame stack yet.
+    static std::uint64_t tier3_native_renew_room(tier3::Context* context) noexcept {
+        auto& self = tier3_self(context);
+        if (context->allowance_limit == 0 || !self.limits_.request_cancelled || !self.frames_.budgets.empty()) return 0;
+        context->region = context->program->ir.region;
+        self.tier3_flush(*context);
+        if (!self.clock_read_early()) return 0;
+        const auto left = self.request_check_at_ - self.steps_;
+        const auto blocks = context->C;
+        const auto next = left > std::numeric_limits<std::uint64_t>::max() - blocks
+                              ? std::numeric_limits<std::uint64_t>::max()
+                              : blocks + left;
+        context->allowance = std::min(context->allowance_limit, next);
+        self.tier3_room(*context);
+        ++self.native_counts_.clock_reads;
+        return 1;
+    }
+
     static constexpr tier3::NativeHelpers tier3_native_helpers_{
         &State::tier3_native_state,  &State::tier3_native_check_reference, &State::tier3_native_helper,
         &State::tier3_native_call,   &State::tier3_native_return,          &State::tier3_native_leave,
@@ -1424,8 +1448,11 @@
     // code there when it can (tier3_go_on): the machine stack is back where
     // it was, and C, K and the room go on counting. At every ending every
     // frame is as tier 1 would have it, the innermost frame's block is where
-    // the run goes on, and the steps are in the run's.
-    RegionOutcome run_native_program(const tier3::Program& published, std::uint32_t entry_index, std::uint64_t allowance) {
+    // the run goes on, and the steps are in the run's. `limit`: the blocks
+    // the run may make when a request's clock is read on the way
+    // (tier3::Context::allowance_limit).
+    RegionOutcome run_native_program(const tier3::Program& published, std::uint32_t entry_index, std::uint64_t allowance,
+                                     std::uint64_t limit = 0) {
         const bool float_default = lift::float_environment_is_default();
         tier3::Program::EntryCode selected{};
         if (!tier3_admit(published, entry_index, float_default, selected)) {
@@ -1446,6 +1473,7 @@
         context.K = 0;
         context.flushed = 0;
         context.allowance = allowance;
+        context.allowance_limit = tier3_tasks_ ? 0 : limit;
         context.native_depth = 0;
         context.region = &entered;
         context.next_block = 0;

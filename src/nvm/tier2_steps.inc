@@ -223,8 +223,13 @@
                 std::uint32_t entry = 0;
                 if (const auto* code = tier3_final_code(frame.function, frame.block, entry)) {
                     time_as(TierTimes::Category::Regions);
-                    const auto outcome = run_native_program(*code, entry, allowance - total);
+                    const auto outcome = run_native_program(*code, entry, allowance - total, limit - total);
                     total += outcome.blocks;
+                    // The clock can have been read on the way, at a Budget
+                    // or a host request: what is left until the next read.
+                    if (limits_.request_cancelled && !finished_) {
+                        allowance = std::min(limit, total + (request_check_at_ - std::min(steps_, request_check_at_)));
+                    }
                     if (outcome.deoptimized) {
                         if (tier3_context_.reason != tier3::Reason::Budget || !clock_read_early()) break;
                         allowance = std::min(limit, total + (request_check_at_ - steps_));

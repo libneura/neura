@@ -11,6 +11,7 @@
 #include "graph_test_support.hpp"
 
 #include "decompiler/assembly.hpp"
+#include "jit/tier3_lower.hpp"
 #include "jit/tier3_native.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
@@ -512,6 +513,44 @@ NEURA_TEST(tier3_backoff, recursive_backoff_reuses_refreshed_programs) {
     const auto stats = cache.statistics();
     check_equal(stats.native.loop_preflight_backoffs, std::uint64_t{1}, "the loop backs off once");
     check(stats.refreshed > 0 && stats.native.steps > 0, "a program refreshes and machine code runs");
+}
+
+// A state that does not need a slot's value says the slot is dead, so a value
+// carried through a loop may be named by no state there. It shares the frame
+// slot of the values it is joined with, and no edge copies it from memory to
+// memory.
+NEURA_TEST(tier3, joined_values_that_no_state_names_share_a_frame_slot) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    for (const char* name : {"field-layout-hoist.nra", "slices.nra"}) {
+        const auto image = build_program({backend_dir(environment) / "tier3" / name});
+        auto options = machine_options();
+        options.native_after = 20;
+        nvm::TierCache cache(image, options);
+        compare(image, cache, name, {"4", "7"});
+        std::size_t phis = 0, apart = 0;
+        for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+            const auto* region = cache.program(f, 0).region;
+            if (!region) continue;
+            for (unsigned v = 0; v < t3::variant_count; ++v) {
+                const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+                if (!code) continue;
+                for (std::uint32_t e = 0; e < code->ir.entries.size(); ++e) {
+                    const auto lowered = jit::native::lower(code->ir, {e});
+                    const auto& homes = lowered.function.spill_home;
+                    for (const auto& block : lowered.function.blocks) {
+                        for (const auto& phi : block.phis) {
+                            ++phis;
+                            apart += homes.at(phi.def.id) < 0 && std::ranges::any_of(phi.inputs, [&](const auto& input) {
+                                return homes.at(input.id) >= 0;
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        check(phis > 0, std::string(name) + ": native code with joined values");
+        check_equal(apart, std::size_t{0}, std::string(name) + ": phis apart from the frame slot of an input");
+    }
 }
 
 // An OSR graph without a heap preflight is compiled only once the generic code

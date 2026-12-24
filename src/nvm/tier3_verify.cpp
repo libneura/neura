@@ -177,6 +177,7 @@ public:
         ssa();
         types();
         states();
+        entry_flags();
         order();
         commit_rule();
         pointers();
@@ -887,6 +888,30 @@ private:
                         fail("V3", at(id) + " has a frame state that leaves the flag of slot " + std::to_string(r) +
                                        " unchanged after it was written");
                     }
+                }
+            }
+        }
+    }
+
+    // Slots that share an entry flag (Region::Entry::flags) are one value in
+    // the generated code. A deoptimization can leave the flag of a dead slot
+    // behind the reference's, so such a slot shares none with a live one.
+    void entry_flags() {
+        if (f_.region == nullptr || !f_.region->program || f_.region->function >= image_.functions.size()) return;
+        const auto function = f_.region->function;
+        for (const auto& entry : f_.region->entries) {
+            std::map<std::uint32_t, bool> classes;
+            for (std::uint32_t slot = 0; slot < entry.flags.size(); ++slot) {
+                const auto fact = entry.flags[slot];
+                if (fact <= 1 || fact == tier2::Region::flag_unknown) continue;
+                auto it = frame_liveness_.find(function);
+                if (it == frame_liveness_.end()) {
+                    it = frame_liveness_.emplace(function, detail::FrameLiveness(image_, function)).first;
+                }
+                const bool dead = it->second.dead_scalar(entry.block, slot);
+                if (classes.try_emplace(fact, dead).first->second != dead) {
+                    fail("V3", "the entry at block " + std::to_string(entry.block) + " gives slot " + std::to_string(slot) +
+                                   " one initialized flag with a slot that is " + (dead ? "live" : "dead") + " there");
                 }
             }
         }

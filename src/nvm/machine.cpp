@@ -2669,9 +2669,13 @@ public:
     // mark, or the most cells of answers held for the run at once if more,
     // since --max-held-answer-cells defaults to the heap limit and a run needs
     // a limit that holds both. The held mark is not in `peak_cells_`, which
-    // the tier shadow compares: it replays completions after the run has taken
+    // the tier shadow compares (settled): it replays completions after the run has taken
     // them, so its held count differs.
-    std::uint64_t peak_heap_cells() const { return std::max(peak_cells_, peak_held_cells_); }
+    std::uint64_t peak_heap_cells() const { return std::max(settled_peak_cells(), peak_held_cells_); }
+    // The heap's high-water mark. Machine code raises `live_cells_` without
+    // `peak_cells_` (tier3::Context::peak_cells), so the live cells may be
+    // above it.
+    std::uint64_t settled_peak_cells() const { return std::max(peak_cells_, live_cells_); }
     std::uint64_t collections() const { return collections_; }
     std::uint64_t next_collection() const { return next_collection_; }
     std::uint64_t soft_evictions() const { return soft_evictions_; }
@@ -4124,6 +4128,7 @@ private:
     }
 
     void remove_live_cells(std::uint64_t cells) {
+        peak_cells_ = settled_peak_cells();
         live_cells_ -= cells;
         if (fleet_heap_) fleet_heap_->subtract(cells);
     }

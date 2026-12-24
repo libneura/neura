@@ -328,7 +328,10 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 if (*context.peak_cells < live + in.imm) *context.peak_cells = live + in.imm;
                 break;
             }
-            case Op::FrameLeave: *context.live_cells -= in.imm; break;
+            case Op::FrameLeave:
+                if (*context.peak_cells < *context.live_cells) *context.peak_cells = *context.live_cells;
+                *context.live_cells -= in.imm;
+                break;
             case Op::BudgetHeld:
                 // A Budget that the loop's LoopBound has shown to hold.
                 if (operand(0) + (in.operands[1] != none ? operand(1) - context.K : 0) + in.imm > context.room) {

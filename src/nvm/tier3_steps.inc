@@ -636,6 +636,12 @@
         std::abort();
     }
 
+    static void tier3_native_check_peak(tier3::Context* context) {
+        tier3_self(context).check_peak();
+        std::fputs("neura: NEURA_TIER3_VERIFY: machine code found a peak of live cells that the executor does not\n", stderr);
+        std::abort();
+    }
+
     static std::uint64_t tier3_native_set_element(tier3::Context* context, std::uint64_t handle, std::uint64_t index,
                                                   std::uint64_t bits) {
         tier3_native_status(context, tier3_native_of(tier3_set_element(context, handle, index, bits)));
@@ -940,6 +946,7 @@
         context.gc_sequence_write = concurrent_gc_ ? concurrent_gc_->sequence_barrier() : nullptr;
         context.old_gen_dirty = heap_.old_gen_dirty_ptr();
         context.peak_cells = &peak_cells_;
+        context.most_cells = &most_cells_;
         context.max_handles = limits_.max_handles;
         context.fast_allocation = Heap::native_allocation() && fleet_heap_ == nullptr && heap_log_ == nullptr;
         context.fast_allocations = 0;
@@ -951,7 +958,7 @@
         context.native_calls = 0;
         context.heap_functions = {&State::tier3_native_set_element, &State::tier3_native_check_heap,
                                   &State::tier3_native_inlined_helper, &State::tier3_native_grow_list,
-                                  &State::tier3_native_fast_op};
+                                  &State::tier3_native_fast_op, &State::tier3_native_check_peak};
     }
 
     // The statistics of the inline allocations and appends of an activation.

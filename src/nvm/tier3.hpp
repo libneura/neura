@@ -1086,6 +1086,11 @@ struct Context {
     // raises the live cells alone, and whoever lowers them or reads the peak
     // takes the larger of the two first.
     std::uint64_t* peak_cells = nullptr;
+    // NEURA_TIER3_VERIFY=1: the most live cells there were, which machine code
+    // raises with every cell it adds. The peak taken as above is never below
+    // it: machine code compares them where it lowers the live cells, and the
+    // executor where it lowers them or reads the peak (check_peak reports).
+    std::uint64_t* most_cells = nullptr;
     std::uint64_t max_handles = 0;
     std::uint64_t fast_allocation = 0;
     // Within a native chain, through object_limit inclusive the handle
@@ -1127,6 +1132,8 @@ struct Context {
         // Fast non-throwing helper for Op::FastOp: returns new handle (!= 0) on
         // success, or 0 without modifying the heap to fall back to slow_path.
         std::uint64_t (*fast_op)(Context*, std::uint64_t spec, const std::uint64_t* arguments, std::uint32_t count);
+        // Stops the process with a report that the peak is below `most_cells`.
+        void (*check_peak)(Context*);
     } heap_functions{};
 
     // Execution-local counts. Only instrumented machine code writes them.
@@ -1278,6 +1285,7 @@ inline constexpr std::int32_t global_initialized = static_cast<std::int32_t>(off
 inline constexpr std::int32_t live_cells = static_cast<std::int32_t>(offsetof(Context, live_cells));
 inline constexpr std::int32_t next_collection = static_cast<std::int32_t>(offsetof(Context, next_collection));
 inline constexpr std::int32_t peak_cells = static_cast<std::int32_t>(offsetof(Context, peak_cells));
+inline constexpr std::int32_t most_cells = static_cast<std::int32_t>(offsetof(Context, most_cells));
 inline constexpr std::int32_t max_handles = static_cast<std::int32_t>(offsetof(Context, max_handles));
 inline constexpr std::int32_t object_limit = static_cast<std::int32_t>(offsetof(Context, object_limit));
 inline constexpr std::int32_t object_page = static_cast<std::int32_t>(offsetof(Context, object_page));
@@ -1297,6 +1305,8 @@ inline constexpr std::int32_t inlined_helper =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, inlined_helper));
 inline constexpr std::int32_t fast_op =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, fast_op));
+inline constexpr std::int32_t check_peak =
+    static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, check_peak));
 inline constexpr std::int32_t native_frame = static_cast<std::int32_t>(offsetof(Context, native_frame));
 inline constexpr std::int32_t flag_bias = static_cast<std::int32_t>(offsetof(Context, flag_bias));
 inline constexpr std::int32_t slot_end = static_cast<std::int32_t>(offsetof(Context, slot_end));

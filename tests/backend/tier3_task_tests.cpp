@@ -320,6 +320,26 @@ NEURA_TEST(tier3_tasks, the_leaf_path_of_a_branching_recursion_runs_in_a_task) {
     }
 }
 
+// Machine code raises the live cells without their peak, and whatever lowers
+// them takes the peak first (tier3::Context::peak_cells). In each of these
+// programs the most cells are live at the return of the frame at the bottom,
+// so a way out of a frame that takes no peak shows here.
+NEURA_TEST(tier3_tasks, each_way_a_frame_returns_keeps_the_peak_of_live_cells) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "peak-tasks.nra"});
+    for (const auto* const way : {"plain", "written", "chain", "inlined"}) {
+        for (const auto* const size : {"1", "200"}) {
+            Subject subject{image, {way, size, "12"}, std::string("peak-tasks ") + way + ' ' + size};
+            for (const std::uint64_t quantum : {7ULL, 1'024ULL, ~0ULL}) {
+                subject.compare("with quantum " + std::to_string(quantum), quantum_of(quantum));
+            }
+            const auto statistics = subject.machine.statistics();
+            for (const auto& [reason, count] : statistics.native_rejections) {
+                check(false, "a native program was refused " + std::to_string(count) + " times: " + reason);
+            }
+        }
+    }
+}
+
 // A run reads its request's clock every 1024 steps, in native code too. The
 // deadline passes at a scheduler event, so the next read stops the run: at the
 // step where tier 0 reads it.

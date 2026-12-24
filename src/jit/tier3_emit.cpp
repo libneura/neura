@@ -1255,6 +1255,20 @@ private:
         a_.pop(x64::rax);
         a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::live_cells));
         a_.alu(Alu::sub, S64, Mem::at(scratch), imm32(cells));
+        if (!f_.check_heap) return;
+        // NEURA_TIER3_VERIFY=1: the peak just taken is not below the most
+        // cells there were (t3::Context::most_cells).
+        const auto taken = a_.label();
+        a_.push(x64::rax);
+        a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::most_cells));
+        a_.mov(S64, x64::rax, Mem::at(scratch));
+        a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::peak_cells));
+        a_.alu(Alu::cmp, S64, x64::rax, Mem::at(scratch));
+        a_.pop(x64::rax);
+        a_.jcc(Cond::be, taken);
+        a_.mov(S64, x64::rdi, context);
+        a_.call(Mem::at(context, nvm::tier3::offsets::check_peak));  // does not return
+        a_.bind(taken);
     }
 
     // value = Canon(value) in `width` bits: ucomis finds a NaN (unordered
@@ -2707,6 +2721,15 @@ private:
         } else {
             a_.mov(S64, Mem::at(live_ptr), t);
         }
+        if (!f_.check_heap) return;
+        const auto below = a_.label();
+        a_.push(scratch);
+        a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::most_cells));
+        a_.alu(Alu::cmp, S64, Mem::at(scratch), t);
+        a_.jcc(Cond::ae, below);
+        a_.mov(S64, Mem::at(scratch), t);
+        a_.bind(below);
+        a_.pop(scratch);
     }
 
     // The cells of a frame that is pushed, as push_frame charges them in a

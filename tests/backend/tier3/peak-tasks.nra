@@ -1,0 +1,91 @@
+// Runs with a task scheduler, whose frames count as live cells, where the
+// most cells are live at one place only: at the return of the frame at the
+// bottom, by each way a frame leaves native code (docs/runtime/NVM.md,
+// "Execution tiers"). Native code raises the live cells alone, and what lowers
+// them has to take the peak first. The first argument picks the way, the second
+// the depth, the third the rounds. tests/backend/tier3_task_tests.cpp compares the peaks with
+// tier 0's.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+let Tier3PeakTasks = module:program.Entry (
+    let Cell = class (
+        export let value: int = 0;
+        export let next: Cell? = nil;
+    );
+
+    // The frame at the bottom returns to native code that called it.
+    let plain = func(depth: int) -> int {
+        if (depth <= 0) {
+            return 1;
+        }
+        return plain(depth - 1) + depth % 3;
+    };
+
+    // The frame at the bottom calls a function that calls the runtime, which
+    // adds no cells but writes the frames out: a frame on the stack returns to
+    // native code.
+    let written = func(depth: int, text: string) -> int {
+        if (depth <= 0) {
+            return if (text.contains("yz")) 1 else 2;
+        }
+        return written(depth - 1, text) + depth % 3;
+    };
+
+    // Objects that native code allocates in a loop it was entered in, before
+    // the frame returns to the dispatcher.
+    let chain = func(length: int) -> int {
+        let first: Cell? = nil;
+        for (let i = 0; i < length; i = i + 1) {
+            let cell = new Cell();
+            cell.value = i % 7;
+            cell.next = first;
+            first = cell;
+        }
+        return if (first == nil) 0 else (first as Cell).value;
+    };
+
+    let small = func(value: int) -> int {
+        let a = value % 5;
+        let b = a * 3 + value;
+        return b % 1000;
+    };
+
+    // A frame that is inlined, at the end of the deepest call.
+    let inlined = func(depth: int) -> int {
+        if (depth <= 0) {
+            return small(depth + 17) + small(18);
+        }
+        return inlined(depth - 1) + 1;
+    };
+
+    // Each round is one deeper than the last, so that the peak is in the last
+    // round, which runs in native code, and not in the first, which does not.
+    let work = func(kind: string, size: int, rounds: int) -> int {
+        let total = 0;
+        for (let i = 0; i < rounds; i = i + 1) {
+            if (kind == "plain") {
+                total = total + plain(size + i);
+            } else if (kind == "written") {
+                total = total + written(size + i, "wxyz");
+            } else if (kind == "chain") {
+                total = total + chain(size + i);
+            } else {
+                total = total + inlined(size + i);
+            }
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let size = result.value_or<int32>(int32s.parse(args[1]), 3);
+        let rounds = result.value_or<int32>(int32s.parse(args[2]), 40);
+        scope {
+            let task = spawn work(args[0], size, rounds);
+            console.println("{} {}", args[0], task.join());
+        }
+        return program.ExitCode.Ok;
+    };
+);

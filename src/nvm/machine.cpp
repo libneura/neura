@@ -2671,11 +2671,22 @@ public:
     // a limit that holds both. The held mark is not in `peak_cells_`, which
     // the tier shadow compares (settled): it replays completions after the run has taken
     // them, so its held count differs.
-    std::uint64_t peak_heap_cells() const { return std::max(settled_peak_cells(), peak_held_cells_); }
+    std::uint64_t peak_heap_cells() const {
+        check_peak();
+        return std::max(settled_peak_cells(), peak_held_cells_);
+    }
     // The heap's high-water mark. Machine code raises `live_cells_` without
     // `peak_cells_` (tier3::Context::peak_cells), so the live cells may be
     // above it.
     std::uint64_t settled_peak_cells() const { return std::max(peak_cells_, live_cells_); }
+    // NEURA_TIER3_VERIFY=1: no fall of the live cells lost a peak that machine
+    // code reached (tier3::Context::most_cells, zero without the verifier).
+    void check_peak() const {
+        if (settled_peak_cells() >= most_cells_) return;
+        std::fprintf(stderr, "neura: NEURA_TIER3_VERIFY: the peak of live cells is %llu, but there were %llu\n",
+                     static_cast<unsigned long long>(settled_peak_cells()), static_cast<unsigned long long>(most_cells_));
+        std::abort();
+    }
     std::uint64_t collections() const { return collections_; }
     std::uint64_t next_collection() const { return next_collection_; }
     std::uint64_t soft_evictions() const { return soft_evictions_; }
@@ -4130,6 +4141,7 @@ private:
     void remove_live_cells(std::uint64_t cells) {
         peak_cells_ = settled_peak_cells();
         live_cells_ -= cells;
+        check_peak();
         if (fleet_heap_) fleet_heap_->subtract(cells);
     }
 
@@ -6712,6 +6724,7 @@ private:
         steps_ = 0;
         live_cells_ = initial_live_cells_;
         peak_cells_ = initial_live_cells_;
+        most_cells_ = 0;
         peak_held_cells_ = 0;
         live_stack_cells_ = initial_stack_cells_;
         peak_stack_cells_ = initial_stack_cells_;
@@ -22533,6 +22546,7 @@ private:
     FleetHeapCells* fleet_heap_ = nullptr;
     // The largest live heap size the run reached, in cells.
     std::uint64_t peak_cells_ = 0;
+    std::uint64_t most_cells_ = 0;
     std::uint64_t peak_held_cells_ = 0;
     Heap::TextCounters text_baseline_{};
     std::vector<std::uint64_t> function_steps_;

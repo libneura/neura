@@ -1,0 +1,25 @@
+// Integer texts and joins that take handle after handle, for the limit of
+// handles (docs/runtime/NVM.md, "Tier 3's text operations"). It writes
+// nothing: tests/backend/tier3_heap_tests.cpp stops it at every number of
+// handles and compares the traps and the heaps.
+import Std.Program as program;
+
+let Tier3TextHandles = module:program.Entry (
+    let kept: List<string> = new;
+
+    let texts = func(rounds: int32) {
+        for (let i = 0; i < rounds; i++) {
+            last number = (i * 7919).to_string();
+            kept.append(number);
+            kept.append(number + ":");
+            kept.append("<${number}|${i}>");
+        }
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        for (let round = 0; round < 12; round++) {
+            texts(8);
+        }
+        return program.ExitCode.Ok;
+    };
+);

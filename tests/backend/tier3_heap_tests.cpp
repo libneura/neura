@@ -541,6 +541,40 @@ NEURA_TEST(tier3, inline_integer_texts_and_joins_leave_the_heap_the_reference_le
     small_texts_leave_the_heap_of_tier_0(environment, "small-texts.nra", 120000, 10000);
 }
 
+// The handle an inline text takes is the last one the limit allows and no
+// more: a run of tests/backend/tier3/text-handles.nra ends at every number of
+// handles with tier 0's trap and heap.
+NEURA_TEST(tier3, inline_texts_stop_at_every_limit_of_handles_where_the_reference_does) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "text-handles.nra"});
+    in_each_mode([&] {
+        const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
+        nvm::TierCache cache(image, heap_options());
+        // No collection frees a handle.
+        const auto adjust = [](std::uint64_t handles) {
+            return [handles](nvm::RunLimits& limits) {
+                limits.max_handles = handles;
+                limits.soft_heap_window = std::uint64_t{1} << 26;
+            };
+        };
+        // The first run, which no limit stops, makes the native programs.
+        same_as_tier_0(image, cache, mode + ": no limit", {}, adjust(std::uint64_t{1} << 20));
+        if (nvm::Heap::native_allocation() && nvm::tier_ceiling() >= 2) {
+            check(cache.statistics().native.fast_allocations > 100, mode + ": the texts took the fast path");
+        }
+        bool completed = false;
+        for (std::uint64_t handles = 1; !completed; ++handles) {
+            const auto label = mode + ", " + std::to_string(handles) + " handles";
+            completed = same_as_tier_0(image, cache, label, {}, adjust(handles)).result.completed;
+            const auto after = [&](nvm::RunLimits limits) {
+                adjust(handles)(limits);
+                return heap_after(image, limits);
+            };
+            check(after(heap_limits(2, &cache)) == after(heap_limits(0)), label + ": the heap is tier 0's");
+            check(handles < 1000, label + ": the program needs fewer handles");
+        }
+    });
+}
+
 // --- Copy loops ---------------------------------------------------------------------------
 
 // The functions of `image` whose native programs hold a TextRun, by their

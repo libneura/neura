@@ -16,8 +16,8 @@
 // different byte, and the two must agree: status, result, the bytes below an
 // output's length, writable views, and state (scratch buffers are not compared). A kernel is pure and writes only
 // what it is given, so a difference is a read of uninitialized or foreign
-// memory, or nondeterminism. A length that an output may not report is
-// reported as a difference too.
+// memory, or nondeterminism. A length that an output may not report and a
+// wrong result of a decoder are reported as differences too.
 //
 // Usage: neura_kernel_fuzz run [--seed N] [--iterations N] [--kernel NAME]
 //        neura_kernel_fuzz exponents      (every exponent of a double through the float64 kernels)
@@ -38,6 +38,7 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#include <optional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -171,6 +172,31 @@ void fill_text(Random& random, Block& block, bool any) {
     }
 }
 
+// The text encoding `bytes` for one of the decoders, in random letter case
+// for hex, and with the alphabet and padding the call asks for in base64.
+std::string encoded(Random& random, const std::vector<std::uint8_t>& bytes, bool hex, bool url, bool padded) {
+    std::string text;
+    if (hex) {
+        for (const auto byte : bytes) {
+            for (const int shift : {4, 0}) {
+                text += (random.chance(2) ? "0123456789abcdef" : "0123456789ABCDEF")[(byte >> shift) & 15];
+            }
+        }
+        return text;
+    }
+    const std::string alphabet = std::string("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789") +
+                                 (url ? "-_" : "+/");
+    unsigned bits = 0;
+    unsigned held = 0;
+    for (const auto byte : bytes) {
+        bits = bits << 8 | byte;
+        for (held += 8; held >= 6; held -= 6) text += alphabet[(bits >> (held - 6)) & 63];
+    }
+    if (held != 0) text += alphabet[(bits << (6 - held)) & 63];
+    while (padded && text.size() % 4 != 0) text += '=';
+    return text;
+}
+
 std::uint64_t pick_length(Random& random) {
     switch (random.below(8)) {
     case 0: return 0;
@@ -186,7 +212,9 @@ struct Outcome {
     std::vector<std::uint8_t> bytes;  // everything a kernel wrote, concatenated
     neura_status status = NEURA_OK;
     unsigned char returned[8]{};
-    bool bad_length = false;  // an output length that breaks the rules of neura_kernel.h
+    // An output length that breaks the rules of neura_kernel.h, or a valid
+    // encoding decoded to other bytes.
+    bool bad_output = false;
 };
 
 const KernelInfo* find_by_name(const char* name) {
@@ -227,6 +255,23 @@ bool call_once(const KernelInfo& info, const Binding& binding, std::uint64_t see
         a.block = Block(static_cast<std::size_t>(a.length * width));
         if (a.kind == Kind::Text) fill_text(random, a.block, false);
         else fill_text(random, a.block, true);
+    }
+    // Random text almost never decodes, so most decoder calls get a valid
+    // encoding, whose bytes the result must equal, or one with one byte
+    // changed.
+    const bool hex = std::strcmp(info.name, "neura.encoding.hex_decode") == 0;
+    std::optional<std::vector<std::uint8_t>> decoded;
+    if ((hex || std::strcmp(info.name, "neura.encoding.base64_decode") == 0) && !random.chance(4)) {
+        decoded.emplace(static_cast<std::size_t>(pick_length(random)));
+        for (auto& byte : *decoded) byte = static_cast<std::uint8_t>(random.next());
+        auto text = encoded(random, *decoded, hex, !hex && values[1] != 0, !hex && values[2] != 0);
+        if (!text.empty() && random.chance(3)) {
+            text[random.below(text.size())] = "0fF/g:@G`=+-_~ A"[random.below(16)];
+            decoded.reset();
+        }
+        args[0].length = values[0] = text.size();
+        args[0].block = Block(text.size());
+        std::copy(text.begin(), text.end(), args[0].block.data.get());
     }
     for (std::size_t i = 0; i < info.buffer_count; ++i) {
         const auto p = info.buffers[i].param;
@@ -307,6 +352,7 @@ bool call_once(const KernelInfo& info, const Binding& binding, std::uint64_t see
     wire(pointers);
     alignas(8) unsigned char returned[8]{};
     neura_status status = NEURA_OK;
+    bool retried = false;
     for (int attempt = 0;; ++attempt) {
         info.thunk(pointers.data(), returned);
         if (info.result != Kind::Status) break;
@@ -320,6 +366,7 @@ bool call_once(const KernelInfo& info, const Binding& binding, std::uint64_t see
         a.block = Block(static_cast<std::size_t>(wanted));
         std::memset(a.block.data.get(), fill, a.block.size);
         a.out = neura_out_bytes{a.block.data.get(), 0, wanted};
+        retried = true;
     }
     if (info.result == Kind::Status) std::memcpy(&outcome.status, returned, sizeof outcome.status);
     std::memcpy(outcome.returned, returned, sizeof returned);
@@ -340,10 +387,15 @@ bool call_once(const KernelInfo& info, const Binding& binding, std::uint64_t see
             // success reports no more than there is room for, too little room
             // reports more, and a failure leaves the length at zero.
             const auto answer = info.result == Kind::Status ? outcome.status : NEURA_OK;
-            const bool length_holds = answer == NEURA_OK              ? a.out.len <= a.out.cap
+            // The length it asked for is the exact one.
+            const bool length_holds = answer == NEURA_OK ? (retried ? a.out.len == a.out.cap : a.out.len <= a.out.cap)
                                       : answer == NEURA_NEED_CAPACITY ? a.out.len > a.out.cap
                                                                       : a.out.len == 0;
-            if (!length_holds) outcome.bad_length = true;
+            if (!length_holds) outcome.bad_output = true;
+            if (decoded && (answer != NEURA_OK || n != decoded->size() ||
+                            !std::equal(decoded->begin(), decoded->end(), a.block.data.get()))) {
+                outcome.bad_output = true;
+            }
             if (info.result != Kind::Status || outcome.status == NEURA_OK) keep(a.block.data.get(), n);
         } else if (a.role == Role::ErrorOffset) {
             // Read by the runtime only for an error status (an NEURA_ERR_*).
@@ -384,7 +436,7 @@ int run(const std::vector<std::string>& only, std::uint64_t seed, std::uint64_t 
             call_once(info, binding, call_seed, i, true, second);
             ++calls[info.name];
             ++statuses[std::string(info.name) + " status " + std::to_string(first.status)];
-            const bool same = !first.bad_length && !second.bad_length && first.bytes == second.bytes && first.status == second.status &&
+            const bool same = !first.bad_output && !second.bad_output && first.bytes == second.bytes && first.status == second.status &&
                               (info.result == Kind::Status || std::memcmp(first.returned, second.returned, 8) == 0);
             if (!same) {
                 ++differences;

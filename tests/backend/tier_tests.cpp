@@ -5,17 +5,27 @@
 #include "graph_test_support.hpp"
 
 #include "lift/hints.hpp"
+#include "nvm/block_plan.hpp"
 #include "nvm/fleet.hpp"
 #include "nvm/graph_device.hpp"
 #include "nvm/tier1.hpp"
 
+#include <array>
 #include <chrono>
 #include <algorithm>
+#include <cstddef>
+#include <cstdio>
 #include <limits>
+#include <span>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
+
+#if defined(__linux__)
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace neura::testing {
 namespace {
@@ -208,6 +218,22 @@ NEURA_TEST(tier, hinted_blocks_proved_ahead_are_the_proofs_a_run_would_make) {
         check(ahead.statistics().steps.lifted == 0, "worker left the zygote cache untouched");
         check_same_capture(run_captured(image, tier_limits(1, &ahead)), reference, std::string(name) + " proved ahead");
         check_equal(ahead.statistics().lifted_by_hint, before.lifted_by_hint, std::string(name) + ": the run proved no hint");
+        // Plans prepared after the proofs, and without any: the first run
+        // takes them, the later ones get none, and all are the same.
+        for (const bool proved : {true, false}) {
+            auto options = eager();
+            options.record_statistics = false;
+            nvm::TierCache prepared(image, options);
+            if (proved) prepared.prove_hints(std::chrono::steady_clock::time_point::max());
+            prepared.prepare_plans();
+            check(prepared.prepared_plans() != nullptr, "plans prepared");
+            for (const std::uint32_t tier : {2U, 1U, 2U}) {
+                check_same_capture(run_captured(image, tier_limits(tier, &prepared)), reference,
+                                   std::string(name) + (proved ? " prepared, proved" : " prepared, unproved"));
+                check(prepared.take_prepared_plans() == nullptr, "the first run took the plans");
+            }
+            check(nvm::TierCache(prepared, options).prepared_plans() == nullptr, "a seeded cache has no plans");
+        }
         // No time: nothing is proved, and the run is the same.
         nvm::TierCache none(image, eager());
         check_equal(none.prove_hints(std::chrono::steady_clock::time_point::min()), std::size_t{0},
@@ -219,6 +245,57 @@ NEURA_TEST(tier, hinted_blocks_proved_ahead_are_the_proofs_a_run_would_make) {
         check_same_capture(run_captured(image, tier_limits(1, &none)), reference, std::string(name) + " with no time");
     }
 }
+
+#if defined(__linux__)
+// As the server's zygote and its one-shot workers: each forked child finds
+// the plans as they were made, runs with them, and leaves the parent's as
+// they were.
+NEURA_TEST(tier, prepared_plans_of_a_forking_process_stay_as_made) {
+    if (nvm::tier_ceiling() < 1) return;
+    for (const auto* name : {"computation", "collections", "closures"}) {
+        const auto image = build_program({program_path(environment, name)});
+        const auto reference = run_captured(image, tier_limits(0));
+        auto options = eager();
+        options.region_after = 1;
+        options.record_statistics = false;
+        nvm::TierCache cache(image, options);
+        cache.prove_hints(std::chrono::steady_clock::time_point::max());
+        cache.prepare_plans();
+        const auto* table = cache.prepared_plans();
+        const auto bytes = [](const auto& items) {
+            const auto view = std::as_bytes(std::span(items));
+            return std::vector<std::byte>(view.begin(), view.end());
+        };
+        const auto snapshot = [&] {
+            return std::array{bytes(table->plans), bytes(table->first), bytes(table->input_lanes), bytes(table->wire_sources)};
+        };
+        const auto made = snapshot();
+        for (int child = 0; child < 2; ++child) {
+            const auto pid = ::fork();
+            if (pid == 0) {
+                int status = 1;
+                try {
+                    if (snapshot() != made) ::_exit(2);
+                    check_same_capture(run_captured(image, tier_limits(2, &cache)), reference, name);
+                    if (cache.take_prepared_plans() != nullptr) ::_exit(3);
+                    // The run did write into the plans: what is compared
+                    // below is not merely untouched.
+                    status = bytes(table->plans) != made[0] ? 0 : 4;
+                } catch (const std::exception& error) {
+                    std::fprintf(stderr, "%s: %s\n", name, error.what());
+                }
+                ::_exit(status);
+            }
+            check(pid > 0, "fork");
+            int status = 0;
+            check(::waitpid(pid, &status, 0) == pid && WIFEXITED(status), "the child ended");
+            check_equal(WEXITSTATUS(status), 0, std::string(name) + ": a forked run with prepared plans");
+            check(snapshot() == made, std::string(name) + ": the parent's plans are as made");
+        }
+        check(cache.take_prepared_plans() == table, "no child took the parent's plans");
+    }
+}
+#endif
 
 NEURA_TEST(tier, traps_and_limits_match_the_reference_tier) {
     std::vector<std::pair<std::string, nvr::Image>> traps;
@@ -238,6 +315,19 @@ NEURA_TEST(tier, traps_and_limits_match_the_reference_tier) {
             limits1.max_steps = steps;
             check_same_capture(run_captured(image, limits1), reference,
                                name + " with " + std::to_string(steps) + " steps");
+            // The same from plans prepared ahead of the run.
+            auto options = eager();
+            options.record_statistics = false;
+            for (const std::uint32_t tier : {1U, 2U}) {
+                nvm::TierCache prepared(image, options);
+                prepared.prove_hints(std::chrono::steady_clock::time_point::max());
+                prepared.prepare_plans();
+                auto limits = tier_limits(tier, &prepared);
+                limits.max_steps = steps;
+                check_same_capture(run_captured(image, limits), reference,
+                                   name + " prepared, with " + std::to_string(steps) + " steps at tier " +
+                                       std::to_string(tier));
+            }
         }
     }
 }

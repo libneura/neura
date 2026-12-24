@@ -230,6 +230,7 @@ if(NEURA_WASM_RUNTIME)
         src/nvm/scalar_text.cpp
         src/nvm/scheduler_config.cpp
         src/nvm/tier1.cpp
+        src/nvm/block_plan.cpp
         src/nvm/tier2.cpp)
     target_compile_definitions(neura_nvm PUBLIC NEURA_WASM_RUNTIME)
     target_link_libraries(neura_nvm PUBLIC neura_nvr neura_lift)
@@ -345,6 +346,7 @@ set(neura_nvm_common_sources
     src/nvm/schedule.cpp
     src/nvm/scheduler_config.cpp
     src/nvm/tier1.cpp
+    src/nvm/block_plan.cpp
     src/nvm/tier2.cpp
     src/nvm/tier3_build.cpp
     src/nvm/tier3_float.cpp

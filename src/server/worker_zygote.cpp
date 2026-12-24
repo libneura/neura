@@ -287,6 +287,7 @@ int run_worker_zygote(const WorkerOptions& options) {
             tier_options.record_statistics = false;
             tiers.emplace(prepared->image, tier_options);
             tiers->prove_hints(std::chrono::steady_clock::now() + zygote_proof_time);
+            tiers->prepare_plans();
         }
     } catch (const std::exception& error) {
         std::cerr << "neura-server-host: worker zygote: " << error.what() << '\n';

@@ -109,22 +109,33 @@ std::vector<std::uint8_t> single_definitions(const Function& f) {
     return marked;
 }
 
-// Gives one predecessor P of block H a copy E of H, and puts the values H defines right where the two meet.
+// Gives one predecessor P of block H a copy E of H, for any number of blocks, and then puts the values these blocks
+// define right where the two meet.
 class BlockCopy {
 public:
-    BlockCopy(Function& f, std::uint32_t block, const std::vector<std::uint8_t>& single)
-        : f_(f), single_(single), h_(block) {}
+    BlockCopy(Function& f, const std::vector<std::uint8_t>& single) : f_(f), single_(single) {}
 
 protected:
+    struct Copy {
+        std::uint32_t h = none;
+        std::uint32_t e = none;
+        std::map<std::uint32_t, std::uint32_t> values;  // H's values: what E has for them
+        std::vector<std::uint32_t> joins;               // sorted: the blocks where a value of H and its copy can meet
+        bool drop = false;                              // H has one predecessor left: its phis go
+
+        std::uint32_t copied(std::uint32_t v) const {
+            const auto found = values.find(v);
+            return found == values.end() ? v : found->second;
+        }
+    };
+
     Function& f_;
     const std::vector<std::uint8_t>& single_;
-    const std::uint32_t h_;
-    std::uint32_t e_ = none;
-    std::vector<std::uint8_t> defined_;           // by value: H defines it
-    std::map<std::uint32_t, std::uint32_t> copy_;  // H's values: what E has for them
+    std::vector<Copy> copies_;
+    std::vector<std::uint32_t> owner_;  // by value: the copy whose H defines it, or none
     std::vector<std::uint32_t> idom_;
-    std::vector<std::uint8_t> joins_;  // the blocks where a value of H and its copy can meet
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> phi_;  // (value, block)
+    std::map<std::uint32_t, std::uint32_t> dropped_;  // the phis that go: their one operand
     std::vector<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>> open_;  // phis without operands yet
 
     // An op that can run twice in two places, or once in either.
@@ -138,10 +149,7 @@ protected:
         return (id < single_.size() && single_[id]) || (in.op == Op::Phi && in.type.type == Type::Ptr);
     }
 
-    std::uint32_t copied(std::uint32_t v) const {
-        const auto found = copy_.find(v);
-        return found == copy_.end() ? v : found->second;
-    }
+    std::uint32_t owner(std::uint32_t v) const { return v < owner_.size() ? owner_[v] : none; }
 
     // `state` and its callers with every value replaced by `value(v)`; the
     // state itself when nothing differs.
@@ -201,12 +209,20 @@ protected:
         f_.extras.insert(f_.extras.end(), extras.begin(), extras.end());
     }
 
-    // H's constants go to `constants`, a block that dominates H and E, or to E when it is none (E then dominates H).
-    void copy(std::uint32_t from_block, std::uint32_t constants) {
-        e_ = static_cast<std::uint32_t>(f_.blocks.size());
+    // Copies `h` for its predecessor `from_block` and returns the copy. What
+    // reads h's values is right only after `repair`, which does every copy
+    // made until then. H's constants go to `constants`, a block that dominates
+    // H and E, or to E when it is none (E then dominates H).
+    std::uint32_t copy(std::uint32_t h, std::uint32_t from_block, std::uint32_t constants) {
+        const auto e = static_cast<std::uint32_t>(f_.blocks.size());
+        const auto index = static_cast<std::uint32_t>(copies_.size());
+        auto& made_copy = copies_.emplace_back();
+        made_copy.h = h;
+        made_copy.e = e;
+        const auto copied = [&](std::uint32_t v) { return made_copy.copied(v); };
         {
             Block block;
-            const auto& head = f_.blocks[h_];
+            const auto& head = f_.blocks[h];
             block.origin_block = head.origin_block;
             block.origin_function = head.origin_function;
             block.loop_depth = std::min(head.loop_depth, f_.blocks[from_block].loop_depth);
@@ -216,20 +232,20 @@ protected:
             block.preds = {from_block};
             f_.blocks.push_back(std::move(block));
         }
-        defined_.assign(f_.insts.size(), 0);
+        owner_.resize(f_.insts.size(), none);
         std::uint32_t from = 0;
-        while (f_.blocks[h_].preds[from] != from_block) ++from;
-        const auto insts = f_.blocks[h_].insts;
+        while (f_.blocks[h].preds[from] != from_block) ++from;
+        const auto insts = f_.blocks[h].insts;
         for (const auto id : insts) {
             if (f_.insts[id].op == Op::Const) {
                 // One copy will do.
-                auto& home = f_.blocks[constants == none ? e_ : constants].insts;
+                auto& home = f_.blocks[constants == none ? e : constants].insts;
                 home.insert(constants == none ? home.end() : home.end() - 1, id);
                 continue;
             }
-            defined_[id] = 1;
+            owner_[id] = index;
             if (f_.insts[id].op == Op::Phi) {
-                copy_[id] = f_.extras[f_.insts[id].extra + from];
+                made_copy.values[id] = f_.extras[f_.insts[id].extra + from];
                 continue;
             }
             auto in = f_.insts[id];
@@ -241,23 +257,23 @@ protected:
                 f_.insts[id].guard = none;
                 f_.insts[id].imm = 0;
             }
-            rewrite(in, [&](std::uint32_t v) { return copied(v); });
+            rewrite(in, copied);
             if (in.guard != none) in.guard = copied(in.guard);
-            if (in.state != none) in.state = state_with(in.state, [&](std::uint32_t v) { return copied(v); });
+            if (in.state != none) in.state = state_with(in.state, copied);
             const auto made = static_cast<std::uint32_t>(f_.insts.size());
             f_.insts.push_back(std::move(in));
-            f_.blocks[e_].insts.push_back(made);
-            copy_[id] = made;
+            f_.blocks[e].insts.push_back(made);
+            made_copy.values[id] = made;
         }
-        std::erase_if(f_.blocks[h_].insts, [&](std::uint32_t id) { return f_.insts[id].op == Op::Const; });
+        std::erase_if(f_.blocks[h].insts, [&](std::uint32_t id) { return f_.insts[id].op == Op::Const; });
         // The edges: P's goes to E, and E's join H's.
-        std::replace(f_.blocks[from_block].succs.begin(), f_.blocks[from_block].succs.end(), h_, e_);
-        remove_edge_target(f_, from_block, h_);
-        const auto succs = f_.blocks[e_].succs;
+        std::replace(f_.blocks[from_block].succs.begin(), f_.blocks[from_block].succs.end(), h, e);
+        remove_edge_target(f_, from_block, h);
+        const auto succs = f_.blocks[e].succs;
         for (const auto s : succs) {
             std::uint32_t k = 0;
-            while (f_.blocks[s].preds[k] != h_) ++k;
-            f_.blocks[s].preds.push_back(e_);
+            while (f_.blocks[s].preds[k] != h) ++k;
+            f_.blocks[s].preds.push_back(e);
             for (const auto id : f_.blocks[s].insts) {
                 auto& phi = f_.insts[id];
                 if (phi.op != Op::Phi) break;
@@ -268,18 +284,25 @@ protected:
                 f_.extras.insert(f_.extras.end(), inputs.begin(), inputs.end());
             }
         }
-        defined_.resize(f_.insts.size(), 0);
+        return e;
     }
 
-    // The value of H's `v` at the start of `block`: a phi where the two copies
-    // meet, else what the immediate dominator ends with.
-    std::uint32_t at_start(std::uint32_t v, std::uint32_t block) {
+    // The value of `v` in `block`, for a value of a copied block:
+    // a phi where the two copies meet, else what the immediate dominator ends
+    // with. What a copy has for `v` can be another copied block's value, and is
+    // then looked for from the copy on. A value of another block is itself.
+    std::uint32_t value_in(std::uint32_t v, std::uint32_t block) {
+        if (owner(v) == none) return v;
+        const auto* c = &copies_[owner(v)];
         for (auto b = block;; b = idom_[b]) {
-            if (b != block) {
-                if (b == h_) return v;
-                if (b == e_) return copied(v);
+            if (b == c->h) return in_head(*c, v);
+            if (b == c->e) {
+                v = c->copied(v);
+                if (owner(v) == none) return v;
+                c = &copies_[owner(v)];
+                if (b == c->h) return in_head(*c, v);
             }
-            if (!joins_[b]) continue;
+            if (!std::binary_search(c->joins.begin(), c->joins.end(), b)) continue;
             const auto [it, fresh] = phi_.try_emplace({v, b}, none);
             if (!fresh) return it->second;
             Inst phi;
@@ -294,48 +317,63 @@ protected:
         }
     }
 
-    std::uint32_t at_end(std::uint32_t v, std::uint32_t block) {
-        if (block == h_) return v;
-        if (block == e_) return copied(v);
-        return at_start(v, block);
+    // With one predecessor left, H's phis have one operand each, which is
+    // their value. None of them is another phi of H: what comes round to H
+    // comes through a join.
+    std::uint32_t in_head(const Copy& c, std::uint32_t v) {
+        if (!c.drop || f_.insts[v].op != Op::Phi) return v;
+        if (const auto found = dropped_.find(v); found != dropped_.end()) {
+            if (found->second == none) throw std::logic_error("tier 3: a copied block's phi reads itself");
+            return found->second;
+        }
+        dropped_[v] = none;
+        const auto value = value_in(f_.extras[f_.insts[v].extra], f_.blocks[c.h].preds[0]);
+        dropped_[v] = value;
+        return value;
     }
 
+    // Puts the values of every copied block right, in one walk over the
+    // function: each op and each state is rewritten at most once per block.
     void repair() {
+        if (copies_.empty()) return;
         const Cfg cfg(f_);
         idom_ = cfg.idom;
-        // The iterated dominance frontier of H and E.
         const auto n = static_cast<std::uint32_t>(f_.blocks.size());
-        joins_.assign(n, 0);
         std::vector<std::vector<std::uint32_t>> frontier(n);
         for (const auto b : cfg.rpo) {
             if (f_.blocks[b].preds.size() < 2) continue;
             for (const auto p : f_.blocks[b].preds) {
                 if (!cfg.reachable(p)) continue;
-                for (auto x = p; x != idom_[b] && x != cfg.root; x = idom_[x]) frontier[x].push_back(b);
+                for (auto x = p; x != idom_[b] && x != cfg.root; x = idom_[x]) {
+                    if (frontier[x].empty() || frontier[x].back() != b) frontier[x].push_back(b);
+                }
             }
         }
-        std::vector<std::uint32_t> work{h_, e_};
-        while (!work.empty()) {
-            const auto x = work.back();
-            work.pop_back();
-            for (const auto b : frontier[x]) {
-                if (joins_[b]) continue;
-                joins_[b] = 1;
-                work.push_back(b);
+        // The iterated dominance frontier of H and E, for each copy.
+        std::vector<std::uint32_t> joined(n, none);
+        std::vector<std::uint32_t> work;
+        for (std::uint32_t k = 0; k < copies_.size(); ++k) {
+            auto& c = copies_[k];
+            c.drop = f_.blocks[c.h].preds.size() == 1;
+            work = {c.h, c.e};
+            while (!work.empty()) {
+                const auto x = work.back();
+                work.pop_back();
+                for (const auto b : frontier[x]) {
+                    if (joined[b] == k) continue;
+                    joined[b] = k;
+                    c.joins.push_back(b);
+                    work.push_back(b);
+                }
             }
+            std::sort(c.joins.begin(), c.joins.end());
         }
-        const auto ours = [&](std::uint32_t v) { return v < defined_.size() && defined_[v] != 0; };
-        // A value of H is read only where H, E or a block that joins the two
-        // dominates: the rest of the function is not looked at.
-        std::vector<std::uint8_t> below(n, 0);
-        for (const auto b : cfg.rpo) {
-            below[b] = b == h_ || b == e_ || joins_[b] || (b != cfg.root && idom_[b] < n && below[idom_[b]]) ? 1 : 0;
-        }
-        // Whether a state names a value of H, asked once: 1 no, 2 yes.
+        // Whether a state names a value of a copied block, asked once: 1 no, 2 yes.
         std::vector<std::uint8_t> asked(f_.states.size(), 0);
         const auto names = [&](std::uint32_t s) {
             if (asked[s] != 0) return asked[s] == 2;
             const auto& state = f_.states[s];
+            const auto ours = [&](std::uint32_t v) { return owner(v) != none; };
             bool found = (state.blocks != none && ours(state.blocks)) || (state.kernel_steps != none && ours(state.kernel_steps));
             for (std::size_t k = 0; k < state.slots.size() && !found; ++k) {
                 found = state.slots[k].kind == StateSlot::Kind::Value && ours(static_cast<std::uint32_t>(state.slots[k].value));
@@ -346,33 +384,31 @@ protected:
             asked[s] = found ? 2 : 1;
             return found;
         };
-        // E and H define their own: what meets at H itself is what its phis are for.
         std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> states;  // (state, block)
         for (std::uint32_t b = 0; b < n; ++b) {
-            if (!cfg.reachable(b) || b == e_) continue;
-            if (!below[b]) continue;
+            if (!cfg.reachable(b)) continue;
             for (const auto id : f_.blocks[b].insts) {
                 if (f_.insts[id].op == Op::Phi) {
                     const auto extra = f_.insts[id].extra;
                     for (std::uint32_t k = 0, count = f_.insts[id].count; k < count; ++k) {
-                        const auto v = f_.extras[extra + k];
                         const auto p = f_.blocks[b].preds[k];
-                        if (!ours(v) || !cfg.reachable(p)) continue;
-                        const auto now = at_end(v, p);
+                        if (!cfg.reachable(p)) continue;
+                        const auto now = value_in(f_.extras[extra + k], p);
                         f_.extras[extra + k] = now;
                     }
                     continue;
                 }
-                if (b == h_) continue;
-                bool reads = false;
-                for_each_operand(f_, f_.insts[id], [&](std::uint32_t v) { reads = reads || ours(v); });
+                bool reads = f_.insts[id].guard != none && owner(f_.insts[id].guard) != none;
+                for_each_operand(f_, f_.insts[id], [&](std::uint32_t v) { reads = reads || owner(v) != none; });
                 for (auto s = f_.insts[id].state; s != none && !reads; s = f_.states[s].caller) {
                     reads = s < asked.size() && names(s);
                 }
                 if (!reads) continue;
-                const auto value = [&](std::uint32_t v) { return ours(v) ? at_start(v, b) : v; };
+                const auto value = [&](std::uint32_t v) { return value_in(v, b); };
                 auto in = f_.insts[id];
                 rewrite(in, value);
+                // A proof stays one definition (V10) unless it was a phi that goes.
+                if (in.guard != none && owner(in.guard) != none) in.guard = in_head(copies_[owner(in.guard)], in.guard);
                 if (in.state != none) {
                     const auto [it, fresh] = states.try_emplace({in.state, b}, none);
                     if (fresh) it->second = state_with(in.state, value);
@@ -385,68 +421,52 @@ protected:
         for (std::size_t k = 0; k < open_.size(); ++k) {
             const auto [phi, v, b] = open_[k];
             std::vector<std::uint32_t> inputs;
-            const auto preds = f_.blocks[b].preds;
-            for (const auto p : preds) inputs.push_back(cfg.reachable(p) ? at_end(v, p) : v);
+            for (const auto p : f_.blocks[b].preds) inputs.push_back(cfg.reachable(p) ? value_in(v, p) : v);
             f_.insts[phi].extra = static_cast<std::uint32_t>(f_.extras.size());
             f_.insts[phi].count = static_cast<std::uint32_t>(inputs.size());
             f_.extras.insert(f_.extras.end(), inputs.begin(), inputs.end());
+        }
+        for (const auto& c : copies_) {
+            if (c.drop) std::erase_if(f_.blocks[c.h].insts, [&](std::uint32_t id) { return f_.insts[id].op == Op::Phi; });
         }
         std::vector<std::vector<std::uint32_t>> made(n);
         for (const auto& [phi, v, b] : open_) made[b].push_back(phi);
         for (std::uint32_t b = 0; b < n; ++b) {
             f_.blocks[b].insts.insert(f_.blocks[b].insts.begin(), made[b].begin(), made[b].end());
         }
-    }
-
-    // With one predecessor left, H's phis have one operand each. None of them
-    // is another phi of H: what comes round to H comes through a join.
-    void drop_phis() {
-        if (f_.blocks[h_].preds.size() != 1) return;
-        Replacements replace(f_.insts.size());
-        auto& insts = f_.blocks[h_].insts;
-        std::size_t phis = 0;
-        while (f_.insts[insts[phis]].op == Op::Phi) {
-            replace.set(insts[phis], f_.extras[f_.insts[insts[phis]].extra]);
-            ++phis;
-        }
-        insts.erase(insts.begin(), insts.begin() + static_cast<std::ptrdiff_t>(phis));
-        replace.apply(f_);
+        copies_.clear();
     }
 };
 
 class Inversion : BlockCopy {
 public:
-    Inversion(Function& f, const Loop& loop, const std::vector<std::uint8_t>& single)
-        : BlockCopy(f, loop.header, single), loop_(loop) {}
+    using BlockCopy::BlockCopy;
+    using BlockCopy::repair;
 
-    // The blocks an inversion adds, for the loops around this one.
+    // The blocks the last inversion added, for the loops around it.
     std::uint32_t preheader = none;
     std::uint32_t entry_copy = none;
 
-    bool run() {
-        if (!suitable()) return false;
+    bool run(const Loop& loop) {
+        if (!suitable(loop)) return false;
         // One value per phi from outside.
-        preheader = make_preheader(f_, loop_);
-        copy(preheader, none);
-        entry_copy = e_;
-        repair();
-        drop_phis();
+        preheader = make_preheader(f_, loop);
+        entry_copy = copy(loop.header, preheader, none);
         return true;
     }
 
 private:
-    const Loop& loop_;
-
-    bool suitable() const {
-        const auto& head = f_.blocks[h_];
+    bool suitable(const Loop& loop) const {
+        const auto h = loop.header;
+        const auto& head = f_.blocks[h];
         if (head.entry != none || !head.image_start || head.succs.size() != 2) return false;
         const auto& branch = f_.insts[head.insts.back()];
         if (branch.op != Op::Branch || branch.operands[0] == none) return false;
-        const bool first = loop_.in_body[head.succs[0]] != 0;
-        const bool second = loop_.in_body[head.succs[1]] != 0;
+        const bool first = loop.in_body[head.succs[0]] != 0;
+        const bool second = loop.in_body[head.succs[1]] != 0;
         if (first == second) return false;
         const auto on = head.succs[first ? 0 : 1];
-        if (on == h_ || f_.blocks[on].preds.size() != 1 || f_.blocks[on].entry != none) return false;
+        if (on == h || f_.blocks[on].preds.size() != 1 || f_.blocks[on].entry != none) return false;
         std::size_t ops = 0;
         bool budget = false;
         for (const auto id : head.insts) {
@@ -462,7 +482,7 @@ private:
             if (!plain(in)) return false;
             if (in.op != Op::Const && ++ops > head_limit) return false;
         }
-        return !table_shape(f_, loop_, branch);
+        return !table_shape(f_, loop, branch);
     }
 };
 
@@ -477,7 +497,7 @@ constexpr std::uint64_t thread_copies = 24;  // copies in one function
 // then on a constant.
 class Threading : BlockCopy {
 public:
-    Threading(Function& f, std::uint32_t block, const std::vector<std::uint8_t>& single) : BlockCopy(f, block, single) {}
+    Threading(Function& f, std::uint32_t block, const std::vector<std::uint8_t>& single) : BlockCopy(f, single), h_(block) {}
 
     // Copies the block for its first predecessor that decides its branch.
     bool run(const Cfg& cfg) {
@@ -506,15 +526,16 @@ public:
             if (!known(branch.operands[0], k, 0)) continue;
             const auto home = cfg.idom[h_];
             if (home == cfg.root) return false;
-            copy(p, home);
+            copy(h_, p, home);
             repair();
-            drop_phis();
             return true;
         }
         return false;
     }
 
 private:
+    const std::uint32_t h_;
+
     // The value of `v` when the block is entered from predecessor `k`.
     std::optional<std::uint64_t> known(std::uint32_t v, std::uint32_t k, unsigned depth) const {
         const auto& in = f_.insts[v];
@@ -546,12 +567,12 @@ bool invert_loops(Function& f, Counts& counts) {
     if (loops.empty()) return false;
     const auto single = single_definitions(f);
     bool any = false;
+    Inversion inversion(f, single);
     // The innermost first. An inversion adds blocks and moves no other loop's
     // header: the loops around it have the new blocks too.
     for (std::size_t k = 0; k < loops.size(); ++k) {
         const auto h = loops[k].header;
-        Inversion inversion(f, loops[k], single);
-        if (!inversion.run()) continue;
+        if (!inversion.run(loops[k])) continue;
         ++counts["loop.inverted"];
         any = true;
         for (std::size_t other = k + 1; other < loops.size(); ++other) {
@@ -565,6 +586,8 @@ bool invert_loops(Function& f, Counts& counts) {
             }
         }
     }
+    // Once for all of them: a function can have many loops.
+    inversion.repair();
     return any;
 }
 

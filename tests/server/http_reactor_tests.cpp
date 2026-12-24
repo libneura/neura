@@ -12,6 +12,7 @@
 #include <csignal>
 #include <cstdio>
 #include <ctime>
+#include <fstream>
 #include <future>
 #include <iostream>
 #include <latch>
@@ -679,6 +680,71 @@ void lent_buffers() {
     server.wait_until([](const auto& stats) { return stats.exchanges <= 16; }, "idle connections kept buffers");
     check(server.stats().connections >= 600, "the idle connections are gone");
     for (const auto& client : idle) plain(client, "/again");
+}
+
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define NEURA_TEST_SANITIZED 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
+#define NEURA_TEST_SANITIZED 1
+#endif
+#endif
+
+// Of this process, its share of what it has mapped.
+std::size_t resident_kib() {
+    std::ifstream rollup("/proc/self/smaps_rollup");
+    for (string line; std::getline(rollup, line);) {
+        if (line.starts_with("Pss:")) return std::stoul(line.substr(4));
+    }
+    throw std::runtime_error("no resident size");
+}
+
+// Bursts of requests on connections that stay leave no more memory each time,
+// though the loop has another thread for each.
+void memory_after_bursts() {
+    constexpr std::size_t count = 1200;
+    rlimit files{};
+    check(::getrlimit(RLIMIT_NOFILE, &files) == 0, "no descriptor limit");
+    if (files.rlim_cur < 2 * count + 100) {
+        files.rlim_cur = files.rlim_max;
+        check(files.rlim_max >= 2 * count + 100 && ::setrlimit(RLIMIT_NOFILE, &files) == 0, "too few descriptors");
+    }
+    ListenerLimits limits;
+    limits.connections = 2 * count;
+    Server server([](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        if (head.target == "/long") std::this_thread::sleep_for(5ms); // The loop goes to another thread.
+        answer(writer, head.target);
+    }, 1, limits);
+    std::vector<Client> clients;
+    for (std::size_t i = 0; i < count; ++i) clients.emplace_back(server.port());
+    server.wait_until([](const auto& stats) { return stats.connections == count; }, "not all connected");
+    const auto start = resident_kib();
+    const auto settled = [&] {
+        server.wait_until([](const auto& stats) { return stats.exchanges <= 16; }, "buffers stayed after a burst");
+        std::this_thread::sleep_for(30ms);
+    };
+    const string field = "X-Long: " + string(7000, 'x') + "\r\n\r\n";
+    const auto burst = [&] {
+        for (std::size_t i = 0; i < count; ++i) {
+            clients[i].send(string("GET ") + (i == 0 ? "/long" : "/short") + " HTTP/1.1\r\nHost: test\r\n" + field);
+        }
+        for (std::size_t i = 0; i < count; ++i) clients[i].expect(ok(i == 0 ? "/long" : "/short"), "in a burst");
+        settled();
+    };
+    burst();
+    const auto before = resident_kib();
+    for (int i = 0; i < 12; ++i) burst();
+    const auto after = resident_kib();
+    clients.clear();
+    server.wait_until([](const auto& stats) { return stats.connections == 0; }, "a closed connection stayed");
+    const auto closed = resident_kib();
+#ifndef NEURA_TEST_SANITIZED // Those keep freed memory on purpose.
+    const auto sizes = std::to_string(start) + ", " + std::to_string(before) + ", " + std::to_string(after) + ", " + std::to_string(closed) + " KiB";
+    check(after < before + 8 * 1024 && closed < before + 8 * 1024, "memory grew with the bursts: " + sizes);
+    check(before < start + 12 * 1024, "memory stayed after a burst: " + sizes);
+#else
+    (void)start, (void)before, (void)after, (void)closed;
+#endif
 }
 
 void churn() {
@@ -1545,6 +1611,7 @@ int main(int argc, char** argv) {
         {"failures and closes", failures_and_closes},
         {"head timeouts", head_timeouts},
         {"lent buffers", lent_buffers},
+        {"memory after bursts", memory_after_bursts},
         {"churn", churn},
         {"bounded threads and slots", bounded_threads_and_slots},
         {"shutdown", shutdown},

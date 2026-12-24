@@ -542,6 +542,52 @@ NEURA_TEST(tier3, a_remainder_by_a_power_of_two_that_only_zero_tests_read_become
     check_equal(ir.count_of("fold.remainder-test"), std::uint64_t{2}, "the two rewrites are counted");
 }
 
+NEURA_TEST(tier3, an_op_with_the_constant_that_changes_nothing_is_its_operand) {
+    struct Case {
+        Opcode op;
+        std::uint64_t constant;
+    };
+    const Case cases[] = {{Opcode::Add, 0}, {Opcode::AddWrapping, 0}, {Opcode::Subtract, 0}, {Opcode::SubtractWrapping, 0},
+                          {Opcode::BitOr, 0}, {Opcode::BitXor, 0}, {Opcode::ShiftLeft, 0}, {Opcode::ShiftRight, 0},
+                          {Opcode::Multiply, 1}, {Opcode::Divide, 1}, {Opcode::BitAnd, 0xffffffff}};
+    const auto fails_with_a_state = [](Opcode op) {
+        return op != Opcode::AddWrapping && op != Opcode::SubtractWrapping && op != Opcode::BitOr && op != Opcode::BitXor &&
+               op != Opcode::BitAnd;
+    };
+    for (const auto& c : cases) {
+        for (const bool is_signed : {false, true}) {
+            // The claim, over every 8-bit value.
+            lift::Instruction small;
+            small.op = c.op;
+            small.width = 8;
+            small.is_signed = is_signed;
+            for (std::uint64_t x = 0; x < 256; ++x) {
+                bool failed = false;
+                check(lift::evaluate(small, x, c.constant & 0xff, failed) == x && !failed, "the op gives its operand back");
+            }
+            Straight s(2, 32);
+            auto& ir = s.ir;
+            const auto x = s.entry.slot[0];
+            const auto y = s.entry.slot[1];
+            const auto fails = fails_with_a_state(c.op);
+            const auto state = fails ? s.state : t3::none;
+            const auto same = ir.lift(s.body, c.op, is_signed, x, ir.konst(s.body, c.constant), fails, state);
+            const auto reader = ir.lift(s.body, Opcode::BitXor, false, same, y);
+            // Another constant is left.
+            const auto other = ir.lift(s.body, c.op, is_signed, y, ir.konst(s.body, 3), fails, state);
+            ir.state(1, s.entry.counter, {{0, reader}, {1, other}});
+            end_straight(s);
+            ir.expect_valid("before");
+            d3::simplify(ir.f, ir.counts);
+            ir.expect_valid("after folding");
+            check_equal(ir.f.insts[reader].operands[0], x, "the reader reads the operand");
+            check_equal(ir.block_of(same), t3::none, "the op is gone");
+            check(ir.block_of(other) != t3::none && ir.f.insts[other].operands[0] == y, "with another constant it stays");
+            check_equal(ir.count_of("copy.identity"), std::uint64_t{1}, "one copy is counted");
+        }
+    }
+}
+
 NEURA_TEST(tier3, a_float_op_on_constants_folds_in_the_default_environment_and_not_in_another) {
     const auto build = [](std::unique_ptr<Straight>& s, std::uint32_t& add_id) {
         s = std::make_unique<Straight>(2, 32);
@@ -3396,7 +3442,7 @@ NEURA_TEST(tier3, an_inverted_nest_keeps_every_value_where_its_paths_meet) {
     }
     check(inverted >= 3, "the program's loops are inverted: " + std::to_string(inverted));
     for (const auto after : {1U, 7U}) {
-        for (const auto* mode : {"nest", "search", "last", "none", "fail"}) {
+        for (const auto* mode : {"nest", "search", "last", "none", "chain", "fail"}) {
             nvm::TierCache cache(image, native_options(after, true));
             const auto label = std::string(mode) + " after " + std::to_string(after);
             compare_with_tier_0(image, cache, label, {mode, "9"});
@@ -3407,6 +3453,26 @@ NEURA_TEST(tier3, an_inverted_nest_keeps_every_value_where_its_paths_meet) {
             }
         }
     }
+}
+
+NEURA_TEST(tier3, inverting_many_loops_writes_each_state_a_few_times_at_most) {
+    // Eight loops in a row: a repair for each loop on its own would write
+    // the states after them once per loop.
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "loop-inversion.nra"});
+    nvm::TierCache cache(image, native_options());
+    run_captured(image, limits_at(2, &cache), std::nullopt, {"chain", "9"});
+    bool many = false;
+    for (auto& built : build_all(image, cache)) {
+        if (!built.result.program) continue;
+        auto& f = built.result.program->ir;
+        d3::Counts counts;
+        const auto before = f.states.size();
+        if (!d3::invert_loops(f, counts)) continue;
+        many = many || counts["loop.inverted"] >= 8;
+        check(f.states.size() <= 3 * before, "states " + std::to_string(before) + " to " + std::to_string(f.states.size()));
+    }
+    check(many, "one function has all eight loops inverted");
 }
 
 // --- Branches decided before their paths join --------------------------------------------------------------

@@ -966,6 +966,21 @@ private:
         return best;
     }
 
+    // Where a value that nothing reads between `lo` (exclusive) and `hi`
+    // (inclusive) goes to memory. In a loop that starts in between, that is
+    // the loop's first position: from any later one, every back edge would
+    // have to load the register again that the loop starts with.
+    Pos spill_position(Pos lo, Pos hi) const {
+        const Pos best = split_position(lo, hi);
+        if (best == kNever) return best;
+        const auto b = block_containing(best);
+        for (const auto& loop : loops_) {  // outer loops first
+            const Pos head = start_[loop.header];
+            if (head > lo && head < best && std::binary_search(loop.body.begin(), loop.body.end(), b)) return head;
+        }
+        return best;
+    }
+
     // Splits interval `id` at `pos`, which lies strictly inside it, and
     // returns the part from `pos` on.
     std::uint32_t split(std::uint32_t id, Pos pos) {
@@ -1363,7 +1378,7 @@ private:
         }
         const Pos last = last_use_before(intervals_[a], gap);
         const Pos lo = last == kNever ? intervals_[a].start() : std::max(intervals_[a].start(), last);
-        const auto spilled = split(a, split_position(lo, gap));
+        const auto spilled = split(a, spill_position(lo, gap));
         intervals_[spilled].spilled = true;
     }
 

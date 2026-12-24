@@ -382,6 +382,59 @@ void stored_once_test() {
     expect(stores_in_loop == 0, "stored once: the loop stores no kept value, since its stack location already holds it");
 }
 
+// A value that a loop reads between two stretches that need every
+// register, and that is last read before the loop where the loop is skipped, right
+// before its head: it goes to memory at the head and not inside, so that the
+// back edge loads nothing for the head.
+void spilled_at_the_head_test() {
+    Builder b;
+    const auto entry = b.block(), enter = b.block(), skip = b.block(), body = b.block(1), back = b.block(1), out = b.block(),
+               join = b.block();
+    b.edge(entry, enter);
+    b.edge(entry, skip);
+    b.edge(enter, body);
+    b.edge(back, body);
+    b.edge(body, back);
+    b.edge(body, out);
+    b.edge(skip, join);
+    b.edge(out, join);
+    const auto v = b.gpr(), x0 = b.gpr(), x = b.gpr(), x1 = b.gpr(), merged = b.gpr();
+    b.inst(entry, {reg(v)}, {});
+    b.inst(entry, {reg(x0)}, {});
+    b.inst(entry, {}, {reg(v)});
+    b.phi(body, x, {x0, x1});
+    b.inst(body, {}, {reg(x)});
+    const auto every_register = [&] {
+        std::vector<Operand> all;
+        for (int i = 0; i < 10; ++i) {
+            const auto t = b.gpr();
+            b.inst(body, {reg(t)}, {});
+            all.push_back(reg(t));
+        }
+        b.inst(body, {}, all);
+    };
+    every_register();
+    b.inst(body, {}, {reg(v)});
+    every_register();
+    b.inst(body, {reg(x1)}, {});
+    b.phi(join, merged, {v, x1});
+    b.inst(join, {}, {reg(merged)});
+    const auto a = verified(b.f, "spilled at the head");
+    if (a.blocks.size() != 7) return;
+    std::size_t loads = 0;
+    const auto count = [&](const std::vector<Move>& moves) {
+        for (const auto& m : moves) loads += m.vreg == v.id && m.from.kind != LocKind::Reg ? 1 : 0;
+    };
+    for (const auto block : {body, back}) {
+        for (const auto& inst : a.blocks[block].insts) {
+            count(inst.before);
+            count(inst.after);
+        }
+        for (const auto& moves : a.blocks[block].edges) count(moves);
+    }
+    expect(loads == 1, "spilled at the head: the loop loads the value " + std::to_string(loads) + " times and reads it once");
+}
+
 // Values that only a frame state and the code after a loop read must not take
 // registers that the values the loop computes with need: eight state-only phis
 // and one phi the body reads through a memory operand (so it has no register
@@ -2334,6 +2387,7 @@ int main(int argc, char** argv) {
     inner_loop_first_test();
     loop_carried_test();
     stored_once_test();
+    spilled_at_the_head_test();
     state_only_phis_leave_the_loop_registers_test();
     phis_in_memory_share_a_slot_test(RegClass::Gpr);
     phis_in_memory_share_a_slot_test(RegClass::Xmm);

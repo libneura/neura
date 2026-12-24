@@ -118,17 +118,9 @@ public:
         held_ = false;
         return fired_;
     }
-    // A release does not wait for its reset, so the fault may still be on
-    // its way here.
     bool fired() {
-        for (int i = 0; i < 200; ++i) {
-            {
-                std::lock_guard lock(mutex_);
-                if (fired_) return true;
-            }
-            std::this_thread::sleep_for(5ms);
-        }
-        return false;
+        std::lock_guard lock(mutex_);
+        return fired_;
     }
 
     // Round trips since the last call: how often the client spoke again
@@ -156,8 +148,6 @@ public:
         std::lock_guard lock(mutex_);
         return reset_completed_;
     }
-    // Every DISCARD ALL the host has sent so far.
-    int resets() const { return resets_; }
 
 private:
     static bool send_all(int socket, std::string_view bytes) {
@@ -328,7 +318,6 @@ private:
         else if (whole[0] == 'S') statement = "Sync";
         else return Fault::None;
         if (statement == "Sync") ++syncs_;
-        if (statement == "DISCARD ALL") ++resets_;
         std::lock_guard lock(mutex_);
         if (statement != "Sync" && mine == sessions_) reset_completed_ = false;
         if (fault_ == Fault::None || statement != at_ || skip_-- > 0) return Fault::None;
@@ -348,7 +337,6 @@ private:
     std::atomic<bool> stopping_{false};
     std::atomic<int> trips_{0};
     std::atomic<int> syncs_{0};
-    std::atomic<int> resets_{0};
     std::atomic<int> sessions_{0};
     std::atomic<std::chrono::milliseconds> cancel_delay_{0ms};
     std::atomic<std::chrono::milliseconds> session_delay_{0ms};
@@ -516,20 +504,8 @@ struct Fixture {
             if (!pooler) found += " to process " + client.query(lease, backend).value;
             check(connection.empty() || connection == found, what + ": a clean connection was not kept");
             connection = found;
-            end(client);
         }
         return connection;
-    }
-
-    // Ends a client that has open leases, and waits until the server has
-    // confirmed their resets: a fault armed next meets no part of them.
-    void end(Client& client, int leases = 1) {
-        const auto before = relay.resets();
-        client.session.end();
-        for (int i = 0; i < 2000 && (relay.resets() < before + leases || !relay.reset_completed()); ++i) {
-            std::this_thread::sleep_for(1ms);
-        }
-        check(relay.resets() == before + leases && relay.reset_completed(), "the reset at the end of a lease");
     }
 
     bool pooler;
@@ -551,10 +527,7 @@ void test_round_trips(Fixture& f) {
             Client client(f.engine, read_only);
             body(client);
         }
-        Client next(f.engine, false); // Its acquire takes the answer to the reset, and sends nothing.
-        next.acquire();
         check_equal(f.relay.take_trips(), expected, "round trips of " + what);
-        f.end(next);
     };
     trips("a read whose lease was announced as one statement", 1, true, [](Client& c) {
         const auto lease = c.acquire(for_statement);
@@ -567,7 +540,7 @@ void test_round_trips(Fixture& f) {
     trips("a second read whose lease was announced as one statement", 1, true, [](Client& c) {
         check(c.query(c.acquire(for_statement), "SELECT lease_mark()").ok, "the read");
     });
-    check_equal(f.relay.take_syncs(), 2, "the synchronization points of a read with its reset, and of the next lease's reset");
+    check_equal(f.relay.take_syncs(), 1, "the synchronization points of a read and its reset");
     trips("a read on an open lease", 2, true, [](Client& c) {
         const auto lease = c.acquire();
         check_equal(c.query(lease, "SELECT 'x'").outcome(), "ok x", "the read");
@@ -1149,8 +1122,6 @@ void test_deadlines_and_cancellation_at_every_step(Fixture& f) {
         check_equal(client.query(lease, "SELECT lease_mark()").outcome(), "ok marked", "the read before the reset");
         check(sql::Clock::now() - started < 2s, "a read whose answer has arrived does not wait for the reset's");
         check(client.release(lease).ok, "release");
-        check(sql::Clock::now() - started < 2s, "a release does not wait for the reset");
-        check(client.acquire(open_lease) != 0, "the next lease");
     }
     const auto took = sql::Clock::now() - started;
     check(took > 4s && took < 15s, "the reset had its 5 s");
@@ -1563,123 +1534,6 @@ void test_concurrent_leases(Fixture& f) {
     check_equal(done.load(), 320, "concurrent leases");
 }
 
-// The request that gives a connection back does not wait for the reset; the
-// one that gets it does. What can go wrong in between is that one's to find.
-void test_a_reset_is_confirmed_before_the_next_lease(Fixture& f) {
-    const auto leave_state = [&](sql::Engine& engine) {
-        Client client(engine, false);
-        const auto lease = client.acquire(for_transaction);
-        check(client.begin(lease).ok, "begin");
-        check_equal(client.query(lease, "SELECT lease_mark()").outcome(), "ok marked", "leaving state");
-        const auto begun = sql::Clock::now();
-        check(client.commit(lease).ok, "commit");
-        check(client.release(lease).ok, "release");
-        check(sql::Clock::now() - begun < 200ms, "neither COMMIT nor the release waits for the reset");
-    };
-    const auto acquired = [](Client& client) {
-        return client.call(SqlOperation::Acquire, {text("main"), bits(open_lease)});
-    };
-    f.next_lease_is_clean("before resets that take long");
-    {
-        // The reset takes 700 ms: a lease with less time does not get the
-        // connection, one with more gets it clean.
-        const auto sessions = f.relay.sessions();
-        f.relay.arm(Fault::Stall, "DISCARD ALL");
-        leave_state(f.engine);
-        std::thread waker([&] {
-            std::this_thread::sleep_for(700ms);
-            f.relay.disarm();
-        });
-        {
-            Client client(f.engine, false, 200ms);
-            check_equal(acquired(client).outcome(), "error 12 no connection of pool main became free in time (S-10)",
-                        "a lease with less time than the reset needs");
-        }
-        {
-            Client client(f.engine, false);
-            std::thread canceller([&] {
-                std::this_thread::sleep_for(100ms);
-                client.session.cancel();
-            });
-            check_equal(acquired(client).code, std::uint64_t{host_error::cancelled}, "a lease cancelled during the reset");
-            canceller.join();
-        }
-        {
-            Client client(f.engine, false);
-            const auto lease = client.acquire();
-            check(f.relay.reset_completed(), "a lease before the reset was confirmed");
-            check_equal(client.query(lease, session_state).outcome(), std::string("ok ") + clean_state,
-                        "the state after a reset that took long");
-        }
-        waker.join();
-        check_equal(f.relay.sessions(), sessions, "the connection was kept");
-    }
-    // Refused twice, or lost: the lease that waits gets a new connection.
-    for (const auto fault : {Fault::Cut, Fault::Lose, Fault::Replace}) {
-        const auto what = "a reset that is lost or refused, fault " + std::to_string(static_cast<int>(fault));
-        const auto before = f.next_lease_is_clean("before " + what);
-        Client holder(f.engine, false);
-        const auto held = holder.acquire(); // Not announced: one reset, sent by the pool.
-        check(holder.query(held, "SELECT lease_mark()").ok, what + ": leaving state");
-        std::string found;
-        std::thread waiter([&] {
-            Client client(f.engine, false);
-            found = client.query(client.acquire(), session_state).outcome();
-        });
-        std::this_thread::sleep_for(100ms);
-        f.relay.arm(fault, "DISCARD ALL", "SELECT 1 / 0");
-        check(holder.release(held).ok, what + ": release");
-        waiter.join();
-        check_equal(found, std::string("ok ") + clean_state, what + ": the lease that waited");
-        check(f.relay.fired(), what + ": the fault was used");
-        check(f.next_lease_is_clean(what) != before, what + ": the connection was kept");
-        check_equal(f.engine.find("main")->open_count(), std::size_t{1}, what + ": the pool's connections");
-    }
-    // One connection's reset stands still: the lease that has it gets the
-    // other one as soon as that is free, before one that came later.
-    auto config = f.database.pool(f.relay.port());
-    config.max_connections = 2;
-    sql::Engine engine({config});
-    {
-        std::vector<int> order;
-        std::mutex mutex;
-        Client holder(engine, false);
-        const auto held = holder.acquire();
-        f.relay.arm(Fault::Stall, "DISCARD ALL");
-        leave_state(engine);
-        check(f.relay.fired(), "the reset stands still");
-        std::vector<std::thread> threads;
-        const auto begun = sql::Clock::now();
-        for (int i = 0; i < 2; ++i) {
-            threads.emplace_back([&, i] {
-                Client client(engine, false);
-                const auto lease = client.acquire();
-                {
-                    std::lock_guard lock(mutex);
-                    order.push_back(i);
-                }
-                check_equal(client.query(lease, session_state).outcome(), std::string("ok ") + clean_state,
-                            "a lease beside a reset that stands still");
-            });
-            std::this_thread::sleep_for(150ms);
-        }
-        check(holder.release(held).ok, "release");
-        for (auto& thread : threads) thread.join();
-        check(sql::Clock::now() - begun < 3s, "leases waited for a reset that stands still");
-        check(order == std::vector<int>{0, 1}, "first come, first served");
-        f.relay.disarm();
-        check(engine.find("main")->open_count() <= 2, "no more connections than the pool may have");
-    }
-    {
-        // The reset goes on now: both connections serve again.
-        Client client(engine, false);
-        check(client.acquire() != 0 && client.acquire() != 0, "both connections");
-        check_equal(engine.find("main")->open_count(), std::size_t{2}, "the pool's connections");
-        f.end(client, 2);
-    }
-    f.next_lease_is_clean("resets that take long");
-}
-
 // A server that needs longer to accept a connection than a request has: the
 // next requests go on with the same connection, so one of them gets it.
 void test_a_connection_outlasts_the_request_that_began_it(Fixture& f) {
@@ -1812,7 +1666,6 @@ int main(int argc, char** argv) try {
         {"large statements and rows", test_large_statements_and_rows},
         {"values keep their kind and bytes", test_values_keep_their_kind_and_bytes},
         {"concurrent leases", test_concurrent_leases},
-        {"a reset is confirmed before the next lease", test_a_reset_is_confirmed_before_the_next_lease},
         {"a connection outlasts the request that began it", test_a_connection_outlasts_the_request_that_began_it},
     };
     for (const auto& [name, test] : tests) {

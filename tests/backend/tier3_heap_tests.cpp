@@ -735,7 +735,7 @@ NEURA_TEST(tier3, a_clock_read_in_the_turns_of_a_copy_loop_is_made_there) {
                 return std::pair{execution.heap_snapshot(), event.kind};
             };
             check(after(2) == after(0), label + ", as a request: the heap is tier 0's");
-            for (std::uint64_t read = 1024; read < whole.steps; read += 1024) {
+            for (std::uint64_t read = t3::clock_interval; read < whole.steps; read += t3::clock_interval) {
                 for (std::uint64_t limit = read - 40; limit < read + 40; limit += 7) {
                     same_as_tier_0(image, cache, label + ", as a request with " + std::to_string(limit) + " steps", arguments,
                                    [&](nvm::RunLimits& limits) {

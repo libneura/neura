@@ -2045,13 +2045,19 @@ private:
             // An inline text slice (tier3_emit's text_slice) takes six.
             const bool slice = in.op == Op::FastOp && (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::TextSlice) &&
                                in.count == 3;
+            // So do the text of an integer (int_text) and a join of up to
+            // four texts (concat_text).
+            const auto fast_kind = static_cast<t3::FastOpKind>(in.op == Op::FastOp ? in.imm & 0xFFU : 0U);
+            const bool small_text = in.op == Op::FastOp &&
+                                    ((fast_kind == t3::FastOpKind::IntText && ((in.imm >> 40) & 0xFFU) != 0) ||
+                                     (fast_kind == t3::FastOpKind::ConcatText && in.count <= 4));
             // An inline empty list (tier3_emit's empty_list) takes four.
             const bool empty_list = in.op == Op::FastOp &&
                                     (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::AllocEmptyCollection) &&
                                     in.count == 0 && ((in.imm >> 40) & 1U) != 0;
             const auto temps = in.op == Op::AllocObject ? 4U
                              : in.op == Op::Append      ? 3U
-                             : slice                    ? 6U
+                             : slice || small_text      ? 6U
                              : empty_list               ? 4U
                                                         : 1U;
             if (f_.states[in.state].caller != t3::none) {

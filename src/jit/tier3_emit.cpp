@@ -3122,10 +3122,13 @@ private:
             a_.mov(S64, d, scratch);
             check_heap();
         };
-        if (inline_text_slice(ia, step) || inline_empty_list(ia, step)) {
+        if (inline_text_slice(ia, step) || inline_empty_list(ia, step) || inline_int_text(ia, step) ||
+            inline_concat_text(ia, step)) {
             // The common case in machine code; anything else is the call.
             const auto helper = a_.label();
             if (inline_empty_list(ia, step)) empty_list(ia, step, d, helper);
+            else if (inline_int_text(ia, step)) int_text(ia, step, d, helper);
+            else if (inline_concat_text(ia, step)) concat_text(ia, step, d, helper);
             else text_slice(ia, step, d, helper);
             check_heap();
             a_.bind(done);
@@ -3149,7 +3152,29 @@ private:
     // keep the call.
     bool inline_text_slice(const mir::InstAllocation& ia, const Step& step) const {
         return (step.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::TextSlice) && step.arguments == 3 &&
-               ia.temps_gpr.size() >= 6 && !t3::concurrent_variant(f_.variant) && H::allocator_largest() >= 128;
+               inline_text(ia);
+    }
+
+    // Whether a fast op may make a text of up to 104 bytes
+    // inline (allocate_text).
+    bool inline_text(const mir::InstAllocation& ia) const {
+        return ia.temps_gpr.size() >= 6 && !t3::concurrent_variant(f_.variant) && H::allocator_largest() >= 128;
+    }
+
+    // IntText (FastOpKind) of an integer inline: magnitudes below 2^32,
+    // under allocate_text's conditions.
+    bool inline_int_text(const mir::InstAllocation& ia, const Step& step) const {
+        const auto kind = (step.imm >> 40) & 0xFFU;
+        const auto width = (step.imm >> 48) & 0xFFU;
+        return (step.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::IntText) && step.arguments == 1 &&
+               (kind == 1 || kind == 2) && (width == 8 || width == 16 || width == 32 || width == 64) && inline_text(ia);
+    }
+
+    // ConcatText (FastOpKind) of two to four texts inline, under
+    // allocate_text's conditions for the whole.
+    bool inline_concat_text(const mir::InstAllocation& ia, const Step& step) const {
+        return (step.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::ConcatText) && step.arguments >= 2 &&
+               step.arguments <= 4 && inline_text(ia);
     }
 
     // AllocEmptyCollection (FastOpKind) of a list inline: the fast op's
@@ -3217,31 +3242,12 @@ private:
 
     void text_slice(const mir::InstAllocation& ia, const Step& step, Gpr d, Label miss) {
         namespace o3 = nvm::tier3::offsets;
-        // A slice charges more cells than the small-object allowance
-        // (object_limit) reserves for its handle: it ends the allowance.
-        discard_object_limit();
-        // The largest payload inline: a 24-byte header plus 104 bytes is the
-        // 128-byte class, below which the classes are 8 bytes apart.
-        constexpr std::uint64_t max_inline = 128 - H::inline_data_offset();
-        static_assert(H::inline_data_offset() == 24);
         const Gpr e{ia.temps_gpr.at(0)}, s{ia.temps_gpr.at(1)}, n{ia.temps_gpr.at(2)};
         const Gpr h{ia.temps_gpr.at(3)}, page{ia.temps_gpr.at(4)}, w{ia.temps_gpr.at(5)};
-        const auto type = static_cast<std::uint32_t>((step.imm >> 8) & 0xFFFFFFFFU);
         load(e, ia.uses[0]);
         load(s, ia.uses[1]);
         load(n, ia.uses[2]);
-        a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
-        a_.jcc(Cond::e, miss);
-        // The source: a text entry through the flat table.
-        a_.alu(Alu::cmp, S64, e, Mem::at(context, o3::flat_capacity));
-        a_.jcc(Cond::ae, miss);
-        a_.mov(S64, scratch, Mem::at(context, o3::flat_handles));
-        a_.mov(S64, e, Mem::at(scratch, e, 8, 0));
-        a_.test(S64, e, e);
-        a_.jcc(Cond::e, miss);
-        a_.alu(Alu::cmp, S8, Mem::at(e, static_cast<std::int32_t>(H::kind_offset())),
-               imm32(static_cast<std::uint8_t>(nvm::EntryKind::Text)));
-        a_.jcc(Cond::ne, miss);
+        find_text(e, miss);
         // start <= end <= length, both on code point boundaries.
         a_.alu(Alu::cmp, S64, s, n);
         a_.jcc(Cond::a, miss);
@@ -3261,6 +3267,86 @@ private:
         }
         a_.alu(Alu::sub, S64, n, s);  // n: the slice's length
         a_.alu(Alu::add, S64, s, scratch);  // s: its first byte
+        allocate_text(step, e, n, h, page, w, miss);
+        // The bytes: e is the slice's data. Whole words, then the last
+        // word again (overlapping); below eight bytes, two overlapping
+        // halves or single bytes. Nothing outside either range is read or
+        // written.
+        {
+            const auto small = a_.label();
+            const auto words = a_.label();
+            const auto copied = a_.label();
+            a_.alu(Alu::cmp, S64, n, Imm32{8});
+            a_.jcc(Cond::b, small);
+            a_.alu(Alu::xor_, S32, page, page);
+            a_.bind(words);
+            a_.mov(S64, w, Mem::at(s, page, 1, 0));
+            a_.mov(S64, Mem::at(e, page, 1, 0), w);
+            a_.alu(Alu::add, S64, page, Imm32{8});
+            a_.lea(S64, w, Mem::at(page, 8));
+            a_.alu(Alu::cmp, S64, w, n);
+            a_.jcc(Cond::be, words);
+            a_.mov(S64, w, Mem::at(s, n, 1, -8));
+            a_.mov(S64, Mem::at(e, n, 1, -8), w);
+            a_.jmp(copied);
+            a_.bind(small);
+            const auto tiny = a_.label();
+            a_.alu(Alu::cmp, S64, n, Imm32{4});
+            a_.jcc(Cond::b, tiny);
+            a_.mov(S32, w, Mem::at(s));
+            a_.mov(S32, page, Mem::at(s, n, 1, -4));
+            a_.mov(S32, Mem::at(e), w);
+            a_.mov(S32, Mem::at(e, n, 1, -4), page);
+            a_.jmp(copied);
+            // One to three: the first, the middle and the last byte.
+            a_.bind(tiny);
+            a_.test(S64, n, n);
+            a_.jcc(Cond::e, copied);
+            a_.movzx(S32, w, S8, Mem::at(s));
+            a_.mov(S8, Mem::at(e), w);
+            a_.mov(S64, page, n);
+            a_.shift(Shift::shr, S64, page, Imm8{1});
+            a_.movzx(S32, w, S8, Mem::at(s, page, 1, 0));
+            a_.mov(S8, Mem::at(e, page, 1, 0), w);
+            a_.movzx(S32, w, S8, Mem::at(s, n, 1, -1));
+            a_.mov(S8, Mem::at(e, n, 1, -1), w);
+            a_.bind(copied);
+        }
+        count_text(n, page, w);
+        a_.mov(S64, d, h);
+    }
+
+    // The text entry of the handle in `e` through the flat table, else
+    // `miss`. `scratch` is destroyed.
+    void find_text(Gpr e, Label miss) {
+        namespace o3 = nvm::tier3::offsets;
+        a_.alu(Alu::cmp, S64, e, Mem::at(context, o3::flat_capacity));
+        a_.jcc(Cond::ae, miss);
+        a_.mov(S64, scratch, Mem::at(context, o3::flat_handles));
+        a_.mov(S64, e, Mem::at(scratch, e, 8, 0));
+        a_.test(S64, e, e);
+        a_.jcc(Cond::e, miss);
+        a_.alu(Alu::cmp, S8, Mem::at(e, static_cast<std::int32_t>(H::kind_offset())),
+               imm32(static_cast<std::uint8_t>(nvm::EntryKind::Text)));
+        a_.jcc(Cond::ne, miss);
+    }
+
+    // A new text of the fast op's result type with n bytes, at most 104, for
+    // the caller to write at `e`; h: its handle. Otherwise `miss` before
+    // anything is written. Keeps n; page, w and `scratch` are destroyed. The
+    // caller counts it with count_text.
+    void allocate_text(const Step& step, Gpr e, Gpr n, Gpr h, Gpr page, Gpr w, Label miss) {
+        namespace o3 = nvm::tier3::offsets;
+        const auto type = static_cast<std::uint32_t>((step.imm >> 8) & 0xFFFFFFFFU);
+        // A text charges more cells than the small-object allowance
+        // (object_limit) reserves for its handle: it ends the allowance.
+        discard_object_limit();
+        // The largest payload inline: a 24-byte header plus 104 bytes is the
+        // 128-byte class, below which the classes are 8 bytes apart.
+        constexpr std::uint64_t max_inline = 128 - H::inline_data_offset();
+        static_assert(H::inline_data_offset() == 24);
+        a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
+        a_.jcc(Cond::e, miss);
         a_.alu(Alu::cmp, S64, n, imm32(max_inline));
         a_.jcc(Cond::a, miss);
         // 1 + n cells fit before the next collection.
@@ -3354,50 +3440,12 @@ private:
         a_.shift(Shift::shl, S64, w, Imm8{static_cast<std::uint8_t>(H::page_cells_shift())});
         a_.alu(Alu::add, S64, w, imm32(H::page_count(0)));
         a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_counts_offset())), w);
-        // The bytes: e is the slice's data. Whole words, then the last
-        // word again (overlapping); below eight bytes, two overlapping
-        // halves or single bytes. Nothing outside either range is read or
-        // written.
-        {
-            const auto small = a_.label();
-            const auto words = a_.label();
-            const auto copied = a_.label();
-            a_.alu(Alu::cmp, S64, n, Imm32{8});
-            a_.jcc(Cond::b, small);
-            a_.alu(Alu::xor_, S32, page, page);
-            a_.bind(words);
-            a_.mov(S64, w, Mem::at(s, page, 1, 0));
-            a_.mov(S64, Mem::at(e, page, 1, 0), w);
-            a_.alu(Alu::add, S64, page, Imm32{8});
-            a_.lea(S64, w, Mem::at(page, 8));
-            a_.alu(Alu::cmp, S64, w, n);
-            a_.jcc(Cond::be, words);
-            a_.mov(S64, w, Mem::at(s, n, 1, -8));
-            a_.mov(S64, Mem::at(e, n, 1, -8), w);
-            a_.jmp(copied);
-            a_.bind(small);
-            const auto tiny = a_.label();
-            a_.alu(Alu::cmp, S64, n, Imm32{4});
-            a_.jcc(Cond::b, tiny);
-            a_.mov(S32, w, Mem::at(s));
-            a_.mov(S32, page, Mem::at(s, n, 1, -4));
-            a_.mov(S32, Mem::at(e), w);
-            a_.mov(S32, Mem::at(e, n, 1, -4), page);
-            a_.jmp(copied);
-            // One to three: the first, the middle and the last byte.
-            a_.bind(tiny);
-            a_.test(S64, n, n);
-            a_.jcc(Cond::e, copied);
-            a_.movzx(S32, w, S8, Mem::at(s));
-            a_.mov(S8, Mem::at(e), w);
-            a_.mov(S64, page, n);
-            a_.shift(Shift::shr, S64, page, Imm8{1});
-            a_.movzx(S32, w, S8, Mem::at(s, page, 1, 0));
-            a_.mov(S8, Mem::at(e, page, 1, 0), w);
-            a_.movzx(S32, w, S8, Mem::at(s, n, 1, -1));
-            a_.mov(S8, Mem::at(e, n, 1, -1), w);
-            a_.bind(copied);
-        }
+    }
+
+    // The cells of a text of n bytes that allocate_text made, and the
+    // counts of it. page and w are destroyed.
+    void count_text(Gpr n, Gpr page, Gpr w) {
+        namespace o3 = nvm::tier3::offsets;
         // The cells and their peak, then the statistics.
         a_.mov(S64, page, Mem::at(context, o3::live_cells));
         a_.mov(S64, w, Mem::at(page));
@@ -3415,6 +3463,128 @@ private:
         a_.mov(S64, page, Mem::at(context, o3::text_counters));
         a_.alu(Alu::add, S64, Mem::at(page, 0), Imm32{1});
         a_.alu(Alu::add, S64, Mem::at(page, 8), n);
+    }
+
+    // The decimal digits of an integer. s: the magnitude, below 2^32.
+    void int_text(const mir::InstAllocation& ia, const Step& step, Gpr d, Label miss) {
+        const Gpr e{ia.temps_gpr.at(0)}, s{ia.temps_gpr.at(1)}, n{ia.temps_gpr.at(2)};
+        const Gpr h{ia.temps_gpr.at(3)}, page{ia.temps_gpr.at(4)}, w{ia.temps_gpr.at(5)};
+        const bool is_signed = ((step.imm >> 40) & 0xFFU) == 2;
+        const auto width = static_cast<unsigned>((step.imm >> 48) & 0xFFU);
+        const auto size = width == 64 ? S64 : S32;
+        // The value in `size` bits.
+        const auto value = [&](Gpr to) {
+            load(to, ia.uses[0]);
+            if (width >= 32) return;
+            const auto from = width == 8 ? S8 : S16;
+            if (is_signed) a_.movsx(S32, to, from, to);
+            else a_.movzx(S32, to, from, to);
+        };
+        value(s);
+        if (is_signed) {
+            const auto positive = a_.label();
+            a_.test(size, s, s);
+            a_.jcc(Cond::ns, positive);
+            a_.neg(size, s);
+            a_.bind(positive);
+        }
+        if (width == 64) {
+            a_.mov(S64, w, s);
+            a_.shift(Shift::shr, S64, w, Imm8{32});
+            a_.jcc(Cond::ne, miss);
+        } else {
+            a_.mov(S32, s, s);
+        }
+        // n: ten, less one for each power of ten above the magnitude.
+        a_.alu(Alu::xor_, S32, w, w);
+        for (std::uint32_t power = 10;; power *= 10) {
+            a_.alu(Alu::cmp, S32, s, imm32(power));
+            a_.alu(Alu::adc, S32, w, Imm32{0});
+            if (power == 1'000'000'000) break;
+        }
+        a_.mov(S32, n, Imm32{10});
+        a_.alu(Alu::sub, S32, n, w);
+        if (is_signed) {
+            value(w);
+            a_.shift(Shift::shr, size, w, Imm8{static_cast<std::uint8_t>(width == 64 ? 63 : 31)});
+            a_.alu(Alu::add, S64, n, w);
+        }
+        allocate_text(step, e, n, h, page, w, miss);
+        count_text(n, page, w);
+        if (is_signed) {
+            const auto positive = a_.label();
+            value(w);
+            a_.test(size, w, w);
+            a_.jcc(Cond::ns, positive);
+            a_.mov(S8, Mem::at(e), Imm32{'-'});
+            a_.bind(positive);
+        }
+        // Two digits at a time from the last: r / 10 = r * 103 >> 10 below
+        // 100, and the bytes '0' + r / 10 and '0' + r % 10 are the word
+        // 256 r - 2559 (r / 10) + 0x3030.
+        const auto two = [&](Gpr r) {
+            a_.imul(S32, scratch, r, Imm32{103});
+            a_.shift(Shift::shr, S32, scratch, Imm8{10});
+            a_.imul(S32, scratch, scratch, Imm32{-2559});
+            a_.shift(Shift::shl, S32, r, Imm8{8});
+            a_.lea(S32, r, Mem::at(r, scratch, 1, 0x3030));
+            a_.mov(S16, Mem::at(e, n, 1, -2), r);
+        };
+        const auto more = a_.label();
+        const auto last = a_.label();
+        const auto one = a_.label();
+        const auto written = a_.label();
+        a_.bind(more);
+        a_.alu(Alu::cmp, S32, s, Imm32{100});
+        a_.jcc(Cond::b, last);
+        // w: s / 100, exact below 2^32.
+        a_.mov_constant(scratch, 0x51EB851FU);
+        a_.mov(S64, w, s);
+        a_.imul(S64, w, scratch);
+        a_.shift(Shift::shr, S64, w, Imm8{37});
+        a_.imul(S32, scratch, w, Imm32{100});
+        a_.alu(Alu::sub, S32, s, scratch);
+        two(s);
+        a_.mov(S32, s, w);
+        a_.alu(Alu::sub, S64, n, Imm32{2});
+        a_.jmp(more);
+        a_.bind(last);
+        a_.alu(Alu::cmp, S32, s, Imm32{10});
+        a_.jcc(Cond::b, one);
+        two(s);
+        a_.jmp(written);
+        a_.bind(one);
+        a_.alu(Alu::add, S32, s, Imm32{'0'});
+        a_.mov(S8, Mem::at(e, n, 1, -1), s);
+        a_.bind(written);
+        a_.mov(S64, d, h);
+    }
+
+    void concat_text(const mir::InstAllocation& ia, const Step& step, Gpr d, Label miss) {
+        const Gpr e{ia.temps_gpr.at(0)}, s{ia.temps_gpr.at(1)}, n{ia.temps_gpr.at(2)};
+        const Gpr h{ia.temps_gpr.at(3)}, page{ia.temps_gpr.at(4)}, w{ia.temps_gpr.at(5)};
+        // At most four lengths, each of a text: the sum does not wrap.
+        a_.alu(Alu::xor_, S32, n, n);
+        for (std::uint32_t i = 0; i < step.arguments; ++i) {
+            load(s, ia.uses[i]);
+            find_text(s, miss);
+            a_.alu(Alu::add, S64, n, Mem::at(s, static_cast<std::int32_t>(H::length_offset())));
+        }
+        allocate_text(step, e, n, h, page, w, miss);
+        count_text(n, page, w);
+        for (std::uint32_t i = 0; i < step.arguments; ++i) {
+            const auto empty = a_.label();
+            load(s, ia.uses[i]);
+            a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::flat_handles));
+            a_.mov(S64, s, Mem::at(scratch, s, 8, 0));
+            a_.mov(S64, w, Mem::at(s, static_cast<std::int32_t>(H::length_offset())));
+            a_.test(S64, w, w);
+            a_.jcc(Cond::e, empty);
+            a_.mov(S64, s, Mem::at(s, static_cast<std::int32_t>(H::data_offset())));
+            copy_bytes(e, s, w);
+            a_.alu(Alu::add, S64, e, w);
+            a_.bind(empty);
+        }
         a_.mov(S64, d, h);
     }
 

@@ -502,15 +502,16 @@ NEURA_TEST(tier3, inline_allocations_and_appends_leave_the_heap_the_reference_le
 // length: every short length, start and end leaves the heap tier 0 leaves,
 // the bytes next to the slice included (tests/backend/tier3/slices.nra). A
 // slice's block is always a fresh one, so source and target never overlap.
-NEURA_TEST(tier3, inline_slices_leave_the_heap_the_reference_leaves_word_for_word) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "slices.nra"});
-    for (const std::uint64_t cells : {std::uint64_t{1} << 26, std::uint64_t{12000}}) {
+void small_texts_leave_the_heap_of_tier_0(const Environment& environment, const std::string& program, std::uint64_t few,
+                                          std::uint64_t made) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / program});
+    for (const std::uint64_t cells : {std::uint64_t{1} << 26, few}) {
         auto reference_limits = heap_limits(0);
         reference_limits.max_heap_cells = cells;
         const auto reference = heap_after(image, reference_limits);
         std::uint64_t interpreted = 0;
         in_each_mode([&] {
-            const auto label = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter") +
+            const auto label = program + ": " + std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter") +
                                " with " + std::to_string(cells) + " cells";
             nvm::TierCache cache(image, heap_options());
             auto limits = heap_limits(2, &cache);
@@ -522,11 +523,21 @@ NEURA_TEST(tier3, inline_slices_leave_the_heap_the_reference_leaves_word_for_wor
             check(differ.first == actual.first.end(),
                   label + ": the heaps differ at word " + std::to_string(differ.first - actual.first.begin()));
             const auto fast = cache.statistics().native.fast_allocations;
-            if (nvm::Heap::native_allocation()) check(fast > 800, label + ": most slices took the fast path");
+            if (nvm::Heap::native_allocation()) check(fast > made, label + ": most texts took the fast path");
             if (heap_mode == nvm::TierOptions::Tier3::Interp) interpreted = fast;
             else check_equal(fast, interpreted, label + ": the fast path ran as often as on the IR interpreter");
         });
     }
+}
+
+NEURA_TEST(tier3, inline_slices_leave_the_heap_the_reference_leaves_word_for_word) {
+    small_texts_leave_the_heap_of_tier_0(environment, "slices.nra", 12000, 800);
+}
+
+// So does the text of every integer width and a join of a few short texts
+// (tests/backend/tier3/small-texts.nra).
+NEURA_TEST(tier3, inline_integer_texts_and_joins_leave_the_heap_the_reference_leaves_word_for_word) {
+    small_texts_leave_the_heap_of_tier_0(environment, "small-texts.nra", 120000, 10000);
 }
 
 // --- Copy loops ---------------------------------------------------------------------------

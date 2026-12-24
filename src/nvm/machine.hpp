@@ -1213,6 +1213,9 @@ public:
     DebugSnapshot debug_snapshot() const;
     std::vector<DebugValue> debug_children(std::uint32_t type, std::uint64_t handle,
                                            std::size_t start = 0, std::size_t count = 100) const;
+    // Tests only: how many kernel arguments were passed as a view into the
+    // heap entry instead of a packed copy.
+    std::uint64_t debug_kernel_views_in_place() const;
 
     // The most tasks that were live at once, counting the root. Zero for a
     // serial image.

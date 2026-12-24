@@ -250,11 +250,6 @@ FrameLocation trap_location(const Trap& trap, const nvr::Image& image) {
     return frame_location(image, frames);
 }
 
-// Kernel arguments passed as a view into the heap entry instead of a packed
-// copy, over the life of the process. Read by tests only; it decides nothing.
-// Tests declare it themselves, so the public headers do not name it.
-std::atomic<std::uint64_t> kernel_views_in_place{0};
-
 namespace {
 
 struct Fault {
@@ -2719,6 +2714,7 @@ public:
     DebugPosition debug_position() const;
     DebugSnapshot debug_snapshot() const;
     DebugValue debug_value(std::uint32_t type, std::uint64_t bits, bool initialized) const;
+    std::uint64_t debug_kernel_views_in_place() const { return kernel_scratch_.views_in_place; }
     std::vector<DebugValue> debug_children(std::uint32_t type, std::uint64_t handle,
                                            std::size_t start, std::size_t count) const;
 
@@ -6498,6 +6494,16 @@ private:
         const auto cells = Heap::text_cells(bytes.size());
         ensure_heap_cells(cells, "allocation of ", temporary_roots);
         return insert_allocation(heap_.create_text(kind, type_index, bytes), cells);
+    }
+
+    // As allocate(), for an object with all its fields. The roots name the
+    // references among them.
+    std::uint64_t allocate_object(std::uint32_t layout, std::span<const std::uint64_t> fields,
+                                  std::span<const std::uint64_t> temporary_roots) {
+        if (heap_.last_handle() >= limits_.max_handles) fault(TrapKind::HandleLimit);
+        const auto cells = 1 + static_cast<std::uint64_t>(fields.size());
+        ensure_heap_cells(cells, "allocation of ", temporary_roots);
+        return insert_allocation(heap_.create_object(layout, fields), cells);
     }
 
     // As allocate(), for an array or list of one-byte elements whose bytes
@@ -22354,16 +22360,17 @@ private:
     const kernels::Binding& kernel_binding(std::uint32_t index) {
         if (kernel_bindings_.size() != image_.kernels.size()) kernel_bindings_.resize(image_.kernels.size());
         auto& slot = kernel_bindings_[index];
-        if (!slot.info) {
+        if (!slot) {
             const auto& entry = image_.kernels[index];
             const auto* info = kernels::find_kernel(entry.name, entry.abi_version);
             if (!info) fault(TrapKind::InvalidCompletion, "no kernel " + entry.name);
-            slot = kernels::plan_binding(*info);
-            if (slot.problem || info->param_count > detail::max_kernel_params) {
+            const auto& binding = kernels::binding_of(*info);
+            if (binding.problem || info->param_count > detail::max_kernel_params) {
                 fault(TrapKind::InvalidCompletion, "kernel " + entry.name + " has no binding");
             }
+            slot = &binding;
         }
-        return slot;
+        return *slot;
     }
 
     // Charges a kernel's declared steps before it runs, with the limit check
@@ -22398,12 +22405,14 @@ private:
     }
 
     std::uint64_t run_kernel(const nvr::Exit& exit, const std::vector<std::uint64_t>& args) {
-        return detail::invoke_kernel(image_, heap_, kernel_binding(exit.immediate), kernel_buffers_, exit, args,
+        return detail::invoke_kernel(image_, heap_, kernel_binding(exit.immediate), kernel_scratch_, exit, args,
             [&](auto h, auto t) { return typed_entry(h, t); },
             [&](auto cost) { charge_kernel_steps(cost); },
-            [&](auto t) { return collection_width(t); },
             [&](auto&&... values) { return allocate_text(std::forward<decltype(values)>(values)...); },
-            [&](auto&& item, auto roots) { return allocate(std::move(item), roots); },
+            [&](auto t, auto bytes, auto roots) {
+                return allocate_byte_collection(EntryKind::List, t, bytes, roots);
+            },
+            [&](auto layout, auto fields, auto roots) { return allocate_object(layout, fields, roots); },
             [&](auto... values) { fault(values...); });
     }
 
@@ -22679,8 +22688,8 @@ private:
     // Kernel exits: each KERN entry's binding, and the argument and output
     // buffers they reuse, one per kernel parameter.
 
-    std::vector<kernels::Binding> kernel_bindings_;
-    std::vector<std::vector<std::uint8_t>> kernel_buffers_;
+    std::vector<const kernels::Binding*> kernel_bindings_;
+    detail::KernelScratch kernel_scratch_;
     // Tier 1 (tier1_steps.inc): the cache, its owner when the run has its own, and
     // the buffers of a tier step: input values, lowered output values, the
     // lowered block's registers, and each wired output lane's source.
@@ -23696,6 +23705,7 @@ std::optional<std::array<std::uint64_t,3>> Execution::completed_plain_i64_tree(
 std::string Execution::dump_tasks(TaskDumpFormat format) const { return state_->dump_tasks(format); }
 DebugPosition Execution::debug_position() const { return state_->debug_position(); }
 DebugSnapshot Execution::debug_snapshot() const { return state_->debug_snapshot(); }
+std::uint64_t Execution::debug_kernel_views_in_place() const { return state_->debug_kernel_views_in_place(); }
 std::vector<DebugValue> Execution::debug_children(std::uint32_t type, std::uint64_t handle,
                                                   std::size_t start, std::size_t count) const {
     return state_->debug_children(type, handle, start, count);

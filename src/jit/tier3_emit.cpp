@@ -2888,6 +2888,8 @@ private:
         case Kind::FastOp: return fast_op(inst, ia, step);
         case Kind::TextEqual: return text_equal(ia);
         case Kind::TextKernel: return text_kernel(inst, ia, step);
+        case Kind::TextRun: return text_run(ia, step);
+        case Kind::RunByte: return run_byte(ia, step);
         default: break;
         }
         throw EmitError("an unknown machine instruction");
@@ -3733,6 +3735,207 @@ private:
         count_cells(1, live, keep_live_ptr ? storage : scratch);
         if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), Imm32{1});
         check_heap();
+        a_.bind(done);
+    }
+
+    // The turns of a copy loop at once (Op::TextRun): every condition first,
+    // then, with nothing left that can fail but growing the list, the charge,
+    // the list's words, the cells and the bytes.
+    void text_run(const mir::InstAllocation& ia, const Step& step) {
+        namespace o3 = nvm::tier3::offsets;
+        const auto i = gpr(ia.uses[0]);
+        const auto end = gpr(ia.uses[1]);
+        const auto list = gpr(ia.uses[2]);
+        const auto text = gpr(ia.uses[3]);
+        const auto d = gpr(ia.defs[0]);
+        const Gpr n{ia.temps_gpr.at(0)}, live{ia.temps_gpr.at(1)}, t{ia.temps_gpr.at(2)};
+        const auto group = t3::run_group(step.imm);
+        const auto charge = t3::run_charge(step.imm);
+        if (group == 0 || (group & (group - 1)) != 0 || charge == 0) throw EmitError("a run of turns of an odd size");
+        const auto none = a_.label();
+        const auto done = a_.label();
+        cold_.push_back([this, none, done, d, i] {
+            a_.bind(none);
+            if (d != i) a_.mov(S32, d, i);
+            a_.jmp(done);
+        });
+        // n: the bytes of the whole turns from an index of at least 0.
+        a_.mov(S32, n, end);
+        a_.alu(Alu::sub, S32, n, i);
+        a_.jcc(Cond::le, none);
+        a_.test(S32, i, i);
+        a_.jcc(Cond::s, none);
+        if (group != 1) {
+            a_.alu(Alu::and_, S32, n, Imm32{-static_cast<std::int32_t>(group)});
+            a_.jcc(Cond::e, none);
+        }
+        a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
+        a_.jcc(Cond::e, none);
+        // They are in the text.
+        a_.mov(S32, t, i);
+        a_.alu(Alu::add, S64, t, n);
+        a_.alu(Alu::cmp, S64, t, Mem::at(text, static_cast<std::int32_t>(H::length_offset())));
+        a_.jcc(Cond::a, none);
+        // The list holds bytes, and is no region's (NVR 1.7), which counts
+        // stack cells.
+        a_.test(S8, Mem::at(list, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::region_entry_flag()});
+        a_.jcc(Cond::ne, none);
+        a_.alu(Alu::cmp, S8, Mem::at(list, static_cast<std::int32_t>(H::storage_width_offset())), Imm32{1});
+        a_.jcc(Cond::ne, none);
+        // The cells fit below the collection threshold.
+        a_.mov(S64, live, Mem::at(context, o3::live_cells));
+        a_.mov(S64, live, Mem::at(live));
+        a_.mov(S64, scratch, Mem::at(context, o3::next_collection));
+        a_.mov(S64, scratch, Mem::at(scratch));
+        a_.alu(Alu::sub, S64, scratch, live);
+        a_.jcc(Cond::b, none);
+        a_.alu(Alu::cmp, S64, scratch, n);
+        a_.jcc(Cond::b, none);
+        // t: the charge, which fits the room with what follows (as a Budget).
+        if (t3::task_variant(f_.variant)) {
+            // The steps must not carry into the polls.
+            const auto turns = t3::packed::kernel_steps / t3::packed::steps(charge);
+            a_.alu(Alu::cmp, S64, n, imm32(turns * group));
+            a_.jcc(Cond::a, none);
+        }
+        a_.mov(S64, t, n);
+        if (group != 1) a_.shift(Shift::shr, S64, t, Imm8{static_cast<std::uint8_t>(std::countr_zero(group))});
+        if (!simm32(charge)) throw EmitError("a turn's charge out of range");
+        a_.imul(S64, t, t, imm32(charge));
+        const auto after = static_cast<std::uint64_t>(step.index) + pending_;
+        if (after <= 0x7FFFFFFFULL) {
+            a_.lea(S64, scratch, Mem::at(counter, t, 1, static_cast<std::int32_t>(after)));
+        } else {
+            a_.mov_constant(scratch, after);
+            a_.alu(Alu::add, S64, scratch, counter);
+            a_.alu(Alu::add, S64, scratch, t);
+        }
+        if (ia.uses.size() > 4) {
+            a_.alu(Alu::add, S64, scratch, gpr(ia.uses[4]));
+            a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::K));
+        }
+        check_room(none);
+        // The list grows as an append grows it, until they fit.
+        const auto retry = a_.label();
+        const auto grow = a_.label();
+        a_.bind(retry);
+        a_.mov(S64, scratch, Mem::at(list, static_cast<std::int32_t>(H::count_offset())));
+        a_.alu(Alu::add, S64, scratch, n);
+        a_.alu(Alu::cmp, S64, scratch, Mem::at(list, static_cast<std::int32_t>(H::list_capacity_offset())));
+        a_.jcc(Cond::a, grow);
+        cold_.push_back([this, grow, retry, list] {
+            a_.bind(grow);
+            call_saving(nvm::tier3::offsets::grow_list, [&] { a_.mov(S64, x64::rsi, list); });
+            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
+            a_.jcc(Cond::e, retry);
+            a_.jmp(exception_exit_);
+        });
+        a_.alu(Alu::add, S64, counter, t);
+        a_.mov(S64, Mem::at(list, static_cast<std::int32_t>(H::count_offset())), scratch);
+        a_.alu(Alu::add, S64, Mem::at(list, static_cast<std::int32_t>(H::list_version_offset())), n);
+        dirty_row(list);
+        // The bytes take from what small allocations share, whose allowance
+        // ends.
+        discard_object_limit();
+        a_.alu(Alu::add, S64, live, n);
+        a_.mov(S64, t, Mem::at(context, o3::live_cells));
+        a_.mov(S64, Mem::at(t), live);
+        a_.mov(S64, t, Mem::at(context, o3::peak_cells));
+        const auto kept = a_.label();
+        a_.alu(Alu::cmp, S64, Mem::at(t), live);
+        a_.jcc(Cond::ae, kept);
+        a_.mov(S64, Mem::at(t), live);
+        a_.bind(kept);
+        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), n);
+        // From t to live, n bytes that do not overlap.
+        a_.mov(S64, live, scratch);
+        a_.alu(Alu::sub, S64, live, n);
+        a_.alu(Alu::add, S64, live, Mem::at(list, static_cast<std::int32_t>(H::data_offset())));
+        a_.mov(S32, t, i);
+        a_.alu(Alu::add, S64, t, Mem::at(text, static_cast<std::int32_t>(H::data_offset())));
+        copy_bytes(live, t, n);
+        check_heap();
+        // The registers of the uses may be the result's.
+        a_.alu(Alu::add, S32, n, i);
+        a_.mov(S32, d, n);
+        a_.bind(done);
+    }
+
+    // Copies n >= 1 bytes from `from` to `to`, which do not overlap: the first
+    // and the last word of a size that covers n, or 16 bytes at a time. n
+    // keeps its value; `scratch` and xmm15 are destroyed.
+    void copy_bytes(Gpr to, Gpr from, Gpr n) {
+        const auto done = a_.label();
+        const auto below8 = a_.label();
+        const auto below4 = a_.label();
+        const auto long_run = a_.label();
+        const auto ends = [&](Size size, std::int32_t bytes) {
+            a_.mov(size, scratch, Mem::at(from));
+            a_.mov(size, Mem::at(to), scratch);
+            a_.mov(size, scratch, Mem::at(from, n, 1, -bytes));
+            a_.mov(size, Mem::at(to, n, 1, -bytes), scratch);
+        };
+        a_.alu(Alu::cmp, S64, n, Imm32{8});
+        a_.jcc(Cond::b, below8);
+        a_.alu(Alu::cmp, S64, n, Imm32{16});
+        a_.jcc(Cond::a, long_run);
+        ends(S64, 8);
+        a_.jmp(done);
+        a_.bind(below8);
+        a_.alu(Alu::cmp, S64, n, Imm32{4});
+        a_.jcc(Cond::b, below4);
+        ends(S32, 4);
+        a_.jmp(done);
+        a_.bind(below4);
+        a_.movzx(S32, scratch, S8, Mem::at(from));
+        a_.mov(S8, Mem::at(to), scratch);
+        a_.alu(Alu::cmp, S64, n, Imm32{1});
+        a_.jcc(Cond::e, done);
+        a_.movzx(S32, scratch, S16, Mem::at(from, n, 1, -2));
+        a_.mov(S16, Mem::at(to, n, 1, -2), scratch);
+        a_.jmp(done);
+        a_.bind(long_run);
+        const auto loop = a_.label();
+        const Xmm x = x64::xmm15;
+        a_.alu(Alu::xor_, S32, scratch, scratch);
+        a_.alu(Alu::sub, S64, n, Imm32{16});
+        a_.bind(loop);
+        a_.movups(x, Mem::at(from, scratch, 1, 0));
+        a_.movups(Mem::at(to, scratch, 1, 0), x);
+        a_.alu(Alu::add, S64, scratch, Imm32{16});
+        a_.alu(Alu::cmp, S64, scratch, n);
+        a_.jcc(Cond::b, loop);
+        a_.movups(x, Mem::at(from, n, 1, 0));
+        a_.movups(Mem::at(to, n, 1, 0), x);
+        a_.alu(Alu::add, S64, n, Imm32{16});
+        a_.bind(done);
+    }
+
+    void run_byte(const mir::InstAllocation& ia, const Step& step) {
+        const auto run = gpr(ia.uses[0]);
+        const auto i = gpr(ia.uses[1]);
+        const auto text = gpr(ia.uses[2]);
+        const auto d = gpr(ia.defs[0]);
+        const Gpr t{ia.temps_gpr.at(0)};
+        const auto old = a_.label();
+        const auto done = a_.label();
+        a_.alu(Alu::cmp, S32, run, i);
+        a_.jcc(Cond::e, old);
+        // t: the turn whose byte the slot has, the last one or, where the
+        // reference makes one append-run of them, the first.
+        a_.mov(S32, t, run);
+        a_.alu(Alu::sub, S32, t, imm32(t3::byte_group(step.imm)));
+        if (const auto batch = t3::byte_batch(step.imm); batch != 0) {
+            a_.mov(S32, scratch, run);
+            a_.alu(Alu::sub, S32, scratch, i);
+            a_.alu(Alu::cmp, S32, scratch, imm32(batch));
+            a_.cmov(Cond::ae, S32, t, i);
+        }
+        a_.alu(Alu::add, S64, t, Mem::at(text, static_cast<std::int32_t>(H::data_offset())));
+        a_.movzx(S32, d, S8, Mem::at(t, static_cast<std::int32_t>(t3::byte_place(step.imm))));
+        a_.jmp(done);
+        a_.bind(old);
+        load(d, ia.uses[3]);
         a_.bind(done);
     }
 
@@ -4648,8 +4851,8 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
                     "LoadLength", "LoadData", "LoadStorage", "LoadElement", "LoadVersion", "LoadGlobal", "Select",
                     "StoreField", "StoreElement", "StoreGlobal", "Widen", "AllocObject", "Append", "Convert",
                     "KernelLoad", "KernelAdd", "Canon", "Sqrt", "Abs", "RotateRight", "ResultWord", "TextEqual", "TextKernel",
-                    "FastOp", "LoopBound", "HostReady", "FrameEnter", "FrameLeave"};
-                static_assert(std::size(kind_names) == static_cast<std::size_t>(Kind::FrameLeave) + 1,
+                    "FastOp", "LoopBound", "HostReady", "FrameEnter", "FrameLeave", "TextRun", "RunByte"};
+                static_assert(std::size(kind_names) == static_cast<std::size_t>(Kind::RunByte) + 1,
                               "one name for every step kind");
                 const auto text = mir::describe(lowered.function, allocation, [&](std::uint32_t op) {
                     const auto& step = lowered.steps[op];

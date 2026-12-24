@@ -219,6 +219,61 @@ bool append_inline(Context& context, std::uint64_t entry, std::uint64_t value, b
     return true;
 }
 
+// The turns of the copy loop `in` (Op::TextRun) from `index`, all at once: the
+// index after them, or `index` when it makes none. `used`: C + (K -
+// context.K) + P.
+std::uint64_t text_run_inline(Context& context, const Inst& in, std::uint64_t list, std::uint64_t text, std::uint64_t index,
+                              std::uint64_t end, std::uint64_t used, bool tasks, bool* failed) {
+#if defined(NEURA_HEAP_ANNOTATE_LISTS)
+    // As append_inline.
+    static_cast<void>(context);
+    static_cast<void>(in);
+    static_cast<void>(list);
+    static_cast<void>(text);
+    static_cast<void>(end);
+    static_cast<void>(used);
+    static_cast<void>(tasks);
+    static_cast<void>(failed);
+    return index;
+#endif
+    const auto first = static_cast<std::int32_t>(static_cast<std::uint32_t>(index));
+    const auto last = static_cast<std::int32_t>(static_cast<std::uint32_t>(end));
+    if (context.fast_allocation == 0 || first < 0 || last <= first) return index;
+    const auto group = run_group(in.imm);
+    const auto turns = static_cast<std::uint64_t>(last - first) / group;
+    const auto n = turns * group;
+    if (n == 0) return index;
+    const auto start = static_cast<std::uint64_t>(first);
+    if (start + n > load(text + Heap::length_offset(), 8)) return index;
+    if ((load(list + Heap::flags_offset(), 1) & Heap::region_entry_flag()) != 0) return index;
+    if (load(list + Heap::storage_width_offset(), 1) != 1) return index;
+    const auto live = *context.live_cells;
+    const auto next = *context.next_collection;
+    if (live > next || n > next - live) return index;
+    const auto charge = turns * run_charge(in.imm);
+    if (tasks ? turns > packed::kernel_steps / packed::steps(run_charge(in.imm)) || !packed::fits(used + charge, context.room)
+              : used + charge > context.room) {
+        return index;
+    }
+    const auto count = load(list + Heap::count_offset(), 8);
+    while (count + n > load(list + Heap::list_capacity_offset(), 8)) {
+        if (context.heap_functions.grow_list == nullptr) return index;
+        context.heap_functions.grow_list(&context, reinterpret_cast<void*>(list));
+        if (context.status != static_cast<std::uint32_t>(NativeStatus::Ok)) {
+            *failed = true;
+            return index;
+        }
+    }
+    std::memcpy(reinterpret_cast<void*>(load(list + Heap::data_offset(), 8) + count),
+                reinterpret_cast<const void*>(load(text + Heap::data_offset(), 8) + start), static_cast<std::size_t>(n));
+    store(list + Heap::count_offset(), 8, count + n);
+    store(list + Heap::list_version_offset(), 8, load(list + Heap::list_version_offset(), 8) + n);
+    *context.live_cells = live + n;
+    if (*context.peak_cells < live + n) *context.peak_cells = live + n;
+    context.fast_appends += n;
+    return start + n;
+}
+
 // The IR interpreter (docs/runtime/NVM.md, "Execution tiers"). It does for
 // each op what native code does, through the same helpers: values are in an
 // array, the frame is written only by WriteBack, Return and the endings.
@@ -585,6 +640,34 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 if (status == Status::Trapped) return {Outcome::Trapped, 0};
                 if (status == Status::Exception) return {Outcome::Exception, 0};
                 values[id] = result;
+                break;
+            }
+            case Op::TextRun: {
+                const auto list = values[fn.extras[in.extra]];
+                const auto kernel = in.operands[1] == none ? 0 : operand(1) - context.K;
+                bool failed = false;
+                values[id] = text_run_inline(context, in, list, values[fn.extras[in.extra + 1]], operand(2), operand(3),
+                                             operand(0) + kernel + in.aux, task_variant(fn.variant), &failed);
+                if (failed) return {Outcome::Exception, 0};
+                if (values[id] != operand(2)) {
+                    dirty_row(list);
+                    if (fn.check_heap) helpers.check_heap(&context);
+                }
+                break;
+            }
+            case Op::RunCounter:
+                values[id] = operand(0) + (operand(1) - operand(2)) / run_group(in.imm) * run_charge(in.imm);
+                break;
+            case Op::RunByte: {
+                const auto run = operand(0);
+                const auto start = operand(1);
+                if (run == start) {
+                    values[id] = operand(3);
+                    break;
+                }
+                const auto batch = byte_batch(in.imm);
+                const auto turn = batch != 0 && run - start >= batch ? start : run - byte_group(in.imm);
+                values[id] = load(load(operand(2) + Heap::data_offset(), 8) + turn + byte_place(in.imm), 1);
                 break;
             }
             case Op::Widen:

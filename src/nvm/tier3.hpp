@@ -239,7 +239,45 @@ enum class Op : std::uint8_t {
     // inlined return.
     FrameEnter,
     FrameLeave,
+    // The turns of a loop that copies bytes of a text to the end of a list,
+    // done at once (docs/runtime/NVM.md, "Copy loops"). It stands in the
+    // loop's head after its Budget. operands[0] = C, operands[1] = K (none
+    // without inline kernels), operands[2] = the loop's index i, operands[3]
+    // = its end; extras: the checked list entry and the checked text (or
+    // bytes) entry; imm: run_spec; aux = P, as a Budget's. The value is the
+    // index after the turns it made: either every whole turn from i to the
+    // end or, when one of its conditions does not hold (they are those under
+    // which no turn could collect, trap or reach a limit), none, and the
+    // loop's own code makes them. It is no safepoint and commits nothing:
+    // it leaves the frame at a later arrival at the same head. A
+    // RunCounter follows it at once.
+    TextRun,
+    // C after the TextRun operands[1] of index operands[2]: operands[0] plus
+    // the charge of its turns. imm as the TextRun's.
+    RunCounter,
+    // The byte a turn's read of element i + k left in its slot after the
+    // TextRun operands[0] of index operands[1] over the text entry
+    // operands[2]; operands[3], the slot's value before, when no turn was
+    // made. imm: byte_spec. Pure (a text's bytes never change).
+    RunByte,
 };
+
+// TextRun and RunCounter: the blocks (Variant::Tasks: and polls) of a turn,
+// and the bytes it appends.
+constexpr std::uint64_t run_spec(std::uint32_t charge, std::uint32_t group) {
+    return charge | (std::uint64_t{group} << 32);
+}
+constexpr std::uint64_t run_charge(std::uint64_t spec) { return spec & 0xFFFFFFFFU; }
+constexpr std::uint64_t run_group(std::uint64_t spec) { return spec >> 32; }
+// RunByte: the byte's place in its turn, the bytes of a turn, and the length
+// from which the reference makes the turns as one append-run, which reads the
+// first turn's bytes only (0: it never does).
+constexpr std::uint64_t byte_spec(std::uint32_t place, std::uint32_t group, std::uint32_t batch) {
+    return place | (std::uint64_t{group} << 8) | (std::uint64_t{batch} << 16);
+}
+constexpr std::uint64_t byte_place(std::uint64_t spec) { return spec & 0xFFU; }
+constexpr std::uint64_t byte_group(std::uint64_t spec) { return (spec >> 8) & 0xFFU; }
+constexpr std::uint64_t byte_batch(std::uint64_t spec) { return spec >> 16; }
 
 enum class FastOpKind : std::uint8_t {
     TextSlice = 1,

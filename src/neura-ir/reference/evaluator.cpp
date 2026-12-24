@@ -29,8 +29,10 @@
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <unordered_map>
 #include <limits>
 #include <span>
+#include <string_view>
 #include <sstream>
 #include <utility>
 
@@ -56,19 +58,35 @@ struct Format {
     bool is_signed;
 };
 
+// A name of up to seven characters as one number, its length in the low byte,
+// so that comparing two names is comparing two numbers. Longer names all give
+// zero, which no name of the evaluator's tables has.
+constexpr U64 packed(std::string_view name) {
+    if (name.size() > 7) return 0;
+    U64 result = 0;
+    for (const char c : name) result = result << 8 | static_cast<unsigned char>(c);
+    return result << 8 | name.size();
+}
+
 // The evaluator keeps its own table rather than sharing the compiler's.
 std::optional<Format> format_of(const IrType& type) {
-    static const std::map<std::string, Format, std::less<>> formats{
-        {"int8", {8, true}},   {"int16", {16, true}},   {"int32", {32, true}},   {"int64", {64, true}},
-        {"uint8", {8, false}}, {"uint16", {16, false}}, {"uint32", {32, false}}, {"uint64", {64, false}},
-        {"int", {32, true}},   {"byte", {8, false}},
-    };
     if (type.kind == TypeKind::Char) return Format{32, false};
     if (type.kind != TypeKind::Integer) {
         return {};
     }
-    const auto found = formats.find(type.name);
-    return found == formats.end() ? std::nullopt : std::optional{found->second};
+    switch (packed(type.name)) {
+    case packed("int8"): return Format{8, true};
+    case packed("int16"): return Format{16, true};
+    case packed("int"):
+    case packed("int32"): return Format{32, true};
+    case packed("int64"): return Format{64, true};
+    case packed("byte"):
+    case packed("uint8"): return Format{8, false};
+    case packed("uint16"): return Format{16, false};
+    case packed("uint32"): return Format{32, false};
+    case packed("uint64"): return Format{64, false};
+    default: return {};
+    }
 }
 
 // An exact integer as sign and magnitude. `wide` marks a magnitude of at least
@@ -186,7 +204,8 @@ struct Frame {
 Value bool_value(bool value) {
     Value result;
     result.kind = Value::Kind::Bool;
-    result.type = {TypeKind::Bool, "bool", no_symbol, {}};
+    result.type.kind = TypeKind::Bool;
+    result.type.name = "bool";
     result.boolean = value;
     return result;
 }
@@ -376,6 +395,7 @@ private:
     std::map<SymbolId, std::vector<const IrNode*>> field_initializers_;
     std::map<SymbolId, std::vector<const IrNode*>> reference_fields_;
     std::map<SymbolId, std::vector<SymbolId>> functions_by_owner_;
+    mutable std::unordered_map<SymbolId, std::size_t> positions_;
     std::vector<Effect> effects_;
     static constexpr std::size_t nil_handle = std::numeric_limits<std::size_t>::max();
     U64 identities_ = 0;
@@ -394,13 +414,17 @@ private:
 
     const IrSymbol& symbol(SymbolId id) const { return program_.symbols.at(id); }
 
-    // A variant's tag: its position among its enum's variants.
+    // A variant's tag: its position among its enum's variants. Symbols are
+    // only ever added, so it stays what it was when first asked for.
     std::size_t variant_position(SymbolId variant) const {
         const auto owner = symbol(variant).owner;
+        const auto [known, added] = positions_.try_emplace(variant, 0);
+        if (!added) return known->second;
         std::size_t position = 0;
         for (SymbolId id = 0; id < variant; ++id) {
             if (symbol(id).kind == SymbolKind::Variant && symbol(id).owner == owner) ++position;
         }
+        known->second = position;
         return position;
     }
 
@@ -1019,8 +1043,76 @@ private:
         }
     }
 
+    // The value of a set local, of the object a method runs on, or of a set
+    // field of such a value, where it stands. Null for any other expression
+    // and for one that fails. Reading it has no effect. The value changes, or
+    // moves, when something evaluated later stores or allocates.
+    const Value* standing(const IrNode& node, const Frame& frame) const {
+        if (limits_.cells) return nullptr;
+        if (node.op == IrOp::Load) {
+            if (symbol(node.symbol).kind == SymbolKind::Global) return nullptr;
+            const auto found = frame.locals.find(node.symbol);
+            return found == frame.locals.end() ? nullptr : &found->second;
+        }
+        if (node.op == IrOp::Receiver) {
+            return frame.self && symbol(node.symbol).kind != SymbolKind::Module ? &*frame.self : nullptr;
+        }
+        if (node.op != IrOp::Field) return nullptr;
+        const auto* receiver = standing(node.operands.at(0), frame);
+        if (!receiver || receiver->kind != Value::Kind::Reference || receiver->handle >= heap_.entries.size()) {
+            return nullptr;
+        }
+        const auto& item = heap_.entries[receiver->handle];
+        if (item.freed || item.kind != HeapEntry::Kind::Object) return nullptr;
+        const auto found = item.fields.find(node.symbol);
+        return found == item.fields.end() ? nullptr : &found->second;
+    }
+
+    // Whether evaluating the expression can only give a value or stop the run:
+    // it stores nothing, allocates nothing, and calls nothing.
+    bool only_reads(const IrNode& node) const {
+        switch (node.op) {
+        case IrOp::Integer:
+        case IrOp::Receiver: return true;
+        case IrOp::Load: return symbol(node.symbol).kind != SymbolKind::Global;
+        case IrOp::Field:
+        case IrOp::Length:
+        case IrOp::TextLength:
+        case IrOp::Convert:
+        case IrOp::Unary:
+        case IrOp::Binary:
+            return std::ranges::all_of(node.operands, [this](const IrNode& operand) { return only_reads(operand); });
+        default: return false;
+        }
+    }
+
+    // An operand's value, read in place where it stands somewhere and the
+    // operands evaluated after it, `then`, only read. The user must be done
+    // with it before anything else is evaluated.
+    class Operand {
+    public:
+        Operand(Machine& machine, const IrNode& node, Frame& frame, std::span<const IrNode> then = {})
+            : value_(machine.standing(node, frame)) {
+            if (value_ && !std::ranges::all_of(then, [&](const IrNode& next) { return machine.only_reads(next); })) {
+                value_ = nullptr;
+            }
+            if (!value_) value_ = &made_.emplace(machine.evaluate(node, frame));
+        }
+        Operand(const Operand&) = delete;
+        Operand& operator=(const Operand&) = delete;
+        const Value& operator*() const { return *value_; }
+
+    private:
+        std::optional<Value> made_;
+        const Value* value_;
+    };
+
+    // The operands after the first.
+    static std::span<const IrNode> after_first(const IrNode& node) { return std::span(node.operands).subspan(1); }
+
     bool condition(const IrNode& node, Frame& frame) {
-        const auto value = evaluate(node, frame);
+        const Operand operand(*this, node, frame);
+        const auto& value = *operand;
         if (value.kind != Value::Kind::Bool) {
             unsupported(node, "non-bool condition");
         }
@@ -1165,8 +1257,8 @@ private:
             }
             return module_value(frame.receiver != no_symbol ? frame.receiver : node.symbol);
         case IrOp::Field: {
-            const auto receiver = evaluate(node.operands.at(0), frame);
-            auto& entry = object(receiver, node);
+            const Operand receiver(*this, node.operands.at(0), frame);
+            auto& entry = object(*receiver, node);
             const auto found = entry.fields.find(node.symbol);
             if (found == entry.fields.end()) {
                 fault(node, "read of an uninitialized field");
@@ -1249,18 +1341,18 @@ private:
             return result;
         }
         case IrOp::Index: {
-            const auto collection = evaluate(node.operands.at(0), frame);
-            const auto index = evaluate(node.operands.at(1), frame);
-            auto& entry = collection_entry(collection, node);
-            return entry.elements[element_index(entry, index, node)];
+            const Operand collection(*this, node.operands.at(0), frame, after_first(node));
+            const Operand index(*this, node.operands.at(1), frame);
+            auto& entry = collection_entry(*collection, node);
+            return entry.elements[element_index(entry, *index, node)];
         }
         case IrOp::Length: {
-            const auto collection = evaluate(node.operands.at(0), frame);
-            return integer_value(node.type, false, collection_entry(collection, node).elements.size());
+            const Operand collection(*this, node.operands.at(0), frame);
+            return integer_value(node.type, false, collection_entry(*collection, node).elements.size());
         }
         case IrOp::CollectionVersion: {
-            const auto collection = evaluate(node.operands.at(0), frame);
-            return integer_value(node.type, false, collection_entry(collection, node).version);
+            const Operand collection(*this, node.operands.at(0), frame);
+            return integer_value(node.type, false, collection_entry(*collection, node).version);
         }
         case IrOp::Append: {
             allocate(node, 1);
@@ -1280,20 +1372,18 @@ private:
             ++entry.version;
             return Value{};
         }
-        case IrOp::Convert:
-            return convert(node, evaluate(node.operands.at(0), frame));
+        case IrOp::Convert: return convert(node, *Operand(*this, node.operands.at(0), frame));
         case IrOp::BaseInitialize: {
             auto values = arguments(node, 1, frame);
             const auto self = evaluate(node.operands.at(0), frame);
             construct(symbol(owner_class(frame)).base, node.symbol, self, values, node.span);
             return Value{};
         }
-        case IrOp::Unary:
-            return unary(node, evaluate(node.operands.at(0), frame));
+        case IrOp::Unary: return unary(node, *Operand(*this, node.operands.at(0), frame));
         case IrOp::Binary: {
-            auto left = evaluate(node.operands.at(0), frame);
-            auto right = evaluate(node.operands.at(1), frame);
-            return binary(node, left, right);
+            const Operand left(*this, node.operands.at(0), frame, after_first(node));
+            const Operand right(*this, node.operands.at(1), frame);
+            return binary(node, *left, *right);
         }
         case IrOp::ShortCircuit: {
             const bool left = condition(node.operands.at(0), frame);
@@ -1385,14 +1475,16 @@ private:
             return result;
         }
         case IrOp::EnumTag: {
-            const auto value = evaluate(node.operands.at(0), frame);
+            const Operand operand(*this, node.operands.at(0), frame);
+            const auto& value = *operand;
             if (value.kind != Value::Kind::Variant) {
                 unsupported(node, "enum tag of a value that is not a variant");
             }
             return integer_value(node.type, false, variant_position(value.symbol));
         }
         case IrOp::EnumProject: {
-            const auto value = evaluate(node.operands.at(0), frame);
+            const Operand operand(*this, node.operands.at(0), frame);
+            const auto& value = *operand;
             const auto index = static_cast<std::size_t>(std::stoul(node.text));
             if (value.kind != Value::Kind::Variant || index >= value.payload.size()) {
                 unsupported(node, "projection of a missing variant field");
@@ -1436,18 +1528,20 @@ private:
             return item.elements[index];
         }
         case IrOp::TextLength: {
-            const auto text = evaluate(node.operands.at(0), frame);
-            return integer_value(node.type, false, text.text.size());
+            const Operand text(*this, node.operands.at(0), frame);
+            return integer_value(node.type, false, (*text).text.size());
         }
         case IrOp::TextByteAt: {
-            const auto text = evaluate(node.operands.at(0), frame);
+            const Operand operand(*this, node.operands.at(0), frame, after_first(node));
+            const auto& text = *operand;
             const auto index = evaluate(node.operands.at(1), frame);
             if (index.negative) trap(node, 2, "negative index");
             if (index.magnitude >= text.text.size()) fault(node, bounds_failure(index.magnitude, text.text.size()));
             return integer_value(node.type, false, static_cast<unsigned char>(text.text[index.magnitude]));
         }
         case IrOp::TextSlice: {
-            const auto text = evaluate(node.operands.at(0), frame);
+            const Operand operand(*this, node.operands.at(0), frame, after_first(node));
+            const auto& text = *operand;
             const auto start = evaluate(node.operands.at(1), frame);
             const auto end = evaluate(node.operands.at(2), frame);
             if (start.negative || end.negative) trap(node, 2, "negative index");
@@ -1460,7 +1554,10 @@ private:
                 fault(node, "text slice endpoints must be on UTF-8 boundaries");
             }
             allocate(node, end.magnitude - start.magnitude);
-            Value result = text;
+            Value result;
+            result.kind = text.kind;
+            result.type = text.type;
+            result.symbol = text.symbol;
             result.text = bytes.substr(start.magnitude, end.magnitude - start.magnitude);
             return result;
         }
@@ -1469,7 +1566,8 @@ private:
             std::string bytes;
             Value result;
             for (std::size_t i = 0; i < node.operands.size(); ++i) {
-                auto part = evaluate(node.operands[i], frame);
+                const Operand operand(*this, node.operands[i], frame);
+                const auto& part = *operand;
                 if (i == 0) result = part;
                 allocate(node, part.text.size());
                 bytes += part.text;
@@ -1479,10 +1577,10 @@ private:
             return result;
         }
         case IrOp::TextEqual: {
-            const auto left = evaluate(node.operands.at(0), frame);
-            const auto right = evaluate(node.operands.at(1), frame);
+            const Operand left(*this, node.operands.at(0), frame, after_first(node));
+            const Operand right(*this, node.operands.at(1), frame);
             // The node's text is the source operator, == or !=.
-            return bool_value((left.text == right.text) == (node.text != "!="));
+            return bool_value(((*left).text == (*right).text) == (node.text != "!="));
         }
         case IrOp::TextFromUtf8: {
             const auto source = evaluate(node.operands.at(0), frame);
@@ -2543,23 +2641,27 @@ private:
     }
 
     Value binary(const IrNode& node, const Value& left, const Value& right) {
-        const auto& op = node.text;
-        if (left.kind == Value::Kind::Reference && right.kind == Value::Kind::Reference && (op == "==" || op == "!=")) {
+        const auto op = packed(node.text);
+        if (left.kind == Value::Kind::Reference && right.kind == Value::Kind::Reference &&
+            (op == packed("==") || op == packed("!="))) {
             if (limits_.cells && left.handle != nil_handle && right.handle != nil_handle)
                 unsupported(node, "object identity is unavailable at compile time");
             // Class references compare by identity; two nils are equal.
-            return bool_value((left.handle == right.handle) == (op == "=="));
+            return bool_value((left.handle == right.handle) == (op == packed("==")));
         }
-        if (left.kind == Value::Kind::String && right.kind == Value::Kind::String && (op == "==" || op == "!=")) {
-            return bool_value((left.text == right.text) == (op == "=="));
+        if (left.kind == Value::Kind::String && right.kind == Value::Kind::String &&
+            (op == packed("==") || op == packed("!="))) {
+            return bool_value((left.text == right.text) == (op == packed("==")));
         }
-        if (left.kind == Value::Kind::Bool && right.kind == Value::Kind::Bool && (op == "==" || op == "!=")) {
-            return bool_value((left.boolean == right.boolean) == (op == "=="));
+        if (left.kind == Value::Kind::Bool && right.kind == Value::Kind::Bool &&
+            (op == packed("==") || op == packed("!="))) {
+            return bool_value((left.boolean == right.boolean) == (op == packed("==")));
         }
-        if (left.kind == Value::Kind::Variant && right.kind == Value::Kind::Variant && (op == "==" || op == "!=")) {
-            return bool_value((left.symbol == right.symbol) == (op == "=="));
+        if (left.kind == Value::Kind::Variant && right.kind == Value::Kind::Variant &&
+            (op == packed("==") || op == packed("!="))) {
+            return bool_value((left.symbol == right.symbol) == (op == packed("==")));
         }
-        if (left.kind == Value::Kind::String && right.kind == Value::Kind::String && op == "+") {
+        if (left.kind == Value::Kind::String && right.kind == Value::Kind::String && op == packed("+")) {
             Value result = left;
             allocate(node, left.text.size() + right.text.size());
             result.text += right.text;
@@ -2569,25 +2671,25 @@ private:
             const auto format = float_of(left.type, node);
             const auto a = left.magnitude;
             const auto b = right.magnitude;
-            if (op == "==") return bool_value(floats::compare(floats::Compare::Equal, a, b, format));
-            if (op == "!=") return bool_value(floats::compare(floats::Compare::NotEqual, a, b, format));
-            if (op == "<") return bool_value(floats::compare(floats::Compare::Less, a, b, format));
-            if (op == "<=") return bool_value(floats::compare(floats::Compare::LessEqual, a, b, format));
-            if (op == ">") return bool_value(floats::compare(floats::Compare::Greater, a, b, format));
-            if (op == ">=") return bool_value(floats::compare(floats::Compare::GreaterEqual, a, b, format));
-            const auto operation = op == "+"   ? floats::Op::Add
-                                   : op == "-" ? floats::Op::Subtract
-                                   : op == "*" ? floats::Op::Multiply
-                                               : floats::Op::Divide;
+            if (op == packed("==")) return bool_value(floats::compare(floats::Compare::Equal, a, b, format));
+            if (op == packed("!=")) return bool_value(floats::compare(floats::Compare::NotEqual, a, b, format));
+            if (op == packed("<")) return bool_value(floats::compare(floats::Compare::Less, a, b, format));
+            if (op == packed("<=")) return bool_value(floats::compare(floats::Compare::LessEqual, a, b, format));
+            if (op == packed(">")) return bool_value(floats::compare(floats::Compare::Greater, a, b, format));
+            if (op == packed(">=")) return bool_value(floats::compare(floats::Compare::GreaterEqual, a, b, format));
+            const auto operation = op == packed("+")   ? floats::Op::Add
+                                   : op == packed("-") ? floats::Op::Subtract
+                                   : op == packed("*") ? floats::Op::Multiply
+                                                       : floats::Op::Divide;
             return float_value(node.type, floats::binary(operation, a, b, format));
         }
         if (left.kind != Value::Kind::Integer || right.kind != Value::Kind::Integer) {
             unsupported(node, "binary operation on these operands");
         }
-        if (op == "&") return word_value(node, word(left) & word(right));
-        if (op == "|") return word_value(node, word(left) | word(right));
-        if (op == "^") return word_value(node, word(left) ^ word(right));
-        if (op == "<<" || op == ">>") {
+        if (op == packed("&")) return word_value(node, word(left) & word(right));
+        if (op == packed("|")) return word_value(node, word(left) | word(right));
+        if (op == packed("^")) return word_value(node, word(left) ^ word(right));
+        if (op == packed("<<") || op == packed(">>")) {
             const auto format = format_of(left.type);
             if (!format) {
                 unsupported(node, "shift of " + left.type.name);
@@ -2596,7 +2698,7 @@ private:
             if (right.negative || count >= format->bits) {
                 trap(node, 1, "shift count out of range");
             }
-            if (op == "<<") {
+            if (op == packed("<<")) {
                 return word_value(node, word(left) << count);
             }
             const auto divisor = U64{1} << count;
@@ -2607,27 +2709,27 @@ private:
         const auto a = exact(left);
         const auto b = exact(right);
         const int order = compare(a, b);
-        if (op == "==") return bool_value(order == 0);
-        if (op == "!=") return bool_value(order != 0);
-        if (op == "<") return bool_value(order < 0);
-        if (op == "<=") return bool_value(order <= 0);
-        if (op == ">") return bool_value(order > 0);
-        if (op == ">=") return bool_value(order >= 0);
-        if (op == "+") return arithmetic_result(node, add(a, b));
-        if (op == "-") return arithmetic_result(node, add(a, negated(b)));
-        if (op == "*") return arithmetic_result(node, multiply(a, b));
-        if (op == "/" || op == "%") {
+        if (op == packed("==")) return bool_value(order == 0);
+        if (op == packed("!=")) return bool_value(order != 0);
+        if (op == packed("<")) return bool_value(order < 0);
+        if (op == packed("<=")) return bool_value(order <= 0);
+        if (op == packed(">")) return bool_value(order > 0);
+        if (op == packed(">=")) return bool_value(order >= 0);
+        if (op == packed("+")) return arithmetic_result(node, add(a, b));
+        if (op == packed("-")) return arithmetic_result(node, add(a, negated(b)));
+        if (op == packed("*")) return arithmetic_result(node, multiply(a, b));
+        if (op == packed("/") || op == packed("%")) {
             if (b.magnitude == 0) {
                 trap(node, 1, "division by zero");
             }
             // Truncating division on magnitudes; the remainder takes the
             // dividend's sign.
-            if (op == "/") {
+            if (op == packed("/")) {
                 return arithmetic_result(node, normalized({a.negative != b.negative, a.magnitude / b.magnitude, false}));
             }
             return arithmetic_result(node, normalized({a.negative, a.magnitude % b.magnitude, false}));
         }
-        unsupported(node, "binary operator " + op);
+        unsupported(node, "binary operator " + node.text);
     }
 };
 

@@ -123,6 +123,7 @@ void check_fixture(const fs::path& path) {
 
 NEURA_TEST(reference, overloads_match_the_evaluator) {
     check_fixture(program_path(environment, "overloads"));
+    check_fixture(program_path(environment, "operand-order"));
 }
 
 NEURA_TEST(reference, primitive_references_match_the_evaluator) {

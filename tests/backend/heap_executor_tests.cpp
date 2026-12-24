@@ -21,8 +21,8 @@
 #include <vector>
 
 namespace neura::nvm {
-// Kernel arguments passed in place (src/nvm/machine.cpp); for tests only.
-extern std::atomic<std::uint64_t> kernel_views_in_place;
+// Kernel arguments this thread passed in place (src/nvm/machine.cpp); for tests only.
+std::uint64_t kernel_views_in_place();
 } // namespace neura::nvm
 
 namespace neura::testing {
@@ -535,11 +535,11 @@ struct KernelRun {
 // slot 0 of the innermost frame (after a trap) or the returned one (when
 // `returns_collection`).
 KernelRun run_kernel_image(const nvr::Image& image, std::uint32_t collection_type, bool returns_collection) {
-    const auto before = nvm::kernel_views_in_place.load();
+    const auto before = nvm::kernel_views_in_place();
     nvm::Execution execution(image, std::uint32_t{0}, std::span<const std::uint64_t>{});
     KernelRun run;
     run.event = execution.advance();
-    run.in_place = nvm::kernel_views_in_place.load() - before;
+    run.in_place = nvm::kernel_views_in_place() - before;
     std::uint64_t handle = 0;
     if (run.event.kind == nvm::Event::Kind::Trapped) {
         const auto snapshot = execution.debug_snapshot();

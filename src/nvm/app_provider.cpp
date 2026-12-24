@@ -248,13 +248,21 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
         return code == 0 ? HostCompletion::ok() : fail(code);
     });
 
-    add_in_place(signature("neura.app.config", {text()}, tuple({boolean(), text()})), [state](const HostRequest& request) {
-        if (!state->app) return denied();
-        auto value = state->exchange->config(request.arguments.at(0).bytes);
+    add_in_place(signature("neura.app.config", {text()}, tuple({boolean(), text()})),
+                 [state](const HostRequest& request, HostCompletion& completion) {
+        if (!state->app) {
+            completion = denied();
+            return;
+        }
+        const auto value = state->exchange->config(request.arguments.at(0).bytes);
         // A value that is not UTF-8 (an environment variable) is an error, not a trap.
-        if (value && !nvr::valid_utf8(*value)) return fail(host_error::invalid_input);
-        if (!value) return HostCompletion::ok(tuple_value({scalar(0), bytes_value({})}));
-        return HostCompletion::ok(tuple_value({scalar(1), bytes_value(std::move(*value))}));
+        if (value && !nvr::valid_utf8(*value)) {
+            completion = fail(host_error::invalid_input);
+            return;
+        }
+        auto& found = put_elements(succeed(completion), 2);
+        put(found[0], std::uint64_t{value.has_value()});
+        put(found[1], value ? std::string_view(*value) : std::string_view{});
     });
 
     add(signature("neura.app.session", {uint32(), text(), text()}, text()), [state](const HostRequest& request) {

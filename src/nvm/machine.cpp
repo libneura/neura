@@ -251,9 +251,11 @@ FrameLocation trap_location(const Trap& trap, const nvr::Image& image) {
 }
 
 // Kernel arguments passed as a view into the heap entry instead of a packed
-// copy, over the life of the process. Read by tests only; it decides nothing.
-// Tests declare it themselves, so the public headers do not name it.
-std::atomic<std::uint64_t> kernel_views_in_place{0};
+// copy, over the life of the thread: threads that run kernels side by side
+// write nothing in common. Read by tests only; it decides nothing. Tests
+// declare the function themselves, so the public headers do not name it.
+constinit thread_local std::uint64_t kernel_views_of_thread = 0;
+std::uint64_t kernel_views_in_place() { return kernel_views_of_thread; }
 
 namespace {
 

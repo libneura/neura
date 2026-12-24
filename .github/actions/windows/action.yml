@@ -11,8 +11,11 @@ runs:
       id: developer
       shell: pwsh
       run: ./.github/scripts/windows-env.ps1
+    # vcpkg's own key of a package covers the image's vcpkg, CMake and PowerShell.
+    # A cache under an older image's key would be found and restore nothing, and
+    # actions/cache saves only under a key it did not find.
     - name: Cache static vcpkg packages
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/vcpkg-cache
-        key: vcpkg-windows-x64-${{ steps.developer.outputs.compiler }}-${{ hashFiles('vcpkg.json') }}
+        key: vcpkg-windows-x64-${{ steps.developer.outputs.compiler }}-${{ steps.developer.outputs.image }}-${{ hashFiles('vcpkg.json') }}

@@ -31,4 +31,5 @@ $llvm | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
 New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\vcpkg-cache" | Out-Null
 $compiler = (Get-Item -LiteralPath (Get-Command cl.exe).Source).VersionInfo.FileVersion -replace '[^0-9A-Za-z_.-]', '-'
 "compiler=$compiler" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
+"image=$env:ImageVersion" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
 Write-Output $compiler

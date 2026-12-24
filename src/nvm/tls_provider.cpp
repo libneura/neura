@@ -339,7 +339,7 @@ bool prepare_socket(NativeSocket descriptor) {
 
 bool numeric_host(const std::string& host) {
     unsigned char buffer[16];
-    return ::inet_pton(AF_INET, host.c_str(), buffer) == 1 || ::inet_pton(AF_INET6, host.c_str(), buffer) == 1;
+    return strict_inet_pton(AF_INET, host.c_str(), buffer) == 1 || strict_inet_pton(AF_INET6, host.c_str(), buffer) == 1;
 }
 
 int version_code(std::int32_t number) {
@@ -408,7 +408,7 @@ DatagramAddress datagram_address(const std::string& host, std::int32_t port) {
     if (!address || port < 1 || port > 65535 || !usable_text(host)) return {nullptr, BIO_ADDR_free};
     for (const auto family : {AF_INET, AF_INET6}) {
         const std::size_t size = family == AF_INET ? 4 : 16;
-        if (::inet_pton(family, host.c_str(), raw) == 1 &&
+        if (strict_inet_pton(family, host.c_str(), raw) == 1 &&
             BIO_ADDR_rawmake(address.get(), family, raw, size, htons(static_cast<std::uint16_t>(port)))) return address;
     }
     return {nullptr, BIO_ADDR_free};

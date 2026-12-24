@@ -2288,6 +2288,27 @@ private:
                 candidates[vreg_[x]].push_back(r);
             }
         }
+        // States that do not need a slot's value say it is dead there, so a
+        // value carried between two loops may be named by none while the
+        // phis it is joined with are. It takes their slots as candidates (the
+        // rules below hold for it as for them): with another stack location
+        // every edge between them would copy it from memory to memory.
+        for (bool changed = true; changed;) {
+            changed = false;
+            const auto join = [&](std::uint32_t to, std::uint32_t from) {
+                if (!candidates[to].empty() || candidates[from].empty()) return;
+                candidates[to] = candidates[from];
+                changed = true;
+            };
+            for (const auto& block : fn.blocks) {
+                for (const auto& phi : block.phis) {
+                    for (const auto& input : phi.inputs) {
+                        join(phi.def.id, input.id);
+                        join(input.id, phi.def.id);
+                    }
+                }
+            }
+        }
         // A deferred float value (Function::frame_canon) may hold the
         // hardware's NaN, which no frame slot may hold where reference code
         // reads the frame (a spill can come after the write-back before a

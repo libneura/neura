@@ -16,6 +16,7 @@ import shutil
 import signal
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
@@ -438,6 +439,22 @@ def test_basic(args, image):
         host.stop()
 
 
+def copied_heap_pages(zygote, worker):
+    """How many pages of the zygote's malloc heap a worker has its own copy of: the present pages of that range
+    that no other process maps (bit 56 of the page map)."""
+    def heap(pid):
+        for line in Path(f"/proc/{pid}/maps").read_text().splitlines():
+            if line.endswith("[heap]"):
+                return [int(end, 16) for end in line.split()[0].split("-")]
+        return [0, 0]
+    page = os.sysconf("SC_PAGE_SIZE")
+    begin, end = heap(zygote)
+    with open(f"/proc/{worker}/pagemap", "rb") as pages:
+        pages.seek(begin // page * 8)
+        entries = pages.read((end - begin) // page * 8)
+    return sum(1 for (entry,) in struct.iter_unpack("=Q", entries) if entry >> 63 & 1 and entry >> 56 & 1)
+
+
 def test_worker_arena(args, image):
     # A zygote's one-shot worker allocates from its own region and falls back
     # to glibc past it: a region far smaller than the request still serves it.
@@ -458,6 +475,23 @@ def test_worker_arena(args, image):
             continue  # A sanitizer build, which has no region (and no preload).
         check(len(used) >= 3 and all(0 < size <= int(capacity or 4 << 20) for size in used),
               f"region {capacity}: {used}")
+    # A worker leaves the zygote's heap as it was, but for a few pages: what
+    # it writes there it must first copy. It takes its region before its first
+    # allocation, and the zygote has sorted its free chunks (worker_zygote.cpp).
+    if args.fault_preload:
+        host = Host(args, image, "--ready-workers", "0", "--request-timeout", "30")
+        try:
+            thread = threading.Thread(target=lambda: request(host.port, "GET", "/sleep"), daemon=True)
+            thread.start()
+            # The handler sleeps far longer than the worker takes to reach it.
+            time.sleep(1.0)
+            workers, zygotes = host.children(running=True), host.children(zygote=True)
+            check(len(workers) == 1 and len(zygotes) == 1, f"a sleeping worker and its zygote: {workers} {zygotes}")
+            copied = copied_heap_pages(zygotes[0], workers[0])
+            print(f"heap pages a worker copied: {copied}", flush=True)
+            check(0 < copied <= 6, f"pages of the zygote's heap a worker copied: {copied}")
+        finally:
+            host.stop()
     # Under a data or address-space limit the region, which counts against
     # it in full, would leave a request less than it has without: none then.
     if args.fault_preload:  # A sanitizer build cannot run under such limits.

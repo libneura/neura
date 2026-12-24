@@ -70,6 +70,8 @@ jobs:
     env:
       CC: gcc-14
       CXX: g++-14
+      SCCACHE_DIR: ${{ github.workspace }}/.sccache
+      SCCACHE_CACHE_SIZE: 1G
       # A test that needs libclang fails instead of being skipped.
       NEURA_LIBCLANG_REQUIRED: "1"
       # native-install fails instead of leaving out its empty-root checks.
@@ -113,9 +115,26 @@ jobs:
           done
           echo "NEURA_TEST_BROWSERS=/usr/bin/google-chrome;/usr/bin/firefox" >> "$GITHUB_ENV"
 
+      # sccache, pinned by the hash of its wheel. Pull requests read the cache
+      # that the last push to main saved; only main writes one.
+      - name: Install the compiler cache
+        run: |
+          echo 'sccache==0.16.0 --hash=sha256:0bc1d09991eec9f266f495920e669715906cf610a759d2685156e69f9fcde995' > "$RUNNER_TEMP/sccache.txt"
+          python3 -m venv "$RUNNER_TEMP/sccache-venv"
+          bin="$RUNNER_TEMP/sccache-venv/bin"
+          "$bin/python" -m pip install --require-hashes --only-binary=:all: --no-deps -r "$RUNNER_TEMP/sccache.txt"
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .sccache
+          key: sccache-linux-${{ github.sha }}
+          restore-keys: sccache-linux-
+
       - name: Configure
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNEURA_TEST_FRAME_HOOKS=ON
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           "-DNEURA_TEST_BROWSERS=$NEURA_TEST_BROWSERS"
           -DNEURA_ENABLE_SERVER_TLS=ON "-DOPENSSL_ROOT_DIR=$HOME/server-components/openssl"
           -DNEURA_ENABLE_SERVER_HTTP2=ON "-DNEURA_NGHTTP2_ROOT=$HOME/server-components/nghttp2"
@@ -144,6 +163,15 @@ jobs:
 
       - name: Build
         run: cmake --build build --parallel "$(nproc)" 2>&1 | tee build/build.log
+
+      - name: Report the compiler cache
+        run: sccache --show-stats
+      - name: Save the compiler cache
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .sccache
+          key: sccache-linux-${{ github.sha }}
 
       - name: Require a build of Neura's sources without compiler warnings
         run: |
@@ -370,6 +398,8 @@ jobs:
     timeout-minutes: 60
     env:
       INVENTORY: tests/inventory/tier1-windows-msvc.txt
+      SCCACHE_DIR: ${{ github.workspace }}\.sccache
+      SCCACHE_CACHE_SIZE: 1G
     outputs:
       desktop: ${{ steps.desktop.outputs.ready }}
     steps:
@@ -383,6 +413,21 @@ jobs:
           submodules: recursive
       - name: Select the Windows build environment
         uses: ./.github/actions/windows
+      # sccache, pinned by the hash of its wheel. Pull requests read the cache
+      # that the last push to main saved; only main writes one.
+      - name: Install the compiler cache
+        run: |
+          echo 'sccache==0.16.0 --hash=sha256:2a9a0d1522b81fffe2ab0355f22e4f34c61615f6138c065a333c08018c74b687' > "$RUNNER_TEMP/sccache.txt"
+          python -m venv "$RUNNER_TEMP/sccache-venv"
+          bin="$RUNNER_TEMP/sccache-venv/Scripts"
+          "$bin/python" -m pip install --require-hashes --only-binary=:all: --no-deps -r "$RUNNER_TEMP/sccache.txt"
+          cygpath -w "$bin" >> "$GITHUB_PATH"
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .sccache
+          key: sccache-windows-${{ github.sha }}
+          restore-keys: sccache-windows-
       # The desktop tests (docs/apps/Desktop.md) need the locked Electron
       # engine, Node 22 or later and Pillow. When this step cannot provide
       # them it leaves the four desktop tests unregistered instead of stopping
@@ -463,6 +508,7 @@ jobs:
         shell: pwsh
         run: >
           cmake --preset windows-msvc -DNEURA_TEST_TIMEOUT_SCALE=12 -DNEURA_TEST_FRAME_HOOKS=ON
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           "-DNEURA_DESKTOP_ENGINE=$env:NEURA_DESKTOP_ENGINE"
           "-DNEURA_TEST_BROWSERS=$env:NEURA_TEST_BROWSERS"
       # The configured CTest inventory, for the expected-inventory check
@@ -487,6 +533,14 @@ jobs:
           }
       - name: Build
         run: cmake --build --preset windows-msvc --parallel 4 2>&1 | tee build-windows-msvc/build.log
+      - name: Report the compiler cache
+        run: sccache --show-stats
+      - name: Save the compiler cache
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .sccache
+          key: sccache-windows-${{ github.sha }}
       - name: Require an MSVC build without Neura compiler warnings
         shell: pwsh
         run: ./.github/scripts/check-msvc-warnings.ps1 build-windows-msvc/build.log
@@ -942,6 +996,8 @@ jobs:
     env:
       CC: gcc-14
       CXX: g++-14
+      SCCACHE_DIR: ${{ github.workspace }}/.sccache
+      SCCACHE_CACHE_SIZE: 1G
       NEURA_LIBCLANG_REQUIRED: "1"
       NEURA_TEST_SANITIZERS: "1"
       ASAN_OPTIONS: detect_leaks=1:strict_string_checks=1:abort_on_error=0
@@ -959,11 +1015,28 @@ jobs:
           sudo apt-get install --yes --no-install-recommends \
             gcc-14 g++-14 libffi-dev libclang1-19 libclang-common-19-dev
 
+      # sccache, pinned by the hash of its wheel. Pull requests read the cache
+      # that the last push to main saved; only main writes one.
+      - name: Install the compiler cache
+        run: |
+          echo 'sccache==0.16.0 --hash=sha256:0bc1d09991eec9f266f495920e669715906cf610a759d2685156e69f9fcde995' > "$RUNNER_TEMP/sccache.txt"
+          python3 -m venv "$RUNNER_TEMP/sccache-venv"
+          bin="$RUNNER_TEMP/sccache-venv/bin"
+          "$bin/python" -m pip install --require-hashes --only-binary=:all: --no-deps -r "$RUNNER_TEMP/sccache.txt"
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .sccache
+          key: sccache-linux-sanitizers-${{ github.sha }}
+          restore-keys: sccache-linux-sanitizers-
+
       # As in Tier 2's sanitizer shards: no static launcher or dispatcher,
       # which cannot carry the sanitizer runtime, and time limits times 6.
       - name: Configure
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNEURA_TEST_FRAME_HOOKS=ON
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           -DNEURA_STATIC_LAUNCHER=OFF
           -DNEURA_STATIC_DISPATCHER=OFF
           -DNEURA_TEST_TIMEOUT_SCALE=6
@@ -975,6 +1048,15 @@ jobs:
       # Only what the entries below run.
       - name: Build
         run: cmake --build build --parallel "$(nproc)" --target neura neura_backend_tests neurad 2>&1 | tee build/build.log
+
+      - name: Report the compiler cache
+        run: sccache --show-stats
+      - name: Save the compiler cache
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .sccache
+          key: sccache-linux-sanitizers-${{ github.sha }}
 
       # The loader, heap and runtime checks, the Tier 3 verifier's entry,
       # host completions, the scheduler under its limits, the Pointer

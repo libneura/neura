@@ -226,6 +226,8 @@ After Configure, Tier 1's Linux and Windows jobs, Tier 2's Linux arm64, macOS an
 
 **Splits.** An area of the standard library tests can run its largest files as entries of their own (`stdlib-<area>-<file>`, through `ONLY_FILE` and `SKIP_FILES` in `CMakeLists.txt`), chosen by their step counts in a CI log, which are the same on every target. The area entry keeps its other files, its traps and its programs, so a new file is still tested. The long entries that only compute (`parallel_runs` in `CMakeLists.txt`) run the two optimized runs and the unoptimized run of a file side by side and compare them once all have ended; CTest counts such an entry as two processors.
 
+**Compiler cache.** Tier 1's Linux, Windows and sanitizer builds compile through sccache, installed from PyPI by the hash of its wheel. A push to `main` saves the cache, and a pull request reads the last one saved and saves none. The key of an object covers the compiler, the flags and the preprocessed source, so a stale cache costs time only. A compiler warning is stored with its object and printed again, so the warning checks see it.
+
 ## Workflow rules
 
 `scripts/check-workflows.py` requires every workflow to:

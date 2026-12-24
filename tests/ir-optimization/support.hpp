@@ -3,6 +3,7 @@
 #include "neura-ir/ir.hpp"
 
 #include <filesystem>
+#include <functional>
 #include <source_location>
 #include <sstream>
 #include <stdexcept>
@@ -69,6 +70,12 @@ void check_equal(const Actual& actual, const Expected& expected, std::string_vie
         fail(message.str(), where);
     }
 }
+
+// Runs `work` on `count` threads and returns when all have ended. Each has the
+// stack that main() gives a suite, which work that runs the reference
+// evaluator needs. Where no thread can be started, `work` runs once on the
+// calling thread. `work` must not throw.
+void on_deep_stacks(std::size_t count, const std::function<void()>& work);
 
 // The trusted standard library root (<source-dir>/stdlib) that test
 // programs resolve Std imports from. main() sets it from the source directory.

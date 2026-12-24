@@ -3,7 +3,9 @@
 #include <chrono>
 #include <cstddef>
 #include <exception>
+#include <functional>
 #include <iostream>
+#include <vector>
 
 #if defined(__unix__) || defined(__APPLE__)
 #include <pthread.h>
@@ -53,70 +55,69 @@ int run_suite(int argc, char** argv) {
     return failed == 0 ? 0 : 1;
 }
 
-#if defined(NEURA_TESTS_HAVE_PTHREAD) || defined(NEURA_TESTS_HAVE_WIN32_THREAD)
-struct Invocation {
-    int argc;
-    char** argv;
-    int status;
-};
-
-void* run_on_thread(void* raw) {
-    auto* invocation = static_cast<Invocation*>(raw);
-    try {
-        invocation->status = run_suite(invocation->argc, invocation->argv);
-    } catch (const std::exception& error) {
-        std::cerr << "neura tests: " << error.what() << '\n';
-        invocation->status = 2;
-    }
+#ifdef NEURA_TESTS_HAVE_PTHREAD
+void* run_on_thread(void* work) {
+    (*static_cast<const std::function<void()>*>(work))();
     return nullptr;
 }
-#endif
-
-#ifdef NEURA_TESTS_HAVE_WIN32_THREAD
-unsigned __stdcall run_on_win32_thread(void* raw) {
-    run_on_thread(raw);
+#elif defined(NEURA_TESTS_HAVE_WIN32_THREAD)
+unsigned __stdcall run_on_thread(void* work) {
+    (*static_cast<const std::function<void()>*>(work))();
     return 0;
 }
 #endif
 
 } // namespace
 
-// Usage: neura_ir_tests <suite> <source-dir> [test-name]
-//
 // The reference evaluator recurses on the native stack, once per evaluated
 // call and expression, up to the call depth its tests allow (400). An
 // instrumented build's frames are several times larger, so the process's
-// default stack is not a bound the tests can rely on. The suite therefore runs
-// on a thread whose stack size is set here. The pages are reserved, not
+// default stack is not a bound the tests can rely on. The suites therefore run
+// on threads whose stack size is set here. The pages are reserved, not
 // committed, so a run that stays shallow pays nothing for it.
-int main(int argc, char** argv) {
+void neura::testing::on_deep_stacks(std::size_t count, const std::function<void()>& work) {
+    [[maybe_unused]] constexpr unsigned stack_bytes = 1U << 30;
+    [[maybe_unused]] void* const argument = const_cast<std::function<void()>*>(&work);
+    std::size_t started = 0;
 #ifdef NEURA_TESTS_HAVE_PTHREAD
-    constexpr std::size_t stack_bytes = std::size_t{1} << 30;
+    std::vector<pthread_t> threads(count);
     pthread_attr_t attributes;
     if (pthread_attr_init(&attributes) == 0) {
-        Invocation invocation{argc, argv, 2};
-        pthread_t thread;
-        const bool started = pthread_attr_setstacksize(&attributes, stack_bytes) == 0 &&
-                             pthread_create(&thread, &attributes, run_on_thread, &invocation) == 0;
-        pthread_attr_destroy(&attributes);
-        if (started) {
-            pthread_join(thread, nullptr);
-            return invocation.status;
+        if (pthread_attr_setstacksize(&attributes, stack_bytes) == 0) {
+            while (started < count && pthread_create(&threads[started], &attributes, run_on_thread, argument) == 0) {
+                ++started;
+            }
         }
+        pthread_attr_destroy(&attributes);
     }
+    for (std::size_t i = 0; i < started; ++i) pthread_join(threads[i], nullptr);
 #elif defined(NEURA_TESTS_HAVE_WIN32_THREAD)
     // STACK_SIZE_PARAM_IS_A_RESERVATION makes the size the thread's reserve,
     // not its initial commit, as pthreads does.
-    constexpr unsigned stack_bytes = 1U << 30;
-    Invocation invocation{argc, argv, 2};
-    const auto thread = _beginthreadex(nullptr, stack_bytes, run_on_win32_thread, &invocation,
-                                       STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
-    if (thread != 0) {
-        const auto handle = reinterpret_cast<HANDLE>(thread);
-        WaitForSingleObject(handle, INFINITE);
-        CloseHandle(handle);
-        return invocation.status;
+    std::vector<HANDLE> threads;
+    for (; started < count; ++started) {
+        const auto thread =
+            _beginthreadex(nullptr, stack_bytes, run_on_thread, argument, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+        if (thread == 0) break;
+        threads.push_back(reinterpret_cast<HANDLE>(thread));
+    }
+    for (const auto thread : threads) {
+        WaitForSingleObject(thread, INFINITE);
+        CloseHandle(thread);
     }
 #endif
-    return run_suite(argc, argv);
+    if (started == 0) work();
+}
+
+// Usage: neura_ir_tests <suite> <source-dir> [test-name]
+int main(int argc, char** argv) {
+    int status = 2;
+    neura::testing::on_deep_stacks(1, [&] {
+        try {
+            status = run_suite(argc, argv);
+        } catch (const std::exception& error) {
+            std::cerr << "neura tests: " << error.what() << '\n';
+        }
+    });
+    return status;
 }

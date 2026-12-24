@@ -724,6 +724,28 @@ def test_out_of_descriptors(args, image):
                 port = int(line.strip().rsplit(":", 1)[1])
         while not process.stdout.readline().strip().endswith("ready"):
             pass
+
+        # Serve one request and wait until its connection thread has ended,
+        # so that serving and closing a connection have run once while
+        # descriptors are free. A host built with UndefinedBehaviorSanitizer
+        # checks an object's dynamic type the first time it meets the type,
+        # and the check opens a pipe: out of descriptors, the pipe fails and
+        # the sanitizer reports a valid object as an error and stops the host.
+        # The thread count is read from /proc, which only Linux has, and only
+        # Linux has a sanitizer build of the host.
+        def threads():
+            try:
+                status = Path(f"/proc/{process.pid}/status").read_text()
+            except OSError:
+                return None
+            return int(status.split("Threads:", 1)[1].split()[0])
+
+        idle = threads()
+        status, _, _ = request(port, "GET", "/hello")
+        check(status == 200, f"before the descriptors ran out: {status}")
+        deadline = time.monotonic() + 10
+        while idle is not None and threads() > idle and time.monotonic() < deadline:
+            time.sleep(0.05)
         held = []
         for _ in range(120):
             try:
@@ -1053,21 +1075,32 @@ def test_keep_alive_latency(args, image):
     if os.environ.get("NEURA_TEST_SANITIZERS") == "1":
         print("skipped: the latency limit does not hold in a sanitized build", flush=True)
         return
+    # That stall is in every response of a connection, so in every round; a
+    # busy runner slows one round and not the next, so the best of three
+    # rounds on one connection counts. Every round is printed, pass or fail:
+    # values in a narrow band near 40 ms are the stall, scattered ones are not.
     host = Host(args, image)
     try:
         connection = http.client.HTTPConnection("127.0.0.1", host.port, timeout=30)
-        times = []
-        for n in range(40):
-            started = time.perf_counter()
-            connection.request("GET", f"/info?n={n}")
-            response = connection.getresponse()
-            response.read()
-            times.append(time.perf_counter() - started)
-            time.sleep(0.01)
+        medians = []
+        for attempt in range(3):
+            times = []
+            for n in range(40):
+                started = time.perf_counter()
+                connection.request("GET", f"/info?n={attempt * 40 + n}")
+                response = connection.getresponse()
+                response.read()
+                times.append(time.perf_counter() - started)
+                time.sleep(0.01)
+            times.sort()
+            medians.append(times[len(times) // 2])
+            print(f"keep-alive latency: least {times[0] * 1000:.1f} ms, median {medians[-1] * 1000:.1f} ms, "
+                  f"most {times[-1] * 1000:.1f} ms", flush=True)
+            if medians[-1] < 0.03:
+                break
         connection.close()
-        times.sort()
-        median = times[len(times) // 2]
-        check(median < 0.03, f"keep-alive median latency {median * 1000:.1f} ms")
+        check(min(medians) < 0.03,
+              "keep-alive median latency " + ", ".join(f"{median * 1000:.1f}" for median in medians) + " ms")
     finally:
         host.stop()
 

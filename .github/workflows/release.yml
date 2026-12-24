@@ -208,7 +208,15 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          brew install libffi pkgconf gnu-tar gnupg
+          # On the Intel runner Homebrew builds gnupg's dependencies from
+          # source, and linking one of them (python) fails where the runner
+          # image already has that Python's files in /usr/local. The install
+          # then exits 1 with every formula this job uses in place, so the
+          # formulas and the three programs are what is required.
+          brew install libffi pkgconf gnu-tar gnupg || {
+            brew list --versions libffi pkgconf gnu-tar gnupg &&
+              command -v gpg && command -v gtar && command -v pkg-config
+          }
           echo "PKG_CONFIG_PATH=$(brew --prefix libffi)/lib/pkgconfig" >> "$GITHUB_ENV"
           echo "JOBS=$(sysctl -n hw.ncpu)" >> "$GITHUB_ENV"
 
@@ -570,7 +578,7 @@ jobs:
 
       # The archive sizes against the previous published release's SDK archive, before the tests: on
       # the slower targets the packing below comes hours later. Only a report; check 14 of
-      # packaging/qualify.sh, with its 10% allowance, is the gate.
+      # packaging/qualify.sh, with its 20% allowance, is the gate.
       - name: Report the archive sizes before the tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.os != 'Windows' }}
         env:
@@ -823,7 +831,15 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          brew install libffi pkgconf gnu-tar gnupg
+          # On the Intel runner Homebrew builds gnupg's dependencies from
+          # source, and linking one of them (python) fails where the runner
+          # image already has that Python's files in /usr/local. The install
+          # then exits 1 with every formula this job uses in place, so the
+          # formulas and the three programs are what is required.
+          brew install libffi pkgconf gnu-tar gnupg || {
+            brew list --versions libffi pkgconf gnu-tar gnupg &&
+              command -v gpg && command -v gtar && command -v pkg-config
+          }
           echo "PKG_CONFIG_PATH=$(brew --prefix libffi)/lib/pkgconfig" >> "$GITHUB_ENV"
           echo "JOBS=$(sysctl -n hw.ncpu)" >> "$GITHUB_ENV"
 

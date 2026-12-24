@@ -504,9 +504,9 @@ std::unique_ptr<BIO_ADDR, decltype(&BIO_ADDR_free)> numeric_address(const std::s
     in_addr ipv4{};
     in6_addr ipv6{};
     const auto network_port = htons(static_cast<std::uint16_t>(port));
-    if (address && ::inet_pton(AF_INET, host.c_str(), &ipv4) == 1 &&
+    if (address && strict_inet_pton(AF_INET, host.c_str(), &ipv4) == 1 &&
         BIO_ADDR_rawmake(address.get(), AF_INET, &ipv4, sizeof ipv4, network_port) == 1) return address;
-    if (address && ::inet_pton(AF_INET6, host.c_str(), &ipv6) == 1 &&
+    if (address && strict_inet_pton(AF_INET6, host.c_str(), &ipv6) == 1 &&
         BIO_ADDR_rawmake(address.get(), AF_INET6, &ipv6, sizeof ipv6, network_port) == 1) return address;
     address.reset();
     return address;

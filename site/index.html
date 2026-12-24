@@ -1,69 +1,102 @@
 <!doctype html>
-<!--
-  The front page of the Neura website, https://libneura.github.io/neura/.
-  The build replaces each `include` comment with a partial from site/partials/
-  and each `markdown` comment with that section of the named document, so the
-  words here come from the repository's own documents. docs/Site.md explains
-  how the site is changed, checked, and published, and docs/SiteDesign.md
-  describes its design. Write every reference relative to this file: the site
-  is served below /neura/.
--->
-<html lang="en">
+<html lang="en" data-type="software" data-buttons="solid" data-radius="sharp" data-motion>
 <head>
+  <meta name="theme-color" content="#f6f5ef">
 <!-- include: head -->
-  <link rel="stylesheet" href="assets/dither-field.css">
-  <title>Neura</title>
-  <meta name="description" content="Neura is a statically typed programming language and a toolchain for compiling its programs into deterministic neuron circuits and decompiling those circuits into readable representations.">
+  <title>Neura programming language</title>
+  <meta name="description" content="Neura compiles statically typed programs into deterministic neuron circuits. Install the toolchain, run your first program and explore the language reference.">
+  <meta name="site-kind" content="software">
+  <meta name="page-type" content="software">
+  <meta property="og:title" content="Neura programming language">
+  <meta property="og:type" content="website">
+  <meta property="og:description" content="A statically typed language that compiles to deterministic neuron circuits.">
+  <meta property="og:image" content="assets/plates/light/eye-poster.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="assets/edition.css">
+  <link rel="stylesheet" href="assets/motion/motion.css">
+  <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+  <script src="assets/wave.js" defer></script>
+  <script src="assets/docs.js" defer></script>
+  <script src="assets/edition.js" defer></script>
+  <script src="assets/copy-prompt.js" defer></script>
+  <script type="module" src="assets/motion/motion.js"></script>
 </head>
-<body class="front">
-  <a class="skip" href="#main">Skip to the content</a>
-  <!-- The field behind the canvas: the dither field (assets/dither-field.css and .js, from designs.here), slow
-       clouds of tone in small squares. Its colours are set in site.css; without WebGL the field is a plain color. -->
-  <div class="dh-dither page-field" aria-hidden="true">
-    <canvas class="dh-dither-art"></canvas>
-  </div>
-<!-- include: masthead -->
+<body class="edition">
+<!-- include: home-icons -->
+  <header class="top nav">
+    <div class="wrap">
+      <a class="skip" href="#main">Skip to content</a>
+      <a class="mark nav__logo" href="./" aria-label="Neura home"><span class="logo-mark"></span></a>
+      <a class="version" href="docs/CHANGELOG.html#030---2026-11-20" aria-label="Neura v0.3.0 release notes">v0.3.0<svg aria-hidden="true" class="icon"><use href="#diagonal"/></svg></a>
+      <nav class="wide" aria-label="Main">
+        <a href="docs/">Documentation</a>
+        <a href="stdlib/">Standard library</a>
+        <a href="docs/lang/Tooling.html">Toolchain</a>
+        <a href="docs/CONTRIBUTING.html">Contribute</a>
+      </nav>
+      <div class="search" data-search data-index="assets/search.json" hidden>
+        <label for="lookup">
+          <span class="visually-hidden">Search documentation</span>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        </label>
+        <input id="lookup" type="search" role="combobox" placeholder="Search docs" autocomplete="off" spellcheck="false" aria-controls="matches" aria-expanded="false" aria-autocomplete="list">
+        <kbd aria-hidden="true">/</kbd>
+        <ul id="matches" class="results" role="listbox" aria-label="Search results" hidden></ul>
+      </div>
+      <a class="repo" href="https://github.com/libneura/neura" aria-label="Neura on GitHub">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" width="21" height="21">
+          <path d="M12 .7a11.6 11.6 0 0 0-3.68 22.6c.58.11.8-.25.8-.56v-2.16c-3.25.68-3.93-1.38-3.93-1.38-.55-1.35-1.3-1.71-1.3-1.71-1.08-.73.08-.72.08-.72 1.19.08 1.8 1.18 1.8 1.18 1.05 1.8 2.76 1.28 3.43.98.1-.76.4-1.28.75-1.58-2.6-.3-5.32-1.29-5.32-5.77 0-1.28.45-2.32 1.2-3.14-.12-.29-.52-1.47.11-3.1 0 0 1-.32 3.2 1.2a11.1 11.1 0 0 1 5.84 0c2.2-1.52 3.2-1.2 3.2-1.2.64 1.63.24 2.81.12 3.1a4.5 4.5 0 0 1 1.2 3.14c0 4.5-2.74 5.47-5.34 5.76.43.36.8 1.07.8 2.15v3.26c0 .31.22.68.8.56A11.6 11.6 0 0 0 12 .7Z"/>
+        </svg>
+        <span>GitHub</span>
+      </a>
+      <details class="compact">
+        <summary aria-label="Navigation menu"><svg class="icon" aria-hidden="true"><use href="#bars"/></svg></summary>
+        <nav aria-label="Main">
+          <a href="#example">First program</a>
+          <a href="docs/">Documentation</a>
+          <a href="stdlib/">Standard library</a>
+          <a href="docs/lang/Tooling.html">Toolchain</a>
+          <a href="docs/CONTRIBUTING.html">Contribute</a>
+          <a href="docs/CHANGELOG.html#030---2026-11-20">Release notes for v0.3.0</a>
+        </nav>
+      </details>
+    </div>
+  </header>
 
   <main id="main">
-    <!-- The title is the picture: a program arrives from the left as wires and leaves the last letter as a small
-         circuit, over a halo of dither. assets/hero-circuit.js sends signals in along the wires, through the word, and out through the circuit. The art is drawn
-         inline so it takes the theme's colours; it is decoration and hidden from assistive technology. -->
-    <section class="hero">
-      <div class="hero-title">
-        <div class="hero-halo" aria-hidden="true"></div>
-        <div class="hero-side"><svg class="hero-art in" viewBox="0 0 640 320" aria-hidden="true" focusable="false"><path class="wire" d="M190 24H300V90H640"/><rect class="pin" x="187" y="21" width="6" height="6"/><path class="wire" d="M120 62H380V110H640"/><rect class="pin" x="117" y="59" width="6" height="6"/><path class="wire" d="M60 100H452V130H640"/><rect class="pin" x="57" y="97" width="6" height="6"/><path class="wire" d="M0 138H520V150H640"/><rect class="pin" x="-3" y="135" width="6" height="6"/><path class="wire" d="M40 182H560V170H640"/><rect class="pin" x="37" y="179" width="6" height="6"/><path class="wire" d="M96 220H500V190H640"/><rect class="pin" x="93" y="217" width="6" height="6"/><path class="wire" d="M150 258H420V210H640"/><rect class="pin" x="147" y="255" width="6" height="6"/><path class="wire" d="M230 296H340V230H640"/><rect class="pin" x="227" y="293" width="6" height="6"/></svg></div>
-        <h1>Neura</h1>
-        <div class="hero-side"><svg class="hero-art out" viewBox="0 0 640 320" aria-hidden="true" focusable="false"><path class="wire" data-from="in" data-to="0.0" d="M0 160H60V64H140"/><path class="wire" data-from="in" data-to="0.1" d="M0 160H60V112H140"/><path class="wire" data-from="in" data-to="0.2" d="M0 160H60V160H140"/><path class="wire" data-from="in" data-to="0.3" d="M0 160H60V208H140"/><path class="wire" data-from="in" data-to="0.4" d="M0 160H60V256H140"/><line class="wire thin" data-from="0.0" data-to="1.0" x1="140" y1="64" x2="300" y2="88"/><line class="wire thin" data-from="0.0" data-to="1.1" x1="140" y1="64" x2="300" y2="136"/><line class="wire thin" data-from="0.0" data-to="1.2" x1="140" y1="64" x2="300" y2="184"/><line class="wire thin" data-from="0.0" data-to="1.3" x1="140" y1="64" x2="300" y2="232"/><line class="wire thin" data-from="0.1" data-to="1.0" x1="140" y1="112" x2="300" y2="88"/><line class="wire thin" data-from="0.1" data-to="1.1" x1="140" y1="112" x2="300" y2="136"/><line class="wire thin" data-from="0.1" data-to="1.2" x1="140" y1="112" x2="300" y2="184"/><line class="wire thin" data-from="0.1" data-to="1.3" x1="140" y1="112" x2="300" y2="232"/><line class="wire thin" data-from="0.2" data-to="1.0" x1="140" y1="160" x2="300" y2="88"/><line class="wire thin" data-from="0.2" data-to="1.1" x1="140" y1="160" x2="300" y2="136"/><line class="wire thin" data-from="0.2" data-to="1.2" x1="140" y1="160" x2="300" y2="184"/><line class="wire thin" data-from="0.2" data-to="1.3" x1="140" y1="160" x2="300" y2="232"/><line class="wire thin" data-from="0.3" data-to="1.0" x1="140" y1="208" x2="300" y2="88"/><line class="wire thin" data-from="0.3" data-to="1.1" x1="140" y1="208" x2="300" y2="136"/><line class="wire thin" data-from="0.3" data-to="1.2" x1="140" y1="208" x2="300" y2="184"/><line class="wire thin" data-from="0.3" data-to="1.3" x1="140" y1="208" x2="300" y2="232"/><line class="wire thin" data-from="0.4" data-to="1.0" x1="140" y1="256" x2="300" y2="88"/><line class="wire thin" data-from="0.4" data-to="1.1" x1="140" y1="256" x2="300" y2="136"/><line class="wire thin" data-from="0.4" data-to="1.2" x1="140" y1="256" x2="300" y2="184"/><line class="wire thin" data-from="0.4" data-to="1.3" x1="140" y1="256" x2="300" y2="232"/><line class="wire thin" data-from="1.0" data-to="2.0" x1="300" y1="88" x2="460" y2="124"/><line class="wire thin" data-from="1.0" data-to="2.1" x1="300" y1="88" x2="460" y2="196"/><line class="wire thin" data-from="1.1" data-to="2.0" x1="300" y1="136" x2="460" y2="124"/><line class="wire thin" data-from="1.1" data-to="2.1" x1="300" y1="136" x2="460" y2="196"/><line class="wire thin" data-from="1.2" data-to="2.0" x1="300" y1="184" x2="460" y2="124"/><line class="wire thin" data-from="1.2" data-to="2.1" x1="300" y1="184" x2="460" y2="196"/><line class="wire thin" data-from="1.3" data-to="2.0" x1="300" y1="232" x2="460" y2="124"/><line class="wire thin" data-from="1.3" data-to="2.1" x1="300" y1="232" x2="460" y2="196"/><path class="wire" data-from="2.0" data-to="out" d="M460 124H640"/><path class="wire" data-from="2.1" data-to="out" d="M460 196H640"/><circle class="node" data-node="0.0" cx="140" cy="64" r="7"/><circle class="node" data-node="0.1" cx="140" cy="112" r="7"/><circle class="node" data-node="0.2" cx="140" cy="160" r="7"/><circle class="node" data-node="0.3" cx="140" cy="208" r="7"/><circle class="node" data-node="0.4" cx="140" cy="256" r="7"/><circle class="node" data-node="1.0" cx="300" cy="88" r="7"/><circle class="node" data-node="1.1" cx="300" cy="136" r="7"/><circle class="node" data-node="1.2" cx="300" cy="184" r="7"/><circle class="node" data-node="1.3" cx="300" cy="232" r="7"/><circle class="node" data-node="2.0" cx="460" cy="124" r="7"/><circle class="node" data-node="2.1" cx="460" cy="196" r="7"/></svg></div>
-      </div>
-      <div class="hero-rule" aria-hidden="true"></div>
-      <div class="hero-body">
-        <div class="hero-copy">
-<!-- markdown: README.md# -->
-          <p class="actions">
-            <a class="button pale" href="docs/Install.html">Install</a>
-            <a class="button pale" href="docs/lang/Tutorial.html">Learn</a>
-            <a href="docs/">Reading Room</a>
-          </p>
+    <section class="hero" data-enter>
+      <div class="wrap">
+        <div class="title">
+          <h1 data-enter-whole aria-label="Neura programming language">Neura</h1>
+        </div>
+        <div class="intro">
+          <!-- Short form of the introduction in wiki/Home.md. -->
+          <p class="hero__lead">A statically typed programming language that compiles to deterministic neuron circuits.</p>
+          <div class="btn-row">
+            <a class="btn btn--primary" href="docs/Install.html"><svg class="icon" aria-hidden="true"><use href="#download"/></svg>Install Neura</a>
+            <a class="link" href="#example">See an example<svg class="icon down" aria-hidden="true"><use href="#right"/></svg></a>
+          </div>
+          <p class="systems">For Linux, macOS and Windows</p>
         </div>
       </div>
+      <canvas id="wave" hidden aria-hidden="true"></canvas>
     </section>
 
-    <section class="section spread" id="compilation">
-      <div class="narrow prose">
-<!-- markdown: README.md#compilation-and-execution without-code -->
-      </div>
-      <figure class="wide">
-        <picture>
-          <source media="(prefers-color-scheme: light)" srcset="assets/plates/light/neuron-slide.png" width="720" height="480">
-          <img src="assets/plates/neuron-slide.png" width="720" height="480" loading="lazy" alt="A stained neuron whose branches continue as wires into a three-layer circuit.">
-        </picture>
-      </figure>
-    </section>
-
-    <section class="section" id="example">
-      <div class="listing">
-        <p class="listing-name"><a href="source/examples/hello-world/hello-world.nra.html">examples/hello-world/hello-world.nra</a> <span>Neura</span></p>
-        <pre data-source="examples/hello-world/hello-world.nra"><code><span class="k">import</span> <span class="ty">Std</span>.<span class="ty">Io</span>.<span class="ty">Console</span> <span class="kc">as</span> console;
+    <section id="example" class="walkthrough">
+      <div class="wrap">
+        <div class="instructions section-head">
+          <h2>Your first program</h2>
+          <p>Save the code as <code>hello-world.nra</code>. Open a terminal in the same directory. Run <code>neura build</code> to compile the program, then <code>neura run</code> to see its output.</p>
+          <a class="link" href="docs/lang/Tutorial.html">Continue with the tutorial<svg class="icon" aria-hidden="true"><use href="#right"/></svg></a>
+        </div>
+        <div class="app-frame frame">
+          <div class="pane">
+            <div class="toolrow">
+              <a href="source/examples/hello-world/hello-world.nra.html"><svg class="icon" aria-hidden="true"><use href="#code"/></svg>hello-world.nra<svg class="icon" aria-hidden="true"><use href="#diagonal"/></svg></a>
+              <button type="button" data-copy aria-label="Copy source code" hidden><svg class="icon" aria-hidden="true"><use href="#copy"/></svg><span>Copy</span></button>
+              <span role="status" class="visually-hidden"></span>
+            </div>
+            <pre tabindex="0" aria-label="Hello World source code" data-source="examples/hello-world/hello-world.nra"><code><span class="k">import</span> <span class="ty">Std</span>.<span class="ty">Io</span>.<span class="ty">Console</span> <span class="kc">as</span> console;
 <span class="k">import</span> <span class="ty">Std</span>.<span class="ty">Program</span> <span class="kc">as</span> program;
 
 <span class="k">let</span> <span class="ty">HelloWorld</span> <span class="o">=</span> <span class="k">module</span>:program.<span class="ty">Entry</span> ( <span class="c">// HelloWorld inherits Std.Program.Entry (main)</span>
@@ -72,53 +105,79 @@
         <span class="kc">return</span> program.<span class="ty">ExitCode</span>.<span class="ty">Ok</span>; <span class="c">// Enum ExitCode</span>
     };
 );</code></pre>
-      </div>
-      <p class="listing-next"><a href="docs/lang/Tutorial.html">Tutorial</a> <a href="docs/lang/Overview.html">Language overview</a> <a href="docs/Install.html">Install</a></p>
-    </section>
-
-    <!-- The prompt that installs the Neura language skill (prompts/neura/) in a coding agent, included from the
-         README. assets/copy-prompt.js places the copy control immediately above the prompt; without clipboard
-         support, the control stays hidden and the prompt can still be selected and copied. -->
-    <section class="section" id="agent-skill">
-      <div class="prose agent-skill">
+          </div>
+          <div class="pane shell">
+            <div class="toolrow">
+              <span><svg class="icon" aria-hidden="true"><use href="#terminal"/></svg>Terminal</span>
+              <button type="button" data-copy aria-label="Copy terminal commands" hidden><svg class="icon" aria-hidden="true"><use href="#copy"/></svg><span>Copy</span></button>
+              <span role="status" class="visually-hidden"></span>
+            </div>
+            <pre tabindex="0" aria-label="Build and run"><code>neura build hello-world.nra -o hello-world.nvr
+neura run hello-world.nvr</code></pre>
+            <samp><span class="visually-hidden">Expected output</span>Hello, World!</samp>
+          </div>
+        </div>
+        <div class="supplement">
+          <details id="agent-skill">
+            <summary>Write Neura with an AI agent</summary>
+            <div class="agent-skill">
 <!-- markdown: README.md#write-neura-with-an-ai-agent -->
-        <div class="skill-actions" hidden>
-          <button class="button" type="button" aria-label="Copy Neura Language Skill" data-copy-prompt>
-            <span class="skill-copy-label">Copy Neura Language Skill</span>
-            <span class="skill-copy-feedback" aria-hidden="true"></span>
-          </button>
-          <span class="visually-hidden" role="status" data-copy-status></span>
+              <div class="skill-actions" hidden>
+                <button class="button" type="button" aria-label="Copy Neura Language Skill" data-copy-prompt>
+                  <span class="skill-copy-label">Copy Neura Language Skill</span>
+                  <span class="skill-copy-feedback" aria-hidden="true"></span>
+                </button>
+                <span class="visually-hidden" role="status" data-copy-status></span>
+              </div>
+            </div>
+          </details>
         </div>
       </div>
     </section>
 
-    <section class="section spread flipped" id="documentation">
-      <figure class="wide">
-        <picture>
-          <source media="(prefers-color-scheme: light)" srcset="assets/plates/light/type-tree.png" width="720" height="480">
-          <img src="assets/plates/type-tree.png" width="720" height="480" loading="lazy" alt="Three lines of metal type, set mirrored in a composing stick, with the syntax tree of the statement hanging below.">
-        </picture>
-      </figure>
-      <div class="narrow prose">
-<!-- markdown: README.md#documentation -->
+    <!-- Boolean logic from a ReLU, wiki/Neurons-and-Circuits.md. -->
+    <section class="language" id="circuit">
+      <div class="wrap">
+        <div class="explanation">
+          <h2>How a neuron computes AND</h2>
+          <p>Neura compiles a program into graphs of simple mathematical units called neurons. The compiler derives the topology and weights from the program.</p>
+          <p>Here, each input has a weight of 1. The neuron adds the inputs, subtracts 1 and replaces any negative result with 0. The output is 1 only when both inputs are 1.</p>
+          <a class="btn btn--primary" href="docs/Neurons-and-Circuits.html#boolean-logic-from-a-relu">Read the circuit model<svg class="icon" aria-hidden="true"><use href="#right"/></svg></a>
+        </div>
+        <figure class="circuit" aria-label="Boolean AND using one ReLU neuron">
+          <div class="board">
+            <svg aria-hidden="true" viewBox="0 0 500 300" preserveAspectRatio="none">
+              <path class="wire" d="M85 75H150C210 75 202 150 262 150"/>
+              <path class="wire" d="M85 225H150C210 225 202 150 262 150"/>
+              <path class="wire" d="M270 150H440"/>
+              <path class="bias" d="M270 92V150"/>
+            </svg>
+            <button type="button" data-bit="a" aria-label="Input a" aria-pressed="true" disabled>a = 1</button>
+            <button type="button" data-bit="b" aria-label="Input b" aria-pressed="true" disabled>b = 1</button>
+            <span class="offset">−1</span>
+            <span class="relu">ReLU</span>
+            <span class="value" aria-hidden="true">1</span>
+          </div>
+          <figcaption>
+            <span class="toggle-help" hidden>Toggle either input</span>
+            <output aria-label="Calculation and output" aria-atomic="true">max(0, 1 + 1 − 1) = 1</output>
+          </figcaption>
+        </figure>
       </div>
     </section>
-
   </main>
 
-  <footer class="poster">
-    <picture>
-      <source media="(prefers-color-scheme: light)" srcset="assets/plates/light/eye-poster.png" width="2160" height="900">
-      <img class="poster-art" src="assets/plates/eye-poster.png" width="2160" height="900" loading="lazy" alt="">
-    </picture>
-    <div class="poster-body">
-      <p class="wordmark" aria-hidden="true">Neura</p>
-      <div class="poster-grid">
-        <div class="identity">
-          <a class="logo" href="./" aria-label="Neura, front page"><span class="logo-mark"></span></a>
+  <footer class="closing" id="resources">
+    <div class="wrap">
+      <div class="directory-title">
+        <h2><a class="link" href="docs/">All documentation<svg class="icon" aria-hidden="true"><use href="#right"/></svg></a></h2>
+        <div class="engraving" aria-hidden="true">
+          <img src="assets/plates/eye-poster.png" fetchpriority="low" width="2160" height="900" alt="">
         </div>
+      </div>
+      <div class="directory-columns">
         <nav aria-label="Learn">
-          <h2>Learn</h2>
+          <h3>Learn</h3>
           <ul>
             <li><a href="docs/Install.html">Install</a></li>
             <li><a href="docs/lang/Tutorial.html">Tutorial</a></li>
@@ -128,7 +187,7 @@
           </ul>
         </nav>
         <nav aria-label="Toolchain">
-          <h2>Toolchain</h2>
+          <h3>Toolchain</h3>
           <ul>
             <li><a href="docs/lang/Tooling.html">Tooling</a></li>
             <li><a href="docs/runtime/NVM.html">Neura Virtual Machine</a></li>
@@ -138,7 +197,7 @@
           </ul>
         </nav>
         <nav aria-label="Project">
-          <h2>Project</h2>
+          <h3>Project</h3>
           <ul>
             <li><a href="docs/CONTRIBUTING.html">Contributing</a></li>
             <li><a href="docs/GOVERNANCE.html">Governance</a></li>
@@ -148,26 +207,21 @@
           </ul>
         </nav>
         <nav aria-label="Elsewhere">
-          <h2>Elsewhere</h2>
+          <h3>Elsewhere</h3>
           <ul>
-            <li><a href="docs/">Reading Room</a></li>
-            <li><a href="https://github.com/libneura/neura">Source</a></li>
+            <li><a href="https://github.com/libneura/neura/tree/main/examples">Examples</a></li>
+            <li><a href="https://github.com/libneura/neura">GitHub</a></li>
             <li><a href="https://github.com/libneura/neura/issues">Issues</a></li>
             <li><a href="https://github.com/libneura/neura/wiki">Wiki</a></li>
           </ul>
         </nav>
       </div>
-      <div class="baseline">
-        <a href="https://github.com/libneura/neura">Open source</a>
+      <div class="imprint">
         <a href="https://github.com/libneura/neura/blob/main/LICENSE">Apache License 2.0</a>
-        <span></span>
         <a href="docs/Site.html">About this site</a>
+        <a href="#main">Back to top<svg class="icon up" aria-hidden="true"><use href="#right"/></svg></a>
       </div>
     </div>
   </footer>
-  <script src="assets/copy-prompt.js" defer></script>
-  <script src="assets/dither-field.js" defer></script>
-  <script src="assets/smooth-scroll.js" defer></script>
-  <script src="assets/hero-circuit.js" defer></script>
 </body>
 </html>

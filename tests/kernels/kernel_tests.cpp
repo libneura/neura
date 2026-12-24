@@ -1416,6 +1416,25 @@ int table_suite() {
             }
         }
     }
+    // Every compiled formula agrees with its postfix program, also where the arithmetic saturates.
+    {
+        const std::uint64_t edges[] = {0, 1, 2, 3, 63, 64, 65, 1000, UINT64_C(1) << 32, INT64_MAX, UINT64_MAX - 1, UINT64_MAX};
+        std::mt19937_64 random(20240601);
+        for (const KernelInfo& k : kKernels) {
+            for (int round = 0; round < 400; ++round) {
+                std::vector<std::uint64_t> args(k.param_count);
+                for (auto& arg : args) {
+                    const auto r = random();
+                    arg = r % 2 == 0 ? edges[(r >> 8) % std::size(edges)] : random() >> (r >> 8) % 64;
+                }
+                CHECK_EQ(k.cost.compute(args.data()), evaluate(k.cost, args.data()));
+                for (std::size_t b = 0; b < k.buffer_count; ++b) {
+                    const auto& size = k.buffers[b].size;
+                    CHECK_EQ(size.compute(args.data()), evaluate(size, args.data()));
+                }
+            }
+        }
+    }
     // Formula evaluation: saturation, x / 0, log2.
     const Step saturate[] = {{Op::Const, UINT64_MAX}, {Op::Const, 2}, {Op::Mul, 0}, {Op::Const, 1}, {Op::Add, 0}};
     CHECK_EQ(evaluate(Formula{"", saturate, 5}, nullptr), UINT64_MAX);

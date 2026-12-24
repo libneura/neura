@@ -64,8 +64,9 @@
  *   length.
  *
  * Output buffers. The caller owns the memory: `data` with room for `cap`
- * elements. A kernel first works out the exact result length. If it exceeds
- * `cap`, the kernel stores that length in `len`, leaves `data` in an
+ * elements, whose values are unspecified: a kernel never reads an element it
+ * has not written. A kernel first works out the exact result length. If it
+ * exceeds `cap`, the kernel stores that length in `len`, leaves `data` in an
  * unspecified state, and returns NEURA_NEED_CAPACITY; the caller grows the
  * buffer and calls again (a retry is not charged again). Otherwise the
  * kernel writes the result and its length.

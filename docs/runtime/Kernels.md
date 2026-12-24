@@ -62,7 +62,7 @@ The authoritative text is the comment at the top of
 | `neura_work*` | work budget | The budget of a data-dependent kernel |
 | `neura_T*` for a scalar T | T result | Where the kernel stores an additional result |
 
-An output buffer belongs to the caller. A kernel first works out the exact result length; when it exceeds the
+An output buffer belongs to the caller, and its bytes are unspecified when the kernel starts. A kernel first works out the exact result length; when it exceeds the
 capacity, the kernel stores the length and returns `NEURA_NEED_CAPACITY`, and the caller grows the buffer and
 calls again without a second charge. Each output has a declared capacity formula that is always enough, so a
 runtime that allocates it never sees that status.
@@ -73,7 +73,8 @@ A step charge or buffer size is a formula of decimal integers, parameter names, 
 `log2(x)` (the floor, with `log2(0) = 0`), `min(a, b)`, and `max(a, b)`. A view, output, or state parameter
 stands for its length in elements; a scalar parameter for its value, a negative value counting as 0. The
 arithmetic is unsigned 64-bit and saturating, and `x / 0` is 0. The generated table holds each formula as
-text and as a postfix program for `neura::kernels::evaluate`.
+text, as a postfix program for `neura::kernels::evaluate`, and compiled as `Formula::compute`, which the
+runtime calls and which must agree with the postfix program.
 
 ### Statuses
 

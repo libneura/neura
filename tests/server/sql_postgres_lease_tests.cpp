@@ -126,6 +126,9 @@ public:
     // Round trips since the last call: how often the client spoke again
     // after an answer.
     int take_trips() { return trips_.exchange(0); }
+    // Synchronization points since the last call. The server sends its
+    // answers at each of them.
+    int take_syncs() { return syncs_.exchange(0); }
     // From now on a cancel request is confirmed at once, by closing its
     // connection, and reaches the server after `delay`, as with a pooler that
     // does not wait for the server.
@@ -314,6 +317,7 @@ private:
         if (whole[0] == 'P' || whole[0] == 'Q') statement = whole.c_str() + at;
         else if (whole[0] == 'S') statement = "Sync";
         else return Fault::None;
+        if (statement == "Sync") ++syncs_;
         std::lock_guard lock(mutex_);
         if (statement != "Sync" && mine == sessions_) reset_completed_ = false;
         if (fault_ == Fault::None || statement != at_ || skip_-- > 0) return Fault::None;
@@ -332,6 +336,7 @@ private:
     int port_ = 0;
     std::atomic<bool> stopping_{false};
     std::atomic<int> trips_{0};
+    std::atomic<int> syncs_{0};
     std::atomic<int> sessions_{0};
     std::atomic<std::chrono::milliseconds> cancel_delay_{0ms};
     std::atomic<std::chrono::milliseconds> session_delay_{0ms};
@@ -529,6 +534,13 @@ void test_round_trips(Fixture& f) {
         check_equal(c.query(lease, "SELECT 'x'").outcome(), "ok x", "the read");
         check(c.release(lease).ok, "release");
     });
+    // The reset goes with the read in one segment, so that the server sends
+    // one answer; it is refused there by no version, or it would be repeated.
+    f.relay.take_syncs();
+    trips("a second read whose lease was announced as one statement", 1, true, [](Client& c) {
+        check(c.query(c.acquire(for_statement), "SELECT lease_mark()").ok, "the read");
+    });
+    check_equal(f.relay.take_syncs(), 1, "the synchronization points of a read and its reset");
     trips("a read on an open lease", 2, true, [](Client& c) {
         const auto lease = c.acquire();
         check_equal(c.query(lease, "SELECT 'x'").outcome(), "ok x", "the read");

@@ -755,11 +755,12 @@ private:
         return true;
     }
 
-    // Reads and discards the answers up to the next Sync, notes whether one
-    // of them is an error (statements skipped after one are not), and which of
-    // the host's own ROLLBACK and DISCARD ALL succeeded. False when the
-    // segment could not be read to its end; the connection is then broken.
-    bool read_segment(const Wait& wait) {
+    // Reads and discards the answers up to the next Sync, or only up to that
+    // of a ROLLBACK that succeeded; notes whether one of them is an error
+    // (statements skipped after one are not), and which of the host's own
+    // ROLLBACK and DISCARD ALL succeeded. False when they could not be read
+    // that far; the connection is then broken.
+    bool read_segment(const Wait& wait, bool to_rollback = false) {
         for (bool ended = false;;) {
             PGresult* result = next_until(wait);
             if (!result) {
@@ -781,6 +782,7 @@ private:
             }
             if (kind == PGRES_FATAL_ERROR) segment_failed_ = true;
             PQclear(result);
+            if (to_rollback && rolled_back_) return true;
             if (kind == PGRES_PIPELINE_SYNC) break;
         }
         if (--segments_ == 0 && PQexitPipelineMode(connection_) != 1) broken_ = true;
@@ -885,11 +887,12 @@ private:
     // Ends the transaction of a read outside an explicit one: its ROLLBACK
     // was sent with it, and is sent again when the read failed, since the
     // server then skipped it. A connection whose ROLLBACK itself fails, or
-    // is not answered in time, is not used again.
+    // is not answered in time, is not used again. The answer to a reset sent
+    // along is left to reset(), which has a time of its own for it.
     void finish_read(const Wait& wait) {
         if (!read_only_ || explicit_read_ || broken_ || rolled_back_) return;
         segment_failed_ = false;
-        if (segments_ > 0 && !read_segment(wait)) return;
+        if (segments_ > 0 && !read_segment(wait, true)) return;
         if (segment_failed_) broken_ = true;
         else if (!rolled_back_ && !rollback(wait).ok()) broken_ = true;
     }
@@ -981,13 +984,17 @@ private:
             // check_transaction_read_only, the same in PostgreSQL 16 to 18).
             // SHOW, the one statement read_query admits that takes none,
             // calls nothing. ROLLBACK ends the transaction before anything
-            // else is sent. A lease that ends with this statement sends its
-            // reset along, in a segment of its own: some server versions
-            // refuse DISCARD ALL behind other commands of a segment, and
-            // after a failed statement it fails visibly.
-            bool queued = PQenterPipelineMode(connection_) == 1 && queue("BEGIN READ ONLY") && post() &&
-                          queue("ROLLBACK") && queue_sync();
-            if (queued && use_ == LeaseUse::Statement) queued = queue("DISCARD ALL") && queue_sync();
+            // else is sent.
+            // A lease that ends with this statement sends its reset along,
+            // in the same segment: the server then sends all answers at
+            // once, and each side wakes up once. DISCARD ALL refuses to run
+            // behind other statements of an implicit transaction, but
+            // ROLLBACK has just ended the transaction, and reset() repeats a
+            // DISCARD ALL that was refused, or skipped because the statement
+            // failed.
+            bool queued = PQenterPipelineMode(connection_) == 1 && queue("BEGIN READ ONLY") && post() && queue("ROLLBACK");
+            if (queued && use_ == LeaseUse::Statement) queued = queue("DISCARD ALL");
+            queued = queued && queue_sync();
             if (!queued) return lost(trimmed(PQerrorMessage(connection_)));
             if (!flush(wait)) return lost("cannot send the statement");
             if (auto status = read_begun(wait); !status.ok()) return status;

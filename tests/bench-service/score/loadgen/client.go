@@ -49,14 +49,22 @@ type client struct {
 	freeAt  int64
 	everCon bool
 	tot     tally
+	ids     []uint64 // of the answers whose id has to be unique
 }
 
 func newClient(cfg *config) *client {
 	c := &client{cfg: cfg, req: make([]byte, 0, 8192), body: make([]byte, 0, 4096), expect: make([]byte, 0, 256)}
-	for range cfg.phases {
-		c.st = append(c.st, newStats())
-	}
 	return c
+}
+
+// counters makes one set per phase. It takes 260 KiB or more, so only the
+// clients of the goroutine engine get their own; a lane's clients share one.
+func (cfg *config) counters() []*stats {
+	var all []*stats
+	for range cfg.phases {
+		all = append(all, newStats())
+	}
+	return all
 }
 
 // local source address selection and the paced reader's small receive buffer.
@@ -86,6 +94,11 @@ func (c *client) connect(rcvbuf int) error {
 		return nil
 	}
 	d := dialer("", rcvbuf)
+	if !c.everCon {
+		// Before the run: a full accept queue drops the handshake, and the kernel
+		// tries again after one second and after three.
+		d.Timeout = 5 * time.Second
+	}
 	conn, err := d.Dial("tcp", c.cfg.addr)
 	if err != nil {
 		return err

@@ -231,6 +231,11 @@ func TestEveryOutcomeIsCounted(t *testing.T) {
 			if s := m["statuses"].(map[string]any); num(t, s, "503") != each || num(t, s, "200") != 2000-5*each {
 				t.Errorf("statuses %v", s)
 			}
+			// That server gives every answer the same id: all correct ones but the first repeat
+			// it, those of the warmup included.
+			if n := num(t, m, "repeated_ids"); n != 500+2000-7*each-1 {
+				t.Errorf("%v repeated ids", n)
+			}
 			for mode := 1; mode < 10; mode++ {
 				if n := seen[mode].Load(); n != each {
 					t.Errorf("the server saw %d requests of kind %d, want %d", n, mode, each)
@@ -263,6 +268,9 @@ func TestBusyConnectionIsCounted(t *testing.T) {
 			}
 			if num(t, m, "dispatch_p50_ms") > 5*slack() {
 				t.Errorf("waiting for the connection was counted as the generator's delay: %v", m)
+			}
+			if num(t, m, "repeated_ids") != 0 {
+				t.Errorf("%v repeated ids of a server that counts them", m["repeated_ids"])
 			}
 			if served := num(t, stop(), "served"); num(t, m, "ok") != 100 || served != 100 {
 				t.Errorf("ok %v, served %v, want 100", m["ok"], served)
@@ -404,5 +412,20 @@ func TestControlStreams(t *testing.T) {
 	// 127 pauses of 20 ms lie between the 128 parts that a paced reader takes.
 	if paced := m["paced"].(map[string]any); num(t, paced, "p99_ms") < 2540 {
 		t.Errorf("paced readers finished early: %v", paced)
+	}
+}
+
+// The one-second bins of W6's recovery are phases of their own. With thousands
+// of connections they must not each cost a set of histograms (7 GB before).
+func TestManyPhasesNeedLittleMemory(t *testing.T) {
+	addr, _ := controlServer(t)
+	phases := strings.TrimSuffix(strings.Repeat("2000:0.05,", 22), ",")
+	command := exec.Command(os.Args[0], "-addr", addr, "-workload", "w1", "-conns", "2000", "-warmup", "0", "-engine", "poll", "-phases", phases)
+	command.Env = append(os.Environ(), "SCORELOAD_MAIN=1")
+	if out, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if peak := command.ProcessState.SysUsage().(*syscall.Rusage).Maxrss; peak > 600<<10 {
+		t.Errorf("%d MiB of memory", peak>>10)
 	}
 }

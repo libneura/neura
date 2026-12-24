@@ -55,7 +55,7 @@ runs, and W6 stays with W1; anything else is refused. A machine is
 told by a random name that `score.py` keeps in the home directory.
 
 A workload counts only if neither side failed a gate in any repetition
-(commit audit, recovery, a crash, no passing rate). One wrong answer in any
+(commit audit, overload gate, a crash, no passing rate). One wrong answer in any
 window of any of its trials, warm-up, sizing and ladder included, fails it
 as well; refusals and timeouts are failures under the 0.1% limit instead. The
 report prints a North Star score only when all ten workloads count.
@@ -118,6 +118,8 @@ runs from the scheduled time. What is not the service's doing is shown apart:
 - `conn_wait_p99/max_ms`: how long due slots waited because every connection
   (with `-assign fixed`, their own) was busy.
 - `read_delay_p99/max_ms`: upper bound of how late an answer was read.
+- `repeated_ids`: correct W1 answers with an id that another one had, the warmup's
+  included; the runner counts them as wrong answers.
 - `gen_loop_max_ms`: longest turn of the loop, that is, its longest absence.
 - `steal_ms`, `gen_gc_runs`, `gen_gc_pause_ms`.
 - `snapshots_ms`: begin and end of the two readings of the CPU counters, from
@@ -240,7 +242,7 @@ rate, median and range in ms:
 
 Its closed loop answers 235,000-259,000/s. Unless a lucky window passes, such a
 machine cannot score a W1 rate above about 65,000/s, nor W6, whose control runs at
-three times W1's rate. W9's control, one window per rate, passed at 60, 120 and 150
+three times the closed-loop peak. W9's control, one window per rate, passed at 60, 120 and 150
 streams/s and was late from 190/s, so a W9 rate above about 100 streams/s cannot be
 scored either. That takes dedicated cores, and more of them for the generator.
 On the machine of 22 December the same control was already at 2.1 ms at
@@ -249,13 +251,21 @@ On the machine of 22 December the same control was already at 2.1 ms at
 a server that never sleeps did not help; real-time priority made it worse,
 because the kernel then leaves the CPU idle for 50 ms of every second.
 
-### What W6 can show
+### W6 is a gate
 
-W6 offers twice the rate C that meets W1's limit, over 2,048 connections, and
-counts what is answered correctly and on time. C is not the peak. Beyond the peak
-both reference servers collapse, however many connections there are, because
-the requests queue in order until they are nearly 100 ms old, and are then
-answered late. One run of 6 s per phase, 44,000/s before and after:
+W6 gives no ratio. Each engine gets twice its own closed-loop peak for 20 s, between
+two phases of 20 s at 0.8 of its W1 rate, over 2,048 connections. It passes
+if it does not crash, gives no wrong answer, refuses with 503 or 429 and not with
+broken connections (under 1%), holds at most 3 GiB afterwards, and is healthy
+again by the rule of `../w6/README.md`: one-second bins within W1's limits
+from at most the fifth second after the overload to the end. A pass of Neura counts as
+a ratio of 1 with W6's weight, so W6 can lower a score and never lift it above
+parity. If Neura fails there is no score. How Java did is printed and changes nothing.
+
+The reason is that no rate measured here says something about a service. Beyond the
+peak both reference servers collapse, however many connections there are: the
+requests queue in order until they are nearly 100 ms old and are then answered
+late. One run of 6 s per phase, 44,000/s before and after, answers on time per second:
 
 | offered | server | 64 connections | 1,024 | 4,096 | 8,000 |
 | ---: | --- | ---: | ---: | ---: | ---: |
@@ -267,15 +277,8 @@ answered late. One run of 6 s per phase, 44,000/s before and after:
 | 240,000/s | Tomcat | 3,800 | 3,300 | 3,800 | 3,000 |
 
 On this machine two generator CPUs cannot offer twice the peak: the server that does
-nothing fails as well. The recovery gate judges the whole third phase, including
-the queue left by the second. Tomcat missed it in every run at 170,000/s and above,
-with 64 connections as well (p99 63-100 ms, limit 2 ms).
-
-So W6 follows W1: its claim is about twice the rate that meets the limit, not about
-an overload of the service. Its score is the share of C answered on time meanwhile,
-so that a side with a higher C does not count twice. The recovery gate is that of
-`../w6/README.md`: one-second bins within W1's limits from at most the fifth second after
-the overload to the end. The runs above were judged by a stricter gate.
+nothing fails as well. So W6 stays unmeasured here. A smaller factor would not
+help: what this machine's control carries within its limit is below the peak.
 
 Neura gets `--max-connections 8192`, as Tomcat has. With the host's default of 1,024,
 half of the requests over 2,048 connections failed at 20,000/s (29,864 of 60,000
@@ -283,10 +286,26 @@ answered; with 8,192 all of them), which plan v5 overlooked.
 
 How long the queue may be is sized for W6 and W9, where more connections than the
 shortest default can ask at once: the chosen configuration runs with a long queue
-(Neura 1,024, Tomcat 4,096) and with its engine's default (64 and 100). On the
+(Neura 1,024, Tomcat 4,096) and with its engine's default (64 and 100). W9 keeps the
+higher rate; W6 takes the default unless only the long one passes. On the
 other throughput workloads 64 connections cannot fill either queue of Neura.
 
-### The machine that could measure all ten
+### Which Java
+
+The report prints two aggregates. The first is against Tomcat 11, the reference
+of design section 14. The second is against the fastest Java server of each workload, as
+sizing finds it before any round; it runs in the same hold as Tomcat and Neura. Every
+score line names what it is against. So far Tomcat is the only server that `score.py`
+knows, and the second aggregate says so; a review measured others well above it on W1.
+
+### What is shown although it cannot be scored
+
+After the rounds, W1 is run at 20,000, 40,000 and 60,000 requests/s and W9 at 60 and 100
+streams/s, every engine in one hold per round, with the control at the same rates.
+The report prints p99, closed loop and CPU per request in a table of their own. They
+are no part of a score. W9's closed loop is not shown: it is the generator's.
+
+### The machine that could measure all but W6
 
 Not tried; derived from what limits the machine above. Twelve physical cores
 of one socket and 32 GB, not shared with other tenants (an own host, or a
@@ -298,9 +317,12 @@ virtual machine with dedicated cores), hyper-threads off:
 | 2-7 | the generator, and for W1 and W6 nothing else |
 | 8-11 | PostgreSQL and the origins |
 
-The control has to pass at three times W1's rate with 2,048 connections, about
-200,000/s if W1 is near 65,000/s, and at 1.5 times W9's rate, where one machine with
-two generator CPUs passed 150 streams/s. The kernel needs
+The control has to pass at 1.5 times the highest W1 rate and at 1.5 times W9's, where
+two generator CPUs passed 150 streams/s. W6 is an open problem that no machine solves: its
+control runs at three times the highest closed-loop peak, and the server that does
+nothing has the service's two cores as well. Here it reached 235,000-259,000/s
+against Tomcat's 131,000/s at most, about twice and not three times as much. W6 needs
+another way to show that the generator could offer the flood. The kernel needs
 `kernel.sched_autogroup_enabled=0` and a descriptor limit of 20,000 or more; frequency
 scaling should be fixed. `plan.json` has one CPU list for the generator and
 the dependencies, so three lists are a change of plan and runner, to be made and

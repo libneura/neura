@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -125,7 +126,12 @@ func (c *client) exchange(n int64, due int64, index int) {
 func (c *client) account(k *kind, resp *response, res outcome, due, end int64, index int) {
 	good := false
 	if res == resOK {
-		good, _ = c.verify(k, resp)
+		var id [2]uint64
+		if good, id = c.verify(k, resp); good && k.identity {
+			// Compared after the run, the warmup's included. A server that counts in
+			// either part of its ids never gives two of them the same sum.
+			c.ids = append(c.ids, id[0]+id[1]*0x9e3779b97f4a7c15)
+		}
 	}
 	if k.write {
 		if res == resOK && resp.status == 201 {
@@ -173,6 +179,17 @@ func (c *client) account(k *kind, resp *response, res outcome, due, end int64, i
 	}
 	st.ok++
 	cl.ok++
+}
+
+// repeated is how many answers carried an id that another one had.
+func repeated(clients []*client) int {
+	var all []uint64
+	for _, c := range clients {
+		all = append(all, c.ids...)
+	}
+	n := len(all)
+	slices.Sort(all)
+	return n - len(slices.Compact(all))
 }
 
 func closedLoop(c *client) {
@@ -497,6 +514,9 @@ func main() {
 		if cfg.workload != "w9" {
 			fatal(clients[i].connect(0))
 		}
+		if cfg.engine == "net" || i < cfg.lanes { // client i is the first of lane i
+			clients[i].st = cfg.counters()
+		}
 	}
 	var memBefore, memAfter runtime.MemStats
 	runtime.ReadMemStats(&memBefore)
@@ -625,6 +645,9 @@ func main() {
 	if len(cfg.depPIDs) > 0 {
 		out = append(out, kv{"dep_cpu_ms_per_request", perRequest(after.dep - before.dep)},
 			kv{"dep_cpu_cores", round3(float64(after.dep-before.dep) * inWindow / clkTck() / seconds)})
+	}
+	if cfg.workload == "w1" {
+		out = append(out, kv{"repeated_ids", repeated(clients)})
 	}
 	if cfg.workload == "w7" {
 		out = append(out, kv{"confirmed_all", confirmed}, kv{"uncertain_all", uncertain})

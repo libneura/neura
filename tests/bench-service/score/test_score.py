@@ -123,7 +123,7 @@ class Measurability(unittest.TestCase):
 
     def test_every_control_passed(self):
         text = self.report(self.rows(True))
-        self.assertIn(f"{score.titled('neura-inproc')}: North Star score 2.000", text)
+        self.assertIn(f"{score.titled('neura-inproc')} against Tomcat 11: North Star score 1.9", text)
         self.assertIn("W1 information, outside the score", text)
         self.assertNotIn("NOT MEASURABLE", text)
 
@@ -168,14 +168,14 @@ class Measurability(unittest.TestCase):
                              control=dict(passed=False, rate=1)))
         self.assertTrue(score.unmeasurable(rows, "w1", "neura-oneshot"))
         self.assertFalse(score.unmeasurable(rows, "w1", "neura-inproc"))
-        self.assertIn(f"{score.titled('neura-inproc')}: North Star score 2.000", self.report(rows))
+        self.assertIn(f"{score.titled('neura-inproc')} against Tomcat 11: North Star score 1.9", self.report(rows))
 
     def test_lost_sizing_counts_for_its_engine(self):
         unsized = dict(self.rows(True)[0], workload="w2", kind="unsized", rep=0, engine="neura-oneshot", reason="late")
         rows = self.rows(True) + [unsized]
         self.assertTrue(score.unmeasurable(rows, "w2", "neura-oneshot"))
         self.assertFalse(score.unmeasurable(rows, "w2", "neura-inproc"))
-        self.assertIn(f"{score.titled('neura-inproc')}: North Star score 2.000", self.report(rows))
+        self.assertIn(f"{score.titled('neura-inproc')} against Tomcat 11: North Star score 1.9", self.report(rows))
         unsized["engine"] = "java"
         self.assertTrue(score.unmeasurable(rows, "w2", "neura-inproc"))
 
@@ -340,7 +340,7 @@ class PlanParts(unittest.TestCase):
 
 class Overload(unittest.TestCase):
     def phases(self, sick):
-        good = dict(failure_fraction=0, p99_ms=1, sent=100, ok=100)
+        good = dict(failure_fraction=0, p99_ms=1, sent=100, ok=100, errors=0)
         return [good, good] + [dict(good, p99_ms=50) if i in sick else good for i in range(20)]
 
     def test_recovery_is_the_rule_of_w6(self):
@@ -350,9 +350,36 @@ class Overload(unittest.TestCase):
         lost[2] = dict(lost[2], ok=70)  # 1.5% of the phase, all of it in its first second
         self.assertFalse(score.recovered(lost))
 
-    def test_the_score_is_a_share_of_the_own_rate(self):
-        row = dict(capacity=50.0, overload=dict(phases=[{}, dict(ok_per_second=40.0)]))
-        self.assertEqual(score.value("w6", row, "sustained"), 0.8)
+    def gate(self, **flood):
+        phases = self.phases(())
+        phases[1] = dict(dict(failure_fraction=0.9, p99_ms=100, sent=100, ok=10, errors=0, incorrect=0), **flood)
+        return dict(overload=dict(phases=phases, service_pss_kib=1000))
+
+    def test_the_gate(self):
+        self.assertEqual(score.value("w6", self.gate(), "sustained"), 1.0)  # refusing and being late is allowed
+        big = self.gate()
+        big["overload"]["service_pss_kib"] = 4 << 20
+        sick = self.gate()
+        sick["overload"]["phases"][-1] = dict(sick["overload"]["phases"][-1], p99_ms=50)
+        for row, why in ((self.gate(errors=1), "broken connection"), (self.gate(incorrect=1), "neither correct"),
+                         (big, "MiB of memory"), (sick, "not healthy again")):
+            self.assertIn(why, "; ".join(score.overload_failures(row)))
+            self.assertEqual(score.value("w6", row, "sustained"), 0.0)
+
+    def test_only_neura_can_fail_it(self):
+        rows = [dict(self.gate(errors=50), workload="w6", engine=e, kind="run", rep=1, hold="h", candidate="x")
+                for e in ("java", "neura-inproc")]
+        self.assertEqual(score.gate_failures("w6", rows, "java"), [])
+        self.assertIn("no effect on the score", score.java_overload(rows)[0])
+        self.assertTrue(score.gate_failures("w6", rows, "neura-inproc"))
+        # Java crashed: still a pair, and still parity.
+        rows = [dict(rows[1], **self.gate()), dict(workload="w6", engine="java", kind="run", rep=1, hold="h",
+                                                  error="the service exited during the trial (status 1)")]
+        pairs = score.pairs_of(rows, "w6", "neura-inproc")
+        self.assertEqual(score.pair_ratios("w6", pairs, "neura-inproc")[0], [1.0])
+        rows[1]["error"] = "the generator failed"  # says nothing about either
+        pairs = score.pairs_of(rows, "w6", "neura-inproc")
+        self.assertEqual(score.pair_ratios("w6", pairs, "neura-inproc")[0], [])
 
     def commands(self, workload, engine, candidate):
         s = dict(images=Path("i"), jdk=Path("j"), java=Path("c"), keys="k")
@@ -375,10 +402,10 @@ class Overload(unittest.TestCase):
         self.assertEqual(neura[neura.index("--in-process-executors") + 1], "2")
         java = self.commands("w9", "java", "G1-2g-p3-dq")
         self.assertEqual(java[java.index("TomcatStream") + 3], "100")
-        rows = [dict(workload=w, engine="java", kind="sizing", rep=0, candidate=c, sustained=dict(ok_per_second=r))
+        rows = [dict(workload=w, engine="java", kind="sizing", rep=0, candidate=c, sustained=dict(ok_per_second=r), closed=dict(ok_per_second=20))
                 for w in ("w1", "w9") for c, r in (("a", 5), ("b", 9), ("b-dq", 10))]
-        self.assertEqual(score.queue_trials(rows, "w9", "java"), [("b-dq", None)])
-        self.assertEqual(score.queue_trials(rows, "w6", "java"), [("b", 9), ("b-dq", 9)])
+        self.assertEqual(score.queue_trials(rows, "w9", "java"), [("b-dq", [])])
+        self.assertEqual(score.queue_trials(rows, "w6", "java"), [(c, ["--capacity", 9, "--peak", 20]) for c in ("b", "b-dq")])
         self.assertEqual(score.queue_trials(rows, "w1", "java"), [])
         self.assertEqual(score.choose(rows, "w9", "java")["candidate"], "b-dq")
 
@@ -414,6 +441,43 @@ class Ladder(unittest.TestCase):
         self.assertEqual(tried.count(min(tried)), 2)
 
 
+class JavaServers(unittest.TestCase):
+    servers = dict(score.JAVA_SERVERS, **{"java-x": ("X 1", {"w1": "X", "w4": "X"})})
+
+    def test_two_aggregates(self):
+        rows = []
+        for row in Measurability().rows(True):
+            row["identity"] = dict(row["identity"], plan="p", machine="m")
+            rows.append(row)
+            if row["engine"] == "java" and row["workload"] in ("w1", "w4"):
+                for engine, rate in (("java", 1000.0), ("java-x", 1600.0 if row["workload"] == "w4" else 500.0)):
+                    rows.append(dict(row, engine=engine, kind="sizing", rep=0, hold=engine,
+                                     sustained=dict(row["sustained"], ok_per_second=rate)))
+                if row["workload"] == "w4":
+                    window = dict(row["closed"], ok_per_second=1600.0, offered=1600.0)
+                    rows.append(dict(row, engine="java-x", closed=window, sustained=dict(window, windows=[window], passed=True)))
+        with mock.patch.object(score, "JAVA_SERVERS", self.servers):
+            self.assertEqual(score.fastest_java(rows, "w4"), "java-x")
+            self.assertEqual(score.fastest_java(rows, "w1"), "java")
+            self.assertEqual(score.candidates_for("w2", "java-x"), [])
+            text = Measurability().report(rows)
+            first, second = text.split("# Against the fastest Java server")
+            row = lambda part: next(line for line in part.splitlines() if line.startswith("| w4 | neura-inproc"))
+            self.assertIn("2.000 (2.000-2.000)", row(first))
+            self.assertIn("1.250 (1.250-1.250)", row(second))
+            self.assertIn("w4 X 1", second)
+            # A server that the generator could not size may be the fastest.
+            rows.append(dict(rows[0], workload="w4", engine="java-x", kind="unsized", rep=0, reason="late"))
+            first, second = Measurability().report(rows).split("# Against the fastest Java server")
+            self.assertNotIn("w4 NOT MEASURABLE", first)
+            self.assertIn("w4 NOT MEASURABLE", second)
+
+    def test_a_candidate_that_only_errs_is_left_out(self):
+        rows = [dict(workload="w6", engine="java", kind="sizing", candidate="a", error="x")] * score.PLAN["hold_retries"]
+        self.assertFalse(score.sized_enough(rows, "w6", "java", "a"))
+        self.assertTrue(score.sized_enough(rows + rows[:1], "w6", "java", "a"))
+
+
 class WrongAnswers(unittest.TestCase):
     def test_one_in_any_trial_fails_the_gate(self):
         self.assertEqual(score.wrong_answers(dict(incorrect=5, statuses={"502": 3, "504": 1, "500": 1})), 1)
@@ -430,9 +494,9 @@ class WrongAnswers(unittest.TestCase):
         load.next_key = load.confirmed = load.uncertain = load.wrong = load.outside_max = 0
         load.wrong_seen = []
         part = lambda n: dict(offered=1, incorrect=n)
-        with mock.patch.object(score, "generator_run", lambda *_: dict(part(2), outside_cpus=0, phases=[part(2), part(0), part(1)])):
+        with mock.patch.object(score, "generator_run", lambda *_: dict(part(2), outside_cpus=0, repeated_ids=4, phases=[part(2), part(0), part(1)])):
             load.generate()
-        self.assertEqual((load.wrong, len(load.wrong_seen)), (3, 2))
+        self.assertEqual((load.wrong, len(load.wrong_seen)), (7, 3))
 
 
 class Bias(unittest.TestCase):

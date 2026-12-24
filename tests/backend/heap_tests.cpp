@@ -1595,6 +1595,60 @@ NEURA_TEST(heap, a_collection_by_page_marks_is_one_by_entry_marks) {
     }
 }
 
+// A sweep by page marks frees dead entries that lie one after another in
+// rows (Heap::dead_row). What breaks a row (an entry that lives, a list, a
+// block of another class, a handle freed before) breaks it at every place in
+// it, and the heap ends as one swept entry by entry, free lists included, and
+// again after both have allocated from what was freed.
+NEURA_TEST(heap, a_sweep_in_rows_frees_what_a_sweep_by_entry_does) {
+    if (!Heap::native_allocation()) return;
+    enum class Break { None, Lives, List, Class, Freed };
+    for (const auto kind : {Break::None, Break::Lives, Break::List, Break::Class, Break::Freed}) {
+        for (std::uint64_t place = 0; place < 70; ++place) {
+            const auto text = "break " + std::to_string(static_cast<int>(kind)) + " at " + std::to_string(place) + ": ";
+            Heap pages, entries;
+            std::uint64_t expected = 0;
+            for (auto* heap : {&pages, &entries}) {
+                // Past a page and more than one chunk of the class.
+                for (std::uint64_t i = 0; i < 3000; ++i) {
+                    const bool breaks = i % 70 == place;
+                    if (breaks && kind == Break::List) {
+                        const auto list = heap->create_collection(EntryKind::List, 3, ElementWidth::W8, {});
+                        heap->append(heap->find(list), i);
+                    } else {
+                        heap->create_object(1, breaks && kind == Break::Class ? 9 : 2);
+                    }
+                }
+                if (kind != Break::Freed) continue;
+                for (std::uint64_t i = place; i < 3000; i += 70) heap->free(i + 1);
+            }
+            for (int round = 0; round < 2; ++round) {
+                expected = 0;
+                for (auto h = pages.next_live(0); h != 0; h = pages.next_live(h)) {
+                    if (kind == Break::Lives && (h - 1) % 70 == place) {
+                        pages.mark_in_page(h, live(pages, h));
+                        entries.mark(live(entries, h));
+                    } else {
+                        expected += pages.cells(live(pages, h));
+                    }
+                }
+                std::uint64_t by_page = 0, by_entry = 0;
+                pages.sweep_marked_pages(0, 0, [&](std::uint64_t cells) { by_page += cells; });
+                entries.sweep([&](std::uint64_t, std::uint64_t cells) { by_entry += cells; });
+                check_equal(by_page, expected, text + "the cells of the dead entries");
+                check_equal(by_entry, expected, text + "the cells of the dead entries, read");
+                check_equal(pages.check(), std::string(), text + "consistent");
+                check(pages.snapshot() == entries.snapshot(), text + "the heaps end alike");
+                for (auto* heap : {&pages, &entries}) {
+                    for (int i = 0; i < 1500; ++i) heap->create_object(1, i % 5 == 0 ? 9 : 2);
+                }
+                check_equal(pages.check(), std::string(), text + "consistent with new entries");
+                check(pages.snapshot() == entries.snapshot(), text + "the heaps allocate alike");
+            }
+        }
+    }
+}
+
 // A mark in a page that is taken back leaves no trace, and marks in the
 // pages can go to the entries before the sweep.
 NEURA_TEST(heap, page_marks_are_taken_back_or_moved_to_the_entries) {

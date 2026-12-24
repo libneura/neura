@@ -31,6 +31,7 @@
 #include "jit/tier3_lower.hpp"
 #include "jit/x64.hpp"
 #include "lift/evaluate.hpp"
+#include "nvm/environment.hpp"
 #include "nvm/heap.hpp"
 #include "nvm/tier3.hpp"
 
@@ -1577,8 +1578,15 @@ private:
             a_.andpd(xmm(ia.defs[0]), constant(step.width == 32 ? 0x7FFFFFFFULL : 0x7FFFFFFFFFFFFFFFULL));
             return;
         case Kind::RotateRight:
-            a_.shift(Shift::ror, step.width == 32 ? S32 : S64, gpr(ia.defs[0]), Imm8{static_cast<std::uint8_t>(step.imm)});
+        {
+            const auto size = step.width == 32 ? S32 : S64;
+            const auto count = Imm8{static_cast<std::uint8_t>(step.imm)};
+            // Another register than the operand's only where there is rorx.
+            if (gpr(ia.defs[0]) == gpr(ia.uses[0])) a_.shift(Shift::ror, size, gpr(ia.defs[0]), count);
+            else a_.rorx(size, gpr(ia.defs[0]), gpr(ia.uses[0]), count);
             return;
+        }
+        case Kind::AndNot: a_.andn(S64, gpr(ia.defs[0]), gpr(ia.uses[0]), gpr(ia.uses[1])); return;
         case Kind::RunConst: {
             const auto d = gpr(ia.defs[0]);
             a_.mov(S64, d, Mem::at(context, off::run_constants));
@@ -4650,6 +4658,21 @@ private:
 
 } // namespace
 
+const Features& features() {
+    static const Features found = [] {
+        Features f;
+#if defined(__x86_64__) && defined(__linux__)
+        nvm::require_bound_environment("NEURA_TIER3_CPU");
+        const char* text = std::getenv("NEURA_TIER3_CPU");
+        if (text != nullptr && std::string_view(text) == "baseline") return f;
+        __builtin_cpu_init();
+        f.bmi = __builtin_cpu_supports("bmi") && __builtin_cpu_supports("bmi2");
+#endif
+        return f;
+    }();
+    return found;
+}
+
 bool supported() {
 #if defined(__x86_64__) && defined(__linux__)
     return true;
@@ -4692,7 +4715,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
                     "CheckKind", "CheckInit", "CheckIndex", "CheckGlobalInit", "TestKind", "LoadTag", "LoadField",
                     "LoadLength", "LoadData", "LoadStorage", "LoadElement", "LoadVersion", "LoadGlobal", "Select",
                     "StoreField", "StoreElement", "StoreGlobal", "Widen", "AllocObject", "Append", "Convert",
-                    "KernelLoad", "KernelAdd", "Canon", "Sqrt", "Abs", "RotateRight", "ResultWord", "TextEqual", "TextKernel",
+                    "KernelLoad", "KernelAdd", "Canon", "Sqrt", "Abs", "RotateRight", "AndNot", "ResultWord", "TextEqual", "TextKernel",
                     "FastOp", "LoopBound", "HostReady", "FrameEnter", "FrameLeave"};
                 static_assert(std::size(kind_names) == static_cast<std::size_t>(Kind::FrameLeave) + 1,
                               "one name for every step kind");

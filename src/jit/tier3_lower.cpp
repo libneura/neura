@@ -18,6 +18,7 @@
 //   whose current value the virtual register is wherever it is live (see
 //   assign_homes).
 #include "jit/tier3_lower.hpp"
+#include "jit/tier3_native.hpp"
 
 #include "lift/evaluate.hpp"
 #include "nvm/heap.hpp"
@@ -949,6 +950,33 @@ private:
         return check_pair(ib, ia);
     }
 
+    // ~x & y, whose complement nothing else reads.
+    struct AndNotMatch {
+        std::uint32_t complement = t3::none;
+        std::uint32_t x = t3::none;
+        std::uint32_t y = t3::none;
+    };
+
+    std::optional<AndNotMatch> match_and_not(const t3::Inst& in) {
+        if (!features().bmi || in.op != Op::Lift || in.lifted.op != Opcode::BitAnd || (in.flags & t3::Checked) != 0) {
+            return std::nullopt;
+        }
+        for (const unsigned k : {0U, 1U}) {
+            const auto c = in.operands[k];
+            const auto y = in.operands[1 - k];
+            if (c == t3::none || y == t3::none || canon(c) != c || uses_[c] != 1 || is_const(c) || is_const(y)) continue;
+            const auto& complement = f_.insts[c];
+            if (complement.op != Op::Lift || complement.lifted.op != Opcode::BitNot ||
+                (complement.flags & t3::Checked) != 0 || complement.lifted.width != in.lifted.width) {
+                continue;
+            }
+            const auto x = complement.operands[0];
+            if (is_const(x)) continue;
+            return AndNotMatch{c, x, y};
+        }
+        return std::nullopt;
+    }
+
     // Compares whose only use is the branch that ends their block, and the
     // constants that some operand needs in a register.
     void decide_constants() {
@@ -963,6 +991,7 @@ private:
                     if (uses_[r->a] == 1 && block_of_[r->a] == b) fused_[r->a] = 1;
                     if (uses_[r->b] == 1 && block_of_[r->b] == b) fused_[r->b] = 1;
                 }
+                if (const auto m = match_and_not(f_.insts[id]); m && block_of_[m->complement] == b) fused_[m->complement] = 1;
             }
             const auto last = insts.back();
             const auto& branch = f_.insts[last];
@@ -1018,6 +1047,8 @@ private:
                         need_as(r->value, mir::RegClass::Gpr);
                         continue;
                     }
+                    // Neither operand of an and-not is known.
+                    if (const auto m = match_and_not(in); m && fused_[m->complement]) continue;
                     const auto step = lift_step(id);
                     const auto shape = lift_shape(in.lifted, step);
                     need_as(in.operands[0], file(shape.a_xmm));
@@ -1418,7 +1449,19 @@ private:
                 step.imm = r->amount;
                 auto& inst = emit(std::move(step));
                 inst.uses.push_back(reg(operand));
-                inst.defs.push_back(same(vreg(id)));
+                inst.defs.push_back(features().bmi ? reg(vreg(id)) : same(vreg(id)));
+                return;
+            }
+            if (const auto m = match_and_not(in); m && fused_[m->complement]) {
+                const auto x = use_as(m->x, mir::RegClass::Gpr);
+                const auto y = use_as(m->y, mir::RegClass::Gpr);
+                Step step;
+                step.kind = Kind::AndNot;
+                step.inst = id;
+                auto& inst = emit(std::move(step));
+                inst.uses.push_back(reg(x));
+                inst.uses.push_back(reg(y));
+                inst.defs.push_back(reg(vreg(id)));
                 return;
             }
             auto step = lift_step(id);

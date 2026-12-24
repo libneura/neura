@@ -328,6 +328,23 @@ def gen_shift():
                 add(op, f"{op} {PTR[size]} ptr {{m}}, cl", f"a.shift_cl(Shift::{op}, {S[size]}, {{m}});", m)
 
 
+def gen_bmi():
+    for size in (32, 64):
+        for k, (d, s) in enumerate(pairs()):
+            c = (1, 7, 13, 25, size - 1)[k % 5]
+            add("rorx", f"rorx {reg(d, size)}, {reg(s, size)}, {c}",
+                f"a.rorx({S[size]}, {GPR64[d]}, {GPR64[s]}, Imm8{{{c}}});")
+            v = (d + 2 * s + k) % 16
+            add("andn", f"andn {reg(d, size)}, {reg(v, size)}, {reg(s, size)}",
+                f"a.andn({S[size]}, {GPR64[d]}, {GPR64[v]}, {GPR64[s]});")
+        for m, r in with_mems(mems_small()):
+            add("rorx", f"rorx {reg(r, size)}, {PTR[size]} ptr {{m}}, 11",
+                f"a.rorx({S[size]}, {GPR64[r]}, {{m}}, Imm8{{11}});", m)
+            v = (r + 5) % 16
+            add("andn", f"andn {reg(r, size)}, {reg(v, size)}, {PTR[size]} ptr {{m}}",
+                f"a.andn({S[size]}, {GPR64[r]}, {GPR64[v]}, {{m}});", m)
+
+
 def gen_bit():
     for op in ("bt", "bts", "btr"):
         for size in (16, 32, 64):
@@ -491,6 +508,7 @@ def build_cases():
     gen_imul()
     gen_unary()
     gen_shift()
+    gen_bmi()
     gen_bit()
     gen_cc()
     gen_extend()

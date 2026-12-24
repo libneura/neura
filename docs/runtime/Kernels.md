@@ -200,7 +200,7 @@ buffer sizes. The notes under each table come from the comments in the header.
 | `neura.digest.crc32_update` | 1 | `register_value` (u32), `bytes` (bytes view) | u32 | `1 + bytes / 64` | none |
 
 - `neura.digest.sha256`: Sha256.of: the 32-byte hash of the bytes.
-- `neura.digest.hmac_sha256`: Hmac.mac<Sha256>: the 32-byte HMAC-SHA-256 tag (RFC 2104) of the message under the key. The work depends only on the two lengths. The charge counts the blocks of both passes and of a key longer than a block, which is hashed first.
+- `neura.digest.hmac_sha256`: `Hmac.mac<Sha256>`: the 32-byte HMAC-SHA-256 tag (RFC 2104) of the message under the key. The work depends only on the two lengths. The charge counts the blocks of both passes and of a key longer than a block, which is hashed first.
 - `neura.digest.sha256_state`: new Sha256(): the state of a fresh running digest, as a new list.
 - `neura.digest.sha256_init`: Writes the state of a fresh running digest over an existing one.
 - `neura.digest.sha256_update`: Sha256.update.

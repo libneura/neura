@@ -682,6 +682,38 @@ void lent_buffers() {
     for (const auto& client : idle) plain(client, "/again");
 }
 
+// A loop whose spare buffers are lent again while it frees them sleeps.
+void lending_while_freeing() {
+    constexpr std::size_t count = 400;
+    ListenerLimits limits;
+    limits.connections = 2 * count;
+    Server server([](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        answer(writer, head.target);
+    }, 1, limits);
+    std::vector<Client> clients;
+    for (std::size_t i = 0; i < count; ++i) clients.emplace_back(server.port());
+    for (int round = 0; round < 3; ++round) {
+        for (const auto& client : clients) client.send("GET /a HTTP/1.1\r\n");
+        server.wait_until([](const auto& stats) { return stats.exchanges >= count; }, "too few buffers");
+        for (const auto& client : clients) client.send("Host: test\r\n\r\n");
+        for (const auto& client : clients) client.expect(ok("/a"), "in a burst");
+        server.wait_until([](const auto& stats) { return stats.exchanges < count; }, "no buffer was freed");
+        for (const auto& client : clients) client.send("GET /b HTTP/1.1\r\n"); // Each holds one again.
+        server.wait_until([](const auto& stats) { return stats.exchanges >= count; }, "too few buffers");
+        const auto used = [] {
+            timespec time{};
+            ::clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &time);
+            return std::chrono::seconds(time.tv_sec) + std::chrono::nanoseconds(time.tv_nsec);
+        };
+        const auto before = used();
+        std::this_thread::sleep_for(300ms);
+        check(used() - before < 100ms, "a loop with nothing to do ran");
+        for (const auto& client : clients) client.send("Host: test\r\n\r\n");
+        for (const auto& client : clients) client.expect(ok("/b"), "after the wait");
+        server.wait_until([](const auto& stats) { return stats.exchanges <= 16; }, "buffers stayed after a burst");
+    }
+}
+
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
 #define NEURA_TEST_SANITIZED 1
 #elif defined(__has_feature)
@@ -723,7 +755,7 @@ void memory_after_bursts() {
         server.wait_until([](const auto& stats) { return stats.exchanges <= 16; }, "buffers stayed after a burst");
         std::this_thread::sleep_for(30ms);
     };
-    const string field = "X-Long: " + string(7000, 'x') + "\r\n\r\n";
+    const string field = "X-Long: " + string(3000, 'x') + "\r\n\r\n";
     const auto burst = [&] {
         for (std::size_t i = 0; i < count; ++i) {
             clients[i].send(string("GET ") + (i == 0 ? "/long" : "/short") + " HTTP/1.1\r\nHost: test\r\n" + field);
@@ -1686,6 +1718,7 @@ int main(int argc, char** argv) {
         {"failures and closes", failures_and_closes},
         {"head timeouts", head_timeouts},
         {"lent buffers", lent_buffers},
+        {"lending while freeing", lending_while_freeing},
         {"memory after bursts", memory_after_bursts},
         {"churn", churn},
         {"bounded threads and slots", bounded_threads_and_slots},

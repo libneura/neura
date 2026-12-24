@@ -2,6 +2,8 @@
  * stdlib/std/digest/sha256.nra and crc32.nra. */
 #include "neura_digest.h"
 
+#include <string.h>
+
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER)
 #include <cpuid.h>
 #include <immintrin.h>
@@ -49,9 +51,26 @@ static void store_le64(uint8_t* p, uint64_t v) {
     store_le32(p + 4, (uint32_t)(v >> 32));
 }
 
-/* Sha256.compress: one 64-byte block. */
-static void sha256_compress(uint32_t h[8], const uint8_t* block) {
-    uint32_t w[64];
+/* Clears working memory that held a key or what was computed from one. The
+ * barrier makes the zeros look used, so the compiler keeps the stores. (Not
+ * explicit_bzero: kernels call nothing outside the four memory functions,
+ * scripts/check-kernels.sh.) */
+static void wipe(void* memory, size_t size) {
+#if defined(__GNUC__) || defined(__clang__)
+    memset(memory, 0, size);
+    __asm__ __volatile__("" : : "r"(memory) : "memory");
+#else
+    volatile uint8_t* p = (volatile uint8_t*)memory;
+    while (size-- > 0) {
+        *p++ = 0;
+    }
+#endif
+}
+
+/* Sha256.compress: one 64-byte block. The message schedule `w` belongs to the
+ * caller, so that a caller with a secret message can clear it once at its end
+ * instead of after every block. */
+static void sha256_compress(uint32_t h[8], uint32_t w[64], const uint8_t* block) {
     for (unsigned t = 0; t < 16; t++) {
         w[t] = load_be32(block + 4 * t);
     }
@@ -86,6 +105,18 @@ static void sha256_compress(uint32_t h[8], const uint8_t* block) {
     h[5] += f;
     h[6] += g;
     h[7] += hh;
+}
+
+/* The compressors, one of which every hash here runs on. Not static, and in
+ * no header: tests/kernels/kernel_tests.cpp declares them to check each one,
+ * whichever the processor would choose. */
+void neura_digest_blocks_portable(uint32_t h[8], uint32_t w[64], const uint8_t* bytes, uint64_t blocks);
+int neura_digest_blocks_accelerated(uint32_t h[8], const uint8_t* bytes, uint64_t blocks);
+
+void neura_digest_blocks_portable(uint32_t h[8], uint32_t w[64], const uint8_t* bytes, uint64_t blocks) {
+    for (; blocks; --blocks, bytes += 64) {
+        sha256_compress(h, w, bytes);
+    }
 }
 
 #ifdef NEURA_SHA_X86
@@ -141,16 +172,26 @@ static void sha256_blocks_x86(uint32_t h[8], const uint8_t* bytes, uint64_t bloc
 }
 #endif
 
-/* Whole 64-byte blocks, in order. */
-static void sha256_blocks(uint32_t h[8], const uint8_t* bytes, uint64_t blocks) {
+/* The compressor of the processor's own instructions; 0, with nothing done,
+ * where it has none. */
+int neura_digest_blocks_accelerated(uint32_t h[8], const uint8_t* bytes, uint64_t blocks) {
 #ifdef NEURA_SHA_X86
     if (sha256_accelerated()) {
         sha256_blocks_x86(h, bytes, blocks);
-        return;
+        return 1;
     }
+#else
+    (void)h;
+    (void)bytes;
+    (void)blocks;
 #endif
-    for (; blocks; --blocks, bytes += 64) {
-        sha256_compress(h, bytes);
+    return 0;
+}
+
+/* Whole 64-byte blocks, in order. */
+static void sha256_blocks(uint32_t h[8], uint32_t w[64], const uint8_t* bytes, uint64_t blocks) {
+    if (!neura_digest_blocks_accelerated(h, bytes, blocks)) {
+        neura_digest_blocks_portable(h, w, bytes, blocks);
     }
 }
 
@@ -161,6 +202,7 @@ typedef struct sha256_context {
     uint8_t pending[64];
     unsigned pending_length;
     unsigned finished;
+    uint32_t schedule[64]; /* working memory of the portable compressor */
 } sha256_context;
 
 static void sha256_start(sha256_context* ctx) {
@@ -236,12 +278,12 @@ static void sha256_add(sha256_context* ctx, const uint8_t* bytes, uint64_t count
         if (ctx->pending_length < 64) {
             return;
         }
-        sha256_blocks(ctx->h, ctx->pending, 1);
+        sha256_blocks(ctx->h, ctx->schedule, ctx->pending, 1);
         ctx->pending_length = 0;
     }
     if (count - i >= 64) {
         const uint64_t blocks = (count - i) / 64;
-        sha256_blocks(ctx->h, bytes + i, blocks);
+        sha256_blocks(ctx->h, ctx->schedule, bytes + i, blocks);
         i += blocks * 64;
     }
     while (i < count) {
@@ -266,7 +308,8 @@ static void sha256_end(sha256_context* ctx, uint8_t digest[32]) {
     for (int shift = 56; shift >= 0; shift -= 8) {
         tail[length++] = (uint8_t)(bits >> shift);
     }
-    sha256_blocks(ctx->h, tail, length / 64);
+    sha256_blocks(ctx->h, ctx->schedule, tail, length / 64);
+    wipe(tail, sizeof tail);
     for (unsigned i = 0; i < 8; i++) {
         digest[4 * i] = (uint8_t)(ctx->h[i] >> 24);
         digest[4 * i + 1] = (uint8_t)(ctx->h[i] >> 16);
@@ -316,6 +359,8 @@ static void hmac_sha256_pass(const uint8_t key_block[64], uint8_t mask, const ui
     sha256_add(&ctx, pad, 64);
     sha256_add(&ctx, bytes, count);
     sha256_end(&ctx, digest);
+    wipe(pad, sizeof pad);
+    wipe(&ctx, sizeof ctx);
 }
 
 neura_status neura_k_digest_hmac_sha256(neura_bytes key, neura_bytes message, neura_out_bytes* out) {
@@ -328,6 +373,7 @@ neura_status neura_k_digest_hmac_sha256(neura_bytes key, neura_bytes message, ne
         sha256_start(&ctx);
         sha256_add(&ctx, key.data, key.len);
         sha256_end(&ctx, key_block);
+        wipe(&ctx, sizeof ctx);
     } else {
         for (uint64_t i = 0; i < key.len; i++) {
             key_block[i] = key.data[i];
@@ -337,6 +383,8 @@ neura_status neura_k_digest_hmac_sha256(neura_bytes key, neura_bytes message, ne
     hmac_sha256_pass(key_block, 0x36, message.data, message.len, digest);
     hmac_sha256_pass(key_block, 0x5c, digest, 32, digest);
     digest_write(out, digest);
+    wipe(key_block, sizeof key_block);
+    wipe(digest, sizeof digest);
     return NEURA_OK;
 }
 

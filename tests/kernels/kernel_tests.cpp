@@ -24,6 +24,12 @@
 #include <string>
 #include <vector>
 
+// The two SHA-256 compressors (src/kernels/neura_digest.c), which no header declares.
+extern "C" {
+void neura_digest_blocks_portable(std::uint32_t h[8], std::uint32_t w[64], const std::uint8_t* bytes, std::uint64_t blocks);
+int neura_digest_blocks_accelerated(std::uint32_t h[8], const std::uint8_t* bytes, std::uint64_t blocks);
+}
+
 namespace {
 
 int failures = 0;
@@ -305,6 +311,55 @@ int digest_suite() {
     CHECK(with_output<neura_out_bytes>(fresh, 111, [&](neura_out_bytes* o) { return neura_k_digest_sha256_state(o); }) ==
           NEURA_OK);
     CHECK(fresh.storage == std::vector<std::uint8_t>(st.data, st.data + st.len));
+    // With too little room it asks for all of it and writes nothing.
+    for (std::uint64_t room = 0; room < 112; ++room) {
+        std::vector<std::uint8_t> guarded(112, 0xAA);
+        neura_out_bytes small{guarded.data(), 0, room};
+        CHECK(neura_k_digest_sha256_state(&small) == NEURA_NEED_CAPACITY);
+        CHECK_EQ(small.len, 112u);
+        CHECK(guarded == std::vector<std::uint8_t>(112, 0xAA));
+    }
+
+    // Each compressor by itself, with the padding done here: the kernels above ran on only one of them. The
+    // blocks go in one call and one by one.
+    {
+        const auto digest_with = [](const auto& blocks, const std::string& message, bool single) {
+            std::string padded = message + '\x80';
+            while (padded.size() % 64 != 56) padded += '\0';
+            for (int shift = 56; shift >= 0; shift -= 8) {
+                padded += static_cast<char>(std::uint64_t{message.size()} * 8 >> shift);
+            }
+            std::uint32_t h[8] = {0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
+                                  0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u};
+            const auto* data = reinterpret_cast<const std::uint8_t*>(padded.data());
+            const auto count = padded.size() / 64;
+            if (!single) blocks(h, data, count);
+            for (std::size_t i = 0; single && i < count; ++i) blocks(h, data + 64 * i, 1);
+            std::vector<std::uint8_t> out;
+            for (const auto word : h) {
+                for (int shift = 24; shift >= 0; shift -= 8) out.push_back(static_cast<std::uint8_t>(word >> shift));
+            }
+            return hex_of(out);
+        };
+        const auto portable = [](auto* h, auto* data, auto n) {
+            std::uint32_t w[64];
+            neura_digest_blocks_portable(h, w, data, n);
+        };
+        const auto accelerated = [](auto* h, auto* data, auto n) { CHECK(neura_digest_blocks_accelerated(h, data, n) == 1); };
+        std::uint32_t probe[8]{};
+        const bool has_instructions = neura_digest_blocks_accelerated(probe, nullptr, 0) == 1;
+        std::mt19937_64 random(20261224);
+        for (int size = 0; size <= 400; ++size) {
+            std::string message;
+            for (int i = 0; i < size; ++i) message += static_cast<char>(random());
+            const auto expected = reference_sha256_hex(message);
+            for (const bool single : {false, true}) {
+                CHECK_EQ(digest_with(portable, message, single), expected);
+                if (has_instructions) CHECK_EQ(digest_with(accelerated, message, single), expected);
+            }
+        }
+        if (!has_instructions) std::cout << "kernels-digest: no SHA instructions here, only the portable compressor ran\n";
+    }
 
     // HMAC-SHA-256: RFC 4231 cases 1, 2, 3, 6 and 7, then every key length around the block against the two
     // passes written out with the plain digest.

@@ -1820,6 +1820,11 @@ private:
         return cells;
     }
 
+    // How many dead entries sweep_page_unread() frees at once where they lie
+    // one after another.
+    static constexpr std::size_t dead_row = 8;
+    static constexpr std::uint64_t dead_row_mask = (std::uint64_t{1} << dead_row) - 1;
+
     // This one reads the dead lists alone, on a page where every other
     // entry owns one block of a size class: the block's address says which,
     // and the page's counts what the dead ones hold.
@@ -1839,7 +1844,21 @@ private:
         for (std::size_t w = 0; w < page.marks.size(); ++w) {
             const auto mask = std::exchange(page.marks[w], 0);
             auto* const group = page.entries + 64 * w;
+            // Where to look for a row again after one that was not.
+            std::size_t next_row = 0;
             for (std::size_t index = 0; index < 64; ++index) {
+                // Entries made one after another lie one after another: a
+                // row of dead ones that goes on from the last block freed
+                // needs its addresses compared and its slots cleared.
+                while (index >= next_row && index + dead_row <= 64) {
+                    if (((mask >> index) & dead_row_mask) != 0 || !freed.add_row(group + index)) {
+                        next_row = index + dead_row;
+                        break;
+                    }
+                    std::memset(group + index, 0, dead_row * sizeof(*group));
+                    index += dead_row;
+                }
+                if (index == 64) break;
                 auto* item = group[index];
                 if (!item || ((mask >> index) & 1U) != 0) continue;
                 group[index] = nullptr;
@@ -2580,6 +2599,23 @@ private:
                 add_in(block, c);
                 return true;
             }
+            // Frees the dead_row blocks at `row` if they are the ones that
+            // follow the last block freed by add_entry(); frees nothing and
+            // returns false otherwise. They are all of its class, and so no
+            // list's: a chunk has blocks of one class, and starts with a
+            // header, so no row goes on into another chunk.
+            template <typename Item>
+            bool add_row(Item* const* row) noexcept {
+                const auto size = static_cast<std::uintptr_t>(sizes[last_]);
+                const auto first = reinterpret_cast<std::uintptr_t>(ends_[last_]);
+                if (reinterpret_cast<std::uintptr_t>(row[0]) != first || first == 0) return false;
+                std::uintptr_t differ = 0;
+                for (std::size_t i = 0; i < dead_row; ++i) differ |= reinterpret_cast<std::uintptr_t>(row[i]) ^ (first + i * size);
+                if (differ != 0) return false;
+                poison(ends_[last_], dead_row * sizes[last_]);
+                ends_[last_] += dead_row * sizes[last_];
+                return true;
+            }
             // Frees a block of a size class.
             void add(void* block) noexcept { add_in(block, chunk_class(block)); }
 
@@ -2639,6 +2675,8 @@ private:
             ~FreeChain() { flush(); }
 
             bool add_entry(void* block) noexcept { return runs_.add_entry(block); }
+            template <typename Item>
+            bool add_row(Item* const* row) noexcept { return runs_.add_row(row); }
             void add(void* block, std::size_t bytes) {
                 if (bytes == 0) return;
                 if (!pooled || bytes > largest) blocks_.deallocate(block, bytes);

@@ -576,7 +576,7 @@ class Ladder(unittest.TestCase):
             return dict(offered=rate, passed=verdict(rate, tried.count(rate)))
         closed = dict(ok_per_second=1000.0)
         with mock.patch.object(score, "run_step", step), mock.patch.object(score, "valid_window", lambda *_: closed):
-            return score.measure(types.SimpleNamespace(generate=None), "w1")["sustained"], tried
+            return score.measure(types.SimpleNamespace(generate=None), "w1", wait=lambda *_: None)["sustained"], tried
 
     def test_the_lowest_failing_rate_fails_twice(self):
         best, tried = self.climb(lambda rate, _: rate <= 700)
@@ -595,6 +595,42 @@ class Ladder(unittest.TestCase):
         best, tried = self.climb(lambda *_: False)
         self.assertIsNone(best)
         self.assertEqual(tried.count(min(tried)), 2)
+
+    def looks(self, verdict):
+        """measure() with a clock that only the load moves: [(what, rate, begin, end)]."""
+        clock, seen = [0.0], []
+
+        def spend(what, rate, seconds):
+            seen.append((what, rate, clock[0], clock[0] + seconds))
+            clock[0] += seconds
+
+        def step(_, __, rate):
+            spend("look", rate, 15)
+            return dict(offered=rate, passed=verdict(rate, sum(what == "look" and r == rate for what, r, *_ in seen)))
+        load = types.SimpleNamespace(generate=lambda rate: spend("between", rate, 6))
+        with mock.patch.object(score, "run_step", step), mock.patch.object(score.time, "monotonic", lambda: clock[0]), \
+                mock.patch.object(score, "valid_window", lambda *_: dict(ok_per_second=1000.0)):
+            return score.measure(load, "w1"), seen
+
+    def test_the_second_look_comes_last_and_a_minute_later(self):
+        for verdict in (lambda rate, _: rate <= 700, lambda *_: False, lambda rate, n: rate <= 700 or rate <= 900 and n == 2):
+            record, seen = self.looks(verdict)
+            looks = [one for one in seen if one[0] == "look"]
+            again = [i for i, one in enumerate(looks) if one[1] in [other[1] for other in looks[:i]]]
+            self.assertTrue(again)
+            for i in again:
+                first = next(one for one in looks if one[1] == looks[i][1])
+                self.assertGreaterEqual(looks[i][2] - first[3], 60)
+                # Nothing was left to try: no rate between the highest that passed and this one.
+                passed = [one[1] for n, one in enumerate(looks[:i]) if verdict(one[1], sum(o[1] == one[1] for o in looks[:n + 1]))]
+                if below := [rate for rate in passed if rate < looks[i][1]]:
+                    self.assertLessEqual(looks[i][1], max(below) * (1 + score.PLAN["ladder_resolution"]) + 0.01)
+            self.assertEqual(len(record["between"]), sum(one[0] == "between" for one in seen))
+
+    def test_the_load_until_then_is_one_that_passed(self):
+        _, seen = self.looks(lambda rate, _: rate <= 700)
+        rates = {rate for what, rate, *_ in seen if what == "between"}
+        self.assertEqual(rates, {max(rate for what, rate, *_ in seen if what == "look" and rate <= 700)})
 
 
 class JavaServers(unittest.TestCase):

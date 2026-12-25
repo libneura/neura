@@ -418,7 +418,11 @@ of the in-process score is wider than +/-7%). The interval uses Student's t
 with Welch-Satterthwaite degrees of freedom on the log ratios.
 
 A step can fail because of one disturbance, so the lowest failing rate has to
-fail twice. In a simulation of the ladder with five kinds of scatter that brought
+fail twice, the second time after every other rate and at least a minute after the first.
+Until then the service gets the load of the highest rate that passed, in windows that
+judge nothing. The windows of one look follow each other, so a disturbance that lasts
+through both looks still makes the rate too low, for either side; a score has at least
+three rounds, each with its own ladder. In a simulation of the ladder with five kinds of scatter that brought
 its result closer to the rate that really just meets the limit, each time: with 20% of the
 windows stalling from about -3.3% to -2.0%, with 35% from as much as -10.7% to -7.5%
 (a steady service reads -1.7%, from the search's resolution). Wide scatter can now read

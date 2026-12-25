@@ -46,7 +46,7 @@ FILED_PLAN = json.loads((SOURCE / "plan.json").read_text())  # PLAN is adjusted 
 PLAN_HASH = hashlib.sha256((SOURCE / "plan.json").read_bytes()).hexdigest()[:16]
 if os.environ.get("SCORE_SMOKE"):  # wiring check only: tiny windows, its own plan hash
     PLAN.update(prewarm_window_seconds=0.25, prewarm_min_seconds=3, prewarm_max_seconds=4, max_outside_cpus=1000, max_steal_fraction=1, prewarm_max_rise=1000,
-                warmup_seconds=0.5, measure_seconds=1, windows_per_step=2, ladder_fractions_of_own_closed_loop=[0.2],
+                warmup_seconds=0.5, measure_seconds=1, windows_per_step=2, second_look_after_seconds=2, ladder_fractions_of_own_closed_loop=[0.2],
                 ladder_extension_step=2, ladder_resolution=1, by_workload={},
                 w5_level=1000, fixed_rates=dict(w1=[1000], w9=[5]), w6_max_pss_mib=10**6, w5_warmup_seconds=1, connections=16, w9_connections=16,
                 w9_measure_seconds=3, prewarm_max_seconds_by_workload=dict(w9=40),  # twelve windows, as warm() needs
@@ -1003,20 +1003,28 @@ def warm(load, workload):
     return curve, False
 
 
-def measure(load, workload):
+def keep_busy(load, record, rate, since):
+    """Until second_look_after_seconds after `since`: the load of a rate that needs no look. Its
+    windows judge nothing, but are kept."""
+    while time.monotonic() - since < PLAN["second_look_after_seconds"]:
+        record["between"].append(load.generate(rate=rate))
+
+
+def measure(load, workload, wait=keep_busy):
     discarded = []
     closed = valid_window(workload, load.generate, discarded)
     if closed is None:
         raise Invalid(f"no valid closed-loop window: {flaws(discarded)}")
-    record = dict(closed=closed, ladder=[], sustained=None, discarded_closed=discarded)
+    record = dict(closed=closed, ladder=[], between=[], sustained=None, discarded_closed=discarded)
     peak = closed["ok_per_second"]
     rates = [round(peak * f, 1) for f in of(workload, "ladder_fractions_of_own_closed_loop") if peak * f >= 1] or [1.0]
     low = high = None  # highest passing and lowest failing rate found
-    failed, twice = set(), set()
+    failed, twice, looked = set(), set(), {}
 
     def take(rate):
         nonlocal low, high
         step = run_step(load, workload, rate)
+        looked[rate] = time.monotonic()
         record["ladder"].append(step)
         if step["passed"]:
             low, record["sustained"] = rate, step
@@ -1038,8 +1046,10 @@ def measure(load, workload):
                 take(round((low + high) / 2, 2))
             if high in twice:
                 break
-            # One disturbed step must not end the search: the lowest failing rate has to fail twice.
+            # One disturbance must not end the search: the lowest failing rate has to fail twice,
+            # the second time when no other rate is left to try and a minute has gone by.
             twice.add(high)
+            wait(load, record, low or high, looked[high])
             if not take(high):
                 break
             high = min((rate for rate in failed if rate > low), default=None)
@@ -1948,7 +1958,7 @@ def ladder_bias(rows, workload, engine, runs=300):
         unit = 1e4
         scaled = types.SimpleNamespace(generate=lambda rate=0, m=model: {
             k: v * unit if k in ("offered", "ok_per_second") else v for k, v in m.generate(rate / unit).items()})
-        best = measure(scaled, workload)["sustained"]
+        best = measure(scaled, workload, wait=lambda *_: None)["sustained"]  # a model has no bad minute
         logs.append(math.log(best["offered"] / unit) if best else math.log(0.04))
     return statistics.fmean(logs)
 
@@ -2074,7 +2084,9 @@ def report(args):
               "replaced by the figure against Tomcat\n")
         if {r["engine"] for r in rows if is_java(r["engine"])} - {"java"}:
             found, best = against_fastest(rows)
-            print("chosen by sizing: " + ", ".join(f"{w} {JAVA_SERVERS[best[w]][0]}" for w in WORKLOADS) + "\n")
+            print("chosen by sizing: " + ", ".join(f"{w} {JAVA_SERVERS[best[w]][0]}" for w in WORKLOADS
+                                                     if any(r["kind"] == "sizing" and is_java(r["engine"]) for r in rows
+                                                            if r["workload"] == ("w1" if w == "w6" else w))) + "\n")
             lines += report_against(args, s, found, FASTEST)
         else:
             print("Not measured: Tomcat is the only Java server in these results.")

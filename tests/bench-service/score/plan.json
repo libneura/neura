@@ -1,7 +1,10 @@
 {
-  "plan": "neura-vs-java-score-v13",
-  "changes_in_v13": {
+  "plan": "neura-vs-java-score-v14",
+  "changes_in_v14": {
     "when": "2026-12-25, before any row that this plan keeps",
+    "second_look": "the lowest failing rate is measured the second time not before a minute has gone by, for every engine. Another machine of this work saw disturbances on W2 that outlast one look, and two looks right after each other can both fall into one. Here 28 rates got a second look in the 15 finished Java trials of W4 and W8 under v13, and 13 of them passed it. Until the minute is over the service gets the load of the highest rate that passed; these windows are kept in the row (between) and judge nothing. The three windows of one look still follow each other"
+  },
+  "changes_in_v13": {
     "w7_settings": "one round trip instead of two for the settings of Java's transactions, on all three servers",
     "java_identity": "a row carries the hash of the Java classes that its own workload and server use, not of all, so that a change to one workload leaves the others valid",
     "aggregates": "against Tomcat and against the fastest Java server, side by side at the top with their weight; until now the second was called the score"
@@ -243,7 +246,8 @@
   "ladder_extension_step": 0.15,
   "confirm_warmup_seconds": 120,
   "confirm_seconds": 900,
-  "ladder_rule": "open loop, latency from scheduled arrival, descending from fractions of the closed-loop peak measured after the prewarm; bisection between the highest passing and lowest failing rate until within ladder_resolution; the lowest failing rate is measured once more and has to fail again, or the search goes on above it; above the top rung for as long as steps pass; the sustainable throughput of a run is the successful rate of the highest passing step",
+  "ladder_rule": "open loop, latency from scheduled arrival, descending from fractions of the closed-loop peak measured after the prewarm; bisection between the highest passing and lowest failing rate until within ladder_resolution; the lowest failing rate is measured once more, when no other rate is left to try and at least second_look_after_seconds after its last window, and has to fail again, or the search goes on above it; above the top rung for as long as steps pass; the sustainable throughput of a run is the successful rate of the highest passing step",
+  "second_look_after_seconds": 60,
   "repetitions": 3,
   "oneshot_repetitions": 1,
   "max_repetitions": 7,

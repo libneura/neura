@@ -33,6 +33,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[2]
@@ -172,10 +173,16 @@ class Kit:
 
     def release(self, directory: Path, prefixes: dict[str, Path] | None = None, version: str | None = None,
                 build: str | None = None) -> Path:
-        """A release directory with the three archives and the metadata."""
+        """A release directory with the three archives and the metadata. The
+        archives are packed at the same time: make-archive.sh reads the
+        prefixes and works in a directory of its own."""
         shutil.rmtree(directory, ignore_errors=True)
-        for product in ("sdk", "runtime", "legacy"):
-            self.pack(product, directory, prefixes, version, build)
+        prefixes = prefixes or self.prefixes()
+        with ThreadPoolExecutor(3) as pool:
+            packed = [pool.submit(self.pack, product, directory, prefixes, version, build)
+                      for product in ("sdk", "runtime", "legacy")]
+        for archive in packed:
+            archive.result()
         result = run(["sh", MAKE_METADATA, directory, version or self.version])
         if result.returncode != 0:
             raise SystemExit(f"make-release-metadata.sh failed:\n{result.stderr}")
@@ -910,7 +917,8 @@ def suite_update(kit: Kit) -> None:
         directory.mkdir(parents=True)
         top = unpack(newer / sdk_name, kit.work / "variants-release" / f"{name}-tree")
         change(top)
-        with tarfile.open(directory / sdk_name, "w:gz") as tar:
+        # The cases are about the members, so the fastest compression will do.
+        with tarfile.open(directory / sdk_name, "w:gz", compresslevel=1) as tar:
             tar.add(top, top.name)
         components_metadata(directory, "9.9.9", "test", [("sdk", t, directory / sdk_name)])
         return directory

@@ -5198,7 +5198,9 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME lifecycle-${suite} COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/lifecycle/scenarios.py" ${suite}
             "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/lifecycle-${suite}-tests" "${CMAKE_COMMAND}")
-        set_tests_properties(lifecycle-${suite} PROPERTIES TIMEOUT "${NEURA_LIFECYCLE_TEST_TIMEOUT}")
+        # A suite packs the three archives of a release at a time, for a part
+        # of its run.
+        set_tests_properties(lifecycle-${suite} PROPERTIES TIMEOUT "${NEURA_LIFECYCLE_TEST_TIMEOUT}" PROCESSORS 2)
     endforeach()
 
     get_property(neura_tests DIRECTORY PROPERTY TESTS)

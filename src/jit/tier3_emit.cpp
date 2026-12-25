@@ -1453,8 +1453,8 @@ private:
         a_.pop(x64::rax);
         a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::live_cells));
         a_.alu(Alu::sub, S64, Mem::at(scratch), imm32(cells));
-        if (!f_.check_heap) return;
-        // NEURA_TIER3_VERIFY=1: the peak just taken is not below the most
+        if (!f_.check_peak) return;
+        // NEURA_TIER3_VERIFY=1 or =code: the peak just taken is not below the most
         // cells there were (t3::Context::most_cells).
         const auto taken = a_.label();
         a_.push(x64::rax);
@@ -2931,10 +2931,10 @@ private:
         raise_most_cells(t);
     }
 
-    // NEURA_TIER3_VERIFY=1: the live cells grew to `live`
+    // NEURA_TIER3_VERIFY=1 or =code: the live cells grew to `live`
     // (t3::Context::most_cells). Every register is kept.
     void raise_most_cells(Gpr live) {
-        if (!f_.check_heap) return;
+        if (!f_.check_peak) return;
         const auto below = a_.label();
         a_.push(scratch);
         a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::most_cells));

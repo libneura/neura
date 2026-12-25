@@ -3132,6 +3132,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             auto& original = built.program->ir;
             const bool verify = tier3::verify_enabled();
             original.check_heap = tier3::verify_heap_enabled();
+            original.check_peak = verify;
             tier3::detail::drop_call_cells(original);
             // A bound counts turns against a room of steps alone.
             original.loop_bounds = !tier3::task_variant(variant) && (options_.loop_bounds || tier3::loop_bounds_enabled());

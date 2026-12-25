@@ -1403,7 +1403,7 @@
             if (refuse) break;
             refuse = frame.initialized[slot] && (frame.slots[slot] >> width) != 0;
         }
-        // NEURA_TIER3_VERIFY=1: the flags the image proves at this block
+        // NEURA_TIER3_VERIFY=1 or =code: the flags the image proves at this block
         // (Region::Entry::flags) are the frame's.
         if (code.verify && tier3_native_ && code.machine) tier3_check_flag_facts(entered, entry, frame.initialized);
         refuse = refuse || frames_.size() + code.ir.max_inline_depth > limits_.max_frames;

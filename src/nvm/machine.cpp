@@ -2677,7 +2677,7 @@ public:
     // `peak_cells_` (tier3::Context::peak_cells), so the live cells may be
     // above it.
     std::uint64_t settled_peak_cells() const { return std::max(peak_cells_, live_cells_); }
-    // NEURA_TIER3_VERIFY=1: no fall of the live cells lost a peak that machine
+    // NEURA_TIER3_VERIFY=1 or =code: no fall of the live cells lost a peak that machine
     // code reached (tier3::Context::most_cells, zero without the verifier).
     void check_peak() const {
         if (settled_peak_cells() >= most_cells_) return;

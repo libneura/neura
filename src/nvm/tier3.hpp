@@ -587,6 +587,9 @@ struct Function {
     // NEURA_TIER3_VERIFY=1: after every inline allocation and append the
     // code asks the executor to check the heap's consistency.
     bool check_heap = false;
+    // NEURA_TIER3_VERIFY=1 or =code: the code keeps the most live cells there
+    // were and compares the peak it takes with them (Context::most_cells).
+    bool check_peak = false;
     // Whether native code adds to the statistics-only counters in the
     // context (native calls, cell entries, inline calls and returns, fast
     // allocations and appends). Off when the cache records no statistics.
@@ -823,7 +826,7 @@ struct BuildResult {
 // NEURA_TIER_CHECK=1) instead of inline, and allocate and append through the
 // helpers.
 // Builds the IR of `program` (a function program of `image`) and verifies it
-// when `verify` is set (NEURA_TIER3_VERIFY=1, and debug builds).
+// when `verify` is set (NEURA_TIER3_VERIFY=1 or =code, and debug builds).
 BuildResult build(const nvr::Image& image, const tier2::Region& program, bool verify,
                   Variant variant = Variant::Standard, bool carry_kernel_steps = false);
 
@@ -1183,7 +1186,7 @@ struct Context {
     // raises the live cells alone, and whoever lowers them or reads the peak
     // takes the larger of the two first.
     std::uint64_t* peak_cells = nullptr;
-    // NEURA_TIER3_VERIFY=1: the most live cells there were, which machine code
+    // NEURA_TIER3_VERIFY=1 or =code: the most live cells there were, which machine code
     // raises with every cell it adds. The peak taken as above is never below
     // it: machine code compares them where it lowers the live cells, and the
     // executor where it lowers them or reads the peak (check_peak reports).

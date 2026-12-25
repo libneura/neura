@@ -3329,6 +3329,7 @@ void TierCache::add_native_events(const NativeCounts& counts,
     total.slow_allocations += counts.slow_allocations;
     total.slow_appends += counts.slow_appends;
     total.helper_entries += counts.helper_entries;
+    total.helper_returns += counts.helper_returns;
     total.cell_entries += counts.cell_entries;
     total.native_calls += counts.native_calls;
     total.host_calls += counts.host_calls;

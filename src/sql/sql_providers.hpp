@@ -44,7 +44,9 @@ inline bool is_sqlite_url(std::string_view url) { return url.starts_with("sqlite
 // 0 when it has passed.
 int milliseconds_left(const Wait& wait);
 
-// The detail texts of misuse that both providers report the same way.
+// The detail of a call refused because of an open cursor. Std.Data.Sql tells by
+// this text that a refused commit or rollback left the transaction open, so it
+// is part of the service contract (docs/runtime/Sql.md, Host services).
 inline constexpr std::string_view one_cursor_detail = "a cursor is open on this connection; close it first";
 
 } // namespace neura::sql

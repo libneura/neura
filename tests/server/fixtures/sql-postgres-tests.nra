@@ -98,6 +98,27 @@ let SqlPostgresTests = module (
         test.assert_ok<int64>(pool.execute("DROP TABLE pg_probe"));
     };
 
+    export let test_failed_commit_leaves_nothing_open = func() -> void {
+        last pool = main();
+        test.assert_ok<int64>(pool.execute("DROP TABLE IF EXISTS pg_ended"));
+        test.assert_ok<int64>(pool.execute("CREATE TABLE pg_ended (v INT UNIQUE DEFERRABLE INITIALLY DEFERRED)"));
+        last connection = test.assert_ok<sql.Connection>(pool.acquire());
+        // The commit fails, or rolls back what a failed statement left.
+        for (let last_statement in ["INSERT INTO pg_ended VALUES (1), (1)", "SELECT 1 / 0"]) {
+            last failed = test.assert_ok<sql.Transaction>(connection.begin());
+            last _ = failed.execute(last_statement);
+            test.assert_err<Unit>(failed.commit());
+            test.assert(!failed.is_active());
+            test.assert_ok<Unit>(failed.close());
+            // The connection is in no transaction: what it writes is stored at once.
+            test.assert_ok<int64>(connection.execute("INSERT INTO pg_ended SELECT count(*) + 2 FROM pg_ended"));
+        }
+        last seen = test.assert_ok<sql.Row>(pool.query_one("SELECT sum(v) AS total FROM pg_ended"));
+        test.assert_equal<int64>(5, test.assert_ok<int64>(seen.int64("total")));
+        test.assert_ok<Unit>(connection.close());
+        test.assert_ok<int64>(pool.execute("DROP TABLE pg_ended"));
+    };
+
     export let test_batches = func() -> void {
         last pool = main();
         test.assert_ok<int64>(pool.execute("DROP TABLE IF EXISTS pg_batch"));

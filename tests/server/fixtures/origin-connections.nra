@@ -55,6 +55,7 @@ let Fetches = module:program.Entry (
                 http.FetchFailure.TimedOut => "timed out",
                 http.FetchFailure.CapabilityDenied => "denied",
                 http.FetchFailure.TooLarge => "too large",
+                http.FetchFailure.Busy => "busy",
                 _ => problem.to_string(),
             },
         };

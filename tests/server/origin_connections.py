@@ -301,6 +301,18 @@ def test_idle_limits(args, image, origin):
         check(service.fetch("GET /plain?x") == ["200 x"], "idle limits: a fetch after them")
 
 
+def test_budget(args, image, origin, *options):
+    """Each request still has 16 overlapping fetches of its own, however many
+    connections are idle, and a request beside it as many."""
+    name = "budget " + " ".join(options)
+    with Service(args, image, origin, *options) as service:
+        for _ in range(2):  # The second time over kept connections.
+            with ThreadPoolExecutor(2) as clients:
+                for reply in clients.map(lambda _: service.fetch(*["GET /slow?x"] * 17, path="/all"), range(2)):
+                    check((reply.count("200 x"), reply.count("busy")) == (16, 1), f"{name}: {reply}")
+        check(service.count("reused") > 0, f"{name}: no connection was kept")
+
+
 def test_origins(args, image, origin):
     """An idle connection gives no access: the origin of every fetch is
     checked, and each spelling of a host has connections of its own."""
@@ -364,6 +376,7 @@ def main():
     for options in ((), loop, ("--scheduler=parallel",)):
         test_shared(args, image, origin, *options)
         test_many(args, image, origin, *options)
+        test_budget(args, image, origin, *options)
     for test in (test_not_shared, test_late_bytes, test_stale, test_time_limit, test_idle_limits, test_origins):
         test(args, image, origin)
     test_record(args, image, origin, args.work)

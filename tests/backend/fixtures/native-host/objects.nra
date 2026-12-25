@@ -1,0 +1,34 @@
+// Small objects made in native code on both sides of a request whose answer
+// takes many heap cells for one handle: what the objects before the request
+// were still allowed to take must not serve the objects after it. The number
+// of arguments is the number of rounds.
+// tests/backend/tier3_host_tests.cpp serves the services of probe/ and runs it
+// at every tier.
+import Std.Probe.NativeHost as native;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    let Three = class (
+        export let a: int64 = 0;
+        export let b: int64 = 0;
+        export let c: int64 = 0;
+    );
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let total: int64 = 0;
+        for (let round = 0; round < args.length; round = round + 1) {
+            let one = new Three();
+            one.a = total + 1;
+            let answered: int64 = match (native.read(round)) {
+                native.BytesOutcome.Ok(bytes) => bytes.length as int64,
+                native.BytesOutcome.Error(code) => code as int64,
+            };
+            for (let i = 0; i < 24; i = i + 1) {
+                let two = new Three();
+                two.b = one.a + answered;
+                total = (total + two.b) % 1000003;
+            }
+        }
+        return if (total % 2 == 0) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

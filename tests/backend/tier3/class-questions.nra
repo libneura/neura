@@ -1,0 +1,58 @@
+// Three functions that each ask an object for another class, called from a
+// loop that asks for one of them itself: inlined into it, each question keeps
+// its own class (docs/runtime/NVM.md, "Execution tiers"). The first argument
+// is the number of objects. tests/backend/tier3_inline_tests.cpp runs it at every
+// tier.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+let Tier3ClassQuestions = module:program.Entry (
+    let Base = class (
+        export let size: int = 1;
+    );
+    let Red = class:Base ();
+    let Blue = class:Base ();
+    let Green = class:Base ();
+
+    let is_red = func(item: Base) -> bool => item is Red;
+    let is_blue = func(item: Base) -> bool => item is Blue;
+    let is_green = func(item: Base) -> bool => item is Green;
+
+    let ask = func(items: List<Base>) -> int {
+        let total = 0;
+        for (let i = 0; i < items.length; i = i + 1) {
+            let item = items[i];
+            if (item is Red) {
+                total = total + 1;
+            }
+            if (is_green(item)) {
+                total = total + 10;
+            }
+            if (is_blue(item)) {
+                total = total + 100;
+            }
+            if (is_red(item)) {
+                total = total + 1000;
+            }
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let size = result.value_or<int32>(int32s.parse(args[0]), 3);
+        let items: List<Base> = new;
+        for (let i = 0; i < size; i = i + 1) {
+            if (i % 6 < 3) {
+                items.append(new Green());
+            } else if (i % 6 < 5) {
+                items.append(new Blue());
+            } else {
+                items.append(new Red());
+            }
+        }
+        console.println("{}", ask(items));
+        return program.ExitCode.Ok;
+    };
+);

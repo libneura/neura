@@ -1,11 +1,14 @@
 // Functions that call themselves from two places and return without a call for
 // some arguments: tier 3 runs that path in the caller (docs/runtime/NVM.md,
-// "Execution tiers"). Recursions with one call are left as they are. The path allocates, writes a field and returns nothing,
-// traps, or lies behind a test of two parameters. The first argument picks
-// the case, the second the size. tests/backend/tier3_inline_tests.cpp runs it
-// at every tier.
+// "Execution tiers"). Recursions with one call are left as they are. The path
+// allocates, writes a field and returns nothing, traps, takes a square root
+// (which counts steps of its own), or lies behind a test of two parameters. In
+// one function a method inlined behind a class test returns to the same block
+// as such a call. The first argument picks the case, the second the size.
+// tests/backend/tier3_inline_tests.cpp runs it at every tier.
 import Std.Io.Console as console;
 import Std.Core.Int32 as int32s;
+import Std.Math.Math as math;
 import Std.Program as program;
 import Std.Core.Result as result;
 
@@ -75,6 +78,46 @@ let Tier3LeafPath = module:program.Entry (
         return sum_between(low + 1, high) + sum_between(low, high - 2);
     };
 
+    let roots = func(depth: int, x: float64) -> float64 {
+        if (depth == 0) {
+            return math.sqrt(x);
+        }
+        return roots(depth - 1, x + 1.5) + roots(depth - 1, x * 0.5);
+    };
+
+    let Visitor = interface (
+        let leave = func(counter: Counter);
+    );
+
+    let Plain = class implements Visitor (
+        export let weight: int = 1;
+        export let leave = func(counter: Counter) {
+            counter.leaves = counter.leaves + weight;
+        };
+    );
+
+    let Double = class implements Visitor (
+        export let weight: int = 1;
+        export let leave = func(counter: Counter) {
+            counter.leaves = counter.leaves + weight * 2;
+        };
+    );
+
+    // The second call of itself and the method return to the same block.
+    let share_return = func(counter: Counter, visitor: Visitor, depth: int) {
+        if (depth <= 0) {
+            counter.leaves = counter.leaves + 1;
+            return;
+        }
+        share_return(counter, visitor, depth - 1);
+        if (depth % 2 == 0) {
+            share_return(counter, visitor, depth - 2);
+        } else {
+            visitor.leave(counter);
+        }
+        counter.calls = counter.calls + 1;
+    };
+
     let run = func(kind: string, size: int) -> int {
         let total = 0;
         for (let i = 0; i < 4; i = i + 1) {
@@ -86,6 +129,12 @@ let Tier3LeafPath = module:program.Entry (
                 total = total + counter.leaves * 100 + counter.calls;
             } else if (kind == "climb") {
                 total = climb_down(size, i / 3);
+            } else if (kind == "roots") {
+                total = total + ((roots(size, 2.0 + (i as float64)) * 1000.0) as int);
+            } else if (kind == "share") {
+                last counter: Counter = new;
+                share_return(counter, if (i < 3) new Plain() else new Double(), size);
+                total = total + counter.leaves * 100 + counter.calls;
             } else if (kind == "parity") {
                 if (is_even(size + i)) {
                     total = total + i + 1;

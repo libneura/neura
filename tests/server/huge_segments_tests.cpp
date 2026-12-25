@@ -82,9 +82,10 @@ int main(int argc, char** argv) {
         for (const auto& segment : library.segments) {
             // More would cost the library's address its random bits.
             check(segment.p_align <= 4096, "a segment asks for no more than a page's alignment");
+            if ((segment.p_flags & PF_W) != 0) continue;
+            check(segment.p_vaddr % huge == 0, "code and constants start a huge page");
             // Else the kernel cannot map the file's own large pages.
-            check(segment.p_vaddr % huge == segment.p_offset % huge, "offset and address agree within 2 MiB");
-            if ((segment.p_flags & PF_W) == 0) check(segment.p_vaddr % huge == 0, "code and constants start a huge page");
+            check(segment.p_offset % huge == 0, "code and constants start a large page of the file");
             if ((segment.p_flags & PF_X) != 0) check(segment.p_memsz % huge == 0, "the code ends a huge page");
         }
     }

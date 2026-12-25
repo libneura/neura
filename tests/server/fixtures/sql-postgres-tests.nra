@@ -119,6 +119,32 @@ let SqlPostgresTests = module (
         test.assert_ok<int64>(pool.execute("DROP TABLE pg_ended"));
     };
 
+    export let test_database_cannot_keep_a_transaction_active = func() -> void {
+        last pool = main();
+        test.assert_ok<int64>(pool.execute("DROP TABLE IF EXISTS pg_says"));
+        test.assert_ok<int64>(pool.execute("CREATE TABLE pg_says (v INT)"));
+        // At COMMIT the database fails with the text of the host's own refusal beside an open cursor.
+        test.assert_ok<int64>(pool.execute("CREATE OR REPLACE FUNCTION pg_says_so() RETURNS trigger LANGUAGE plpgsql "
+            + "AS $f$ BEGIN RAISE EXCEPTION 'a cursor is open on this connection; close it first' "
+            + "USING ERRCODE = '42000'; END $f$"));
+        test.assert_ok<int64>(pool.execute("CREATE CONSTRAINT TRIGGER pg_says_so AFTER INSERT ON pg_says "
+            + "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.v = 1) EXECUTE FUNCTION pg_says_so()"));
+        last connection = test.assert_ok<sql.Connection>(pool.acquire());
+        last ended = test.assert_ok<sql.Transaction>(connection.begin());
+        test.assert_ok<int64>(ended.execute("INSERT INTO pg_says VALUES (1)"));
+        last problem = test.assert_err<Unit>(ended.commit());
+        test.assert(kind(problem) == sql.ErrorKind.InvalidInput);
+        test.assert(strings.contains(detail(problem), "a cursor is open on this connection"));
+        test.assert(!ended.is_active());
+        test.assert_err<int64>(ended.execute("INSERT INTO pg_says VALUES (2)"));
+        test.assert_ok<Unit>(ended.close());
+        test.assert_ok<Unit>(connection.close());
+        last count = test.assert_ok<sql.Row>(pool.query_one("SELECT count(*) AS n FROM pg_says"));
+        test.assert_equal<int64>(0, test.assert_ok<int64>(count.int64("n")));
+        test.assert_ok<int64>(pool.execute("DROP TABLE pg_says"));
+        test.assert_ok<int64>(pool.execute("DROP FUNCTION pg_says_so()"));
+    };
+
     export let test_batches = func() -> void {
         last pool = main();
         test.assert_ok<int64>(pool.execute("DROP TABLE IF EXISTS pg_batch"));

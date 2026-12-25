@@ -2325,6 +2325,8 @@ public:
     void begin(std::int64_t lease) {
         check(session_.call(nvm::SqlOperation::Begin, {i64(lease)}).completion.success, "begin");
     }
+    // A call whose only argument is a handle.
+    nvm::SqlAnswer call(nvm::SqlOperation operation, std::int64_t handle) { return session_.call(operation, {i64(handle)}); }
     // A batch of one statement that commits.
     nvm::SqlAnswer commit_batch(std::int64_t lease, std::string statement) {
         HostValue texts, counts;
@@ -2592,6 +2594,42 @@ NEURA_TEST(host, sql_sqlite_batch_after_the_deadline_rolls_back) {
     pool.set_deadline(sql::Clock::now() + std::chrono::seconds(60));
     check_equal(pool.number(lease, "SELECT count(*) FROM t"), std::int64_t{0}, "the transaction was rolled back");
     pool.begin(lease);
+    pool.release(lease);
+}
+
+// neura.sql.in_transaction is the host's own record: only a commit or rollback
+// refused beside an open cursor leaves the transaction open.
+NEURA_TEST(host, sql_in_transaction_follows_the_host) {
+    SqliteFilePool pool("sql-in-transaction");
+    const auto lease = pool.acquire();
+    const auto expect = [&](std::uint64_t open, const std::string& what) {
+        const auto answer = pool.call(nvm::SqlOperation::InTransaction, lease);
+        check(answer.completion.success, what + ": " + answer.detail);
+        check_equal(answer.completion.value.bits, open, what);
+    };
+    pool.run(lease, "CREATE TABLE t(v INTEGER PRIMARY KEY)");
+    expect(0, "before the begin");
+    for (const auto end : {nvm::SqlOperation::Commit, nvm::SqlOperation::Rollback}) {
+        pool.begin(lease);
+        expect(1, "after the begin");
+        const auto cursor = pool.open_cursor(lease, "SELECT 1");
+        check(cursor.completion.success, "open the cursor: " + cursor.detail);
+        check(!pool.call(end, lease).completion.success, "the end is refused beside the cursor");
+        expect(1, "refused beside the cursor");
+        const auto handle = static_cast<std::int64_t>(cursor.completion.value.elements.at(0).bits);
+        check(pool.call(nvm::SqlOperation::CloseCursor, handle).completion.success, "close the cursor");
+        check(pool.call(end, lease).completion.success, "the end after the cursor");
+        expect(0, "after the end");
+    }
+    // SQLite rolls the transaction back itself; the commit finds none.
+    pool.begin(lease);
+    pool.run(lease, "INSERT INTO t VALUES (1)");
+    check(!pool.execute(lease, "INSERT OR ROLLBACK INTO t VALUES (1)").completion.success, "a statement that rolls back");
+    check(!pool.call(nvm::SqlOperation::Commit, lease).completion.success, "the commit of nothing");
+    expect(0, "after a failed commit");
+    const auto unknown = pool.call(nvm::SqlOperation::InTransaction, lease + 1);
+    check(!unknown.completion.success, "an unknown handle");
+    check_equal(unknown.completion.value.bits, static_cast<std::uint64_t>(host_error::invalid_input), "an unknown handle");
     pool.release(lease);
 }
 

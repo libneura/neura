@@ -1,0 +1,55 @@
+// test-options: --deny-all --task-quantum 1 --sql-pool main=sqlite:tasks.db
+import Std.Core.Error as error;
+import Std.Data.Sql as sql;
+import Std.Test as test;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+// Std.Data.Sql in a program whose tasks change places at every poll: what one task's call answers says nothing
+// about the transaction of another.
+let TaskTests = module (
+    /// @brief The pool of the test run.
+    let main = func -> sql.Pool => test.assert_ok<sql.Pool>(sql.pool("main"));
+
+    /// @brief Statements of another task on a connection of its own; the number that failed.
+    let others = func(rounds: int) -> int {
+        last connection = test.assert_ok<sql.Connection>(main().acquire());
+        let failed = 0;
+        for (let round in 0..rounds) {
+            match (connection.execute("SELECT 1")) {
+                Result.Ok(_) => {},
+                Result.Err(_) => {
+                    failed += 1;
+                },
+            }
+        }
+        test.assert_ok<Unit>(connection.close());
+        return failed;
+    };
+
+    /// @brief Commits beside an open cursor, and counts the refusals that ended the transaction.
+    let refusals = func(connection: sql.Connection, rounds: int) -> int {
+        let ended = 0;
+        for (let round in 0..rounds) {
+            last kept = test.assert_ok<sql.Transaction>(connection.begin());
+            last cursor = test.assert_ok<sql.Cursor>(kept.open_cursor("SELECT 1 AS one"));
+            test.assert_err<Unit>(kept.commit());
+            if (!kept.is_active()) {
+                ended += 1;
+            }
+            test.assert_ok<Unit>(cursor.close());
+            last _ = kept.close();
+        }
+        return ended;
+    };
+
+    export let test_another_task_does_not_end_a_transaction = func() -> void {
+        last connection = test.assert_ok<sql.Connection>(main().acquire());
+        scope {
+            let other = spawn others(600);
+            test.assert_equal<int>(0, refusals(connection, 200));
+            test.assert_equal<int>(0, other.join());
+        }
+        test.assert_ok<Unit>(connection.close());
+    };
+);

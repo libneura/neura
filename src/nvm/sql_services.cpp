@@ -63,6 +63,7 @@ SqlServices::SqlServices(SqlExchange* exchange, bool granted) : state_(std::make
     add(SqlOperation::BeginWith, "neura.sql.begin_with", {handle, int32(), boolean()}, void_type());
     add(SqlOperation::Commit, "neura.sql.commit", {handle}, void_type());
     add(SqlOperation::Rollback, "neura.sql.rollback", {handle}, void_type());
+    add(SqlOperation::InTransaction, "neura.sql.in_transaction", {handle}, boolean());
     add(SqlOperation::Execute, "neura.sql.execute", with({handle, text()}, values()), int64());
     add(SqlOperation::ExecuteBatch, "neura.sql.execute_batch",
         with(with({handle, text_list(), uint64_list()}, values()), {boolean()}),

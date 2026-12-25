@@ -34,9 +34,10 @@ enum class SqlOperation : std::uint32_t {
     CloseCursor = 11,
     BeginWith = 12,
     ExecuteBatch = 13,
+    InTransaction = 14,
 };
 
-inline constexpr std::uint32_t sql_operation_count = 13;
+inline constexpr std::uint32_t sql_operation_count = 14;
 
 // Two waits of neura.sql.acquire that also announce when the lease ends:
 // after its first statement (Pool.execute, query_one, query_page), or with
@@ -87,6 +88,8 @@ inline constexpr std::uint8_t bytes = 5;
 //                                                              see sql_acquire_for_statement
 // neura.sql.release(int64 connection) -> void
 // neura.sql.begin / commit / rollback(int64 connection) -> void
+// neura.sql.in_transaction(int64 connection) -> bool            whether the host has a transaction open on it;
+//                                                              the database is not asked
 // neura.sql.begin_with(int64 connection, int32 isolation, bool durable) -> void
 //                                                              isolation: 0 the database's default, 1 read
 //                                                              committed, 2 repeatable read, 3 serializable

@@ -15,6 +15,8 @@
 #include <pthread.h>
 #include <signal.h>
 #include <sys/resource.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -33,6 +35,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -1252,6 +1255,36 @@ void without_threads() {
     ::close(unused);
 }
 
+#ifdef __linux__
+// A program that another thread starts meanwhile gets no descriptor of an
+// exchange. All sockets of this test itself are close-on-exec too.
+void closed_on_exec() {
+    for (const auto& name : {direct, threaded}) {
+        host = name;
+        const auto open = [] {
+            std::set<int> found;
+            for (const auto& entry : std::filesystem::directory_iterator("/proc/self/fd"))
+                found.insert(std::stoi(entry.path().filename()));
+            return found;
+        };
+        const auto before = open();
+        Peer peer;
+        State state;
+        const auto operations = start(state, peer, "/left", limit);
+        assert(peer.wait_open(limit));
+        int sockets = 0;
+        for (const int descriptor : open()) {
+            const int flags = ::fcntl(descriptor, F_GETFD);
+            if (before.contains(descriptor) || flags < 0) continue; // The directory's own is closed by now.
+            assert(flags & FD_CLOEXEC);
+            struct stat status{};
+            sockets += ::fstat(descriptor, &status) == 0 && S_ISSOCK(status.st_mode);
+        }
+        assert(sockets >= 2 * limit); // Both ends of each exchange.
+    }
+}
+#endif
+
 // The time of an exchange starts with its request, whatever its start takes.
 void time_limits() {
     for (const auto& name : {direct, threaded}) {
@@ -1426,6 +1459,9 @@ int main() {
     redirects();
     large_bodies();
     without_threads();
+#ifdef __linux__
+    closed_on_exec();
+#endif
     time_limits();
     answers_after_a_busy_run();
     refused_before_too_large();

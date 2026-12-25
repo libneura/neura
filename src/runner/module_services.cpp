@@ -323,9 +323,11 @@ void ModuleServices::register_all(nvm::HostRegistry& registry) {
 }
 
 void ModuleServices::end_run() {
-    state_->sessions.clear();
-    state_->providers.clear();
-    state_->next = 1;
+    // What the run left untouched is only read, so a forked worker keeps
+    // sharing its page.
+    if (!state_->sessions.empty()) state_->sessions.clear();
+    if (!state_->providers.empty()) state_->providers.clear();
+    if (state_->next != 1) state_->next = 1;
 }
 
 } // namespace neura::runner

@@ -2246,6 +2246,11 @@ public:
         // dump request between host requests.
         serve_dump_request();
         for (;;) {
+#ifndef NEURA_WASM_RUNTIME
+            if (tier3_tasks_ && scheduler_ && scheduler_->deciding) {
+                if (auto event = select_for_native_code()) return std::move(*event);
+            }
+#endif
             // Regions run while the current block has one; the block where
             // the last one stopped, and any block without one, runs at tier 1.
             if (tier2_) run_regions(std::numeric_limits<std::uint64_t>::max());
@@ -2465,6 +2470,11 @@ public:
         } restore_slice{append_slice_end_, previous};
 #endif
         while (steps_ - initial_steps < budget) {
+#ifndef NEURA_WASM_RUNTIME
+            if (tier3_tasks_ && scheduler_ && scheduler_->deciding) {
+                if (auto event = select_for_native_code()) return event;
+            }
+#endif
             if (tier2_) {
                 run_regions(budget - (steps_ - initial_steps));
                 if (finished_) {
@@ -10381,6 +10391,20 @@ private:
     std::optional<Event> select_active_step() {
         return select_active_step<Prepared>(authority_frame_turn());
     }
+
+#ifndef NEURA_WASM_RUNTIME
+    // Selects the task that runs next, as the step at tier 1 would, before
+    // native code is looked for: the task's first block is often an entry,
+    // and the blocks behind it are not. An event is the caller's to return.
+    std::optional<Event> select_for_native_code() {
+        auto event = select_active_step<false>();
+        if (event) {
+            const bool ended = event->kind == Event::Kind::Completed || event->kind == Event::Kind::Trapped;
+            time_as(ended ? TierTimes::Category::Other : TierTimes::Category::Host);
+        }
+        return event;
+    }
+#endif
 
     // Begin one selected block: keep all existing charge, observer,
     // profile, decode and input-fault ordering in prepare_step. Selection

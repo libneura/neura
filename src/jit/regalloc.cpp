@@ -146,6 +146,7 @@ public:
         scan(RegClass::Xmm);
         fill_loops(RegClass::Gpr);
         fill_loops(RegClass::Xmm);
+        drop_unread_loads();
         assign_stack();
         return resolve();
     }
@@ -1457,6 +1458,64 @@ private:
             auto& own = taken[static_cast<std::size_t>(reg)];
             own.insert(own.end(), ranges.begin(), ranges.end());
             std::sort(own.begin(), own.end(), by_start);
+        }
+    }
+
+    // A part that got a register, though nothing reads the value there and it
+    // comes from memory and goes to memory on every side, only costs the
+    // load at its start (a frame state names a value in memory as well): it
+    // stays in memory. Such parts next to each other are judged together.
+    // The memory holds the value, since a part before is there already.
+    void drop_unread_loads() {
+        std::vector<std::uint8_t> unread(intervals_.size(), 0);
+        std::vector<std::uint8_t> watched(f_.vreg_count, 0);
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> joints;  // parts of one vreg that meet
+        bool any = false;
+        for (std::uint32_t v = 0; v < f_.vreg_count; ++v) {
+            auto& parts = parts_[v];
+            if (parts.size() < 2) continue;
+            std::sort(parts.begin(), parts.end(), [&](std::uint32_t a, std::uint32_t b) {
+                return intervals_[a].start() < intervals_[b].start();
+            });
+            // The first part holds the definition.
+            for (std::size_t i = 1; i < parts.size(); ++i) {
+                const auto& it = intervals_[parts[i]];
+                if (it.reg >= 0 && next_want(it, it.start()) == kNever) unread[parts[i]] = watched[v] = 1;
+            }
+            if (!watched[v]) continue;
+            any = true;
+            for (std::size_t i = 1; i < parts.size(); ++i) {
+                const Pos start = intervals_[parts[i]].start();
+                if (intervals_[parts[i - 1]].end() == start && start != start_[block_containing(start)]) {
+                    joints.emplace_back(parts[i - 1], parts[i]);
+                }
+            }
+        }
+        if (!any) return;
+        for (std::uint32_t b = 0; b < n_; ++b) {
+            for (const auto s : f_.blocks[b].succs) {
+                for (const auto v : live_in_[s]) {
+                    if (!watched[v]) continue;
+                    const auto from = part_at(v, start_[b + 1] - 1), to = part_at(v, start_[s]);
+                    if (from != to) joints.emplace_back(from, to);
+                }
+            }
+        }
+        // A part that meets a register that stays keeps its own.
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (const auto& [a, b] : joints) {
+                const bool a_stays = !intervals_[a].spilled && !unread[a], b_stays = !intervals_[b].spilled && !unread[b];
+                if (a_stays == b_stays) continue;
+                auto& other = unread[a_stays ? b : a];
+                if (other) changed = true;
+                other = 0;
+            }
+        }
+        for (std::uint32_t id = 0; id < unread.size(); ++id) {
+            if (!unread[id]) continue;
+            intervals_[id].reg = -1;
+            intervals_[id].spilled = true;
         }
     }
 

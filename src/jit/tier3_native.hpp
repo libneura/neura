@@ -60,6 +60,8 @@ struct Code {
     std::uint32_t trampoline = 0;
     // The stack frame of one activation, in bytes.
     std::uint32_t frame_bytes = 0;
+    // The runs of appends whose checks and counts are made once.
+    std::uint32_t append_runs = 0;
 };
 
 // Optional Linux perf map and jitdump for a successfully loaded unit.

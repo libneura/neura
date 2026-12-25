@@ -24,6 +24,7 @@
 #include <limits>
 #include <map>
 #include <set>
+#include <tuple>
 
 namespace neura::testing {
 namespace {
@@ -674,6 +675,176 @@ NEURA_TEST(tier3, copy_loops_stop_where_the_reference_does_at_every_limit) {
                                [&](nvm::RunLimits& limits) { limits.max_heap_cells = limit; });
             }
         }
+    });
+}
+
+// --- Runs of appends ----------------------------------------------------------------------
+
+// The functions of `image` whose machine code makes the checks of several
+// appends once, by their source names, with the number of such runs.
+std::map<std::string, std::uint32_t> append_runs(const nvr::Image& image, nvm::TierCache& cache) {
+    std::map<std::string, std::uint32_t> found;
+    const auto names = nvr::decode_names(image);
+    for (const auto* ir : native_functions(image, cache)) {
+        auto made = jit::native::generate(*ir, true);
+        check(made.failure.empty(), "the machine code is made: " + made.failure);
+        auto runs = made.code.append_runs;
+        for (std::uint32_t entry = 1; entry < ir->entries.size(); ++entry) {
+            runs += jit::native::generate_entry(*ir, entry, true).code.append_runs;
+        }
+        if (!names || ir->function >= names->functions.size()) continue;
+        const auto& full = names->functions[ir->function];
+        found[full.substr(full.rfind('.') + 1)] += runs;
+    }
+    return found;
+}
+
+// tests/backend/tier3/append-groups.nra: lists of every width and every
+// length at the start, so that each append of a run is the one that has to
+// grow the list, collect or fail. The heaps are tier 0's word for word.
+NEURA_TEST(tier3, runs_of_appends_leave_the_heap_the_reference_leaves_word_for_word) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "append-groups.nra"});
+    in_each_mode([&] {
+        const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
+        nvm::TierCache cache(image, heap_options());
+        for (const auto& arguments : std::vector<std::vector<std::string>>{
+                 {"widths", "12"}, {"widths", "40"}, {"long", "9"}, {"lists", "20"}, {"objects", "15"}, {"trapping", "9"}}) {
+            const auto label = mode + ": " + arguments[0] + " " + arguments[1];
+            const auto reference = same_as_tier_0(image, cache, label, arguments);
+            const auto peak = reference.result.peak_heap_cells;
+            for (const auto cells : {peak, peak - 1, peak * 3 / 4, peak / 2}) {
+                for (const std::uint64_t window : {128U, 256U, 512U, 1U << 20}) {
+                    const auto after = [&](nvm::RunLimits limits) {
+                        limits.max_heap_cells = cells;
+                        limits.soft_heap_window = window;
+                        nvm::Execution execution(image, arguments, limits);
+                        const auto event = execution.advance();
+                        return std::pair{execution.heap_snapshot(), event.kind};
+                    };
+                    const auto expected = after(heap_limits(0));
+                    const auto actual = after(heap_limits(2, &cache));
+                    const auto with = label + ", " + std::to_string(cells) + " cells, window " + std::to_string(window);
+                    check(actual.second == expected.second, with + ": the run stops as tier 0's");
+                    check(actual.first == expected.first, with + ": the heap is tier 0's");
+                }
+            }
+        }
+        check(cache.statistics().jit_failures.empty(), mode + ": every program has machine code");
+        if (!machine_code_runs() || heap_mode != nvm::TierOptions::Tier3::Native) return;
+        auto runs = append_runs(image, cache);
+        for (const auto* name : {"two", "four", "pair16", "pair32", "pair64", "turns"}) {
+            check(runs[name] > 0, std::string(name) + " appends in a run");
+        }
+        // Small runs have it only as code of its caller.
+        check(runs["many"] + runs["long"] >= 2, "nineteen appends are two runs");
+        check(runs["names"] == 0, "references are appended one by one");
+    });
+}
+
+NEURA_TEST(tier3, runs_of_appends_stop_where_the_reference_does_at_every_limit) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "append-groups.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        for (const auto& arguments : std::vector<std::vector<std::string>>{
+                 {"widths", "2"}, {"long", "2"}, {"lists", "3"}, {"objects", "2"}, {"trapping", "7"}}) {
+            const auto reference = run_captured(image, heap_limits(0), std::nullopt, arguments);
+            const auto stride = [](std::uint64_t whole) { return std::max<std::uint64_t>(1, whole / 150); };
+            for (std::uint64_t limit = 1; limit <= reference.result.steps + 1; limit += stride(reference.result.steps)) {
+                same_as_tier_0(image, cache, arguments[0] + " at step limit " + std::to_string(limit), arguments,
+                               [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+            }
+            for (std::uint64_t limit = 1; limit <= reference.result.peak_heap_cells + 2;
+                 limit += stride(reference.result.peak_heap_cells)) {
+                same_as_tier_0(image, cache, arguments[0] + " at heap-cell limit " + std::to_string(limit), arguments,
+                               [&](nvm::RunLimits& limits) { limits.max_heap_cells = limit; });
+            }
+        }
+    });
+}
+
+// A list of a storage region (NVR 1.7) counts stack cells, not heap cells:
+// its appends are the reference's, also where several follow each other. The
+// compiler emits no such lists yet, so the image is made here.
+NEURA_TEST(tier3, appends_to_a_regions_list_count_stack_cells) {
+    using Kind = nvr::TypeKind;
+    using ValueKind = nvr::ValueKind;
+    // types: 0 void, 1 uint8, 2 List<uint8>, 3 uint64, 4 string, 5 string[], 6 int32
+    nvr::Image image;
+    image.types = {{Kind::Void}, {Kind::Unsigned, 8}, {Kind::List, 0, 1}, {Kind::Unsigned, 64},
+                   {Kind::Text}, {Kind::Array, 0, 4}, {Kind::Signed, 32}};
+    image.graphs = {nvr::Graph{}};
+    image.constants = {{1, {7}}, {1, {200}}, {1, {31}}, {6, {0, 0, 0, 0}}};
+    const auto constant = [](std::uint32_t k) { return nvr::Value{ValueKind::Constant, 1, k}; };
+    const auto block = [](nvr::Exit exit) {
+        nvr::Block made;
+        made.exits.push_back(std::move(exit));
+        return made;
+    };
+    const auto state = [&](nvr::StateOp operation, std::uint32_t resume, std::uint32_t result, std::vector<nvr::Value> arguments,
+                           std::uint32_t immediate = 0) {
+        nvr::Exit exit;
+        exit.kind = nvr::ExitKind::State;
+        exit.operation = operation;
+        exit.resume = resume;
+        exit.result_slot = result;
+        exit.arguments = std::move(arguments);
+        exit.immediate = immediate;
+        return block(std::move(exit));
+    };
+    const auto give = [&](std::vector<nvr::Value> values) {
+        nvr::Exit exit;
+        exit.kind = nvr::ExitKind::Return;
+        exit.arguments = std::move(values);
+        return block(std::move(exit));
+    };
+    const nvr::Value token{ValueKind::Slot, 3, 0};
+    const nvr::Value list{ValueKind::Slot, 2, 1};
+    nvr::Function owner;
+    owner.result_type = 0;
+    owner.frame_types = {3, 2};
+    owner.blocks.push_back(state(nvr::StateOp::EnterRegion, 1, 0, {}));
+    owner.blocks.push_back(state(nvr::StateOp::RegionCollection, 2, 1, {token, constant(0)}, 2));
+    // The first run has to grow the list; the second finds room in it.
+    for (std::uint32_t k = 0; k < 24; ++k) {
+        owner.blocks.push_back(state(nvr::StateOp::AppendElement, k + 3, nvr::absent, {list, constant(k % 3)}));
+    }
+    owner.blocks.push_back(state(nvr::StateOp::ReleaseRegion, 27, nvr::absent, {token}));
+    owner.blocks.push_back(give({}));
+    nvr::Function entry;
+    entry.parameter_count = 1;
+    entry.result_type = 6;
+    entry.frame_types = {5};
+    entry.blocks = {give({{ValueKind::Constant, 6, 3}})};
+    // Forty calls, so that the owner's code is made and entered.
+    nvr::Function driver;
+    driver.result_type = 0;
+    for (std::uint32_t k = 0; k < 40; ++k) {
+        nvr::Exit exit;
+        exit.kind = nvr::ExitKind::Call;
+        exit.target = 0;
+        exit.resume = k + 1;
+        driver.blocks.push_back(block(std::move(exit)));
+    }
+    driver.blocks.push_back(give({}));
+    image.functions = {std::move(owner), std::move(entry), std::move(driver)};
+    image.entry = 1;
+    image = nvr::load(nvr::encode(image));
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        const auto run = [&](nvm::RunLimits limits) {
+            nvm::Execution execution(image, std::uint32_t{2}, std::span<const std::uint64_t>{}, limits);
+            const auto event = execution.advance();
+            check(event.kind == nvm::Event::Kind::Completed, "the region's run completes");
+            return std::tuple{execution.peak_heap_cells(), execution.peak_stack_cells(), execution.heap_snapshot()};
+        };
+        const auto reference = run(heap_limits(0));
+        check(std::get<1>(reference) >= 25, "the list is counted in stack cells");
+        for (int k = 0; k < 4; ++k) check(run(heap_limits(2, &cache)) == reference, "run " + std::to_string(k) + " is tier 0's");
+        if (!machine_code_runs() || heap_mode != nvm::TierOptions::Tier3::Native) return;
+        check(cache.statistics().native.entered > 0, "machine code ran");
+        std::uint32_t runs = 0;
+        for (const auto* ir : native_functions(image, cache)) runs += jit::native::generate(*ir, true).code.append_runs;
+        check(runs > 0, "with the appends in a run");
     });
 }
 

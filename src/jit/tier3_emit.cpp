@@ -44,6 +44,8 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <utility>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -256,6 +258,8 @@ public:
             else next = b;
         }
 
+        find_append_runs(entry);
+
         for (std::uint32_t b = 0; b < blocks.size(); ++b) {
             const auto& block = blocks[b];
             const auto& allocated = alloc_.blocks[b];
@@ -296,7 +300,11 @@ public:
         }
 
         // Cold code.
-        for (std::size_t i = 0; i < cold_.size(); ++i) cold_[i]();
+        for (std::size_t i = 0; i < cold_.size(); ++i) {
+            // Cold code can have cold code of its own (append_run_copy).
+            const auto part = std::move(cold_[i]);
+            part();
+        }
         cold_emitted_ = true;
         if (have_decoder_) stub_decoder();
         for (const auto& [key, label] : tails_) {
@@ -344,6 +352,7 @@ public:
     }
 
     std::uint32_t frame_bytes() const { return std::max(frame_bytes_, probe_bytes_); }
+    std::uint32_t append_runs() const { return static_cast<std::uint32_t>(runs_.size()); }
 
 private:
     using Label = x64::Label;
@@ -366,6 +375,19 @@ private:
     std::uint64_t pending_ = 0;
     Label ret_outcome_, exception_exit_, trapped_exit_, left_exit_;
     std::vector<std::function<void()>> cold_;
+    // Appends to one list with nothing but pure ops between them, in a line of
+    // blocks: `members[k]` is the k-th append's place, a block and a position.
+    struct AppendRun {
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> members;
+        Label copy;
+        Label join;
+    };
+
+    std::vector<AppendRun> runs_;
+    // The run and the place in it of an append, by its opcode.
+    std::map<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>> run_of_;
+    // The appends are emitted one by one (append_run_copy).
+    bool in_copy_ = false;
     bool cold_emitted_ = false;
     // Calls between machine code with native frames (t3::Context::native_frame).
     bool own_entry_ = false;
@@ -663,6 +685,66 @@ private:
             }
         }
         return in;
+    }
+
+    // Two or more appends whose values fit the list's declared width, with
+    // no reference among them (append_in_run).
+    void find_append_runs(const std::vector<bool>& entry) {
+        constexpr std::size_t most = 16;
+        const auto& blocks = l_.function.blocks;
+        const auto step_at = [&](std::uint32_t b, std::uint32_t j) -> const Step& { return l_.steps[blocks[b].insts[j].opcode]; };
+        const auto fits = [&](const Step& step) { return step.kind == Kind::Append && !step.checked && !step.ref_write; };
+        const auto pure = [](const Step& step) {
+            switch (step.kind) {
+            case Kind::Const:
+            case Kind::Mask:
+            case Kind::Gather:
+            case Kind::CounterAdd: return true;
+            case Kind::Lift: return !step.checked;
+            default: return false;
+            }
+        };
+        for (std::uint32_t first = 0; first < blocks.size(); ++first) {
+            for (std::uint32_t at = 0; at < blocks[first].insts.size(); ++at) {
+                const auto& opening = blocks[first].insts[at];
+                const auto& step = l_.steps[opening.opcode];
+                if (!fits(step) || run_of_.contains(opening.opcode)) continue;
+                const auto list = opening.uses[0].vreg.id;
+                const auto width = f_.insts[step.inst].imm;
+                AppendRun run;
+                run.members.emplace_back(first, at);
+                auto b = first;
+                auto j = at + 1;
+                while (run.members.size() < most) {
+                    if (j == blocks[b].insts.size()) {
+                        if (blocks[b].succs.size() != 1 || flushes_[b]) break;
+                        const auto next = blocks[b].succs[0];
+                        if (blocks[next].preds.size() != 1 || entry[next] || empty_[next] || l_.loop_head[next] || memo_) break;
+                        b = next;
+                        j = 0;
+                        continue;
+                    }
+                    // The steps are added before this op, in the run's code alone.
+                    if (flushes_[b] && j + 1 == blocks[b].insts.size()) break;
+                    const auto& here = step_at(b, j);
+                    if (fits(here) && blocks[b].insts[j].uses[0].vreg.id == list && f_.insts[here.inst].imm == width) {
+                        run.members.emplace_back(b, j);
+                    } else if (!pure(here)) {
+                        break;
+                    }
+                    ++j;
+                }
+                if (run.members.size() < 2) continue;
+                run.copy = a_.label();
+                run.join = a_.label();
+                const auto index = static_cast<std::uint32_t>(runs_.size());
+                for (std::uint32_t k = 0; k < run.members.size(); ++k) {
+                    const auto [block, position] = run.members[k];
+                    run_of_.emplace(blocks[block].insts[position].opcode, std::pair{index, k});
+                }
+                runs_.push_back(std::move(run));
+            }
+        }
     }
 
     void materialize() {
@@ -2936,6 +3018,10 @@ private:
             return;
         case Kind::AllocObject: return allocate(inst, ia, step);
         case Kind::Append:
+            if (const auto run = run_of_.find(inst.opcode); run != run_of_.end() && !in_copy_) {
+                if (run->second.second == 0) discard_object_limit();
+                return append_in_run(inst, ia, step, run->second.first, run->second.second);
+            }
             discard_object_limit();
             return append(inst, ia, step);
         case Kind::FastOp: return fast_op(inst, ia, step);
@@ -3959,6 +4045,88 @@ private:
         if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), Imm32{1});
         check_heap();
         a_.bind(done);
+    }
+
+    // The k-th append of a run. The first asks once what each append of the run
+    // would ask: with room for all their cells and elements, none of them can
+    // collect, widen, grow or fail, and nothing between them reads the heap or
+    // leaves the code. So each is its store, and the last writes the counts
+    // for all. When the answer is no, the run's copy does them one by one.
+    void append_in_run(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step, std::uint32_t index,
+                       std::uint32_t k) {
+        namespace o3 = nvm::tier3::offsets;
+        const auto e = gpr(ia.uses[0]);
+        const auto v = gpr(ia.uses[1]);
+        const Gpr live{ia.temps_gpr.at(0)}, count{ia.temps_gpr.at(2)};
+        const auto width = f_.insts[step.inst].imm;
+        const auto total = runs_[index].members.size();
+        const auto all = imm32(total);
+        const auto word = [&](std::size_t offset) { return Mem::at(e, static_cast<std::int32_t>(offset)); };
+        if (k == 0) {
+            const auto copy = runs_[index].copy;
+            cold_.push_back([this, inst, ia, index, pending = pending_] { append_run_copy(inst, ia, index, pending); });
+            a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
+            a_.jcc(Cond::e, copy);
+            cells_fit(total, live, copy);
+            a_.test(S8, word(H::flags_offset()), Imm32{H::region_entry_flag()});
+            a_.jcc(Cond::ne, copy);
+            a_.alu(Alu::cmp, S8, word(H::storage_width_offset()), imm32(width));
+            a_.jcc(Cond::ne, copy);
+            a_.mov(S64, count, word(H::count_offset()));
+            a_.lea(S64, scratch, Mem::at(count, static_cast<std::int32_t>(total)));
+            a_.alu(Alu::cmp, S64, scratch, word(H::list_capacity_offset()));
+            a_.jcc(Cond::a, copy);
+        } else {
+            a_.mov(S64, count, word(H::count_offset()));
+        }
+        a_.mov(S64, scratch, word(H::data_offset()));
+        a_.mov(width_size(width), Mem::at(scratch, count, static_cast<unsigned>(width), static_cast<std::int32_t>(k * width)), v);
+        if (k + 1 != total) return;
+        a_.alu(Alu::add, S64, word(H::count_offset()), all);
+        a_.alu(Alu::add, S64, word(H::list_version_offset()), all);
+        dirty_row(e);
+        a_.mov(S64, scratch, Mem::at(context, o3::live_cells));
+        a_.mov(S64, live, Mem::at(scratch));
+        count_cells(total, live);
+        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), all);
+        check_heap();
+        a_.bind(runs_[index].join);
+    }
+
+    // Everything from the first append of a run to its last again, each
+    // append on its own. The registers are the run's at every op, and so are
+    // the steps not yet added.
+    void append_run_copy(const mir::Inst& first, const mir::InstAllocation& first_ia, std::uint32_t index, std::uint64_t pending) {
+        const auto members = runs_[index].members;
+        const auto& blocks = l_.function.blocks;
+        a_.bind(runs_[index].copy);
+        const auto pending_before = std::exchange(pending_, pending);
+        const auto block_before = block_;
+        in_copy_ = true;
+        auto [b, j] = members.front();
+        block_ = b;
+        emit(first, first_ia);
+        for (const auto& move : first_ia.after) emit_move(move);
+        ++j;
+        for (;;) {
+            if (j == blocks[b].insts.size()) {
+                for (const auto& move : alloc_.blocks[b].edges.at(0)) emit_move(move);
+                b = blocks[b].succs[0];
+                block_ = b;
+                j = 0;
+                continue;
+            }
+            const auto& ia = alloc_.blocks[b].insts[j];
+            for (const auto& move : ia.before) emit_move(move);
+            emit(blocks[b].insts[j], ia);
+            if (std::pair{b, j} == members.back()) break;
+            for (const auto& move : ia.after) emit_move(move);
+            ++j;
+        }
+        a_.jmp(runs_[index].join);
+        in_copy_ = false;
+        block_ = block_before;
+        pending_ = pending_before;
     }
 
     // The turns of a copy loop at once (Op::TextRun): every condition first,
@@ -5144,6 +5312,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
                 here[unit[k]] = true;
             }
             frame_bytes = std::max(frame_bytes, emitter.frame_bytes());
+            result.code.append_runs += emitter.append_runs();
         }
         x64::Label stub;
         if (with_trampoline) stub = trampoline(assembler);

@@ -890,7 +890,9 @@ private:
                 ready_.wait(lock, [&] {
                     return stopping_ || ((!hold_ || overlap_probe_) && (!slot.force_late || slot.revoked));
                 });
-                if (!stopping_ && (!slot.revoked || slot.force_late)) job = slot.job.get();
+                // The forced late job runs once it is revoked, also when the
+                // pool stopped before this worker woke: it is late either way.
+                if (slot.revoked ? slot.force_late : !stopping_) job = slot.job.get();
             }
             const auto already_evaluated = job ? job->evaluated : 0;
             if (job) {

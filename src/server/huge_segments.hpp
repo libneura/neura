@@ -1,8 +1,16 @@
 #pragma once
 
+#include <string_view>
+
 namespace neura::server {
 
 #ifdef __linux__
+// Whether the kernel gives 2 MiB transparent huge pages to memory that asks
+// for them. `modes` is the line in transparent_hugepage/enabled, with the
+// chosen mode in brackets; `size_modes` the one in hugepages-2048kB/enabled,
+// which decides unless it says inherit, and is empty on a kernel without it.
+bool huge_pages_offered(std::string_view modes, std::string_view size_modes);
+
 // A forked process shares its parent's anonymous memory through the page
 // tables that fork copies, but maps a file's pages anew, with a page fault
 // near each place it first reads. A worker runs code from about sixty
@@ -13,7 +21,8 @@ namespace neura::server {
 // and constants into anonymous huge pages, which every worker then starts
 // with mapped. They stay shared, as nothing writes them. The parts outside
 // such pages, and the libraries too small to hold one, stay mapped from
-// their files. cmake/huge-segments.ld places the runtime library's code and
+// their files, and so does a segment with only the tables that the dynamic
+// loader reads. cmake/huge-segments.ld places the runtime library's code and
 // constants at the start of such pages, and ends its code at the end of one.
 //
 // Profilers and sanitizers name a function by the file mapped at its

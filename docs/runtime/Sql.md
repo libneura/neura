@@ -113,6 +113,8 @@ A PostgreSQL pool connects with the parameters its URL gives and libpq's compile
 
 A commit that fails has rolled back, with one exception: when the connection fails after `COMMIT` was sent and before its answer, `commit` fails with `OutcomeUnknown`, nothing is retried, and the host discards that connection. On PostgreSQL a statement that fails inside a transaction leaves it failed: later statements fail with `InvalidInput` and `commit` reports `InvalidInput` after rolling back. On SQLite the transaction stays usable and the failed statement has no effect.
 
+On PostgreSQL the `BEGIN` of a transaction that may write is sent with the transaction's first statement, in one round trip. The transaction therefore starts then: `now()` is the time of the first statement, not of `begin`, and a connection that has been lost shows as `ConnectionLost` at the first statement, or at `commit` when there was none, while `begin` succeeds. When `BEGIN` fails, the server skips the statement, and every later call on the lease fails with `ConnectionLost`.
+
 SQLite transactions begin with `BEGIN IMMEDIATE`, which takes the write lock at once. A transaction therefore never fails later on upgrading a read lock, and writers queue on the busy timeout instead.
 
 ## Jobs and streamed uploads

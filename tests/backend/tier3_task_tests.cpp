@@ -457,6 +457,35 @@ NEURA_TEST(tier3_tasks, a_step_limit_inside_a_long_text_operation_stops_tasks_wh
     }
 }
 
+// The turns of a copy loop are charged to that counter at once, steps and
+// polls together (docs/runtime/NVM.md, "Copy loops"): tasks still change at
+// tier 0's ticks and stop at its steps and heap cells.
+NEURA_TEST(tier3_tasks, copy_loops_of_tasks_match_tier_0_under_every_quantum_and_limit) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"});
+    Subject subject{image, {"shared", "20"}, "copy loops"};
+    for (std::uint64_t quantum = 1; quantum <= 24; ++quantum) {
+        subject.compare("with quantum " + std::to_string(quantum), quantum_of(quantum));
+    }
+    for (const std::uint64_t quantum : {5ULL, 100ULL, 1'024ULL, ~0ULL}) {
+        const auto whole = subject.compare("whole", quantum_of(quantum)).captured.result;
+        const auto name = "with quantum " + std::to_string(quantum) + " and ";
+        for (const auto steps : sample(1, whole.steps + 1, 400)) {
+            subject.compare(name + std::to_string(steps) + " steps", [&](nvm::RunLimits& limits) {
+                limits.task_quantum = quantum;
+                limits.max_steps = steps;
+            });
+        }
+        for (const auto cells : sample(1, whole.peak_heap_cells + 2, 200)) {
+            subject.compare_heap(name + std::to_string(cells) + " heap cells", [&](nvm::RunLimits& limits) {
+                limits.task_quantum = quantum;
+                limits.max_heap_cells = cells;
+            });
+        }
+    }
+    if (nvm::tier_ceiling() < 2) return;
+    check(subject.interpreter.statistics().native.steps > 0, "copy loops: blocks ran in native programs");
+}
+
 NEURA_TEST(tier3_tasks, a_run_of_blocks_past_the_counters_fields_gets_no_native_program) {
     namespace t3 = nvm::tier3;
     const auto fits = [](t3::Variant variant, std::uint64_t steps, std::uint64_t polls) {

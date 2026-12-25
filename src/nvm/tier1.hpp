@@ -255,6 +255,9 @@ struct NativeCounts {
     // without the dispatcher (State::tier3_go_on). `entered` and `left` do
     // not count them.
     std::uint64_t continued = 0;
+    // Clock reads of a request made at a Budget without leaving native code
+    // (State::tier3_native_renew_room).
+    std::uint64_t clock_reads = 0;
 };
 
 struct TierStatistics {

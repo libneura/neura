@@ -985,7 +985,7 @@ private:
             if (in.op == Op::Dispatch) in.imm += od;
             // The counter checks and the returns of a callee without inline
             // kernels see the caller's K, which does not change in it.
-            if (in.op == Op::Budget && in.operands[1] == none) in.operands[1] = kernel;
+            if ((in.op == Op::Budget || in.op == Op::TextRun) && in.operands[1] == none) in.operands[1] = kernel;
             if (in.op == Op::Return && in.operands[2] == none) in.operands[2] = kernel;
             if (in.op == Op::CheckKind || in.op == Op::TestKind) in.imm = tests.at(in.imm);
             f.insts.push_back(std::move(in));

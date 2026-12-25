@@ -582,14 +582,14 @@ class Qualification:
                                                    f"write-out = {curl_text('%{http_version}')}",
                                                    f"output = {curl_text((server / 'https.body').as_posix())}",
                                                    f"url = {curl_text(https_url)}"])
-                    if https.stdout != "2" or read(server / "https.body") != "hello, qualify":
+                    if https.stdout != "2" or read(server / "https.body") != "hello, qualify\n":
                         reasons.append(f"HTTPS with --http2 answered HTTP version '{https.stdout}' and '{read(server / 'https.body')}' "
                                        f"{tail(https.stderr)};")
                     h2c_url = f"http://127.0.0.1:{ports['http']}/hello"
                     h2c = curl_request("h2c", ["http2-prior-knowledge", f"write-out = {curl_text('%{http_version}')}",
                                                f"output = {curl_text((server / 'h2c.body').as_posix())}",
                                                f"url = {curl_text(h2c_url)}"])
-                    if h2c.stdout != "2" or read(server / "h2c.body") != "hello, world":
+                    if h2c.stdout != "2" or read(server / "h2c.body") != "hello, world\n":
                         reasons.append(f"h2c answered HTTP version '{h2c.stdout}' and '{read(server / 'h2c.body')}' {tail(h2c.stderr)};")
             finally:
                 host.kill()

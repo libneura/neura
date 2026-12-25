@@ -596,7 +596,9 @@ NEURA_TEST(tier3, a_guarded_append_run_inlines_its_short_arm_and_replays_its_lon
             check(kept_helper, "native code for the standalone callee keeps the helper");
         }
         check_equal(after_short, before, "15-byte appends do not take the outlined arm");
-        check(append_deopts() > after_short, "16-byte appends reach the outlined arm from machine code");
+        // The loop's turns are made at its head (Op::TextRun), so neither arm
+        // runs; a limit inside them, below, takes the outlined arm.
+        check_equal(append_deopts(), after_short, "16-byte appends that fit every limit stay in machine code");
     }
 
     const std::string utf8 = "A\xc3\xa9\xf0\x9f\x99\x82"
@@ -623,9 +625,12 @@ NEURA_TEST(tier3, a_guarded_append_run_inlines_its_short_arm_and_replays_its_lon
     auto observed = limits_at(0);
     std::uint64_t steps = 0;
     std::uint64_t first_append = 0;
+    std::uint64_t last_append = 0;
     observed.block_observer = [&](std::uint32_t function, std::uint32_t block) {
         ++steps;
-        if (function == append && block == append_block && first_append == 0) first_append = steps;
+        if (function != append || block != append_block) return;
+        if (first_append == 0) first_append = steps;
+        last_append = steps;
     };
     run_captured(image, observed, std::nullopt, long_args);
     check(first_append > 1, "tier 0 reaches the guarded append block");
@@ -637,6 +642,19 @@ NEURA_TEST(tier3, a_guarded_append_run_inlines_its_short_arm_and_replays_its_lon
         const auto expected = run_captured(image, limited, std::nullopt, long_args);
         check(expected.result.trap.kind == nvm::TrapKind::StepLimit, "append reaches its step limit");
         compare(long_args, expected, "step limit " + std::to_string(budget), adjust);
+    }
+    {
+        // The limit is in the turns of the last append: its loop makes them,
+        // and its first one takes the outlined arm.
+        const auto adjust = [&](nvm::RunLimits& limits) { limits.max_steps = last_append - 1; };
+        auto limited = limits_at(0);
+        adjust(limited);
+        const auto expected = run_captured(image, limited, std::nullopt, long_args);
+        const auto deopts = append_deopts();
+        compare(long_args, expected, "a step limit in the last append", adjust);
+        if (thresholds_kept() && cache.machine_code()) {
+            check(append_deopts() > deopts, "16-byte appends past a limit reach the outlined arm from machine code");
+        }
     }
 
     bool first_failure = false;

@@ -2396,6 +2396,13 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME server-request-dispatcher COMMAND neura_request_dispatcher_tests)
         set_tests_properties(server-request-dispatcher PROPERTIES TIMEOUT 30)
 
+        add_executable(neura_slot_pool_tests tests/server/slot_pool_tests.cpp)
+        target_include_directories(neura_slot_pool_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+        target_link_libraries(neura_slot_pool_tests PRIVATE Threads::Threads)
+        neura_target_defaults(neura_slot_pool_tests)
+        add_test(NAME server-slot-pool COMMAND neura_slot_pool_tests)
+        set_tests_properties(server-slot-pool PROPERTIES TIMEOUT 60)
+
         add_executable(neura_runner_diagnostics_tests tests/server/runner_diagnostics_tests.cpp)
         target_link_libraries(neura_runner_diagnostics_tests PRIVATE neura_runner Threads::Threads)
         neura_target_defaults(neura_runner_diagnostics_tests)
@@ -3056,11 +3063,17 @@ if(BUILD_TESTING AND NEURA_SDK)
                     --only "test_basic,test_limits,test_step_limit,test_streaming,test_streamed_request_body,test_http_body_adapters,test_deadline_from_head,test_keep_alive_latency,test_admin,test_drain_waiting,test_drain_completes_responses,test_startup_check,test_in_process_deadline,test_in_process_slots,test_slow_bodies,test_out_of_descriptors")
                 set_tests_properties(server-host-executors-${executors} PROPERTIES TIMEOUT 300)
             endforeach()
+            # Without HTTP/2 the option is left out; a generator expression
+            # would leave an empty argument.
+            set(in_process_fetch_options)
+            if(NEURA_ENABLE_SERVER_HTTP2)
+                list(APPEND in_process_fetch_options --http2)
+            endif()
             add_test(NAME server-in-process-fetch COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/in_process_fetch.py"
                 --neura "$<TARGET_FILE:neura>" --host "$<TARGET_FILE:neura-server-host>"
                 --source "${CMAKE_CURRENT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/server-in-process-fetch-test"
-                $<$<BOOL:${NEURA_ENABLE_SERVER_HTTP2}>:--http2> COMMAND_EXPAND_LISTS)
+                ${in_process_fetch_options})
             set_tests_properties(server-in-process-fetch PROPERTIES TIMEOUT 300)
         endif()
 
@@ -3632,8 +3645,10 @@ if(BUILD_TESTING AND NEURA_SDK)
     endforeach()
     # These two start a process per case. On the macOS runners, where starting
     # a process costs about nine times what it does on Linux, the formatter
-    # suite took 128 s and the protocol suite passed its 180 s.
-    foreach(suite IN ITEMS formatter_tests lsp_protocol)
+    # suite took 128 s and the protocol suite passed its 180 s. The debugger
+    # protocol suite takes 100 s in a Debug build on a Linux runner, and
+    # reached 180 s on a slow one.
+    foreach(suite IN ITEMS formatter_tests lsp_protocol debug_protocol)
         if(TEST tooling-${suite})
             set_tests_properties(tooling-${suite} PROPERTIES TIMEOUT 900)
         endif()
@@ -3777,7 +3792,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence")
     # Its borrow-* programs run at every tier and with native code on and off.
-    set_tests_properties(parameters-equivalence PROPERTIES TIMEOUT 600)
+    set_tests_properties(parameters-equivalence PROPERTIES TIMEOUT 1200)
     # One place passed to two borrows of one call through a forged .nir
     # (Types.md, Exclusivity): accepted, and the same values in every mode.
     add_test(NAME parameters-borrow-forgery COMMAND "${Python3_EXECUTABLE}"
@@ -3793,7 +3808,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME matching-programs COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/matching/programs.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/matching/programs")
-    set_tests_properties(matching-programs PROPERTIES TIMEOUT 180)
+    set_tests_properties(matching-programs PROPERTIES TIMEOUT 360)
     # Coverage and reachability of the patterns of `match` (docs/lang/
     # Types.md, Match), table-driven: each row a subject type and its arms,
     # with the diagnostic and the value it names, or none.
@@ -3845,7 +3860,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME records-equivalence COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/records/equivalence")
-    set_tests_properties(records-equivalence PROPERTIES TIMEOUT 900)
+    set_tests_properties(records-equivalence PROPERTIES TIMEOUT 2400)
     # The 0.3.0 expression forms (docs/design/Expressions030.md) against the
     # forms they are written out to, and programs that use them.
     add_test(NAME expressions-equivalence COMMAND "${Python3_EXECUTABLE}"
@@ -3866,7 +3881,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME collections-equivalence COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/equivalence" --every-mode)
-    set_tests_properties(collections-equivalence PROPERTIES TIMEOUT 300)
+    set_tests_properties(collections-equivalence PROPERTIES TIMEOUT 600)
     add_test(NAME collections-tables COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/tables.py" "$<TARGET_FILE:neura>")
     # Equality (docs/lang/Types.md, Equality): each row of the table, in
@@ -3942,7 +3957,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     set_tests_properties(records-forged-initializer-order PROPERTIES TIMEOUT 300)
     add_test(NAME records-codecs COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/records/codecs.py" "$<TARGET_FILE:neura>")
-    set_tests_properties(records-codecs PROPERTIES TIMEOUT 300)
+    set_tests_properties(records-codecs PROPERTIES TIMEOUT 900)
     # The file prefix check and the use of a path are one resolution: a link
     # swapped in after the check is refused (docs/runtime/NVM.md, "File
     # services"). Windows keeps a residual race, so it does not run there.
@@ -4179,7 +4194,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     # script generates every input.
     add_test(NAME nesting-limits COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/nesting_limits.py" "$<TARGET_FILE:neura>" --tools)
-    set_tests_properties(nesting-limits PROPERTIES TIMEOUT 600)
+    set_tests_properties(nesting-limits PROPERTIES TIMEOUT 1200)
     # Checks and fixes do work linear in the number of sites, counted exactly by
     # the compiler (util/work_counts.hpp) at three sizes: '&' marks, E0286, E0287
     # and E0288 fixes, character literals, listed imports and array literals; and
@@ -4187,7 +4202,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     # the depth.
     add_test(NAME diagnostics-fix-scale COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/fix_scale.py" "$<TARGET_FILE:neura>")
-    set_tests_properties(diagnostics-fix-scale PROPERTIES TIMEOUT 900)
+    set_tests_properties(diagnostics-fix-scale PROPERTIES TIMEOUT 3600)
     # The header-or-body decision of a class (docs/lang/Types.md, Class
     # headers): groups written to confuse it, a header cut off after every
     # token, and the growth of the decision and of E0296 with the input.

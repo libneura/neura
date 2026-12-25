@@ -1225,10 +1225,10 @@ public:
         const auto count = [](std::uint64_t value) { return static_cast<unsigned long long>(value); };
         std::fprintf(stderr, "tier3-counts Helper=%llu FastOp=%llu Lookup=%llu AllocObject=%llu "
                              "RefWrite=%llu Deopt=%llu Budget=%llu FastAlloc=%llu SlowAlloc=%llu "
-                             "Entered=%llu Exits=%llu HostCalls=%llu\n",
+                             "Entered=%llu Exits=%llu Continued=%llu ClockReads=%llu HostCalls=%llu\n",
                      count(ops.helper), count(ops.fast_op), count(ops.lookup), count(ops.allocate),
                      count(ops.barrier), count(deopts), count(n.budget), count(n.fast_allocations), count(n.slow_allocations),
-                     count(n.entered), count(n.exits), count(n.host_calls));
+                     count(n.entered), count(n.exits), count(n.continued), count(n.clock_reads), count(n.host_calls));
     }
 #endif
 
@@ -10413,7 +10413,7 @@ private:
             const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::steady_clock::now().time_since_epoch()).count();
             if (now >= limits_.request_deadline) throw std::runtime_error("request deadline passed");
-            request_check_at_ = steps_ + std::min<std::uint64_t>(1024, UINT64_MAX - steps_);
+            request_check_at_ = steps_ + std::min<std::uint64_t>(tier3::clock_interval, UINT64_MAX - steps_);
         }
     }
 

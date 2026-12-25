@@ -110,7 +110,8 @@ let DatagramUnixTests = module (
 
     // One IPv6 datagram longer than the largest IPv4 payload (65,507 bytes) is one datagram of a coalesced receive;
     // the kernel reports no segment size for it, so its size became the segment size, which split refused with a
-    // trap. Where the host has no IPv6 loopback the bind fails and there is nothing to check.
+    // trap. Where the host has no IPv6 loopback the bind fails and there is nothing to check; nor where the host
+    // refuses to send a datagram this long.
     export let test_udp_long_ipv6_datagram_through_coalesced_receive = func {
         match (udp.bind(address("[::1]:0"))) {
             result.Result.Ok(receiver) => {
@@ -126,7 +127,18 @@ let DatagramUnixTests = module (
                     for (let i = 0; i < size; i++) {
                         part.append(payload[i]);
                     }
-                    test.assert_equal<int>(size, test.assert_ok<int>(sender.send_to(part, target)));
+                    match (sender.send_to(part, target)) {
+                        result.Result.Ok(sent) => {
+                            test.assert_equal<int>(size, sent);
+                        },
+                        result.Result.Err(_) => {
+                            // The host does not send a datagram this long: macOS sends at most 9,216 bytes
+                            // (net.inet.udp.maxdgram) unless its administrator raises that.
+                            test.assert_ok<unit.Unit>(sender.close());
+                            test.assert_ok<unit.Unit>(receiver.close());
+                            return;
+                        },
+                    }
                     last received = test.assert_ok<List<List<uint8>>>(receiver.receive_coalesced(65527));
                     test.assert_equal<int>(1, received.length);
                     test.assert_equal<int>(size, received[0].length);

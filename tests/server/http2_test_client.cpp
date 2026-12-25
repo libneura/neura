@@ -18,6 +18,9 @@
 //   reset       GET --path, RST_STREAM(CANCEL) after --after-ms, then
 //               GET /hello on the same connection
 //   headers     GET --path with an x-big field of --header-bytes bytes
+//   late-body   the request of fetch, but only its header block at first;
+//               the body and the end of the stream follow after --after-ms,
+//               or never without --body
 //   streams     --count requests to --path sent before the server's
 //               SETTINGS are read, ignoring its stream limit
 //   drain       --count requests to --path; SIGTERM to --pid after
@@ -137,6 +140,7 @@ struct StreamResult {
 struct Request {
     std::string body;
     std::size_t offset = 0;
+    bool held = false; // Only the header block is sent for now.
 };
 
 class Client {
@@ -169,7 +173,8 @@ public:
 
     // Submits a request; its stream identifier, or a negative nghttp2 error.
     std::int32_t submit(const std::string& method, const std::string& path,
-                        const std::vector<std::pair<std::string, std::string>>& extra, const std::string* body) {
+                        const std::vector<std::pair<std::string, std::string>>& extra, const std::string* body,
+                        bool hold_body = false) {
         const std::string authority = "127.0.0.1:" + std::to_string(options_.port);
         std::vector<std::pair<std::string, std::string>> fields{
             {":method", method}, {":scheme", "http"}, {":authority", authority}, {":path", path}};
@@ -185,6 +190,7 @@ public:
         provider.read_callback = read_request_body;
         const auto id = nghttp2_submit_request2(session_, nullptr, nva.data(), nva.size(), body ? &provider : nullptr,
                                                 nullptr);
+        request->held = hold_body;
         if (id < 0) {
             delete request;
             return id;
@@ -196,6 +202,11 @@ public:
         result.opened_ms = elapsed_ms();
         order_.push_back(id);
         return id;
+    }
+
+    void send_body(std::int32_t id) {
+        requests_.at(id)->held = false;
+        (void)nghttp2_session_resume_data(session_, id);
     }
 
     void reset(std::int32_t id) { (void)nghttp2_submit_rst_stream(session_, NGHTTP2_FLAG_NONE, id, NGHTTP2_CANCEL); }
@@ -414,6 +425,7 @@ private:
     static nghttp2_ssize read_request_body(nghttp2_session*, std::int32_t, std::uint8_t* output, std::size_t size,
                                            std::uint32_t* flags, nghttp2_data_source* source, void*) {
         auto& request = *static_cast<Request*>(source->ptr);
+        if (request.held) return NGHTTP2_ERR_DEFERRED;
         const auto count = std::min(size, request.body.size() - request.offset);
         std::memcpy(output, request.body.data() + request.offset, count);
         request.offset += count;
@@ -566,6 +578,15 @@ int main(int argc, char** argv) {
     if (scenario == "fetch") {
         (void)client.submit(options.method, options.path, options.headers, options.has_body ? &options.body : nullptr);
         run_until_closed(client, options, [](double) {});
+    } else if (scenario == "late-body") {
+        const auto id = client.submit(options.method, options.path, options.headers, &options.body, true);
+        bool sent = !options.has_body;
+        run_until_closed(client, options, [&](double now) {
+            if (!sent && now >= options.after_ms) {
+                sent = true;
+                client.send_body(id);
+            }
+        });
     } else if (scenario == "interleave" || scenario == "streams") {
         for (int i = 0; i < options.count; ++i) (void)client.submit("GET", options.path, {}, nullptr);
         run_until_closed(client, options, [](double) {});

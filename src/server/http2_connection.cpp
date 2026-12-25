@@ -577,6 +577,7 @@ private:
         }
         if (const int status = check_request_head(head, limits_.request); status != 0) return answer(id, status);
         if (head.framing != BodyFraming::ContentLength) head.framing = end_stream ? BodyFraming::None : BodyFraming::Chunked;
+        head.stream_open = !end_stream;
         const auto shared = streams_.at(id);
         {
             std::lock_guard lock(mutex_);

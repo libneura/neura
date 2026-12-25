@@ -2540,6 +2540,31 @@ def test_http2_streams(args, image):
     finally:
         host.stop()
 
+    # A head that declares a length of 0 but leaves the stream open: the body
+    # is empty only once the stream has ended, for a handler that is given the
+    # whole body as for one that reads it, in a worker as in the host.
+    for isolation in ("process", "in-process"):
+        for streamed in ("no", "yes"):
+            host = Host(args, image, "--h2c", f"--isolation={isolation}", "--request-timeout", "2",
+                        "--config", f"streamed_body={streamed}")
+            where = f"content-length 0 on an open stream, {isolation}, streamed_body={streamed}"
+
+            def late(*options):
+                result = h2(host.port, "late-body", "--method", "POST", "--path", "/hello", "--header",
+                            "content-length:0", "--after-ms", 120, *options)
+                return result["streams"][0]
+
+            try:
+                stream = late("--body", "abc")
+                check(stream["status"] == 0 and stream["error"] == 1, f"{where}, DATA after all: {stream}")
+                stream = late("--body", "")
+                check(stream["status"] == 200 and stream["error"] == 0 and stream["closed_ms"] >= 100,
+                      f"{where}, a late empty end: {stream}")
+                stream = late()
+                check(stream["status"] == 504, f"{where}, no end: {stream}")
+            finally:
+                host.stop()
+
     # S-14: streams beyond --max-streams are refused (REFUSED_STREAM), even
     # from a client that ignores the server's setting.
     host = Host(args, image, "--h2c", "--max-streams", "2")

@@ -53,9 +53,24 @@ IMAGES = {"w1": BENCH / "w1/info.nra", "w2": BENCH / "w2/record.nra",
           "w3": BENCH / "w3/fanout.nra", "w4": BENCH / "w4/digest.nra", "w7": BENCH / "w7/write.nra",
           "w8": BENCH / "w8/private.nra", "w9": BENCH / "w9/stream.nra", "w10": BENCH / "w10/mixed.nra"}
 IMAGES["w5"] = IMAGES["w6"] = IMAGES["w1"]
+if "w7_neura_program" in PLAN["sizing"]:
+    IMAGES["w7"] = BENCH / PLAN["sizing"]["w7_neura_program"]
 SERVLETS = {"w1": "TomcatInfo", "w2": "TomcatRecord", "w3": "TomcatFanout", "w4": "TomcatDigest",
             "w5": "TomcatIdle", "w6": "TomcatInfo", "w7": "TomcatWrite", "w8": "TomcatPrivate",
             "w9": "TomcatStream", "w10": "TomcatMixed"}
+
+
+def java_programs():
+    """W7's Java programs beside the reference, if the plan has any: candidate suffix -> source.
+    Each defines the reference's class, so each has a class directory of its own."""
+    return {name: BENCH / source for name, source in PLAN["sizing"].get("w7_java_programs", {}).items()
+            if name != "reference"}
+
+
+def split_program(workload, candidate):
+    """A Java candidate's JVM configuration, and its program or None for the reference."""
+    config, _, program = candidate.rpartition("-")
+    return (config, program) if workload == "w7" and program in java_programs() else (candidate, None)
 
 
 def file_digest(*paths):
@@ -71,6 +86,7 @@ def identity(args, s):
     """What a result depends on. Rows are compared and reused only when equal."""
     java_version = java_release(s)
     java_files = sorted(s["java"].glob("*.jar")) + sorted((s["java"] / "classes").rglob("*.class"))
+    java_files += sorted((s["java"] / "w7").rglob("*.class"))
     return dict(cpu=cpu_model(), plan=PLAN_HASH,
                 generator=file_digest(s["loadgen"], SOURCE / "score.py"),
                 java=hashlib.sha256((file_digest(*java_files) + java_version).encode()).hexdigest()[:16],
@@ -147,6 +163,8 @@ def prepare(args):
          *[BENCH / p for p in ("Info.java", "TomcatInfo.java", "w3/TomcatFanout.java", "w4/TomcatDigest.java",
                                "w5/TomcatIdle.java", "w7/TomcatWrite.java", "w8/TomcatPrivate.java",
                                "w9/TomcatStream.java", "w10/TomcatMixed.java", "w2/TomcatRecord.java")]])
+    for name, source in java_programs().items():
+        run([javac, "--release", "21", "-cp", classpath, "-d", s["java"] / "w7" / name, source])
     s["images"].mkdir(exist_ok=True)
     built = {}
     for name, source in IMAGES.items():
@@ -358,6 +376,11 @@ def java_flags(candidate):
 def command_for(args, s, workload, engine, candidate, work, database, origins):
     """The service command line and environment."""
     env = clean_env()
+    classpath = f"{s['java']}/classes:{s['java']}/*"
+    if engine == "java":
+        candidate, program = split_program(workload, candidate)
+        if program:
+            classpath = f"{s['java']}/w7/{program}:{classpath}"
     if database:
         env.update(json.loads(s["passwords"].read_text()))
     ports = origins.ports if origins else []
@@ -379,7 +402,7 @@ def command_for(args, s, workload, engine, candidate, work, database, origins):
         elif workload in ("w2", "w7"):
             tail.append(database.port)
         return [s["jdk"] / "bin/java", *flags, "-XX:ActiveProcessorCount=2",
-                "-Djava.net.preferIPv4Stack=true", "-cp", f"{s['java']}/classes:{s['java']}/*",
+                "-Djava.net.preferIPv4Stack=true", "-cp", classpath,
                 SERVLETS[workload], *tail], env
     host = args.pg_host if workload in ("w2", "w7") else args.host
     loops = int(candidate[5:]) if candidate.startswith("loops") else 0
@@ -890,6 +913,8 @@ def candidates_for(workload, engine, host=None):
         return found
     if engine == "java":
         clients = ["", "-blocking"] if workload in ("w3", "w10") else [""]
+        if workload == "w7":
+            clients += [f"-{program}" for program in java_programs()]
         return [config + client for config in sizing["java_configs"] for client in clients]
     key = "neura_inproc_workers" if engine == "neura-inproc" else "neura_oneshot_workers"
     found = [str(n) for n in sizing[key][group]]

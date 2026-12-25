@@ -192,8 +192,55 @@ class JavaCandidates(unittest.TestCase):
             found = score.candidates_for(workload, "java")
             self.assertEqual(len(found), len(set(found)))
             for candidate in found if workload != "w5" else ():
-                score.java_flags(candidate)
+                score.java_flags(score.split_program(workload, candidate)[0])
             self.assertEqual(any("blocking" in c for c in found), workload in ("w3", "w10"))
+
+    def test_programs_of_w7(self):
+        draft = json.loads((score.BENCH / "w7/batched/plan-draft.json").read_text())["sizing"]
+        configs = score.PLAN["sizing"]["java_configs"]
+        with tempfile.TemporaryDirectory() as out:
+            args = types.SimpleNamespace(out=out, java_home="j", host="h", pg_host="h")
+            s = score.settings(args)
+            s["passwords"].write_text("{}")
+
+            def classpath(workload, candidate):
+                work = Path(tempfile.mkdtemp(dir=out))
+                command, _ = score.command_for(args, s, workload, "java", candidate, work,
+                                               types.SimpleNamespace(port=1), None)
+                self.assertIn("-XX:+UseG1GC", command)
+                return command[command.index("-cp") + 1]
+
+            reference = f"{s['java']}/classes:{s['java']}/*"
+            with mock.patch.dict(score.PLAN["sizing"]):
+                for key in ("w7_java_programs", "w7_neura_program"):
+                    score.PLAN["sizing"].pop(key, None)
+                self.assertEqual(score.candidates_for("w7", "java"), configs)
+                self.assertEqual(classpath("w7", "G1-2g-p3"), reference)
+                with self.assertRaises(ValueError):
+                    classpath("w7", "G1-2g-p3-onetrip")
+            with mock.patch.dict(score.PLAN["sizing"], draft):
+                found = score.candidates_for("w7", "java")
+                self.assertEqual(set(found), {c + p for c in configs for p in ("", "-withcommit", "-onetrip")})
+                self.assertEqual(len(found), 3 * len(configs))
+                self.assertEqual(score.candidates_for("w2", "java"), configs)
+                self.assertEqual(classpath("w7", "G1-2g-p3"), reference)
+                for program, source in score.java_programs().items():
+                    self.assertTrue(source.is_file(), source)
+                    self.assertEqual(classpath("w7", f"G1-2g-p3-{program}"), f"{s['java']}/w7/{program}:{reference}")
+                with self.assertRaises(ValueError):
+                    classpath("w2", "G1-2g-p3-onetrip")
+
+    def test_identity_covers_the_programs_of_w7(self):
+        with tempfile.TemporaryDirectory() as out, mock.patch.object(score, "java_release", lambda _: "25"):
+            args = types.SimpleNamespace(out=out, java_home="j", host="h", pg_host="h")
+            s = score.settings(args)
+            found = {score.identity(args, s)["java"]}
+            for text in ("a", "b"):
+                path = s["java"] / "w7/onetrip/TomcatWrite.class"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+                found.add(score.identity(args, s)["java"])
+            self.assertEqual(len(found), 3)
 
     def test_the_jdk_is_the_plans(self):
         for release, fine in ((score.PLAN["java"]["release"], True), (17, False)):

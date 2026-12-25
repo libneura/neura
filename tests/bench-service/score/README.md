@@ -266,6 +266,11 @@ Known difference: the Java services send a 35-byte Date header and Neura's
 do not. W1's request validation is the same on both sides
 (`../test_w1_equal.py`).
 
+A plan may name further Java programs for W7 (`w7_java_programs` in `sizing`)
+and another Neura program (`w7_neura_program`). Each Java program is then
+sized with each JVM configuration, as the candidate `CONFIG-PROGRAM`. The
+present plan names none; `../w7/batched/plan-draft.json` is a proposal.
+
 Before sizing, `run --warmup-only` records every candidate's warm-up curve
 in `OUT/warmup.jsonl`; set the prewarm maxima from it, commit the plan, and
 size in a new directory. A candidate that loses every sizing attempt to a

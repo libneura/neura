@@ -1,5 +1,5 @@
 {
- "status": "DRAFT for review. Not in force: ../../score/plan.json decides, and score.py does not read this file.",
+ "status": "DRAFT for review. Not in force: ../../score/plan.json decides. score.py reads the keys w7_java_programs and w7_neura_program when they stand in the plan's sizing; it does not read this file.",
  "changes_in_next_version": {
   "w7_statements": "W7 may send the statements of its one transaction together, on both sides. The transaction itself is unchanged: READ COMMITTED and synchronous_commit = on set in it, two INSERTs with bound parameters that must insert one row each, 201 only after the COMMIT is acknowledged. Statements of several requests are never sent or committed together",
   "w7_java": "three programs are candidates: the reference, with-commit and one-trip. The one with the highest sustained rate is scored",
@@ -16,13 +16,6 @@
   "w7_java_rule": "each program with each of java_configs, nine candidates (CONFIG, CONFIG-withcommit, CONFIG-onetrip), one full ladder each under the rule of sizing. The choice is made once, written down with the hashes of the sources and classes before the first scored repetition, and used in all of them. It is not made again after a scored result was seen; if a program changes afterwards, sizing and repetitions start again",
   "w7_program_check": "before sizing, every program of both sides answers w7/probe.py as the reference does, answers /rollback with 409 rollback for a new key and 409 conflict for a stored one, leaves the same rows, and leaves no connection in a transaction. A program that fails is corrected, not dropped"
  },
- "needed_in_the_runner": [
-  "prepare: compile the two batched Java programs into directories of their own, since all three define the class TomcatWrite, and build batched/write.nra as the image of W7",
-  "command_for: put the directory of the candidate's program before the class path",
-  "java_flags and candidates_for: the suffixes -withcommit and -onetrip, for W7 only",
-  "identity: hash those directories too; it covers only java/classes and the jars today",
-  "test_score.py: candidates, class path and identity"
- ],
  "cost": "six more Java sizing trials, about 21 minutes at the plan's 3.5 minutes each",
  "open": [
   "a new plan version voids the results collected under the present one, for all workloads",

@@ -203,6 +203,25 @@ NEURA_TEST(tier3, inlined_callees_share_the_equal_type_tests) {
     check(sharing > 0, "some type test is used by the code of two functions");
 }
 
+// A question (`x is Class`) of an inlined callee names its type test by the
+// callee's numbers, which are not the caller's.
+NEURA_TEST(tier3, questions_of_inlined_callees_keep_their_classes) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "class-questions.nra"});
+    nvm::TierCache cache(image, inline_options());
+    for (const auto* size : {"60", "61", "62", "65"}) compare_with_tier_0(image, cache, size, {size});
+    if (!thresholds_kept()) return;
+    const auto* ir = native_ir(cache, function_named(image, "ask"));
+    check(ir != nullptr, "ask has a native program");
+    if (ir == nullptr) return;
+    for (const auto* callee : {"is_red", "is_blue", "is_green"}) {
+        const auto function = function_named(image, callee);
+        check(std::ranges::any_of(ir->insts, [&](const t3::Inst& in) {
+                  return in.op == t3::Op::TestKind && in.origin_function == function;
+              }) || inlines(*ir, function), std::string(callee) + " is inlined into ask");
+    }
+}
+
 NEURA_TEST(tier3, a_native_activation_is_entered_with_exactly_room_for_its_inlined_frames) {
     if (!programs_run()) return;
     const auto image = inline_image(environment);
@@ -811,6 +830,8 @@ NEURA_TEST(tier3, the_leaf_path_of_a_branching_recursion_runs_in_its_caller) {
     for (const auto& c : std::vector<Case>{{{"grow", "4"}, "grow_tree", "grow_tree", 2, false},
                                            {{"visit", "5"}, "visit_levels", "visit_levels", 2, false},
                                            {{"climb", "5"}, "climb_down", "climb_down", 2, true},
+                                           {{"roots", "4"}, "roots", "roots", 2, false},
+                                           {{"share", "6"}, "share_return", "share_return", 2, false},
                                            {{"parity", "9"}, "is_even", "is_odd", 0, false},
                                            {{"between", "5"}, "sum_between", "sum_between", 2, false}}) {
         const auto& label = c.arguments[0];
@@ -830,8 +851,9 @@ NEURA_TEST(tier3, the_leaf_path_of_a_branching_recursion_runs_in_its_caller) {
             check_equal(static_cast<std::size_t>(std::ranges::count_if(ir->insts, [&](const t3::Inst& in) {
                             return in.op == t3::Op::Call && in.imm == callee;
                         })), std::max<std::size_t>(c.sites, 1), label + ": each call remains for the other arguments");
-            check_equal(ir->max_inline_depth, label == "grow" ? 2U : c.sites != 0 ? 1U : 0U,
+            check_equal(ir->max_inline_depth, label == "grow" || label == "share" ? 2U : c.sites != 0 ? 1U : 0U,
                         label + ": one level of the callee");
+            check_equal(ir->class_tested_dispatches > 0, label == "share", label + ": a method behind a class test");
             check(t3::verify(image, *ir).empty(), label + ": the IR verifies");
         }
         for (std::uint32_t frames = 1; frames <= 14; ++frames) {

@@ -433,10 +433,8 @@ NEURA_TEST(tier3, a_clock_read_in_a_callee_that_allocates_credits_its_steps_to_i
     }
     // Without native allocation (AddressSanitizer) each object ends the native
     // run, and more of the steps are truly those of other functions.
-    if (nvm::Heap::native_allocation()) {
-        check(callee > others * 20, "the callee's steps are its own: " + std::to_string(callee) + " and " +
-                                        std::to_string(others) + " of the others");
-    }
+    check(callee > others * (nvm::Heap::native_allocation() ? 20 : 3),
+          "the callee's steps are its own: " + std::to_string(callee) + " and " + std::to_string(others) + " of the others");
 }
 
 NEURA_TEST(tier3, a_request_with_time_left_stays_in_native_code_at_its_clock_reads) {

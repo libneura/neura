@@ -15,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 // The rule's switches over IrOp and SymbolKind name every enumerator and
 // have no default: an enumerator added without a decision here is a compile
@@ -139,10 +140,11 @@ public:
     explicit VisibilityCheck(const IrProgram& program) : program_(program), visibility_(program) {
         for (SymbolId id = 0; id < program.symbols.size(); ++id) {
             const auto& item = program.symbols[id];
-            if (item.kind != SymbolKind::Function || item.name != "init" || !valid(item.owner) ||
-                symbol(item.owner).kind != SymbolKind::Class)
-                continue;
-            constructors_[item.owner].push_back(id);
+            if (!valid(item.owner)) continue;
+            if (item.kind == SymbolKind::Variant) ordinals_.emplace(id, variants_[item.owner]++);
+            if (item.kind != SymbolKind::Function || item.name != "init") continue;
+            initialized_.insert(item.owner);
+            if (symbol(item.owner).kind == SymbolKind::Class) constructors_[item.owner].push_back(id);
         }
     }
 
@@ -172,6 +174,12 @@ private:
     SymbolId body_owner_ = no_symbol;
     // The constructors each class declares itself.
     std::unordered_map<SymbolId, std::vector<SymbolId>> constructors_;
+    // The declarations of any kind that own a function `init`, and the number
+    // of variants each enum declares.
+    std::unordered_set<SymbolId> initialized_;
+    std::unordered_map<SymbolId, std::size_t> variants_;
+    // The ordinal of each variant among its enum's.
+    std::unordered_map<SymbolId, std::size_t> ordinals_;
     // The identity locals of the enclosing scope blocks.
     std::vector<SymbolId> scopes_;
 
@@ -396,6 +404,11 @@ private:
     // (local, variant ordinal).
     std::vector<std::pair<SymbolId, std::size_t>> facts_;
 
+    std::size_t ordinal(SymbolId variant) const {
+        const auto found = ordinals_.find(variant);
+        return found != ordinals_.end() ? found->second : enum_ordinal(program_, variant);
+    }
+
     // A projection of variant V of a constant local's value: guarded when an
     // enclosing test of the same local is known to hold V (check_facts).
     void check_projection(const IrNode& node) {
@@ -408,10 +421,10 @@ private:
         // program already holds, never another one. Narrowing reads it this
         // way where a test that exits proves it present (Types.md, Narrowing).
         if (!node.operands.empty() && present_reference(node.operands.front().type, node.symbol)) return;
-        const bool guarded = !node.operands.empty() && node.operands.front().op == IrOp::Load &&
-                             constant_local(node.operands.front().symbol) && valid(node.symbol) &&
-                             std::ranges::find(facts_, std::pair{node.operands.front().symbol,
-                                                                 enum_ordinal(program_, node.symbol)}) != facts_.end();
+        const bool guarded =
+            !node.operands.empty() && node.operands.front().op == IrOp::Load &&
+            constant_local(node.operands.front().symbol) && valid(node.symbol) &&
+            std::ranges::find(facts_, std::pair{node.operands.front().symbol, ordinal(node.symbol)}) != facts_.end();
         if (!guarded) report(node.span, found, "a projection that no test of its variant guards yields a value of the");
     }
 
@@ -480,10 +493,8 @@ private:
     std::optional<std::pair<SymbolId, std::size_t>> other(const std::pair<SymbolId, std::size_t>& fact) const {
         const auto& type = symbol(fact.first).type;
         if (type.kind != TypeKind::Enum || !valid(type.symbol)) return std::nullopt;
-        std::size_t count = 0;
-        for (const auto& item : program_.symbols)
-            if (item.kind == SymbolKind::Variant && item.owner == type.symbol) ++count;
-        if (count != 2 || fact.second > 1) return std::nullopt;
+        const auto count = variants_.find(type.symbol);
+        if (count == variants_.end() || count->second != 2 || fact.second > 1) return std::nullopt;
         return std::pair{fact.first, 1 - fact.second};
     }
 
@@ -569,10 +580,8 @@ private:
                 report_library(node.span, cls, "an allocation runs a constructor of another class than the library's");
             return;
         }
-        const bool constructed = std::ranges::any_of(program_.symbols, [&](const IrSymbol& item) {
-            return item.owner == cls && item.kind == SymbolKind::Function && item.name == "init";
-        });
-        if (constructed) report_library(node.span, cls, "an allocation skips every constructor of the library's");
+        if (initialized_.contains(cls))
+            report_library(node.span, cls, "an allocation skips every constructor of the library's");
     }
 
     // A program body is never the constructor of a library class, so it

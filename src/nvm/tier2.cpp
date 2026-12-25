@@ -1068,26 +1068,37 @@ private:
         Vector start(words, 0);
         for (std::uint32_t slot = 0; slot < function_.parameter_count; ++slot) set(start, slot);
         add(0, start);
+        // How many of a block's vectors have gone over its exits. An exit
+        // gives the same vector for the same one, so a block that gets another
+        // vector sends on that one only.
+        std::vector<std::size_t> sent(n, 0);
+        Vector made(words);
+        Vector v(words);
         while (!work.empty() && !overflow) {
             const auto b = work.back();
             work.pop_back();
             queued[b] = 0;
-            const auto vectors = reaching[b];
+            const auto first = sent[b];
+            const auto last = reaching[b].size();
+            sent[b] = last;
             for (const auto& exit : function_.blocks[b].exits) {
                 if (exit.kind == nvr::ExitKind::Return || exit.kind == nvr::ExitKind::Trap ||
                     exit.kind == nvr::ExitKind::MessageTrap) {
                     continue;
                 }
-                for (auto v : vectors) {
-                    for (const auto& assignment : exit.assignments) {
-                        if (assignment.slot < count) set(v, assignment.slot);
+                // The flags the exit sets, whatever the vector.
+                std::ranges::fill(made, 0);
+                for (const auto& assignment : exit.assignments) {
+                    if (assignment.slot < count) set(made, assignment.slot);
+                }
+                if ((exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::State) &&
+                    exit.result_slot < count) {
+                    for (std::uint32_t word = 0; word < result_slot_count(image_, exit); ++word) {
+                        if (exit.result_slot + word < count) set(made, exit.result_slot + word);
                     }
-                    if ((exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::State) &&
-                        exit.result_slot < count) {
-                        for (std::uint32_t word = 0; word < result_slot_count(image_, exit); ++word) {
-                            if (exit.result_slot + word < count) set(v, exit.result_slot + word);
-                        }
-                    }
+                }
+                for (auto i = first; i < last; ++i) {
+                    for (std::size_t w = 0; w < words; ++w) v[w] = reaching[b][i][w] | made[w];
                     add(exit.resume, v);
                     if (exit.kind == nvr::ExitKind::Host) add(exit.error_resume, v);
                 }

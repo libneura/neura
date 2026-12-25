@@ -1152,6 +1152,122 @@ NEURA_TEST(tier3, the_verifier_rejects_a_crafted_violation_of_each_rule) {
         const auto violations = t3::verify(*found.image, copy);
         check(!reports_rule(violations, "V10"), "a guard before its check is accepted by V10");
     }
+    // V3: many ops share a frame state, and each must be dominated by the
+    // values it names. A state that is right at one check is wrong at a later
+    // one of the list that a value it names does not dominate, which the
+    // report names.
+    {
+        std::size_t shared = 0;
+        for (const auto& corpus : all.corpora) {
+            for (const auto& item : corpus.built) {
+                if (!item.result.program) continue;
+                const auto& ir = item.result.program->ir;
+                std::vector<std::uint32_t> budgets;
+                for (const auto& block : ir.blocks) {
+                    for (const auto id : block.insts) {
+                        if (ir.insts[id].op == t3::Op::Budget) budgets.push_back(id);
+                    }
+                }
+                std::sort(budgets.begin(), budgets.end());
+                for (std::size_t k = 1; k < budgets.size(); ++k) {
+                    auto copy = ir;
+                    copy.insts[budgets[k]].state = ir.insts[budgets[k - 1]].state;
+                    const auto violations = t3::verify(corpus.image, copy);
+                    const auto wrong = "V3: %" + std::to_string(budgets[k]) + " (budget)";
+                    const auto of_value = std::count_if(violations.begin(), violations.end(), [&](const std::string& v) {
+                        return v.starts_with(wrong) && v.find("does not dominate it") != std::string::npos;
+                    });
+                    if (of_value == 0) continue;
+                    ++shared;
+                    check(std::none_of(violations.begin(), violations.end(),
+                                       [&](const std::string& v) {
+                                           return v.starts_with("V3: %" + std::to_string(budgets[k - 1]) + " ") &&
+                                                  v.find("does not dominate it") != std::string::npos;
+                                       }),
+                          "the state is still right where it was");
+                }
+            }
+        }
+        check(shared > 0, "some state of one Budget names a value that does not dominate the next Budget");
+    }
+    // V3: a state that leaves a slot unchanged after a write-back wrote it.
+    {
+        bool done = false;
+        for (const auto& corpus : all.corpora) {
+            for (const auto& item : corpus.built) {
+                if (done || !item.result.program) continue;
+                const auto& ir = item.result.program->ir;
+                const auto helper = locate(ir, [](const t3::Inst& in) { return in.op == t3::Op::Helper; });
+                if (!helper.found()) continue;
+                const auto wanted = ir.insts[helper.id].state;
+                const auto& insts = ir.blocks[helper.block].insts;
+                const bool written = std::any_of(insts.begin(), insts.begin() + static_cast<std::ptrdiff_t>(helper.index),
+                                                 [&](std::uint32_t id) { return ir.insts[id].op == t3::Op::WriteBack; });
+                if (!written) continue;
+                for (std::size_t slot = 0; slot < ir.states[wanted].slots.size() && !done; ++slot) {
+                    if (ir.states[wanted].slots[slot].kind != t3::StateSlot::Kind::Value) continue;
+                    const auto forget = [&](t3::Function& broken) {
+                        broken.states.push_back(broken.states[wanted]);
+                        broken.states.back().slots[slot] = {};
+                        broken.insts[helper.id].state = static_cast<std::uint32_t>(broken.states.size() - 1);
+                    };
+                    expect_rejected(corpus.image, ir, "V3", "V3 a written slot left unchanged", forget);
+                    auto copy = ir;
+                    forget(copy);
+                    const auto violations = t3::verify(corpus.image, copy);
+                    const auto text = "leaves slot " + std::to_string(slot) + " unchanged after the frame's slot was written";
+                    check(std::any_of(violations.begin(), violations.end(),
+                                      [&](const std::string& v) { return v.find(text) != std::string::npos; }),
+                          "the report names the slot");
+                    done = true;
+                }
+            }
+        }
+        check(done, "a helper after a write-back has a state that names a slot's value");
+    }
+    // V6: a frame state that names a pointer.
+    {
+        const auto names_value = [](const t3::Function& ir, const t3::Inst& in) {
+            return in.op == t3::Op::Budget && in.state != t3::none &&
+                   std::any_of(ir.states[in.state].slots.begin(), ir.states[in.state].slots.end(),
+                               [](const t3::StateSlot& slot) { return slot.kind == t3::StateSlot::Kind::Value; });
+        };
+        const auto found = find_ir(all, [&](const t3::Function& ir) {
+            return locate(ir, [&](const t3::Inst& in) { return names_value(ir, in); }).found();
+        });
+        check(found.ir != nullptr, "a Budget whose state names a value");
+        expect_rejected(*found.image, *found.ir, "V6", "V6 a state that names a pointer", [&](t3::Function& ir) {
+            const auto at = locate(ir, [&](const t3::Inst& in) { return names_value(ir, in); });
+            for (const auto& slot : ir.states[ir.insts[at.id].state].slots) {
+                if (slot.kind == t3::StateSlot::Kind::Value) ir.insts[slot.value].type = {t3::Type::Ptr, 0};
+            }
+        });
+        // V9: a frame write that canonicalizes a value no Deferred op made,
+        // and the Deferred mark on an op that computes no float.
+        expect_rejected(*found.image, *found.ir, "V9", "V9 a frame write that canonicalizes an integer", [&](t3::Function& ir) {
+            const auto at = locate(ir, [&](const t3::Inst& in) { return names_value(ir, in); });
+            ir.frame_canon.assign(ir.insts.size(), 0);
+            for (const auto& slot : ir.states[ir.insts[at.id].state].slots) {
+                if (slot.kind == t3::StateSlot::Kind::Value) ir.frame_canon[slot.value] = 64;
+            }
+        });
+        expect_rejected(*found.image, *found.ir, "V9", "V9 a Deferred Budget", [&](t3::Function& ir) {
+            ir.insts[locate(ir, [&](const t3::Inst& in) { return names_value(ir, in); }).id].flags |= t3::Deferred;
+        });
+        // V13: a held Budget with no loop that shows it to hold.
+        expect_rejected(*found.image, *found.ir, "V13", "V13", [&](t3::Function& ir) {
+            ir.insts[locate(ir, [&](const t3::Inst& in) { return names_value(ir, in); }).id].op = t3::Op::BudgetHeld;
+        });
+        // V14: the cells of an inlined frame in a run without tasks.
+        expect_rejected(*found.image, *found.ir, "V14", "V14", [&](t3::Function& ir) {
+            const auto at = locate(ir, [&](const t3::Inst& in) { return names_value(ir, in); });
+            t3::Inst leave;
+            leave.op = t3::Op::FrameLeave;
+            leave.origin_block = ir.insts[at.id].origin_block;
+            leave.origin_function = ir.insts[at.id].origin_function;
+            insert(ir, at.block, at.index + 1, std::move(leave));
+        });
+    }
 }
 
 NEURA_TEST(tier3, the_verifier_ties_a_host_request_to_its_test_and_its_answer) {

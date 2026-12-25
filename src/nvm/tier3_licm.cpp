@@ -65,6 +65,16 @@ std::vector<Loop> find_loops(const Function& f, const Cfg& cfg) {
     return loops;
 }
 
+const Loop* CurrentLoops::at(std::uint32_t header) {
+    if (blocks_ != f_.blocks.size()) {
+        blocks_ = f_.blocks.size();
+        cfg_ = Cfg(f_);
+        loops_ = find_loops(f_, cfg_);
+    }
+    const auto found = std::ranges::find(loops_, header, &Loop::header);
+    return found == loops_.end() ? nullptr : &*found;
+}
+
 std::uint32_t head_state(const Function& f, const Loop& loop) {
     const auto& header = f.blocks[loop.header];
     if (!header.image_start || header.entry != none) return none;
@@ -246,8 +256,8 @@ bool hoistable_pure(const Inst& in) {
     }
 }
 
-bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop& loop, Counts& counts,
-               std::span<const LoopSite> checked_loops) {
+bool hoist_one(const nvr::Image& image, bool has_soft_cells, Function& f, const Cfg& cfg, const Loop& loop,
+               Counts& counts, std::span<const LoopSite> checked_loops) {
     const Places places(f);
     const auto n = f.blocks.size();
     const bool has_state = head_state(f, loop) != none;
@@ -306,7 +316,6 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
     // (tier3_passes.cpp, Memory::identity).
     bool frees = false;
     bool widens = false;
-    const bool has_soft_cells = image_uses_soft_cells(image);
     bool stable_for_preflight = !loop_preflight_disabled(f, loop, checked_loops);
     bool has_list_bounds = false;
     std::vector<std::uint64_t> fields;
@@ -627,35 +636,27 @@ bool guard_storage_one(Function& f, const Loop& loop, Counts& counts, std::span<
 } // namespace
 
 bool hoist_invariants(const nvr::Image& image, Function& f, Counts& counts, std::span<const LoopSite> checked_loops) {
+    CurrentLoops current(f);
     std::vector<std::uint32_t> headers;
-    {
-        const Cfg cfg(f);
-        for (const auto& loop : find_loops(f, cfg)) headers.push_back(loop.header);
-    }
+    for (const auto& loop : current.loops()) headers.push_back(loop.header);
+    if (headers.empty()) return false;
+    const bool has_soft_cells = image_uses_soft_cells(image);
     bool any = false;
     for (const auto header : headers) {
-        const Cfg cfg(f);
-        const auto loops = find_loops(f, cfg);
-        const auto found = std::find_if(loops.begin(), loops.end(), [&](const Loop& l) { return l.header == header; });
-        if (found == loops.end()) continue;
-        any |= hoist_one(image, f, cfg, *found, counts, checked_loops);
+        if (const auto* loop = current.at(header))
+            any |= hoist_one(image, has_soft_cells, f, current.cfg(), *loop, counts, checked_loops);
     }
     return any;
 }
 
 bool guard_storage_widths(Function& f, Counts& counts, std::span<const LoopSite> checked_loops) {
+    CurrentLoops current(f);
     std::vector<std::uint32_t> headers;
-    {
-        const Cfg cfg(f);
-        for (const auto& loop : find_loops(f, cfg)) headers.push_back(loop.header);
-    }
+    for (const auto& loop : current.loops()) headers.push_back(loop.header);
+    if (headers.empty()) return false;
     bool any = false;
     for (const auto header : headers) {
-        const Cfg cfg(f);
-        const auto loops = find_loops(f, cfg);
-        const auto found = std::find_if(loops.begin(), loops.end(), [&](const Loop& l) { return l.header == header; });
-        if (found == loops.end()) continue;
-        any |= guard_storage_one(f, *found, counts, checked_loops);
+        if (const auto* loop = current.at(header)) any |= guard_storage_one(f, *loop, counts, checked_loops);
     }
     return any;
 }

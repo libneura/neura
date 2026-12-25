@@ -1,0 +1,56 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// The left operand's value is the one it had when it was evaluated, also when
+// a later operand stores to where it came from or moves the object it is in.
+let Counter = class (
+    export let count: int = 0;
+    export let text: string = "";
+    export let items: List<int> = new List<int>();
+
+    export let init = func(count: int, text: string) {
+        instance.count = count;
+        instance.text = text;
+        instance.items = new List<int>([count, count + 1, count + 2]);
+    };
+
+    export let bump = func -> int {
+        count += 10;
+        text = text + "!";
+        items = new List<int>([0, 1]);
+        const moved = new Counter(count, text);
+        return moved.count;
+    };
+
+    export let own = func -> int => count * 1000 + bump();
+);
+
+const later = func(counter: Counter) -> string {
+    counter.bump();
+    return counter.text;
+};
+
+let App = module:program.Entry (
+    export let exercise = func {
+        const counter = new Counter(1, "a long enough text to be on the heap");
+        console.print_line((counter.count * 1000 + counter.bump()).to_string());
+        console.print_line(counter.own().to_string());
+        console.print_line((counter.count < counter.bump()).to_string());
+        console.print_line((counter.text == later(counter)).to_string());
+        console.print_line(counter.text + later(counter));
+        console.print_line($"{counter.text} {later(counter)} {counter.text}");
+        console.print_line(counter.text.slice(0, counter.bump() - 50));
+
+        const indexed = new Counter(1, "é1");
+        console.print_line(indexed.items[indexed.bump() - 9].to_string());
+        console.print_line(indexed.text.slice(2, indexed.text.byte_length));
+
+        let value = 5;
+        console.print_line((value - (value * 2 - value)).to_string());
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        exercise();
+        return program.ExitCode.Ok;
+    };
+);

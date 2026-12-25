@@ -758,24 +758,12 @@ private:
         return result;
     }
 
-    // Listed: UniquePointer's with_read and with_mut (Std.Core.Pointer) call
-    // their callback once, with the target, keep neither, and write only the
-    // owner's borrow count. Given a closure literal, such a call is that
-    // closure's body run on the target, so its own summary applies, not the
-    // one a function-value call would give. `values` are the operands' roots.
+    // A call that lends a pointer's target to a closure literal
+    // (lent_closure): the closure's own summary applies, not the one a
+    // function-value call would give. `values` are the operands' roots.
     bool unique_borrow(const IrNode& node, SymbolId target, const std::vector<Roots>& values, Roots& result) {
-        if (!a_.valid(target) || node.operands.size() != 2 || values.size() != 2) return false;
-        const auto& method = a_.symbol(target);
-        if (!(method.name == "with_mut" || method.name.starts_with("with_read")) ||
-            pointer_class(a_.program_, method.owner) != PointerKind::Unique ||
-            !trusted_pointer_declaration(a_.program_, target))
-            return false;
-        const auto& literal = node.operands.back();
-        if (literal.op != IrOp::Allocate || !a_.valid(literal.symbol)) return false;
-        const auto cls = a_.symbol(literal.symbol).owner;
-        if (!a_.valid(cls) || !a_.symbol(cls).name.starts_with("$closure")) return false;
-        SymbolId invoke = no_symbol;
-        for (const auto member : a_.dispatch_.declared(cls, "$invoke")) invoke = member;
+        if (values.size() != 2) return false;
+        const auto invoke = a_.lent_closure(node, target);
         if (invoke == no_symbol || !a_.summary(invoke)) return false;
         write(values.front(), Reason{"counts a borrow of the owner", node.span, target, std::nullopt});
         result = apply({invoke}, {values.back(), step(values.front())}, node.span);
@@ -1282,16 +1270,38 @@ PurityAnalysis::PurityAnalysis(const IrProgram& program, std::function<bool(Symb
     }
     // Callers, to revisit a body when a summary it applies changes.
     std::map<SymbolId, std::set<SymbolId>> callers;
-    std::vector<SymbolId> order;
+    std::map<SymbolId, std::vector<SymbolId>> called;
+    std::vector<SymbolId> owners;
     for (const auto& [owner, bodies] : bodies_) {
         if (is_opaque(owner)) continue;
-        order.push_back(owner);
+        owners.push_back(owner);
         summaries_.emplace(owner, Summary{});
         std::vector<SymbolId> out;
         for (const auto* body : bodies) {
             each_node(body->instructions, [&](const IrNode& node) { callees(node, out); });
         }
         for (const auto callee : out) callers[callee].insert(owner);
+        called.emplace(owner, std::move(out));
+    }
+    // Each body after the ones it calls, except around a cycle, so that most
+    // are walked once. The fixed point is the same in any order: the last
+    // walk of a body sees the final summaries of all it calls.
+    std::vector<SymbolId> order;
+    std::set<SymbolId> reached;
+    std::vector<std::pair<SymbolId, std::size_t>> path;
+    for (const auto root : owners) {
+        if (reached.insert(root).second) path.emplace_back(root, 0);
+        while (!path.empty()) {
+            auto& [owner, next] = path.back();
+            const auto& callees = called.at(owner);
+            if (next == callees.size()) {
+                order.push_back(owner);
+                path.pop_back();
+                continue;
+            }
+            const auto callee = callees[next++];
+            if (called.contains(callee) && reached.insert(callee).second) path.emplace_back(callee, 0);
+        }
     }
     std::set<SymbolId> queued(order.begin(), order.end());
     std::vector<SymbolId> pending(order.rbegin(), order.rend());
@@ -1549,15 +1559,37 @@ std::vector<SymbolId> PurityAnalysis::construction(SymbolId cls, SymbolId init) 
     return result;
 }
 
+SymbolId PurityAnalysis::lent_closure(const IrNode& call, SymbolId target) const {
+    if (!valid(target) || call.operands.size() != 2) return no_symbol;
+    const auto& method = symbol(target);
+    if (!(method.name == "with_mut" || method.name.starts_with("with_read")) ||
+        pointer_class(program_, method.owner) != PointerKind::Unique || !trusted_pointer_declaration(program_, target))
+        return no_symbol;
+    const auto& literal = call.operands.back();
+    if (literal.op != IrOp::Allocate || !valid(literal.symbol)) return no_symbol;
+    const auto cls = symbol(literal.symbol).owner;
+    if (!valid(cls) || !symbol(cls).name.starts_with("$closure")) return no_symbol;
+    SymbolId invoke = no_symbol;
+    for (const auto member : dispatch_.declared(cls, "$invoke")) invoke = member;
+    return invoke;
+}
+
 void PurityAnalysis::callees(const IrNode& node, std::vector<SymbolId>& out) const {
+    const auto add = [&](SymbolId id) {
+        if (id != no_symbol) out.push_back(id);
+    };
     switch (node.op) {
-    case IrOp::Call:
+    case IrOp::Call: add(lent_closure(node, node.symbol)); [[fallthrough]];
     case IrOp::ExternalCall:
         out.push_back(node.symbol);
         break;
-    case IrOp::VirtualCall:
-        for (const auto id : targets(node)) out.push_back(id);
+    case IrOp::VirtualCall: {
+        const auto reached = targets(node);
+        for (const auto id : reached) out.push_back(id);
+        if (reached.size() == 1) add(lent_closure(node, reached.front()));
+        add(modules_.target(node));
         break;
+    }
     case IrOp::BaseInitialize:
         for (const auto id : construction(!node.operands.empty() && node.operands.front().type.kind == TypeKind::Object
                                               ? node.operands.front().type.symbol

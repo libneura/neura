@@ -18,13 +18,19 @@ With --every-mode, every program of the directory runs in every mode that
 the `hook-` programs run in (each tier, the JIT on and off, the tier 3
 interpreter and the shadow check), and the directory may have no pairs.
 
+Programs do not depend on each other, nor do the runs of an image, so up to
+four commands run at a time; what each gave is checked afterwards, in the
+order of the programs, builds and modes.
+
 Usage: equivalence.py <neura> <directory> [--every-mode]
 """
+import concurrent.futures
 import os
 import pathlib
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 NEURA = pathlib.Path(sys.argv[1]).resolve()
@@ -54,9 +60,72 @@ WAITING_PAIRS = {
 }
 
 
+# The commands that run at a time (CMakeLists.txt, PROCESSORS).
+JOBS = min(4, os.cpu_count() or 1)
+SLOTS = threading.BoundedSemaphore(JOBS)
+
+
 def run(*arguments, env=None):
-    return subprocess.run([str(NEURA), *arguments], capture_output=True, encoding='utf-8', timeout=TIMEOUT,
-                          env={**BASE_ENV, 'NEURA_GPU': 'off', **(env or {})})
+    with SLOTS:
+        return subprocess.run([str(NEURA), *arguments], capture_output=True, encoding='utf-8', timeout=TIMEOUT,
+                              env={**BASE_ENV, 'NEURA_GPU': 'off', **(env or {})})
+
+
+def modes_of(source):
+    """The arguments and environment of each run of an image of `source`."""
+    modes = [([], {}), (['--tier=0'], {})]
+    # Argument admission, optionals, narrowing, patterns, static stores, a
+    # header's constructor, value records, programs marked tiers- and every
+    # program of a suite run with --every-mode run at every tier and with
+    # native code on and off. Every program of the records directory is a
+    # record program; their native-code modes form regions at once (eager),
+    # so that these short programs, borrows and `mut` methods among them,
+    # run in regions and in native code.
+    # Borrow programs (Types.md, Exclusivity) run the same matrix:
+    # two borrows of one storage must give one result everywhere.
+    records = DIRECTORY.parent.name == 'records' or source.name.startswith(('record-', 'borrow-'))
+    if records or source.name.startswith(('admission-', 'optional-', 'narrowing-', 'pattern-',
+                                          'static-store-reentry', 'tiers-', 'header-')) or EVERY_MODE:
+        budgets = DIRECTORY.parent.name == 'tags' and DIRECTORY.name == 'steps'
+        eager = {'NEURA_TIER_EAGER': '1'} if records or budgets else {}
+        modes += [(['--tier=1'], {}), (['--tier=2'], {}), (['--jit=off'], eager),
+                  *([(['--jit=on'], eager)] if NATIVE_JIT else []),
+                  ([], {'NEURA_TIER3': 'interp', 'NEURA_TIER_EAGER': '1'}),
+                  (SHADOW_ARGS, SHADOW_ENV)]
+        if budgets:
+            # Exercise the budget at scheduler boundaries as well as inside
+            # native regions. Tier check 1 replays each region block by block.
+            modes.append((['--tier=2', '--task-quantum', '1', '--parallel-workers', '3'],
+                          {**eager, 'NEURA_TIER_CHECK': '1'}))
+        modes = [(tier, {**env, 'NEURA_TIER3_VERIFY': '1'}) for tier, env in modes]
+    return modes
+
+
+class Program:
+    """What the compiler and the runs of one program without a written-out
+    form gave. The first command that fails ends its builds: the check of
+    that command fails, and none after it is reached."""
+
+    def __init__(self, source, scratch, runners):
+        self.source = source
+        module = pathlib.Path(scratch) / (source.name + '.nir')
+        self.module = run('emit-ir', str(source), '-o', str(module))
+        self.commands = {'source': [str(source)], 'unoptimized': ['--no-optimize', str(source)],
+                         'nir': [str(module)], 'nir-unoptimized': ['--no-optimize', str(module)],
+                         'stripped': ['--no-source-map', str(source)]}
+        self.images = {build: pathlib.Path(scratch) / (source.name + '.' + build + '.nvr') for build in self.commands}
+        self.built, self.runs, self.listing = {}, {}, None
+        if self.module.returncode != 0:
+            return
+        for build, arguments in self.commands.items():
+            image = self.images[build]
+            self.built[build] = run('build', *arguments, '-o', str(image))
+            if self.built[build].returncode != 0:
+                return
+            if build == 'stripped':
+                self.listing = run('disassemble', str(image), '-o', str(image) + '.nvra')
+            self.runs[build] = [(tier, env, runners.submit(run, 'run', *tier, str(image), env=env))
+                                for tier, env in modes_of(source)]
 
 
 class EquivalenceTests(unittest.TestCase):
@@ -86,67 +155,46 @@ class EquivalenceTests(unittest.TestCase):
                     self.assertTrue(outputs[0])
 
     def test_programs_without_a_written_out_form_run(self):
-        with tempfile.TemporaryDirectory() as scratch:
-            for expected in sorted(DIRECTORY.glob('*.expected')):
-                with expected.open(encoding='utf-8', newline=None) as stream:
-                    expected_stdout = stream.read()
-                source = expected.with_suffix('.nra')
-                module = pathlib.Path(scratch) / (source.name + '.nir')
-                result = run('emit-ir', str(source), '-o', str(module))
-                self.assertEqual(result.returncode, 0, result.stderr)
-                trap_file = expected.with_suffix('.trap')
-                status, trap = 0, ''
-                if trap_file.exists():
-                    with trap_file.open(encoding='utf-8', newline=None) as stream:
-                        first, message = stream.read().split('\n', 1)
-                    status, trap = int(first), message.rstrip('\n')
-                builds = {'source': [str(source)], 'unoptimized': ['--no-optimize', str(source)],
-                          'nir': [str(module)], 'nir-unoptimized': ['--no-optimize', str(module)], 'stripped': ['--no-source-map', str(source)]}
-                for build, arguments in builds.items():
-                    image = pathlib.Path(scratch) / (source.name + '.' + build + '.nvr')
-                    result = run('build', *arguments, '-o', str(image))
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    if build in ('nir', 'nir-unoptimized'):
-                        source_build = 'source' if build == 'nir' else 'unoptimized'
-                        source_image = image.with_name(source.name + '.' + source_build + '.nvr')
-                        self.assertEqual(source_image.read_bytes(), image.read_bytes(), source.name)
-                    if build == 'stripped':
-                        listing = run('disassemble', str(image), '-o', str(image) + '.nvra')
-                        self.assertEqual(listing.returncode, 0, listing.stderr)
-                        with pathlib.Path(str(image) + '.nvra').open(encoding='utf-8', newline=None) as stream:
-                            self.assertNotIn('section "NAME"', stream.read())
-                    modes = [([], {}), (['--tier=0'], {})]
-                    # Argument admission, optionals, narrowing, patterns, static stores, a
-                    # header's constructor, value records, programs marked tiers- and every
-                    # program of a suite run with --every-mode run at every tier and with
-                    # native code on and off. Every program of the records directory is a
-                    # record program; their native-code modes form regions at once (eager),
-                    # so that these short programs, borrows and `mut` methods among them,
-                    # run in regions and in native code.
-                    # Borrow programs (Types.md, Exclusivity) run the same matrix:
-                    # two borrows of one storage must give one result everywhere.
-                    records = DIRECTORY.parent.name == 'records' or source.name.startswith(('record-', 'borrow-'))
-                    if records or source.name.startswith(('admission-', 'optional-', 'narrowing-', 'pattern-',
-                                                          'static-store-reentry', 'tiers-', 'header-')) or EVERY_MODE:
-                        budgets = DIRECTORY.parent.name == 'tags' and DIRECTORY.name == 'steps'
-                        eager = {'NEURA_TIER_EAGER': '1'} if records or budgets else {}
-                        modes += [(['--tier=1'], {}), (['--tier=2'], {}), (['--jit=off'], eager),
-                                  *([(['--jit=on'], eager)] if NATIVE_JIT else []),
-                                  ([], {'NEURA_TIER3': 'interp', 'NEURA_TIER_EAGER': '1'}),
-                                  (SHADOW_ARGS, SHADOW_ENV)]
-                        if budgets:
-                            # Exercise the budget at scheduler boundaries as well as inside
-                            # native regions. Tier check 1 replays each region block by block.
-                            modes.append((['--tier=2', '--task-quantum', '1', '--parallel-workers', '3'],
-                                          {**eager, 'NEURA_TIER_CHECK': '1'}))
-                        modes = [(tier, {**env, 'NEURA_TIER3_VERIFY': '1'}) for tier, env in modes]
-                    for tier, env in modes:
-                        with self.subTest(program=source.name, build=build, tier=tier, env=env):
-                            result = run('run', *tier, str(image), env=env)
-                            self.assertEqual(result.returncode, status, result.stderr)
-                            self.assertEqual(result.stdout, expected_stdout)
-                            if trap:
-                                self.assertIn(trap, result.stderr)
+        expectations = sorted(DIRECTORY.glob('*.expected'))
+        with tempfile.TemporaryDirectory() as scratch, concurrent.futures.ThreadPoolExecutor(JOBS) as runners, \
+                concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
+            programs = [pool.submit(Program, expected.with_suffix('.nra'), scratch, runners)
+                        for expected in expectations]
+            try:
+                for expected, program in zip(expectations, programs):
+                    self.check_program(expected, program.result())
+            finally:
+                for program in programs:
+                    program.cancel()
+
+    def check_program(self, expected, program):
+        with expected.open(encoding='utf-8', newline=None) as stream:
+            expected_stdout = stream.read()
+        source = program.source
+        self.assertEqual(program.module.returncode, 0, program.module.stderr)
+        trap_file = expected.with_suffix('.trap')
+        status, trap = 0, ''
+        if trap_file.exists():
+            with trap_file.open(encoding='utf-8', newline=None) as stream:
+                first, message = stream.read().split('\n', 1)
+            status, trap = int(first), message.rstrip('\n')
+        for build, image in program.images.items():
+            result = program.built[build]
+            self.assertEqual(result.returncode, 0, result.stderr)
+            if build in ('nir', 'nir-unoptimized'):
+                source_image = program.images['source' if build == 'nir' else 'unoptimized']
+                self.assertEqual(source_image.read_bytes(), image.read_bytes(), source.name)
+            if build == 'stripped':
+                self.assertEqual(program.listing.returncode, 0, program.listing.stderr)
+                with pathlib.Path(str(image) + '.nvra').open(encoding='utf-8', newline=None) as stream:
+                    self.assertNotIn('section "NAME"', stream.read())
+            for tier, env, ran in program.runs[build]:
+                result = ran.result()
+                with self.subTest(program=source.name, build=build, tier=tier, env=env):
+                    self.assertEqual(result.returncode, status, result.stderr)
+                    self.assertEqual(result.stdout, expected_stdout)
+                    if trap:
+                        self.assertIn(trap, result.stderr)
 
     def test_default_images_differ_only_in_what_records_the_source(self):
         # The grouped spelling is a different text, so the default image,

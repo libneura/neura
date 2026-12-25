@@ -32,7 +32,14 @@ struct Cfg {
 
     bool reachable(std::uint32_t block) const { return number[block] != none; }
     // Block `a` dominates block `b` (every path from an entry to b passes a).
-    bool dominates(std::uint32_t a, std::uint32_t b) const;
+    bool dominates(std::uint32_t a, std::uint32_t b) const {
+        return reachable(a) && reachable(b) && first[a] <= first[b] && first[b] <= last[a];
+    }
+
+    // The place of a block in a preorder walk of the dominator tree, and the
+    // last place in its subtree; indexed by block and root.
+    std::vector<std::uint32_t> first;
+    std::vector<std::uint32_t> last;
 };
 
 // The block and position of each instruction in the blocks (none for one
@@ -201,6 +208,24 @@ struct Loop {
 };
 // The loops whose header dominates every block of the body, innermost first.
 std::vector<Loop> find_loops(const Function& f, const Cfg& cfg);
+
+// The graph and the loops of a function that a pass changes loop by loop.
+// These passes change edges only by make_preheader, which then adds a block,
+// so both are found again only after the number of blocks changed.
+class CurrentLoops {
+public:
+    explicit CurrentLoops(const Function& f) : f_(f), blocks_(f.blocks.size()), cfg_(f), loops_(find_loops(f, cfg_)) {}
+    const Cfg& cfg() const { return cfg_; }
+    const std::vector<Loop>& loops() const { return loops_; }
+    // The loop with this header in the function as it is now, or null.
+    const Loop* at(std::uint32_t header);
+
+private:
+    const Function& f_;
+    std::size_t blocks_;
+    Cfg cfg_;
+    std::vector<Loop> loops_;
+};
 // The state tier 1 resumes with at the entry of the header's image block,
 // for use in the preheader; none when the header is not a checkpoint with an
 // entry state (the loop is then left alone).

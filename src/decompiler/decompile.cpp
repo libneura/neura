@@ -656,10 +656,11 @@ Decompilation decompile(const nvr::Image& image, const DecompileOptions& options
         return text;
     };
     std::ostringstream out;
+    BlockLifter lifter(image, options.lift);
     for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
         std::vector<LiftedBlock> lifted;
         for (std::uint32_t b = 0; b < image.functions[f].blocks.size(); ++b) {
-            lifted.push_back(lift_block(image, f, b, options.lift));
+            lifted.push_back(lifter.lift(f, b));
             auto& coverage = result.coverage;
             ++coverage.blocks;
             switch (lifted.back().evidence) {

@@ -1,0 +1,13 @@
+// A closure lent a pointer's target stands for the call that lends it. The
+// specialized program numbers the closures after `outer`.
+import * from Std.Core.Pointer;
+
+let Counter = class (
+    export let count: int64 = 0;
+);
+
+const outer = func(owner: UniquePointer<Counter>, guard: LockedPointer<Counter>) {
+    owner.with_mut(func(counter: Counter) {
+        guard.update(func(old: Counter) -> Counter => old);
+    });
+};

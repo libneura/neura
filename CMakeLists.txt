@@ -3877,6 +3877,9 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/equality" --every-mode)
     set_tests_properties(equality-equivalence PROPERTIES TIMEOUT 300)
+    # equivalence.py runs up to four commands at a time (JOBS).
+    set_tests_properties(tags-step-limits parameters-equivalence records-equivalence expressions-equivalence
+        collections-equivalence equality-equivalence PROPERTIES PROCESSORS 4)
     # Building, lookup, iteration and removal grow linearly, by step counts.
     add_test(NAME collections-scale COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/scale.py" "$<TARGET_FILE:neura>")
@@ -4598,7 +4601,8 @@ if(BUILD_TESTING AND NEURA_SDK)
         # The original suite's scheduling weight was 2640 seconds.
         set_tests_properties(backend-reference-library-${shard} PROPERTIES
             ENVIRONMENT "NEURA_REFERENCE_SHARD=${shard}/${reference_shards}"
-            TIMEOUT "${NEURA_REFERENCE_TEST_TIMEOUT}" COST 528)
+            TIMEOUT "${NEURA_REFERENCE_TEST_TIMEOUT}" COST 528
+            PROCESSORS 4) # It compares up to four files at a time.
     endforeach()
 
     foreach(suite IN ITEMS lossless lift)
@@ -4615,6 +4619,8 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}" resynthesized_functions_agree_exhaustively)
     set_tests_properties(decompiler-behavior-trace-replay decompiler-behavior-scalar-equivalence
         PROPERTIES TIMEOUT "${NEURA_DECOMPILER_BEHAVIOR_TEST_TIMEOUT}")
+    # These two check up to four images at a time (each_compiled_image).
+    set_tests_properties(decompiler-lift decompiler-behavior-trace-replay PROPERTIES PROCESSORS 4)
 
     # Lifted blocks (src/lift): the structural and overflow proofs, and the
     # lowered blocks against the reference evaluator over a program corpus.

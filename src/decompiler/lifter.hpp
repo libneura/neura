@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -46,6 +47,21 @@ struct LiftOptions {
 // tables and graphs; optional sections never inform the result.
 LiftedBlock lift_block(const nvr::Image& image, std::uint32_t function, std::uint32_t block,
                        const LiftOptions& options = {});
+
+// Lifts blocks of one image as lift_block does, and lifts blocks that differ
+// only in what lifting does not read once: many functions have the same block
+// on other slots. Refers to `image`, which must outlive it unchanged.
+class BlockLifter {
+public:
+    explicit BlockLifter(const nvr::Image& image, const LiftOptions& options = {}) : image_(image), options_(options) {}
+
+    const LiftedBlock& lift(std::uint32_t function, std::uint32_t block);
+
+private:
+    const nvr::Image& image_;
+    LiftOptions options_;
+    std::map<std::vector<std::uint32_t>, LiftedBlock> known_;
+};
 
 // Regenerates a lifted block's graph and exits from its lifted form, as the
 // structural proof does. `graph` receives the regenerated graph.

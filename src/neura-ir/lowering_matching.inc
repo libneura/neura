@@ -174,6 +174,12 @@ unsigned listable_bits(const IrType& type) {
 
 } // namespace
 
+std::size_t Lowering::ordinal_of(SymbolId variant) {
+    const auto [found, added] = ordinals_.try_emplace(variant, 0);
+    if (added) found->second = enum_ordinal(program_, variant);
+    return found->second;
+}
+
 const std::vector<SymbolId>& Lowering::enum_variants(SymbolId enumeration) {
     auto found = variants_.find(enumeration);
     if (found != variants_.end()) return found->second;
@@ -943,7 +949,7 @@ Lowering::CoverPattern Lowering::variant_pattern(const PatternSyntax& pattern, c
         auto tag = node(IrOp::EnumTag, pattern.span, arm_index_type);
         tag.operands.push_back(value);
         auto ordinal = node(IrOp::Integer, pattern.span, arm_index_type);
-        ordinal.text = std::to_string(enum_ordinal(program_, variant));
+        ordinal.text = std::to_string(ordinal_of(variant));
         test = equals(std::move(tag), std::move(ordinal), pattern.span);
     } else {
         auto constant = node(IrOp::Reference, pattern.span, type);

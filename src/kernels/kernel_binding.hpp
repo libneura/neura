@@ -60,6 +60,10 @@ struct Binding {
     static constexpr std::size_t none = static_cast<std::size_t>(-1);
     std::size_t value_param = none;
     std::size_t error_param = none;
+    // Every C parameter is an argument that the kernel only reads, a scalar
+    // or a view, but for one scalar result pointer at most, and the value is
+    // a scalar: a call needs no buffer, no copy-back and no allocation.
+    bool direct = false;
 };
 
 inline bool scalar_kind(Kind kind) { return kind >= Kind::I8 && kind <= Kind::Bool; }
@@ -152,6 +156,12 @@ inline Binding plan_binding(const KernelInfo& info) {
         binding.result = ResultShape::Bytes;
     } else if (binding.value_kind != Kind::Status) {
         binding.result = ResultShape::Scalar;
+    }
+    binding.direct = !binding.problem && info.buffer_count == 0 && binding.result == ResultShape::Scalar;
+    for (std::size_t i = 0; i < info.param_count; ++i) {
+        const auto kind = info.params[i];
+        if (binding.roles[i] == Role::Output) continue; // A Scalar's output is a result pointer.
+        if (!scalar_kind(kind) && kind != Kind::Text && kind != Kind::Bytes && !view_kind(kind)) binding.direct = false;
     }
     return binding;
 }

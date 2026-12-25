@@ -7,6 +7,7 @@
 #include "jit/tier3_native.hpp"
 #include "kernels/kernel_table.hpp"
 #include "nvm/heap.hpp"
+#include "nvm/kernel_call.hpp"
 #include "nvm/parallel_scheduler.hpp"
 #include "nvm/providers.hpp"
 
@@ -19,6 +20,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <random>
 #include <set>
 #include <span>
 #include <string>
@@ -754,6 +756,156 @@ NEURA_TEST(heap, narrow_read_only_kernel_views_run_in_place) {
         check_equal(run.event.result, std::uint64_t{c.expected}, std::string(c.label) + ": the kernel's result");
         check_equal(run.in_place, std::uint64_t{1}, std::string(c.label) + ": the view is passed in place");
     }
+}
+
+NEURA_TEST(heap, a_direct_kernel_call_is_the_buffered_one) {
+    // Every kernel whose binding is direct, called that way and through the
+    // buffered path: the same charge and trap in the same order, the same
+    // result, and as many views passed in place.
+    struct Trap {};
+    struct Seen {
+        std::string events;
+        std::optional<std::uint64_t> value;
+        std::uint64_t in_place = 0;
+        bool operator==(const Seen&) const = default;
+    };
+    const std::vector<std::string> texts{"", "a", "/info?n=12", "?", "aaaa", "aa", " \t pad \n", "h\u00e9 \u20ac \U0001f600", "\u20ac",
+                                         std::string(300, 'x') + "?"};
+    const std::vector<std::uint64_t> whole{0, 1, 2, 3, 7, 10, 127, 128, 255, 0x7fff'ffff, 0x8000'0000, 0xffff'ffff,
+                                           0x7fff'ffff'ffff'ffff, 0x8000'0000'0000'0000, 0xffff'ffff'ffff'ffff};
+    const std::vector<double> reals{0.0, -0.0, 0.5, 1.0, -1.0, 3.75, 1e300, -1e-300, std::numeric_limits<double>::infinity(),
+                                    -std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()};
+    nvm::Heap heap;
+    nvr::Image image;
+    image.kernels.resize(1);
+    std::mt19937_64 random(1);
+    const auto pick = [&](std::size_t count) { return static_cast<std::size_t>(random() % count); };
+    std::set<std::string> families;
+    std::map<std::string, std::size_t> kinds; // How often each way for a call to go was seen.
+    for (const auto& info : kernels::kKernels) {
+        const auto& binding = kernels::binding_of(info);
+        if (!binding.direct) continue;
+        const std::string name = info.name;
+        families.insert(name.substr(0, name.rfind('.')));
+        auto buffered = binding;
+        buffered.direct = false;
+        for (int round = 0; round < 200; ++round) {
+            std::vector<std::uint64_t> args;
+            bool widened = false;
+            for (const auto p : binding.arguments) {
+                const auto kind = info.params[p];
+                const auto element = kernels::element_kind(kind);
+                const auto scalar = [&] {
+                    if (element == kernels::Kind::Bool) return static_cast<std::uint64_t>(pick(2));
+                    if (element == kernels::Kind::F64) return std::bit_cast<std::uint64_t>(reals[pick(reals.size())]);
+                    if (element == kernels::Kind::F32)
+                        return std::uint64_t{std::bit_cast<std::uint32_t>(static_cast<float>(reals[pick(reals.size())]))};
+                    return whole[pick(whole.size())] & nvm::detail::kernel_mask(kernels::scalar_width(element));
+                };
+                if (kernels::scalar_kind(kind)) {
+                    args.push_back(scalar());
+                } else if (pick(40) == 0) {
+                    args.push_back(0); // No entry: the reference check traps.
+                } else if (kind == kernels::Kind::Text) {
+                    args.push_back(heap.create_text(nvm::EntryKind::Text, 0, texts[pick(texts.size())]));
+                } else {
+                    std::vector<std::uint64_t> elements(pick(20));
+                    for (auto& bits : elements) bits = scalar();
+                    const auto width = static_cast<nvm::ElementWidth>(nvm::detail::element_bytes(element));
+                    args.push_back(heap.create_collection(nvm::EntryKind::List, 0, width, elements));
+                    if (width != nvm::ElementWidth::W8 && !elements.empty() && pick(3) == 0) {
+                        heap.set_element(heap.find(args.back()), 0, std::uint64_t{1} << 40 | 5);
+                        widened = true;
+                    }
+                }
+            }
+            nvr::Exit exit;
+            exit.arguments.resize(args.size());
+            const bool limited = pick(20) == 0;
+            const auto run = [&](const kernels::Binding& how) {
+                Seen seen;
+                nvm::detail::KernelScratch scratch;
+                const auto fault = [&](nvm::TrapKind kind, const std::string& message = {}, std::uint32_t reason = 0) {
+                    seen.events += "trap " + std::to_string(static_cast<int>(kind)) + " " + message + " " +
+                                   std::to_string(reason) + ";";
+                    throw Trap{};
+                };
+                const auto no_allocation = [](auto&&...) -> std::uint64_t {
+                    throw std::logic_error("a kernel with a scalar result allocated");
+                };
+                try {
+                    seen.value = nvm::detail::invoke_kernel(
+                        image, heap, how, scratch, exit, args,
+                        [&](std::uint64_t handle, std::uint32_t) {
+                            const auto found = heap.find(handle);
+                            if (!found) fault(nvm::TrapKind::InvalidHandle, std::to_string(handle));
+                            return found;
+                        },
+                        [&](std::uint64_t cost) {
+                            seen.events += "charge " + std::to_string(cost) + ";";
+                            if (limited) fault(nvm::TrapKind::StepLimit);
+                        },
+                        no_allocation, no_allocation, no_allocation, fault);
+                } catch (const Trap&) {
+                }
+                seen.in_place = scratch.views_in_place;
+                return seen;
+            };
+            const auto direct = run(binding);
+            const auto expected = run(buffered);
+            check(direct == expected, name + ", round " + std::to_string(round) + ": direct " + direct.events +
+                                          " in place " + std::to_string(direct.in_place) + ", buffered " +
+                                          expected.events + " in place " + std::to_string(expected.in_place));
+            ++kinds[direct.value ? (widened ? "widened" : "completed")
+                    : direct.events.starts_with("trap") ? "no entry"
+                    : limited                           ? "step limit"
+                                                        : "kernel trap"];
+        }
+    }
+    for (const char* family : {"neura.math", "neura.hash", "neura.text", "neura.digest", "neura.encoding"})
+        check(families.contains(family), std::string("a direct kernel of ") + family);
+    for (const char* kind : {"widened", "completed", "no entry", "step limit", "kernel trap"})
+        check(kinds[kind] != 0, std::string("a call seen: ") + kind);
+}
+
+NEURA_TEST(heap, a_widened_collection_is_packed_for_a_kernel_that_only_reads) {
+    // A kernel that reads its arguments and returns a scalar runs without
+    // buffers, but not on a uint8 list whose storage a wider store widened:
+    // that one is packed first, and charged once like any other.
+    // types: 0 void, 1 uint8, 2 List<uint8>, 3 uint32, 4 uint16, 5 uint64
+    nvr::Image base;
+    base.types = {{Kind::Void}, {Kind::Unsigned, 8}, {Kind::List, 0, 1},
+                  {Kind::Unsigned, 32}, {Kind::Unsigned, 16}, {Kind::Unsigned, 64}};
+    base.graphs = {nvr::Graph{}};
+    base.constants = {{1, {7}}, {1, {8}}, {1, {9}}, {5, le_bytes(1, 8)}, {4, le_bytes(300, 2)}, {4, le_bytes(44, 2)}};
+    base.kernels = {{"neura.hash.list_u8", 1, {2}, 3}};
+    const std::vector<std::uint8_t> bytes{7, 300 & 0xff, 9};
+    const auto expected = neura_k_hash_list_u8(neura_view_u8{bytes.data(), bytes.size()});
+    std::array<std::uint64_t, 2> steps{};
+    for (const bool wide : {false, true}) {
+        const auto what = std::string(wide ? "a widened" : "a narrow") + " list";
+        const nvr::Value list{ValueKind::Slot, 2, 0};
+        auto image = base;
+        nvr::Function function;
+        function.result_type = 3;
+        function.frame_types = {2, 3};
+        function.blocks = {
+            state_block(Op::AllocateCollection, 1, 0,
+                        {{ValueKind::Constant, 1, 0}, {ValueKind::Constant, 1, 1}, {ValueKind::Constant, 1, 2}}, 2),
+            state_block(Op::WriteElement, 2, nvr::absent,
+                        {list, {ValueKind::Constant, 5, 3}, {ValueKind::Constant, 4, wide ? 4U : 5U}}),
+            state_block(Op::Kernel, 3, 1, {list}, 0), return_block({{ValueKind::Slot, 3, 1}})};
+        image.functions = {function};
+        add_entry(image);
+        // Not through the loader, which refuses the wider store.
+        nvm::Execution execution(image, std::uint32_t{0}, std::span<const std::uint64_t>{});
+        const auto event = execution.advance();
+        check(event.kind == nvm::Event::Kind::Completed, what + ": " + describe_event(event, image));
+        check_equal(event.result, std::uint64_t{expected}, what + ": the kernel reads the low bytes");
+        check_equal(execution.debug_kernel_views_in_place(), std::uint64_t{wide ? 0U : 1U}, what + ": passed in place");
+        steps[wide] = execution.steps();
+    }
+    check_equal(steps[1], steps[0], "the packed call is charged as the direct one");
 }
 
 NEURA_TEST(heap, writable_kernel_views_are_copied_and_written_back_on_success_only) {

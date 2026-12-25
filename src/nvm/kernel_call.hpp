@@ -81,13 +81,75 @@ struct KernelScratch {
 
 inline std::size_t element_bytes(kernels::Kind element) { return kernels::scalar_width(element) / 8; }
 
-// Both engines use the same binding plan and ABI. All borrowed heap views
-// expire before the first result allocation, which may initiate collection.
-inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const kernels::Binding& binding,
-                                   KernelScratch& scratch,
-                                   const nvr::Exit& exit, std::span<const std::uint64_t> args,
-                                   auto typed_entry, auto charge_kernel_steps, auto allocate_text,
-                                   auto allocate_bytes, auto allocate_object, auto fault) {
+// Calls a kernel whose binding is direct: one pass over its parameters, in the
+// order and with the charge, traps and result of invoke_buffered_kernel. Returns false,
+// with nothing charged or run, when a view cannot be passed in place because
+// its collection holds its elements at another width.
+NEURA_HEAP_OUT_OF_LINE bool invoke_direct_kernel(Heap& heap_, const kernels::Binding& binding, KernelScratch& scratch,
+                                 const nvr::Exit& exit, std::span<const std::uint64_t> args, auto typed_entry,
+                                 auto charge_kernel_steps, auto fault, std::uint64_t& value) {
+    using kernels::Kind;
+    const auto& info = *binding.info;
+    union Cell {
+        Cell() {}
+        std::uint64_t scalar;
+        neura_bytes view;
+        void* result;
+    };
+    std::array<Cell, max_kernel_params> cells;
+    std::array<std::uint64_t, max_kernel_params> values;
+    std::array<void*, max_kernel_params> pointers;
+    std::uint64_t result = 0;
+    std::uint64_t views = 0;
+    std::size_t a = 0;
+    for (std::size_t p = 0; p < info.param_count; ++p) {
+        auto& cell = cells[p];
+        pointers[p] = &cell;
+        if (p == binding.value_param) {
+            values[p] = 0;
+            ::new (static_cast<void*>(&cell)) void*(&result);
+            continue;
+        }
+        const auto kind = info.params[p];
+        if (kernels::scalar_kind(kind)) {
+            values[p] = formula_scalar(kind, args[a]);
+            store_scalar(kind, args[a], &cell);
+        } else {
+            // Valid until the kernel returns: nothing below changes the heap.
+            const auto elements = heap_.elements(typed_entry(args[a], exit.arguments[a].type));
+            const auto needed = kind == Kind::Text || kind == Kind::Bytes ? 1 : element_bytes(kernels::element_kind(kind));
+            if (static_cast<std::size_t>(elements.width) != needed) return false;
+            ++views;
+            values[p] = elements.length;
+            ::new (static_cast<void*>(&cell)) neura_bytes{static_cast<const std::uint8_t*>(elements.data), elements.length};
+        }
+        ++a;
+    }
+    charge_kernel_steps(info.cost.compute(values.data()));
+    scratch.views_in_place += views;
+    alignas(8) unsigned char returned[8]{};
+    info.thunk(pointers.data(), returned);
+    if (info.result == Kind::Status) {
+        neura_status status = NEURA_OK;
+        std::memcpy(&status, returned, sizeof status);
+        if (status != NEURA_OK) {
+            fault(TrapKind::Program, neura_kernel_status_message(status),
+                  static_cast<std::uint32_t>(nvr::TrapReason::ProgramFailure));
+        }
+        value = load_scalar(binding.value_kind, &result);
+    } else {
+        value = load_scalar(binding.value_kind, returned);
+    }
+    return true;
+}
+
+// Calls any other kernel, with a buffer for each parameter that cannot be
+// passed in place. All borrowed heap views expire before the first result
+// allocation, which may initiate collection.
+NEURA_HEAP_OUT_OF_LINE std::uint64_t invoke_buffered_kernel(
+    const nvr::Image& image_, Heap& heap_, const kernels::Binding& binding, KernelScratch& scratch,
+    const nvr::Exit& exit, std::span<const std::uint64_t> args, auto typed_entry, auto charge_kernel_steps,
+    auto allocate_text, auto allocate_bytes, auto allocate_object, auto fault) {
     using kernels::Kind;
     using kernels::Role;
     const auto& info = *binding.info;
@@ -327,6 +389,19 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
     }
     }
     return 0;
+}
+
+// Runs a Kernel operation. Both engines use the same binding plan and ABI.
+inline std::uint64_t invoke_kernel(const nvr::Image& image, Heap& heap, const kernels::Binding& binding,
+                                   KernelScratch& scratch, const nvr::Exit& exit, std::span<const std::uint64_t> args,
+                                   auto typed_entry, auto charge_kernel_steps, auto allocate_text,
+                                   auto allocate_bytes, auto allocate_object, auto fault) {
+    if (std::uint64_t value = 0; binding.direct && invoke_direct_kernel(heap, binding, scratch, exit, args, typed_entry,
+                                                                        charge_kernel_steps, fault, value)) {
+        return value;
+    }
+    return invoke_buffered_kernel(image, heap, binding, scratch, exit, args, typed_entry, charge_kernel_steps,
+                                  allocate_text, allocate_bytes, allocate_object, fault);
 }
 
 } // namespace detail

@@ -415,17 +415,33 @@ PreparedImage prepare_image(const WorkerOptions& options) {
     return PreparedImage{bytes.size(), image_digest, std::move(image)};
 }
 
-int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared,
-                     nvm::TierCache* initial_tiers) {
-    const auto& image_digest = prepared.digest;
-    const auto& image = prepared.image;
-
+// What a worker's program may use: the groups the host grants, and those
+// every worker has.
+static nvm::Capabilities worker_capabilities(const WorkerOptions& options) {
     auto capabilities = options.capabilities;
     capabilities.http_server = true;
     capabilities.app = true;
     capabilities.clock = true;
     capabilities.entropy = true;
     capabilities.native = false;
+    return capabilities;
+}
+
+std::unique_ptr<PreparedHost> prepare_host(const WorkerOptions& options, const nvr::Image& image) noexcept {
+    if (options.reuse || options.record_directory || !options.capabilities.fs_prefixes.empty()) return nullptr;
+    try {
+        return std::make_unique<PreparedHost>(worker_capabilities(options), options.response_bytes, image);
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared,
+                     nvm::TierCache* initial_tiers, PreparedHost* initial_host) {
+    const auto& image_digest = prepared.digest;
+    const auto& image = prepared.image;
+
+    const auto capabilities = worker_capabilities(options);
 
 #ifdef _WIN32
     if (options.channel == platform::invalid_socket) {
@@ -483,12 +499,11 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
     // A one-shot worker owns the forked cache. A reusable worker keeps
     // that cache pristine and seeds a new cache per assignment with the
     // image's proofs. Neither speculation nor counters cross a renewal.
-    std::unique_ptr<runner::Host> cached_host;
-    std::optional<nvm::Bindings> cached_bindings;
-    if (!options.record_directory) {
-        cached_host = std::make_unique<runner::Host>(capabilities, nullptr, options.response_bytes, nullptr, &image);
-        cached_bindings = nvm::bind(image, cached_host->registry);
+    std::unique_ptr<PreparedHost> own_host;
+    if (!options.record_directory && initial_host == nullptr) {
+        own_host = std::make_unique<PreparedHost>(capabilities, options.response_bytes, image);
     }
+    PreparedHost* const cached = initial_host ? initial_host : own_host.get();
     const auto execute = [&](const nvm::ServerRequest& request, Clock::time_point deadline) -> int {
         // The image runs at once; the request body follows as it reads it.
         channel.read_while_sending(true);
@@ -504,7 +519,8 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
             tier_opts.record_statistics = false;
             tiers.emplace(*initial_tiers, tier_opts);
         }
-        if (cached_host && cached_bindings) {
+        if (cached) {
+            auto& host = cached->host;
             nvm::RunLimits limits;
             limits.tier_cache = tiers ? &*tiers : initial_tiers;
             limits.scheduler_mode = options.scheduler_mode;
@@ -512,8 +528,8 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
             if (options.max_steps) limits.max_steps = *options.max_steps;
             if (options.tier) limits.tier = *options.tier;
             if (options.jit && !jit::parse_mode(*options.jit, limits.jit)) return 70;
-            cached_host->application.reset(&exchange, capabilities.http_server, capabilities.app, options.response_bytes);
-            cached_host->sql.reset(&sql, capabilities.sql);
+            host.application.reset(&exchange, capabilities.http_server, capabilities.app, options.response_bytes);
+            host.sql.reset(&sql, capabilities.sql);
             struct Cleanup {
                 runner::Host& host;
                 ~Cleanup() {
@@ -521,13 +537,13 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
                     host.application.reset(nullptr, false, false);
                     host.sql.reset(nullptr, false);
                 }
-            } cleanup{*cached_host};
+            } cleanup{host};
             const std::vector<std::string> arguments;
-            const auto result = runner::run_bound(image, *cached_host, *cached_bindings, arguments, limits, false);
+            const auto result = runner::run_bound(image, host, cached->bindings, arguments, limits, false);
             exchange.drain();
             const bool last = !options.reuse || request.kind == nvm::ServerRequest::startup_check ||
                               !result.completed || result.status != 0;
-            if (options.leaves_at_once && last) cached_host->services.leave_exchanges();
+            if (options.leaves_at_once && last) host.services.leave_exchanges();
             if (!result.completed) {
 #ifdef _WIN32
                 const auto name = platform::utf8_path(options.image);

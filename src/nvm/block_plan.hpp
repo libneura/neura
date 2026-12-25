@@ -62,6 +62,13 @@ struct WireSource {
 // They depend on the image and the cache's options and settled proofs alone.
 // One run at most uses them (TierCache::take_prepared_plans), and writes
 // what it learns into them as it would into plans of its own.
+//
+// The tier cache owns them, as it owns the lowered blocks they point to, and
+// outlives every run that uses it. The cache is also their key: it serves one
+// image object (a run with another is refused) and one set of options, and
+// they hold nothing that depends on the processor, for native code enters a
+// plan only while a run goes on. They are published complete or not at all: a
+// cache whose preparation failed has none, and its runs decode as they go.
 struct PreparedPlans {
     std::vector<BlockPlan> plans;
     // Where each function's plans start in `plans`.

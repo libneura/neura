@@ -11,6 +11,7 @@
 #include "nvm/tier1.hpp"
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <algorithm>
 #include <cstddef>
@@ -292,7 +293,16 @@ NEURA_TEST(tier, prepared_plans_of_a_forking_process_stay_as_made) {
             check_equal(WEXITSTATUS(status), 0, std::string(name) + ": a forked run with prepared plans");
             check(snapshot() == made, std::string(name) + ": the parent's plans are as made");
         }
-        check(cache.take_prepared_plans() == table, "no child took the parent's plans");
+        // Threads that ask at once: one gets them.
+        std::atomic<int> taken{0};
+        std::vector<std::thread> threads;
+        for (int i = 0; i < 4; ++i) {
+            threads.emplace_back([&] {
+                if (const auto* plans = cache.take_prepared_plans()) taken += plans == table ? 1 : 100;
+            });
+        }
+        for (auto& thread : threads) thread.join();
+        check_equal(taken.load(), 1, "one caller got the parent's plans, which no child took");
     }
 }
 #endif

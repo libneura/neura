@@ -6,9 +6,12 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <numeric>
 #include <optional>
@@ -385,14 +388,35 @@ NEURA_TEST(placement, active_state_statistics_and_correction) {
           exposed.declined_ineligible == 0, "exposed inner shapes prevent another placement after demotion");
 }
 
+namespace {
+
+// The serial runs of a corpus image. Every corpus test here compares its
+// fleets with the same runs, so they are made once.
+const std::vector<Captured>& serial_members(const CorpusImage& item, const nvr::Image& image,
+                                            const nvm::RunLimits& limits) {
+    static std::mutex mutex;
+    static std::map<const CorpusImage*, std::vector<Captured>> runs;
+    {
+        const std::lock_guard lock(mutex);
+        if (const auto found = runs.find(&item); found != runs.end()) return found->second;
+    }
+    auto reference = capture_serial_members(image, limits);
+    const std::lock_guard lock(mutex);
+    return runs.emplace(&item, std::move(reference)).first->second;
+}
+
+} // namespace
+
 NEURA_TEST(placement, corpus_fleets_match_serial_runs) {
-    std::uint64_t evaluated = 0;
-    std::uint64_t declined = 0;
-    for (const auto& item : sampled_image_corpus(environment)) {
+    const auto& corpus = sampled_image_corpus(environment);
+    std::atomic<std::uint64_t> evaluated = 0;
+    std::atomic<std::uint64_t> declined = 0;
+    each_at_once(corpus.size(), [&](std::size_t index) {
+        const auto& item = corpus[index];
         auto image = nvr::load(item.bytes);
-        if (image.entry == nvr::absent) continue;
+        if (image.entry == nvr::absent) return;
         const auto limits = fleet_corpus_limits(item);
-        const auto reference = capture_serial_members(image, limits);
+        const auto& reference = serial_members(item, image, limits);
         const auto warmup = static_cast<std::uint32_t>(image.graphs.size());
         image.graphs.push_back(wide_graph());
         ScriptedClock clock{.elapsed = 8};
@@ -412,7 +436,7 @@ NEURA_TEST(placement, corpus_fleets_match_serial_runs) {
         evaluated += after.evaluated - before.evaluated;
         declined += after.declined_placement - before.declined_placement;
         check_equal(automatic.correction(), 1.0, "scripted elapsed time matches the model throughout corpus");
-    }
+    });
     check(evaluated > 0 && declined > 0, "corpus fleets exercised both device placement and CPU fallback");
 }
 
@@ -433,16 +457,17 @@ NEURA_TEST(placement, zero_predicted_and_elapsed_leave_correction_unchanged) {
 NEURA_TEST(placement, prepared_corpus_matches_eager_and_serial) {
     const auto& corpus = sampled_image_corpus(environment);
     check(!corpus.empty(), "prepared corpus is populated");
-    std::size_t entries = 0;
+    std::atomic<std::size_t> entries = 0;
     for (const auto window : {1U, 3U, 4'096U}) {
-        std::uint64_t evaluated = 0;
-        std::uint64_t declined = 0;
-        for (const auto& item : corpus) {
+        std::atomic<std::uint64_t> evaluated = 0;
+        std::atomic<std::uint64_t> declined = 0;
+        each_at_once(corpus.size(), [&](std::size_t index) {
+            const auto& item = corpus[index];
             auto image = nvr::load(item.bytes);
-            if (image.entry == nvr::absent) continue;
+            if (image.entry == nvr::absent) return;
             ++entries;
             const auto limits = fleet_corpus_limits(item);
-            const auto reference = capture_serial_members(image, limits);
+            const auto& reference = serial_members(item, image, limits);
             const auto warmup = static_cast<std::uint32_t>(image.graphs.size());
             image.graphs.push_back(wide_graph());
             const auto open_model = [&](std::string&) {
@@ -467,7 +492,7 @@ NEURA_TEST(placement, prepared_corpus_matches_eager_and_serial) {
             check_equal(counters.declined_placement, eager.statistics().declined_placement, label + " placement declines");
             evaluated += counters.evaluated;
             declined += counters.declined_placement - opening_call * batch_size;
-        }
+        });
         check(evaluated > 0 && declined > 0, "prepared corpus placed and declined jobs at window " + std::to_string(window));
     }
     check(entries != 0, "prepared corpus ran entry points");
@@ -750,14 +775,16 @@ NEURA_TEST(placement, a_window_that_gains_resets_the_sums) {
 }
 
 NEURA_TEST(placement, corpus_fleets_equal_serial_runs_through_retirement) {
-    std::uint64_t retired = 0;
-    std::uint64_t runs = 0;
+    const auto& corpus = sampled_image_corpus(environment);
+    std::atomic<std::uint64_t> retired = 0;
+    std::atomic<std::uint64_t> runs = 0;
     for (const auto window : {3U, 4'096U}) {
-        for (const auto& item : sampled_image_corpus(environment)) {
+        each_at_once(corpus.size(), [&](std::size_t index) {
+            const auto& item = corpus[index];
             auto image = nvr::load(item.bytes);
-            if (image.entry == nvr::absent) continue;
+            if (image.entry == nvr::absent) return;
             const auto limits = fleet_corpus_limits(item);
-            const auto reference = capture_serial_members(image, limits);
+            const auto& reference = serial_members(item, image, limits);
             const auto warmup = static_cast<std::uint32_t>(image.graphs.size());
             image.graphs.push_back(wide_graph());
             // The unused wide graph opens the gate. With eight members a
@@ -784,7 +811,7 @@ NEURA_TEST(placement, corpus_fleets_equal_serial_runs_through_retirement) {
             }
             check_equal(prepared.statistics().evaluated, eager.statistics().evaluated, label + " evaluated jobs");
             ++runs;
-        }
+        });
     }
     check(runs != 0 && retired != 0, "some corpus fleet ran long enough to retire its device");
 }
@@ -994,15 +1021,17 @@ private:
 } // namespace
 
 NEURA_TEST(placement, fleet_allocation_failure_hands_the_round_to_the_reference_evaluator) {
+    const auto& corpus = sampled_image_corpus(environment);
     std::uint64_t fired_runs = 0;
     for (const bool prepared : {true, false}) {
         for (const std::size_t nth : {1U, 2U, 3U}) {
-            std::uint64_t fired_here = 0;
-            for (const auto& item : sampled_image_corpus(environment)) {
+            std::atomic<std::uint64_t> fired_here = 0;
+            each_at_once(corpus.size(), [&](std::size_t index) {
+                const auto& item = corpus[index];
                 auto image = nvr::load(item.bytes);
-                if (image.entry == nvr::absent) continue;
+                if (image.entry == nvr::absent) return;
                 const auto limits = fleet_corpus_limits(item);
-                const auto reference = capture_serial_members(image, limits);
+                const auto& reference = serial_members(item, image, limits);
                 MaterializationFault device(image, prepared, nth);
                 const auto label = item.label + (prepared ? " prepared" : " eager") + " allocation " + std::to_string(nth);
                 check_corpus_fleet(image, limits, &device, 4'096, reference, label);
@@ -1012,7 +1041,7 @@ NEURA_TEST(placement, fleet_allocation_failure_hands_the_round_to_the_reference_
                     if (prepared) check_equal(device.refused(), std::uint64_t{1}, label + " refused batches");
                 }
                 if (nth == 1 && device.calls() > 0) check(device.fired(), label + " fails its first allocation");
-            }
+            });
             fired_runs += fired_here;
         }
     }

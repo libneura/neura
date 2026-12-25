@@ -4498,7 +4498,9 @@ if(BUILD_TESTING AND NEURA_SDK)
     set(NEURA_BACKEND_PLACEMENT_TEST_TIMEOUT 1500 CACHE STRING
         "Time limit in seconds of the backend-placement test, before NEURA_TEST_TIMEOUT_SCALE")
     set_tests_properties(backend-fleet PROPERTIES TIMEOUT "${NEURA_BACKEND_FLEET_TEST_TIMEOUT}")
-    set_tests_properties(backend-placement PROPERTIES TIMEOUT "${NEURA_BACKEND_PLACEMENT_TEST_TIMEOUT}")
+    # It checks up to four corpus images at a time (each_at_once).
+    set_tests_properties(backend-placement PROPERTIES TIMEOUT "${NEURA_BACKEND_PLACEMENT_TEST_TIMEOUT}"
+        PROCESSORS 4)
     # backend-tier compares tier 2 with tier 0 with the default native code
     # (docs/runtime/NVM.md, "Native compilation"); this runs it again with
     # every region on the region interpreter.

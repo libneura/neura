@@ -53,6 +53,9 @@ int add_fixed_segments(dl_phdr_info* info, std::size_t, void* data) {
     for (int i = 0; i < info->dlpi_phnum; ++i) {
         const auto& header = info->dlpi_phdr[i];
         if (header.p_type != PT_LOAD || (header.p_flags & PF_W) != 0 || (header.p_flags & PF_R) == 0) continue;
+        // The file's start without code: the tables that the dynamic loader
+        // has read by now, and no worker reads often.
+        if (header.p_offset == 0 && (header.p_flags & PF_X) == 0) continue;
         const auto start = static_cast<std::uintptr_t>(info->dlpi_addr) + header.p_vaddr;
         static_cast<std::vector<FixedSegment>*>(data)->push_back({start, start + header.p_memsz, (header.p_flags & PF_X) != 0});
     }
@@ -92,7 +95,20 @@ void copy_to_huge_pages(const FixedSegment& segment) {
 #endif
 }
 
+std::string first_line(const char* path) {
+    std::ifstream file(path);
+    std::string line;
+    std::getline(file, line);
+    return line;
+}
+
 } // namespace
+
+bool huge_pages_offered(std::string_view modes, std::string_view size_modes) {
+    const auto chosen = [](std::string_view all, std::string_view mode) { return all.find(mode) != std::string_view::npos; };
+    if (!size_modes.empty() && !chosen(size_modes, "[inherit]")) return !chosen(size_modes, "[never]");
+    return !modes.empty() && !chosen(modes, "[never]");
+}
 
 bool map_segments_in_huge_pages() {
     if (sanitized_build) return false;
@@ -100,11 +116,9 @@ bool map_segments_in_huge_pages() {
     // Another thread could be running code while its pages move.
     if (!single_threaded()) return false;
     // Without huge pages, fork would copy an entry for each 4 KiB page.
-    {
-        std::ifstream setting("/sys/kernel/mm/transparent_hugepage/enabled");
-        std::string modes;
-        std::getline(setting, modes);
-        if (modes.empty() || modes.find("[never]") != std::string::npos) return false;
+    if (!huge_pages_offered(first_line("/sys/kernel/mm/transparent_hugepage/enabled"),
+                            first_line("/sys/kernel/mm/transparent_hugepage/hugepages-2048kB/enabled"))) {
+        return false;
     }
     // Read the whole list before changing a segment.
     std::vector<FixedSegment> segments;

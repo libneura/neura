@@ -64,10 +64,23 @@ std::vector<Mapping> mappings() {
     return result;
 }
 
+void test_huge_pages_offered() {
+    using neura::server::huge_pages_offered;
+    const std::string always = "[always] madvise never", madvise = "always [madvise] never", never = "always madvise [never]";
+    check(huge_pages_offered(always, "") && huge_pages_offered(madvise, ""), "without a switch for the size, the first one offers huge pages");
+    check(!huge_pages_offered(never, "") && !huge_pages_offered("", ""), "without a switch for the size, the first one refuses huge pages");
+    const std::string inherit = "always [inherit] madvise never";
+    check(huge_pages_offered(madvise, inherit) && !huge_pages_offered(never, inherit), "a size that inherits follows the first switch");
+    check(!huge_pages_offered(always, "always inherit madvise [never]"), "a size switched off is off");
+    check(huge_pages_offered(never, "always inherit [madvise] never") && huge_pages_offered(never, "[always] inherit madvise never"),
+          "a size switched on is on");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc != 3) return 2;
+    test_huge_pages_offered();
     Library library;
     library.path = argv[1];
     void* loaded = ::dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
@@ -105,15 +118,17 @@ int main(int argc, char** argv) {
     for (const auto& segment : library.segments) {
         const auto start = library.base + segment.p_vaddr, end = start + segment.p_memsz;
         const bool fixed = (segment.p_flags & PF_W) == 0;
+        // The dynamic loader's tables, at the start of the file, stay there.
+        const bool tables = fixed && segment.p_offset == 0 && (segment.p_flags & PF_X) == 0;
         const auto name = "the segment at " + std::to_string(segment.p_vaddr);
-        const auto low = (start + huge - 1) & ~(huge - 1), high = end & ~(huge - 1);
+        const auto low = (start + huge - 1) & ~(huge - 1), high = tables ? low : end & ~(huge - 1);
         if (fixed && low < high) ++whole;
         for (const auto& mapping : after) {
             if (mapping.end <= start || mapping.start >= end) continue;
             const bool inside = low < high && mapping.start < high && mapping.end > low;
             if (fixed) {
                 check(mapping.permissions == ((segment.p_flags & PF_X) != 0 ? "r-xp" : "r--p"), name + " keeps its protection");
-                check(mapping.file == !inside, name + (inside ? " has left its file" : " keeps its file outside whole pages"));
+                check(mapping.file == !inside, name + (inside ? " has left its file" : tables ? " keeps its file" : " keeps its file outside whole pages"));
             } else if (mapping.start < library.base + segment.p_vaddr + segment.p_filesz) {
                 check(mapping.file, name + ", writable, keeps its file");
             }
@@ -123,7 +138,7 @@ int main(int argc, char** argv) {
                   name + " holds what its file holds");
         }
     }
-    check(whole >= 2, "code and constants have whole huge pages to move");
+    check(whole == 2, "code and constants have whole huge pages to move");
     if (failures == 0) std::puts("huge segments: ok");
     return failures == 0 ? 0 : 1;
 }

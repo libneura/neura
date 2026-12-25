@@ -836,8 +836,11 @@ BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& pr
 // it is well formed. Each message starts with the rule's name.
 std::vector<std::string> verify(const nvr::Image& image, const Function& function);
 
-// NEURA_TIER3_VERIFY=1.
+// NEURA_TIER3_VERIFY=1 or =code: the checks of the code and of its frames.
 bool verify_enabled();
+// NEURA_TIER3_VERIFY=1: the heap as well, after every inline allocation and
+// append, which costs a visit of the whole heap each time.
+bool verify_heap_enabled();
 
 // Runs the passes over a built `function` (the pipeline of tier3_passes.cpp:
 // fold and propagate, number values, analyse ranges, eliminate checks, hoist

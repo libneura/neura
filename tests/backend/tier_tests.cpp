@@ -247,6 +247,131 @@ NEURA_TEST(tier, hinted_blocks_proved_ahead_are_the_proofs_a_run_would_make) {
     }
 }
 
+// Checks every prepared plan against the image itself.
+void check_plans(const nvr::Image& image, const nvm::PreparedPlans& table, const std::string& name) {
+    using Tier = nvm::BlockPlan::Tier;
+    check_equal(table.first.size(), image.functions.size(), name + ": functions");
+    std::size_t at = 0;
+    std::size_t input = 0;
+    for (std::size_t f = 0; f < image.functions.size(); ++f) {
+        check_equal(table.first[f], at, name + ": a function's first plan");
+        for (const auto& block : image.functions[f].blocks) {
+            const auto& plan = table.plans.at(at++);
+            check(plan.decoded, name + ": decoded");
+            const auto exits = block.exits.size();
+            check_equal(std::size_t{plan.selector_lanes}, exits == 1 ? std::size_t{0} : std::size_t{nvr::selector_lanes(exits)},
+                        name + ": selector lanes");
+            check_equal(plan.first_input, input, name + ": first input");
+            std::vector<std::pair<std::uint32_t, std::uint32_t>> lanes;
+            for (std::uint32_t i = 0; i < block.inputs.size(); ++i) {
+                const auto count = nvr::lane_count(image.types[block.inputs[i].type]);
+                check_equal(std::size_t{table.input_lanes.at(input++)}, std::size_t{count}, name + ": lanes of an input");
+                for (std::uint32_t bit = 0; bit < count; ++bit) lanes.emplace_back(i, bit);
+            }
+            // Only a block that no proof can lift is out of the regions.
+            using Region = nvm::BlockPlan::RegionState;
+            check(plan.region_state == (plan.tier == Tier::Reference  ? Region::Settled
+                                        : plan.tier == Tier::Counting ? Region::Unknown
+                                                                      : Region::Counting),
+                  name + ": the state of a region");
+            const auto& graph = image.graphs[block.graph];
+            check_equal(plan.tier == Tier::Wired, graph.nodes.empty() && !graph.outputs.empty(), name + ": wired");
+            if (plan.tier != Tier::Wired) continue;
+            for (std::size_t lane = 0; lane < graph.outputs.size(); ++lane) {
+                const auto& source = table.wire_sources.at(plan.first_wire + lane);
+                check(std::pair(source.input, source.bit) == lanes.at(graph.outputs[lane]), name + ": the source of a wire");
+            }
+        }
+    }
+    check_equal(table.plans.size(), at, name + ": plans");
+    check_equal(table.input_lanes.size(), input, name + ": inputs");
+}
+
+// What prepared plans say of blocks that run by reference or are wired, which
+// a cache that lifts every block at once hardly uses.
+NEURA_TEST(tier, prepared_plans_serve_blocks_that_are_not_lifted) {
+    if (nvm::tier_ceiling() < 1) return;
+    std::uint64_t wired = 0;
+    for (const auto* name : {"computation", "collections", "closures", "control-and-updates", "recursive-enums"}) {
+        const auto image = build_program({program_path(environment, name)});
+        const auto reference = run_captured(image, tier_limits(0));
+        nvm::TierOptions options;
+        options.hint_after = options.search_after = std::numeric_limits<std::uint32_t>::max();
+        {
+            nvm::TierCache counting(image, options);
+            check_same_capture(run_captured(image, tier_limits(1, &counting)), reference, std::string(name) + " unlifted");
+            const auto steps = counting.statistics().steps;
+            check(steps.reference > 0, std::string(name) + " ran blocks by reference");
+            wired += steps.wired;
+        }
+        options.record_statistics = false;
+        for (const std::uint32_t tier : {1U, 2U}) {
+            nvm::TierCache cache(image, options);
+            cache.prepare_plans();
+            check_plans(image, *cache.prepared_plans(), name);
+            check_same_capture(run_captured(image, tier_limits(tier, &cache)), reference,
+                               std::string(name) + " prepared, unlifted, tier " + std::to_string(tier));
+        }
+    }
+    check(wired > 0, "the programs ran wired blocks");
+}
+
+// Prepared plans are where a run starts: its blocks still become due, are
+// lifted and get their regions.
+NEURA_TEST(tier, a_run_with_prepared_plans_reaches_the_higher_tiers) {
+    if (nvm::tier_ceiling() < 2) return;
+    const auto image = computation(environment);
+    auto options = eager();
+    options.region_after = 1;
+    options.record_statistics = false;
+    using Tier = nvm::BlockPlan::Tier;
+    for (const bool proved : {false, true}) {
+        const std::string label = proved ? "proved ahead" : "not proved ahead";
+        nvm::TierCache cache(image, options);
+        if (proved) cache.prove_hints(std::chrono::steady_clock::time_point::max());
+        cache.prepare_plans();
+        const auto made = cache.prepared_plans()->plans;
+        const auto& plans = cache.prepared_plans()->plans;
+        check(std::none_of(made.begin(), made.end(), [](const auto& plan) { return plan.region != nullptr; }),
+              label + ": no region before the run");
+        check_equal(std::any_of(made.begin(), made.end(), [](const auto& plan) { return plan.tier == Tier::Lifted; }), proved,
+                    label + ": lifted before the run");
+        (void)run_captured(image, tier_limits(2, &cache));
+        std::size_t lifted = 0;
+        std::size_t regions = 0;
+        for (std::size_t i = 0; i < plans.size(); ++i) {
+            lifted += made[i].tier == Tier::Counting && plans[i].tier == Tier::Lifted ? 1 : 0;
+            // Of the blocks the plans gave as lifted, where there are any.
+            regions += (made[i].tier == Tier::Lifted || !proved) && plans[i].region != nullptr ? 1 : 0;
+        }
+        // With every hint proved ahead there may be nothing left to lift.
+        check(proved || lifted > 0, label + ": the run lifted blocks of the prepared plans");
+        check(regions > 0, label + ": the run formed regions from the prepared plans");
+    }
+}
+
+NEURA_TEST(tier, plans_are_prepared_once_and_without_statistics) {
+    const auto image = computation(environment);
+    const auto refused = [](nvm::TierCache& cache) {
+        try {
+            cache.prepare_plans();
+        } catch (const std::logic_error&) {
+            return true;
+        }
+        return false;
+    };
+    nvm::TierCache recording(image, eager());
+    check(refused(recording) && recording.prepared_plans() == nullptr, "a cache that records statistics has no plans");
+    auto options = eager();
+    options.record_statistics = false;
+    nvm::TierCache cache(image, options);
+    cache.prepare_plans();
+    const auto* table = cache.prepared_plans();
+    check(refused(cache) && cache.prepared_plans() == table, "a second preparation");
+    check(cache.take_prepared_plans() == table, "the first plans are still there");
+    check(refused(cache) && cache.prepared_plans() == table, "a preparation after a run took the plans");
+}
+
 #if defined(__linux__)
 // As the server's zygote and its one-shot workers: each forked child finds
 // the plans as they were made, runs with them, and leaves the parent's as

@@ -408,7 +408,8 @@ public:
     // runs nothing itself. Call it before any run uses the cache, which must
     // not record statistics (those are taken from the plans a run decodes).
     // The plans depend on the image and the cache's options and settled
-    // proofs alone. How fast a run is may change, never what it does.
+    // proofs alone. How fast a run is may change, never what it does. Once
+    // per cache; a call that fails leaves the cache as it was.
     void prepare_plans();
     // The prepared plans, for the first caller in this process only, or
     // null. A run writes what it learns into its plans, so they serve one

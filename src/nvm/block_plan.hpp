@@ -68,7 +68,8 @@ struct WireSource {
 // image object (a run with another is refused) and one set of options, and
 // they hold nothing that depends on the processor, for native code enters a
 // plan only while a run goes on. They are published complete or not at all: a
-// cache whose preparation failed has none, and its runs decode as they go.
+// cache whose preparation failed has none, and its runs, the workers of the
+// server's zygote included, decode as they go.
 struct PreparedPlans {
     std::vector<BlockPlan> plans;
     // Where each function's plans start in `plans`.

@@ -113,6 +113,7 @@ struct SecretServices::State {
     }
 
     void release_all() {
+        if (buffers.empty()) return; // Writes nothing, so a forked worker keeps sharing the page.
         for (auto& [handle, buffer] : buffers) release(buffer);
         buffers.clear();
     }

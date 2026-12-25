@@ -1635,13 +1635,18 @@ void StandardServices::end_run() {
         close_native(t);
     }
     // Everything is closed. The next run may be another client's, and its
-    // handles must not tell how many this one opened and closed.
-    t.next_file = 1;
-    t.next_socket = 1;
-    t.next_tls = 1;
-    t.next_ebpf = 1;
-    t.native.next_arena = 1;
-    t.native.next_library = 1;
+    // handles must not tell how many this one opened and closed. A counter
+    // that never moved is only read: a forked worker shares its page with the
+    // process that made these services.
+    const auto restart = [](std::int64_t& next) {
+        if (next != 1) next = 1;
+    };
+    restart(t.next_file);
+    restart(t.next_socket);
+    restart(t.next_tls);
+    restart(t.next_ebpf);
+    restart(t.native.next_arena);
+    restart(t.native.next_library);
 }
 
 void StandardServices::leave_exchanges() { leave_fetches(*tables_); }

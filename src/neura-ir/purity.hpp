@@ -227,7 +227,14 @@ private:
     // Whether the analysis leaves values of `type` out: immutable, and
     // unable to hold a value of a tracked class.
     bool untracked(const IrType& type) const;
-    // The functions whose summaries a node applies, for the caller graph.
+    // Listed: UniquePointer's with_read and with_mut (Std.Core.Pointer) call
+    // their callback once, with the target, keep neither, and write only the
+    // owner's borrow count. Given a closure literal, such a call of `target`
+    // is that closure's body run on the pointer's target: the body, or
+    // no_symbol for any other call.
+    SymbolId lent_closure(const IrNode& call, SymbolId target) const;
+    // Every function whose summary a node applies, for the caller graph. One
+    // that is left out makes the result depend on the order of the walks.
     void callees(const IrNode& node, std::vector<SymbolId>& out) const;
     // The constructor chain an allocation of `cls` runs besides `init`.
     std::vector<SymbolId> construction(SymbolId cls, SymbolId init) const;

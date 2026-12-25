@@ -688,6 +688,18 @@ NEURA_TEST(structure, summaries_record_writes_through_reached_objects) {
                 "so its retention is unknown");
 }
 
+// The summary of a closure that borrows a pointer's target is applied to the
+// call that lends it, so the caller has to be walked again when it grows.
+NEURA_TEST(structure, a_lent_closure_counts_as_called) {
+    const auto program = prepared({summaries(environment) / "lent.nra"});
+    const PurityAnalysis purity(program);
+    // Every call writes the owner's borrow count. What only the closures do
+    // is the reason besides the writes.
+    const auto* outer = purity.summary(find_symbol(program, "outer"));
+    check(outer && outer->reason.has_value(), "outer does what the closures it lends to do");
+    check(outer->render.has_value(), "and rendering does not allow it");
+}
+
 // Every allocation counts as writing the fields of the soft-pointer cell, which
 // the runtime clears at the heap limit, so no pass moves a read of them across
 // an allocation; a body that allocates nothing writes none of them.

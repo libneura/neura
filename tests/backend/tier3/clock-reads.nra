@@ -1,0 +1,155 @@
+// Loops that run long enough for a request's clock to be read in them
+// (State::tier3_native_renew_room): one with more running integers and floats
+// than the machine has registers and no call, one with inline kernels, which
+// make steps of their own, one with turns of different lengths and one with
+// turns of five steps. The first
+// argument picks the loop, the second its turns.
+// tests/backend/tier3_return_tests.cpp runs it.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tier3ClockReads = module:program.Entry (
+    const Mask: int64 = 1048575;
+
+    let pressure = func(turns: int32) -> string {
+        let n0: int64 = 1;
+        let n1: int64 = 2;
+        let n2: int64 = 3;
+        let n3: int64 = 4;
+        let n4: int64 = 5;
+        let n5: int64 = 6;
+        let n6: int64 = 7;
+        let n7: int64 = 8;
+        let n8: int64 = 9;
+        let n9: int64 = 10;
+        let n10: int64 = 11;
+        let n11: int64 = 12;
+        let n12: int64 = 13;
+        let n13: int64 = 14;
+        let n14: int64 = 15;
+        let n15: int64 = 16;
+        let f0 = 1.5;
+        let f1 = 2.5;
+        let f2 = 3.5;
+        let f3 = 4.5;
+        let f4 = 5.5;
+        let f5 = 6.5;
+        let f6 = 7.5;
+        let f7 = 8.5;
+        let f8 = 9.5;
+        let f9 = 10.5;
+        let f10 = 11.5;
+        let f11 = 12.5;
+        let f12 = 13.5;
+        let f13 = 14.5;
+        let f14 = 15.5;
+        let f15 = 16.5;
+        for (let i = 0; i < turns; i++) {
+            n0 = (n0 * 3 + n1) & Mask;
+            n1 = (n1 * 3 + n2) & Mask;
+            n2 = (n2 * 3 + n3) & Mask;
+            n3 = (n3 * 3 + n4) & Mask;
+            n4 = (n4 * 3 + n5) & Mask;
+            n5 = (n5 * 3 + n6) & Mask;
+            n6 = (n6 * 3 + n7) & Mask;
+            n7 = (n7 * 3 + n8) & Mask;
+            n8 = (n8 * 3 + n9) & Mask;
+            n9 = (n9 * 3 + n10) & Mask;
+            n10 = (n10 * 3 + n11) & Mask;
+            n11 = (n11 * 3 + n12) & Mask;
+            n12 = (n12 * 3 + n13) & Mask;
+            n13 = (n13 * 3 + n14) & Mask;
+            n14 = (n14 * 3 + n15) & Mask;
+            n15 = (n15 * 3 + n0) & Mask;
+            f0 = f0 * 0.5 + f1;
+            f1 = f1 * 0.5 + f2;
+            f2 = f2 * 0.5 + f3;
+            f3 = f3 * 0.5 + f4;
+            f4 = f4 * 0.5 + f5;
+            f5 = f5 * 0.5 + f6;
+            f6 = f6 * 0.5 + f7;
+            f7 = f7 * 0.5 + f8;
+            f8 = f8 * 0.5 + f9;
+            f9 = f9 * 0.5 + f10;
+            f10 = f10 * 0.5 + f11;
+            f11 = f11 * 0.5 + f12;
+            f12 = f12 * 0.5 + f13;
+            f13 = f13 * 0.5 + f14;
+            f14 = f14 * 0.5 + f15;
+            f15 = f15 * 0.5 + f0;
+        }
+        let numbers = (n0 * 1) ^ (n1 * 3) ^ (n2 * 5) ^ (n3 * 7) ^ (n4 * 9) ^ (n5 * 11) ^ (n6 * 13) ^ (n7 * 15) ^ (n8 * 17) ^ (n9 * 19) ^ (n10 * 21) ^ (n11 * 23) ^ (n12 * 25) ^ (n13 * 27) ^ (n14 * 29) ^ (n15 * 31);
+        let bits: uint64 = 0;
+        bits = (bits << 3) ^ (bits >> 61) ^ f0.to_bits();
+        bits = (bits << 3) ^ (bits >> 61) ^ f1.to_bits();
+        bits = (bits << 3) ^ (bits >> 61) ^ f2.to_bits();
+        bits = (bits << 3) ^ (bits >> 61) ^ f3.to_bits();
+        bits = (bits << 3) ^ (bits >> 61) ^ f4.to_bits();
+        bits = (bits << 3) ^ (bits >> 61) ^ f5.to_bits();
+        bits = (bits << 3) ^ (bits >> 61) ^ f6.to_bits();
+        bits = (bits << 3) ^ (bits >> 61) ^ f7.to_bits();
+        bits = (bits << 3) ^ (bits >> 61) ^ f8.to_bits();
+        bits = (bits << 3) ^ (bits >> 61) ^ f9.to_bits();
+        bits = (bits << 3) ^ (bits >> 61) ^ f10.to_bits();
+        bits = (bits << 3) ^ (bits >> 61) ^ f11.to_bits();
+        bits = (bits << 3) ^ (bits >> 61) ^ f12.to_bits();
+        bits = (bits << 3) ^ (bits >> 61) ^ f13.to_bits();
+        bits = (bits << 3) ^ (bits >> 61) ^ f14.to_bits();
+        bits = (bits << 3) ^ (bits >> 61) ^ f15.to_bits();
+        return numbers.to_string() + " " + bits.to_string();
+    };
+
+    let kernels = func(turns: int32) -> string {
+        let text = "a text that is longer than sixty-four bytes, so that its hash makes more than one step.";
+        let total: uint64 = 0;
+        for (let i = 0; i < turns; i++) {
+            total = (total >> 1) + (text.hash_code() as uint64) + (i as uint64);
+        }
+        return total.to_string();
+    };
+
+    let uneven = func(turns: int32) -> string {
+        let total: int64 = 1;
+        for (let i = 0; i < turns; i++) {
+            if ((total & 1) == 0) {
+                total = total / 2 + 3;
+            } else if (total % 3 == 0) {
+                total = total * 5 + 1;
+            } else {
+                total = (total * 3 + 1) & Mask;
+            }
+        }
+        return total.to_string();
+    };
+
+    // Every turn is five steps, a divisor of one more than an interval.
+    let five = func(turns: int32) -> string {
+        let seen: List<int64> = new([1, 2]);
+        let total: int64 = 1;
+        for (let i = 0; i < turns; i++) {
+            if (total > 5) {
+                total = total - 3;
+            } else {
+                total = total + 7;
+            }
+            seen[0] = total;
+        }
+        return seen[0].to_string();
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last turns = result.value_or<int32>(int32s.parse(args[1]), 0);
+        if (args[0] == "pressure") {
+            console.print_line(pressure(turns));
+        } else if (args[0] == "kernels") {
+            console.print_line(kernels(turns));
+        } else if (args[0] == "five") {
+            console.print_line(five(turns));
+        } else {
+            console.print_line(uneven(turns));
+        }
+        return program.ExitCode.Ok;
+    };
+);

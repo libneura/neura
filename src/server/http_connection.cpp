@@ -209,16 +209,6 @@ private:
     Piece last_{Status::End};
 };
 
-std::string hex(std::size_t value) {
-    constexpr std::string_view digits = "0123456789abcdef";
-    std::string text;
-    do {
-        text.insert(text.begin(), digits[value % 16]);
-        value /= 16;
-    } while (value != 0);
-    return text;
-}
-
 // The response of one request, written to the connection as it is produced.
 class ConnectionWriter final : public ResponseWriter {
 public:
@@ -309,11 +299,11 @@ public:
             return result(status);
         }
         if (!chunked_) return result(stream_.write_all(bytes, deadline_));
-        std::string frame = hex(bytes.size());
-        frame += "\r\n";
-        frame.append(bytes);
-        frame += "\r\n";
-        return result(stream_.write_all(frame, deadline_));
+        std::array<char, 2 * sizeof(std::size_t) + 2> size; // In hexadecimal, and CRLF.
+        auto* end = std::to_chars(size.data(), size.data() + size.size() - 2, bytes.size(), 16).ptr;
+        *end++ = '\r';
+        *end++ = '\n';
+        return result(stream_.write_framed({size.data(), end}, bytes, "\r\n", deadline_));
     }
 
     StreamStatus finish() override {
@@ -392,14 +382,24 @@ ConnectionEnd serve_connection(ConnectionStream& stream, const BufferedResponder
 }
 
 ConnectionSession::ConnectionSession(const ConnectionLimits& limits, ConnectionClock::time_point now)
-    : limits_(limits), decoder_(limits.request) {
+    : limits_(&limits), decoder_(limits.request) {
+    begin_head(now);
+}
+
+void ConnectionSession::restart(const ConnectionLimits& limits, ConnectionClock::time_point now) {
+    limits_ = &limits;
+    decoder_.set_limits(limits.request); // begin_head() resets it.
+    unread_ = {};
+    pending_.clear();
+    rejection_ = 0;
+    after_response_ = false;
     begin_head(now);
 }
 
 void ConnectionSession::begin_head(ConnectionClock::time_point now) {
     decoder_.reset();
     body_start_.reset();
-    head_deadline_ = now + limits_.head_timeout;
+    head_deadline_ = now + limits_->head_timeout;
 }
 
 void ConnectionSession::received(std::size_t size) { unread_ = {buffer_.data(), size}; }
@@ -449,14 +449,14 @@ ConnectionEnd ConnectionSession::reject(ConnectionStream& stream) {
 std::optional<ConnectionEnd> ConnectionSession::serve_request(ConnectionStream& stream, const Responder& respond,
                                                               ConnectionClock::time_point now) {
     // S-8 runs from the end of the head.
-    const auto deadline = now + limits_.request_timeout;
+    const auto deadline = now + limits_->request_timeout;
     const auto& head = decoder_.head();
     if (head.expect_continue) {
         const auto sent = stream.write_all(continue_reply, deadline);
         if (sent != StreamStatus::Ready) return write_failure(sent);
     }
 
-    ConnectionBody body(stream, decoder_, buffer_, unread_, deadline, limits_, std::exchange(body_start_, {}));
+    ConnectionBody body(stream, decoder_, buffer_, unread_, deadline, *limits_, std::exchange(body_start_, {}));
     ConnectionWriter writer(stream, head.method == "HEAD", head.connection_close, deadline, pending_);
     {
         struct Finished {
@@ -464,7 +464,7 @@ std::optional<ConnectionEnd> ConnectionSession::serve_request(ConnectionStream& 
             ~Finished() {
                 if (notify) notify();
             }
-        } finished{limits_.response_finished};
+        } finished{limits_->response_finished};
         respond(head, body, writer, deadline);
 
         if (!writer.started()) {

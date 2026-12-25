@@ -10,7 +10,9 @@
 #include <atomic>
 #include <cerrno>
 #include <csignal>
+#include <cstdio>
 #include <ctime>
+#include <fstream>
 #include <future>
 #include <iostream>
 #include <latch>
@@ -456,6 +458,37 @@ void write_backpressure() {
     reader.ask("/small", "after a large response");
 }
 
+// A streamed body keeps its framing where the socket takes part of a piece:
+// of the size line, the bytes or the line's end.
+void streamed_backpressure() {
+    std::vector<string> pieces;
+    std::minstd_rand random(7);
+    for (const std::size_t size : {1, 15, 16, 255, 256, 4096, 70'000, 3'000'000}) pieces.emplace_back(size, 'a');
+    for (int i = 0; i < 3000; ++i) pieces.emplace_back(random() % 3000 + 1, static_cast<char>('b' + i % 20));
+    string wanted = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+    for (const auto& piece : pieces) {
+        std::array<char, 24> line;
+        const auto length = std::snprintf(line.data(), line.size(), "%zx\r\n", piece.size());
+        wanted.append(line.data(), static_cast<std::size_t>(length)).append(piece).append("\r\n");
+    }
+    wanted += "0\r\n\r\n";
+    Server server([&](const RequestHead&, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        if (writer.start(200, {}, std::nullopt) != StreamStatus::Ready) return;
+        for (const auto& piece : pieces) {
+            if (writer.write(piece) != StreamStatus::Ready) return;
+        }
+        (void)writer.finish();
+    });
+    for (const int buffer : {0, 2048}) {
+        const Client reader(server.port(), buffer);
+        reader.send(get("/stream"));
+        if (buffer != 0) std::this_thread::sleep_for(50ms);
+        reader.expect(wanted, "a streamed response");
+        reader.send(get("/stream"));
+        reader.expect(wanted, "the next streamed response");
+    }
+}
+
 void failures_and_closes() {
     Server server([](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
         if (head.target == "/throw") throw std::runtime_error("the handler failed on purpose");
@@ -513,6 +546,17 @@ void head_timeouts() {
     busy.ask("/three", "a connection within its time was closed");
     check(busy.rest().empty(), "an idle keep-alive connection was not closed");
 
+    // A first byte late in that time does not begin it again.
+    {
+        const Client late(server.port());
+        const auto opened = ConnectionClock::now();
+        std::this_thread::sleep_for(120ms);
+        late.send("G");
+        check(late.rest().empty(), "a head begun late was answered");
+        const auto waited = ConnectionClock::now() - opened;
+        check(waited >= 190ms && waited < 310ms, "a head begun late was closed at the wrong time");
+    }
+
     // Bytes that trickle in earn a head no more time, whatever connections
     // begin their wait meanwhile.
     const Client trickle(server.port());
@@ -529,6 +573,227 @@ void head_timeouts() {
 
 // Connections that come and go, some abruptly, while requests run: a response
 // must never reach another connection, whichever descriptor it got.
+// Idle connections hold no buffer; the loop lends its few to those with a
+// request, and nothing of one connection is seen by the next that has it.
+void lent_buffers() {
+    ListenerLimits limits;
+    limits.connections = 4096;
+    // The whole request as the handler sees it.
+    const Responder mirror = [](const RequestHead& head, RequestBody& body, ResponseWriter& writer,
+                                ConnectionClock::time_point) {
+        if (head.target == "/leave") return answer(writer, "left"); // Its body unread.
+        string seen = head.method + " " + head.target;
+        for (const auto& [name, value] : head.headers) seen += "|" + name + "=" + value;
+        for (;;) {
+            const auto piece = body.read();
+            if (piece.status == RequestBody::Status::End) break;
+            if (piece.status != RequestBody::Status::Data) return;
+            seen += "|" + string(piece.data);
+        }
+        answer(writer, seen);
+    };
+    const auto plain = [&](const Client& client, string_view target) {
+        client.send(get(target));
+        client.expect(ok("GET " + string(target) + "|host=test"), "a request after another connection's");
+    };
+
+    Server server(mirror, 1, limits);
+    {
+        // Each of these leaves something in the one buffer in use: part of a
+        // line, of a field, of a body, of a chunk, or a pipelined request.
+        const string secret = "s3cret";
+        const std::array<string, 6> left{
+            "GET /" + secret,
+            "GET / HTTP/1.1\r\nHost: " + secret + "\r\nX-Token: " + secret,
+            "GET / HTTP/1.1\r\nHost: " + secret + "\r\nX-Token: " + secret + "\r\n\r",
+            "POST /leave HTTP/1.1\r\nHost: test\r\nContent-Length: 90\r\n\r\n" + secret,
+            "POST /leave HTTP/1.1\r\nHost: test\r\nTransfer-Encoding: chunked\r\n\r\n40\r\n" + secret,
+            get("/a", true) + get("/" + secret) + secret,
+        };
+        const Client patient(server.port());
+        for (const auto& bytes : left) {
+            Client gone(server.port());
+            gone.send(bytes);
+            if (bytes.starts_with("POST")) gone.expect(ok("left"), "a body left unread");
+            std::this_thread::sleep_for(5ms);
+            gone.finish_writes();
+            (void)gone.rest();
+            plain(patient, "/next");
+            const Client fresh(server.port());
+            // A head in two parts, which the second part alone would not complete.
+            fresh.send("GET /fresh HTTP/1.1\r\nHo");
+            std::this_thread::sleep_for(1ms);
+            plain(patient, "/between");
+            fresh.send("st: test\r\n\r\n");
+            fresh.expect(ok("GET /fresh|host=test"), "a head in two parts");
+        }
+        server.wait_until([](const auto& stats) { return stats.connections == 1; }, "a closed connection stayed");
+        check(server.stats().exchanges <= 3, "connections one after another did not share a buffer");
+    }
+
+    // Many at once, each head and body in pieces between those of the others.
+    std::vector<std::future<void>> threads;
+    for (unsigned t = 0; t < 4; ++t) {
+        threads.push_back(std::async(std::launch::async, [&, t] {
+            std::minstd_rand random(t + 1);
+            std::vector<Client> clients;
+            for (int i = 0; i < 50; ++i) clients.emplace_back(server.port());
+            for (int round = 0; round < 20; ++round) {
+                std::vector<string> requests, answers;
+                for (std::size_t i = 0; i < clients.size(); ++i) {
+                    const string name = std::to_string(t) + "-" + std::to_string(i) + "-" + std::to_string(round);
+                    const string body(random() % 40 + 1, static_cast<char>('a' + (i + t) % 26));
+                    requests.push_back("POST /" + name + " HTTP/1.1\r\nHost: h" + name + "\r\nX-Name: " + name +
+                                       "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body);
+                    answers.push_back("POST /" + name + "|host=h" + name + "|x-name=" + name +
+                                      "|content-length=" + std::to_string(body.size()) + "|");
+                }
+                std::vector<std::size_t> sent(clients.size());
+                for (std::size_t open = clients.size(); open != 0;) {
+                    const auto i = random() % clients.size();
+                    const auto left = requests[i].size() - sent[i];
+                    if (left == 0) continue;
+                    // The body whole: its pieces would show in the answer.
+                    const auto head = requests[i].find("\r\n\r\n") + 4;
+                    const auto count = sent[i] >= head ? left : std::min<std::size_t>(random() % 60 + 1, head - sent[i]);
+                    clients[i].send(string_view(requests[i]).substr(sent[i], count));
+                    if ((sent[i] += count) == requests[i].size()) --open;
+                }
+                for (std::size_t i = 0; i < clients.size(); ++i) {
+                    const auto body = requests[i].substr(requests[i].find("\r\n\r\n") + 4);
+                    clients[i].expect(ok(answers[i] + body), "a request in pieces beside others");
+                }
+            }
+        }));
+    }
+    for (auto& thread : threads) thread.get();
+
+    // Idle ones hold none, and what a burst needed is freed.
+    std::vector<Client> idle;
+    for (int i = 0; i < 600; ++i) {
+        idle.emplace_back(server.port());
+        idle.back().send("GET /");
+    }
+    server.wait_until([](const auto& stats) { return stats.exchanges >= 600; }, "a begun head has no buffer");
+    for (const auto& client : idle) client.send("i HTTP/1.1\r\nHost: test\r\n\r\n");
+    for (const auto& client : idle) client.expect(ok("GET /i|host=test"), "one of a burst");
+    server.wait_until([](const auto& stats) { return stats.exchanges <= 16; }, "idle connections kept buffers");
+    check(server.stats().connections >= 600, "the idle connections are gone");
+    for (const auto& client : idle) plain(client, "/again");
+}
+
+// A loop whose spare buffers are lent again while it frees them sleeps.
+void lending_while_freeing() {
+    constexpr std::size_t count = 400;
+    ListenerLimits limits;
+    limits.connections = 2 * count;
+    Server server([](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        answer(writer, head.target);
+    }, 1, limits);
+    std::vector<Client> clients;
+    for (std::size_t i = 0; i < count; ++i) clients.emplace_back(server.port());
+    for (int round = 0; round < 3; ++round) {
+        for (const auto& client : clients) client.send("GET /a HTTP/1.1\r\n");
+        server.wait_until([](const auto& stats) { return stats.exchanges >= count; }, "too few buffers");
+        for (const auto& client : clients) client.send("Host: test\r\n\r\n");
+        for (const auto& client : clients) client.expect(ok("/a"), "in a burst");
+        server.wait_until([](const auto& stats) { return stats.exchanges < count; }, "no buffer was freed");
+        for (const auto& client : clients) client.send("GET /b HTTP/1.1\r\n"); // Each holds one again.
+        server.wait_until([](const auto& stats) { return stats.exchanges >= count; }, "too few buffers");
+        const auto used = [] {
+            timespec time{};
+            ::clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &time);
+            return std::chrono::seconds(time.tv_sec) + std::chrono::nanoseconds(time.tv_nsec);
+        };
+        const auto before = used();
+        std::this_thread::sleep_for(300ms);
+        check(used() - before < 100ms, "a loop with nothing to do ran");
+        for (const auto& client : clients) client.send("Host: test\r\n\r\n");
+        for (const auto& client : clients) client.expect(ok("/b"), "after the wait");
+        server.wait_until([](const auto& stats) { return stats.exchanges <= 16; }, "buffers stayed after a burst");
+    }
+    // Some are lent while others are being freed: fewer are left than were to be freed.
+    for (std::size_t some = 40; some < count; some += 24) {
+        for (const auto& client : clients) client.send("GET /a HTTP/1.1\r\n");
+        server.wait_until([](const auto& stats) { return stats.exchanges >= count; }, "too few buffers");
+        for (const auto& client : clients) client.send("Host: test\r\n\r\n");
+        for (const auto& client : clients) client.expect(ok("/a"), "in a burst");
+        server.wait_until([](const auto& stats) { return stats.exchanges < count; }, "no buffer was freed");
+        for (std::size_t i = 0; i < some; ++i) clients[i].send("GET /b HTTP/1.1\r\n");
+        server.wait_until([&](const auto& stats) { return stats.exchanges <= some + 16; }, "buffers stayed beside others");
+        std::this_thread::sleep_for(5ms);
+        check(server.stats().exchanges >= some, "more buffers were freed than were spare");
+        for (std::size_t i = 0; i < some; ++i) clients[i].send("Host: test\r\n\r\n");
+        for (std::size_t i = 0; i < some; ++i) clients[i].expect(ok("/b"), "beside the freeing");
+        server.wait_until([](const auto& stats) { return stats.exchanges <= 16; }, "buffers stayed after a burst");
+    }
+}
+
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define NEURA_TEST_SANITIZED 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
+#define NEURA_TEST_SANITIZED 1
+#endif
+#endif
+
+// Of this process, its share of what it has mapped.
+std::size_t resident_kib() {
+    std::ifstream rollup("/proc/self/smaps_rollup");
+    for (string line; std::getline(rollup, line);) {
+        if (line.starts_with("Pss:")) return std::stoul(line.substr(4));
+    }
+    throw std::runtime_error("no resident size");
+}
+
+// Bursts of requests on connections that stay leave no more memory each time,
+// though the loop has another thread for each.
+void memory_after_bursts() {
+    constexpr std::size_t count = 1200;
+    rlimit files{};
+    check(::getrlimit(RLIMIT_NOFILE, &files) == 0, "no descriptor limit");
+    if (files.rlim_cur < 2 * count + 100) {
+        files.rlim_cur = files.rlim_max;
+        check(files.rlim_max >= 2 * count + 100 && ::setrlimit(RLIMIT_NOFILE, &files) == 0, "too few descriptors");
+    }
+    ListenerLimits limits;
+    limits.connections = 2 * count;
+    Server server([](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        if (head.target == "/long") std::this_thread::sleep_for(5ms); // The loop goes to another thread.
+        answer(writer, head.target);
+    }, 1, limits);
+    std::vector<Client> clients;
+    for (std::size_t i = 0; i < count; ++i) clients.emplace_back(server.port());
+    server.wait_until([](const auto& stats) { return stats.connections == count; }, "not all connected");
+    const auto start = resident_kib();
+    const auto settled = [&] {
+        server.wait_until([](const auto& stats) { return stats.exchanges <= 16; }, "buffers stayed after a burst");
+        std::this_thread::sleep_for(30ms);
+    };
+    const string field = "X-Long: " + string(3000, 'x') + "\r\n\r\n";
+    const auto burst = [&] {
+        for (std::size_t i = 0; i < count; ++i) {
+            clients[i].send(string("GET ") + (i == 0 ? "/long" : "/short") + " HTTP/1.1\r\nHost: test\r\n" + field);
+        }
+        for (std::size_t i = 0; i < count; ++i) clients[i].expect(ok(i == 0 ? "/long" : "/short"), "in a burst");
+        settled();
+    };
+    burst();
+    const auto before = resident_kib();
+    for (int i = 0; i < 12; ++i) burst();
+    const auto after = resident_kib();
+    clients.clear();
+    server.wait_until([](const auto& stats) { return stats.connections == 0; }, "a closed connection stayed");
+    const auto closed = resident_kib();
+#ifndef NEURA_TEST_SANITIZED // Those keep freed memory on purpose.
+    const auto sizes = std::to_string(start) + ", " + std::to_string(before) + ", " + std::to_string(after) + ", " + std::to_string(closed) + " KiB";
+    check(after < before + 8 * 1024 && closed < before + 8 * 1024, "memory grew with the bursts: " + sizes);
+    check(before < start + 12 * 1024, "memory stayed after a burst: " + sizes);
+#else
+    (void)start, (void)before, (void)after, (void)closed;
+#endif
+}
+
 void churn() {
     std::atomic<unsigned> count{0};
     Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
@@ -969,6 +1234,15 @@ void busy_loops_share() {
         check(problem.empty(), problem);
         check(!crossed, "two requests of a connection ran at once");
         check(server.stats().connections == 2 * active, "a moved connection was miscounted");
+        // Those that moved with their buffer give it back to the loop they went to.
+        for (int round = 0; round < 2; ++round) {
+            for (int i = round * 80; i < 80; ++i) clients.emplace_back(server.port());
+            for (const auto& client : clients) client.send("GET /warm HTTP/1.1\r\n");
+            server.wait_until([&](const auto& stats) { return stats.exchanges >= clients.size(); }, "too few buffers");
+            for (const auto& client : clients) client.send("Host: test\r\n\r\n");
+            for (const auto& client : clients) client.expect(ok("/warm"), "after a move");
+            server.wait_until([](const auto& stats) { return stats.exchanges <= 2 * 16; }, "a buffer stayed after a move");
+        }
     }
 }
 
@@ -977,6 +1251,8 @@ void busy_loops_share() {
 using neura::platform::Waited;
 using neura::platform::WaitPoint;
 using neura::platform::wait_descriptor;
+using neura::platform::DescriptorWait;
+using neura::platform::wait_descriptors;
 
 class Event {
 public:
@@ -1143,6 +1419,132 @@ void timeouts_without_threads() {
     busy.expect(ok("/busy"), "the long request");
     again.ask("/again", "descriptors that are used again");
     again.ask("/closed", "a descriptor that is not open");
+}
+
+// A request waits for any of several descriptors, or for the time alone. Those
+// that did not end a wait may report later: neither the next wait of one kind
+// nor the next request of the connection takes that for its own.
+void waits_for_several() {
+    std::vector<Event> events(6);
+    std::atomic<std::uint64_t> woken{0};
+    const auto any = [&](std::span<const DescriptorWait> waits, std::chrono::milliseconds time) {
+        const auto result = wait_descriptors(waits, ConnectionClock::now() + time);
+        ++woken;
+        return result;
+    };
+    Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        std::string seen;
+        if (head.target == "/any") {
+            std::vector<DescriptorWait> waits;
+            for (const auto& event : events) waits.push_back({event.get(), POLLIN});
+            const auto end = ConnectionClock::now() + 10s;
+            while (seen.size() < events.size() && ConnectionClock::now() < end) {
+                check(any(waits, 10s) == Waited::Ready, "a wait for several descriptors timed out");
+                for (std::size_t i = 0; i < events.size(); ++i) {
+                    if (events[i].take()) seen += static_cast<char>('0' + i);
+                }
+            }
+        } else if (head.target == "/late") {
+            const Event first, second;
+            const std::array waits{DescriptorWait{first.get(), POLLIN}, DescriptorWait{second.get(), POLLIN}};
+            const auto start = ConnectionClock::now();
+            check(any(waits, 30ms) == Waited::TimedOut, "a wait for several was ready without an event");
+            check(any({}, 30ms) == Waited::TimedOut, "a wait for the time alone was ready");
+            const auto took = ConnectionClock::now() - start;
+            check(took >= 58ms && took < 3s, "a wait for several ended at the wrong time");
+            first.add();
+            second.add();
+            check(any(waits, 5s) == Waited::Ready, "descriptors that had timed out were not waited for again");
+        } else if (head.target == "/stale") {
+            // The second of two reports while the request waits for another descriptor alone.
+            const Event first, second, other;
+            const std::array waits{DescriptorWait{first.get(), POLLIN}, DescriptorWait{second.get(), POLLIN}};
+            first.add();
+            check(any(waits, 5s) == Waited::Ready, "a wait for one of two timed out");
+            second.add();
+            check(!wait_for(other.get(), POLLIN, 30ms), "a wait for one descriptor took another's event");
+        } else if (head.target == "/closed") {
+            const Event open;
+            const std::array waits{DescriptorWait{open.get(), POLLIN}, DescriptorWait{1 << 20, POLLIN}};
+            check(any(waits, 5s) == Waited::NotHere, "a wait for several with no descriptor");
+            open.add();
+            check(wait_for(open.get(), POLLIN, 5s), "a descriptor whose wait had failed");
+        } else if (head.target == "/thread") {
+            before_blocking();
+            check(any({}, 5s) == Waited::NotHere, "a wait took a thread's request away");
+        }
+        answer(writer, head.target + seen);
+    });
+    const Client client(server.port());
+    const Client other(server.port());
+    client.send(get("/any") + get("/after"));
+    std::string expected = "/any";
+    for (const int next : {4, 0, 5, 1, 3, 2}) {
+        const auto before = woken.load();
+        events[static_cast<std::size_t>(next)].add();
+        server.wait_until([&](const auto&) { return woken > before; }, "an event did not end the wait");
+        other.ask("/other", "beside a wait for several");
+        expected += std::to_string(next);
+    }
+    client.expect(ok(expected) + ok("/after"), "a wait for several");
+    check(server.stats().handed_over == 0, "a wait for several gave its loop away");
+    for (int round = 0; round < 5; ++round) {
+        for (const char* target : {"/late", "/stale", "/closed", "/other"}) client.ask(target, "waits for several");
+    }
+    client.ask("/thread", "a wait for several after blocking");
+}
+
+// A descriptor of an earlier wait reports when its connection is idle and the
+// buffer and run state it had serve another connection's wait. After a wait
+// that timed out nothing is watched any more; after one that another
+// descriptor ended, the rest still are.
+void late_reports() {
+    std::vector<Event> earlier(4);
+    const Event own;
+    std::atomic<int> woken{0};
+    const Responder respond = [&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        if (head.target == "/earlier") {
+            const std::array timed_out{DescriptorWait{earlier[0].get(), POLLIN}, DescriptorWait{earlier[1].get(), POLLIN}};
+            check(wait_descriptors(timed_out, ConnectionClock::now() + 20ms) == Waited::TimedOut, "a wait without an event was ready");
+            const Event ready;
+            ready.add();
+            const std::array ended{DescriptorWait{ready.get(), POLLIN}, DescriptorWait{earlier[2].get(), POLLIN},
+                                   DescriptorWait{earlier[3].get(), POLLIN}};
+            check(wait_descriptors(ended, ConnectionClock::now() + 5s) == Waited::Ready, "a wait with an event timed out");
+        } else if (head.target == "/several" || head.target == "/one") {
+            const Event silent;
+            const std::array waits{DescriptorWait{own.get(), POLLIN}, DescriptorWait{silent.get(), POLLIN}};
+            const auto how = head.target == "/one" ? wait_descriptor(own.get(), POLLIN, ConnectionClock::now() + 10s)
+                                                   : wait_descriptors(waits, ConnectionClock::now() + 10s);
+            ++woken;
+            check(how == Waited::Ready && own.take(), "a wait ended without its event");
+        }
+        answer(writer, head.target);
+    };
+    for (const char* target : {"/several", "/one"}) {
+        // Until the second connection has had the first one's buffer, which that gives back once it has been idle for a while.
+        bool shared = false;
+        for (auto idle = 300ms; !shared && idle < 5s; idle *= 2) {
+            Server server(respond);
+            const Client first(server.port());
+            const Client second(server.port());
+            first.ask("/earlier", "a request of two waits for several");
+            std::this_thread::sleep_for(idle);
+            const auto suspended = server.stats().suspended;
+            woken = 0;
+            second.send(get(target));
+            server.wait_until([&](const auto& stats) { return stats.suspended > suspended; }, "the request did not wait");
+            shared = server.stats().exchanges == 1;
+            for (const auto& event : earlier) event.add();
+            std::this_thread::sleep_for(20ms);
+            check(woken == 0, "an earlier wait's event ended another connection's wait");
+            own.add();
+            second.expect(ok(target), "a wait beside an earlier one's events");
+            for (auto& event : earlier) check(event.take(), "an event was taken");
+            first.ask("/after", "after a late event");
+        }
+        check(shared, "the connections did not share a buffer");
+    }
 }
 
 // Requests take turns on a stack each while their exceptions are thrown, held
@@ -1389,8 +1791,12 @@ int main(int argc, char** argv) {
         {"many blocking requests", many_blocking_requests},
         {"request bodies", request_bodies},
         {"write backpressure", write_backpressure},
+        {"streamed backpressure", streamed_backpressure},
         {"failures and closes", failures_and_closes},
         {"head timeouts", head_timeouts},
+        {"lent buffers", lent_buffers},
+        {"lending while freeing", lending_while_freeing},
+        {"memory after bursts", memory_after_bursts},
         {"churn", churn},
         {"bounded threads and slots", bounded_threads_and_slots},
         {"shutdown", shutdown},
@@ -1404,6 +1810,8 @@ int main(int argc, char** argv) {
         {"waits without threads", waits_without_threads},
         {"new requests beside resumed ones", new_requests_beside_resumed_ones},
         {"timeouts without threads", timeouts_without_threads},
+        {"waits for several", waits_for_several},
+        {"late reports", late_reports},
         {"exceptions across waits", exceptions_across_waits},
         {"waits after blocking", waits_after_blocking},
         {"handing over between requests", handing_over_between_requests},
@@ -1417,8 +1825,9 @@ int main(int argc, char** argv) {
         request_stacks = stacks;
         for (const auto& [name, run] : cases) {
             if (name.find(only) == string_view::npos) continue;
-            // These two are about the loop that is not given away.
-            if (!stacks && (name == "waits without threads" || name == "timeouts without threads")) continue;
+            // These are about the loop that is not given away.
+            if (!stacks && (name == "waits without threads" || name == "timeouts without threads" ||
+                            name == "waits for several" || name == "late reports")) continue;
             try {
                 run();
             } catch (const std::exception& error) {

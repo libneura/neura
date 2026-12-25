@@ -775,6 +775,14 @@ private:
             return from_u(w, 0, umax(m));
         }
         case Op::Lift: return lifted(in, node);
+        case Op::TextRun: {
+            // The index, or one after it up to the end.
+            const auto index = operand(in.operands[2], node);
+            const auto end = operand(in.operands[3], node);
+            if (index.bottom || end.bottom) return index.bottom ? index : end;
+            if (declared_width(f_, in.operands[2]) != w || declared_width(f_, in.operands[3]) != w) return top(w);
+            return meet(join(index, end), top(w), w);
+        }
         default: return top(w);
         }
         (void)id;

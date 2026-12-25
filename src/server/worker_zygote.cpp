@@ -106,6 +106,11 @@ bool send_all(int descriptor, const void* data, std::size_t size) {
 void release_free_memory() {
 #ifdef __GLIBC__
     ::malloc_trim(0);
+    // glibc sorts the chunks this leaves when it next serves a large block,
+    // which writes to each of them. Have it do so here, once, and not in
+    // every worker, whose heap asks for such a block at the start of its run.
+    void* volatile block = std::malloc(std::size_t{1} << 20); // Volatile, or the compiler drops the pair.
+    std::free(block);
 #endif
 }
 // Whether this build runs under a sanitizer, whose reports find a function
@@ -338,14 +343,16 @@ int run_worker_zygote(const WorkerOptions& options) {
                 ::dup2(channel, worker_channel_descriptor);
                 ::close(channel);
                 ::prctl(PR_SET_NAME, "neura-worker", 0, 0, 0);
+                // A worker that ends after its request need not reuse what it
+                // frees. A reusable one must, so it keeps glibc's allocator.
+                // Before the worker's first allocation: glibc would serve that
+                // from the zygote's free lists, whose pages it writes.
+                const bool activated = arena && options.activate_arena(capacity);
                 auto worker_options = options;
                 worker_options.leaves_at_once = true;
                 // The host's socketpair is SOCK_NONBLOCK on both ends.
                 worker_options.channel_nonblocking = true;
                 worker_options.refuse_assign = (flags & ZygoteClient::refuse_assign_flag) != 0;
-                // A worker that ends after its request need not reuse what it
-                // frees. A reusable one must, so it keeps glibc's allocator.
-                const bool activated = arena && options.activate_arena(capacity);
                 int status = 1;
                 try {
                     status = serve_assignment(worker_options, *prepared, tiers ? &*tiers : nullptr);

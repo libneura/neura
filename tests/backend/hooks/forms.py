@@ -35,9 +35,13 @@ MODES = [
     ('tier 0', ['--tier=0'], {}),
     ('tier 1', ['--tier=1'], {}),
     ('tier 2', ['--tier=2'], {}),
-    ('jit', ['--jit=on'], {}),
-    ('jit, eager, shadow', ['--jit=on'], {'NEURA_TIER_EAGER': '1', 'NEURA_TIER_CHECK': '2'}),
 ]
+# Windows has no JIT, and --jit=on is refused there.
+if os.name != 'nt':
+    MODES += [
+        ('jit', ['--jit=on'], {}),
+        ('jit, eager, shadow', ['--jit=on'], {'NEURA_TIER_EAGER': '1', 'NEURA_TIER_CHECK': '2'}),
+    ]
 
 WRITE_FIELD = 'exit state write-field immediate 0 arguments [ slot:13:19 slot:8:44 slot:9:45 ]'
 WRITE_COMPONENT = 'exit state write-component immediate 0 arguments [ slot:15:205 slot:3:206 slot:8:214 slot:9:215 ]'
@@ -100,7 +104,7 @@ def next_constant(listing):
 def main():
     failures = []
     with tempfile.TemporaryDirectory() as scratch:
-        scratch = pathlib.Path(scratch)
+        scratch = pathlib.Path(scratch).resolve()
         base_listing = scratch / 'hooks030.nvra'
         run(['disassemble', RELEASED, '-o', base_listing], check=True)
         base = base_listing.read_text(encoding='utf-8')
@@ -120,7 +124,8 @@ def main():
         def modes(name, image, status, expected):
             for mode, options, env in MODES:
                 result = run(['run', *options, image], env=env)
-                text = result.stdout + result.stderr.replace(str(image), 'IMAGE')
+                # A trap names the image with '/' on every host.
+                text = result.stdout + result.stderr.replace(str(image), 'IMAGE').replace(image.as_posix(), 'IMAGE')
                 if result.returncode != status or expected not in text:
                     failures.append(f'{name}, {mode}: expected status {status} and "{expected}", got '
                                     f'{result.returncode}: {text.strip()}')

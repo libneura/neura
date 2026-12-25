@@ -95,6 +95,15 @@ public:
     }
     // Ready means the whole input was sent. A failure can follow a partial write.
     virtual StreamStatus write_all(std::string_view input, ConnectionClock::time_point deadline) = 0;
+    // As write_all() of the three one after another, in one piece: for a body
+    // between its framing. The default joins them first.
+    virtual StreamStatus write_framed(std::string_view before, std::string_view body, std::string_view after,
+                                      ConnectionClock::time_point deadline) {
+        std::string whole;
+        whole.reserve(before.size() + body.size() + after.size());
+        whole.append(before).append(body).append(after);
+        return write_all(whole, deadline);
+    }
     virtual void close_after_response() = 0;
 };
 
@@ -270,10 +279,18 @@ public:
         Failed,    // Close without an answer.
     };
 
-    // `limits` outlives the session. The first head's deadline runs from `now`.
+    // `limits` outlives the session's use of them. The first head's deadline runs from `now`.
     ConnectionSession(const ConnectionLimits& limits, ConnectionClock::time_point now);
     ConnectionSession(const ConnectionSession&) = delete;
     ConnectionSession& operator=(const ConnectionSession&) = delete;
+
+    // Makes the session that of another connection, as if constructed anew:
+    // nothing received or written before can be read through it. Only its
+    // memory stays.
+    void restart(const ConnectionLimits& limits, ConnectionClock::time_point now);
+    // Whether it holds nothing but the deadline of a head of which no byte
+    // has come: restart() with the same head_started() then loses nothing.
+    bool untouched() const { return unread_.empty() && decoder_.untouched(); }
 
     // Decodes the bytes received so far; never reads or waits. The caller
     // closes the connection (HeadTimeout) once head_deadline() has passed
@@ -283,7 +300,7 @@ public:
     void received(std::size_t size);                  // 1 to input_space().size() bytes now stored there.
     ConnectionEnd end_of_input();                     // The client closed while a head was awaited.
     ConnectionClock::time_point head_deadline() const { return head_deadline_; }
-    ConnectionClock::time_point head_started() const { return head_deadline_ - limits_.head_timeout; }
+    ConnectionClock::time_point head_started() const { return head_deadline_ - limits_->head_timeout; }
     // Whether a response has been written and no byte of the next head received.
     bool after_response() const { return after_response_; }
 
@@ -308,7 +325,7 @@ public:
 private:
     void begin_head(ConnectionClock::time_point now);
 
-    const ConnectionLimits& limits_;
+    const ConnectionLimits* limits_;
     RequestDecoder decoder_;
     ConnectionClock::time_point head_deadline_;
     std::string_view unread_; // Within buffer_.

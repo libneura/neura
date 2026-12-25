@@ -128,6 +128,11 @@ private:
     // wait timeout is in milliseconds. Zero never blocks and -1 waits
     // without a clock limit.
     void check(int timeout_ms, std::optional<std::uint64_t> only = std::nullopt);
+    void check_sources(int timeout_ms, std::optional<std::uint64_t> only, IoBackend backend);
+    // Waits as wait() does, but on the event loop that serves the run, whose
+    // thread is free meanwhile. False when it did not: there is no such loop,
+    // something may be ready, or only a wait on this thread sees all of it.
+    bool wait_on_event_loop(std::optional<std::int64_t> clock_deadline);
     void advance_ready(Entry& entry, bool ready, std::optional<std::int64_t>& now, bool cancellation_probe);
     std::vector<Done> collect();
 

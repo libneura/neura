@@ -166,7 +166,33 @@ void Assembler::encode(const Encoding& e, unsigned reg, const RawRm& rm) {
                                (e.rm_byte && !rm.memory && rm.reg >= 4 && rm.reg < 8);
     if (rex != 0 || byte_register) byte(static_cast<std::uint8_t>(0x40 | rex));
     for (unsigned i = 0; i < e.length; ++i) byte(e.opcode[i]);
+    operand(e, reg, rm);
+}
 
+// The three-byte VEX prefix (128-bit or scalar), the opcode and the operands:
+// `map` is 2 for 0F38 and 3 for 0F3A, `pp` 3 for F2, and `v` the register of
+// the second operand (0 when there is none, which encodes as 1111).
+void Assembler::vex(const Encoding& e, unsigned map, unsigned pp, unsigned reg, unsigned v, const RawRm& rm) {
+    unsigned extend = (reg >> 3) << 2;
+    if (rm.memory) {
+        const Mem& m = rm.mem;
+        require(m.index != static_cast<std::int8_t>(rsp.n), "rsp cannot be an index");
+        require(!m.rip || (m.base < 0 && m.index < 0), "a RIP-relative operand has no registers");
+        if (m.index >= 0) extend |= (static_cast<unsigned>(m.index) >> 3) << 1;
+        if (m.base >= 0) extend |= static_cast<unsigned>(m.base) >> 3;
+    } else {
+        extend |= rm.reg >> 3U;
+    }
+    byte(0xC4);
+    // R, X and B are inverted, and so is vvvv.
+    byte(static_cast<std::uint8_t>(((~extend & 7U) << 5) | map));
+    byte(static_cast<std::uint8_t>((e.w ? 0x80U : 0U) | ((~v & 15U) << 3) | pp));
+    for (unsigned i = 0; i < e.length; ++i) byte(e.opcode[i]);
+    operand(e, reg, rm);
+}
+
+// The ModRM byte, the SIB byte and the displacement.
+void Assembler::operand(const Encoding& e, unsigned reg, const RawRm& rm) {
     const unsigned field = (reg & 7U) << 3;
     if (!rm.memory) {
         byte(static_cast<std::uint8_t>(0xC0 | field | (rm.reg & 7U)));
@@ -488,6 +514,19 @@ void Assembler::cqo() {
     byte(0x99);
 }
 
+void Assembler::rorx(Size size, Gpr to, const Rm& from, Imm8 count) {
+    require(size == S32 || size == S64, "rorx is 32 or 64 bits wide");
+    auto e = sized<Encoding>(size, {0xF0}, {0xF0});
+    e.tail = 1;
+    vex(e, 3, 3, to.n, 0, from);
+    byte(count.value);
+}
+
+void Assembler::andn(Size size, Gpr to, Gpr a, const Rm& b) {
+    require(size == S32 || size == S64, "andn is 32 or 64 bits wide");
+    vex(sized<Encoding>(size, {0xF2}, {0xF2}), 2, 0, to.n, a.n, b);
+}
+
 void Assembler::shift(Shift op, Size size, const Rm& value, Imm8 count) {
     const auto digit = static_cast<unsigned>(op);
     if (count.value == 1) {
@@ -619,6 +658,8 @@ void Assembler::ucomis(Prec prec, Xmm a, const XmmRm& b) {
 }
 
 void Assembler::movaps(Xmm to, Xmm from) { sse(0x00, 0x28, to.n, XmmRm(from)); }
+void Assembler::movups(Xmm to, const Mem& from) { sse(0x00, 0x10, to.n, XmmRm(from)); }
+void Assembler::movups(const Mem& to, Xmm from) { sse(0x00, 0x11, from.n, XmmRm(to)); }
 
 void Assembler::andpd(Xmm to, const XmmRm& from) { sse(0x66, 0x54, to.n, from); }
 void Assembler::andnpd(Xmm to, const XmmRm& from) { sse(0x66, 0x55, to.n, from); }

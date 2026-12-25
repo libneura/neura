@@ -609,13 +609,19 @@ def main() -> int:
             problems.append("retired-characters-fix: a second --fix changed the fixed file")
         compare(neura, directory, "retired-character-list", retired_character_list, False, problems, lines, errors=True)
         abandoned_sibling(neura, directory, problems)
-        compare(neura, directory, "match-is-fix", match_is, True, problems)
-        text = fixed_twice(neura, directory, f"match-is-fix-{SMALL}", problems)
-        if text.count("=> match (s) {") != SMALL or "match.is" in text:
+        # A function that holds a match takes several times as long to check
+        # as one of the calls above, so the two match cases start at half the
+        # size; a Debug build then finishes them inside the limit. A quarter
+        # is too few: the symbol numbers in the type keys gain a digit between
+        # those sizes, which the count of key characters reads as growth.
+        matches = 8_000
+        compare(neura, directory, "match-is-fix", match_is, True, problems, matches)
+        text = fixed_twice(neura, directory, f"match-is-fix-{matches}", problems)
+        if text.count("=> match (s) {") != matches or "match.is" in text:
             problems.append("match-is-fix: the fix did not rewrite every match.is")
-        compare(neura, directory, "fallback-fix", fallbacks, True, problems)
-        text = fixed_twice(neura, directory, f"fallback-fix-{SMALL}", problems)
-        if "_ =>" in text or text.count("    t: Shape => t.sides,\n};\n") != SMALL:
+        compare(neura, directory, "fallback-fix", fallbacks, True, problems, matches)
+        text = fixed_twice(neura, directory, f"fallback-fix-{matches}", problems)
+        if "_ =>" in text or text.count("    t: Shape => t.sides,\n};\n") != matches:
             problems.append("fallback-fix: the fix did not remove every '_' arm")
         no_reachable_arm_removed(neura, directory, problems)
         compare(neura, directory, "closed-fix", open_functions, True, problems, 25_000)

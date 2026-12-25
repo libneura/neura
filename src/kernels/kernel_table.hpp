@@ -5,6 +5,7 @@
 // values, and calls it through its thunk.
 #pragma once
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 
@@ -44,6 +45,9 @@ struct Formula {
     const char* text;
     const Step* steps;
     std::size_t step_count;
+    // The same formula compiled, for the callers that evaluate it on every
+    // kernel call. `args` is read only at the parameters the formula names.
+    std::uint64_t (*compute)(const std::uint64_t* args) = nullptr;
 };
 
 // The capacity of an output buffer, the scratch length of a writable view,
@@ -66,7 +70,19 @@ struct KernelInfo {
     neura_kernel_thunk thunk;
 };
 
-// Evaluates a formula over the argument values. The stack never holds more
+// The operators of a formula, as the compiled formulas use them.
+constexpr std::uint64_t formula_add(std::uint64_t a, std::uint64_t b) { return a + b < a ? UINT64_MAX : a + b; }
+constexpr std::uint64_t formula_sub(std::uint64_t a, std::uint64_t b) { return a < b ? 0 : a - b; }
+constexpr std::uint64_t formula_mul(std::uint64_t a, std::uint64_t b) {
+    return (a != 0 && b > UINT64_MAX / a) ? UINT64_MAX : a * b;
+}
+constexpr std::uint64_t formula_div(std::uint64_t a, std::uint64_t b) { return b == 0 ? 0 : a / b; }
+constexpr std::uint64_t formula_min(std::uint64_t a, std::uint64_t b) { return a < b ? a : b; }
+constexpr std::uint64_t formula_max(std::uint64_t a, std::uint64_t b) { return a < b ? b : a; }
+constexpr std::uint64_t formula_log2(std::uint64_t a) { return a == 0 ? 0 : 63 - std::countl_zero(a); }
+
+// Evaluates a formula's postfix steps over the argument values: the
+// definition that Formula::compute has to match. The stack never holds more
 // entries than the formula has steps; the generator rejects formulas deeper
 // than 16.
 inline std::uint64_t evaluate(const Formula& formula, const std::uint64_t* args) {
@@ -96,12 +112,12 @@ inline std::uint64_t evaluate(const Formula& formula, const std::uint64_t* args)
         std::uint64_t a = stack[depth - 1];
         std::uint64_t r = 0;
         switch (step.op) {
-        case Op::Add: r = a + b < a ? UINT64_MAX : a + b; break;
-        case Op::Sub: r = a < b ? 0 : a - b; break;
-        case Op::Mul: r = (a != 0 && b > UINT64_MAX / a) ? UINT64_MAX : a * b; break;
-        case Op::Div: r = b == 0 ? 0 : a / b; break;
-        case Op::Min: r = a < b ? a : b; break;
-        case Op::Max: r = a < b ? b : a; break;
+        case Op::Add: r = formula_add(a, b); break;
+        case Op::Sub: r = formula_sub(a, b); break;
+        case Op::Mul: r = formula_mul(a, b); break;
+        case Op::Div: r = formula_div(a, b); break;
+        case Op::Min: r = formula_min(a, b); break;
+        case Op::Max: r = formula_max(a, b); break;
         default: break;
         }
         stack[depth - 1] = r;

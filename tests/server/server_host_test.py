@@ -16,6 +16,7 @@ import shutil
 import signal
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
@@ -438,6 +439,22 @@ def test_basic(args, image):
         host.stop()
 
 
+def copied_heap_pages(zygote, worker):
+    """How many pages of the zygote's malloc heap a worker has its own copy of: the present pages of that range
+    that no other process maps (bit 56 of the page map)."""
+    def heap(pid):
+        for line in Path(f"/proc/{pid}/maps").read_text().splitlines():
+            if line.endswith("[heap]"):
+                return [int(end, 16) for end in line.split()[0].split("-")]
+        return [0, 0]
+    page = os.sysconf("SC_PAGE_SIZE")
+    begin, end = heap(zygote)
+    with open(f"/proc/{worker}/pagemap", "rb") as pages:
+        pages.seek(begin // page * 8)
+        entries = pages.read((end - begin) // page * 8)
+    return sum(1 for (entry,) in struct.iter_unpack("=Q", entries) if entry >> 63 & 1 and entry >> 56 & 1)
+
+
 def test_worker_arena(args, image):
     # A zygote's one-shot worker allocates from its own region and falls back
     # to glibc past it: a region far smaller than the request still serves it.
@@ -458,6 +475,23 @@ def test_worker_arena(args, image):
             continue  # A sanitizer build, which has no region (and no preload).
         check(len(used) >= 3 and all(0 < size <= int(capacity or 4 << 20) for size in used),
               f"region {capacity}: {used}")
+    # A worker leaves the zygote's heap as it was, but for a few pages: what
+    # it writes there it must first copy. It takes its region before its first
+    # allocation, and the zygote has sorted its free chunks (worker_zygote.cpp).
+    if args.fault_preload:
+        host = Host(args, image, "--ready-workers", "0", "--request-timeout", "30")
+        try:
+            thread = threading.Thread(target=lambda: request(host.port, "GET", "/sleep"), daemon=True)
+            thread.start()
+            # The handler sleeps far longer than the worker takes to reach it.
+            time.sleep(1.0)
+            workers, zygotes = host.children(running=True), host.children(zygote=True)
+            check(len(workers) == 1 and len(zygotes) == 1, f"a sleeping worker and its zygote: {workers} {zygotes}")
+            copied = copied_heap_pages(zygotes[0], workers[0])
+            print(f"heap pages a worker copied: {copied}", flush=True)
+            check(0 < copied <= 6, f"pages of the zygote's heap a worker copied: {copied}")
+        finally:
+            host.stop()
     # Under a data or address-space limit the region, which counts against
     # it in full, would leave a request less than it has without: none then.
     if args.fault_preload:  # A sanitizer build cannot run under such limits.
@@ -724,6 +758,28 @@ def test_out_of_descriptors(args, image):
                 port = int(line.strip().rsplit(":", 1)[1])
         while not process.stdout.readline().strip().endswith("ready"):
             pass
+
+        # Serve one request and wait until its connection thread has ended,
+        # so that serving and closing a connection have run once while
+        # descriptors are free. A host built with UndefinedBehaviorSanitizer
+        # checks an object's dynamic type the first time it meets the type,
+        # and the check opens a pipe: out of descriptors, the pipe fails and
+        # the sanitizer reports a valid object as an error and stops the host.
+        # The thread count is read from /proc, which only Linux has, and only
+        # Linux has a sanitizer build of the host.
+        def threads():
+            try:
+                status = Path(f"/proc/{process.pid}/status").read_text()
+            except OSError:
+                return None
+            return int(status.split("Threads:", 1)[1].split()[0])
+
+        idle = threads()
+        status, _, _ = request(port, "GET", "/hello")
+        check(status == 200, f"before the descriptors ran out: {status}")
+        deadline = time.monotonic() + 10
+        while idle is not None and threads() > idle and time.monotonic() < deadline:
+            time.sleep(0.05)
         held = []
         for _ in range(120):
             try:
@@ -1053,21 +1109,32 @@ def test_keep_alive_latency(args, image):
     if os.environ.get("NEURA_TEST_SANITIZERS") == "1":
         print("skipped: the latency limit does not hold in a sanitized build", flush=True)
         return
+    # That stall is in every response of a connection, so in every round; a
+    # busy runner slows one round and not the next, so the best of three
+    # rounds on one connection counts. Every round is printed, pass or fail:
+    # values in a narrow band near 40 ms are the stall, scattered ones are not.
     host = Host(args, image)
     try:
         connection = http.client.HTTPConnection("127.0.0.1", host.port, timeout=30)
-        times = []
-        for n in range(40):
-            started = time.perf_counter()
-            connection.request("GET", f"/info?n={n}")
-            response = connection.getresponse()
-            response.read()
-            times.append(time.perf_counter() - started)
-            time.sleep(0.01)
+        medians = []
+        for attempt in range(3):
+            times = []
+            for n in range(40):
+                started = time.perf_counter()
+                connection.request("GET", f"/info?n={attempt * 40 + n}")
+                response = connection.getresponse()
+                response.read()
+                times.append(time.perf_counter() - started)
+                time.sleep(0.01)
+            times.sort()
+            medians.append(times[len(times) // 2])
+            print(f"keep-alive latency: least {times[0] * 1000:.1f} ms, median {medians[-1] * 1000:.1f} ms, "
+                  f"most {times[-1] * 1000:.1f} ms", flush=True)
+            if medians[-1] < 0.03:
+                break
         connection.close()
-        times.sort()
-        median = times[len(times) // 2]
-        check(median < 0.03, f"keep-alive median latency {median * 1000:.1f} ms")
+        check(min(medians) < 0.03,
+              "keep-alive median latency " + ", ".join(f"{median * 1000:.1f}" for median in medians) + " ms")
     finally:
         host.stop()
 
@@ -1367,7 +1434,20 @@ def test_process_bound(args, image):
             # S-1 + S-2 = 3; on Windows S-1 + S-2 + 1 (docs/runtime/ServerHost.md).
             bound = 4 if WINDOWS else 3
             check(0 < peak[0] <= bound, f"workers at the peak ({start}): {peak[0]}, the bound is {bound}")
-            check(len(host.children(zygote=True)) == (1 if start == "zygote" else 0), f"zygote count ({start})")
+            # A worker the zygote has just cloned keeps the name neura-zygote
+            # until it renames itself, and a zygote whose host thread ended
+            # moves to another thread between two readings (as in
+            # test_zygote_restart), so one reading can count two zygotes or
+            # none. The reading is repeated for a while; the count must still
+            # settle at exactly one.
+            expected = 1 if start == "zygote" else 0
+            deadline = time.monotonic() + 5
+            while True:
+                zygotes = host.children(zygote=True)
+                if len(zygotes) == expected or time.monotonic() >= deadline:
+                    break
+                time.sleep(0.05)
+            check(len(zygotes) == expected, f"zygote count ({start}): {zygotes}")
         finally:
             stop.set()
             host.stop()

@@ -328,6 +328,23 @@ def gen_shift():
                 add(op, f"{op} {PTR[size]} ptr {{m}}, cl", f"a.shift_cl(Shift::{op}, {S[size]}, {{m}});", m)
 
 
+def gen_bmi():
+    for size in (32, 64):
+        for k, (d, s) in enumerate(pairs()):
+            c = (1, 7, 13, 25, size - 1)[k % 5]
+            add("rorx", f"rorx {reg(d, size)}, {reg(s, size)}, {c}",
+                f"a.rorx({S[size]}, {GPR64[d]}, {GPR64[s]}, Imm8{{{c}}});")
+            v = (d + 2 * s + k) % 16
+            add("andn", f"andn {reg(d, size)}, {reg(v, size)}, {reg(s, size)}",
+                f"a.andn({S[size]}, {GPR64[d]}, {GPR64[v]}, {GPR64[s]});")
+        for m, r in with_mems(mems_small()):
+            add("rorx", f"rorx {reg(r, size)}, {PTR[size]} ptr {{m}}, 11",
+                f"a.rorx({S[size]}, {GPR64[r]}, {{m}}, Imm8{{11}});", m)
+            v = (r + 5) % 16
+            add("andn", f"andn {reg(r, size)}, {reg(v, size)}, {PTR[size]} ptr {{m}}",
+                f"a.andn({S[size]}, {GPR64[r]}, {GPR64[v]}, {{m}});", m)
+
+
 def gen_bit():
     for op in ("bt", "bts", "btr"):
         for size in (16, 32, 64):
@@ -470,6 +487,9 @@ def gen_sse():
                 add("cvtt" + suffix + "2si", f"cvtt{suffix}2si {reg(r, size)}, {ptr} ptr {{m}}", f"a.cvtts2si(Prec::{prec}, {S[size]}, {GPR64[r]}, {{m}});", m)
     for x, y in xpairs:
         add("movaps", f"movaps xmm{x}, xmm{y}", f"a.movaps(xmm{x}, xmm{y});")
+    for m, x in with_mems(mems_small()):
+        add("movups", f"movups xmm{x}, xmmword ptr {{m}}", f"a.movups(xmm{x}, {{m}});", m)
+        add("movups", f"movups xmmword ptr {{m}}, xmm{x}", f"a.movups({{m}}, xmm{x});", m)
     for mn, fn in (("andpd", "andpd"), ("andnpd", "andnpd"), ("xorpd", "xorpd")):
         for x, y in xpairs:
             add(mn, f"{mn} xmm{x}, xmm{y}", f"a.{fn}(xmm{x}, xmm{y});")
@@ -491,6 +511,7 @@ def build_cases():
     gen_imul()
     gen_unary()
     gen_shift()
+    gen_bmi()
     gen_bit()
     gen_cc()
     gen_extend()

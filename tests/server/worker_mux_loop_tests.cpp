@@ -927,7 +927,7 @@ void confined_isolate_dispatch(const char* image) {
     invalid.send(a, 0, K::Assign, encode_assign(get("mismatched permit", "/?no-result")),
                  expiry(grants[0], stamp() + 4'000'000'000));
     invalid.send(a, 1, K::BodyEnd);
-    invalid.send(a, 2, K::Return, permit(parked(invalid, a) + 1));
+    invalid.send_expected_rejection(a, 2, K::Return, permit(parked(invalid, a) + 1));
     check(!rejected.reap_until(Clock::now() + 2s) && rejected.pid() < 0,
           "confined dispatcher accepted an incorrect VM host identity");
     check(invalid.socket.read_once() == MuxIo::Closed,

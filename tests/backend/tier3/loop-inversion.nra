@@ -1,0 +1,161 @@
+// Loops whose values meet in many places: after the loop, in an outer loop,
+// on an early exit, at a check that fails in a late turn. Loop inversion
+// (docs/runtime/NVM.md, "Steps and checks") moves where they meet; what the
+// program gives, its steps and its failures stay. Arguments: the case and a
+// size. tests/backend/tier3_pass_tests.cpp runs it.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Program as program;
+import Std.Collections.Lists as lists;
+
+let Tier3LoopInversion = module:program.Entry (
+    // Each loop leaves values the next one and the code after it read.
+    let nest = func(size: int32) -> int64 {
+        let total: int64 = 0;
+        let ending: int32 = -1;
+        for (let i: int32 = 0; i < size; i = i + 1) {
+            let row: int32 = 0;
+            let j: int32 = i;
+            while (j > 0) {
+                ending = i * 31 + j;
+                row = row + ending;
+                j = j - 2;
+            }
+            for (let k: int32 = 0; k < 3; k = k + 1) {
+                if ((row + k) % 4 == 1) {
+                    continue;
+                }
+                if (k == 2 && row % 7 == 3) {
+                    break;
+                }
+                total = total + ((row ^ k) as int64);
+            }
+            total = total * 3 + (j as int64);
+        }
+        return total * 100 + (ending as int64);
+    };
+
+    // Returns from inside the loop, or after it.
+    let search = func(data: List<int32>, wanted: int32) -> int32 {
+        let seen: int32 = 0;
+        for (let i: int32 = 0; i < data.length; i = i + 1) {
+            let value: int32 = data[i];
+            if (value == wanted) {
+                return i * 1000 + seen;
+            }
+            if (value > wanted) {
+                seen = seen + 1;
+            }
+        }
+        return -seen;
+    };
+
+    // Two values change places each turn, and both are read afterwards.
+    let swaps = func(size: int32) -> int64 {
+        let a: int64 = 1;
+        let b: int64 = 2;
+        let i: int32 = 0;
+        while (i < size) {
+            let kept: int64 = a;
+            a = b;
+            b = kept + (i as int64);
+            i = i + 1;
+        }
+        return a * 1000 + b * 10 + (i as int64);
+    };
+
+    // Each loop starts from what the ones before it ended with.
+    let chain = func(size: int32) -> int64 {
+        let a: int32 = 0;
+        let b: int32 = 0;
+        let c: int32 = 0;
+        let d: int32 = 0;
+        let total: int64 = 0;
+        for (let turn: int32 = 0; turn < 3; turn = turn + 1) {
+            while (a < size) {
+                a = a + 1;
+                d = (d ^ a) + 1;
+            }
+            while (b < a * 2) {
+                b = b + 3;
+                d = (d ^ b) + 2;
+            }
+            while (c < b) {
+                c = c + 2;
+                d = (d ^ c) + 1;
+            }
+            while (a < c + 5) {
+                a = a + 2;
+                d = (d ^ a) + 3;
+            }
+            while (b < a) {
+                b = b + 4;
+                d = (d ^ b) + 1;
+            }
+            while (c < a + b) {
+                c = c + 5;
+                d = (d ^ c) + 2;
+            }
+            while (a < c) {
+                a = a + 3;
+                d = (d ^ a) + 1;
+            }
+            while (b < a) {
+                b = b + 2;
+                d = (d ^ b) + 1;
+            }
+            total = total * 5 + ((a * 100 + b * 10 + (c ^ d)) as int64);
+            a = a & 7;
+            b = b & 3;
+            c = c & 1;
+            d = d & 1023;
+        }
+        return total + (a as int64);
+    };
+
+    // The sum overflows in a late turn, or the index leaves the list.
+    let fail = func(data: List<int32>, size: int32) -> int32 {
+        let total: int32 = 0;
+        let i: int32 = 0;
+        while (i <= size) {
+            total = total + data[i];
+            i = i + 1;
+        }
+        return total;
+    };
+
+    let number = func(text: string) -> int32 {
+        return result.value_or<int32>(int32s.parse(text), 0);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let size = number(args[1]);
+        let data = lists.filled<int32>(size, 0);
+        for (let i: int32 = 0; i < size; i = i + 1) {
+            data[i] = (i * 5) % 13;
+        }
+        let total: int64 = 0;
+        for (let call: int32 = 0; call < 4; call = call + 1) {
+            if (args[0] == "nest") {
+                total = total + nest(size + call);
+            } else if (args[0] == "search") {
+                total = total * 7 + (search(data, call * 3) as int64);
+            } else if (args[0] == "none") {
+                // No turn, then one.
+                total = total + swaps(0) + swaps(1) + nest(0);
+            } else if (args[0] == "chain") {
+                total = total * 3 + chain(size + call);
+            } else if (args[0] == "last") {
+                total = total + swaps(size + call);
+            } else {
+                total = total + (fail(data, size - 4 + call) as int64);
+            }
+        }
+        if (args[0] == "fail") {
+            total = total + (fail(data, size) as int64);
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

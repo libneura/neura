@@ -32,6 +32,7 @@
 #include "server/worker_calls.hpp"
 #include "server/worker_messages.hpp"
 #include "server/worker_zygote.hpp"
+#include "util/detached_thread.hpp"
 #include "util/sha256.hpp"
 
 #include <algorithm>
@@ -58,6 +59,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -1077,6 +1079,11 @@ public:
     }
 
 #ifdef __linux__
+    // Whether requests of the image may wait on their event loop for all their tasks.
+    bool runs_tasks_on_loops() const {
+        return inproc_image_ && inproc_image_->transferable_layouts && !options_.record_directory &&
+               options_.scheduler_mode != neura::nvm::SchedulerMode::Parallel;
+    }
     // Called once, before the first connection; the host then answers with
     // the reactor's metrics too.
     void count_reactor(const http::Reactor& reactor) { reactor_.store(&reactor, std::memory_order_release); }
@@ -2364,7 +2371,9 @@ private:
         bool cancellable() const override { return service_.cancellable(); }
         std::variant<neura::nvm::HostCompletion, neura::nvm::PendingOperation> begin(
             const neura::nvm::HostRequest& request) override {
-            neura::platform::before_blocking();
+            // A fetch waits in the run, and gives the loop away itself for the
+            // exchanges that need a thread (http_fetch_provider.cpp).
+            if (service_.signature().name != "neura.http.fetch") neura::platform::before_blocking();
             return service_.begin(request);
         }
         neura::nvm::BackgroundWork* background() const override { return service_.background(); }
@@ -2476,10 +2485,10 @@ private:
             run_host.application.reset(&exchange, caps.http_server, caps.app, options_.limits.http.response_bytes);
             if (sql_enabled) run_host.sql.reset(&*sql_exchange, true);
             run_host.services.set_request_deadline(limits.request_deadline);
-            // An image with tasks, or a parallel scheduler, waits in the run
-            // itself while every task does.
-            if (inproc_image_->transferable_layouts ||
-                options_.scheduler_mode == neura::nvm::SchedulerMode::Parallel || slot.bindings.background_work.value_or(true)) {
+            // These wait in the run itself while every task does. The
+            // reference scheduler leaves such a wait to the event loop or
+            // gives the loop away then (PendingRequests::wait).
+            if (options_.scheduler_mode == neura::nvm::SchedulerMode::Parallel || slot.bindings.background_work.value_or(true)) {
                 neura::platform::before_blocking();
             }
             const auto result = neura::runner::run_bound_reusable(
@@ -3179,7 +3188,7 @@ private:
             if (accepted.status == http::AcceptStatus::Exhausted) std::this_thread::sleep_for(accept_backoff);
             if (accepted.status != http::AcceptStatus::Accepted) continue;
             const bool local = loopback(accepted.connection->peer_address());
-            std::thread([this, local, connection = std::move(*accepted.connection)]() mutable {
+            neura::util::start_detached([this, local, connection = std::move(*accepted.connection)]() mutable {
                 const http::BufferedResponder respond = [this, local](const http::RequestHead& head, std::string_view) {
                     if (local && !allowed(head)) {
                         http::BufferedResponse response;
@@ -3195,7 +3204,7 @@ private:
                     (void)std::move(connection).serve(respond);
                 } catch (const std::exception&) {
                 }
-            }).detach();
+            });
         }
     }
 
@@ -3566,7 +3575,7 @@ int serve(HostOptions options, const char* argv0) {
         http::Reactor::Options loops;
         loops.executors = std::min(options.executors, options.max_workers);
         loops.admission = counted;
-        loops.request_stacks = options.postgres;
+        loops.request_stacks = options.postgres || host->runs_tasks_on_loops();
         reactor.emplace(loops,
                         [counted](const http::RequestHead& head, http::RequestBody& body, http::ResponseWriter& writer,
                                   http::ConnectionClock::time_point deadline, const std::string& peer,
@@ -3624,20 +3633,29 @@ int serve(HostOptions options, const char* argv0) {
         Host* raw = host.get();
         std::string peer(connection.peer_address());
         const bool secure = connection.secure();
-        active.push_back({std::jthread([raw, finished, peer, secure, connection = std::move(connection)]() mutable {
-                              const http::Responder respond =
-                                  [raw, &peer, secure](const http::RequestHead& head, http::RequestBody& body,
-                                                       http::ResponseWriter& writer,
-                                                       http::ConnectionClock::time_point deadline) {
-                                      raw->handle(head, body, writer, deadline, peer, secure);
-                                  };
-                              try {
-                                  (void)std::move(connection).serve(respond);
-                              } catch (const std::exception&) {
-                              }
-                              finished->store(true);
-                          }),
-                          finished});
+        // A thread that the system refuses (its limit on threads, or memory)
+        // costs this connection, which closes as the unstarted thread's
+        // function is destroyed, and not the host.
+        try {
+            active.push_back({std::jthread([raw, finished, peer, secure, connection = std::move(connection)]() mutable {
+                                  const http::Responder respond =
+                                      [raw, &peer, secure](const http::RequestHead& head, http::RequestBody& body,
+                                                           http::ResponseWriter& writer,
+                                                           http::ConnectionClock::time_point deadline) {
+                                          raw->handle(head, body, writer, deadline, peer, secure);
+                                      };
+                                  try {
+                                      (void)std::move(connection).serve(respond);
+                                  } catch (const std::exception&) {
+                                  }
+                                  finished->store(true);
+                              }),
+                              finished});
+        } catch (const std::system_error& error) {
+            accept_problems.note(*host, std::string("a connection was closed: no thread could be started to serve "
+                                                    "it: ") + error.what());
+            std::this_thread::sleep_for(accept_backoff);
+        }
     }
 
     // Drain: stop accepting, answer 503 to new requests, and wait up to S-12

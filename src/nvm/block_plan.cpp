@@ -11,6 +11,8 @@ namespace neura::nvm {
 // and the first arrival of the tier-2 dispatcher (region_for) would make.
 void TierCache::prepare_plans() {
     if (options_.record_statistics) throw std::logic_error("prepared plans need a cache without statistics");
+    // A run may hold the first ones.
+    if (prepared_plans_) throw std::logic_error("the cache's plans are prepared already");
     auto prepared = std::make_shared<PreparedPlans>();
     prepared->plans.reserve(entries_.size());
     prepared->first.reserve(image_.functions.size());

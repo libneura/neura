@@ -287,7 +287,15 @@ int run_worker_zygote(const WorkerOptions& options) {
             tier_options.record_statistics = false;
             tiers.emplace(prepared->image, tier_options);
             tiers->prove_hints(std::chrono::steady_clock::now() + zygote_proof_time);
-            tiers->prepare_plans();
+            // One run of a process can use the plans, so a worker that serves
+            // several has none. Without them a worker decodes as it runs.
+            if (!options.reuse) {
+                try {
+                    tiers->prepare_plans();
+                } catch (const std::exception& error) {
+                    std::cerr << "neura-server-host: worker zygote: no prepared plans: " << error.what() << '\n';
+                }
+            }
         }
     } catch (const std::exception& error) {
         std::cerr << "neura-server-host: worker zygote: " << error.what() << '\n';

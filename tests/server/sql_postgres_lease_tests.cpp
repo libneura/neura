@@ -1700,6 +1700,24 @@ void observe_modes(Fixture& f) {
              "RETURN '01/02/2024'::date; END $$",
              "!CREATE OR REPLACE FUNCTION o_dmy() RETURNS int LANGUAGE plpgsql AS $$ BEGIN "
              "PERFORM set_config('DateStyle', 'ISO, DMY', false); RETURN 1; END $$",
+             "!CREATE OR REPLACE FUNCTION o_now() RETURNS timestamptz LANGUAGE plpgsql STABLE AS $$ BEGIN "
+             "RETURN 'now'::timestamptz; END $$",
+             "!CREATE OR REPLACE FUNCTION o_digits() RETURNS int LANGUAGE plpgsql AS $$ BEGIN "
+             "PERFORM set_config('extra_float_digits', '-10', true); RETURN 1; END $$",
+             "!CREATE OR REPLACE FUNCTION o_third() RETURNS text LANGUAGE plpgsql STABLE AS $$ BEGIN "
+             "RETURN 0.3333333333333333::float8::text; END $$",
+             "!CREATE OR REPLACE FUNCTION o_nulls() RETURNS int LANGUAGE plpgsql AS $$ BEGIN "
+             "PERFORM set_config('array_nulls', 'off', true); RETURN 1; END $$",
+             "!CREATE OR REPLACE FUNCTION o_array() RETURNS text LANGUAGE plpgsql STABLE AS $$ BEGIN "
+             "RETURN (('{NULL}'::text[])[1] IS NULL)::text; END $$",
+             "!CREATE OR REPLACE VIEW o_now_view AS SELECT (abs(extract(epoch FROM clock_timestamp() - o_now())) < 1)::text AS fresh",
+             "!CREATE OR REPLACE VIEW o_digits_view AS SELECT o_digits() AS one, o_third() AS d",
+             "!CREATE OR REPLACE VIEW o_third_view AS SELECT o_third() AS d",
+             "!CREATE OR REPLACE VIEW o_nulls_view AS SELECT o_nulls() AS one, o_array() AS d",
+             "!CREATE OR REPLACE VIEW o_array_view AS SELECT o_array() AS d",
+             "!CREATE OR REPLACE FUNCTION o_stamp() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+             "INSERT INTO o_log VALUES ((abs(extract(epoch FROM clock_timestamp() - 'now'::timestamptz)) < 1)::text); RETURN NEW; END $$",
+             "!CREATE OR REPLACE TRIGGER s BEFORE INSERT ON o_items FOR EACH ROW EXECUTE FUNCTION o_stamp()",
              "!CREATE TRIGGER t BEFORE INSERT ON o_sets FOR EACH ROW EXECUTE FUNCTION o_set()",
              "!CREATE TRIGGER t BEFORE INSERT ON o_uses FOR EACH ROW EXECUTE FUNCTION o_use()",
              "!CREATE TRIGGER t BEFORE INSERT ON o_prep FOR EACH ROW EXECUTE FUNCTION o_pre()",
@@ -1741,6 +1759,25 @@ void observe_modes(Fixture& f) {
     say("a view's function sets DateStyle, a read of a view in the next request", "ok 2024-01-02", [&] {
         times(7, [&] { read("SELECT one::text, d FROM o_dmy_view"); });
         return read("SELECT d FROM o_view");
+    });
+    say("a function behind a view with the literal 'now', no setting changed: is it the present time", "ok true", [&] {
+        times(7, [&] { read("SELECT fresh FROM o_now_view"); });
+        std::this_thread::sleep_for(2s);
+        return read("SELECT fresh FROM o_now_view");
+    });
+    say("a trigger with the literal 'now', no setting changed: is it the present time", "ok true", [&] {
+        times(7, [&] { one({"!INSERT INTO o_items (id) VALUES (30000)", "!DELETE FROM o_items WHERE id = 30000"}); });
+        std::this_thread::sleep_for(2s);
+        one({"!INSERT INTO o_items (id) VALUES (30000)", "!DELETE FROM o_items WHERE id = 30000"});
+        return apart("SELECT v FROM o_log ORDER BY ctid DESC LIMIT 1");
+    });
+    say("a function sets extra_float_digits for its transaction, a number in the next request", "ok 0.3333333333333333", [&] {
+        times(7, [&] { read("SELECT one::text, d FROM o_digits_view"); });
+        return read("SELECT d FROM o_third_view");
+    });
+    say("a function sets array_nulls for its transaction, an array in the next request", "ok true", [&] {
+        times(7, [&] { read("SELECT one::text, d FROM o_nulls_view"); });
+        return read("SELECT d FROM o_array_view");
     });
     say("a trigger runs PREPARE, the next request inserts the same", "ok 1", [&] {
         times(7, [&] { one({"!INSERT INTO o_prep VALUES (1)"}); });

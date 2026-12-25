@@ -95,6 +95,13 @@ Captured run_captured(const nvr::Image& image, nvm::RunLimits limits = {},
                       std::optional<std::size_t> capacity = std::nullopt,
                       const std::vector<std::string>& arguments = {});
 
+// Calls `take(i, make(i))` for every i below `count`, in order and on this
+// thread. The runs are made ahead of it on four other threads, so `make` may
+// use nothing that `take` or another call of `make` changes: it is for
+// reference runs, which have no cache.
+void take_runs_in_order(std::size_t count, const std::function<Captured(std::size_t)>& make,
+                        const std::function<void(std::size_t, const Captured&)>& take);
+
 // Lowers and builds a program the way `neura build` does.
 nvr::Image build_program(const std::vector<fs::path>& files, const std::vector<fs::path>& roots = {},
                          bool optimize = true);

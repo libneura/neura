@@ -4475,7 +4475,8 @@ if(BUILD_TESTING AND NEURA_SDK)
     # and reached the limit when it shared a shard with pointer-qualification (run 46302333378).
     set(NEURA_BACKEND_TIER3_TEST_TIMEOUT 1500 CACHE STRING
         "Time limit in seconds of the backend-tier3 test, before NEURA_TEST_TIMEOUT_SCALE")
-    set_tests_properties(backend-tier3 PROPERTIES TIMEOUT "${NEURA_BACKEND_TIER3_TEST_TIMEOUT}")
+    # Its sweeps make four reference runs at a time.
+    set_tests_properties(backend-tier3 PROPERTIES TIMEOUT "${NEURA_BACKEND_TIER3_TEST_TIMEOUT}" PROCESSORS 4)
     # The sanitizer jobs raise them. Under ThreadSanitizer backend-fleet and backend-placement took 2,976 s and
     # 3,872 s of their 9,000 in Tier 2 run 46932915132; in run 47451310522 backend-fleet took 7,460 s and
     # backend-placement reached the limit, and under the address sanitizer backend-placement took 8,369 s. Both

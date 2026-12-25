@@ -92,13 +92,21 @@ void step_sweep(const nvr::Image& image, nvm::TierCache& cache, const std::strin
     const auto profiled = [&](nvm::RunLimits& limits) { limits.profile = profile; };
     compare(image, cache, label, arguments, profiled);
     const auto steps = run_at(image, 0, nullptr, arguments, profiled).result.steps;
-    for (const auto limit : limits_from(1, steps + 1, 3000)) {
-        compare(image, cache, label + " with " + std::to_string(limit) + " steps", arguments,
-                [&](nvm::RunLimits& limits) {
-                    limits.max_steps = limit;
-                    limits.profile = profile;
-                });
-    }
+    const auto values = limits_from(1, steps + 1, 3000);
+    const auto at = [&](std::size_t i) {
+        return [&, i](nvm::RunLimits& limits) {
+            limits.max_steps = values[i];
+            limits.profile = profile;
+        };
+    };
+    take_runs_in_order(
+        values.size(), [&](std::size_t i) { return run_at(image, 0, nullptr, arguments, at(i)); },
+        [&](std::size_t i, const Captured& expected) {
+            const auto actual = run_at(image, 2, &cache, arguments, at(i));
+            const auto limited = label + " with " + std::to_string(values[i]) + " steps";
+            check_same_run(actual.result, expected.result, limited);
+            check_equal(actual.output, expected.output, limited + " output");
+        });
 }
 
 nvr::Image floats_image(const Environment& environment) {

@@ -2840,6 +2840,26 @@ void compare_with_tier_0(const nvr::Image& image, nvm::TierCache& cache, const s
     check_same(run_captured(image, native_limits, std::nullopt, arguments), reference, label);
 }
 
+// Compares a run with each of `caches` with the one at tier 0 for every step
+// limit in `limits`, in order.
+void compare_step_limits(const nvr::Image& image, const std::vector<std::pair<nvm::TierCache*, std::string>>& caches,
+                         const std::vector<std::string>& arguments, const std::vector<std::uint64_t>& limits,
+                         bool profile) {
+    const auto run = [&](std::uint8_t tier, nvm::TierCache* cache, std::uint64_t steps) {
+        auto run_limits = limits_at(tier, cache);
+        run_limits.max_steps = steps;
+        run_limits.profile = profile;
+        return run_captured(image, run_limits, std::nullopt, arguments);
+    };
+    take_runs_in_order(
+        limits.size(), [&](std::size_t i) { return run(0, nullptr, limits[i]); },
+        [&](std::size_t i, const Captured& reference) {
+            for (const auto& [cache, label] : caches) {
+                check_same(run(2, cache, limits[i]), reference, label + " and " + std::to_string(limits[i]) + " steps");
+            }
+        });
+}
+
 // The step limits to try for a run of `steps`: all of them when there are few,
 // else the first and last 200 and one in eleven between.
 std::vector<std::uint64_t> limit_points(std::uint64_t steps) {
@@ -2876,11 +2896,8 @@ NEURA_TEST(tier3, programs_with_checks_the_passes_remove_match_tier_0_and_the_pa
             compare_with_tier_0(image, without, label + " without the passes", c.arguments);
             if (!c.sweep) continue;
             const auto steps = run_captured(image, limits_at(0), std::nullopt, c.arguments).result.steps;
-            for (const auto limit : limit_points(steps)) {
-                const Adjust set = [&](nvm::RunLimits& limits) { limits.max_steps = limit; };
-                compare_with_tier_0(image, with, label + " with the passes and " + std::to_string(limit) + " steps", c.arguments, set);
-                compare_with_tier_0(image, without, label + " without the passes and " + std::to_string(limit) + " steps", c.arguments, set);
-            }
+            compare_step_limits(image, {{&with, label + " with the passes"}, {&without, label + " without the passes"}},
+                                c.arguments, limit_points(steps), limits_at(0).profile);
         }
     }
 }
@@ -3139,13 +3156,7 @@ NEURA_TEST(tier3, counted_loops_with_a_bound_match_tier_0_at_every_step_limit) {
                 auto whole_limits = limits_at(0);
                 whole_limits.profile = profile;
                 const auto steps = run_captured(image, whole_limits, std::nullopt, arguments).result.steps;
-                for (const auto limit : limit_points(steps)) {
-                    compare_with_tier_0(image, cache, label + " with " + std::to_string(limit) + " steps", arguments,
-                                        [&](nvm::RunLimits& limits) {
-                                            limits.profile = profile;
-                                            limits.max_steps = limit;
-                                        });
-                }
+                compare_step_limits(image, {{&cache, label}}, arguments, limit_points(steps), profile);
             }
         }
     }

@@ -8,9 +8,14 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstdlib>
+#include <exception>
 #include <fstream>
 #include <iostream>
+#include <map>
+#include <mutex>
+#include <thread>
 #include <utility>
 
 namespace neura::testing {
@@ -448,6 +453,64 @@ Captured run_captured(const nvr::Image& image, nvm::RunLimits limits, std::optio
     captured.output = console.output();
     captured.requests = std::move(console.requests);
     return captured;
+}
+
+void take_runs_in_order(std::size_t count, const std::function<Captured(std::size_t)>& make,
+                        const std::function<void(std::size_t, const Captured&)>& take) {
+    constexpr std::size_t ahead = 64;
+    struct Slot {
+        std::optional<Captured> run;
+        std::exception_ptr error;
+    };
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::map<std::size_t, Slot> made;
+    std::size_t next = 0;
+    std::size_t taken = 0;
+    const auto work = [&] {
+        std::unique_lock lock(mutex);
+        while (true) {
+            changed.wait(lock, [&] { return next >= count || next < taken + ahead; });
+            if (next >= count) return;
+            const auto index = next++;
+            lock.unlock();
+            Slot slot;
+            try {
+                slot.run = make(index);
+            } catch (...) {
+                slot.error = std::current_exception();
+            }
+            lock.lock();
+            made[index] = std::move(slot);
+            changed.notify_all();
+        }
+    };
+    std::thread makers([&] { on_deep_stacks(std::min<std::size_t>(count, 4), work); });
+    // However this function ends, no further run starts and none is left.
+    struct Stop {
+        std::function<void()> stop;
+        ~Stop() { stop(); }
+    } const stop{[&] {
+        {
+            const std::lock_guard lock(mutex);
+            next = count;
+            changed.notify_all();
+        }
+        makers.join();
+    }};
+    for (std::size_t index = 0; index < count; ++index) {
+        Slot slot;
+        {
+            std::unique_lock lock(mutex);
+            changed.wait(lock, [&] { return made.contains(index); });
+            slot = std::move(made.at(index));
+            made.erase(index);
+            taken = index + 1;
+            changed.notify_all();
+        }
+        if (slot.error) std::rethrow_exception(slot.error);
+        take(index, *slot.run);
+    }
 }
 
 nvr::Image build_program(const std::vector<fs::path>& files, const std::vector<fs::path>& roots, bool optimize) {

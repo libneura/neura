@@ -74,6 +74,19 @@ void compare(const nvr::Image& image, nvm::TierCache& cache, const std::string& 
     check_same(run_at(image, 2, &cache, arguments, adjust), run_at(image, 0, nullptr, arguments, adjust), label);
 }
 
+// compare() for every value, in order; `set` puts a value into the limits.
+void compare_each(const nvr::Image& image, nvm::TierCache& cache, const std::string& label,
+                  const std::vector<std::string>& arguments, const std::vector<std::uint64_t>& values,
+                  const std::string& unit, const std::function<void(nvm::RunLimits&, std::uint64_t)>& set) {
+    const auto at = [&](std::size_t i) { return [&, i](nvm::RunLimits& limits) { set(limits, values[i]); }; };
+    take_runs_in_order(
+        values.size(), [&](std::size_t i) { return run_at(image, 0, nullptr, arguments, at(i)); },
+        [&](std::size_t i, const Captured& expected) {
+            check_same(run_at(image, 2, &cache, arguments, at(i)), expected,
+                       label + " with " + std::to_string(values[i]) + " " + unit);
+        });
+}
+
 // The smallest frame limit at which tier 0 runs as without one.
 std::uint32_t depth_of(const nvr::Image& image, const std::vector<std::string>& arguments) {
     const auto whole = run_at(image, 0, nullptr, arguments, {}).result;
@@ -107,10 +120,8 @@ void sweep(const nvr::Image& image, const std::string& label, const std::vector<
     nvm::TierCache cache(image, machine_options());
     compare(image, cache, label, arguments);
     const auto whole = run_at(image, 0, nullptr, arguments, {}).result;
-    for (const auto steps : limits_from(1, whole.steps + 1, 3000)) {
-        compare(image, cache, label + " with " + std::to_string(steps) + " steps", arguments,
-                [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
-    }
+    compare_each(image, cache, label, arguments, limits_from(1, whole.steps + 1, 3000), "steps",
+                 [](nvm::RunLimits& limits, std::uint64_t steps) { limits.max_steps = steps; });
     const auto depth = depth_of(image, arguments);
     for (std::uint32_t frames = 1; frames <= depth + 2; ++frames) {
         compare(image, cache, label + " with " + std::to_string(frames) + " frames", arguments,
@@ -119,10 +130,9 @@ void sweep(const nvr::Image& image, const std::string& label, const std::vector<
     // From the cells the image needs before its first step.
     const auto loaded =
         run_at(image, 0, nullptr, arguments, [](nvm::RunLimits& limits) { limits.max_steps = 1; }).result.peak_heap_cells;
-    for (const auto cells : limits_from(loaded > 2 ? loaded - 2 : 1, whole.peak_heap_cells + 2, 400)) {
-        compare(image, cache, label + " with " + std::to_string(cells) + " heap cells", arguments,
-                [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
-    }
+    compare_each(image, cache, label, arguments,
+                 limits_from(loaded > 2 ? loaded - 2 : 1, whole.peak_heap_cells + 2, 400), "heap cells",
+                 [](nvm::RunLimits& limits, std::uint64_t cells) { limits.max_heap_cells = cells; });
     if (!machine_code_runs() || tasks) return;
     const auto statistics = cache.statistics();
     check_equal(statistics.native_mode, std::string("native"), label + ": native programs ran as machine code");
@@ -291,13 +301,11 @@ NEURA_TEST(tier3, machine_code_of_counted_loops_with_a_bound_matches_tier_0_at_e
                     check(cache.statistics().native_loop_bounds >= 5, label + ": the loops got bounds");
                 }
                 const auto steps = run_at(image, 0, nullptr, arguments, whole).result.steps;
-                for (const auto limit : limits_from(1, steps + 1, 2000)) {
-                    compare(image, cache, label + " with " + std::to_string(limit) + " steps", arguments,
-                            [&](nvm::RunLimits& limits) {
-                                limits.profile = profile;
-                                limits.max_steps = limit;
-                            });
-                }
+                compare_each(image, cache, label, arguments, limits_from(1, steps + 1, 2000), "steps",
+                             [&](nvm::RunLimits& limits, std::uint64_t limit) {
+                                 limits.profile = profile;
+                                 limits.max_steps = limit;
+                             });
             }
         }
     }

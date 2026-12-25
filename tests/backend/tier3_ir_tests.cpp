@@ -72,10 +72,20 @@ void compare_sweep(const nvr::Image& image, nvm::TierCache& cache, const std::st
                    const std::vector<std::string>& arguments,
                    const std::function<void(nvm::RunLimits&, std::uint64_t)>& set, std::uint64_t first,
                    std::uint64_t last) {
-    for (std::uint64_t value = first; value <= last; ++value) {
-        compare_with_tier_0(image, cache, label + " with limit " + std::to_string(value), arguments,
-                            [&](nvm::RunLimits& limits) { set(limits, value); });
-    }
+    if (last < first) return;
+    take_runs_in_order(
+        last - first + 1,
+        [&](std::size_t i) {
+            auto limits = limits_at(0);
+            set(limits, first + i);
+            return run_captured(image, limits, std::nullopt, arguments);
+        },
+        [&](std::size_t i, const Captured& reference) {
+            auto limits = limits_at(2, &cache);
+            set(limits, first + i);
+            check_same(run_captured(image, limits, std::nullopt, arguments), reference,
+                       label + " with limit " + std::to_string(first + i));
+        });
 }
 
 fs::path program_in(const Environment& environment, const std::string& directory, const std::string& name) {

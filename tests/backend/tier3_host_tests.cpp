@@ -273,7 +273,9 @@ NEURA_TEST(tier3, host_requests_of_tasks_are_served_in_place) {
         for (const auto& request : ended.requests) check_equal(request.now, std::int64_t{0}, "no clock reading");
         const auto reference = bench.run(0, nullptr, false, limited, kept);
         for (int i = 0; i < 3; ++i) {
+            const auto before = bench.served();
             check_same(bench.run(2, &bench.native, i != 1, limited, kept), reference, "a reusable runner with " + label);
+            if (native_runs()) check_equal(bench.served() != before, i != 1, "served in place when allowed, " + label);
         }
     }
     if (!native_runs()) return;

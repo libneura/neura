@@ -5615,12 +5615,15 @@ let OpenFields = class (
   export last action: string
   export last detail: string
   export const init = func(error_kind: ErrorKind, action_text: string, detail_text: string)
+  export const set_batch_statement = func(index: int)
+  .Pure export const batch_statement = func -> int?
   .Pure export override const code = func -> string
   .Pure export override const message = func -> string
   .Pure export override const equals = func(other: class) -> bool
   .Pure export override const hash_code = func -> uint32
   .Pure export override const to_string = func -> string
 .NoDiscard export let kind_of = func(problem: errors.Error) -> ErrorKind?
+.[NoDiscard, Since("0.3.1")] export let failed_statement = func(problem: errors.Error) -> int?
 .Since("0.3.0") export const ValueKind = enum (Null, Bool, Int, Float, Text, Bytes)
 .Since("0.3.0") export const Value = class (
   export last kind: ValueKind
@@ -5679,11 +5682,24 @@ let OpenFields = class (
   .Pure export override const equals = func(other: class) -> bool
   .Pure export override const hash_code = func -> uint32
   .Pure export override const to_string = func -> string
+.[NotThreadSafe, Since("0.3.1")] export const Batch = class (
+  export const init = func
+  .NoDiscard export const add = func(text: string, values: ...) -> Result<Unit>
+  .NoDiscard export const add_values = func(text: string, values: List<Value>) -> Result<Unit>
+  .Pure export const length = func -> int
+  export const run = func(lease: int64, commit: bool) -> (Result<List<int64>>, bool)
+.Since("0.3.1") export const Isolation = enum (Default, ReadCommitted, RepeatableRead, Serializable)
+.Since("0.3.1") export const TransactionOptions = class (
+  export last isolation: Isolation
+  export last durable: bool
+  export const init = func(level: Isolation, wait_for_disk: bool)
+  export const level = func -> int
 .Since("0.3.0") export const Pool = class (
   export last name: string
   export const init = func(pool_name: string)
   .NoDiscard export const acquire = func -> Result<Connection>
   .NoDiscard export const begin = func -> Result<Transaction>
+  .[NoDiscard, Since("0.3.1")] export const begin_with = func(options: TransactionOptions) -> Result<Transaction>
   .NoDiscard export const execute = func(text: string, parameters: ...) -> Result<int64>
   .NoDiscard export const query_one = func(text: string, parameters: ...) -> Result<Row>
   .NoDiscard export const query_page = func(text: string, limit: int, parameters: ...)
@@ -5703,6 +5719,7 @@ let OpenFields = class (
   .NoDiscard export const query_page_values = func(text: string, limit: int, values: List<Value>)
   .NoDiscard export const open_cursor = func(text: string, parameters: ...) -> Result<Cursor>
   .NoDiscard export const begin = func -> Result<Transaction>
+  .[NoDiscard, Since("0.3.1")] export const begin_with = func(options: TransactionOptions) -> Result<Transaction>
   export const close = func -> Result<Unit>
   .Pure export override const to_string = func -> string
 .[NoDiscard(reason: "a transaction must be closed"), NotThreadSafe, Since("0.3.0")] export const Transaction = class implements Closeable (
@@ -5713,6 +5730,8 @@ let OpenFields = class (
   .NoDiscard export const query_one = func(text: string, parameters: ...) -> Result<Row>
   .NoDiscard export const query_page = func(text: string, limit: int, parameters: ...)
   .NoDiscard export const open_cursor = func(text: string, parameters: ...) -> Result<Cursor>
+  .[NoDiscard, Since("0.3.1")] export const execute_batch = func(batch: Batch) -> Result<List<int64>>
+  .[NoDiscard, Since("0.3.1")] export const commit_batch = func(batch: Batch) -> Result<List<int64>>
   .NoDiscard export const commit = func -> Result<Unit>
   .NoDiscard export const rollback = func -> Result<Unit>
   export const close = func -> Result<Unit>

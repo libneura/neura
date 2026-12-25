@@ -453,7 +453,12 @@ def test_batches(args):
         # Above the channel's 1 MiB: the transaction ends all the same, and
         # what follows on the connection is not part of it.
         status, body = call(args, host.port, "POST", "/batch-big?1100000")
-        check(status == 200 and body.startswith(b"-1 ") and body.endswith(b" 1"), f"a batch above 1 MiB: {status} {body!r}")
+        # In process there is no channel, and the statement's own bound answers.
+        channel = "--isolation=in-process" not in HOST_OPTIONS
+        expected = b"-1 " if channel else b"0 "
+        check(status == 200 and body.startswith(expected + b"TooLarge: ") and body.endswith(b" 1"),
+              f"a batch above 1 MiB: {status} {body!r}")
+        check((b"the pool's bound on one value" in body) != channel, f"which bound it is above: {body!r}")
         status, body = call(args, host.port, "GET", "/count")
         check(body == b"4", f"only the statement after it was stored: {status} {body!r}")
     finally:

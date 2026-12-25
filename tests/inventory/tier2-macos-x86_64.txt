@@ -497,6 +497,8 @@ ui-startup
 ui-tags
 ui-types
 ui-virtual
+util-detached-thread
+util-detached-thread-use
 util-int128
 util-line-endings
 value-members-layered-enums

@@ -246,8 +246,9 @@ NEURA_TEST(tier3, host_requests_served_in_place_are_the_requests_that_leave) {
     }
 }
 
-// A task's request parks it: the scheduler decides what runs meanwhile.
-NEURA_TEST(tier3, host_requests_of_tasks_are_not_served_in_place) {
+// A request whose service does not overlap parks no task: the run waits for
+// the answer, and the task that asked goes on, in native code as outside it.
+NEURA_TEST(tier3, host_requests_of_tasks_are_served_in_place) {
     Bench bench(native_host(environment, true, "tasks.nra"));
     bench.warm();
     for (const std::uint64_t quantum : {1, 2, 3, 7, 1'024}) {
@@ -265,8 +266,48 @@ NEURA_TEST(tier3, host_requests_of_tasks_are_not_served_in_place) {
         check_same(bench.run(2, &bench.native, true, limited, kept), bench.run(0, nullptr, false, limited, kept),
                    "a reusable runner with quantum " + std::to_string(quantum));
     }
-    check_equal(bench.served(), std::uint64_t{0}, "none is served in place");
-    if (native_runs()) check(bench.native.statistics().native.steps > 0, "the tasks run in native code");
+    if (!native_runs()) return;
+    check(bench.native.statistics().native.steps > 0, "the tasks run in native code");
+    check(bench.served() > 0, "requests of tasks are served in place");
+    const auto served = [&](const Adjust& adjust, const Runner& runner = {}) {
+        const auto before = bench.served();
+        check(bench.run(2, &bench.native, true, adjust, runner).error.empty(), "the run ends");
+        return bench.served() - before;
+    };
+    // Most of them, and none of a service that overlaps: that request parks
+    // its task, and the scheduler decides what runs meanwhile.
+    const auto in_place = served({});
+    check(in_place * 2 >= bench.host.requests.size(), "most requests are served in place: " + std::to_string(in_place));
+    check_equal(served([](nvm::RunLimits& limits) { limits.profile = true; }), std::uint64_t{0}, "a profiled run");
+    const std::vector<std::uint8_t> parks(bench.image.imports.size(), 1);
+    const auto overlapping = [&](nvm::RunLimits& limits) { limits.host_modes = &parks; };
+    const auto kept = bench.run(2, &bench.native, true);
+    check_equal(served(overlapping), std::uint64_t{0}, "requests that park their task");
+    check_equal(kept.requests.size(), bench.host.requests.size(), "every request is made");
+}
+
+// The limits of a run with tasks end it at the same step in both ways.
+NEURA_TEST(tier3, host_requests_of_tasks_served_in_place_end_where_a_limit_does) {
+    Bench bench(native_host(environment, true, "tasks.nra"));
+    bench.rounds = 3;
+    bench.warm();
+    for (const std::uint64_t quantum : {2, 5, 1'024}) {
+        const auto label = "quantum " + std::to_string(quantum);
+        const auto whole = bench.compare(label, [&](nvm::RunLimits& limits) { limits.task_quantum = quantum; });
+        check(whole.result.completed, "the tasks end");
+        for (std::uint64_t steps = 1; steps <= whole.result.steps; steps += 1 + whole.result.steps / 160) {
+            bench.compare(label + ", " + std::to_string(steps) + " steps", [&](nvm::RunLimits& limits) {
+                limits.task_quantum = quantum;
+                limits.max_steps = steps;
+            });
+        }
+        for (std::uint64_t cells = 1; cells <= whole.result.peak_heap_cells; cells += 1 + whole.result.peak_heap_cells / 60) {
+            bench.compare(label + ", " + std::to_string(cells) + " cells", [&](nvm::RunLimits& limits) {
+                limits.task_quantum = quantum;
+                limits.max_heap_cells = cells;
+            });
+        }
+    }
 }
 
 NEURA_TEST(tier3, a_host_request_served_in_place_can_end_the_run) {
@@ -402,6 +443,40 @@ NEURA_TEST(tier3, host_requests_served_in_place_answer_a_dump_request) {
     const auto actual = bench.run(2, &bench.native, true, with_dumps);
     check_same(actual, reference, "with dump requests");
     check(dumped_after == expected, "each dump is written before the next request");
+}
+
+// A dump of tasks names the block of every frame, so native code is left
+// for it. The text is that of the reference, written after the same request.
+NEURA_TEST(tier3, dumps_asked_for_during_requests_of_tasks_match_the_reference) {
+    Bench bench(native_host(environment, true, "tasks.nra"));
+    bench.warm();
+    std::string text;
+    nvm::TaskDumpRequest dump;
+    dump.write = [&](const std::string& written) {
+        text += "after " + std::to_string(bench.host.requests.size()) + "\n" + written;
+    };
+    bench.host.before = [&](std::uint64_t request, const HostRequest&) -> std::optional<HostCompletion> {
+        if (request % 3 == 1) dump.requested = true;
+        return std::nullopt;
+    };
+    for (const std::uint64_t quantum : {1, 3, 1'024}) {
+        const auto label = "quantum " + std::to_string(quantum);
+        const auto with_dumps = [&](nvm::RunLimits& limits) {
+            limits.task_dump = &dump;
+            limits.task_quantum = quantum;
+        };
+        text.clear();
+        const auto reference = bench.run(0, nullptr, false, with_dumps);
+        const auto expected = std::exchange(text, {});
+        check(expected.find("after 2\n") != std::string::npos, label + ": dumps were written");
+        for (auto* cache : {&bench.native, &bench.interpreted}) {
+            for (const bool in_place : {false, true}) {
+                text.clear();
+                check_same(bench.run(2, cache, in_place, with_dumps), reference, label);
+                check_equal(text, expected, label + (in_place ? ", in place" : ", leaving"));
+            }
+        }
+    }
 }
 
 NEURA_TEST(tier3, only_a_plain_run_serves_host_requests_in_place) {

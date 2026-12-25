@@ -1,0 +1,100 @@
+// Code one step away from what a rewrite of tier 3 matches, where the
+// rewrite would give another result (docs/runtime/NVM.md, "Tier 3's
+// passes"). Arguments: the case and a size.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tier3RewritesThatMustNotHappen = module:program.Entry (
+    // Two shifts of one value joined by |: a rotate only where the counts
+    // add up to the width.
+    let near32 = func(x: uint32) -> uint32 {
+        return ((x >> 7) | (x << 24)) ^ ((x >> 9) | (x << 22));
+    };
+
+    let near64 = func(x: uint64) -> uint64 {
+        return ((x >> 7) | (x << 56)) ^ ((x >> 32) | (x << 33));
+    };
+
+    // Rotates of 32 bits: the bits shifted out come back at bit 31, not 63.
+    let turn32 = func(x: uint32) -> uint32 {
+        return ((x >> 7) | (x << 25)) ^ ((x << 13) | (x >> 19));
+    };
+
+    let turn64 = func(x: uint64) -> uint64 {
+        return ((x >> 7) | (x << 57)) ^ ((x << 13) | (x >> 51));
+    };
+
+    let shifts = func(size: int32) -> uint64 {
+        let a: uint32 = 2712847316;
+        let b: uint64 = 11400714819323198485;
+        let total: uint64 = 0;
+        for (let i = 0; i < size; i = i + 1) {
+            a = near32(a) ^ turn32(a ^ (i as uint32)) ^ 2654435769;
+            b = near64(b) ^ turn64(b ^ (i as uint64)) ^ 11400714819323198485;
+            total = total ^ b ^ (a as uint64);
+        }
+        return total;
+    };
+
+    // -0.0 + 0.0 is 0.0, so x + 0.0 is not x. A division tells them apart.
+    let plus_zero = func(x: float64) -> float64 {
+        return 1.0 / (x + 0.0);
+    };
+
+    let plus_zero32 = func(x: float32) -> float32 {
+        return (1.0 as float32) / (x + (0.0 as float32));
+    };
+
+    let zeros = func(size: int32) -> int32 {
+        let above = 0;
+        for (let i = 0; i < size; i = i + 1) {
+            let zero: float64 = ((i % 3) as float64) * -0.0;
+            if (plus_zero(zero) > 0.0) {
+                above = above + 1;
+            }
+            let small: float32 = ((i % 3) as float32) * (-0.0 as float32);
+            if (plus_zero32(small) > (0.0 as float32)) {
+                above = above + 1000;
+            }
+        }
+        return above;
+    };
+
+    // `flag` decided a branch before the two ways met again: on the way to
+    // the last test only `other` is known.
+    let met = func(size: int32) -> int32 {
+        let total = 0;
+        for (let i = 0; i < size; i = i + 1) {
+            let flag = i % 3 == 0;
+            let other = i % 5 < 3;
+            if (flag) {
+                total = total + 1;
+            } else {
+                total = total + 20;
+            }
+            if (other && flag) {
+                total = total + 300;
+            } else {
+                total = total + 4000;
+            }
+            if (other || flag) {
+                total = total ^ 1;
+            }
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let size = result.value_or<int32>(int32s.parse(args[1]), 0);
+        if (args[0] == "shifts") {
+            console.print_line(shifts(size).to_string());
+        } else if (args[0] == "zeros") {
+            console.print_line(zeros(size).to_string());
+        } else {
+            console.print_line(met(size).to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

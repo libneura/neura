@@ -1970,7 +1970,12 @@ def test_in_process_connections_end(args, image):
         code = host.stop()
     check(code == 0, f"the host's end after a deadline: {code}")
 
-    host = Host(args, image, "--isolation=in-process", "--no-startup-check")
+    # AddressSanitizer keeps freed memory back, 256 MB of it by default: with
+    # little of that, what the connections leave behind shows there too.
+    env = dict(os.environ)
+    if env.get("NEURA_TEST_SANITIZERS") == "1":
+        env["ASAN_OPTIONS"] = ":".join(filter(None, (env.get("ASAN_OPTIONS"), "quarantine_size_mb=1")))
+    host = Host(args, image, "--isolation=in-process", "--no-startup-check", env=env)
     try:
         for n in range(10):
             check(connect(host, "/trap", "/hello")[1] == hello, f"after a trap, connection {n}")
@@ -2018,9 +2023,11 @@ def test_in_process_late_answer(args, image):
     # leaves between the two is complete, and unless it says "Connection:
     # close" the client's next request on the connection is answered. The
     # client reads nothing until then, so the host is still writing.
-    size = 12_000_000
+    # A sanitized build makes less than 2 MB of the answer in a second: there
+    # it is smaller, though still more than the sockets hold, and S-8 later.
+    size, limit = (6_000_000, 10) if os.environ.get("NEURA_TEST_SANITIZERS") == "1" else (12_000_000, 2)
     for loops in ([], ["--in-process-executors", "1"]) if LINUX else ([],):
-        host = Host(args, image, "--isolation=in-process", "--request-timeout", "2", *loops,
+        host = Host(args, image, "--isolation=in-process", "--request-timeout", str(limit), *loops,
                     "--max-response-bytes", str(size))
         late = 0
         try:
@@ -2032,7 +2039,7 @@ def test_in_process_late_answer(args, image):
                     client.connect(("127.0.0.1", host.port))
                     start = time.monotonic()
                     client.sendall(f"GET /big?{size} HTTP/1.1\r\nHost: 127.0.0.1:{host.port}\r\n\r\n".encode())
-                    time.sleep(max(0, start + 1.952 + attempt % 5 * 0.006 - time.monotonic()))
+                    time.sleep(max(0, start + limit - 0.048 + attempt % 5 * 0.006 - time.monotonic()))
                     try:
                         status, body = read_response(client)
                     except ConnectionError:
@@ -2241,8 +2248,13 @@ def test_in_process_waits_in_native_code(args, image):
         with sock:
             return b"".join(iter(lambda: sock.recv(1 << 16), b""))
 
+    # A sanitized build needs so long to get to the wait that the loop has
+    # been taken from it as from a long request: that counts there too.
+    causes = ("wait", "long") if os.environ.get("NEURA_TEST_SANITIZERS") == "1" else ("wait",)
+
     def handoffs():
-        return labelled_metric(host.ports["admin"], 'neura_inproc_executor_handoffs_total{cause="wait"}')
+        return sum(labelled_metric(host.ports["admin"], f'neura_inproc_executor_handoffs_total{{cause="{cause}"}}')
+                   for cause in causes)
 
     try:
         for n in range(8):

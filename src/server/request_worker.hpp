@@ -3,9 +3,11 @@
 #include "nvm/providers.hpp"
 #include "nvr/format.hpp"
 #include "platform/socket.hpp"
+#include "runner/runner.hpp"
 #include "server/worker_wire.hpp"
 
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -72,11 +74,30 @@ struct PreparedImage {
 
 PreparedImage prepare_image(const WorkerOptions& options);
 
+// The services of one run and the image's imports bound to them, before any
+// request: no exchange, no open file, socket or thread, and no handler has
+// been called. The services point into each other and into the image, so the
+// object stays where it was made and ends before the image.
+struct PreparedHost {
+    PreparedHost(const nvm::Capabilities& capabilities, std::uint64_t response_bytes, const nvr::Image& image)
+        : host(capabilities, nullptr, response_bytes, nullptr, &image), bindings(nvm::bind(image, host.registry)) {}
+    runner::Host host;
+    nvm::Bindings bindings;
+};
+
+// Makes the services ahead for the one-shot workers a process will fork, or
+// null where each worker must make its own: a reusable or recording worker,
+// file system prefixes (which are resolved when the services are made, so
+// that a link that changes counts for the next worker), and a failure, which
+// the worker then meets and reports itself.
+std::unique_ptr<PreparedHost> prepare_host(const WorkerOptions& options, const nvr::Image& image) noexcept;
+
 // Greets the host and runs the image once per assignment. An opted-in
 // worker can take a second assignment after successful teardown. It
-// reads only image proofs from initial_tiers. A one-shot worker owns it.
+// reads only image proofs from initial_tiers. A one-shot worker owns it,
+// and initial_host, which serves one run.
 int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared,
-                     nvm::TierCache* initial_tiers = nullptr);
+                     nvm::TierCache* initial_tiers = nullptr, PreparedHost* initial_host = nullptr);
 
 // The worker mode of neura-server-host (--worker): prepare_image, then
 // serve_assignment.

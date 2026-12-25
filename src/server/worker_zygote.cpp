@@ -173,6 +173,9 @@ int run_worker_zygote(const WorkerOptions& options) {
         std::cerr << "neura-server-host: worker zygote: " << error.what() << '\n';
         return 70;
     }
+    // The services of a one-shot worker's run, which hold nothing of a
+    // request. Declared after the image, whose end they must precede.
+    const auto host = prepare_host(options, prepared->image);
     (void)map_segments_in_huge_pages();
     release_free_memory();
     const unsigned char loaded = 'R';
@@ -236,7 +239,7 @@ int run_worker_zygote(const WorkerOptions& options) {
                 worker_options.refuse_assign = (flags & ZygoteClient::refuse_assign_flag) != 0;
                 int status = 1;
                 try {
-                    status = serve_assignment(worker_options, *prepared, tiers ? &*tiers : nullptr);
+                    status = serve_assignment(worker_options, *prepared, tiers ? &*tiers : nullptr, host.get());
                 } catch (const std::exception& error) {
                     std::cerr << "neura-server-host: " << error.what() << '\n';
                 }

@@ -16,6 +16,7 @@
 #include "nvm/tier1.hpp"
 #include "nvm/tier2.hpp"
 #include "nvm/tier3.hpp"
+#include "nvm/tier3_passes.hpp"
 #include "nvm/trace.hpp"
 #include "nvm/trace_file.hpp"
 #include "nvr/names.hpp"
@@ -1155,6 +1156,173 @@ NEURA_TEST(tier3, slow_paths_inside_inlined_code_materialize_the_frames_and_matc
         }
         check(inside, label + ": a fast path sits inside inlined code");
     });
+}
+
+// The value a phi carries is the one that cuts it off from every value that is
+// no phi, found here by leaving out each value in turn. It does not depend on
+// the numbers of the phis, which are in random order against their operands.
+NEURA_TEST(tier3, a_phi_carries_the_one_value_all_its_ways_in_pass_through) {
+    std::uint64_t state = 0x9E3779B97F4A7C15ULL;
+    const auto below = [&](std::uint32_t limit) {
+        state ^= state << 13U;
+        state ^= state >> 7U;
+        state ^= state << 17U;
+        return static_cast<std::uint32_t>((state >> 20U) % limit);
+    };
+    std::size_t through_phis = 0;
+    std::size_t merges = 0;
+    std::size_t closed = 0;
+    for (std::uint32_t round = 0; round < 20000; ++round) {
+        const auto values = 1 + below(3);
+        const auto count = values + 1 + below(9);
+        t3::Function f;
+        f.insts.resize(count);
+        f.blocks.resize(1);
+        // Values that are no phi take places among the phis.
+        std::vector<bool> plain(count);
+        for (std::uint32_t left = values; left != 0;) {
+            const auto id = below(count);
+            if (plain[id]) continue;
+            plain[id] = true;
+            --left;
+        }
+        for (std::uint32_t id = 0; id < count; ++id) {
+            f.blocks[0].insts.push_back(id);
+            auto& in = f.insts[id];
+            in.op = plain[id] ? t3::Op::EntryLoad : t3::Op::Phi;
+            if (plain[id]) continue;
+            in.extra = static_cast<std::uint32_t>(f.extras.size());
+            in.count = 1 + below(3);
+            for (std::uint32_t i = 0; i < in.count; ++i) f.extras.push_back(below(count));
+        }
+        // The values that some value which is no phi reaches without `out`.
+        const auto reached = [&](std::uint32_t out) {
+            auto result = plain;
+            if (out < count) result[out] = false;
+            for (bool changed = true; changed;) {
+                changed = false;
+                for (std::uint32_t id = 0; id < count; ++id) {
+                    if (result[id] || id == out || plain[id]) continue;
+                    for (std::uint32_t i = 0; i < f.insts[id].count; ++i) {
+                        if (!result[f.extras[f.insts[id].extra + i]]) continue;
+                        result[id] = changed = true;
+                        break;
+                    }
+                }
+            }
+            return result;
+        };
+        std::vector<std::vector<bool>> without;
+        for (std::uint32_t out = 0; out <= count; ++out) without.push_back(reached(out));
+        const auto cuts = [&](std::uint32_t out, std::uint32_t id) {
+            return out != id && without[count][id] && !without[out][id];
+        };
+        const auto carried = t3::detail::carried_values(f);
+        check(carried.size() == count, "every value has an answer");
+        for (std::uint32_t id = 0; id < count; ++id) {
+            auto expected = id;
+            for (std::uint32_t out = 0; out < count; ++out) {
+                if (!cuts(out, id)) continue;
+                bool first = true;
+                for (std::uint32_t other = 0; other < count; ++other) first = first && !cuts(other, out);
+                if (first) expected = out;
+            }
+            check(carried[id] == expected, "round " + std::to_string(round) + ": value " + std::to_string(id) +
+                                               " carries " + std::to_string(expected) + ", not " +
+                                               std::to_string(carried[id]));
+            if (plain[id]) continue;
+            if (expected != id && !plain[expected]) ++through_phis;
+            if (expected == id) ++(without[count][id] ? merges : closed);
+        }
+    }
+    check(through_phis > 1000 && merges > 1000 && closed > 1000, "the graphs have phis of every kind");
+}
+
+// A caller's list that goes round an inlined callee's loops, and through the
+// block where two of them join, is one value under several phis. The frames
+// name one of them, which holds the list for all (rule V7); without any, or
+// with another reference in the ring, the verifier refuses the graph.
+NEURA_TEST(tier3, a_list_that_goes_round_the_loops_of_an_inlined_callee_is_held_by_its_caller) {
+    if (nvm::tier_eager()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "carried.nra"});
+    in_each_mode([&] {
+        const auto label = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
+        auto options = heap_options();
+        options.native_after = 7;
+        nvm::TierCache cache(image, options);
+        const auto unprofiled = [](nvm::RunLimits& limits) { limits.profile = false; };
+        const auto reference = same_as_tier_0(image, cache, label + " carried", {}, unprofiled);
+        for (std::uint64_t cells = 1; cells <= reference.result.peak_heap_cells + 2; cells += 3) {
+            same_as_tier_0(image, cache, label + " carried at heap-cell limit " + std::to_string(cells), {},
+                           [&](nvm::RunLimits& limits) {
+                               limits.profile = false;
+                               limits.max_heap_cells = cells;
+                           });
+        }
+        for (std::uint64_t steps = 1; steps <= reference.result.steps + 1; steps += 1 + steps / 40) {
+            same_as_tier_0(image, cache, label + " carried at step limit " + std::to_string(steps), {},
+                           [&](nvm::RunLimits& limits) {
+                               limits.profile = false;
+                               limits.max_steps = steps;
+                           });
+        }
+        const auto stats = cache.statistics();
+        check(stats.native_inlined > 0, label + ": the loops were inlined");
+        check(!stats.native_inline_refusals.contains("verification"), label + ": the verifier takes the graph");
+    });
+    if (!machine_code_runs()) return;
+
+    // The graph before the passes, which remove such phis.
+    auto options = heap_options();
+    options.native_after = 7;
+    options.native_passes = false;
+    nvm::TierCache cache(image, options);
+    auto limits = heap_limits(2, &cache);
+    limits.profile = false;
+    run_captured(image, limits, std::nullopt, {});
+    const auto refused = [&](const t3::Function& ir) {
+        const auto reported = t3::verify(image, ir);
+        return std::any_of(reported.begin(), reported.end(), [](const std::string& v) { return v.starts_with("V7"); });
+    };
+    std::size_t unheld = 0;
+    std::size_t mixed = 0;
+    for (const auto* ir : native_functions(image, cache)) {
+        const auto is_ref_phi = [&](std::uint32_t id) {
+            return ir->insts[id].op == t3::Op::Phi && ir->insts[id].type.type == t3::Type::Ref;
+        };
+        check(t3::verify(image, *ir).empty(), "the graph is well formed");
+        for (const auto& block : ir->blocks) {
+            for (const auto id : block.insts) {
+                const auto& in = ir->insts[id];
+                if (in.op != t3::Op::Append || ir->states[in.state].caller == t3::none) continue;
+                auto broken = *ir;
+                for (auto s = in.state; s != t3::none; s = broken.states[s].caller) {
+                    for (auto& slot : broken.states[s].slots) {
+                        if (slot.kind == t3::StateSlot::Kind::Value && slot.value < ir->insts.size() &&
+                            ir->insts[slot.value].type.type == t3::Type::Ref) {
+                            slot = {};
+                        }
+                    }
+                }
+                check(refused(broken), "an append with no frame that names a reference is refused");
+                ++unheld;
+            }
+            // Another list for one of the ways into a phi of the ring: the
+            // phi is a value of its own then, which no frame names.
+            for (const auto id : block.insts) {
+                if (!is_ref_phi(id) || ir->insts[id].count < 2) continue;
+                for (std::uint32_t other = 0; other < ir->insts.size(); ++other) {
+                    if (ir->insts[other].op != t3::Op::EntryLoad || ir->insts[other].type.type != t3::Type::Ref) continue;
+                    auto broken = *ir;
+                    broken.extras[ir->insts[id].extra + ir->insts[id].count - 1] = other;
+                    if (refused(broken)) ++mixed;
+                    break;
+                }
+            }
+        }
+    }
+    check(unheld > 0, "an append sits inside inlined code");
+    check(mixed > 0, "a phi that takes a second list is refused");
 }
 
 // The lowering's spill homes (design 8.3) read the physical level of a

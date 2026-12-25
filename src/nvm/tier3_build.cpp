@@ -2469,6 +2469,7 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
             }
             osr.reset();
         }
+        if (osr && !slot.share.take(waiting_graphs, osr->ir.insts.size())) osr.reset();
         slot.candidate = std::move(osr);
         attempt.finish(slot.candidate ? "deferred" : "rejected");
     }
@@ -2483,6 +2484,7 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     if (!code) {
         failure = generated.failure;
         slot.candidate.reset();
+        slot.share.release();
         slot.address.store(lazy_failed, std::memory_order_release);
         return {this, nullptr, index};
     }
@@ -2516,6 +2518,7 @@ const Program* Program::replace_entry(std::uint32_t index, std::uint64_t& bytes)
     const auto lock = compile_lock(lazy_mutex, compile_observer, *ir.region, ir.variant, index);
     auto& slot = lazy_entries[index];
     auto osr = std::move(slot.candidate);
+    slot.share.release();
     if (!osr) return nullptr;
     CompileScope attempt(compile_observer, *ir.region, ir.variant, "osr", index);
     auto generated = jit::native::generate(osr->ir, verify);
@@ -2748,6 +2751,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
         if (built.program && machine_code_) {
             auto& native = *built.program;
             native.compile_observer = compile_observer_;
+            native.waiting_graphs = waiting_graphs_;
             auto* entry = native.function_entry.get();
             native.ir.count_native = options_.record_statistics;
             if (entry) entry->ir.count_native = options_.record_statistics;

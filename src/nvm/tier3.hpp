@@ -600,6 +600,45 @@ struct Function {
 
 struct Context;
 
+// The IR instructions of the specialized graphs that wait for their machine
+// code (Program::LazyEntry::candidate), over all programs of a cache. A graph
+// that would pass the limit is dropped, and its entry keeps its generic code.
+struct WaitingGraphs {
+    explicit WaitingGraphs(std::uint64_t most) : limit(most) {}
+    const std::uint64_t limit;
+    std::atomic<std::uint64_t> held = 0;
+
+    // What one graph holds, given back when it goes.
+    class Share {
+    public:
+        Share() = default;
+        Share(const Share&) = delete;
+        Share& operator=(const Share&) = delete;
+        ~Share() { release(); }
+        // False when the graph does not fit.
+        bool take(const std::shared_ptr<WaitingGraphs>& graphs, std::uint64_t instructions) {
+            release();
+            if (!graphs) return false;
+            const auto before = graphs->held.fetch_add(instructions, std::memory_order_relaxed);
+            if (before + instructions > graphs->limit) {
+                graphs->held.fetch_sub(instructions, std::memory_order_relaxed);
+                return false;
+            }
+            graphs_ = graphs;
+            instructions_ = instructions;
+            return true;
+        }
+        void release() {
+            if (graphs_) graphs_->held.fetch_sub(instructions_, std::memory_order_relaxed);
+            graphs_.reset();
+        }
+
+    private:
+        std::shared_ptr<WaitingGraphs> graphs_;
+        std::uint64_t instructions_ = 0;
+    };
+};
+
 // A native program: the IR of one function program and, where tier 3 has a
 // code generator (x86-64 Linux, src/jit/tier3_native.hpp), its machine code.
 // Without code the IR interpreter runs the IR.
@@ -621,6 +660,8 @@ struct Program {
     // Whether to check the register allocation of code made later.
     bool verify = false;
     CompileObserver* compile_observer = nullptr;
+    // The cache's: what the graphs that wait for their code may hold.
+    std::shared_ptr<WaitingGraphs> waiting_graphs;
 
     struct EntryCode {
         const Program* program;
@@ -651,6 +692,7 @@ struct Program {
         // cost. While `waiting`, `ran` counts the blocks runs entered here
         // have done in the generic code. `replacement` is set at most once.
         std::unique_ptr<Program> candidate;
+        WaitingGraphs::Share share;
         std::uint64_t generic_cost = 0;
         std::atomic<bool> waiting = false;
         std::atomic<std::uint64_t> ran = 0;

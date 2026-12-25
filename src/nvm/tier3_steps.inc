@@ -1604,7 +1604,9 @@
             context.inline_calls = 0;
             context.inline_returns = 0;
             context.sync_frames = &State::tier3_native_sync;
+            const bool record_exits = tier_->options().record_statistics || tier_exits_enabled();
             for (;;) {
+                const auto depth = frames_.size();
                 const auto& running = *selected.program;
                 context.native_depth = 1;
                 context.native_frames = 0;
@@ -1618,6 +1620,13 @@
                 running.count_lazy(selected.index, tier3_tasks_ ? tier3::packed::steps(context.C - before) : context.C - before);
                 result.outcome = static_cast<tier3::Outcome>(context.outcome);
                 if (result.outcome == tier3::Outcome::Return) result.outcome = tier3::Outcome::Leave;
+                if (record_exits && (result.outcome == tier3::Outcome::Deopt || result.outcome == tier3::Outcome::Leave) &&
+                    frames_.size() > depth) {
+                    const auto ended = frames_.back();
+                    auto& exit = native_exits_[{ended.function, ended.block}];
+                    ++exit.times;
+                    exit.callers += frames_.size() - depth;
+                }
                 if (result.outcome != tier3::Outcome::Leave || !tier3_go_on(context, selected)) break;
                 ++native_counts_.continued;
             }
@@ -1672,9 +1681,10 @@
 
     void flush_native_events() {
         if (!tier3_) return;
-        tier_->add_native_events(native_counts_, native_deopts_);
+        tier_->add_native_events(native_counts_, native_deopts_, native_exits_);
         native_counts_ = {};
         native_deopts_.clear();
+        native_exits_.clear();
     }
 
     std::vector<Execution::Tier3Frame> tier3_frames() const {

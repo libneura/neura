@@ -8,7 +8,10 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ostream>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace neura::reference {
@@ -74,28 +77,128 @@ namespace neura::reference {
 // and call budget or the call depth is exhausted. Loop iterations and calls
 // are what the budget counts; the passes under test never add or remove an
 // executed iteration or call.
+
+// A type as values hold it: one address for each distinct type, so that
+// copying a value copies no names and two types are equal when their addresses
+// are. The types live as long as the process.
+class ValueType {
+public:
+    ValueType() = default;
+    ValueType(const IrType& type);
+    operator const IrType&() const { return entry_ ? entry_->type : none(); }
+    const IrType* operator->() const { return &static_cast<const IrType&>(*this); }
+    bool operator==(const ValueType&) const = default;
+    // The width of an integer type or char, or 0 for any other type.
+    unsigned bits() const { return entry_ ? entry_->bits : 0; }
+    bool is_signed() const { return entry_ && entry_->is_signed; }
+
+private:
+    struct Entry {
+        IrType type;
+        unsigned bits = 0;
+        bool is_signed = false;
+    };
+    static const IrType& none();
+    static const Entry* find(const IrType& type);
+
+    // Null for the type of a value without one, IrType{}.
+    const Entry* entry_ = nullptr;
+};
+
+// The bytes of a string value, shared by its copies.
+class ValueText {
+public:
+    ValueText() = default;
+    ValueText(std::string text) { if (!text.empty()) text_ = std::make_shared<std::string>(std::move(text)); }
+    ValueText(const char* text) : ValueText(std::string(text)) {}
+    operator const std::string&() const { return str(); }
+    const std::string& str() const { return text_ ? *text_ : none(); }
+    std::size_t size() const { return text_ ? text_->size() : 0; }
+    // Extends the bytes in place when no other value shares them.
+    void append(std::string_view more);
+    bool operator==(const ValueText& other) const { return text_ == other.text_ || str() == other.str(); }
+    friend std::string operator+(std::string_view left, const ValueText& right) { return std::string(left) + right.str(); }
+    friend std::ostream& operator<<(std::ostream& out, const ValueText& text) { return out << text.str(); }
+    friend std::string operator+(const ValueText& left, std::string_view right) { return left.str() + std::string(right); }
+
+private:
+    static const std::string& none();
+    std::shared_ptr<std::string> text_;
+};
+
+struct Value;
+
+// The payload of a variant, shared by the copies of its value.
+class ValuePayload {
+public:
+    ValuePayload() = default;
+    ValuePayload(std::vector<Value> values);
+    bool empty() const { return !values_; }
+    std::size_t size() const;
+    const Value& front() const;
+    const Value& operator[](std::size_t index) const;
+    bool operator==(const ValuePayload& other) const;
+
+private:
+    std::shared_ptr<const std::vector<Value>> values_;
+};
+
 struct Value {
     // A Float holds its encoding in `magnitude`.
     enum class Kind { Void, Bool, Integer, Float, String, Variant, Module, Reference };
 
     Kind kind = Kind::Void;
-    IrType type;
     bool boolean = false;
     // Integers are held as sign and magnitude; zero is never negative.
     bool negative = false;
+    ValueType type;
     std::uint64_t magnitude = 0;
-    std::string text;
+    ValueText text;
     SymbolId symbol = no_symbol;
     // Heap entry of an object, array, or list.
     std::size_t handle = 0;
     // The payload fields of a Variant of an enum with payloads.
-    std::vector<Value> payload{};
+    ValuePayload payload{};
 
     bool operator==(const Value&) const = default;
 };
 
+inline std::size_t ValuePayload::size() const { return values_ ? values_->size() : 0; }
+inline const Value& ValuePayload::front() const { return values_->front(); }
+inline const Value& ValuePayload::operator[](std::size_t index) const { return (*values_)[index]; }
+
+// Values by symbol: the locals of an activation or the fields of an object,
+// in the order they were first set. An address is good until the next symbol
+// is added.
+class SymbolValues {
+public:
+    using Item = std::pair<SymbolId, Value>;
+    Item* begin() { return items_.data(); }
+    Item* end() { return items_.data() + items_.size(); }
+    const Item* begin() const { return items_.data(); }
+    const Item* end() const { return items_.data() + items_.size(); }
+    Item* find(SymbolId id) { return items_.data() + position(id); }
+    const Item* find(SymbolId id) const { return items_.data() + position(id); }
+    const Value& at(SymbolId id) const;
+    Value& operator[](SymbolId id);
+    void emplace(SymbolId id, Value value);
+    // Empties the table and keeps its storage.
+    void clear();
+
+private:
+    // Up to this many items a scan is as fast as the table.
+    static constexpr std::size_t scanned = 4;
+    std::size_t position(SymbolId id) const;
+    void index_all();
+
+    std::vector<Item> items_;
+    // Open addressing by symbol: one plus an index into items_, or 0. Its
+    // size is a power of two of at least twice the items, or 0.
+    std::vector<std::uint32_t> table_;
+};
+
 Value bool_value(bool value);
-Value integer_value(const IrType& type, bool negative, std::uint64_t magnitude);
+Value integer_value(const ValueType& type, bool negative, std::uint64_t magnitude);
 std::string describe(const Value& value);
 
 struct Effect {
@@ -164,7 +267,7 @@ struct HeapEntry {
     Kind kind = Kind::Object;
     // Runtime class of an object.
     SymbolId cls = no_symbol;
-    std::map<SymbolId, Value> fields;
+    SymbolValues fields;
     // Elements of an array, a list, or a tuple.
     std::vector<Value> elements;
     std::uint64_t version = 0;

@@ -436,7 +436,7 @@ NEURA_TEST(behavior, hand_derived_expectations) {
     const auto assertion = [](bool value) {
         Value text;
         text.kind = Value::Kind::String;
-        text.type = {TypeKind::String, "string", no_symbol, {}};
+        text.type = IrType{TypeKind::String, "string", no_symbol, {}};
         text.text = value ? "true" : "false";
         return Effect{"Console.write_line", {text}};
     };

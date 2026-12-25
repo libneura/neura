@@ -7,11 +7,23 @@
 #include "nvm/tier1.hpp"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <exception>
 #include <fstream>
 #include <iostream>
+#include <thread>
 #include <utility>
+
+#if defined(__unix__) || defined(__APPLE__)
+#include <pthread.h>
+#elif defined(_WIN32)
+#include "platform/windows.hpp"
+
+#include <process.h>
+#endif
 
 namespace neura::testing {
 
@@ -349,6 +361,74 @@ nvr::Image uninitialized_field_image(const Environment& environment) {
     return decompiler::assemble(text);
 }
 
+namespace {
+
+// The numbers of one each_at_once call, taken in turn by its threads.
+struct Shared {
+    std::size_t count;
+    const std::function<void(std::size_t)>& work;
+    std::vector<std::exception_ptr> failures;
+    std::atomic<std::size_t> next = 0;
+
+    void run() {
+        for (auto i = next++; i < count; i = next++) {
+            try {
+                work(i);
+            } catch (...) {
+                failures[i] = std::current_exception();
+            }
+        }
+    }
+};
+
+} // namespace
+
+void each_at_once(std::size_t count, const std::function<void(std::size_t)>& work) {
+    Shared shared{count, work, std::vector<std::exception_ptr>(count)};
+    const auto helpers = std::min<std::size_t>({3, count, std::max(1U, std::thread::hardware_concurrency()) - 1});
+    // The size main.cpp gives the suite's own thread: reserved, not committed.
+    constexpr std::size_t stack_bytes = std::size_t{1} << 30;
+#if defined(__unix__) || defined(__APPLE__)
+    std::vector<pthread_t> threads;
+    pthread_attr_t attributes;
+    if (pthread_attr_init(&attributes) == 0) {
+        pthread_attr_setstacksize(&attributes, stack_bytes);
+        for (std::size_t i = 0; i < helpers; ++i) {
+            pthread_t thread;
+            const auto run = [](void* raw) -> void* {
+                static_cast<Shared*>(raw)->run();
+                return nullptr;
+            };
+            if (pthread_create(&thread, &attributes, run, &shared) == 0) threads.push_back(thread);
+        }
+        pthread_attr_destroy(&attributes);
+    }
+    shared.run();
+    for (const auto thread : threads) pthread_join(thread, nullptr);
+#elif defined(_WIN32)
+    std::vector<HANDLE> threads;
+    for (std::size_t i = 0; i < helpers; ++i) {
+        const auto run = [](void* raw) -> unsigned {
+            static_cast<Shared*>(raw)->run();
+            return 0;
+        };
+        const auto thread = _beginthreadex(nullptr, static_cast<unsigned>(stack_bytes), run, &shared,
+                                           STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+        if (thread != 0) threads.push_back(reinterpret_cast<HANDLE>(thread));
+    }
+    shared.run();
+    for (const auto thread : threads) {
+        WaitForSingleObject(thread, INFINITE);
+        CloseHandle(thread);
+    }
+#else
+    shared.run();
+#endif
+    for (const auto& failure : shared.failures) {
+        if (failure) std::rethrow_exception(failure);
+    }
+}
+
 const std::vector<CorpusImage>& image_corpus(const Environment& environment) {
     static std::vector<CorpusImage> corpus;
     if (!corpus.empty()) {
@@ -358,7 +438,7 @@ const std::vector<CorpusImage>& image_corpus(const Environment& environment) {
     const bool profile = std::getenv("NEURA_DECOMPILER_CORPUS_PROFILE") != nullptr;
     const auto now = [profile] { return profile ? Clock::now() : Clock::time_point{}; };
     const auto started = now();
-    Clock::duration lowering{};
+    std::atomic<Clock::rep> lowering = 0;
     struct Program {
         std::string label;
         std::vector<fs::path> files;
@@ -388,27 +468,34 @@ const std::vector<CorpusImage>& image_corpus(const Environment& environment) {
     programs.push_back({"examples/multi-file", {examples / "modules" / "multi-file" / "main.nra"},
                         {examples / "modules" / "multi-file"}});
     std::sort(programs.begin(), programs.end(), [](const Program& a, const Program& b) { return a.label < b.label; });
-    for (const auto& program : programs) {
+    std::vector<std::array<CorpusImage, 4>> built(programs.size());
+    each_at_once(programs.size(), [&](std::size_t index) {
+        const auto& program = programs[index];
         auto roots = program.roots;
         for (const auto& file : program.files) {
             roots.push_back(file.parent_path());
         }
         const auto lower_started = now();
         auto lowered = lower_files(program.files, roots);
-        lowering += now() - lower_started;
+        lowering += (now() - lower_started).count();
+        auto image = built[index].begin();
         for (const bool optimize : {true, false}) {
+            backend::BuildOptions options;
+            options.optimize = optimize;
+            // Preparation changes the program, so the first variant takes a
+            // copy. With and without a source map only the conversion differs.
+            auto prepared = optimize ? lowered : std::move(lowered);
+            backend::prepare_for_conversion(prepared, options);
             for (const bool source_map : {true, false}) {
-                backend::BuildOptions options;
-                options.optimize = optimize;
                 options.source_map = source_map;
-                // Build mutates its own copy. The final variant can take the
-                // original lowered program once no other variant needs it.
-                const auto conversion = (optimize || source_map) ? backend::build(lowered, options)
-                                                                 : backend::build(std::move(lowered), options);
-                corpus.push_back({program.label + (optimize ? "" : " unoptimized") + (source_map ? "" : " no-map"),
-                                  nvr::encode(conversion.image), true, optimize, source_map});
+                const auto conversion = backend::convert_prepared(prepared, options);
+                *image++ = {program.label + (optimize ? "" : " unoptimized") + (source_map ? "" : " no-map"),
+                            nvr::encode(conversion.image), true, optimize, source_map};
             }
         }
+    });
+    for (auto& images : built) {
+        for (auto& image : images) corpus.push_back(std::move(image));
     }
     corpus.push_back({"fixture hello", nvr_bytes::assemble(nvr_bytes::hello_sections()), false, false, false});
     corpus.push_back({"fixture logic", logic_bytes(), false, false, true});
@@ -421,7 +508,7 @@ const std::vector<CorpusImage>& image_corpus(const Environment& environment) {
             return std::chrono::duration<double, std::milli>(elapsed).count();
         };
         std::cout << "  image-corpus programs=" << programs.size() << " images=" << corpus.size()
-                  << " lowering_ms=" << ms(lowering) << " preparation_ms=" << ms(now() - started) << '\n';
+                  << " lowering_ms=" << ms(Clock::duration(lowering)) << " preparation_ms=" << ms(now() - started) << '\n';
     }
     return corpus;
 }

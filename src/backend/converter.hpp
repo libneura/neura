@@ -113,6 +113,10 @@ struct BuildOptions {
 // The pipeline shared by `neura build` from source and from .nir: verify the
 // IR, optimize it unless disabled, and convert it.
 void prepare_for_conversion(IrProgram& program, const BuildOptions& options);
+// Converts a program that prepare_for_conversion took with the same
+// options.optimize. The other options take effect here only, so one prepared
+// program can be converted under several of them.
+Conversion convert_prepared(const IrProgram& program, const BuildOptions& options);
 Conversion build(IrProgram program, const BuildOptions& options = {});
 
 } // namespace neura::backend

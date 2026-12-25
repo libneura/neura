@@ -80,6 +80,12 @@ std::size_t corpus_stride();
 // build of each program it reaches.
 const std::vector<CorpusImage>& sampled_image_corpus(const Environment& environment);
 
+// Calls `work` with every number below `count`, up to four at a time, on
+// threads with room for the compiler's recursion. For work that does not
+// depend on its order: the failure with the lowest number is thrown when all
+// are done. A test that mostly does this reserves four processors in CTest.
+void each_at_once(std::size_t count, const std::function<void(std::size_t)>& work);
+
 struct Captured {
     nvm::RunResult result;
     std::string output;

@@ -5861,14 +5861,18 @@ void prepare_for_conversion(IrProgram& program, const BuildOptions& options) {
     }
 }
 
-Conversion build(IrProgram program, const BuildOptions& options) {
-    prepare_for_conversion(program, options);
+Conversion convert_prepared(const IrProgram& program, const BuildOptions& options) {
     ConversionOptions conversion;
     conversion.source_map = options.source_map;
     conversion.lift_hints = options.lift_hints;
     conversion.debug_statements = options.debug_statements;
     conversion.elide_nil_checks = options.optimize && options.elide_nil_checks;
     return convert(program, conversion);
+}
+
+Conversion build(IrProgram program, const BuildOptions& options) {
+    prepare_for_conversion(program, options);
+    return convert_prepared(program, options);
 }
 
 } // namespace neura::backend

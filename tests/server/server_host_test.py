@@ -2437,7 +2437,8 @@ def test_http2_reload(args, image):
             # ends, which is not UTF-8.
             result = subprocess.run([args.openssl, "s_client", "-connect", f"127.0.0.1:{port}", "-alpn", "h2,http/1.1"],
                                     input="", capture_output=True, text=True, errors="replace", timeout=30)
-            return result.stdout
+            # OpenSSL 3.0 writes "CN = first", later versions "CN=first".
+            return result.stdout.replace("CN = ", "CN=")
 
         before = handshake()
         check("ALPN protocol: h2" in before and "CN=first" in before, "h2 with the first certificate")

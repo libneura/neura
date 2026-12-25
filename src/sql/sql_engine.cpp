@@ -1,6 +1,7 @@
 #include "sql/sql_engine.hpp"
 
 #include "nvm/providers.hpp"
+#include "nvr/format.hpp"
 #include "platform/text.hpp"
 #include "sql/sql_providers.hpp"
 
@@ -9,6 +10,7 @@
 #include <climits>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <stdexcept>
 
 namespace neura::sql {
@@ -420,9 +422,24 @@ HostValue text_list(const std::vector<std::string>& texts) {
     return list;
 }
 
-constexpr std::size_t argument_counts[] = {0, 1, 2, 1, 1, 1, 1, 6, 7, 6, 2, 1};
+constexpr std::size_t argument_counts[] = {0, 1, 2, 1, 1, 1, 1, 6, 7, 6, 2, 1, 3, 8};
 
 } // namespace
+
+// One after the other, for a provider that gains nothing from sending them
+// together.
+Status Connection::execute_batch(const std::vector<Statement>& statements, bool commit, const Wait& wait,
+                                 std::vector<std::int64_t>& affected) {
+    for (const auto& statement : statements) {
+        std::int64_t count = 0;
+        if (auto status = execute(statement.sql, statement.parameters, wait, count); !status.ok()) {
+            if (commit && usable()) (void)rollback(Wait{Clock::now() + std::chrono::seconds(5), nullptr});
+            return status;
+        }
+        affected.push_back(count);
+    }
+    return commit ? this->commit(wait) : Status::success();
+}
 
 Session::Session(Engine& engine, Clock::time_point deadline, bool read_only)
     : engine_(engine), deadline_(deadline), read_only_(read_only) {}
@@ -537,6 +554,7 @@ SqlAnswer Session::call(SqlOperation operation, const std::vector<HostValue>& ar
     }
 
     case SqlOperation::Begin:
+    case SqlOperation::BeginWith:
     case SqlOperation::Commit:
     case SqlOperation::Rollback: {
         auto* held = lease(arguments[0]);
@@ -545,9 +563,16 @@ SqlAnswer Session::call(SqlOperation operation, const std::vector<HostValue>& ar
             return answer(Status::failure(host_error::connection_reset, "the connection was lost"));
         }
         if (held->cursor != 0) return invalid(std::string(one_cursor_detail));
-        if (operation == SqlOperation::Begin) {
+        if (operation == SqlOperation::Begin || operation == SqlOperation::BeginWith) {
             if (held->transaction) return invalid("a transaction is already open on this connection");
-            const auto status = held->connection->begin(wait);
+            TransactionOptions options;
+            if (operation == SqlOperation::BeginWith) {
+                if (arguments[1].bits > static_cast<std::uint64_t>(Isolation::Serializable))
+                    return invalid("unknown isolation level");
+                options.isolation = static_cast<Isolation>(arguments[1].bits);
+                options.durable = arguments[2].bits != 0;
+            }
+            const auto status = held->connection->begin(options, wait);
             if (status.ok()) held->transaction = true;
             return answer(status);
         }
@@ -570,6 +595,51 @@ SqlAnswer Session::call(SqlOperation operation, const std::vector<HostValue>& ar
         const auto status = held->connection->execute(arguments[1].bytes, parameters, wait, affected);
         if (!status.ok()) return answer(status);
         return answer_value(HostValue{static_cast<std::uint64_t>(affected), {}, {}});
+    }
+
+    case SqlOperation::ExecuteBatch: {
+        auto* held = lease(arguments[0]);
+        if (!held) return invalid("unknown connection handle");
+        if (!held->connection->usable()) {
+            return answer(Status::failure(host_error::connection_reset, "the connection was lost"));
+        }
+        if (held->cursor != 0) return invalid(std::string(one_cursor_detail));
+        if (!held->transaction) return invalid("no transaction is open on this connection");
+        std::vector<Value> parameters;
+        if (const auto status = statement_arguments(arguments, 3, parameters); !status.ok()) return answer(status);
+        const auto& texts = arguments[1].elements;
+        const auto& counts = arguments[2].elements;
+        std::vector<Statement> statements;
+        statements.reserve(texts.size());
+        std::size_t at = 0;
+        for (std::size_t i = 0; i < texts.size() && i < counts.size(); ++i) {
+            if (counts[i].bits > parameters.size() - at) break;
+            const auto from = parameters.begin() + static_cast<std::ptrdiff_t>(at);
+            at += static_cast<std::size_t>(counts[i].bits);
+            const auto to = parameters.begin() + static_cast<std::ptrdiff_t>(at);
+            statements.push_back({texts[i].bytes, {std::make_move_iterator(from), std::make_move_iterator(to)}});
+        }
+        if (statements.size() != texts.size() || texts.size() != counts.size() || at != parameters.size())
+            return invalid("the parameter lists do not agree");
+        const bool commit = arguments[7].bits != 0;
+        if (commit) held->transaction = false;
+        std::vector<std::int64_t> affected;
+        const auto status = held->connection->execute_batch(statements, commit, wait, affected);
+        HostValue rows;
+        rows.elements.reserve(affected.size());
+        for (const auto count : affected) rows.elements.push_back(HostValue{static_cast<std::uint64_t>(count), {}, {}});
+        // The detail becomes a Neura string, which must be UTF-8.
+        auto detail = status.detail;
+        if (!nvr::valid_utf8(detail)) {
+            for (auto& c : detail) {
+                if (static_cast<unsigned char>(c) >= 0x80) c = '?';
+            }
+        }
+        std::vector<HostValue> fields;
+        fields.push_back(std::move(rows));
+        fields.push_back(HostValue{status.code, {}, {}});
+        fields.push_back(HostValue{0, std::move(detail), {}});
+        return answer_value(tuple_of(std::move(fields)));
     }
 
     case SqlOperation::Query:

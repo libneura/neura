@@ -105,6 +105,10 @@ A PostgreSQL pool connects with the parameters its URL gives and libpq's compile
 | `Connection.query_page(sql, limit, parameters...)` | At most `limit` rows as an `ImmutableList<Row>`; a limit of 0 runs the statement and returns none; a limit above S-11 is `TooLarge` |
 | `Connection.open_cursor(sql, parameters...)` | A `Cursor` whose `fetch(max)` returns the next rows; `has_more()`, `close()` |
 | `Connection.begin()` | A `Transaction` on this connection |
+| `Pool.begin_with(options)`, `Connection.begin_with(options)` | A `Transaction` with `new TransactionOptions(isolation, durable)`: an `Isolation` level (`Default`, `ReadCommitted`, `RepeatableRead`, `Serializable`), and whether a commit waits for the server's disk whatever its `synchronous_commit` is |
+| `new Batch()`, `Batch.add(sql, parameters...)`, `add_values` | Statements to run together, with their parameters; nothing runs yet |
+| `Transaction.execute_batch(batch)` | Runs the statements in order: the affected rows of each |
+| `Transaction.commit_batch(batch)` | The same, and commits |
 | `execute_values`, `query_page_values` | The same with a `List<Value>`, for a parameter list built at run time |
 | `Transaction.commit()`, `rollback()`, `close()` | `close` without a commit rolls back; after a commit, `close` only releases |
 | `in_transaction(pool, body)` | Runs `body` in a transaction: commits after `Ok`, rolls back after `Err`, and returns the connection |
@@ -116,6 +120,14 @@ A commit that fails has rolled back, with one exception: when the connection fai
 On PostgreSQL the `BEGIN` of a transaction that may write is sent with the transaction's first statement, in one round trip. The transaction therefore starts then: `now()` is the time of the first statement, not of `begin`, and a connection that has been lost shows as `ConnectionLost` at the first statement, or at `commit` when there was none, while `begin` succeeds. When `BEGIN` fails, the server skips the statement, and every later call on the lease fails with `ConnectionLost`.
 
 SQLite transactions begin with `BEGIN IMMEDIATE`, which takes the write lock at once. A transaction therefore never fails later on upgrading a read lock, and writers queue on the busy timeout instead.
+
+### Batches
+
+A batch runs its statements in order in the open transaction and stops at the first that fails; `failed_statement(error)` is that statement's index, from 0. After a failed `execute_batch` the transaction is still open, as after a failed `execute`: on PostgreSQL it can only be rolled back, on SQLite what ran before the failure is still in it. `commit_batch` always ends the transaction: it commits when every statement succeeded and otherwise rolls back.
+
+On PostgreSQL the batch is one round trip, together with the `BEGIN` it may bring along and the `COMMIT` of `commit_batch`. After an error the server skips the rest, so a `COMMIT` never follows a failed statement. The affected rows of `commit_batch` arrive after the commit: a program that must check them before it commits uses `execute_batch` and then `commit`. When the connection fails or the deadline passes before the server has answered all of `commit_batch`, the server may have committed, and the call fails with `OutcomeUnknown`, also where a single `execute` would have failed with `ConnectionLost` or `TimedOut`. A program that has to know which statement was waiting uses `execute_batch`.
+
+A batch's results carry row counts and no rows. A statement that needs the result of an earlier one belongs in a later call. On SQLite the options ask for nothing more than every transaction has: it is serializable, and its commit is on disk.
 
 ## Jobs and streamed uploads
 
@@ -307,7 +319,9 @@ The SQL services are host services like any other: with `--record-dir` each requ
 | `neura.sql.acquire` | Pool name, wait in nanoseconds (`int64`; 0 or less: the pool's S-10; -2^63+1 and -2^63+2 also announce that the lease ends with its first statement or with the commit of its transaction) | Connection handle (`int64`) |
 | `neura.sql.release` | Connection handle | none |
 | `neura.sql.begin`, `commit`, `rollback` | Connection handle | none |
+| `neura.sql.begin_with` | Connection handle, isolation (`int32`: 0 the database's default, 1 read committed, 2 repeatable read, 3 serializable), durable (`bool`) | none |
 | `neura.sql.execute` | Connection handle, SQL text, values | Affected rows (`int64`) |
+| `neura.sql.execute_batch` | Connection handle, SQL texts, the number of values of each (`List<uint64>`), all values, commit (`bool`) | Affected rows of the statements that succeeded (`List<uint64>`), the error code of the first that failed or 0, its detail |
 | `neura.sql.query` | As `execute`, and a row limit (`int32`) | Column names, values, a flag: more rows exist |
 | `neura.sql.open_cursor` | As `execute` | Cursor handle, column names |
 | `neura.sql.fetch` | Cursor handle, maximum rows (`int32`) | Values, a flag: more rows exist |

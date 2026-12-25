@@ -28,11 +28,13 @@ PATIENCE = 60 if os.environ.get("NEURA_TEST_SANITIZERS") == "1" else 20
 
 
 class Origin:
-    """Answers `/echo?x` with x at once, `/hold?x` with x once `count` such
+    """Answers `/echo?x` with x at once, `/hold...?x` with x once `count` such
     fetches have arrived since the last `expect(count)`, `/slow?x` with x once
     all but one of them have and a moment has passed, and `/stall?x` never: it
-    waits for the client to close. What was held for too long is answered
-    `late`."""
+    waits for the client to close. After `expect(count, release=False)` the
+    held answers also wait for `release()`. What was held for too long is
+    answered `late`. `peak` has the largest number of unanswered fetches of
+    each `/hold...` path."""
 
     def __init__(self):
         self.listener = socket.create_server(("127.0.0.1", 0), backlog=512)
@@ -40,6 +42,8 @@ class Origin:
         self.changed = threading.Condition()
         self.arrived = self.wanted = self.stalled = 0
         self.closed = False
+        self.released = True
+        self.open, self.peak = {}, {}
         threading.Thread(target=self.accept, daemon=True).start()
 
     def accept(self):
@@ -74,12 +78,17 @@ class Origin:
                     self.stalled -= 1
                     self.changed.notify_all()
                 return
-            if path == b"/hold":
+            if path.startswith(b"/hold"):
+                name = path.decode()
                 with self.changed:
                     self.arrived += 1
+                    self.open[name] = self.open.get(name, 0) + 1
+                    self.peak[name] = max(self.peak.get(name, 0), self.open[name])
                     self.changed.notify_all()
-                    if not self.changed.wait_for(lambda: self.closed or self.arrived >= self.wanted, PATIENCE / 2):
+                    if not self.changed.wait_for(
+                            lambda: self.closed or (self.released and self.arrived >= self.wanted), PATIENCE / 2):
                         query = b"late"
+                    self.open[name] -= 1
             if path == b"/slow":
                 with self.changed:
                     self.changed.wait_for(lambda: self.closed or self.arrived >= self.wanted - 1, PATIENCE / 2)
@@ -90,9 +99,15 @@ class Origin:
             except OSError:
                 pass
 
-    def expect(self, count):
+    def expect(self, count, release=True):
         with self.changed:
-            self.arrived, self.wanted = 0, count
+            self.arrived, self.wanted, self.released = 0, count, release
+            self.peak.clear()
+
+    def release(self):
+        with self.changed:
+            self.released = True
+            self.changed.notify_all()
 
     def wait_stalled(self, count):
         with self.changed:
@@ -127,12 +142,21 @@ def test_budgets(args, image, origin, *options):
                 answers = list(clients.map(lambda _: answer(host, f"/hold?{each}"), range(requests)))
             check(answers == [(200, f"own {each} busy 0 other 0")] * requests,
                   f"{name}: {requests} requests with {each} fetches each: {answers}")
-        # The limit of one request stays, also while others run.
-        origin.expect(3 * LIMIT)
+        # The limit of one request stays, also while others run. The origin
+        # holds its answers until each program has logged its refusal, so
+        # that no fetch ends before the last one has started.
+        paths = [f"/hold/{index}" for index in range(3)]
+        origin.expect(3 * LIMIT, release=False)
         with ThreadPoolExecutor(3) as clients:
-            answers = list(clients.map(lambda _: answer(host, f"/hold?{LIMIT + 1}"), range(3)))
+            pending = [clients.submit(answer, host, f"{path}?{LIMIT + 1}") for path in paths]
+            until = time.monotonic() + PATIENCE / 2
+            while time.monotonic() < until and not all(f'"refused {path}"' in host.stderr() for path in paths):
+                time.sleep(0.02)
+            origin.release()
+            answers = [each.result() for each in pending]
         check(answers == [(200, f"own {LIMIT} busy 1 other 0")] * 3,
               f"{name}: requests with {LIMIT + 1} fetches each: {answers}")
+        check(origin.peak == dict.fromkeys(paths, LIMIT), f"{name}: unanswered fetches of each request: {origin.peak}")
         check(answer(host, f"/echo?{LIMIT}") == (200, f"own {LIMIT} busy 0 other 0"), f"{name}: after a refusal")
     finally:
         host.stop()

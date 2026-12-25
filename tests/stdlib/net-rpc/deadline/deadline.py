@@ -5,7 +5,7 @@ Each case makes one call with a deadline to a raw h2c (or TLS) peer written here
 DEADLINE_EXCEEDED within the deadline plus GRANULARITY_MS of its start, its status message naming where the deadline
 was noticed (a read or a write that it ended, or the start of a wait after it passed), or complete inside it:
 
-- send: the peer never grants flow-control window, so a 200,000-octet message stalls after 65,535 octets.
+- send: the peer never grants flow-control window, so a 70,000-octet message stalls after 65,535 octets.
 - stall: the peer answers the header fields, then nothing.
 - trickle: the peer sends a message every 200 ms, each read inside any per-read bound, while the call passes its
   1,100 ms deadline (about five messages arrive first).
@@ -52,12 +52,12 @@ TCP_WRITE = r"stream write timed out after \d+ bytes"
 # Each case: its deadline in milliseconds, a pattern of the client's first line, and where its status message may say
 # the deadline was noticed (None for a call that succeeds). trickle gets about five messages; one either way is a
 # loaded machine's jitter.
-# send and trickle accept both places, because both happen there. send encodes and frames its 200,000-octet message
-# before its last wait, which at tier 0 takes about half its deadline on an idle machine, so on a loaded one the
-# deadline can pass first. A trickle message can arrive just before the deadline, and the next read then starts after
-# it. stall and unary-stall accept only the read: they compute for a few milliseconds before the read that the
-# deadline ends, so STARTED_LATE there would mean a read ended before the deadline or the client computed for most
-# of it.
+# send and trickle accept both places, because both happen there. send encodes and frames its 70,000-octet message
+# before its last wait; that is computation, and at tier 0 on a loaded machine the deadline can pass during it. The
+# message is little more than the window, to keep that short. A trickle message can arrive just before the deadline,
+# and the next read then starts after it. stall and unary-stall accept only the read: they compute for a few
+# milliseconds before the read that the deadline ends, so STARTED_LATE there would mean a read ended before the
+# deadline or the client computed for most of it.
 CASES = {
     "send": (600, "status 4, 0 messages, on time", (READ, STARTED_LATE)),
     "stall": (600, "status 4, 0 messages, on time", (READ,)),
@@ -65,12 +65,12 @@ CASES = {
     "prompt": (1000, "status 0, 1 messages, inside", None),
     "unary-stall": (600, "status 4, 0 messages, on time", (READ,)),
 }
-# tcp-send's and tls-send's deadline per tier: the client must fill the socket buffers (about 27 messages of 64 KiB
-# on Linux) before it, so that a blocked write is what the deadline ends, and the status message must say so. Filling
-# them is computation the deadline does not interrupt, several seconds at tier 0; each message of it takes well under
-# GRANULARITY_MS, so the call still ends within the granularity if the deadline passes between two of them. It would
-# then end with STARTED_LATE, which these cases do not accept: they are here to show that the deadline ends a blocked
-# write.
+# tcp-send's and tls-send's deadline per tier: the client must fill the socket buffers before it, so that a blocked
+# write is what the deadline ends, and the status message must say so. On Linux the second message of 64 KiB blocks
+# with SEGMENT_BYTES, about the 40th without it. Filling them is computation the deadline does not interrupt; each
+# message of it takes less than GRANULARITY_MS, so the call still ends within the granularity if the deadline passes
+# between two of them. It would then end with STARTED_LATE, which these cases do not accept: they are here to show
+# that the deadline ends a blocked write.
 # Both stay well under a TLS stream's own 30 s write timeout, so the deadline, not that timeout, ends the write; a TCP
 # stream's own is no limit.
 FLOOD_DEADLINE_MS = {"tier 0": 15000, "tier 2": 6000}
@@ -78,6 +78,8 @@ FLOOD_DEADLINE_MS = {"tier 0": 15000, "tier 2": 6000}
 # deadline, once. tls-send has none: a longer deadline there would pass the TLS stream's own 30 s write timeout, and
 # that timeout, not the deadline, would end the write.
 RETRY_SCALE = 4
+# The segment size the flooded peers announce on Linux, a common one of small-MTU paths.
+SEGMENT_BYTES = 536
 # Building the flood's messages takes more than the default step limit at tier 0.
 BIG_STEPS = ["--max-steps", "4000000000"]
 
@@ -113,6 +115,11 @@ class Peer:
         if mode.endswith("-send") and mode != "send":
             # A small receive buffer, so the client's writes fill the path soon after the peer stops reading.
             self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+            if platform.system() == "Linux":
+                # The client's kernel sizes its send buffer by the segment size, and loopback's 64 KiB segments give
+                # it megabytes, which tier 0 on a slow machine does not fill before the deadline. A listener's
+                # TCP_MAXSEG is the segment size it announces, so it must be set before the connection arrives.
+                self.listener.setsockopt(socket.IPPROTO_TCP, socket.TCP_MAXSEG, SEGMENT_BYTES)
         self.listener.bind(("127.0.0.1", 0))
         self.listener.listen(1)
         self.port = self.listener.getsockname()[1]

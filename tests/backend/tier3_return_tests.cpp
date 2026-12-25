@@ -308,9 +308,13 @@ NEURA_TEST(tier3, a_request_with_time_left_stays_in_native_code_at_its_clock_rea
         });
         const auto after = pair.counts();
         const auto stopped = after.budget - before.budget;
-        check(stopped <= run.result.steps / 1000 + 2,
-              named(arguments) + ": native code stops once for a clock read: " + std::to_string(stopped) + " times in " +
-                  std::to_string(run.result.steps) + " steps");
+        const auto reads = after.clock_reads - before.clock_reads;
+        check(stopped <= (goes_on() ? 2 : run.result.steps / 1000 + 2), named(arguments) + ": native code does not stop for a clock read: " + std::to_string(stopped) +
+                                " times in " + std::to_string(run.result.steps) + " steps");
+        check(reads <= run.result.steps / 1000 + 2, named(arguments) + ": it reads the clock once in 1024 steps: " +
+                                                        std::to_string(reads) + " times in " +
+                                                        std::to_string(run.result.steps) + " steps");
+        if (goes_on()) check(reads >= run.result.steps / 2048, named(arguments) + ": it reads the clock: " + std::to_string(reads));
         // A step limit a few steps past a clock read, or short of one, is
         // still met at its step.
         for (std::uint64_t steps = 1000; steps < 1060; steps += 3) {
@@ -338,6 +342,56 @@ NEURA_TEST(tier3, a_request_with_time_left_stays_in_native_code_at_its_clock_rea
     }
     check(error.find("request deadline passed") != std::string::npos, "a run in native code stops at its deadline: " + error);
     check(now() - begun < 60'000'000'000, "it stops soon after its deadline");
+}
+
+NEURA_TEST(tier3, a_clock_read_in_native_code_keeps_values_and_counts) {
+    // The clock is read inside a loop: with more running values than
+    // registers, with floating-point values and NaN payloads, with the steps of
+    // kernels that native code counts itself, and under frames that only the
+    // machine stack holds. (A string hash makes too few steps to need a read;
+    // its kernel's steps bring the next one nearer.)
+    const auto now = [] {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    };
+    const std::atomic<bool> cancelled{false};
+    const auto directory = backend_dir(environment) / "tier3";
+    struct Case {
+        const char* program;
+        std::vector<Arguments> arguments;
+    };
+    for (const auto& [program, all] : std::vector<Case>{
+             {"spill.nra", {{"100"}}},
+             {"floats.nra", {{"spilled", "16"}, {"kept", "12"}, {"lengths", "60"}}},
+             {"hash-string.nra", {{"short", std::string(4096, 'd')}, {std::string(63, 'a'), std::string(4097, 'e')}}},
+             {"returns.nra", {{"mutual", "200", "9"}, {"mutual", "700", "3"}, {"hold", "120", "5"}, {"nest", "250", "2"}}}}) {
+        const auto image = build_program({directory / program});
+        std::uint64_t reads = 0;
+        for (const auto& arguments : all) {
+            Pair pair(image);
+            const auto label = std::string(program) + " " + named(arguments);
+            const Adjust request = [&](nvm::RunLimits& limits) {
+                limits.request_cancelled = &cancelled;
+                limits.request_deadline = now() + 600'000'000'000;
+            };
+            for (int i = 0; i < 3; ++i) pair.compare(label, arguments, request);
+            const auto whole = pair.compare(label, arguments, request).result;
+            pair.compare(label + " with concurrent collections", arguments, [&](nvm::RunLimits& limits) {
+                request(limits);
+                limits.gc = nvm::GCMode::Concurrent;
+            });
+            // A step limit near a clock read is met at its step.
+            for (std::uint64_t steps = 1; steps < whole.steps; steps += 1 + whole.steps / 6) {
+                pair.compare(label + " with " + std::to_string(steps) + " steps", arguments, [&](nvm::RunLimits& limits) {
+                    request(limits);
+                    limits.max_steps = steps;
+                });
+            }
+            reads += pair.counts().clock_reads;
+        }
+        if (goes_on() && program != std::string_view("hash-string.nra")) {
+            check(reads > 0, std::string(program) + ": native code reads the clock");
+        }
+    }
 }
 
 NEURA_TEST(tier3, native_code_that_goes_on_agrees_with_the_shadow_oracle) {

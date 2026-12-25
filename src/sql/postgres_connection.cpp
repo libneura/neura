@@ -1078,6 +1078,20 @@ private:
         bool at_statement() const { return read >= begins && read < begins + statements; }
     };
 
+    // From this many bytes on, libpq sends what it holds with every message
+    // it is handed.
+    static constexpr std::size_t send_threshold = 8192;
+    // More than what begins the transaction takes, and than COMMIT and the
+    // reset with their Syncs.
+    static constexpr std::size_t frame_bytes = 512;
+
+    // Not less than the bytes that post() hands to libpq for a statement.
+    static std::size_t message_bytes(const Statement& statement) {
+        std::size_t bytes = 128 + statement.sql.size();
+        for (const auto& value : statement.parameters) bytes += 64 + value.bytes.size();
+        return bytes;
+    }
+
     // Reads the answers that have arrived, and with `all` waits for those of
     // every command sent. A statement's rows are dropped as they come.
     void read_answers(Answers& answers, const Wait& wait, bool all, std::vector<std::int64_t>& affected) {
@@ -1128,6 +1142,14 @@ private:
     // the server skips the rest, the COMMIT included. Answers are read while
     // the batch is being sent, since the server begins with the first
     // statement before it has the last.
+    //
+    // What libpq holds of the answers is bounded by the largest row: its
+    // buffer grows when it reads while the buffer is full, so it must not
+    // read twice before the rows are taken out. It reads at every attempt to
+    // send that the socket does not take whole. Below send_threshold only
+    // flush_batch() makes such attempts. A larger statement makes several by
+    // itself, so the statements before it are answered first. After a failure
+    // no rows come: the server skips the rest, or the connection is closed.
     Status send_batch(const std::vector<Statement>& statements, bool commit, const Wait& wait, BatchResult& result) {
         batch_failed_ = true; // Nothing has been sent.
         if (wait.expired() || wait.cancel_requested()) return wait.interrupted();
@@ -1153,10 +1175,27 @@ private:
         if (PQenterPipelineMode(connection_) != 1 || (begins && !queue_begin()))
             return lost(trimmed(PQerrorMessage(connection_)));
         answers.begins = answers.sent = begins ? 1 + options_.durable : 0;
-        for (std::size_t i = 0; i < answers.statements && answers.status.ok(); ++i) {
+        std::size_t held = begins ? frame_bytes : 0; // Not less than what libpq has not sent.
+        for (std::size_t i = 0; i < answers.statements; ++i) {
+            const std::size_t bytes = message_bytes(statements[i]);
+            const bool large = bytes >= send_threshold - 2 * frame_bytes;
+            if (large && i > 0 && answers.read < answers.begins + i) {
+                if (PQsendFlushRequest(connection_) != 1) return lost(trimmed(PQerrorMessage(connection_)));
+                flush_batch(answers, wait, result.affected);
+                read_answers(answers, wait, true, result.affected);
+                held = 0;
+            } else if (!large && held + bytes >= send_threshold - frame_bytes) {
+                flush_batch(answers, wait, result.affected);
+                held = 0;
+            }
+            if (!answers.status.ok() || broken_) break;
             if (!post(statements[i].sql, statements[i].parameters)) return lost(trimmed(PQerrorMessage(connection_)));
             ++answers.sent;
-            read_answers(answers, wait, false, result.affected);
+            held += bytes;
+            if (large) {
+                flush_batch(answers, wait, result.affected);
+                held = 0;
+            }
         }
         if (!broken_) {
             // libpq may send what it is handed at once, and the server acts
@@ -1198,13 +1237,13 @@ private:
     // come meanwhile.
     void flush_batch(Answers& answers, const Wait& wait, std::vector<std::int64_t>& affected) {
         while (!broken_) {
+            // PQflush reads once when it cannot send everything, so there is
+            // no PQconsumeInput here: that would be a second read.
             const int pending = PQflush(connection_);
-            if (pending == 0) return;
+            if (pending >= 0) read_answers(answers, wait, false, affected);
+            if (pending == 0 || broken_) return;
             const int ready = pending < 0 ? -1 : wait_socket(connection_, platform::poll_in | platform::poll_out, wait);
-            if (ready > 0 && PQconsumeInput(connection_)) {
-                read_answers(answers, wait, false, affected);
-                continue;
-            }
+            if (ready > 0) continue;
             const auto status = ready == 0 ? wait.interrupted() : lost("cannot send the statements").status;
             if (ready == 0) cancel();
             if (answers.status.ok()) {

@@ -299,6 +299,30 @@ comptime check(Point(1, 2) == Point(1, 2));
     failure = reject("comptime spin = func() { while (true) {} }; comptime spin();",
                      "E1503", "--comptime-steps", "64")
     assert "while evaluating spin" in failure, failure
+    # The fields of a compile-time object are taken in declaration order,
+    # whatever order its constructor assigns them in: the cycle in the first
+    # one is found before the others exceed the budget.
+    failure = reject("""let Ring = class (export let next: Ring? = nil);
+let Pair = class (
+    export let ring: Ring;
+    export let first: List<int>;
+    export let second: List<int>;
+    export let third: List<int>;
+    export let init = func(closed: Ring) {
+        let shared: List<int> = new([1, 2, 3, 4, 5, 6, 7, 8]);
+        third = shared;
+        second = shared;
+        first = shared;
+        ring = closed;
+    };
+);
+comptime pair = func() -> Pair {
+    let ring = new Ring();
+    ring.next = ring;
+    return new Pair(ring);
+};
+comptime X = pair();""", "E1504", "--comptime-cells", "20")
+    assert "cyclic" in failure, failure
     failure = reject('comptime fail = func() { trap_with_message("broken"); }; comptime fail();', "broken")
     assert "while evaluating fail" in failure, failure
     failure = reject("const X = 1; .Pure const f = func() -> int => X; comptime Y = f();", "E1500")

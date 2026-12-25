@@ -98,10 +98,15 @@ IrNode Lowering::constant_node(const reference::Value& v, const IrType& type,
                     !owner->second.negative && owner->second.magnitude < descriptor_table_.types.size())
                     result.type_arguments.push_back(descriptor_table_.types[owner->second.magnitude]);
             }
-            for (const auto& [field, value] : item.fields) {
+            // In declaration order, not in the order of their first
+            // assignment, which is how the evaluator keeps them.
+            std::vector<const reference::SymbolValues::Item*> fields;
+            for (const auto& field : item.fields) fields.push_back(&field);
+            std::ranges::sort(fields, {}, [](const auto* field) { return field->first; });
+            for (const auto* field : fields) {
                 auto slot = node(IrOp::Initialize, at);
-                slot.symbol = field;
-                slot.operands.push_back(constant_node(value, symbol(field).type, heap, at));
+                slot.symbol = field->first;
+                slot.operands.push_back(constant_node(field->second, symbol(field->first).type, heap, at));
                 result.body.push_back(std::move(slot));
             }
         } else {

@@ -612,14 +612,15 @@ NEURA_TEST(tier3, graphs_that_wait_for_their_code_stay_within_the_limit) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "osr-deferred.nra"});
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
     const auto reference = run_at(image, 0, nullptr, {"2000"}, serial);
-    // What waits after two runs, and what the cache says it holds.
+    // What waits after three runs, and what the cache says it holds.
+    std::size_t replaced = 0;
     const auto waiting = [&](std::uint64_t limit, std::uint32_t after) {
         auto options = machine_options();
         options.native_after = after;
         options.waiting_graph_instructions = limit;
         nvm::TierCache cache(image, options);
         const std::string label = "limit " + std::to_string(limit) + ", after " + std::to_string(after);
-        for (int run = 0; run < 2; ++run) check_same(run_at(image, 2, &cache, {"2000"}, serial), reference, label);
+        for (int run = 0; run < 3; ++run) check_same(run_at(image, 2, &cache, {"2000"}, serial), reference, label);
         std::vector<std::uint64_t> graphs;
         std::shared_ptr<t3::WaitingGraphs> held;
         for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
@@ -633,6 +634,7 @@ NEURA_TEST(tier3, graphs_that_wait_for_their_code_stay_within_the_limit) {
                     const auto& slot = code->lazy_entries[e];
                     check_equal(slot.waiting.load(), slot.candidate != nullptr, label + ": only an entry with a graph waits");
                     if (slot.candidate) graphs.push_back(slot.candidate->ir.insts.size());
+                    if (slot.replacement.load()) ++replaced;
                 }
             }
         }
@@ -647,7 +649,9 @@ NEURA_TEST(tier3, graphs_that_wait_for_their_code_stay_within_the_limit) {
     const auto sum = std::accumulate(all.begin(), all.end(), std::uint64_t{0});
     check(waiting(sum - 1, 5000).size() < all.size(), "a graph over the limit is dropped");
     check(waiting(0, 5000).empty(), "no graph waits without room");
+    replaced = 0;
     waiting(std::uint64_t{1} << 15, 100);
+    check(replaced > 0, "a graph that got its code waits no more");
 }
 
 NEURA_TEST(tier3_osr, specialised_heap_preheaders_replay_and_back_off) {

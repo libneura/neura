@@ -1,4 +1,4 @@
-// W7 with batched statements, for comparison only: from BEGIN to COMMIT in one string, one round trip. /rollback answers without the database.
+// W7 with batched statements, for comparison only: from BEGIN to COMMIT, or to ROLLBACK, in one string: one round trip.
 // Not the endpoint of the plan; see ../README.md.
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
@@ -38,23 +38,29 @@ public final class TomcatWrite extends HttpServlet {
         }
     }
 
-    private static final String ALL = "BEGIN; SET TRANSACTION ISOLATION LEVEL READ COMMITTED; "
-            + "SET LOCAL synchronous_commit = on; " + RECEIPT + "; " + AUDIT + "; COMMIT";
+    private static final String BEGIN = "BEGIN; SET TRANSACTION ISOLATION LEVEL READ COMMITTED; "
+            + "SET LOCAL synchronous_commit = on; " + RECEIPT;
+    private static final String ALL = BEGIN + "; " + AUDIT + "; COMMIT";
+    private static final String UNDONE = BEGIN + "; ROLLBACK";
 
     private Reply transact(String path, int id) {
         if (!admission.tryAcquire()) return error(503, "pool");
         try (var connection = pool.getConnection()) {
             connection.setAutoCommit(true);
             int units = 1 + id % 997;
+            boolean undone = path.equals("/rollback");
             int at = 0;
-            try (var command = connection.prepareStatement(ALL)) {
+            try (var command = connection.prepareStatement(undone ? UNDONE : ALL)) {
                 command.setLong(1, id);
                 command.setLong(2, units);
-                command.setLong(3, id);
-                command.setLong(4, path.equals("/fault") ? -units : units);
+                if (!undone) {
+                    command.setLong(3, id);
+                    command.setLong(4, path.equals("/fault") ? -units : units);
+                }
                 command.execute();
                 for (; at < 3; at++) command.getMoreResults();
                 if (command.getUpdateCount() != 1) throw new SQLException("expected one inserted row");
+                if (undone) return error(409, "rollback");
                 command.getMoreResults();
                 if (command.getUpdateCount() != 1) throw new SQLException("expected one inserted row");
                 return new Reply(201, "{\"id\":" + id + ",\"units\":" + units + ",\"committed\":true}");
@@ -84,7 +90,7 @@ public final class TomcatWrite extends HttpServlet {
                 || !KEY.matcher(query).matches() || req.getInputStream().read() != -1) {
             reply = error(400, "invalid");
         } else {
-            reply = path.equals("/rollback") ? error(409, "rollback") : transact(path, Integer.parseInt(query));
+            reply = transact(path, Integer.parseInt(query));
         }
         byte[] result = reply.body().getBytes(StandardCharsets.UTF_8);
         resp.setStatus(reply.status());

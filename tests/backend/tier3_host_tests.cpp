@@ -246,6 +246,27 @@ NEURA_TEST(tier3, host_requests_served_in_place_are_the_requests_that_leave) {
     }
 }
 
+// Small objects share an allowance of handles at four cells each
+// (tier3::Context::object_limit). An answer adds many cells for one handle
+// while no native code runs, so the allowance ends there: objects made after
+// it with what was left would come before a collection that is due.
+NEURA_TEST(tier3, small_objects_after_a_request_take_nothing_allowed_before_it) {
+    Bench bench(native_host(environment, true, "objects.nra"));
+    for (const std::size_t bytes : {0, 40, 150}) {
+        bench.host.before = [bytes](std::uint64_t, const HostRequest&) {
+            return std::optional(HostCompletion::ok(text(std::string(bytes, 'x'))));
+        };
+        bench.warm();
+        bench.rounds = 60;
+        for (const std::uint64_t window : {256, 300, 777, 4096}) {
+            const auto ended = bench.compare(std::to_string(bytes) + " bytes, window " + std::to_string(window),
+                                             [&](nvm::RunLimits& limits) { limits.soft_heap_window = window; });
+            check_equal(ended.requests.size(), bench.rounds, "a request each round");
+        }
+    }
+    if (native_runs()) check(bench.native.statistics().native.steps > 0, "native code ran");
+}
+
 // A task's request parks it: the scheduler decides what runs meanwhile.
 NEURA_TEST(tier3, host_requests_of_tasks_are_not_served_in_place) {
     Bench bench(native_host(environment, true, "tasks.nra"));

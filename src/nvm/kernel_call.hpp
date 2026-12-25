@@ -105,8 +105,13 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
     std::array<Cell, max_kernel_params> cells;
     // Resolve the arguments and the lengths and values the formulas see.
     std::array<std::uint64_t, max_kernel_params> values;
-    // Of the parameters that are references; a Ref would otherwise be set to
-    // null in all sixteen places.
+    // The references among the arguments. Only their places are ever set, not
+    // all sixteen to null, and no other place is read: the loop below sets
+    // one for each argument that is not a scalar, before anything can read
+    // it, and the layout and the copy-back read exactly those. A trap half
+    // way leaves without reading any. The collector does not know this
+    // array: nothing allocates until the kernel's result, by when the
+    // references are no longer used, and that allocation names its own roots.
     union Items {
         Items() {}
         Heap::Ref at[max_kernel_params];

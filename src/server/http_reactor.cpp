@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cassert>
 #include <cerrno>
 #include <condition_variable>
 #include <deque>
@@ -698,7 +699,9 @@ private:
 
     // `wait` is the kind of wait that the descriptor was watched for. Of
     // several, the ones that did not end the wait are still watched, and may
-    // report during a later one.
+    // report during a later one, or once the request is over: a fetch can leave
+    // its connection to other requests. So nothing of the request is looked at
+    // before the state says that it waits.
     void descriptor_ready(Loop& loop, Connection& connection, Run::Wait wait) {
         if (connection.state == Connection::State::Suspended && connection.run.wait == wait) {
             resume(loop, connection, platform::Waited::Ready);
@@ -756,6 +759,7 @@ private:
 
     // The request's wait is over: it goes on when its turn comes.
     void resume(Loop& loop, Connection& connection, platform::Waited how) {
+        assert(connection.state == Connection::State::Suspended);
         unlist(loop, connection);
         connection.run.ended = how;
         connection.state = Connection::State::Resumable;

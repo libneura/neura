@@ -257,6 +257,7 @@ A connection is shared only by exchanges over plain HTTP with a numeric address 
 | The origin has ended an idle connection | The `GET` goes out once more, on a new connection and within the same time limit, if nothing of an answer has come. The origin can receive it twice. |
 | Half an answer, then the end | `OutcomeUnknown`, as without the option, and no second try. |
 | Bytes arrive on an idle connection | It is closed. Bytes that arrive between that look and the request cannot be told from an answer: an origin that sends them can give one request what it meant for another. |
+| An event loop still watches a connection whose request is over | What it reports then is ignored, unless its client's next request waits for several descriptors at that moment; that request looks again and goes on waiting. |
 | A fetch runs out of time or is cancelled | Its connection is closed. |
 | Order of closes | The host closes a connection when a limit is reached or when it stops, not after the answer. |
 | Access | The origin list and the address are checked for every fetch. `localhost` and `127.0.0.1` do not share connections. |

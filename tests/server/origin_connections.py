@@ -5,6 +5,7 @@ a way in which a shared connection could be noticed or go wrong."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import http.client
 import os
 from pathlib import Path
 import socket
@@ -36,6 +37,7 @@ class Origin:
       /challenges       200 with one
       /extra            with bytes after the answer, in the same segment
       /later            with bytes after the answer, 0.1 s later
+      /soon-closes      and the connection closes 0.05 s later
       /then-closes      and the connection closes without a word
       /drops            the connection closes without an answer, unless the
                         request is its first
@@ -121,6 +123,10 @@ class Origin:
             connection.sendall(b"HTTP/1.1 200 OK\r\n" + length + b"\r\n" + text)
             time.sleep(0.1)
             connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nother")
+        elif path == "/soon-closes":
+            connection.sendall(b"HTTP/1.1 200 OK\r\n" + length + b"\r\n" + text)
+            time.sleep(0.05)
+            return False
         elif path == "/then-closes":
             connection.sendall(b"HTTP/1.1 200 OK\r\n" + length + b"\r\n" + text)
             return False
@@ -258,6 +264,25 @@ def test_late_bytes(args, image, origin):
         check(origin.connections() == [1, 1], f"late bytes: {origin.connections()}")
 
 
+def test_late_reports(args, image, origin):
+    """An event loop can still watch a connection whose request is over. What
+    it reports then, here the end of the connection, is for nobody: neither
+    while the client's connection is idle nor during its next request."""
+    with Service(args, image, origin, "--in-process-executors", "1") as service:
+        client = http.client.HTTPConnection("127.0.0.1", service.host.port, timeout=PATIENCE)
+        try:
+            for index in range(60):
+                for path, pause in (("/soon-closes", 0.1 * (index % 2)), ("/slow", 0)):
+                    client.request("GET", "/all?" + ";".join(f"GET,{origin.url}{path}?{index}.{part}" for part in range(12)))
+                    body = client.getresponse().read().decode()
+                    check(body == ";".join(f"200 {index}.{part}" for part in range(12)), f"late reports: {path}: {body}")
+                    time.sleep(pause)
+        except OSError as problem:
+            check(False, f"late reports: {problem!r}")
+        finally:
+            client.close()
+
+
 def test_stale(args, image, origin):
     """An origin that ends a kept connection: the GET goes out once more, on a
     new one, unless a part of its answer had come."""
@@ -377,7 +402,8 @@ def main():
         test_shared(args, image, origin, *options)
         test_many(args, image, origin, *options)
         test_budget(args, image, origin, *options)
-    for test in (test_not_shared, test_late_bytes, test_stale, test_time_limit, test_idle_limits, test_origins):
+    for test in (test_not_shared, test_late_bytes, test_late_reports, test_stale, test_time_limit, test_idle_limits,
+                 test_origins):
         test(args, image, origin)
     test_record(args, image, origin, args.work)
     if server_host_test.FAILURES:

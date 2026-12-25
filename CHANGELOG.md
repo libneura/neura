@@ -349,6 +349,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Fixed
 
+- `commit` and `rollback` of a `Std.Data.Sql` transaction leave it active when an open cursor on the connection refuses them. The program saw the transaction as ended while the database kept it open, so that later statements on the connection ran inside it and were lost with it. [SQL](docs/runtime/Sql.md#connections-transactions-and-cursors)
 - `Transaction.commit` of `Std.Data.Sql` on PostgreSQL reports `OutcomeUnknown` when the answer to `COMMIT` ends the session or is an error of the connection, which a pooler or proxy can send although the server has committed. It could report such an answer as a failed commit. [SQL](docs/runtime/Sql.md#connections-transactions-and-cursors)
 - The timeout of an HTTP client exchange counts from its request. A run that waited in a task lost the time that the start of the exchange took, so a request could time out just before its own deadline.
 - `neura runtime shutdown` waits until the supervisor process has exited. It could report that the service has shut down some milliseconds earlier.

@@ -308,6 +308,52 @@ let SqlTests = module (
         test.assert_ok<int64>(pool.execute("DROP TABLE batched"));
     };
 
+    export let test_open_cursor_keeps_its_transaction = func() -> void {
+        last pool = main();
+        test.assert_ok<int64>(pool.execute("DROP TABLE IF EXISTS batched"));
+        test.assert_ok<int64>(pool.execute("CREATE TABLE batched (id INTEGER PRIMARY KEY, name TEXT)"));
+        last connection = test.assert_ok<sql.Connection>(pool.acquire());
+        // Refused beside the cursor; the program closes it and ends the transaction then.
+        for (let ending in ["commit", "rollback", "close"]) {
+            last kept = test.assert_ok<sql.Transaction>(connection.begin());
+            test.assert_ok<int64>(kept.execute("INSERT INTO batched (name) VALUES ($1)", ending));
+            last cursor = test.assert_ok<sql.Cursor>(kept.open_cursor("SELECT id FROM batched"));
+            last refused = test.assert_err<Unit>(match (ending) {
+                "commit" => kept.commit(),
+                "rollback" => kept.rollback(),
+                _ => kept.close(),
+            });
+            test.assert(kind(refused) == sql.ErrorKind.InvalidInput);
+            test.assert(strings.contains(detail(refused), "cursor"));
+            test.assert(kept.is_active());
+            test.assert_ok<Unit>(cursor.close());
+            test.assert_ok<int64>(kept.execute("INSERT INTO batched (name) VALUES ($1)", ending));
+            test.assert_ok<Unit>(match (ending) {
+                "commit" => kept.commit(),
+                "rollback" => kept.rollback(),
+                _ => kept.close(),
+            });
+            test.assert(!kept.is_active());
+            test.assert_ok<Unit>(kept.close());
+            // Nothing is left open: this statement is stored on its own.
+            test.assert_ok<int64>(connection.execute("INSERT INTO batched (name) VALUES ('after')"));
+        }
+        test.assert_ok<Unit>(connection.close());
+        test.assert_equal<int64>(5, batched(pool));
+        // With a connection of its own, closing ends it beside the cursor too.
+        last own = test.assert_ok<sql.Transaction>(pool.begin());
+        test.assert_ok<int64>(own.execute("INSERT INTO batched (name) VALUES ('own')"));
+        last left = test.assert_ok<sql.Cursor>(own.open_cursor("SELECT id FROM batched"));
+        test.assert_err<Unit>(own.commit());
+        test.assert(own.is_active());
+        test.assert_err<Unit>(own.close());
+        test.assert(!own.is_active());
+        test.assert_ok<Unit>(own.close());
+        last _ = left.close();
+        test.assert_equal<int64>(5, batched(pool));
+        test.assert_ok<int64>(pool.execute("DROP TABLE batched"));
+    };
+
     export let test_batch_that_commits_ends_its_transaction = func() -> void {
         last pool = main();
         test.assert_ok<int64>(pool.execute("DROP TABLE IF EXISTS batched"));

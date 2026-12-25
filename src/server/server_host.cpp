@@ -78,9 +78,6 @@
 #else
 #include <fcntl.h>
 #include <poll.h>
-#ifdef __GLIBC__
-#include <malloc.h>
-#endif
 #include <spawn.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
@@ -1090,27 +1087,6 @@ public:
 #endif
 
     std::size_t in_flight() const { return in_flight_.load(); }
-
-    // Called now and then by the accept loop. The C library keeps what the
-    // requests and compilations of a busy time have freed, for each thread's
-    // arena apart. Once the in-process mode has been quiet for half a second
-    // after many requests, that goes back to the system. Nothing in use changes.
-    void rest(Clock::time_point now) {
-#ifdef __GLIBC__
-        if (options_.isolation != HostOptions::IsolationMode::InProcess) return;
-        const auto starts = metrics_.starts.load(std::memory_order_relaxed);
-        if (starts != starts_seen_ || in_flight() != 0) {
-            starts_seen_ = starts;
-            quiet_since_ = now;
-            return;
-        }
-        if (now - quiet_since_ < quiet_time || starts - starts_at_rest_ < busy_starts) return;
-        starts_at_rest_ = starts;
-        ::malloc_trim(0);
-#else
-        (void)now;
-#endif
-    }
     void response_written() { --in_flight_; }
 
     // S-1 slots in use. A request holds its slot from admission until its
@@ -2989,13 +2965,6 @@ private:
     std::vector<std::pair<std::string, std::string>> worker_environment_;
     std::vector<std::string> worker_environ_text_;
     std::vector<char*> worker_environ_;
-    // rest()'s, for the accept loop alone.
-    static constexpr std::chrono::milliseconds quiet_time{500};
-    static constexpr std::uint64_t busy_starts = 1000; // Fewer are not worth the walk through the arenas.
-    std::uint64_t starts_seen_ = 0;
-    std::uint64_t starts_at_rest_ = 0;
-    Clock::time_point quiet_since_{};
-
     std::mutex zygote_mutex_;
     std::unique_ptr<ZygoteClient> zygote_;
     int zygote_restarts_ = 0;
@@ -3625,7 +3594,6 @@ int serve(HostOptions options, const char* argv0) {
             }
         }
         std::erase_if(active, [](Active& entry) { return entry.finished->load(); });
-        host->rest(Clock::now());
         http::AcceptResult accepted;
         try {
             accepted = listeners->accept_until(http::ConnectionClock::now() + 200ms);

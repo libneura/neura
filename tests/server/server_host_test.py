@@ -2347,6 +2347,22 @@ def test_record_replay(args, image):
                                 capture_output=True, text=True, timeout=60)
         check(result.returncode == 0, f"replay without a host: {result.returncode} {result.stderr}")
 
+    # A request without a body does not ask the host for one: over HTTP/2 its
+    # head has ended the stream, and its length is known as well.
+    for method, path, body, reads in (("GET", "/hello", None, False), ("POST", "/echo", None, False),
+                                      ("POST", "/echo", b"recorded", True)):
+        shutil.rmtree(directory, ignore_errors=True)
+        directory.mkdir()
+        host = Host(args, image, "--record-dir", str(directory), "--no-startup-check", "--ready-workers", "0")
+        try:
+            request(host.port, method, path, body=body)
+        finally:
+            host.stop()
+        traces = list(directory.glob("*.trace"))
+        check(len(traces) == 1, f"one trace of a {method}: {traces}")
+        asked = any(b"body.read" in trace.read_bytes() for trace in traces)
+        check(asked == reads, f"a {method} with the body {body!r} asked the host for it: {asked}")
+
 
 def test_without_host(args, image):
     result = subprocess.run([args.neura, "run", str(image)], capture_output=True, text=True, timeout=60)

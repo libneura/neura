@@ -5,6 +5,8 @@
 //   POST /setup       creates the table probe (v TEXT NOT NULL UNIQUE)
 //   POST /insert?V    inserts V; a duplicate answers 409 with the error's code and detail
 //   POST /batch?V     inserts V and V-2 with one commit_batch: the affected counts, or the error's code and detail
+//   POST /refused-commit?V  in a transaction inserts V and commits beside an open cursor, and again after the
+//                     cursor is closed: what each commit and the transaction then say
 //   POST /batch-big?N in a transaction inserts "lost", then runs a commit_batch with a text of N bytes, then
 //                     inserts "kept" on the same connection: the batch's error
 //   POST /leak        acquires a connection, begins a transaction, inserts "leaked", and answers without
@@ -74,6 +76,9 @@ let SqlProbe = module:program.Entry (
         }
         if (request.path == "/batch") {
             return batch(pool, request.query);
+        }
+        if (request.path == "/refused-commit") {
+            return refused_commit(pool, request.query);
         }
         if (request.path == "/batch-big") {
             return big_batch(pool, request.query);
@@ -300,6 +305,35 @@ let SqlProbe = module:program.Entry (
                 return Result<app.Response>.Ok(app.text(200, outcome));
             },
         }
+    };
+
+    /// @brief Commits an insert beside an open cursor, which is refused, and again after the cursor is closed.
+    let refused_commit = func(pool: sql.Pool, value: string) -> Result<app.Response> {
+        match (pool.begin()) {
+            Result.Err(problem) => {
+                return Result<app.Response>.Err(problem);
+            },
+            Result.Ok(transaction) => {
+                last _ = transaction.execute("INSERT INTO probe (v) VALUES ($1)", value);
+                last cursor = transaction.open_cursor("SELECT v FROM probe");
+                let states = ended(transaction.commit()) + " " + transaction.to_string();
+                match (cursor) {
+                    Result.Ok(rows) => {
+                        last _ = rows.close();
+                    },
+                    Result.Err(_) => {},
+                }
+                states += "; " + ended(transaction.commit()) + " " + transaction.to_string();
+                transaction.close();
+                return Result<app.Response>.Ok(app.text(200, states));
+            },
+        }
+    };
+
+    /// @brief Whether a commit succeeded.
+    let ended = func(outcome: Result<Unit>) -> string => match (outcome) {
+        Result.Ok(_) => "committed",
+        Result.Err(_) => "refused",
     };
 
     /// @brief A batch that may be too large to send, and a statement after it.

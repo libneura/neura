@@ -60,6 +60,8 @@ export let Sql = module (
     /// @brief A batch: the affected rows of the statements that ran, a host error code or 0, its detail, and the
     /// index of the statement that failed or -1.
     const BatchOutcome = enum (Ok((List<uint64>, uint32, string, int64)), Error(uint32));
+    /// @brief A yes or no of the host.
+    const FlagOutcome = enum (Ok(bool), Error(uint32));
     /// @brief The detail text of the last failed SQL call.
     const TextOutcome = enum (Ok(string), Error(uint32));
 
@@ -79,6 +81,8 @@ export let Sql = module (
     let host_commit = func(connection: int64) -> DoneOutcome host("neura.sql.commit", 1);
     /// @brief Rolls back the connection's transaction.
     let host_rollback = func(connection: int64) -> DoneOutcome host("neura.sql.rollback", 1);
+    /// @brief Whether the host has a transaction open on the connection.
+    let host_in_transaction = func(connection: int64) -> FlagOutcome host("neura.sql.in_transaction", 1);
     /// @brief Runs one statement and answers the affected row count.
     let host_execute = func(connection: int64, text: string, kinds: List<uint8>, bits: List<uint64>,
         texts: List<string>, blobs: List<List<uint8>>) -> NumberOutcome
@@ -277,19 +281,14 @@ export let Sql = module (
     let failure = func(kind: ErrorKind, action: string, detail: string) -> errors.Error =>
         errors.Error.Custom(new SqlError(kind, action, detail));
 
-    /// @brief The host's detail of the SQL call that failed last.
-    let last_detail = func -> string => match (host_detail()) {
-        TextOutcome.Ok(text) => text,
-        TextOutcome.Error(_) => "",
-    };
-
-    /// @brief The host's detail of a call it refuses because a cursor is open on the connection, a fixed text
-    /// of the service contract (docs/runtime/Sql.md, Host services).
-    last cursor_is_open: string = "a cursor is open on this connection; close it first";
-
     /// @brief The error of a failed host call, with the host's detail.
-    let host_failure = func(code: uint32, action: string) -> errors.Error =>
-        failure(kind_of_code(code), action, last_detail());
+    let host_failure = func(code: uint32, action: string) -> errors.Error {
+        last detail = match (host_detail()) {
+            TextOutcome.Ok(text) => text,
+            TextOutcome.Error(_) => "",
+        };
+        return failure(kind_of_code(code), action, detail);
+    };
 
     /// @brief The error of an operation on a closed connection, transaction or cursor.
     let closed = func(what: string, action: string) -> errors.Error =>
@@ -1430,11 +1429,15 @@ export let Sql = module (
         };
 
         /// @brief The error of a commit or rollback the host failed. The transaction has ended, unless the host
-        /// refused the call because a cursor is open on the connection.
+        /// refused the call because a cursor is open on the connection: it then still has the transaction open.
         const end_failure = func(code: uint32, action: string) -> errors.Error {
-            last detail = last_detail();
-            active = kind_of_code(code) == ErrorKind.InvalidInput && detail == cursor_is_open;
-            return failure(kind_of_code(code), action, detail);
+            // Before the next host call: the detail is that of the last one that failed.
+            last problem = host_failure(code, action);
+            active = kind_of_code(code) == ErrorKind.InvalidInput && match (host_in_transaction(lease)) {
+                FlagOutcome.Ok(open) => open,
+                FlagOutcome.Error(_) => false,
+            };
+            return problem;
         };
 
         /// @brief Commits. Err means the transaction rolled back, or for OutcomeUnknown that its outcome is

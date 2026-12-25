@@ -230,13 +230,18 @@ void credited_wire_receipts(const PreparedMuxImage& pin) {
         request.headers.emplace_back("content-length", "100");
         bad.send(prior, 0, K::Assign, encode_assign(request), expiry(bad_bank.front(), stamp() + 4'000'000'000));
         auto grant = credit(bad, prior, 0, 64);
-        if (mode == 2) ++grant.offset;
-        bad.send(prior, 1, K::Return, bounded_ingress::encode_credit(grant));
-        if (mode == 0) bad.send(prior, 2, K::BodyChunk, std::array<std::uint8_t, 65>{});
+        // The child exits on the last packet of each mode.
+        if (mode == 2) {
+            ++grant.offset;
+            bad.send_expected_rejection(prior, 1, K::Return, bounded_ingress::encode_credit(grant));
+        } else {
+            bad.send(prior, 1, K::Return, bounded_ingress::encode_credit(grant));
+        }
+        if (mode == 0) bad.send_expected_rejection(prior, 2, K::BodyChunk, std::array<std::uint8_t, 65>{});
         if (mode == 1) {
             bad.send(prior, 2, K::BodyChunk, std::array<std::uint8_t, 4>{});
             (void)credit(bad, prior, 4, 64); // no return to authorize another chunk
-            bad.send(prior, 3, K::BodyChunk, std::array<std::uint8_t, 1>{});
+            bad.send_expected_rejection(prior, 3, K::BodyChunk, std::array<std::uint8_t, 1>{});
         }
         check(!invalid.reap_until(Clock::now() + 2s) && invalid.pid() < 0 && bad.socket.read_once() == MuxIo::Closed,
               "child admitted a 65-byte fragment, a fragment without credit, or a mismatched offset");

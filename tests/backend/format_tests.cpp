@@ -67,6 +67,18 @@ NEURA_TEST(format, utf8_across_ascii_words) {
         check(!nvr::valid_utf8(prefix + "\xed\xa0\x80" + suffix), "surrogate");
         check(!nvr::valid_utf8(prefix + "\xf4\x90\x80\x80" + suffix), "outside Unicode");
         check(!nvr::valid_utf8(prefix + "\xe2\x82"), "truncated tail");
+        // Short texts are checked by overlapping words: each byte counts.
+        for (std::size_t at = 0; at < n; ++at) {
+            auto text = prefix;
+            text[at] = '\x80';
+            check(!nvr::valid_utf8(text), "a continuation byte at " + std::to_string(at) + " of " + std::to_string(n));
+            text[at] = '\x7f';
+            check(nvr::valid_utf8(text), "the last ASCII character");
+            if (at + 1 == n) continue;
+            text[at] = '\xc3';
+            text[at + 1] = '\xa9';
+            check(nvr::valid_utf8(text), "a two-byte code point at " + std::to_string(at) + " of " + std::to_string(n));
+        }
     }
 }
 

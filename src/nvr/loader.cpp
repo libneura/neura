@@ -29,7 +29,26 @@ std::string_view describe(LoadError::Kind kind) {
     return "invalid image";
 }
 
+namespace {
+
+// Whether a text of 1 to 16 bytes is ASCII, from its first and its last word
+// (which overlap): most texts of a request are that short.
+bool short_ascii(std::string_view bytes) {
+    const auto high = [&]<typename Word>(Word first, Word mask) {
+        Word last;
+        std::memcpy(&first, bytes.data(), sizeof first);
+        std::memcpy(&last, bytes.data() + bytes.size() - sizeof last, sizeof last);
+        return ((first | last) & mask) != 0;
+    };
+    if (bytes.size() >= 8) return !high(std::uint64_t{}, std::uint64_t{0x8080808080808080});
+    if (bytes.size() >= 4) return !high(std::uint32_t{}, std::uint32_t{0x80808080});
+    return ((bytes.front() | bytes[bytes.size() / 2] | bytes.back()) & 0x80) == 0;
+}
+
+} // namespace
+
 bool valid_utf8(std::string_view bytes) {
+    if (bytes.empty() || (bytes.size() <= 16 && short_ascii(bytes))) return true;
     std::size_t i = 0;
     while (i < bytes.size()) {
         const auto lead = static_cast<unsigned char>(bytes[i]);

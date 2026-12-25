@@ -930,6 +930,19 @@ NEURA_TEST(vm, host_completions_are_checked_before_they_become_values) {
             rejected(nested, value, "host value nesting exceeds 128");
         }
     }
+    // The same limits and checks for text elements (type 2), which take a
+    // shorter way.
+    accepted({{Kind::List, 0, 2}}, {0, {}, {{0, "h\xc3\xa9", {}}, {0, "", {}}, {0, "a", {}}}}, "text elements");
+    for (const std::string bad : {"\xc3", "a\xff", "ab\x80", "abc\xe2\x82", "abcdefgh\x80", "abcdefghijklmno\xc3", "abcdefghijklmnop\xc3"})
+        rejected({{Kind::List, 0, 2}}, {0, {}, {{0, "a", {}}, {0, bad, {}}}}, "text completion is not valid UTF-8");
+    for (const unsigned levels : {128U, 129U}) {
+        std::vector<nvr::Type> nested{{Kind::List, 0, 2}};
+        for (unsigned k = 1; k < levels; ++k) nested.push_back({Kind::List, 0, static_cast<std::uint32_t>(8 + k - 1)});
+        nvm::HostValue value{0, "a", {}};
+        for (unsigned k = 0; k < levels; ++k) value = nvm::HostValue{0, {}, {value}};
+        if (levels == 128U) accepted(nested, value, "a text in 128 nested lists");
+        else rejected(nested, value, "host value nesting exceeds 128");
+    }
 }
 
 NEURA_TEST(vm, concurrent_gc_requires_ordinary_execution) {

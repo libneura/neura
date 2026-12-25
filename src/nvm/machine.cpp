@@ -6504,11 +6504,19 @@ private:
         if (kind == EntryKind::Text && bytes.size() > max_text_bytes) {
             fault(TrapKind::InvalidText, "text exceeds the int32 byte length limit");
         }
-        if (heap_.last_handle() >= limits_.max_handles) {
-            fault(TrapKind::HandleLimit);
-        }
         const auto cells = Heap::text_cells(bytes.size());
-        ensure_heap_cells(cells, "allocation of ", temporary_roots);
+        if (allocates_quietly(cells)) {
+            unsigned char* out = nullptr;
+            if (const auto handle = heap_.try_fast_create_text(kind, type_index, bytes.size(), out)) {
+                if (!bytes.empty()) std::memcpy(out, bytes.data(), bytes.size());
+                return insert_allocation(handle, cells);
+            }
+        } else {
+            if (heap_.last_handle() >= limits_.max_handles) {
+                fault(TrapKind::HandleLimit);
+            }
+            ensure_heap_cells(cells, "allocation of ", temporary_roots);
+        }
         return insert_allocation(heap_.create_text(kind, type_index, bytes), cells);
     }
 
@@ -21487,6 +21495,18 @@ private:
         }
     }
 
+    // host_to_value() for a text or bytes value without other parts.
+    std::uint64_t host_text(const HostValue& value, nvr::TypeKind kind, std::uint32_t type_index,
+                            std::vector<std::uint64_t>& temporary_roots, std::uint64_t& remaining) {
+        const bool text = kind == nvr::TypeKind::Text;
+        if (text && !nvr::valid_utf8(value.bytes)) {
+            fault(TrapKind::InvalidCompletion, "text completion is not valid UTF-8");
+        }
+        consume_host_cells(value.bytes.size(), remaining);
+        host_passed_ += value.bytes.size();
+        return allocate_text(text ? EntryKind::Text : EntryKind::Bytes, type_index, value.bytes, temporary_roots);
+    }
+
     // Converts a host value to a value of the image's type `type_index`. The
     // value must use exactly the representation of its type (NVM.md, Host
     // services): bits for a Boolean or a number, bytes for text and a byte
@@ -21547,15 +21567,8 @@ private:
             }
             return value.bits;
         case nvr::TypeKind::Text:
-        case nvr::TypeKind::Bytes: {
-            if (t.kind == nvr::TypeKind::Text && !nvr::valid_utf8(value.bytes)) {
-                fault(TrapKind::InvalidCompletion, "text completion is not valid UTF-8");
-            }
-            consume_host_cells(value.bytes.size(), remaining);
-            host_passed_ += value.bytes.size();
-            return allocate_text(t.kind == nvr::TypeKind::Text ? EntryKind::Text : EntryKind::Bytes, type_index,
-                                 value.bytes, temporary_roots);
-        }
+        case nvr::TypeKind::Bytes:
+            return host_text(value, t.kind, type_index, temporary_roots, remaining);
         case nvr::TypeKind::Object:
         case nvr::TypeKind::Array:
         case nvr::TypeKind::List: {
@@ -21577,17 +21590,23 @@ private:
             const auto kind = t.kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List;
             const auto first = host_cells_.size();
             const auto root_start = temporary_roots.size();
+            host_cells_.resize(first + count);
             for (std::size_t i = 0; i < count; ++i) {
                 if (bytes) {
-                    host_cells_.push_back(static_cast<unsigned char>(value.bytes[i]));
+                    host_cells_[first + i] = static_cast<unsigned char>(value.bytes[i]);
                     continue;
                 }
                 const auto element_type = tuple ? image_.layouts[t.reference].fields[i] : t.reference;
-                const auto cell = host_to_value(value.elements[i], element_type, temporary_roots, remaining, depth + 1);
-                host_cells_.push_back(cell);
-                if (nvr::is_reference(type(element_type).kind)) temporary_roots.push_back(cell);
+                const auto element_kind = type(element_type).kind;
+                const auto& element = value.elements[i];
+                // Most elements are texts; one with other parts, or too deep, is refused as any value is.
+                const auto cell = element_kind == nvr::TypeKind::Text && element.bits == 0 && element.elements.empty() && depth < 128
+                                      ? host_text(element, element_kind, element_type, temporary_roots, remaining)
+                                      : host_to_value(element, element_type, temporary_roots, remaining, depth + 1);
+                host_cells_[first + i] = cell;
+                if (nvr::is_reference(element_kind)) temporary_roots.push_back(cell);
             }
-            const auto cells = std::span<const std::uint64_t>(host_cells_).subspan(first);
+            const auto cells = std::span<const std::uint64_t>(host_cells_).subspan(first, count);
             std::uint64_t result = 0;
             if (allocates_quietly(1 + std::uint64_t{count})) {
                 result = insert_allocation(tuple ? heap_.create_object(t.reference, cells)

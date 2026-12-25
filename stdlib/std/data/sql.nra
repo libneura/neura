@@ -1422,41 +1422,75 @@ export let Sql = module (
             return ran[0];
         };
 
+        /// @brief Whether the host still has the transaction open after it answered InvalidInput. That is
+        /// its answer to a call it refuses because a cursor is open, and also to the commit of a transaction
+        /// that had failed and is now rolled back. Only in the second case can another transaction begin.
+        const still_open = func -> bool {
+            match (host_begin(lease)) {
+                DoneOutcome.Ok => {
+                    last _ = host_rollback(lease);
+                    return false;
+                },
+                DoneOutcome.Error(code) => {
+                    return kind_of_code(code) == ErrorKind.InvalidInput;
+                },
+            }
+        };
+
         /// @brief Commits. Err means the transaction rolled back, or for OutcomeUnknown that its outcome is
-        /// unknown; either way it has ended.
+        /// unknown; either way it has ended, unless a cursor is open on the connection: the call is then
+        /// refused, and the transaction stays open and active.
         .NoDiscard
         export const commit = func -> Result<Unit> {
             return unless (active) Result<Unit>.Err(closed("transaction", "commit"));
             active = false;
-            return match (host_commit(lease)) {
-                DoneOutcome.Ok => done(),
-                DoneOutcome.Error(code) => Result<Unit>.Err(host_failure(code, "commit")),
-            };
+            match (host_commit(lease)) {
+                DoneOutcome.Ok => {
+                    return done();
+                },
+                DoneOutcome.Error(code) => {
+                    // Before still_open: the detail is that of the last failed call.
+                    last problem = host_failure(code, "commit");
+                    active = kind_of_code(code) == ErrorKind.InvalidInput && still_open();
+                    return Result<Unit>.Err(problem);
+                },
+            }
         };
 
-        /// @brief Rolls back.
+        /// @brief Rolls back. While a cursor is open on the connection the call is refused, and the
+        /// transaction stays open and active.
         .NoDiscard
         export const rollback = func -> Result<Unit> {
             return unless (active) Result<Unit>.Err(closed("transaction", "rollback"));
             active = false;
-            return match (host_rollback(lease)) {
-                DoneOutcome.Ok => done(),
-                DoneOutcome.Error(code) => Result<Unit>.Err(host_failure(code, "rollback")),
-            };
+            match (host_rollback(lease)) {
+                DoneOutcome.Ok => {
+                    return done();
+                },
+                DoneOutcome.Error(code) => {
+                    active = kind_of_code(code) == ErrorKind.InvalidInput;
+                    return Result<Unit>.Err(host_failure(code, "rollback"));
+                },
+            }
         };
 
         /// @brief Rolls back unless it was committed or rolled back, and returns the connection when the
-        /// transaction came from `Pool.begin`. Closing again does nothing and returns Ok.
+        /// transaction came from `Pool.begin`. Closing again does nothing and returns Ok. On a connection of
+        /// the program's own, an open cursor refuses the rollback: the transaction stays active, and can be
+        /// closed after the cursor.
         export const close = func -> Result<Unit> {
             if (closed_now) {
                 return done();
             }
-            closed_now = true;
             let outcome = done();
             if (active) {
                 outcome = rollback();
             }
+            // Refused beside an open cursor, it can be closed again. A connection of its own goes back with
+            // its cursor closed and the transaction rolled back.
+            closed_now = owns_connection || !active;
             if (owns_connection) {
+                active = false;
                 match (host_release(lease)) {
                     DoneOutcome.Ok => {},
                     DoneOutcome.Error(code) => {

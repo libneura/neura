@@ -227,27 +227,27 @@ The following public declarations are taken from the module source; each links t
   Runs a batch and returns the affected row count of each statement. At the first statement that fails the batch stops, and `failed_statement` tells which one it is; the transaction stays open, as after a failed `execute`. Tagged `.NoDiscard`. Since 0.3.1.
 - **Sql.Transaction** · [`export const commit_batch = func(batch: Batch) -> Result<List<int64>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1410)
   Runs a batch and commits, in the same round trip on PostgreSQL. When a statement or the commit fails, the transaction has rolled back; OutcomeUnknown is as for `commit`. It has ended either way, unless a cursor is open on the connection: the call is then refused, and the transaction stays open and active. The affected counts arrive after the commit: a program that must check them first uses `execute_batch`. Tagged `.NoDiscard`. Since 0.3.1.
-- **Sql.Transaction** · [`export const commit = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1428)
-  Commits. Err means the transaction rolled back, or for OutcomeUnknown that its outcome is unknown; either way it has ended. Tagged `.NoDiscard`.
-- **Sql.Transaction** · [`export const rollback = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1439)
-  Rolls back. Tagged `.NoDiscard`.
-- **Sql.Transaction** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1450)
-  Rolls back unless it was committed or rolled back, and returns the connection when the transaction came from `Pool.begin`. Closing again does nothing and returns Ok.
-- **Sql.Transaction** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1477)
+- **Sql.Transaction** · [`export const commit = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1444)
+  Commits. Err means the transaction rolled back, or for OutcomeUnknown that its outcome is unknown; either way it has ended, unless a cursor is open on the connection: the call is then refused, and the transaction stays open and active. Tagged `.NoDiscard`.
+- **Sql.Transaction** · [`export const rollback = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1463)
+  Rolls back. While a cursor is open on the connection the call is refused, and the transaction stays open and active. Tagged `.NoDiscard`.
+- **Sql.Transaction** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1481)
+  Rolls back unless it was committed or rolled back, and returns the connection when the transaction came from `Pool.begin`. Closing again does nothing and returns Ok. On a connection of the program's own, an open cursor refuses the rollback: the transaction stays active, and can be closed after the cursor.
+- **Sql.Transaction** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1511)
   The pool and state, such as "Transaction(main, active)". Tagged `.Pure`.
-- **Sql** · [`export let in_transaction = func<T>(on: Pool, body: func(Transaction) -> Result<T>) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1484)
+- **Sql** · [`export let in_transaction = func<T>(on: Pool, body: func(Transaction) -> Result<T>) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1518)
   Runs `body` in a transaction of its own connection: commits when it returns Ok, rolls back when it returns Err, and returns the connection either way. The commit's error replaces an Ok. Tagged `.NoDiscard`.
-- **Sql** · [`export const Cursor = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1524)
+- **Sql** · [`export const Cursor = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1558)
   The rows of a query read in pages. `close` ends the statement; the connection takes other statements only after it. Tagged `.NoDiscard(reason: "a cursor must be closed")`, `.NotThreadSafe`. Since 0.3.0.
-- **Sql.Cursor** · [`export last columns: Columns`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1528)
+- **Sql.Cursor** · [`export last columns: Columns`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1562)
   The column names.
-- **Sql.Cursor** · [`export const has_more = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1543)
+- **Sql.Cursor** · [`export const has_more = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1577)
   Whether rows may remain to fetch. Tagged `.Pure`.
-- **Sql.Cursor** · [`export const fetch = func(max: int) -> Result<immutable.ImmutableList<Row>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1548)
+- **Sql.Cursor** · [`export const fetch = func(max: int) -> Result<immutable.ImmutableList<Row>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1582)
   Up to `max` further rows; an empty list at the end. A `max` above the pool's page (S-11) is TooLarge. Tagged `.NoDiscard`.
-- **Sql.Cursor** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1567)
+- **Sql.Cursor** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1601)
   Ends the statement. Closing again does nothing and returns Ok.
-- **Sql.Cursor** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1578)
+- **Sql.Cursor** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L1612)
   The columns and state, such as "Cursor(id, name; open)". Tagged `.Pure`.
 <!-- END SOURCE API -->
 

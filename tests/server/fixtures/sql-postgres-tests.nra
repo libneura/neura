@@ -90,6 +90,8 @@ let SqlPostgresTests = module (
         test.assert(kind(after) == sql.ErrorKind.InvalidInput);
         last commit = test.assert_err<Unit>(transaction.commit());
         test.assert(kind(commit) == sql.ErrorKind.InvalidInput);
+        test.assert(strings.contains(detail(commit), "a statement of the transaction failed"));
+        test.assert(!transaction.is_active());
         test.assert_ok<Unit>(transaction.close());
         last count = test.assert_ok<sql.Row>(pool.query_one("SELECT count(*) AS n FROM pg_probe"));
         test.assert_equal<int64>(1, test.assert_ok<int64>(count.int64("n")));

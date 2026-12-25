@@ -1983,9 +1983,14 @@ def test_in_process_connections_end(args, image):
             check(host.process.poll() is None and connect(host, "/hello") == [hello],
                   f"another client after connection {n} trapped and closed: {host.stderr()[-300:]}")
         if LINUX:
+            # A sanitized host holds some MB of a connection for a few ms after
+            # its end: they are not what connections leave behind.
+            settle = 0.3 if os.environ.get("NEURA_TEST_SANITIZERS") == "1" else 0
+            time.sleep(settle)
             virtual, resident = memory()
             for _ in range(600):
                 check(connect(host, "/hello") == [hello], "one of many connections")
+            time.sleep(settle)
             virtual_after, resident_after = memory()
             check(resident_after - resident < 16, f"600 connections: resident {resident} -> {resident_after} MB")
             check(virtual_after - virtual < 20000, f"600 connections: virtual {virtual} -> {virtual_after} MB")
@@ -2248,11 +2253,12 @@ def test_in_process_waits_in_native_code(args, image):
         with sock:
             return b"".join(iter(lambda: sock.recv(1 << 16), b""))
 
-    # A sanitized build needs so long to get to the wait that the loop has
-    # been taken from it as from a long request: that counts there too.
-    causes = ("wait", "long") if os.environ.get("NEURA_TEST_SANITIZERS") == "1" else ("wait",)
-
-    def handoffs():
+    def handoffs(path):
+        # A sanitized build needs so long to get to the wait for a body that
+        # the loop has been taken from it as from a long request: there that
+        # counts as well. The wait of a response must be the cause everywhere.
+        sanitized = os.environ.get("NEURA_TEST_SANITIZERS") == "1"
+        causes = ("wait", "long") if sanitized and path == "/upload" else ("wait",)
         return sum(labelled_metric(host.ports["admin"], f'neura_inproc_executor_handoffs_total{{cause="{cause}"}}')
                    for cause in causes)
 
@@ -2265,12 +2271,12 @@ def test_in_process_waits_in_native_code(args, image):
                 check(b"read 5" in answer, f"stream {n}: {answer[-80:]}")
         # Half a body, and a response of 8 MB that its client does not read.
         for path, size, sent in (("/upload", 700_000, 350_000), ("/stream-first", 5, 5)):
-            before = handoffs()
+            before = handoffs(path)
             sock = begin(path, size, sent)
             deadline = time.time() + 5
-            while handoffs() == before and time.time() < deadline:
+            while handoffs(path) == before and time.time() < deadline:
                 time.sleep(0.005)
-            check(handoffs() > before, f"{path}: the loop did not change hands before the wait")
+            check(handoffs(path) > before, f"{path}: the loop did not change hands before the wait")
             times = []
             for _ in range(20):
                 asked = time.time()

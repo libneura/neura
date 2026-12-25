@@ -1260,10 +1260,27 @@ void time_limits() {
         State state;
         constexpr std::int64_t timeout = 60'000'000;
         auto* service = state.registry.find("neura.http.fetch", 2);
-        auto started = service->begin(HostRequest{0, 0, asking("GET", peer.url("/left"), {}, timeout), nullptr, 1000});
-        auto& operation = std::get<PendingOperation>(started);
-        assert(operation.deadline == 1000 + timeout && !operation.attempt(false));
-        assert(peer.wait_open(1));
+        // An exchange that is under way. On a busy machine its time can end
+        // before that, which must be its answer then: another one is started.
+        const auto under_way = [&] {
+            for (const auto end = Clock::now() + patience;;) {
+                assert(Clock::now() < end);
+                const auto asked = Clock::now();
+                const auto late = [&] { return Clock::now() - asked >= std::chrono::nanoseconds(timeout); };
+                auto begun = service->begin(HostRequest{0, 0, asking("GET", peer.url("/left"), {}, timeout), nullptr, 1000});
+                auto* pending = std::get_if<PendingOperation>(&begun);
+                auto answer = pending ? pending->attempt(false) : std::move(std::get<HostCompletion>(begun));
+                if (!answer) {
+                    assert(pending->deadline == 1000 + timeout);
+                    if (eventually([&] { return peer.open.load() == 1 || late(); }) && !late()) return std::move(*pending);
+                } else {
+                    assert(late() && !answer->success && answer->value.bits == host_error::timed_out);
+                }
+                begun = HostCompletion{};
+                assert(peer.wait_open(0));
+            }
+        };
+        auto operation = under_way();
         std::optional<HostCompletion> answer;
         const auto begun = Clock::now();
         assert(eventually([&] { return (answer = operation.attempt(false)).has_value(); }));
@@ -1272,8 +1289,7 @@ void time_limits() {
         const auto waited = service->invoke(HostRequest{0, 0, asking("GET", peer.url("/left"), {}, timeout), nullptr, 0});
         assert(!waited.success && waited.value.bits == host_error::timed_out);
         assert(peer.wait_open(0));
-        started = service->begin(HostRequest{0, 0, asking("GET", peer.url("/left"), {}, timeout), nullptr, 1000});
-        const auto expired = std::get<PendingOperation>(started).expire();
+        const auto expired = under_way().expire();
         assert(!expired.success && expired.value.bits == host_error::timed_out && peer.wait_open(0));
     }
 }

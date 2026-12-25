@@ -22,17 +22,11 @@ Cfg::Cfg(const Function& f) {
     std::vector<std::uint32_t> order;
     std::vector<std::pair<std::uint32_t, std::size_t>> stack{{root, 0}};
     seen[root] = 1;
-    const auto successors = [&](std::uint32_t b) -> std::vector<std::uint32_t> {
-        if (b == root) {
-            std::vector<std::uint32_t> roots;
-            for (const auto& entry : f.entries) roots.push_back(entry.ir_block);
-            return roots;
-        }
-        return f.blocks[b].succs;
-    };
+    std::vector<std::uint32_t> roots;
+    for (const auto& entry : f.entries) roots.push_back(entry.ir_block);
     while (!stack.empty()) {
         auto& [b, next] = stack.back();
-        const auto succs = successors(b);
+        const auto& succs = b == root ? roots : f.blocks[b].succs;
         if (next == succs.size()) {
             order.push_back(b);
             stack.pop_back();
@@ -52,23 +46,19 @@ Cfg::Cfg(const Function& f) {
     }
     idom.assign(n + 1, none);
     idom[root] = root;
-    const auto predecessors = [&](std::uint32_t b) {
-        std::vector<std::uint32_t> list = f.blocks[b].preds;
-        for (const auto& entry : f.entries) {
-            if (entry.ir_block == b) list.push_back(root);
-        }
-        return list;
-    };
+    // The root is a predecessor of a block for each entry into it.
+    std::vector<std::uint8_t> entered(n + 1, 0);
+    for (const auto b : roots) entered[b] = 1;
     for (bool changed = true; changed;) {
         changed = false;
         for (const auto b : order) {
             if (b == root) continue;
             std::uint32_t chosen = none;
-            for (const auto p : predecessors(b)) {
-                if (number[p] == none || idom[p] == none) continue;
+            const auto meet = [&](std::uint32_t p) {
+                if (number[p] == none || idom[p] == none) return;
                 if (chosen == none) {
                     chosen = p;
-                    continue;
+                    return;
                 }
                 auto x = p;
                 auto y = chosen;
@@ -77,7 +67,9 @@ Cfg::Cfg(const Function& f) {
                     while (number[y] > number[x]) y = idom[y];
                 }
                 chosen = x;
-            }
+            };
+            for (const auto p : f.blocks[b].preds) meet(p);
+            if (entered[b]) meet(root);
             if (chosen != idom[b]) {
                 idom[b] = chosen;
                 changed = true;
@@ -86,12 +78,21 @@ Cfg::Cfg(const Function& f) {
     }
     children.assign(n + 1, {});
     for (const auto b : rpo) children[idom[b]].push_back(b);
-}
-
-bool Cfg::dominates(std::uint32_t a, std::uint32_t b) const {
-    if (!reachable(a) || !reachable(b)) return false;
-    while (b != a && b != root) b = idom[b];
-    return b == a;
+    first.assign(n + 1, 0);
+    last.assign(n + 1, 0);
+    // A dominator comes before the blocks it dominates in reverse postorder,
+    // so the sizes of the subtrees add up backwards and the places forwards.
+    std::vector<std::uint32_t> size(n + 1, 1);
+    for (auto b = rpo.rbegin(); b != rpo.rend(); ++b) size[idom[*b]] += size[*b];
+    last[root] = size[root] - 1;
+    for (const auto b : order) {
+        auto place = first[b] + 1;
+        for (const auto child : children[b]) {
+            first[child] = place;
+            last[child] = place + size[child] - 1;
+            place += size[child];
+        }
+    }
 }
 
 Places::Places(const Function& f) : block(f.insts.size(), none), position(f.insts.size(), 0) {

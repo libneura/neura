@@ -1718,11 +1718,10 @@ bool eliminate_checks(const nvr::Image&, Function& f, Counts& counts) {
         if (chosen.empty()) return any;
         std::vector<std::pair<std::uint32_t, std::uint32_t>> guards;
         Made made_all;
+        CurrentLoops current(f);
         for (const auto& [header, list] : chosen) {
-            Cfg now(f);
-            const auto current = find_loops(f, now);
-            const auto found = std::find_if(current.begin(), current.end(), [&](const Loop& l) { return l.header == header; });
-            if (found == current.end()) continue;
+            const auto* found = current.at(header);
+            if (!found) continue;
             std::uint32_t preheader = none;
             const auto made = make_guards(f, *found, list, preheader, counts);
             for (const auto& m : made) {
@@ -1800,11 +1799,11 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
 
     if (plans.empty()) return false;
     std::vector<std::uint32_t> guard_of(f.insts.size(), none);
+    CurrentLoops current(f);
     for (const auto& [header, group] : plans) {
         // Other preheaders can have inserted blocks inside this loop.
-        const auto current = find_loops(f, Cfg(f));
-        const auto loop = std::find_if(current.begin(), current.end(), [&](const Loop& item) { return item.header == header; });
-        if (loop == current.end()) continue;
+        const auto* loop = current.at(header);
+        if (!loop) continue;
         const auto preheader = make_preheader(f, *loop);
         const auto state = preheader_state(f, *loop, preheader);
         f.states[state].loop_preflight = true;

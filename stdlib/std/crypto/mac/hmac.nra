@@ -3,9 +3,15 @@ import * from Std.Crypto.Mac.Authenticator;
 import Std.Crypto.Core.ConstantTime as constant_time;
 import Std.Crypto.Core.CryptoPolicy as crypto_policy;
 import * from Std.Crypto.StreamingDigest;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Internal.Kernels.Digest as kernels;
 import Std.Crypto.Internal.Words as words;
 
 /// @brief HMAC (FIPS 198-1, RFC 2104) over any StreamingDigest (Stdlib.md section 21.5).
+///
+/// `mac` and `verify` with SHA-256 run the built-in kernel neura.digest.hmac_sha256 (docs/runtime/Kernels.md).
+/// The class `Hmac<Sha256>` computes the same tags in Neura, and is the kernel's oracle in
+/// tests/stdlib/crypto-mac/kernel-oracle.nra.
 /// @see [Std.Crypto.Mac.Hmac](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Mac-Hmac)
 .Since("0.3.0")
 export let Hmac = module (
@@ -23,21 +29,7 @@ export let Hmac = module (
         export const init = func(key: List<uint8>) {
             crypto_policy.require(Algorithm.Hmac);
             last block = H.block_length();
-            let padded = key;
-            if (key.length > block) {
-                let digest = H.create();
-                digest.update(key);
-                padded = digest.finish();
-            }
-            let inner_pad: List<uint8> = new;
-            for (let i = 0; i < block; i++) {
-                last b: uint8 = if (i < padded.length) padded[i] else 0;
-                inner_pad.append(b ^ 54);
-                outer_pad.append(b ^ 92);
-            }
-            inner = H.create();
-            inner.update(inner_pad);
-            words.wipe(inner_pad);
+            inner = keyed<H>(H.create(), block, key, outer_pad);
         };
 
         /// @brief `Algorithm.Hmac`.
@@ -58,11 +50,7 @@ export let Hmac = module (
                 trap_with_message("invalid state: mac finished");
             }
             done = true;
-            let outer = H.create();
-            outer.update(outer_pad);
-            outer.update(inner.finish());
-            words.wipe(outer_pad);
-            return outer.finish();
+            return outer_tag<H>(inner, outer_pad);
         };
 
         export const verify = func(tag: List<uint8>) -> bool => constant_time.ct_eq(finish(), tag);
@@ -73,16 +61,51 @@ export let Hmac = module (
     /// @brief The HMAC tag of the message under the key.
     .[NoDiscard, Since("0.3.0")]
     export let mac = func<H: StreamingDigest<H>>(key: List<uint8>, message: List<uint8>) -> List<uint8> {
-        let hmac = new Hmac<H>(key);
-        hmac.update(message);
-        return hmac.finish();
+        crypto_policy.require(Algorithm.Hmac);
+        last block = H.block_length();
+        // Checks the policy for H, as every new digest does.
+        last digest = H.create();
+        if (digest is sha2.Sha256) {
+            return kernels.hmac_sha256(key, message);
+        }
+        last outer_pad: List<uint8> = new;
+        last inner = keyed<H>(digest, block, key, outer_pad);
+        inner.update(message);
+        return outer_tag<H>(inner, outer_pad);
     };
 
     /// @brief Whether `tag` is the full HMAC tag of the message, compared in constant time.
     .[NoDiscard, Since("0.3.0")]
     export let verify = func<H: StreamingDigest<H>>(key: List<uint8>, message: List<uint8>, tag: List<uint8>) -> bool {
-        let hmac = new Hmac<H>(key);
-        hmac.update(message);
-        return hmac.verify(tag);
+        return constant_time.ct_eq(mac<H>(key, message), tag);
+    };
+
+    // The inner digest after the inner pad; fills `outer_pad`. `fresh` is a new digest of block length `block`.
+    let keyed = func<H: StreamingDigest<H>>(fresh: H, block: int, key: List<uint8>, outer_pad: List<uint8>) -> H {
+        let digest = fresh;
+        let padded = key;
+        if (key.length > block) {
+            digest.update(key);
+            padded = digest.finish();
+            digest = H.create();
+        }
+        last inner_pad: List<uint8> = new;
+        for (let i = 0; i < block; i++) {
+            last b: uint8 = if (i < padded.length) padded[i] else 0;
+            inner_pad.append(b ^ 54);
+            outer_pad.append(b ^ 92);
+        }
+        digest.update(inner_pad);
+        words.wipe(inner_pad);
+        return digest;
+    };
+
+    // The tag: the outer digest of the outer pad, which is wiped, and the inner hash.
+    let outer_tag = func<H: StreamingDigest<H>>(inner: H, outer_pad: List<uint8>) -> List<uint8> {
+        let outer = H.create();
+        outer.update(outer_pad);
+        outer.update(inner.finish());
+        words.wipe(outer_pad);
+        return outer.finish();
     };
 );

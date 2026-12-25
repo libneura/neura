@@ -264,13 +264,14 @@ std::shared_ptr<Resolution> resolve(const std::string& host, std::int32_t port, 
             hints.ai_socktype = SOCK_STREAM;
             addrinfo* found = nullptr;
             const auto result = ::getaddrinfo(host.c_str(), service.c_str(), &hints, &found);
+            // Before the answer, so that whoever has it finds the slot free.
+            pool->release();
             {
                 std::lock_guard lock(resolution->mutex);
                 resolution->addresses = found;
                 resolution->error = result;
                 resolution->done = true;
             }
-            pool->release();
             resolution->ready.notify_one();
         }).detach();
     } catch (...) {

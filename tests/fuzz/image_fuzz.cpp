@@ -22,6 +22,7 @@
 //
 // Everything a run does is a function of the seed and the iteration number.
 
+#include "kernels/kernel_table.hpp"
 #include "nvm/host.hpp"
 #include "nvm/machine.hpp"
 #include "nvm/tier1.hpp"
@@ -233,24 +234,6 @@ std::optional<std::string> examine(const Bytes& bytes, std::uint64_t variant, bo
 }
 
 // --- Mutation -----------------------------------------------------------------------------
-
-constexpr std::array<std::string_view, 67> kernel_names{
-    "neura.digest.sha256", "neura.digest.sha256_init", "neura.digest.sha256_update", "neura.digest.sha256_finish",
-    "neura.digest.crc32", "neura.digest.crc32_update", "neura.encoding.utf8_validate", "neura.encoding.utf8_check",
-    "neura.encoding.utf8_scalar_count", "neura.encoding.base64_encode", "neura.encoding.base64_decode",
-    "neura.encoding.hex_encode", "neura.encoding.hex_decode", "neura.hash.string", "neura.hash.combine",
-    "neura.hash.spread", "neura.hash.i64", "neura.hash.u64", "neura.hash.f64", "neura.hash.list_u8",
-    "neura.hash.list_i64", "neura.hash.list_u64", "neura.hash.list_f64", "neura.integer.format_i64",
-    "neura.integer.format_u64", "neura.integer.parse_i64", "neura.integer.parse_u64", "neura.math.sqrt",
-    "neura.math.cbrt", "neura.math.hypot", "neura.math.exp", "neura.math.expm1", "neura.math.log",
-    "neura.math.log1p", "neura.math.log10", "neura.math.log2", "neura.math.pow", "neura.math.sin", "neura.math.cos",
-    "neura.math.tan", "neura.math.asin", "neura.math.acos", "neura.math.atan", "neura.math.atan2", "neura.math.sinh",
-    "neura.math.cosh", "neura.math.tanh", "neura.math.to_radians", "neura.math.to_degrees", "neura.sort.i64",
-    "neura.sort.u64", "neura.sort.f64", "neura.text.index_of", "neura.text.last_index_of", "neura.text.contains",
-    "neura.text.starts_with", "neura.text.ends_with", "neura.text.compare", "neura.text.count",
-    "neura.text.ascii_lower", "neura.text.ascii_upper", "neura.text.space_prefix_length",
-    "neura.text.space_suffix_start", "neura.text.blank_prefix_length", "neura.text.blank_suffix_start",
-    "neura.text.replace", "neura.text.split"};
 
 enum class Focus { None, AppendRun, Results, Kernels, Hooks };
 
@@ -656,7 +639,7 @@ private:
             planted.operation = nvr::StateOp::Kernel;
             if (image.kernels.empty() || chance(40)) {
                 nvr::KernelEntry entry;
-                entry.name = std::string(kernel_names[below(kernel_names.size())]);
+                entry.name = kernels::kKernels[below(kernels::kKernelCount)].name;
                 entry.abi_version = chance(90) ? 1 : static_cast<std::uint32_t>(below(4));
                 const auto parameters = below(5);
                 for (std::uint64_t p = 0; p < parameters; ++p) entry.parameter_types.push_back(static_cast<std::uint32_t>(below(image.types.size())));

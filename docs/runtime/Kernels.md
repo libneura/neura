@@ -8,7 +8,8 @@ sorting an array. The kernels live in [`src/kernels/`](../../src/kernels/) and b
 errors, and traps exactly; the Neura implementation stays as its test oracle.
 
 **Status.** Every kernel below can be bound, and the generated modules `Std.Internal.Kernels.*` declare them.
-The standard library calls them from `Std.Digest.Sha256` and `Std.Digest.Crc32`; every function of
+The standard library calls them from `Std.Digest.Sha256` and `Std.Digest.Crc32`; the SHA-256 of
+`Std.Crypto.Hash.Sha2`, and `mac` and `verify` of `Std.Crypto.Mac.Hmac` with it; every function of
 `Std.Math.Math`; `Std.Collections.Sorting.sort_ascending`; `Std.Text.Strings` (searches, comparisons, trims,
 `split`, `split_limit`, `lines`, replacements, ASCII case mappings, `scalar_count`, `hash`, and the error path of
 `from_bytes`) and the `String` companion (comparisons, ASCII case comparison, `trim`, and the members built on
@@ -27,7 +28,8 @@ The authoritative text is the comment at the top of
 
 - **Pure.** A kernel reads only its arguments and writes only the buffers, state, and result pointers it is
   given. It has no global mutable state, never allocates, never calls back into the runtime, and never reads the
-  clock, the environment, the locale, or a file.
+  clock, the environment, the locale, or a file. It may keep which instructions the processor has, to choose
+  between implementations with the same results.
 - **Self-contained.** No kernel calls a libm function or a locale-dependent libc function.
   `scripts/check-kernels.sh` fails if the archive has an undefined libm symbol. Floating point uses C's
   `+ - * /` and comparisons on IEEE 754 binary64 with round-to-nearest-even, compiled with
@@ -188,6 +190,8 @@ buffer sizes. The notes under each table come from the comments in the header.
 | Kernel | Version | Parameters | Result | Step charge | Buffers |
 | --- | --- | --- | --- | --- | --- |
 | `neura.digest.sha256` | 1 | `bytes` (bytes view), `out` (bytes output) | status | `1 + bytes / 64` | `out`: `32` |
+| `neura.digest.hmac_sha256` | 1 | `key` (bytes view), `message` (bytes view), `out` (bytes output) | status | `6 + (key + message) / 64` | `out`: `32` |
+| `neura.digest.sha256_state` | 1 | `out` (bytes output) | status | `2` | `out`: `112` |
 | `neura.digest.sha256_init` | 1 | `state` (state) | status | `1` | `state`: `112` |
 | `neura.digest.sha256_update` | 1 | `state` (state), `bytes` (bytes view) | status | `1 + bytes / 64` | `state`: `112` |
 | `neura.digest.sha256_finish` | 1 | `state` (state), `out` (bytes output) | status | `2` | `state`: `112`, `out`: `32` |
@@ -195,7 +199,9 @@ buffer sizes. The notes under each table come from the comments in the header.
 | `neura.digest.crc32_update` | 1 | `register_value` (u32), `bytes` (bytes view) | u32 | `1 + bytes / 64` | none |
 
 - `neura.digest.sha256`: Sha256.of: the 32-byte hash of the bytes.
-- `neura.digest.sha256_init`: new Sha256(): a fresh running digest.
+- `neura.digest.hmac_sha256`: `Hmac.mac<Sha256>`: the 32-byte HMAC-SHA-256 tag (RFC 2104) of the message under the key. The work depends only on the two lengths. The charge counts the blocks of both passes and of a key longer than a block, which is hashed first.
+- `neura.digest.sha256_state`: new Sha256(): the state of a fresh running digest, as a new list.
+- `neura.digest.sha256_init`: Writes the state of a fresh running digest over an existing one.
 - `neura.digest.sha256_update`: Sha256.update.
 - `neura.digest.sha256_finish`: Sha256.finish: pads, ends the digest, and writes the 32-byte hash.
 - `neura.digest.crc32`: Crc32.of: the checksum of the bytes.

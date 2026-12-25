@@ -16,9 +16,13 @@
 #include "nvm/tier1.hpp"
 #include "nvm/tier2.hpp"
 #include "nvm/tier3.hpp"
+#include "nvm/trace.hpp"
+#include "nvm/trace_file.hpp"
 #include "nvr/names.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <functional>
 #include <limits>
@@ -541,6 +545,40 @@ NEURA_TEST(tier3, inline_integer_texts_and_joins_leave_the_heap_the_reference_le
     small_texts_leave_the_heap_of_tier_0(environment, "small-texts.nra", 120000, 10000);
 }
 
+// The handle an inline text takes is the last one the limit allows and no
+// more: a run of tests/backend/tier3/text-handles.nra ends at every number of
+// handles with tier 0's trap and heap.
+NEURA_TEST(tier3, inline_texts_stop_at_every_limit_of_handles_where_the_reference_does) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "text-handles.nra"});
+    in_each_mode([&] {
+        const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
+        nvm::TierCache cache(image, heap_options());
+        // No collection frees a handle.
+        const auto adjust = [](std::uint64_t handles) {
+            return [handles](nvm::RunLimits& limits) {
+                limits.max_handles = handles;
+                limits.soft_heap_window = std::uint64_t{1} << 26;
+            };
+        };
+        // The first run, which no limit stops, makes the native programs.
+        same_as_tier_0(image, cache, mode + ": no limit", {}, adjust(std::uint64_t{1} << 20));
+        if (nvm::Heap::native_allocation() && nvm::tier_ceiling() >= 2) {
+            check(cache.statistics().native.fast_allocations > 100, mode + ": the texts took the fast path");
+        }
+        bool completed = false;
+        for (std::uint64_t handles = 1; !completed; ++handles) {
+            const auto label = mode + ", " + std::to_string(handles) + " handles";
+            completed = same_as_tier_0(image, cache, label, {}, adjust(handles)).result.completed;
+            const auto after = [&](nvm::RunLimits limits) {
+                adjust(handles)(limits);
+                return heap_after(image, limits);
+            };
+            check(after(heap_limits(2, &cache)) == after(heap_limits(0)), label + ": the heap is tier 0's");
+            check(handles < 1000, label + ": the program needs fewer handles");
+        }
+    });
+}
+
 // --- Copy loops ---------------------------------------------------------------------------
 
 // The functions of `image` whose native programs hold a TextRun, by their
@@ -656,6 +694,101 @@ NEURA_TEST(tier3, copy_loops_grow_a_list_as_the_append_runs_of_the_reference_do)
         const auto found = copying_functions(image, cache);
         for (const auto* name : {"append", "append_bytes"}) check(found.contains(name), mode + ": the loop of " + name);
     });
+}
+
+// A request's clock read that falls into the turns of a copy loop is made
+// there (State::tier3_native_renew_room): the loop does not leave native code
+// for it, and the run is tier 0's, in its heap, at a step limit near a read,
+// and in what it records.
+NEURA_TEST(tier3, a_clock_read_in_the_turns_of_a_copy_loop_is_made_there) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "append-runs.nra"});
+    const auto now = [] {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    };
+    const std::atomic<bool> cancelled{false};
+    const Adjust request = [&](nvm::RunLimits& limits) {
+        limits.request_cancelled = &cancelled;
+        limits.request_deadline = now() + 600'000'000'000;
+    };
+    in_each_mode([&] {
+        const bool native = heap_mode == nvm::TierOptions::Tier3::Native;
+        const auto mode = std::string(native ? "machine code" : "IR interpreter");
+        nvm::TierCache cache(image, heap_options());
+        for (const auto* length : {"17", "64", "100", "150", "200"}) {
+            const std::vector<std::string> arguments{length};
+            const auto label = mode + ", length " + length;
+            for (int i = 0; i < 3; ++i) same_as_tier_0(image, cache, label, arguments);
+            const auto start = cache.statistics().native;
+            same_as_tier_0(image, cache, label, arguments);
+            const auto plain = cache.statistics().native;
+            const auto whole = same_as_tier_0(image, cache, label + ", as a request", arguments, request).result;
+            const auto timed = cache.statistics().native;
+            if (native && machine_code_runs() && !nvm::tier_check_enabled() && !nvm::tier_shadow_enabled()) {
+                check(timed.clock_reads > plain.clock_reads, label + ": native code reads the clock");
+                check_equal(timed.exits - plain.exits, plain.exits - start.exits, label + ": no more exits as a request");
+            }
+            const auto after = [&](std::uint8_t tier) {
+                auto limits = heap_limits(tier, tier == 0 ? nullptr : &cache);
+                request(limits);
+                nvm::Execution execution(image, arguments, limits);
+                const auto event = execution.advance();
+                return std::pair{execution.heap_snapshot(), event.kind};
+            };
+            check(after(2) == after(0), label + ", as a request: the heap is tier 0's");
+            for (std::uint64_t read = 1024; read < whole.steps; read += 1024) {
+                for (std::uint64_t limit = read - 40; limit < read + 40; limit += 7) {
+                    same_as_tier_0(image, cache, label + ", as a request with " + std::to_string(limit) + " steps", arguments,
+                                   [&](nvm::RunLimits& limits) {
+                                       request(limits);
+                                       limits.max_steps = limit;
+                                   });
+                }
+            }
+            nvm::StringSink output;
+            nvm::ConsoleWriteLine console{output};
+            nvm::HostRegistry registry;
+            registry.add(console);
+            const auto bindings = nvm::bind(image, registry);
+            auto limits = heap_limits(2, &cache);
+            request(limits);
+            const auto recorded = nvm::record(image, bindings, arguments, limits);
+            check(recorded.outcome.completed, label + ": the recorded run completes");
+            check_equal(recorded.steps, whole.steps, label + ": recorded steps");
+            const auto replayed = nvm::replay(image, nvm::read_trace(nvm::write_trace(recorded)), arguments, heap_limits(0));
+            check(replayed.matches, label + ": tier 0 replays it: " + replayed.difference);
+            check_equal(replayed.trace.steps, recorded.steps, label + ": replayed steps");
+        }
+    });
+}
+
+// Turns that cost more steps than a clock reading gives never fit: no reading
+// is made for them, or the loop would make one at each of its turns.
+NEURA_TEST(tier3, a_copy_loop_longer_than_a_clock_interval_does_not_read_the_clock_at_every_turn) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "long-copies.nra"});
+    const auto now = [] {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    };
+    const std::atomic<bool> cancelled{false};
+    heap_mode = nvm::TierOptions::Tier3::Native;
+    for (const auto* length : {"240", "300", "1000", "5000"}) {
+        nvm::TierCache cache(image, heap_options());
+        const std::vector<std::string> arguments{length};
+        const auto label = std::string("length ") + length;
+        for (int i = 0; i < 3; ++i) same_as_tier_0(image, cache, label, arguments);
+        const auto before = cache.statistics().native.clock_reads;
+        const auto run = same_as_tier_0(image, cache, label + ", as a request", arguments, [&](nvm::RunLimits& limits) {
+            limits.request_cancelled = &cancelled;
+            limits.request_deadline = now() + 600'000'000'000;
+        }).result;
+        const auto reads = cache.statistics().native.clock_reads - before;
+        // Two stretches with a reading before each do not fit one interval.
+        const auto most = run.steps / (t3::clock_interval / 2) + 2;
+        check(reads <= most, label + ": " + std::to_string(reads) + " clock reads in " + std::to_string(run.steps) + " steps");
+        if (machine_code_runs() && !nvm::tier_check_enabled() && !nvm::tier_shadow_enabled()) {
+            check(reads > 0, label + ": native code reads the clock");
+        }
+    }
+    heap_mode = nvm::TierOptions::Tier3::Interp;
 }
 
 NEURA_TEST(tier3, copy_loops_stop_where_the_reference_does_at_every_limit) {

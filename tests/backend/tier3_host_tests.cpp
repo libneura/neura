@@ -446,6 +446,31 @@ NEURA_TEST(tier3, a_task_reads_the_clock_soon_after_a_host_request_served_in_pla
     }
 }
 
+// A run that something watches, or whose caller chose how its requests are
+// made, has them leave: only a plain run serves them in place.
+NEURA_TEST(tier3, host_requests_of_a_watched_run_with_tasks_leave_native_code) {
+    Bench bench(native_host(environment, true, "tasks.nra"));
+    bench.warm();
+    const std::vector<std::uint8_t> modes(bench.image.imports.size(), 0);
+    struct Watcher final : nvm::TaskObserver {
+        void event(const nvm::TaskEvent&) override { ++events; }
+        std::size_t events = 0;
+    } observer;
+    const std::pair<const char*, Adjust> cases[] = {
+        {"with an observer", [&](nvm::RunLimits& limits) { limits.observer = &observer; }},
+        {"with its caller's modes", [&](nvm::RunLimits& limits) { limits.host_modes = &modes; }},
+    };
+    for (const auto& [name, adjust] : cases) {
+        const auto before = bench.native.statistics().native;
+        const auto ended = bench.compare(name, adjust);
+        check(ended.result.completed && ended.requests.size() == 3 * (bench.rounds + 4) + 1, "every request is made");
+        const auto after = bench.native.statistics().native;
+        check_equal(after.host_calls, before.host_calls, std::string(name) + ": none is served in place");
+        if (native_runs()) check(after.steps > before.steps, std::string(name) + ": the tasks run in native code");
+    }
+    check(observer.events > 0, "the observer saw the runs");
+}
+
 // A service that overlaps parks its task, whatever it says of in_place().
 NEURA_TEST(tier3, overlapping_host_requests_of_tasks_leave_native_code) {
     Bench bench(native_host(environment, true, "tasks.nra"), true);

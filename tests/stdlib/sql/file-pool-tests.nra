@@ -65,6 +65,47 @@ let FilePoolTests = module (
         test.assert_equal_string("ok", test.assert_ok<string>(checked.text("integrity_check")));
     };
 
+    /// @brief The database's clock in milliseconds; the run has no capability for another one.
+    let now = func -> int64 => test.assert_ok<int64>(test.assert_ok<sql.Row>(main().query_one(
+        "SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER) AS now")).int64("now"));
+
+    export let test_failed_commit_leaves_nothing_open = func() -> void {
+        last pool = main();
+        test.assert_ok<int64>(pool.execute("CREATE TABLE IF NOT EXISTS ended(id INTEGER PRIMARY KEY)"));
+        test.assert_ok<int64>(pool.execute("DELETE FROM ended"));
+        last connection = test.assert_ok<sql.Connection>(pool.acquire());
+        last writer = test.assert_ok<sql.Connection>(pool.acquire());
+        last failed = test.assert_ok<sql.Transaction>(connection.begin());
+        test.assert_ok<int64>(failed.execute("INSERT INTO ended VALUES (1)"));
+        // SQLite rolls the transaction back itself, so the commit finds none.
+        test.assert_err<int64>(failed.execute("INSERT OR ROLLBACK INTO ended VALUES (1)"));
+        last other = test.assert_ok<sql.Transaction>(writer.begin());
+        last before = now();
+        test.assert(kind(test.assert_err<Unit>(failed.commit())) == sql.ErrorKind.InvalidInput);
+        // It does not wait for the other writer's lock, which it would for 60 s.
+        test.assert(now() - before < 20000);
+        test.assert(!failed.is_active());
+        test.assert_ok<Unit>(failed.close());
+        test.assert_ok<Unit>(other.commit());
+        // The connection is in no transaction: what it writes is stored at once.
+        test.assert_ok<int64>(connection.execute("INSERT INTO ended VALUES (2)"));
+        last seen = test.assert_ok<sql.Row>(writer.query_one("SELECT group_concat(id) AS ids FROM ended"));
+        test.assert_equal_string("2", test.assert_ok<string>(seen.text("ids")));
+        // A COMMIT that SQLite refuses leaves the transaction open there; the host rolls it back.
+        test.assert_ok<int64>(connection.execute("CREATE TABLE IF NOT EXISTS ended_child("
+            + "id INTEGER REFERENCES ended(id) DEFERRABLE INITIALLY DEFERRED)"));
+        last orphan = test.assert_ok<sql.Transaction>(connection.begin());
+        test.assert_ok<int64>(orphan.execute("INSERT INTO ended_child VALUES (9)"));
+        test.assert(kind(test.assert_err<Unit>(orphan.commit())) == sql.ErrorKind.ConstraintViolation);
+        test.assert(!orphan.is_active());
+        test.assert_ok<Unit>(orphan.close());
+        test.assert_ok<int64>(connection.execute("INSERT INTO ended VALUES (3)"));
+        last stored = test.assert_ok<sql.Row>(writer.query_one("SELECT count(*) AS n FROM ended"));
+        test.assert_equal<int64>(2, test.assert_ok<int64>(stored.int64("n")));
+        test.assert_ok<Unit>(writer.close());
+        test.assert_ok<Unit>(connection.close());
+    };
+
     export let test_session_state_is_not_lent_again = func() -> void {
         last pool = main();
         test.assert_ok<int64>(pool.execute("CREATE TABLE IF NOT EXISTS watched(a)"));

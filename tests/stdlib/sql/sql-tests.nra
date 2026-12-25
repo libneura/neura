@@ -354,6 +354,26 @@ let SqlTests = module (
         test.assert_ok<int64>(pool.execute("DROP TABLE batched"));
     };
 
+    export let test_transaction_ends_with_its_connection = func() -> void {
+        last pool = main();
+        last statements = new sql.Batch();
+        test.assert_ok<Unit>(statements.add("SELECT 1"));
+        for (let ending in ["commit", "rollback", "commit_batch", "close"]) {
+            last connection = test.assert_ok<sql.Connection>(pool.acquire());
+            last left = test.assert_ok<sql.Transaction>(connection.begin());
+            test.assert_ok<Unit>(connection.close());
+            last problem = match (ending) {
+                "commit" => test.assert_err<Unit>(left.commit()),
+                "rollback" => test.assert_err<Unit>(left.rollback()),
+                "commit_batch" => test.assert_err<List<int64>>(left.commit_batch(statements)),
+                _ => test.assert_err<Unit>(left.close()),
+            };
+            test.assert(kind(problem) == sql.ErrorKind.InvalidInput);
+            test.assert(!left.is_active());
+            test.assert_ok<Unit>(left.close());
+        }
+    };
+
     export let test_batch_that_commits_ends_its_transaction = func() -> void {
         last pool = main();
         test.assert_ok<int64>(pool.execute("DROP TABLE IF EXISTS batched"));

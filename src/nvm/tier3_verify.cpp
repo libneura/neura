@@ -8,9 +8,103 @@
 #include <algorithm>
 #include <bit>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <sstream>
+
+namespace neura::nvm::tier3::detail {
+
+// Values flow into phis from their operands. All that reaches a phi from
+// outside may pass through one value on the way: the phi then carries that
+// value. Seen as a graph whose root leads to every value that is no phi, those
+// are the dominators of the phi, and the one next to the root carries itself.
+// Inlining leaves such phis: a caller's value goes round the loops of a callee
+// through a phi at each header and at the blocks where paths join.
+//
+// Why a phi p holds the present value of the w it carries wherever p is used:
+// every way into the phis between them takes w, so w dominates p, and they
+// stand in different blocks, since the first arrival at a block cannot take a
+// value the block defines. Were w defined again and p then used without p in
+// between, a path that reaches w without p (p does not dominate w) would reach
+// that use without p, which p dominates. So each use of p, and of the phis p
+// takes from, comes after a definition of its own that is later than the last
+// of w.
+std::vector<std::uint32_t> carried_values(const Function& f) {
+    const auto count = static_cast<std::uint32_t>(f.insts.size());
+    const auto root = count;
+    const auto operands = [&](std::uint32_t phi) {
+        return std::span(f.extras).subspan(f.insts[phi].extra, f.insts[phi].count);
+    };
+    std::vector<bool> phi(std::size_t{count} + 1);
+    for (const auto& block : f.blocks) {
+        for (const auto id : block.insts) phi[id] = f.insts[id].op == Op::Phi;
+    }
+    // The phis each value flows into; the root's are the values that are no
+    // phi. An operand that names nothing, which another rule reports, counts
+    // as the root.
+    std::vector<std::vector<std::uint32_t>> into(std::size_t{count} + 1);
+    for (std::uint32_t id = 0; id < count; ++id) {
+        if (!phi[id]) continue;
+        for (const auto named : operands(id)) {
+            const auto operand = std::min(named, root);
+            if (operand != root && !phi[operand] && into[operand].empty()) into[root].push_back(operand);
+            into[operand].push_back(id);
+        }
+    }
+    // Numbers in postorder: a dominator has a higher one than what it dominates.
+    std::vector<std::uint32_t> number(std::size_t{count} + 1, none);
+    std::vector<std::uint32_t> order;
+    std::vector<bool> seen(std::size_t{count} + 1);
+    std::vector<std::pair<std::uint32_t, std::size_t>> path{{root, 0}};
+    seen[root] = true;
+    while (!path.empty()) {
+        const auto at = path.back().first;
+        if (path.back().second < into[at].size()) {
+            const auto next = into[at][path.back().second++];
+            if (seen[next]) continue;
+            seen[next] = true;
+            path.emplace_back(next, 0);
+            continue;
+        }
+        number[at] = static_cast<std::uint32_t>(order.size());
+        order.push_back(at);
+        path.pop_back();
+    }
+    std::vector<std::uint32_t> above(std::size_t{count} + 1, none);
+    above[root] = root;
+    for (const auto id : into[root]) {
+        if (!phi[id]) above[id] = root;
+    }
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (auto at = order.rbegin(); at != order.rend(); ++at) {
+            if (!phi[*at]) continue;
+            auto meet = none;
+            for (const auto named : operands(*at)) {
+                auto operand = std::min(named, root);
+                if (above[operand] == none) continue;  // not reached so far, or never
+                if (meet == none) meet = operand;
+                while (meet != operand) {
+                    while (number[meet] < number[operand]) meet = above[meet];
+                    while (number[operand] < number[meet]) operand = above[operand];
+                }
+            }
+            if (above[*at] == meet) continue;
+            above[*at] = meet;
+            changed = true;
+        }
+    }
+    // A phi that nothing enters from outside stands for itself.
+    std::vector<std::uint32_t> value(count);
+    std::iota(value.begin(), value.end(), 0U);
+    for (auto at = order.rbegin(); at != order.rend(); ++at) {
+        if (*at != root && above[*at] != root) value[*at] = value[above[*at]];
+    }
+    return value;
+}
+
+} // namespace neura::nvm::tier3::detail
 
 namespace neura::nvm::tier3 {
 namespace {
@@ -1505,6 +1599,7 @@ private:
         // allocation, append or fast op needs its handle in a frame there.
         const auto entries = liveness([](const Inst& in) { return in.op == Op::Lookup; });
         const auto frame_slot = frame_slots();
+        std::vector<std::uint32_t> carried;  // detail::carried_values(), once a frame needs it
         for (std::uint32_t b = 0; b < f_.blocks.size(); ++b) {
             if (!reachable(b)) continue;
             const auto& insts = f_.blocks[b].insts;
@@ -1544,61 +1639,21 @@ private:
                     root = f_.states[root].caller;
                 }
                 const auto& physical = f_.states[root];
-                // A phi whose operands are one value (or itself) is that value
-                // (inlining leaves such phis for the passes to remove).
-                const auto one_operand = [&](std::uint32_t v) {
-                    for (std::uint32_t depth = 0; depth < 64 && v < f_.insts.size() && f_.insts[v].op == Op::Phi; ++depth) {
-                        const auto& phi = f_.insts[v];
-                        std::uint32_t only = none;
-                        for (std::uint32_t j = 0; j < phi.count; ++j) {
-                            const auto operand = f_.extras[phi.extra + j];
-                            if (operand == v || operand == only) continue;
-                            if (only != none) return v;
-                            only = operand;
-                        }
-                        if (only == none) return v;
-                        v = only;
-                    }
-                    return v;
-                };
-                // So is a phi that takes one value and, on its other edges,
-                // itself by way of such phis: a caller's value that a loop
-                // of an inlined callee carries round, through the phi at
-                // the loop's header and the single-operand phis of blocks
-                // inside the loop. Those edges are back edges (the phi
-                // dominates them), so the one value comes from outside the
-                // loop and is not defined again while the loop runs.
-                const auto same_value = [&](std::uint32_t v) {
-                    for (std::uint32_t depth = 0; depth < 64; ++depth) {
-                        v = one_operand(v);
-                        if (v >= f_.insts.size() || f_.insts[v].op != Op::Phi) return v;
-                        const auto& phi = f_.insts[v];
-                        std::uint32_t only = none;
-                        for (std::uint32_t j = 0; j < phi.count; ++j) {
-                            const auto operand = one_operand(f_.extras[phi.extra + j]);
-                            if (operand == v || operand == only) continue;
-                            if (only != none) return v;
-                            only = operand;
-                        }
-                        if (only == none) return v;
-                        v = only;
-                    }
-                    return v;
-                };
                 std::vector<std::uint32_t> canonical_named;
                 // Whether a frame holds the reference `v` at this safepoint.
                 const auto held = [&](std::uint32_t v) {
                     if (std::find(named.begin(), named.end(), v) != named.end()) return true;
-                    // An inlined frame can name an earlier phi on the same
-                    // chain. Canonicalize its values on the first alias check
-                    // and reuse them for the rest of this safepoint.
+                    // An inlined frame can name another phi that carries the
+                    // same value. The values of the frames are looked up on
+                    // the first alias check and kept for this safepoint.
                     if (!named.empty()) {
+                        if (carried.empty()) carried = detail::carried_values(f_);
                         if (canonical_named.empty()) {
                             canonical_named.reserve(named.size());
-                            for (const auto id : named) canonical_named.push_back(same_value(id));
+                            for (const auto id : named) canonical_named.push_back(carried[id]);
                             std::sort(canonical_named.begin(), canonical_named.end());
                         }
-                        if (std::binary_search(canonical_named.begin(), canonical_named.end(), same_value(v))) return true;
+                        if (std::binary_search(canonical_named.begin(), canonical_named.end(), carried[v])) return true;
                     }
                     // The frame already holds an unchanged slot's value.
                     return frame_slot[v] != none && physical.caller == none && frame_slot[v] < physical.slots.size() &&

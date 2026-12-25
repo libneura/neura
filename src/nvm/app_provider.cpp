@@ -5,6 +5,7 @@
 #include "nvr/format.hpp"
 
 #include <algorithm>
+#include <array>
 
 namespace neura::nvm {
 
@@ -16,14 +17,39 @@ namespace {
 // a host call cannot carry a list of tuples.
 HostType header_list() { return text_list(); }
 
-HostValue pairs_value(const HeaderPairs& pairs) {
-    HostValue list;
-    list.elements.reserve(pairs.size() * 2);
-    for (const auto& [name, value] : pairs) {
-        list.elements.push_back(bytes_value(name));
-        list.elements.push_back(bytes_value(value));
+// The fillers write over an earlier answer, whose strings and lists keep
+// their storage; each leaves exactly the value the *_value function makes.
+void put(HostValue& value, std::uint64_t bits) {
+    value.bits = bits;
+    value.bytes.clear();
+    value.elements.clear();
+}
+
+void put(HostValue& value, std::string_view bytes) {
+    value.bits = 0;
+    value.bytes.assign(bytes);
+    value.elements.clear();
+}
+
+std::vector<HostValue>& put_elements(HostValue& value, std::size_t count) {
+    value.bits = 0;
+    value.bytes.clear();
+    value.elements.resize(count);
+    return value.elements;
+}
+
+void put(HostValue& value, const HeaderPairs& pairs) {
+    auto& list = put_elements(value, pairs.size() * 2);
+    for (std::size_t i = 0; i < pairs.size(); ++i) {
+        put(list[2 * i], std::string_view(pairs[i].first));
+        put(list[2 * i + 1], std::string_view(pairs[i].second));
     }
-    return list;
+}
+
+HostValue& succeed(HostCompletion& completion) {
+    completion.success = true;
+    completion.exit_status.reset();
+    return completion.value;
 }
 
 HostValue pairs_value(HeaderPairs&& pairs) {
@@ -36,14 +62,13 @@ HostValue pairs_value(HeaderPairs&& pairs) {
     return list;
 }
 
-std::optional<HeaderPairs> pairs_of(const HostValue& value, bool header) {
+std::optional<HeaderPairs> pairs_of(const HostValue& value) {
     if (value.elements.size() % 2 != 0) return std::nullopt;
     HeaderPairs pairs;
     pairs.reserve(value.elements.size() / 2);
     for (std::size_t i = 0; i < value.elements.size(); i += 2) {
         const auto& name = value.elements[i].bytes;
         const auto& text = value.elements[i + 1].bytes;
-        if (header && (!valid_header_name(name) || !valid_header_value(text))) return std::nullopt;
         pairs.emplace_back(name, text);
     }
     return pairs;
@@ -52,12 +77,16 @@ std::optional<HeaderPairs> pairs_of(const HostValue& value, bool header) {
 } // namespace
 
 bool valid_header_name(std::string_view name) {
-    if (name.empty()) return false;
-    constexpr std::string_view extra = "!#$%&'*+-.^_`|~";
-    return std::all_of(name.begin(), name.end(), [&](char c) {
-        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-               extra.find(c) != std::string_view::npos;
-    });
+    static constexpr auto token = [] {
+        std::array<bool, 256> table{};
+        for (int c = '0'; c <= '9'; ++c) table[static_cast<std::size_t>(c)] = true;
+        for (int c = 'a'; c <= 'z'; ++c) table[static_cast<std::size_t>(c)] = true;
+        for (int c = 'A'; c <= 'Z'; ++c) table[static_cast<std::size_t>(c)] = true;
+        for (const char c : std::string_view("!#$%&'*+-.^_`|~")) table[static_cast<unsigned char>(c)] = true;
+        return table;
+    }();
+    return !name.empty() &&
+           std::all_of(name.begin(), name.end(), [](char c) { return token[static_cast<unsigned char>(c)]; });
 }
 
 bool valid_metric_name(std::string_view name) {
@@ -75,6 +104,26 @@ bool valid_header_value(std::string_view value) {
         const auto byte = static_cast<unsigned char>(c);
         return byte == '\r' || byte == '\n' || byte == 0 || (byte < 0x20 && byte != '\t') || byte == 0x7f;
     });
+}
+
+namespace {
+
+bool valid_header_fields(std::span<const HostValue> fields) {
+    if (fields.size() % 2 != 0) return false;
+    for (std::size_t i = 0; i < fields.size(); i += 2) {
+        if (!valid_header_name(fields[i].bytes) || !valid_header_value(fields[i + 1].bytes)) return false;
+    }
+    return true;
+}
+
+} // namespace
+
+std::uint32_t ServerExchange::respond_fields(std::uint32_t status, std::span<const HostValue> fields,
+                                             std::string_view body, bool complete) {
+    HeaderPairs headers;
+    headers.reserve(fields.size() / 2);
+    for (std::size_t i = 0; i < fields.size(); i += 2) headers.emplace_back(fields[i].bytes, fields[i + 1].bytes);
+    return respond(status, headers, body, complete);
 }
 
 struct ApplicationServices::State {
@@ -101,7 +150,7 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
     };
     // A service native code may have answered from inside itself: it reads or
     // changes the exchange and calls nothing of the run (HostService::in_place).
-    const auto add_in_place = [this](HostSignature signature, FunctionService::Handler handler) {
+    const auto add_in_place = [this](HostSignature signature, auto handler) {
         auto service = std::make_unique<FunctionService>(std::move(signature), std::move(handler));
         service->set_in_place(true);
         services_.push_back(std::move(service));
@@ -109,23 +158,31 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
 
     add_in_place(signature("neura.http.server.next", {},
                   tuple({uint32(), text(), text(), text(), header_list(), int64(), text(), text(), int64()})),
-        [state](const HostRequest&) {
-            if (!state->http_server) return denied();
-            if (state->assigned) return fail(host_error::invalid_input);
+        [state](const HostRequest&, HostCompletion& completion) {
+            const auto refuse = [&](std::uint32_t code) { completion = fail(code); };
+            if (!state->http_server) return refuse(host_error::capability_denied);
+            if (state->assigned) return refuse(host_error::invalid_input);
             state->assigned = true;
             if (const auto* view = state->exchange->peek_next()) {
                 bool text = nvr::valid_utf8(view->request_id) && nvr::valid_utf8(view->method) &&
                             nvr::valid_utf8(view->target) && nvr::valid_utf8(view->peer) &&
                             nvr::valid_utf8(view->scheme);
                 for (const auto& [name, value] : view->headers) text = text && nvr::valid_utf8(name) && nvr::valid_utf8(value);
-                if (!text) return fail(host_error::invalid_input);
-                return HostCompletion::ok(tuple_value({
-                    scalar(view->kind), bytes_value(view->request_id), bytes_value(view->method),
-                    bytes_value(view->target), pairs_value(view->headers), int64_value(view->body_length),
-                    bytes_value(view->peer), bytes_value(view->scheme), int64_value(view->deadline)}));
+                if (!text) return refuse(host_error::invalid_input);
+                auto& fields = put_elements(succeed(completion), 9);
+                put(fields[0], std::uint64_t{view->kind});
+                put(fields[1], view->request_id);
+                put(fields[2], view->method);
+                put(fields[3], view->target);
+                put(fields[4], view->headers);
+                put(fields[5], static_cast<std::uint64_t>(view->body_length));
+                put(fields[6], view->peer);
+                put(fields[7], view->scheme);
+                put(fields[8], static_cast<std::uint64_t>(view->deadline));
+                return;
             }
             auto request = state->exchange->next();
-            if (!request) return fail(host_error::unexpected_end);
+            if (!request) return refuse(host_error::unexpected_end);
             // The fields cross as text, and a text completion that is not
             // UTF-8 traps the program. The host answers such a request 400
             // before any worker runs; should one arrive anyway, it is an
@@ -134,8 +191,8 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
                         nvr::valid_utf8(request->target) && nvr::valid_utf8(request->peer) &&
                         nvr::valid_utf8(request->scheme);
             for (const auto& [name, value] : request->headers) text = text && nvr::valid_utf8(name) && nvr::valid_utf8(value);
-            if (!text) return fail(host_error::invalid_input);
-            return HostCompletion::ok(tuple_value({
+            if (!text) return refuse(host_error::invalid_input);
+            completion = HostCompletion::ok(tuple_value({
                 scalar(request->kind), bytes_value(std::move(request->request_id)),
                 bytes_value(std::move(request->method)), bytes_value(std::move(request->target)),
                 pairs_value(std::move(request->headers)), int64_value(request->body_length),
@@ -143,16 +200,17 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
                 int64_value(request->deadline)}));
         });
 
-    add_in_place(signature("neura.http.server.body.read", {int32()}, byte_list()), [state](const HostRequest& request) {
-        if (!state->http_server) return denied();
-        if (!state->assigned) return fail(host_error::invalid_input);
+    add_in_place(signature("neura.http.server.body.read", {int32()}, byte_list()), [state](const HostRequest& request, HostCompletion& completion) {
+        const auto refuse = [&](std::uint32_t code) { completion = fail(code); };
+        if (!state->http_server) return refuse(host_error::capability_denied);
+        if (!state->assigned) return refuse(host_error::invalid_input);
         const auto max = as_int32(request.arguments.at(0));
-        if (max < 1) return fail(host_error::invalid_input);
-        std::string chunk;
+        if (max < 1) return refuse(host_error::invalid_input);
+        auto& chunk = succeed(completion);
+        put(chunk, std::string_view{});
         const auto code = state->exchange->read_body(std::min<std::size_t>(static_cast<std::size_t>(max), max_read_bytes),
-                                                     chunk);
-        if (code != 0) return fail(code);
-        return HostCompletion::ok(bytes_value(std::move(chunk)));
+                                                     chunk.bytes);
+        if (code != 0) refuse(code);
     });
 
     // A complete body is the buffered response of S-7.
@@ -163,13 +221,13 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
             if (!state->http_server) return denied();
             if (!state->assigned || state->response != State::Response::None) return fail(host_error::invalid_input);
             const auto status = static_cast<std::uint32_t>(request.arguments.at(0).bits);
-            const auto headers = pairs_of(request.arguments.at(1), true);
-            if (status < 100 || status > 599 || !headers) return fail(host_error::invalid_input);
+            const auto& headers = request.arguments.at(1).elements;
+            if (status < 100 || status > 599 || !valid_header_fields(headers)) return fail(host_error::invalid_input);
             const auto& body = request.arguments.at(2).bytes;
             const bool complete = as_bool(request.arguments.at(3));
             if (complete && !admit(body.size())) return fail(host_error::too_large);
             state->response = complete ? State::Response::Ended : State::Response::Head;
-            const auto code = state->exchange->respond(status, *headers, body, complete);
+            const auto code = state->exchange->respond_fields(status, headers, body, complete);
             return code == 0 ? HostCompletion::ok() : fail(code);
         });
 
@@ -218,7 +276,7 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
         [state](const HostRequest& request) {
             if (!state->app) return denied();
             const auto level = static_cast<std::uint32_t>(request.arguments.at(0).bits);
-            const auto fields = pairs_of(request.arguments.at(2), false);
+            const auto fields = pairs_of(request.arguments.at(2));
             if (level > 4 || !fields) return fail(host_error::invalid_input);
             // The keys the host writes itself (src/server/json_line.hpp): a
             // field may not stand in for the level, the request or the

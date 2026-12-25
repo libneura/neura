@@ -501,6 +501,9 @@ def gen_sse():
                 add("cvtt" + suffix + "2si", f"cvtt{suffix}2si {reg(r, size)}, {ptr} ptr {{m}}", f"a.cvtts2si(Prec::{prec}, {S[size]}, {GPR64[r]}, {{m}});", m)
     for x, y in xpairs:
         add("movaps", f"movaps xmm{x}, xmm{y}", f"a.movaps(xmm{x}, xmm{y});")
+    for m, x in with_mems(mems_small()):
+        add("movups", f"movups xmm{x}, xmmword ptr {{m}}", f"a.movups(xmm{x}, {{m}});", m)
+        add("movups", f"movups xmmword ptr {{m}}, xmm{x}", f"a.movups({{m}}, xmm{x});", m)
     for mn, fn in (("andpd", "andpd"), ("andnpd", "andnpd"), ("xorpd", "xorpd")):
         for x, y in xpairs:
             add(mn, f"{mn} xmm{x}, xmm{y}", f"a.{fn}(xmm{x}, xmm{y});")

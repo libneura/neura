@@ -7,13 +7,10 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstring>
 #include <limits>
 
 namespace neura::nvm {
-extern std::atomic<std::uint64_t> kernel_views_in_place;
-
 namespace detail {
 inline constexpr std::size_t max_kernel_params = 16;
 
@@ -71,30 +68,43 @@ inline std::uint64_t load_scalar(kernels::Kind kind, const void* in) {
     }
 }
 
+// What one engine thread reuses between its kernel calls.
+struct KernelScratch {
+    // A buffer for each parameter that is not passed in place. A buffer only
+    // grows; its bytes past what a call wrote are left from earlier calls.
+    std::vector<std::vector<std::uint8_t>> buffers;
+    // How many read-only arguments pointed into the heap (tests).
+    std::uint64_t views_in_place = 0;
+};
+
 inline std::size_t element_bytes(kernels::Kind element) { return kernels::scalar_width(element) / 8; }
 
 // Both engines use the same binding plan and ABI. All borrowed heap views
 // expire before the first result allocation, which may initiate collection.
 inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const kernels::Binding& binding,
-                                   std::vector<std::vector<std::uint8_t>>& kernel_buffers_,
+                                   KernelScratch& scratch,
                                    const nvr::Exit& exit, std::span<const std::uint64_t> args,
-                                   auto typed_entry, auto charge_kernel_steps, auto collection_width,
-                                   auto allocate_text, auto allocate, auto fault) {
+                                   auto typed_entry, auto charge_kernel_steps, auto allocate_text,
+                                   auto allocate_bytes, auto allocate_object, auto fault) {
     using kernels::Kind;
     using kernels::Role;
     const auto& info = *binding.info;
     const auto& entry = image_.kernels[exit.immediate];
     const auto count = info.param_count;
+    auto& kernel_buffers_ = scratch.buffers;
 
+    // The arrays below have room for any kernel. A call sets only the
+    // entries of its own parameters, since most kernels have two or three.
     // Each role below writes its own ABI payload before the thunk runs.
-    // Only result slots and output buffers need an initial zero value.
+    // Only result slots and scratch space need an initial zero value.
     struct alignas(16) Cell {
         unsigned char bytes[32];
     };
     std::array<Cell, max_kernel_params> cells;
     // Resolve the arguments and the lengths and values the formulas see.
-    std::array<std::uint64_t, max_kernel_params> values{};
-    std::array<Heap::Ref, max_kernel_params> items{};
+    std::array<std::uint64_t, max_kernel_params> values;
+    std::array<Heap::Ref, max_kernel_params> items;
+    std::fill_n(values.begin(), count, 0);
     for (std::size_t a = 0; a < binding.arguments.size(); ++a) {
         const auto p = binding.arguments[a];
         const auto kind = info.params[p];
@@ -108,7 +118,7 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
             values[p] = heap_.length(items[p]);
         }
     }
-    charge_kernel_steps(kernels::evaluate(info.cost, values.data()));
+    charge_kernel_steps(info.cost.compute(values.data()));
 
     // Lay out the C arguments. Read-only text, bytes, and views point
     // into the heap entry when its storage width is the width the
@@ -116,12 +126,13 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
     // writable views, and states are copied into buffers this state
     // reuses, and writable ones are copied back only when the kernel
     // succeeds.
-    std::array<std::uint64_t, max_kernel_params> sizes{};
+    std::array<std::uint64_t, max_kernel_params> sizes;
+    std::fill_n(sizes.begin(), count, 0);
     for (std::size_t i = 0; i < info.buffer_count; ++i) {
-        sizes[info.buffers[i].param] = kernels::evaluate(info.buffers[i].size, values.data());
+        sizes[info.buffers[i].param] = info.buffers[i].size.compute(values.data());
     }
     if (kernel_buffers_.size() < count) kernel_buffers_.resize(count);
-    std::array<std::uint64_t, max_kernel_params> results{};
+    std::array<std::uint64_t, max_kernel_params> results;
     std::array<void*, max_kernel_params> pointers;
     // The C ABI can pad between a pointer and a uint64_t, as on wasm32.
     // The view declarations all use the same pointer/length layout.
@@ -171,7 +182,7 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
                 const auto elements = heap_.elements(item);
                 const auto needed = kind == Kind::Text || kind == Kind::Bytes ? std::size_t{1} : element_bytes(element);
                 if (static_cast<std::size_t>(elements.width) == needed) {
-                    kernel_views_in_place.fetch_add(1, std::memory_order_relaxed);
+                    ++scratch.views_in_place;
                     view(cell, elements.data, elements.length);
                     break;
                 }
@@ -199,12 +210,15 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
         case Role::ErrorOffset:
             if (kind == Kind::OutText || kind == Kind::OutBytes) {
                 auto& buffer = kernel_buffers_[p];
-                buffer.assign(buffer_bytes(sizes[p]), 0);
+                // The kernel reports how many bytes it wrote, and only
+                // those are read, so the rest needs no value.
+                if (const auto room = buffer_bytes(sizes[p]); buffer.size() < room) buffer.resize(room);
                 const neura_out_bytes record{buffer.data(), 0, sizes[p]};
                 void* out = cell.bytes + output_offset;
                 std::memcpy(out, &record, sizeof record);
                 std::memcpy(cell.bytes, &out, sizeof out);
             } else {
+                results[p] = 0;
                 void* result = &results[p];
                 std::memcpy(cell.bytes, &result, sizeof result);
             }
@@ -273,9 +287,9 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
             if (!nvr::valid_utf8(bytes)) fault(TrapKind::InvalidText);
             return allocate_text(EntryKind::Text, value_type, bytes, roots);
         }
-        auto item = Heap::Builder::collection(EntryKind::List, value_type, collection_width(value_type));
-        item.push_bytes(out.data, length);
-        return allocate(std::move(item), roots);
+        // A bytes result is a List<uint8> (kernel_signature.cpp), whose
+        // storage holds one byte for each element.
+        return allocate_bytes(value_type, std::string_view(reinterpret_cast<const char*>(out.data), length), roots);
     };
     switch (binding.result) {
     case kernels::ResultShape::Void:
@@ -287,16 +301,15 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
     case kernels::ResultShape::Outcome: {
         const auto layout = image_.types[entry.result_type].reference;
         const auto& fields = image_.layouts[layout].fields;
-        auto outcome = Heap::Builder::object(layout, fields.size() == 3 ? 3 : 2);
-        outcome.set_field(0, static_cast<std::uint64_t>(status));
-        outcome.set_field(1, error ? results[binding.error_param] : 0);
+        std::array<std::uint64_t, 3> outcome{static_cast<std::uint64_t>(status),
+                                             error ? results[binding.error_param] : 0, 0};
         std::array<std::uint64_t, 1> roots{};
         if (fields.size() == 3) {
             const auto value = allocate_value(fields[2], error, {});
-            outcome.set_field(2, value);
+            outcome[2] = value;
             if (nvr::is_reference(image_.types[fields[2]].kind)) roots[0] = value;
         }
-        return allocate(std::move(outcome), roots);
+        return allocate_object(layout, std::span(outcome).first(fields.size() == 3 ? 3 : 2), roots);
     }
     }
     return 0;

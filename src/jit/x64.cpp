@@ -669,6 +669,8 @@ void Assembler::ucomis(Prec prec, Xmm a, const XmmRm& b) {
 }
 
 void Assembler::movaps(Xmm to, Xmm from) { sse(0x00, 0x28, to.n, XmmRm(from)); }
+void Assembler::movups(Xmm to, const Mem& from) { sse(0x00, 0x10, to.n, XmmRm(from)); }
+void Assembler::movups(const Mem& to, Xmm from) { sse(0x00, 0x11, from.n, XmmRm(to)); }
 
 void Assembler::andpd(Xmm to, const XmmRm& from) { sse(0x66, 0x54, to.n, from); }
 void Assembler::andnpd(Xmm to, const XmmRm& from) { sse(0x66, 0x55, to.n, from); }

@@ -45,6 +45,9 @@ bool has_value(Op op) {
     case Op::AllocObject:
     case Op::TextEqual:
     case Op::TextKernel:
+    case Op::TextRun:
+    case Op::RunCounter:
+    case Op::RunByte:
     case Op::FastOp:
     case Op::LoopBound: return true;
     default: return false;
@@ -105,7 +108,7 @@ bool needs_state(const Inst& in) {
 
 // An op that changes state outside the SSA values.
 bool effect(const Inst& in) {
-    if (heap_write(in.op)) return true;
+    if (heap_write(in.op) || in.op == Op::TextRun) return true;
     switch (in.op) {
     case Op::StateCall: return (in.flags & CheckReference) == 0;
     case Op::WriteBack:
@@ -121,7 +124,8 @@ bool effect(const Inst& in) {
 }
 
 // An op after which no check of the same image block may run (V5): the ones
-// that change what tier 1 would re-run.
+// that change what tier 1 would re-run. A TextRun is none: the states after it
+// are of a later arrival at its block (V15).
 bool commits(const Inst& in) {
     if (heap_write(in.op)) return true;
     switch (in.op) {
@@ -149,8 +153,8 @@ const char* name_of(Op op) {
                                   "loadelement", "loadversion", "loadglobal", "select", "storefield", "storeelement",
                                   "storeglobal", "widen", "allocobject", "append", "canon",     "sqrt",
                                   "resultword", "textequal", "textkernel", "fastop", "loopbound", "budgetheld",
-                                  "hostready", "frameenter", "frameleave"};
-    static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(Op::FrameLeave) + 1);
+                                  "hostready", "frameenter", "frameleave", "textrun", "runcounter", "runbyte"};
+    static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(Op::RunByte) + 1);
     return names[static_cast<int>(op)];
 }
 
@@ -189,6 +193,7 @@ public:
         regions();
         entries();
         frame_cells();
+        text_runs();
         return violations_;
     }
 
@@ -210,7 +215,7 @@ private:
         if (in.op == Op::Gather) {
             for (std::uint32_t i = 0; i < in.count; i += 2) list.push_back(f_.extras[in.extra + i]);
         } else if (in.op == Op::Phi || in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call || fast_path(in.op) ||
-                   in.op == Op::Select || in.op == Op::Return) {
+                   in.op == Op::Select || in.op == Op::TextRun || in.op == Op::Return) {
             for (std::uint32_t i = 0; i < in.count; ++i) list.push_back(f_.extras[in.extra + i]);
         }
         return list;
@@ -639,6 +644,56 @@ private:
                     fail("V2", at(id) + " takes a kernel counter that is not a 64-bit integer");
                 }
                 break;
+            case Op::TextRun: {
+                if (!inline_insertions(f_.variant)) fail("V2", at(id) + " bypasses the variant's required state helper");
+                // A narrower value, as a folded constant is, stands for itself
+                // zero-extended, as in a Phi.
+                const auto word = [&](std::uint32_t v) {
+                    return v != none && f_.insts[v].type.type == Type::Int && f_.insts[v].type.width <= 32;
+                };
+                const auto index = in.operands[2];
+                const auto end = in.operands[3];
+                if (in.operands[0] == none || f_.insts[in.operands[0]].type != ValueType{Type::Int, 64}) {
+                    fail("V2", at(id) + " takes a counter that is not a 64-bit integer");
+                }
+                if (in.type != ValueType{Type::Int, 32} || !word(index) || !word(end)) {
+                    fail("V2", at(id) + " runs over indices that are not integers of at most 32 bits");
+                }
+                if (in.count != 2) fail("V2", at(id) + " does not take a list and a text");
+                for (std::uint32_t j = 0; j < in.count; ++j) pointer(f_.extras[in.extra + j], "an entry");
+                const auto charge = run_charge(in.imm);
+                const auto steps = task_variant(f_.variant) ? packed::steps(charge) : charge;
+                const auto group = run_group(in.imm);
+                if (group == 0 || group > 8 || steps < 3 || charge > 0x7FFFFFFFU) {
+                    fail("V2", at(id) + " has a turn that is no loop's");
+                } else if (const auto batch = run_batch(in.imm); batch % group != 0 || batch == group) {
+                    fail("V2", at(id) + " has an append-run that is no loop's");
+                }
+                break;
+            }
+            case Op::RunCounter:
+            case Op::RunByte: {
+                const auto run = in.operands[in.op == Op::RunCounter ? 1 : 0];
+                const auto index = in.operands[in.op == Op::RunCounter ? 2 : 1];
+                if (run == none || f_.insts[run].op != Op::TextRun || index != f_.insts[run].operands[2]) {
+                    fail("V2", at(id) + " is not of a run and its index");
+                    break;
+                }
+                const auto& made = f_.insts[run];
+                if (in.op == Op::RunCounter) {
+                    if (in.type != ValueType{Type::Int, 64} || in.operands[0] != made.operands[0] || in.imm != made.imm) {
+                        fail("V2", at(id) + " does not count its run's turns");
+                    }
+                    break;
+                }
+                if (in.type != ValueType{Type::Int, 8} || made.count != 2 || in.operands[2] != f_.extras[made.extra + 1] ||
+                    byte_group(in.imm) != run_group(made.imm) || byte_place(in.imm) >= byte_group(in.imm) ||
+                    byte_batch(in.imm) != run_batch(made.imm)) {
+                    fail("V2", at(id) + " does not read its run's text");
+                }
+                operand_bits(in.operands[3], "the byte before");
+                break;
+            }
             case Op::Select:
                 integer_operand(in.operands[0], "its index");
                 for (std::uint32_t j = 0; j < in.count; ++j) operand_bits(f_.extras[in.extra + j], "a choice");
@@ -1183,9 +1238,10 @@ private:
             if (!reachable(b)) continue;
             const auto& insts = f_.blocks[b].insts;
             for (std::size_t k = 0; k < insts.size(); ++k) {
-                // A Widen moves the elements of an array or list: no data
-                // pointer read before it is used after it.
-                if (f_.insts[insts[k]].op == Op::Widen) {
+                // A Widen moves the elements of an array or list, a TextRun
+                // those of its list: no data pointer read before one is used
+                // after it.
+                if (f_.insts[insts[k]].op == Op::Widen || f_.insts[insts[k]].op == Op::TextRun) {
                     for (const auto v : live_after(live, b, k)) {
                         if (f_.insts[v].op == Op::LoadData) {
                             fail("V6", "data pointer %" + std::to_string(v) + " is live across " + at(insts[k]));
@@ -1494,6 +1550,8 @@ private:
         case Op::Dispatch:
         case Op::AllocObject:
         case Op::Append:
+        case Op::TextRun:
+        case Op::RunCounter:
         case Op::TextKernel:
         case Op::FastOp: return true;
         default: return false;
@@ -1735,7 +1793,7 @@ private:
                 const auto short_of = [&](std::uint64_t p) {
                     return tasks ? packed::larger(p, longest[b]) != p : p < longest[b];
                 };
-                if (tasks && in.op == Op::TextKernel && short_of(in.aux)) {
+                if (((tasks && in.op == Op::TextKernel) || in.op == Op::TextRun) && short_of(in.aux)) {
                     fail("V8", at(id) + " covers less than the longest run to the next Budget");
                 }
                 if ((in.op == Op::Budget || in.op == Op::BudgetHeld) && short_of(in.imm)) {
@@ -2115,6 +2173,9 @@ private:
         case Op::LoadData:
         case Op::LoadStorage:
             return test.kind <= static_cast<std::uint8_t>(EntryKind::Bytes) && kind != EntryKind::Object;
+        case Op::TextRun:
+            // `field` is which of its two entries.
+            return field == 0 ? kind == EntryKind::List : kind == EntryKind::Text || kind == EntryKind::Bytes;
         case Op::LoadVersion: return kind == EntryKind::List;
         case Op::TextEqual:
         case Op::TextKernel: return kind == EntryKind::Text;
@@ -2131,7 +2192,7 @@ private:
                 kinds[in.operands[0]].push_back(id);
             }
         }
-        const auto check_entry = [&](std::uint32_t id, const Inst& in, std::uint32_t entry) {
+        const auto check_entry = [&](std::uint32_t id, const Inst& in, std::uint32_t entry, std::uint64_t field) {
             if (entry == none || entry >= f_.insts.size() || f_.insts[entry].op != Op::Lookup ||
                 (f_.insts[entry].imm & 1U) != 0) {
                 fail("V12", at(id) + " reads an entry that is not a lookup that deoptimizes for nil");
@@ -2142,7 +2203,7 @@ private:
             const bool checked = std::any_of(kinds[entry].begin(), kinds[entry].end(), [&](std::uint32_t k) {
                 const auto& test_id = f_.insts[k].imm;
                 return test_id < f_.type_tests.size() && available(k, block_of_[id], position_[id]) &&
-                       kind_admits(in.op, f_.type_tests[test_id], in.imm, words);
+                       kind_admits(in.op, f_.type_tests[test_id], field, words);
             });
             if (!checked) {
                 fail("V12", at(id) + " has no dominating kind check of entry %" + std::to_string(entry) +
@@ -2153,12 +2214,16 @@ private:
             const auto& in = f_.insts[id];
             if (block_of_[id] == none || !reachable(block_of_[id])) continue;
             if (in.op == Op::TextEqual) {
-                check_entry(id, in, in.operands[0]);
-                check_entry(id, in, in.operands[1]);
+                check_entry(id, in, in.operands[0], in.imm);
+                check_entry(id, in, in.operands[1], in.imm);
                 continue;
             }
             if (in.op == Op::TextKernel) {
-                check_entry(id, in, in.operands[1]);
+                check_entry(id, in, in.operands[1], in.imm);
+                continue;
+            }
+            if (in.op == Op::TextRun) {
+                for (std::uint32_t j = 0; j < in.count; ++j) check_entry(id, in, f_.extras[in.extra + j], j);
                 continue;
             }
             switch (in.op) {
@@ -2172,8 +2237,77 @@ private:
             case Op::LoadTag: break;
             default: continue;
             }
-            check_entry(id, in, in.operands[0]);
+            check_entry(id, in, in.operands[0], in.imm);
         }
+    }
+
+    // --- V15: a TextRun leaves the frame at a later arrival at its block -----------------------
+    //
+    // A TextRun appends bytes and charges steps, and the checks of its image block still come after
+    // it. They are sound because the turns are whole turns of the loop at whose head it stands: the
+    // frame after them is the one at another arrival there. So it stands in the block that starts
+    // the image block, its RunCounter follows at once, and every state of the same execution of the
+    // image block after it holds that count, which only the head's state after the turns does.
+
+    void text_runs() {
+        for (std::uint32_t b = 0; b < f_.blocks.size(); ++b) {
+            if (!reachable(b)) continue;
+            const auto& insts = f_.blocks[b].insts;
+            std::uint32_t count = none;
+            for (std::size_t k = 0; k < insts.size(); ++k) {
+                const auto& in = f_.insts[insts[k]];
+                if (in.op == Op::RunCounter && (k == 0 || insts[k - 1] != in.operands[1])) {
+                    fail("V15", at(insts[k]) + " does not follow its run at once");
+                }
+                if (in.op == Op::RunByte && (in.operands[0] == none || block_of_[in.operands[0]] != b)) {
+                    fail("V15", at(insts[k]) + " is not in the block of its run");
+                }
+                if (in.op != Op::TextRun) {
+                    if (count != none && !later_arrival(in, b, count)) {
+                        fail("V15", at(insts[k]) + " has a frame state from before the turns of a run");
+                    }
+                    continue;
+                }
+                if (!f_.blocks[b].image_start || count != none) fail("V15", at(insts[k]) + " is not at a loop's head");
+                if (k + 1 >= insts.size() || f_.insts[insts[k + 1]].op != Op::RunCounter ||
+                    f_.insts[insts[k + 1]].operands[1] != insts[k]) {
+                    fail("V15", at(insts[k]) + " has no count");
+                    break;
+                }
+                count = insts[k + 1];
+            }
+            if (count == none) continue;
+            // The rest of the image block's execution.
+            std::vector<std::uint8_t> seen(f_.blocks.size(), 0);
+            std::vector<std::uint32_t> work{b};
+            while (!work.empty()) {
+                const auto x = work.back();
+                work.pop_back();
+                for (const auto s : f_.blocks[x].succs) {
+                    const auto& next = f_.blocks[s];
+                    if (seen[s] || next.image_start || next.origin_block != f_.blocks[b].origin_block ||
+                        next.origin_function != f_.blocks[b].origin_function) {
+                        continue;
+                    }
+                    seen[s] = 1;
+                    work.push_back(s);
+                    for (const auto id : next.insts) {
+                        if (!later_arrival(f_.insts[id], b, count)) {
+                            fail("V15", at(id) + " has a frame state from before the turns of a run");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Whether the frame state of `in`, if it is one to run the image block of
+    // `b` again from, is of the arrival with the count `count`.
+    bool later_arrival(const Inst& in, std::uint32_t b, std::uint32_t count) const {
+        if (in.state == none || in.state >= f_.states.size() || (in.flags & Checked) == 0) return true;
+        const auto& state = f_.states[in.state];
+        return state.function != f_.blocks[b].origin_function || state.block != f_.blocks[b].origin_block ||
+               state.blocks == count;
     }
 
     const nvr::Image& image_;

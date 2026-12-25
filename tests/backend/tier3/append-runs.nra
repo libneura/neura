@@ -1,0 +1,40 @@
+// The library's copy loops with an append-run (docs/runtime/NVM.md, "Copy
+// loops"): the builder's, a byte a turn, and the join's, four. A program with
+// tasks has none, so this one spawns none, unlike copy-loops.nra. From 16
+// bytes on the reference appends all but the first bytes at once and grows
+// the list to the size they need. The argument is a length; the builders are
+// kept, for tests/backend/tier3_heap_tests.cpp to compare the capacity of
+// their lists.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+
+let Tier3AppendRuns = module:program.Entry (
+    const Letters: string =
+        "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-*/=<>()[]{}.,:;!?#%&@_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ";
+
+    let kept: List<builders.StringBuilder> = new;
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last length = result.value_or<int32>(int32s.parse(args[0]), 0);
+        last long = (Letters + Letters + Letters).slice(0, length);
+        let total: int64 = 0;
+        for (let first = 0; first <= 70; first += 7) {
+            last b = builders.create();
+            kept.append(b);
+            b.append(Letters.slice(0, first));
+            b.append(long);
+            last parts: List<string> = new;
+            parts.append(Letters.slice(0, first));
+            parts.append(long);
+            parts.append(Letters.slice(first, first + 5));
+            last text = b.to_string() + strings.join(parts, "::");
+            total = (total * 31 + (strings.hash(text) as int64)) % 1000003;
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

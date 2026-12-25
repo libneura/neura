@@ -748,6 +748,16 @@ public:
         return store_new(&new_object(layout, fields)->head);
     }
 
+    // An object holding `fields`, all initialized.
+    std::uint64_t create_object(std::uint32_t layout, std::span<const std::uint64_t> fields) {
+        reserve_handle();
+        auto* item = new_object(layout, fields.size());
+        auto* flags = flag_words(*item);
+        for (std::size_t i = 0; i < fields.size(); ++i) flags[i >> 6] |= std::uint64_t{1} << (i & 63U);
+        if (!fields.empty()) std::memcpy(field_words(*item), fields.data(), fields.size() * 8);
+        return store_new(&item->head);
+    }
+
     // Allocates a canonical header/handle and adopts the exact initialized
     // worker buffer. If allocation fails, the caller still owns the parcel.
     std::uint64_t adopt_wide_array(FinalizedWideArray&& array) {
@@ -2215,6 +2225,14 @@ public:
     // Gives the full list `entry` (a ListEntry) room for another element, as
     // append does; for native code, which grows a list without leaving.
     void grow_list_entry(void* entry) { grow(*static_cast<ListEntry*>(entry)); }
+    // Gives the byte list `entry` room for `bytes` more, as the first `singles`
+    // of them appended one at a time and the rest by one append_byte_run do.
+    void grow_list_entry_for_run(void* entry, std::size_t bytes, std::size_t singles) {
+        auto& item = *static_cast<ListEntry*>(entry);
+        const auto length = static_cast<std::size_t>(item.array.head.count);
+        while (item.capacity < length + singles) grow(item, static_cast<std::size_t>(item.capacity) + 1);
+        if (item.capacity < length + bytes) grow(item, length + bytes);
+    }
     static constexpr std::size_t list_version_offset() { return offsetof(ListEntry, version); }
 
     // The handle table. A live handle h names the entry whose header address

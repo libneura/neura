@@ -332,7 +332,22 @@ def identifier(kernel: Kernel) -> str:
 
 def formula_cpp(formula: Formula, symbol: str) -> list[str]:
     steps = ", ".join(f"{{Op::{op}, {value}u}}" for op, value in formula.steps)
-    return [f"inline constexpr Step {symbol}[] = {{{steps}}};"]
+    stack: list[str] = []
+    uses_args = False
+    for op, value in formula.steps:
+        if op == "Const":
+            stack.append(f"{value}u")
+        elif op == "Arg":
+            uses_args = True
+            stack.append(f"args[{value}]")
+        elif op == "Log2":
+            stack.append(f"formula_log2({stack.pop()})")
+        else:
+            right = stack.pop()
+            stack.append(f"formula_{op.lower()}({stack.pop()}, {right})")
+    name = "args" if uses_args else "/*args*/"
+    return [f"inline constexpr Step {symbol}[] = {{{steps}}};",
+            f"inline std::uint64_t compute_{symbol}(const std::uint64_t* {name}) {{ return {stack[0]}; }}"]
 
 
 def c_string(text: str) -> str:
@@ -369,7 +384,7 @@ def generate_table(root: Path, kernels: list[Kernel]) -> str:
             out += formula_cpp(formula, f"buffer_{ident}_{n}")
         if kernel.buffers:
             entries = ", ".join(
-                f"{{{index}u, {{{c_string(f.text)}, buffer_{ident}_{n}, {len(f.steps)}u}}}}"
+                f"{{{index}u, {{{c_string(f.text)}, buffer_{ident}_{n}, {len(f.steps)}u, compute_buffer_{ident}_{n}}}}}"
                 for n, (index, f) in enumerate(kernel.buffers))
             out.append(f"inline constexpr BufferSize buffers_{ident}[] = {{{entries}}};")
         out.append("")
@@ -384,7 +399,8 @@ def generate_table(root: Path, kernels: list[Kernel]) -> str:
         params = f"{g}params_{ident}, {g}param_names_{ident}" if kernel.params else "nullptr, nullptr"
         buffers = f"{g}buffers_{ident}, {len(kernel.buffers)}u" if kernel.buffers else "nullptr, 0u"
         out.append(f"    {{{c_string(kernel.name)}, {kernel.version}u, "
-                   f"{{{c_string(kernel.cost.text)}, {g}cost_{ident}, {len(kernel.cost.steps)}u}},")
+                   f"{{{c_string(kernel.cost.text)}, {g}cost_{ident}, {len(kernel.cost.steps)}u, "
+                   f"{g}compute_cost_{ident}}},")
         out.append(f"     {params}, {len(kernel.params)}u, Kind::{kernel.result}, {buffers}, "
                    f"{g}thunk_{ident}}},")
     out.append("};")
@@ -539,7 +555,8 @@ sorting an array. The kernels live in [`src/kernels/`](../../src/kernels/) and b
 errors, and traps exactly; the Neura implementation stays as its test oracle.
 
 **Status.** Every kernel below can be bound, and the generated modules `Std.Internal.Kernels.*` declare them.
-The standard library calls them from `Std.Digest.Sha256` and `Std.Digest.Crc32`; every function of
+The standard library calls them from `Std.Digest.Sha256` and `Std.Digest.Crc32`; the SHA-256 of
+`Std.Crypto.Hash.Sha2`, and `mac` and `verify` of `Std.Crypto.Mac.Hmac` with it; every function of
 `Std.Math.Math`; `Std.Collections.Sorting.sort_ascending`; `Std.Text.Strings` (searches, comparisons, trims,
 `split`, `split_limit`, `lines`, replacements, ASCII case mappings, `scalar_count`, `hash`, and the error path of
 `from_bytes`) and the `String` companion (comparisons, ASCII case comparison, `trim`, and the members built on
@@ -558,7 +575,8 @@ The authoritative text is the comment at the top of
 
 - **Pure.** A kernel reads only its arguments and writes only the buffers, state, and result pointers it is
   given. It has no global mutable state, never allocates, never calls back into the runtime, and never reads the
-  clock, the environment, the locale, or a file.
+  clock, the environment, the locale, or a file. It may keep which instructions the processor has, to choose
+  between implementations with the same results.
 - **Self-contained.** No kernel calls a libm function or a locale-dependent libc function.
   `scripts/check-kernels.sh` fails if the archive has an undefined libm symbol. Floating point uses C's
   `+ - * /` and comparisons on IEEE 754 binary64 with round-to-nearest-even, compiled with
@@ -591,7 +609,7 @@ The authoritative text is the comment at the top of
 | `neura_work*` | work budget | The budget of a data-dependent kernel |
 | `neura_T*` for a scalar T | T result | Where the kernel stores an additional result |
 
-An output buffer belongs to the caller. A kernel first works out the exact result length; when it exceeds the
+An output buffer belongs to the caller, and its bytes are unspecified when the kernel starts. A kernel first works out the exact result length; when it exceeds the
 capacity, the kernel stores the length and returns `NEURA_NEED_CAPACITY`, and the caller grows the buffer and
 calls again without a second charge. Each output has a declared capacity formula that is always enough, so a
 runtime that allocates it never sees that status.
@@ -602,7 +620,8 @@ A step charge or buffer size is a formula of decimal integers, parameter names, 
 `log2(x)` (the floor, with `log2(0) = 0`), `min(a, b)`, and `max(a, b)`. A view, output, or state parameter
 stands for its length in elements; a scalar parameter for its value, a negative value counting as 0. The
 arithmetic is unsigned 64-bit and saturating, and `x / 0` is 0. The generated table holds each formula as
-text and as a postfix program for `neura::kernels::evaluate`.
+text, as a postfix program for `neura::kernels::evaluate`, and compiled as `Formula::compute`, which the
+runtime calls and which must agree with the postfix program.
 
 ### Statuses
 

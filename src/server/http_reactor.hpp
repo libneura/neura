@@ -42,6 +42,12 @@ namespace neura::server::http {
 // the wait ends, which need not be the one it began on. A request that has
 // called before_blocking() stays on its thread from there on.
 //
+// A connection that has been idle for a while, with no byte of its next request,
+// costs only a small record: the input buffer, the decoder and what else a
+// request needs belong to the loop, which lends them at the first byte of a
+// head, takes them back a tenth of a second or two after the last response, and
+// keeps a few for the next.
+//
 // With an Admission, a request is counted against its limits as soon as it
 // could run, not when the loop comes to it: it holds a slot while it is queued,
 // waits for one without a thread, or is answered 503.
@@ -66,6 +72,7 @@ public:
     // Counters since the start, and gauges, for /metrics and tests.
     struct Stats {
         std::size_t connections = 0;    // Held by the loops now.
+        std::size_t exchanges = 0;      // Buffers and decoders for requests, those kept for the next ones included.
         std::size_t threads = 0;        // Loop owners, detached requests and spares.
         std::uint64_t handed_over = 0;  // Loops given away before a wait.
         std::uint64_t taken_over = 0;   // Loops the monitor took from a long request.

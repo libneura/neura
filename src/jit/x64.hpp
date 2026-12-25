@@ -233,6 +233,9 @@ public:
     void movs(Prec prec, const Mem& to, Xmm from);
     // A register move of all 128 bits (no dependency on the destination).
     void movaps(Xmm to, Xmm from);
+    // 16 bytes, at any address.
+    void movups(Xmm to, const Mem& from);
+    void movups(const Mem& to, Xmm from);
     // addsd, subsd, mulsd, divsd, sqrtsd and the ss forms.
     void arith(Fp op, Prec prec, Xmm to, const XmmRm& from);
     // vaddsd and its peers, the scalar VEX forms: `to` = a op b, bits 64 to

@@ -177,9 +177,21 @@ def run(neura, image, mode, seconds, clock=True, tls=None):
         grants.append("--allow-fs")
         extra = [str(tls[1])]
     try:
-        result = subprocess.run([neura, "run", *grants, str(image), "--", mode, str(port), *extra],
-                                capture_output=True, text=True, timeout=seconds + 60)
-        sent = counter[0]
+        # The count is read when the client prints its outcome, the moment the
+        # exchange ended, not when its process has exited: the peer goes on
+        # sending while the process ends, and on Windows ending a process can
+        # take longer than one INTERVAL.
+        process = subprocess.Popen([neura, "run", *grants, str(image), "--", mode, str(port), *extra],
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        timer = threading.Timer(seconds + 60, process.kill)
+        timer.start()
+        try:
+            first = process.stdout.readline()
+            sent = counter[0]
+            rest, err = process.communicate()
+        finally:
+            timer.cancel()
+        result = subprocess.CompletedProcess(process.args, process.returncode, first + rest, err)
     finally:
         stop.set()
         peer.join()

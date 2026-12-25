@@ -18,6 +18,18 @@
 // what it is given, so a difference is a read of uninitialized or foreign
 // memory, or nondeterminism.
 //
+// The two fills cannot see a kernel that branches on a byte it never wrote when
+// both fills take the same branch. Built with Clang's MemorySanitizer, or with
+// NEURA_KERNEL_FUZZ_VALGRIND for a run under valgrind, the driver marks what it
+// fills as uninitialized, and what it keeps of a call must be initialized. From
+// the repository's root, the standard library not being instrumented:
+//   for f in src/kernels/*.c; do clang -std=c11 -g -O2 -fsanitize=memory -Isrc/kernels -c $f; done
+//   clang++ -std=c++20 -g -O1 -fsanitize=memory -fno-sanitize-memory-use-after-dtor -mllvm -msan-poison-stack=0
+//     -Isrc/kernels -Isrc tests/fuzz/kernel_fuzz.cpp neura_*.o -o kernel_fuzz
+//   MSAN_OPTIONS=poison_in_malloc=0:poison_in_free=0:intercept_memcmp=0 ./kernel_fuzz run
+// or, with any compiler, the same files without the -fsanitize, -fno-sanitize and -mllvm options:
+//   c++ ... -DNEURA_KERNEL_FUZZ_VALGRIND ... && valgrind --error-exitcode=99 ./kernel_fuzz run
+//
 // Usage: neura_kernel_fuzz run [--seed N] [--iterations N] [--kernel NAME]
 //        neura_kernel_fuzz exponents      (every exponent of a double through the float64 kernels)
 //        neura_kernel_fuzz list
@@ -41,6 +53,26 @@
 #include <string>
 #include <vector>
 
+#if defined(__has_feature)
+#if __has_feature(memory_sanitizer)
+#include <sanitizer/msan_interface.h>
+#define NEURA_MARK_UNINITIALIZED(data, size) __msan_poison((data), (size))
+#define NEURA_MARK_INITIALIZED(data, size) __msan_unpoison((data), (size))
+#define NEURA_CHECK_INITIALIZED(data, size) __msan_check_mem_is_initialized((data), (size))
+#endif
+#endif
+#ifdef NEURA_KERNEL_FUZZ_VALGRIND
+#include <valgrind/memcheck.h>
+#define NEURA_MARK_UNINITIALIZED(data, size) (void)VALGRIND_MAKE_MEM_UNDEFINED((data), (size))
+#define NEURA_MARK_INITIALIZED(data, size) (void)VALGRIND_MAKE_MEM_DEFINED((data), (size))
+#define NEURA_CHECK_INITIALIZED(data, size) (void)VALGRIND_CHECK_MEM_IS_DEFINED((data), (size))
+#endif
+#ifndef NEURA_MARK_UNINITIALIZED
+#define NEURA_MARK_UNINITIALIZED(data, size) (void)0
+#define NEURA_MARK_INITIALIZED(data, size) (void)0
+#define NEURA_CHECK_INITIALIZED(data, size) (void)0
+#endif
+
 namespace {
 
 using namespace neura::kernels;
@@ -63,9 +95,21 @@ private:
 
 // An allocation of exactly `size` bytes (none for zero), owned by the call.
 struct Block {
-    explicit Block(std::size_t n = 0) : size(n), data(new std::uint8_t[n]) {}
+    // Memory that is used again must not keep a mark.
+    struct Free {
+        std::size_t size = 0;
+        void operator()(std::uint8_t* bytes) const {
+            NEURA_MARK_INITIALIZED(bytes, size);
+            delete[] bytes;
+        }
+    };
+    explicit Block(std::size_t n = 0) : size(n), data(new std::uint8_t[n], Free{n}) {}
+    void fill(std::uint8_t byte) {
+        std::memset(data.get(), byte, size);
+        NEURA_MARK_UNINITIALIZED(data.get(), size);
+    }
     std::size_t size;
-    std::unique_ptr<std::uint8_t[]> data;
+    std::unique_ptr<std::uint8_t[], Free> data;
 };
 
 // One argument of a call, as the thunk wants it.
@@ -82,6 +126,9 @@ struct Argument {
     alignas(8) unsigned char result[8]{};     // a result or error offset
     void* result_pointer = nullptr;
     std::uint64_t length = 0;                 // elements, for the formulas
+
+    Argument() = default;
+    ~Argument() { NEURA_MARK_INITIALIZED(result, sizeof result); }
 };
 
 std::size_t element_size(Kind kind) {
@@ -265,17 +312,18 @@ bool call_once(const KernelInfo& info, const Binding& binding, std::uint64_t see
         auto& a = args[p];
         if (a.role == Role::Scratch) {
             a.block = Block(static_cast<std::size_t>(sizes[p] * element_size(a.kind)));
-            std::memset(a.block.data.get(), fill, a.block.size);
+            a.block.fill(fill);
             a.length = sizes[p];
         } else if (a.role == Role::Output && (a.kind == Kind::OutText || a.kind == Kind::OutBytes)) {
             // Sometimes smaller than the formula says, to exercise the retry.
             auto capacity = sizes[p];
             if (variant % 5 == 1 && capacity > 0) capacity = random.below(capacity);
             a.block = Block(static_cast<std::size_t>(capacity));
-            std::memset(a.block.data.get(), fill, a.block.size);
+            a.block.fill(fill);
             a.out = neura_out_bytes{a.block.data.get(), 0, capacity};
         } else if (a.role == Role::Output || a.role == Role::ErrorOffset) {
             std::memset(a.result, second ? 0x33 : 0xCC, sizeof a.result);
+            NEURA_MARK_UNINITIALIZED(a.result, sizeof a.result);
         }
     }
 
@@ -316,7 +364,7 @@ bool call_once(const KernelInfo& info, const Binding& binding, std::uint64_t see
         if (a.out.len > buffer_limit) return false;
         const auto wanted = a.out.len;
         a.block = Block(static_cast<std::size_t>(wanted));
-        std::memset(a.block.data.get(), fill, a.block.size);
+        a.block.fill(fill);
         a.out = neura_out_bytes{a.block.data.get(), 0, wanted};
     }
     if (info.result == Kind::Status) std::memcpy(&outcome.status, returned, sizeof outcome.status);
@@ -328,6 +376,7 @@ bool call_once(const KernelInfo& info, const Binding& binding, std::uint64_t see
     for (std::size_t p = 0; p < count; ++p) {
         auto& a = args[p];
         auto keep = [&](const void* data, std::size_t n) {
+            NEURA_CHECK_INITIALIZED(data, n);
             const auto* b = static_cast<const std::uint8_t*>(data);
             outcome.bytes.insert(outcome.bytes.end(), b, b + n);
         };

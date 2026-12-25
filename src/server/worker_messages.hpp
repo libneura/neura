@@ -81,6 +81,10 @@ public:
 
     // Sends this side's Hello and checks the peer's.
     Status greet(const Hello& hello, Clock::time_point deadline);
+    // The two halves of greet. The host sends its Hello before a process
+    // has the other end, so that the new worker finds it and does not wait.
+    Status send_hello(const Hello& hello, Clock::time_point deadline);
+    Status receive_hello(Clock::time_point deadline);
     // Begin an independent channel sequence only after a completed request.
     // The worker acknowledges the host's greeting after destroying its VM.
     Status renew(const Hello& hello, Clock::time_point deadline);

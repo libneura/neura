@@ -446,9 +446,17 @@ std::optional<Frame> Channel::receive(Clock::time_point deadline, bool wait) {
 }
 
 Channel::Status Channel::greet(const Hello& hello, Clock::time_point deadline) {
+    if (send_hello(hello, deadline) != Status::Ok) return status_;
+    return receive_hello(deadline);
+}
+
+Channel::Status Channel::send_hello(const Hello& hello, Clock::time_point deadline) {
     const auto encoded = encode_hello(hello);
     if (encoded.error != ProtocolError::None) return status_ = Status::Failed;
-    if (send(FrameKind::Hello, encoded.bytes, deadline) != Status::Ok) return status_;
+    return send(FrameKind::Hello, encoded.bytes, deadline);
+}
+
+Channel::Status Channel::receive_hello(Clock::time_point deadline) {
     const auto frame = receive(deadline);
     if (!frame) return status_;
     if (frame->kind != FrameKind::Hello) return status_ = Status::Failed;

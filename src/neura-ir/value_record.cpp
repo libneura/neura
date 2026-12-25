@@ -99,9 +99,12 @@ public:
             }
             const auto added = static_cast<SymbolId>(program_.symbols.size());
             program_.symbols.push_back(std::move(parameter));
+            // Making the scope adds a symbol, which moves the symbols, so it
+            // comes before the reference to the method.
+            const auto scope = static_scope(record);
             auto& method = program_.symbols[id];
             method.parameters.insert(method.parameters.begin(), added);
-            method.owner = static_scope(record);
+            method.owner = scope;
             method.overrides = no_symbol;
             receivers_.emplace(id, added);
             methods_.insert(id);

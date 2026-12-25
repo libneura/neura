@@ -146,7 +146,7 @@ bool numeric_address(NumericAddress& address, const char* host, std::int32_t por
     const auto percent = text.find('%');
     if (percent != std::string::npos) {
         std::uint32_t scope = 0;
-        if (::inet_pton(AF_INET6, text.substr(0, percent).c_str(), &v6->sin6_addr) != 1 ||
+        if (strict_inet_pton(AF_INET6, text.substr(0, percent).c_str(), &v6->sin6_addr) != 1 ||
             !zone_index(text.substr(percent + 1), scope))
             return false;
         v6->sin6_family = AF_INET6;
@@ -154,12 +154,12 @@ bool numeric_address(NumericAddress& address, const char* host, std::int32_t por
         v6->sin6_scope_id = scope;
         address.info.ai_family = AF_INET6;
         address.info.ai_addrlen = sizeof(sockaddr_in6);
-    } else if (::inet_pton(AF_INET, host, &v4->sin_addr) == 1) {
+    } else if (strict_inet_pton(AF_INET, host, &v4->sin_addr) == 1) {
         v4->sin_family = AF_INET;
         v4->sin_port = htons(static_cast<std::uint16_t>(port));
         address.info.ai_family = AF_INET;
         address.info.ai_addrlen = sizeof(sockaddr_in);
-    } else if (::inet_pton(AF_INET6, host, &v6->sin6_addr) == 1) {
+    } else if (strict_inet_pton(AF_INET6, host, &v6->sin6_addr) == 1) {
         v6->sin6_family = AF_INET6;
         v6->sin6_port = htons(static_cast<std::uint16_t>(port));
         address.info.ai_family = AF_INET6;
@@ -264,13 +264,14 @@ std::shared_ptr<Resolution> resolve(const std::string& host, std::int32_t port, 
             hints.ai_socktype = SOCK_STREAM;
             addrinfo* found = nullptr;
             const auto result = ::getaddrinfo(host.c_str(), service.c_str(), &hints, &found);
+            // Before the answer, so that whoever has it finds the slot free.
+            pool->release();
             {
                 std::lock_guard lock(resolution->mutex);
                 resolution->addresses = found;
                 resolution->error = result;
                 resolution->done = true;
             }
-            pool->release();
             resolution->ready.notify_one();
         }).detach();
     } catch (...) {

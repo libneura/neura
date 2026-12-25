@@ -31,6 +31,7 @@ extern char** environ;
 #include <cstring>
 #include <map>
 #include <memory_resource>
+#include <utility>
 #ifdef __APPLE__
 #include <locale>
 #include <sstream>
@@ -537,7 +538,12 @@ public:
 
     Status begin(const Wait& wait) override {
         if (!settle(wait)) return lost("the connection was lost");
-        if (!read_only_) return command("BEGIN", wait);
+        if (!read_only_) {
+            // It goes out with the transaction's first statement (send), in
+            // one trip: a connection that has been lost shows there.
+            begin_pending_ = PQtransactionStatus(connection_) == PQTRANS_IDLE;
+            return begin_pending_ ? Status::success() : command("BEGIN", wait);
+        }
         auto status = begin_read(wait);
         explicit_read_ = status.ok();
         return status;
@@ -553,6 +559,7 @@ public:
     void set_use(LeaseUse use) override { use_ = use; }
 
     Status commit(const Wait& wait) override {
+        if (auto status = begin_now(wait); !status.ok()) return status;
         if (!settle(wait)) return lost("the connection was lost");
         explicit_read_ = false;
         const bool failed = PQtransactionStatus(connection_) == PQTRANS_INERROR;
@@ -584,7 +591,7 @@ public:
 
     Status rollback(const Wait& wait) override {
         if (!settle(wait)) return lost("the connection was lost");
-        explicit_read_ = false;
+        explicit_read_ = begin_pending_ = false;
         if (PQtransactionStatus(connection_) == PQTRANS_IDLE) return Status::success();
         return command("ROLLBACK", wait);
     }
@@ -595,6 +602,7 @@ public:
         const auto* strings = PQparameterStatus(connection_, "standard_conforming_strings");
         if (auto status = check_script(sql, strings && std::strcmp(strings, "off") == 0); !status.ok())
             return status;
+        if (auto status = begin_now(wait); !status.ok()) return status;
         if (!send_simple(std::string(sql))) return lost("cannot send the script");
         Status status;
         while (PGresult* result = next(wait, status)) {
@@ -612,7 +620,7 @@ public:
             if (PQtransactionStatus(connection_) != PQTRANS_IDLE && !command("ROLLBACK", wait).ok()) return false;
             if (!command("DISCARD ALL", wait).ok()) return false;
         }
-        read_only_ = explicit_read_ = discarded_ = false;
+        read_only_ = explicit_read_ = discarded_ = begin_pending_ = false;
         use_ = LeaseUse::Open;
         return PQtransactionStatus(connection_) == PQTRANS_IDLE;
     }
@@ -819,14 +827,20 @@ private:
                queue_sync() && flush(Wait{Clock::now() + std::chrono::seconds(30), nullptr});
     }
 
-    // The answer to BEGIN READ ONLY, which precedes a read in its segment.
-    // When it failed, the server skipped the read.
+    // A BEGIN that no statement has taken along, before what needs the
+    // transaction without being one.
+    Status begin_now(const Wait& wait) {
+        return std::exchange(begin_pending_, false) ? command("BEGIN", wait) : Status::success();
+    }
+
+    // The answer to the BEGIN that precedes a statement in its segment. When
+    // it failed, the server skipped the statement.
     Status read_begun(const Wait& wait) {
         Status status;
         while (PGresult* result = next(wait, status)) {
             if (status.ok()) status = check(result, wait);
             if (status.ok() && std::string_view(PQcmdStatus(result)) != "BEGIN") {
-                status = lost("could not start a read-only transaction");
+                status = lost(read_only_ ? "could not start a read-only transaction" : "could not start a transaction");
             }
             PQclear(result);
         }
@@ -990,6 +1004,7 @@ private:
         if (own_transaction && PQtransactionStatus(connection_) != PQTRANS_IDLE) {
             if (auto status = rollback(wait); !status.ok()) return status;
         }
+        const bool begins = begin_pending_;
         discarded_ = rolled_back_ = false;
         const std::pmr::string text(sql, &memory);
         const auto post = [&] {
@@ -1022,6 +1037,19 @@ private:
             if (!queued) return lost(trimmed(PQerrorMessage(connection_)));
             if (!flush(wait)) return lost("cannot send the statement");
             if (auto status = read_begun(wait); !status.ok()) return status;
+        } else if (begins) {
+            // Neither does a Sync stand between BEGIN and the first statement
+            // of a transaction that may write: without the transaction, the
+            // server skips the statement. The program holds a transaction
+            // that then never began, so nothing may follow on the connection.
+            begin_pending_ = false;
+            if (PQenterPipelineMode(connection_) != 1 || !queue("BEGIN") || !post() || !queue_sync())
+                return lost(trimmed(PQerrorMessage(connection_)));
+            if (!flush(wait)) return lost("cannot send the statement");
+            if (auto status = read_begun(wait); !status.ok()) {
+                broken_ = true;
+                return status;
+            }
         } else if (!post()) {
             return lost(trimmed(PQerrorMessage(connection_)));
         }
@@ -1029,7 +1057,7 @@ private:
             drain(wait);
             return Status::failure(host_error::other, "cannot read the statement row by row");
         }
-        if (!own_transaction && !flush(wait)) return lost("cannot send the statement");
+        if (!own_transaction && !begins && !flush(wait)) return lost("cannot send the statement");
         return Status::success();
     }
 
@@ -1039,6 +1067,7 @@ private:
     bool open_cursor_ = false;
     bool read_only_ = false;
     bool explicit_read_ = false;
+    bool begin_pending_ = false; // A transaction whose BEGIN has not been sent.
     LeaseUse use_ = LeaseUse::Open;
     int segments_ = 0;          // Pipeline segments whose answers are still to be read.
     bool rolled_back_ = false;  // The ROLLBACK sent with the last read succeeded.

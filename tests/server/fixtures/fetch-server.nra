@@ -1,6 +1,5 @@
 import Std.App as app;
 import Std.Concurrent.Channel as channels;
-import * from Std.Concurrent.Task;
 import Std.Core.Int32 as integers;
 import Std.Core.Optional as optional;
 import Std.Net.Http.Fetch as http;
@@ -15,13 +14,13 @@ let FetchServer = module:program.Entry (
     let serve = func(context: app.Context) -> Result<Unit> {
         last origin = optional.value_or<string>(context.config("fetch.origin"), "");
         return context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> =>
-            Result<app.Response>.Ok(app.text(200, answer(origin, request.path, request.query)))));
+            Result<app.Response>.Ok(app.text(200, answer(context, origin, request)))));
     };
 
-    let answer = func(origin: string, path: string, query: string) -> string =>
-        if (path == "/brief") brief(origin + "/stall?0")
-        else if (path == "/last") last_first(origin, query)
-        else fan(origin + path, query);
+    let answer = func(context: app.Context, origin: string, request: app.Request) -> string =>
+        if (request.path == "/brief") brief(origin + "/stall?0")
+        else if (request.path == "/last") last_first(origin, request.query)
+        else fan(context, origin, request);
 
     /// @brief What a fetch with a limit of 300 ms came to.
     let brief = func(url: string) -> string =>
@@ -46,9 +45,9 @@ let FetchServer = module:program.Entry (
         let released = 0;
         scope {
             for (let index = 0; index < held; index++) {
-                spawn report(origin + "/hold?" + index.to_string(), index, ends[0]);
+                spawn report_index(ends[0], origin + "/hold?" + index.to_string(), index);
             }
-            spawn report(origin + "/slow?" + held.to_string(), held, ends[0]);
+            spawn report_index(ends[0], origin + "/slow?" + held.to_string(), held);
             first = match (ends[1].receive()) {
                 channels.Received.Value(index) => index,
                 _ => 0 - 1,
@@ -58,15 +57,17 @@ let FetchServer = module:program.Entry (
         return "first " + first.to_string() + " released " + released.to_string();
     };
 
-    let report = func(url: string, index: int, out: channels.Sender<int>) {
+    let report_index = func(indexes: channels.Sender<int>, url: string, index: int) {
         last outcome = fetch(url, index.to_string());
-        let _ = out.send(if (outcome == 0) index else 0 - 2);
+        let _ = indexes.send(if (outcome == 0) index else 0 - 2);
     };
 
-    /// @brief Starts as many overlapping fetches of `<url>?<index>` as the query says, and counts
-    /// the answers: those that repeat their own index, those refused as Busy, and all others.
-    let fan = func(url: string, query: string) -> string {
-        last count = match (integers.parse(query)) {
+    /// @brief Starts as many overlapping fetches of the request's path at the origin as its query
+    /// says, each with its index as the query, and counts the answers: those that repeat their own
+    /// index, those refused as Busy, and all others. A refusal is logged with the path as soon as it
+    /// is known, while the other fetches still wait.
+    let fan = func(context: app.Context, origin: string, request: app.Request) -> string {
+        last count = match (integers.parse(request.query)) {
             Result.Ok(parsed) => parsed,
             Result.Err(_) => 0,
         };
@@ -74,22 +75,30 @@ let FetchServer = module:program.Entry (
         let busy = 0;
         let other = 0;
         scope {
-            last tasks: List<Task<int>> = new;
+            const (sender, receiver, _) = channels.open<int>(count);
             for (let index = 0; index < count; index++) {
-                tasks.append(spawn fetch(url + "?" + index.to_string(), index.to_string()));
+                last _ = spawn report(sender, origin + request.path + "?" + index.to_string(), index.to_string());
             }
             for (let index = 0; index < count; index++) {
-                last outcome = tasks[index].join();
+                last outcome = match (receiver.receive()) {
+                    channels.Received.Value(value) => value,
+                    _ => 2,
+                };
                 if (outcome == 0) {
                     own += 1;
                 } else if (outcome == 1) {
                     busy += 1;
+                    context.log(app.LogLevel.Info, "refused " + request.path);
                 } else {
                     other += 1;
                 }
             }
         }
         return "own " + own.to_string() + " busy " + busy.to_string() + " other " + other.to_string();
+    };
+
+    let report = func(outcomes: channels.Sender<int>, url: string, expected: string) {
+        last _ = outcomes.send(fetch(url, expected));
     };
 
     let fetch = func(url: string, expected: string) -> int => match (http.get(url)) {

@@ -19,17 +19,17 @@ The following public declarations are taken from the module source; each links t
 
 - **Sha256** · [`export const Sha256 = class`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L13)
   A running digest. `finish` ends it: a later update or finish traps with "invalid state: digest finished".
-- **Sha256.Sha256** · [`export const init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L19)
-  Initializes the state of a fresh digest.
-- **Sha256.Sha256** · [`export const update = func(bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L27)
+- **Sha256.Sha256** · [`export const init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L20)
+  Starts a fresh digest.
+- **Sha256.Sha256** · [`export const update = func(bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L24)
   Adds the bytes to the message.
-- **Sha256.Sha256** · [`export const finish = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L32)
+- **Sha256.Sha256** · [`export const finish = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L30)
   Pads the message, ends the digest, and returns the 32 bytes of the hash.
-- **Sha256.Sha256** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L35)
+- **Sha256.Sha256** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L43)
   Names the hasher.
-- **Sha256** · [`export let create = func -> Sha256`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L40)
+- **Sha256** · [`export let create = func -> Sha256`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L48)
   A new digest with no bytes added. Tagged `.Pure`, `.ThreadSafe`.
-- **Sha256** · [`export let of = func(bytes: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L44)
+- **Sha256** · [`export let of = func(bytes: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L52)
   The 32-byte hash of the bytes. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

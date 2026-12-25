@@ -88,7 +88,11 @@ def convert(text: str) -> tuple[str, int]:
 def main(arguments: list[str]) -> int:
     left_alone = 0
     for argument in arguments:
-        path, _, numbers = argument.partition(":")
+        # The lines follow the last colon, and only when digits do: the colon
+        # after a Windows drive letter is part of the path.
+        path, _, numbers = argument.rpartition(":")
+        if not path or not all(n.isdigit() for n in numbers.split(",")):
+            path, numbers = argument, ""
         wanted = {int(n) for n in numbers.split(",")} if numbers else None
         file = pathlib.Path(path)
         lines = file.read_text(encoding="utf-8").split("\n")

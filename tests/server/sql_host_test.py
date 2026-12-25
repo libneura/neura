@@ -42,6 +42,10 @@ SKIP = 77
 WINDOWS = os.name == "nt"
 NEW_GROUP = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {}
 
+# PostgreSQL compiles an expensive statement (/copy?long) with LLVM before its
+# first row, and takes no cancel request meanwhile. Reading that library from
+# a cold disk can take longer than the probe's deadline.
+PG_NO_JIT = "jit=off"
 PG_IMAGES = {
     "16.16": "postgres@sha256:81e77a4833487b8132fe4b00bedd39dc3f74b8641e387f19312a48f7de218c2e",
     "17.12": "postgres@sha256:a77aa70e641402a21411b92b721c58d10f23b50ae5fdd2333efd22d166e1e5f7",
@@ -524,7 +528,7 @@ class LocalPostgres:
         data = self.directory / "data"
         self.run("initdb", "-D", data, "-U", "postgres", "--pwfile", password, "--auth=scram-sha-256",
                  "--no-instructions")
-        options = f"-p {self.port} -c listen_addresses=127.0.0.1 -k {self.directory}"
+        options = f"-p {self.port} -c listen_addresses=127.0.0.1 -k {self.directory} -c {PG_NO_JIT}"
         if certificates:
             for name in ("server.crt", "server.key"):
                 shutil.copyfile(certificates / name, data / name)
@@ -561,7 +565,7 @@ class Postgres:
         subprocess.run(["docker", "rm", "-f", self.name], capture_output=True)
         command = ["docker", "run", "-d", "--rm", "--name", self.name, "--network", "host",
                    "-e", f"POSTGRES_PASSWORD={PG_PASSWORD}"]
-        server = ["-c", "listen_addresses=127.0.0.1", "-c", f"port={self.port}"]
+        server = ["-c", "listen_addresses=127.0.0.1", "-c", f"port={self.port}", "-c", PG_NO_JIT]
         if certificates:
             # The server's key must belong to the postgres user.
             command += ["-v", f"{certificates}:/certs:ro", "--entrypoint", "sh", image, "-c",

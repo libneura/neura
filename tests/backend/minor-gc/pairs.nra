@@ -1,0 +1,40 @@
+// An old list whose elements of two words name young objects: only a write to
+// the list says that they are reachable (tests/backend/minor-gc/check.py).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let MinorPairs = module:program.Entry (
+    let Node = class (
+        export last value: int32;
+        export let init = func(start: int32) {
+            value = start;
+        };
+    );
+
+    let run = func(rounds: int32) -> int64 {
+        let kept: List<(int32, Node)> = new;
+        for (let i = 0; i < 2000; i = i + 1) {
+            kept.append((i, new Node(i * 2)));
+        }
+        let sum: int64 = 0;
+        // The appends are rare: a collection after a write to an old entry is
+        // a whole one, and so are the next until no old entry names a young.
+        for (let i = 0; i < rounds; i = i + 1) {
+            let short = new Node(i);
+            sum = sum + (short.value % 7) as int64;
+            if (i % 30000 == 20000) {
+                kept.append((i, new Node(i * 2)));
+            }
+        }
+        for (let i = 0; i < kept.length; i = i + 1) {
+            let (index, node) = kept[i];
+            sum = sum + ((node.value - index) as int64);
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        console.print_line("pairs " + run(300000).to_string());
+        return program.ExitCode.Ok;
+    };
+);

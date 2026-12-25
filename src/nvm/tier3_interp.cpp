@@ -219,6 +219,41 @@ bool append_inline(Context& context, std::uint64_t entry, std::uint64_t value, b
     return true;
 }
 
+bool append_words_inline(Context& context, std::uint64_t entry, std::span<const std::uint64_t> words, bool* failed) {
+#if defined(NEURA_HEAP_ANNOTATE_LISTS)
+    // As append_inline.
+    static_cast<void>(context);
+    static_cast<void>(entry);
+    static_cast<void>(words);
+    static_cast<void>(failed);
+    return false;
+#endif
+    if (context.fast_allocation == 0) return false;
+    const auto live = *context.live_cells;
+    const auto next = *context.next_collection;
+    const std::uint64_t n = words.size();
+    if (live > next || next - live < n) return false;
+    if ((load(entry + Heap::flags_offset(), 1) & Heap::region_entry_flag()) != 0) return false;
+    const auto count = load(entry + Heap::count_offset(), 8);
+    // A growth starts from the capacity alone, so growing before the words are
+    // written gives the capacities that growing between them does.
+    while (count + n > load(entry + Heap::list_capacity_offset(), 8)) {
+        if (context.heap_functions.grow_list == nullptr) return false;
+        context.heap_functions.grow_list(&context, reinterpret_cast<void*>(entry));
+        if (context.status != static_cast<std::uint32_t>(NativeStatus::Ok)) {
+            if (failed != nullptr) *failed = true;
+            return false;
+        }
+    }
+    const auto end = load(entry + Heap::data_offset(), 8) + 8 * count;
+    for (std::uint64_t k = 0; k < n; ++k) store(end + 8 * k, 8, words[k]);
+    store(entry + Heap::count_offset(), 8, count + n);
+    store(entry + Heap::list_version_offset(), 8, load(entry + Heap::list_version_offset(), 8) + 1);
+    *context.live_cells = live + n;
+    if (*context.peak_cells < live + n) *context.peak_cells = live + n;
+    return true;
+}
+
 // The turns of the copy loop `in` (Op::TextRun) from `index`, all at once: the
 // index after them, or `index` when it makes none. `used`: C + (K -
 // context.K) + P.
@@ -604,7 +639,12 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                     }
                 } else {
                     bool failed = false;
-                    fast = append_inline(context, operand(1), operand(2), &failed);
+                    if (in.operands[2] == none) {
+                        gather_arguments();
+                        fast = append_words_inline(context, operand(1), std::span<const std::uint64_t>(arguments).subspan(1), &failed);
+                    } else {
+                        fast = append_inline(context, operand(1), operand(2), &failed);
+                    }
                     if (failed) return {Outcome::Exception, 0};
                     if (fast) {
                         dirty_row(operand(1));

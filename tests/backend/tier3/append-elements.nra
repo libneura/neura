@@ -1,0 +1,83 @@
+// Appends of elements of several words (tests/backend/tier3_heap_tests.cpp):
+// tuples and optionals of 2, 3, 5, 8 and 9 words, of which native code writes
+// up to 8 itself, with integers, floats, references and constants among them.
+// Objects are made between the appends, so collections run while the lists
+// alone hold what they were given. The test compares the heaps the runs leave,
+// word for word, and what it prints when it is given an argument.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tier3AppendElements = module:program.Entry (
+    const Mask: int64 = 1048575;
+
+    let Node = class (
+        export last value: int64;
+        export let init = func(start: int64) {
+            value = start;
+        };
+    );
+
+    let push = func(items: List<(string, int64)>, name: string, value: int64) {
+        items.append((name, value));
+    };
+
+    let fill = func(rounds: int32) -> int64 {
+        let named: List<(string, int64)> = new;
+        let some: List<int32?> = new;
+        let nodes: List<(Node, int64, Node)> = new;
+        let floats: List<(float64, float32, int64, bool, float64)> = new;
+        let eights: List<(int64, int64, int64, int64, int64, int64, int64, int64)> = new;
+        let nines: List<(int64, int64, int64, int64, int64, int64, int64, int64, int64)> = new;
+        let sum: int64 = 0;
+        for (let i = 0; i < rounds; i = i + 1) {
+            let v = i as int64;
+            push(named, i.to_string(), v);
+            named.append(("constant", 7));
+            if (i % 3 == 0) {
+                some.append(nil);
+            } else {
+                some.append(i);
+            }
+            let node = new Node(v);
+            if (i % 2 == 0) {
+                nodes.append((node, v, new Node(v + 1)));
+            }
+            let x = (i as float64) * 0.5;
+            floats.append((x, i as float32, v, i % 2 == 0, x + 1.0));
+            if (i % 4 == 0) {
+                eights.append((v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7));
+                nines.append((v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7, v + 8));
+            }
+            sum = (sum + node.value) & Mask;
+        }
+        for (let i = 0; i < named.length; i = i + 1) {
+            let (name, value) = named[i];
+            sum = (sum * 3 + ((name.hash_code() & 1023) as int64) + value) & Mask;
+        }
+        for (let i = 0; i < some.length; i = i + 1) {
+            sum = (sum * 3 + ((some[i] ?? 5) as int64)) & Mask;
+        }
+        for (let i = 0; i < nodes.length; i = i + 1) {
+            let (left, middle, right) = nodes[i];
+            sum = (sum * 3 + left.value + middle * 2 + right.value) & Mask;
+        }
+        for (let i = 0; i < floats.length; i = i + 1) {
+            let (a, b, c, d, e) = floats[i];
+            if (a + 1.0 == e && (b as float64) == a * 2.0 && d) {
+                sum = (sum * 3 + c) & Mask;
+            }
+        }
+        for (let i = 0; i < eights.length; i = i + 1) {
+            sum = (sum * 3 + eights[i][0] + eights[i][7] * 2 + nines[i][8]) & Mask;
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let sum = fill(300);
+        if (args.length > 0) {
+            console.print_line(sum.to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

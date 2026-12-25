@@ -137,6 +137,8 @@ struct Step {
     // AllocObject, Append: the uses that are the helper's arguments (the
     // write-back's values follow them).
     std::uint32_t arguments = 0;
+    // Append of an aggregate element: its words, the arguments after the list.
+    std::uint32_t words = 0;
     // AllocObject, Append inside inlined code: the slow path stores the
     // values of every level of `state` (its state uses) and materializes the
     // frames instead of writing the physical frame back.

@@ -6,6 +6,7 @@
 #include "nvr/image.hpp"
 #include "tier2.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <compare>
 #include <cstddef>
@@ -181,7 +182,8 @@ enum class Op : std::uint8_t {
     // after the block's commit). operands[0] = C with the block's step.
     AllocObject,      // a new object of exits[aux] (layout: the exit's immediate; imm: its field count)
     Append,           // the list entry operands[1] (checked) gets operands[2]; extras: the helper's arguments; imm:
-                      // the list's declared element width in bytes
+                      // the list's declared element width in bytes. Without operands[2] it gets the aggregate
+                      // element whose words are the arguments after the list, at most max_append_words
     // Floats (design 7). Canon: operands[0] with a NaN of the value's format
     // (F32 or F64) replaced by the format's canonical quiet NaN; no other
     // value changes. Sqrt: the square root of the binary64 operands[0]
@@ -541,6 +543,17 @@ constexpr bool standard_variant(Variant variant) {
 // Widen uses the typed helper and globals are rescanned at every cut.
 constexpr bool inline_overwrites(Variant variant) {
     return standard_variant(variant) || concurrent_variant(variant) || task_variant(variant);
+}
+
+// The words of an aggregate element that Op::Append writes itself.
+inline constexpr std::size_t max_append_words = 8;
+
+// Whether an element of the list type `list` can hold a reference (RefWrite).
+inline bool appends_reference(const nvr::Image& image, std::uint32_t list) {
+    const auto reference = [&](std::uint32_t type) { return nvr::is_reference(image.types[type].kind); };
+    const auto* components = nvr::collection_components(image, list);
+    return components != nullptr ? std::any_of(components->begin(), components->end(), reference)
+                                 : reference(image.types[list].reference);
 }
 
 // A fresh object and the new last element of a list have no old edge to log.
@@ -1363,5 +1376,9 @@ bool allocate_inline(Context& context, std::uint32_t layout, std::uint64_t field
 // (Context::heap_functions); `failed` is set when that fails (the status of
 // the context says how).
 bool append_inline(Context& context, std::uint64_t entry, std::uint64_t value, bool* failed = nullptr);
+// The same for the words of one aggregate element, which a list holds at eight
+// bytes each.
+bool append_words_inline(Context& context, std::uint64_t entry, std::span<const std::uint64_t> words,
+                         bool* failed = nullptr);
 
 } // namespace neura::nvm::tier3

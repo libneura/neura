@@ -626,10 +626,14 @@ private:
                 }
                 if (in.op == Op::Append) {
                     pointer(in.operands[1], "its list");
-                    operand_bits(in.operands[2], "the value");
+                    if (in.operands[2] != none) operand_bits(in.operands[2], "the value");
                 }
                 for (std::uint32_t j = 0; j < in.count; ++j) operand_bits(f_.extras[in.extra + j], "an argument");
-                if (in.aux >= f_.exits.size()) fail("V2", at(id) + " names an exit that does not exist");
+                if (in.aux >= f_.exits.size()) {
+                    fail("V2", at(id) + " names an exit that does not exist");
+                } else if (in.op == Op::Append) {
+                    append(id, in);
+                }
                 break;
             case Op::TextEqual:
                 pointer(in.operands[0], "its left text");
@@ -2117,6 +2121,31 @@ private:
             work.insert(work.end(), f_.blocks[b].preds.begin(), f_.blocks[b].preds.end());
         }
         return none;
+    }
+
+    // An append writes what its exit appends: one word of the width the list
+    // declares, or every word of an aggregate element at eight bytes each. A
+    // list that can hold references names the write as one.
+    void append(std::uint32_t id, const Inst& in) {
+        const auto& exit = *f_.exits[in.aux];
+        if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::AppendElement || exit.arguments.empty() ||
+            exit.arguments[0].type >= image_.types.size() ||
+            image_.types[exit.arguments[0].type].kind != nvr::TypeKind::List) {
+            return fail("V2", at(id) + " is an append whose exit appends to no list");
+        }
+        const auto list = exit.arguments[0].type;
+        const auto* components = nvr::collection_components(image_, list);
+        if (in.operands[2] != none) {
+            if (components != nullptr) fail("V2", at(id) + " appends one word to a list of aggregates");
+        } else if (components == nullptr || components->empty() || components->size() > max_append_words) {
+            fail("V2", at(id) + " appends words to a list without such aggregates");
+        } else {
+            if (in.count != 1 + components->size()) fail("V2", at(id) + " does not append every word of its element");
+            if (in.imm != 8) fail("V2", at(id) + " appends the words of an aggregate at another width than eight bytes");
+        }
+        if (appends_reference(image_, list) && (in.flags & RefWrite) == 0) {
+            fail("V2", at(id) + " appends a reference without a barrier");
+        }
     }
 
     // --- V11: storage regions (NVR 1.7) ------------------------------------------------------

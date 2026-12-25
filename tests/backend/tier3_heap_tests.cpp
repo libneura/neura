@@ -460,7 +460,7 @@ NEURA_TEST(tier3, inline_allocations_and_appends_leave_the_heap_the_reference_le
     // held-entries.nra keeps entry pointers across the allocations and
     // appends (rule V6), whose slow paths collect while native code holds
     // them.
-    for (const std::string program : {"alloc.nra", "held-entries.nra"}) {
+    for (const std::string program : {"alloc.nra", "held-entries.nra", "append-elements.nra"}) {
     const auto image = build_program({backend_dir(environment) / "tier3" / program});
     for (const std::uint64_t cells : {std::uint64_t{1} << 26, std::uint64_t{700}, std::uint64_t{3000}}) {
         auto reference_limits = heap_limits(0);
@@ -853,6 +853,45 @@ NEURA_TEST(tier3, small_objects_after_a_copy_collect_where_the_reference_does) {
     });
 }
 
+// An append of an element of several words is one operation of native code up
+// to max_append_words, and the runtime's past it.
+NEURA_TEST(tier3, the_verifier_rejects_an_append_that_is_not_its_exits) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "append-elements.nra"});
+    nvm::TierCache cache(image, heap_options());
+    same_as_tier_0(image, cache, "elements", {"print"});
+    if (nvm::tier_ceiling() < 2) return;
+    std::set<std::uint32_t> made;
+    for (const auto* ir : native_functions(image, cache)) {
+        for (std::uint32_t b = 0; b < ir->blocks.size(); ++b) {
+            for (const auto id : ir->blocks[b].insts) {
+                const auto& in = ir->insts[id];
+                if (in.op != t3::Op::Append || in.operands[2] != t3::none) continue;
+                const auto words = in.count - 1;
+                if (!made.insert(words).second) continue;
+                check(t3::verify(image, *ir).empty(), "the program as it was made is well formed");
+                const auto rejects = [&](const std::string& what, const std::string& why,
+                                         const std::function<void(t3::Inst&)>& edit) {
+                    auto broken = *ir;
+                    edit(broken.insts[id]);
+                    const auto violations = t3::verify(image, broken);
+                    check(std::any_of(violations.begin(), violations.end(),
+                                      [&](const std::string& v) { return v.starts_with("V2") && v.find(why) != std::string::npos; }),
+                          "V2 rejects " + what + " of " + std::to_string(words) + " words");
+                };
+                rejects("an append that leaves out a word", "every word", [](t3::Inst& i) { --i.count; });
+                rejects("an append at four bytes", "another width", [](t3::Inst& i) { i.imm = 4; });
+                rejects("an append of one word", "one word to a list of aggregates",
+                        [&](t3::Inst& i) { i.operands[2] = ir->extras[i.extra + 1]; });
+                if ((in.flags & t3::RefWrite) != 0) {
+                    rejects("an append without a barrier", "without a barrier",
+                            [](t3::Inst& i) { i.flags &= static_cast<std::uint16_t>(~t3::RefWrite); });
+                }
+            }
+        }
+    }
+    check(made == std::set<std::uint32_t>{2, 3, 5, 8}, "appends of 2, 3, 5 and 8 words are native code's, one of 9 is not");
+}
+
 NEURA_TEST(tier3, the_verifier_rejects_a_copy_loop_that_is_not_one) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"});
     nvm::TierCache cache(image, heap_options());
@@ -983,6 +1022,48 @@ NEURA_TEST(tier3, the_fast_paths_change_a_heap_word_for_word_as_its_own_operatio
         check(fast.heap.check().empty(), "the fast heap is consistent after step " + std::to_string(i) + ": " + fast.heap.check());
     }
     check(made > 500, "most allocations took the fast path");
+    // The words of an aggregate element, of every count and at every distance
+    // from a full list: the reference grows it between the words.
+    static nvm::Heap* growing = nullptr;
+    growing = &fast.heap;
+    fast.context.heap_functions.grow_list = [](t3::Context*, void* entry) -> std::uint64_t {
+        growing->grow_list_entry(entry);
+        return 0;
+    };
+    const auto wide_list = [](Published& p) {
+        return p.heap.create(nvm::Heap::Builder::collection(nvm::EntryKind::List, 8, nvm::ElementWidth::W8));
+    };
+    for (std::size_t count = 1; count <= t3::max_append_words; ++count) {
+        const auto ref_wide = wide_list(reference);
+        const auto fast_wide = wide_list(fast);
+        for (std::uint64_t i = 0; i < 60; ++i) {
+            std::vector<std::uint64_t> words;
+            for (std::size_t k = 0; k < count; ++k) words.push_back(i * 100 + k);
+            const auto label = std::to_string(count) + " words, element " + std::to_string(i);
+            check(t3::append_words_inline(fast.context, fast.entry(fast_wide), words), label + ": the fast path");
+            reference.heap.append_words(reference.heap.find(ref_wide), words);
+            reference.live += count;
+            reference.peak = std::max(reference.peak, reference.live);
+            check(fast.words() == reference.words(), label + ": the heaps are the same");
+            check(fast.heap.check().empty(), label + ": " + fast.heap.check());
+        }
+        // They fit exactly when live + count == next.
+        const std::vector<std::uint64_t> words(count, 5);
+        const auto next = fast.next;
+        const auto before = fast.words();
+        fast.next = fast.live + count - 1;
+        check(!t3::append_words_inline(fast.context, fast.entry(fast_wide), words), "one cell too few");
+        fast.next = next;
+        check(fast.words() == before, "a fast path not taken changes nothing");
+        fast.next = fast.live + count;
+        check(t3::append_words_inline(fast.context, fast.entry(fast_wide), words), "as many cells as words");
+        fast.next = next;
+        reference.heap.append_words(reference.heap.find(ref_wide), words);
+        reference.live += count;
+        reference.peak = std::max(reference.peak, reference.live);
+        check(fast.words() == reference.words(), "the heaps are the same after an append that just fits");
+    }
+    fast.context.heap_functions.grow_list = nullptr;
     // At the threshold: 4 cells fit exactly when live + 4 == next.
     fast.next = fast.live + 4;
     reference.next = fast.next;

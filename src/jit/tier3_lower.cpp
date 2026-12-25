@@ -2068,7 +2068,7 @@ private:
             step.index = in.aux;
             step.state = in.state;
             step.ref_write = (in.flags & t3::RefWrite) != 0;
-            if (in.op == Op::Append) {
+            if (in.op == Op::Append && in.operands[2] != t3::none) {
                 // The value may not fit the storage unless its type fits the
                 // declared width (imm bytes), which the storage never is below.
                 const auto& type = f_.insts[in.operands[2]].type;
@@ -2079,7 +2079,8 @@ private:
             auto& made = out_.steps[inst.opcode];
             if (in.op == Op::Append) {
                 use(inst, 1);
-                use(inst, 2);
+                if (in.operands[2] != t3::none) use(inst, 2);
+                else made.words = in.count - 1;
             }
             for (std::uint32_t i = 0; i < in.count; ++i) inst.uses.push_back(any(vreg(f_.extras[in.extra + i])));
             made.arguments = in.count;

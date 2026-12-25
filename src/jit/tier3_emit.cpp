@@ -3969,6 +3969,7 @@ private:
     // below the collection threshold, the value fits the storage and the
     // list has room; then what append() and the count write.
     void append(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
+        if (step.words != 0) return append_words(inst, ia, step);
         namespace o3 = nvm::tier3::offsets;
         const auto e = gpr(ia.uses[0]);
         const auto v = gpr(ia.uses[1]);
@@ -4046,6 +4047,80 @@ private:
         dirty_row(e);
         if (step.ref_write) mark_old_dirty(e);
         count_cells(1, live, keep_live_ptr ? storage : scratch);
+        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), Imm32{1});
+        check_heap();
+        a_.bind(done);
+    }
+
+    // The append of an aggregate element (NVR 1.7): the same conditions for
+    // all its words, which the list holds at eight bytes each, so none widens
+    // it; then the words in order, as one change of the list's version.
+    void append_words(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
+        namespace o3 = nvm::tier3::offsets;
+        const auto e = gpr(ia.uses[0]);
+        const Gpr live{ia.temps_gpr.at(0)}, data{ia.temps_gpr.at(1)}, count{ia.temps_gpr.at(2)};
+        const auto words = step.words;
+        const auto slow = a_.label();
+        const auto done = a_.label();
+        slow_path(inst, ia, step, 1, slow, done, nullptr, live);
+        a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
+        a_.jcc(Cond::e, slow);
+        cells_fit(words, live, slow);
+        a_.test(S8, Mem::at(e, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::region_entry_flag()});
+        a_.jcc(Cond::ne, slow);
+        // The list grows as in append, until it has room for every word. A
+        // growth starts from the capacity alone, so the capacities are those
+        // of a list that grows between the words.
+        const auto retry = a_.label();
+        const auto grow = a_.label();
+        a_.bind(retry);
+        a_.mov(S64, count, Mem::at(e, static_cast<std::int32_t>(H::count_offset())));
+        a_.lea(S64, scratch, Mem::at(count, static_cast<std::int32_t>(words)));
+        a_.alu(Alu::cmp, S64, scratch, Mem::at(e, static_cast<std::int32_t>(H::list_capacity_offset())));
+        a_.jcc(Cond::a, grow);
+        cold_.push_back([this, grow, retry, e, words, inst, ia] {
+            a_.bind(grow);
+            // The call destroys the XMM registers, and a word may be in one.
+            std::vector<Xmm> kept;
+            for (std::uint32_t k = 0; k < words; ++k) {
+                if (in_register(ia.uses[2 + k]) && inst.uses[2 + k].vreg.cls == mir::RegClass::Xmm) {
+                    kept.push_back(xmm(ia.uses[2 + k]));
+                }
+            }
+            const auto room = static_cast<std::int32_t>((8 * kept.size() + 15) / 16 * 16);
+            if (room != 0) a_.alu(Alu::sub, S64, x64::rsp, Imm32{room});
+            for (std::size_t k = 0; k < kept.size(); ++k) {
+                a_.movs(Prec::dbl, Mem::at(x64::rsp, static_cast<std::int32_t>(8 * k)), kept[k]);
+            }
+            call_saving(o3::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
+            for (std::size_t k = 0; k < kept.size(); ++k) {
+                a_.movs(Prec::dbl, kept[k], Mem::at(x64::rsp, static_cast<std::int32_t>(8 * k)));
+            }
+            if (room != 0) a_.alu(Alu::add, S64, x64::rsp, Imm32{room});
+            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
+            a_.jcc(Cond::e, retry);
+            a_.jmp(exception_exit_);
+        });
+        a_.mov(S64, Mem::at(e, static_cast<std::int32_t>(H::count_offset())), scratch);
+        a_.mov(S64, data, Mem::at(e, static_cast<std::int32_t>(H::data_offset())));
+        a_.lea(S64, data, Mem::at(data, count, 8, 0));
+        // The uses are the entry, the list's handle and the words.
+        for (std::uint32_t k = 0; k < words; ++k) {
+            const auto& location = ia.uses[2 + k];
+            const auto to = Mem::at(data, static_cast<std::int32_t>(8 * k));
+            if (in_register(location) && inst.uses[2 + k].vreg.cls == mir::RegClass::Xmm) {
+                a_.movs(Prec::dbl, to, xmm(location));
+            } else if (in_register(location)) {
+                a_.mov(S64, to, gpr(location));
+            } else {
+                a_.mov(S64, scratch, memory(location));
+                a_.mov(S64, to, scratch);
+            }
+        }
+        a_.alu(Alu::add, S64, Mem::at(e, static_cast<std::int32_t>(H::list_version_offset())), Imm32{1});
+        dirty_row(e);
+        if (step.ref_write) mark_old_dirty(e);
+        count_cells(words, live);
         if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), Imm32{1});
         check_heap();
         a_.bind(done);

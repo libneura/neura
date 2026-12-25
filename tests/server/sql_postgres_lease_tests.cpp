@@ -1647,8 +1647,12 @@ void test_batches_that_do_not_run(Fixture& f) {
                 check(client.begin(lease).ok, "begin");
                 if (begun) check(client.execute(lease, first).ok, "a statement before the deadline");
                 std::this_thread::sleep_for(320ms);
+                f.relay.arm(Fault::Replace, "ROLLBACK", "SELECT 1");
                 const auto answer = client.batch(lease, {second}, commit);
                 check(answer.code == host_error::timed_out && answer.failed == -1, "a batch after the deadline: " + answer.outcome());
+                // The connection's end is the rollback: no time is left to wait for the answer to one.
+                const bool rolled_back = f.relay.disarm();
+                if (commit) check(!rolled_back, "a ROLLBACK was sent after the deadline" + label);
                 client.release(lease);
                 check_equal(stored(), "ok ", "the rows of a batch after the deadline" + label);
             }

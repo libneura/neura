@@ -176,8 +176,27 @@ NEURA_TEST(reference, library_tests_match_the_evaluator) {
         backend::ConversionOptions options;
         options.entries = tests;
         auto image = nvr::load(nvr::encode(backend::convert(optimized, options).image));
+        // The NVM run binds the console alone. An image that imports another
+        // host service, such as Std.App's server services, cannot bind there,
+        // so none of its tests is compared, and the evaluator need not run.
+        nvm::StringSink sink;
+        nvm::ConsoleWriteLine console(sink);
+        nvm::HostRegistry registry;
+        registry.add(console);
+        std::optional<nvm::Bindings> bindings;
+        try {
+            bindings.emplace(nvm::bind(image, registry));
+        } catch (const nvm::BindError& error) {
+            const std::string reason = "the image imports a host service other than the console";
+            not_compared[reason] += tests.size();
+            first_of.emplace(reason, label + ": " + error.what());
+        }
         const auto evaluator_started = now();
         preparation = evaluator_started - lowered;
+        if (!bindings) {
+            report();
+            continue;
+        }
         Evaluator evaluator(program, limits);
         bool initialized = true;
         for (const auto& outcome : evaluator.initialize()) {
@@ -193,12 +212,6 @@ NEURA_TEST(reference, library_tests_match_the_evaluator) {
             continue;
         }
 
-        nvm::StringSink sink;
-        nvm::ConsoleWriteLine console(sink);
-        nvm::HostRegistry registry;
-        registry.add(console);
-        std::optional<nvm::Bindings> bindings;
-        std::optional<std::string> bind_error;
         std::optional<nvm::TierCache> tiers;
         nvm::RunLimits runtime_limits;
         for (std::size_t i = 0; i < tests.size(); ++i) {
@@ -217,24 +230,7 @@ NEURA_TEST(reference, library_tests_match_the_evaluator) {
                 ++not_compared["an effect other than a console line"];
                 continue;
             }
-            // The NVM run binds the console alone. An image that imports another
-            // host service, such as Std.App's server services, cannot bind there,
-            // so its tests are not compared.
             const auto nvm_started = now();
-            if (!bindings && !bind_error) {
-                try {
-                    bindings.emplace(nvm::bind(image, registry));
-                } catch (const nvm::BindError& error) {
-                    bind_error = error.what();
-                }
-            }
-            if (bind_error) {
-                execution += now() - nvm_started;
-                const std::string reason = "the image imports a host service other than the console";
-                ++not_compared[reason];
-                first_of.emplace(reason, name + ": " + *bind_error);
-                continue;
-            }
             // Like neura test, reuse the image's tier proofs and code while
             // giving every entry a fresh execution and empty console sink.
             if (!tiers && nvm::tier_ceiling() >= 1) {

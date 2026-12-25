@@ -976,19 +976,26 @@ public:
                 }
                 const std::size_t begin = page == keep_page ? static_cast<std::size_t>((keep_through & page_mask) + 1) : 0;
                 const std::size_t end = page == last_page ? static_cast<std::size_t>((last & page_mask) + 1) : page_size;
+                // As in sweep_marked_pages(): the address of a regular
+                // entry says which list its block goes to.
+                const bool by_address = Blocks::pooled && !stored->irregular && !widened_array_;
                 for (std::size_t index = begin; index < end; ++index) {
                     if (auto* item = stored->entries[index]) {
 #ifndef NEURA_WASM_RUNTIME
                         if (track_gc_writes_) stored->forget(item);
 #endif
                         stored->leave(item);
-                        dispose(std::exchange(stored->entries[index], nullptr),
-                                [&](void* block, std::size_t bytes) { freed.add(block, bytes); });
+                        stored->entries[index] = nullptr;
+                        if (by_address && freed.add_entry(item)) continue;
+                        dispose(item, [&](void* block, std::size_t bytes) { freed.add(block, bytes); });
                     }
                 }
 #ifndef NEURA_WASM_RUNTIME
-                stored->marks.fill(0);
-                stored->marked = 0;
+                // Each mark counts in `marked` (mark_in_page()).
+                if (stored->marked != 0) {
+                    stored->marks.fill(0);
+                    stored->marked = 0;
+                }
 #endif
             }
             blocks_.native.last = keep_through;
@@ -2566,6 +2573,8 @@ private:
         // whatever cache they are.
         class FreeRuns {
         public:
+            FreeRuns() noexcept { ends_[0] = nullptr; }
+
             // Frees an entry's block, whose address is all this reads,
             // unless it is a list's: false then.
             bool add_entry(void* block) noexcept {
@@ -2585,21 +2594,25 @@ private:
 
             // Puts the runs in front of the free lists `free`.
             void flush(std::array<void*, allocator_class_count>& free) noexcept {
-                for (std::size_t c = 0; c < allocator_class_count; ++c) {
-                    if (!starts_[c]) continue;
+                for (; open_ != 0; open_ &= open_ - 1) {
+                    const auto c = static_cast<std::size_t>(std::countr_zero(open_));
                     finish(c);
                     link(tails_[c], free[c]);
-                    free[c] = std::exchange(heads_[c], nullptr);
-                    starts_[c] = ends_[c] = tails_[c] = nullptr;
+                    free[c] = heads_[c];
                 }
                 last_ = 0;
+                ends_[0] = nullptr;
             }
 
         private:
             void add_in(void* block, std::size_t c) noexcept {
                 auto* start = static_cast<unsigned char*>(block);
-                if (start != ends_[c]) {
-                    if (starts_[c]) finish(c);
+                if (((open_ >> c) & 1U) == 0) {
+                    open_ |= std::uint64_t{1} << c;
+                    tails_[c] = nullptr;
+                    starts_[c] = start;
+                } else if (start != ends_[c]) {
+                    finish(c);
                     starts_[c] = start;
                 }
                 ends_[c] = start + sizes[c];
@@ -2625,9 +2638,14 @@ private:
                 poison(run, sizeof(void*));
             }
 
-            std::array<unsigned char*, allocator_class_count> starts_{}, ends_{}, tails_{};
-            std::array<void*, allocator_class_count> heads_{};
+            // The classes with a run. The other classes' places in the
+            // arrays hold nothing, so a sweep that frees a few blocks does
+            // not clear them all; only ends_[last_] is always readable.
+            std::uint64_t open_ = 0;
+            static_assert(allocator_class_count <= 64);
             std::size_t last_ = 0;
+            std::array<unsigned char*, allocator_class_count> starts_, ends_, tails_;
+            std::array<void*, allocator_class_count> heads_;
         };
 
         // The runs one sweep frees, for the lists of `blocks`.

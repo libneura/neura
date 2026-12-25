@@ -2355,7 +2355,8 @@ def test_record_replay(args, image):
         directory.mkdir()
         host = Host(args, image, "--record-dir", str(directory), "--no-startup-check", "--ready-workers", "0")
         try:
-            request(host.port, method, path, body=body)
+            status, _, _ = request(host.port, method, path, body=body)
+            check(status == (201 if method == "POST" else 200), f"a {method} with the body {body!r}: {status}")
         finally:
             host.stop()
         traces = list(directory.glob("*.trace"))

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <limits>
 
 namespace neura::testing {
@@ -90,10 +91,12 @@ void check_step_split(const nvr::Image& image, nvm::RunLimits limits, const std:
 } // namespace
 
 NEURA_TEST(fleet, step_split_matches_advance) {
-    for (const auto& item : image_corpus(environment)) {
+    const auto& corpus = image_corpus(environment);
+    each_at_once(corpus.size(), [&](std::size_t index) {
+        const auto& item = corpus[index];
         const auto image = nvr::load(item.bytes);
         check_step_split(image, graph_test_limits(item), item.label);
-    }
+    });
 
     // The corpus includes language arithmetic traps. Add a graph arithmetic
     // overflow as well so the manual loop reaches fail_step explicitly.
@@ -204,11 +207,12 @@ std::vector<std::uint64_t> check_corpus_fleet(const nvr::Image& image, nvm::RunL
 NEURA_TEST(fleet, corpus_matches_serial_runs) {
     const auto& corpus = image_corpus(environment);
     check(!corpus.empty(), "fleet corpus is populated");
-    std::size_t entries = 0;
-    std::uint64_t evaluated = 0;
-    for (const auto& item : corpus) {
+    std::atomic<std::size_t> entries = 0;
+    std::atomic<std::uint64_t> evaluated = 0;
+    each_at_once(corpus.size(), [&](std::size_t index) {
+        const auto& item = corpus[index];
         const auto image = nvr::load(item.bytes);
-        if (image.entry == nvr::absent) continue;
+        if (image.entry == nvr::absent) return;
         ++entries;
         const auto limits = fleet_corpus_limits(item);
         const auto reference = capture_serial_members(image, limits);
@@ -222,7 +226,7 @@ NEURA_TEST(fleet, corpus_matches_serial_runs) {
                 evaluated += model.statistics().evaluated;
             }
         }
-    }
+    });
     check(entries != 0 && evaluated != 0, "fleet corpus ran entry points and evaluated device jobs");
 }
 

@@ -55,21 +55,16 @@ void ZygoteClient::stop() { control_ = -1; }
 
 #ifdef __linux__
 #include "nvm/tier1.hpp"
+#include "server/huge_segments.hpp"
 #include "server/worker_arena.hpp"
 
-#include <dirent.h>
-#include <link.h>
 #include <sched.h>
-#include <sys/mman.h>
 #ifdef __GLIBC__
 #include <malloc.h>
 #endif
 
 #include <cstdint>
 #include <cstdlib>
-#include <fstream>
-#include <set>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -112,121 +107,6 @@ void release_free_memory() {
     void* volatile block = std::malloc(std::size_t{1} << 20); // Volatile, or the compiler drops the pair.
     std::free(block);
 #endif
-}
-// Whether this build runs under a sanitizer, whose reports find a function
-// by the file that maps its address.
-#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
-constexpr bool sanitized_build = true;
-#elif defined(__has_feature)
-#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
-constexpr bool sanitized_build = true;
-#else
-constexpr bool sanitized_build = false;
-#endif
-#else
-constexpr bool sanitized_build = false;
-#endif
-
-bool single_threaded() {
-    DIR* tasks = ::opendir("/proc/self/task");
-    if (tasks == nullptr) return false;
-    int count = 0;
-    while (const dirent* entry = ::readdir(tasks)) {
-        if (entry->d_name[0] != '.') ++count;
-    }
-    ::closedir(tasks);
-    return count == 1;
-}
-
-// The loaded objects by the path /proc/self/maps names them with: their
-// real path, as a library may be loaded through a symbolic link.
-int add_object_path(dl_phdr_info* info, std::size_t, void* data) {
-    if (info->dlpi_name == nullptr || info->dlpi_name[0] != '/') return 0;
-    if (char* real = ::realpath(info->dlpi_name, nullptr)) {
-        static_cast<std::set<std::string>*>(data)->insert(real);
-        std::free(real);
-    }
-    return 0;
-}
-
-// Replaces the 2 MiB pages of code within [start, end) with anonymous huge
-// pages at the same address, with the same contents and protection. Leaves
-// a range as it was when a step fails.
-void copy_to_huge_pages(std::uintptr_t start, std::uintptr_t end) {
-    constexpr std::uintptr_t huge = std::uintptr_t{2} << 20;
-    start = (start + huge - 1) & ~(huge - 1);
-    end &= ~(huge - 1);
-    if (start >= end) return;
-    const auto length = end - start;
-    void* reserved = ::mmap(nullptr, length + huge, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (reserved == MAP_FAILED) return;
-    const auto base = reinterpret_cast<std::uintptr_t>(reserved);
-    const auto copy = (base + huge - 1) & ~(huge - 1);
-    if (copy > base) ::munmap(reserved, copy - base);
-    if (base + huge > copy) ::munmap(reinterpret_cast<void*>(copy + length), base + huge - copy);
-    auto* target = reinterpret_cast<void*>(copy);
-    if (::madvise(target, length, MADV_HUGEPAGE) != 0) {
-        ::munmap(target, length);
-        return;
-    }
-    std::memcpy(target, reinterpret_cast<const void*>(start), length);
-    if (::mprotect(target, length, PROT_READ | PROT_EXEC) != 0 ||
-        ::mremap(target, length, length, MREMAP_MAYMOVE | MREMAP_FIXED, reinterpret_cast<void*>(start)) == MAP_FAILED) {
-        ::munmap(target, length);
-    }
-}
-
-// A forked process shares its parent's anonymous memory through the page
-// tables that fork copies, but maps a file's pages anew, with a page fault
-// near each place it first reads. A worker runs code from about sixty
-// places in the runtime library alone, at about 2 us a fault, a tenth of
-// the cost of an isolated request. Fork copies a huge page of anonymous
-// memory with one entry, where 4 KiB pages would cost it more than the
-// faults they save. So copy the whole 2 MiB pages within the zygote's code
-// into anonymous huge pages, which every worker then starts with mapped.
-// They stay shared, as nothing writes them. The parts of the code outside
-// such pages, and the libraries too small to hold one, stay mapped from
-// their files.
-//
-// Profilers and sanitizers name a function by the file mapped at its
-// address, which the copy does not have. A sanitizer build keeps the files,
-// and so does a zygote started with NEURA_ZYGOTE_FILE_CODE=1, for a profile.
-void map_code_in_huge_pages() {
-    if (sanitized_build) return;
-    if (const char* keep = std::getenv("NEURA_ZYGOTE_FILE_CODE"); keep != nullptr && std::string_view(keep) == "1") return;
-    // Another thread could be running code while its pages move.
-    if (!single_threaded()) return;
-    // Without huge pages, fork would copy an entry for each 4 KiB page.
-    {
-        std::ifstream setting("/sys/kernel/mm/transparent_hugepage/enabled");
-        std::string modes;
-        std::getline(setting, modes);
-        if (modes.empty() || modes.find("[never]") != std::string::npos) return;
-    }
-    std::set<std::string> objects;
-    ::dl_iterate_phdr(add_object_path, &objects);
-    if (char* executable = ::realpath("/proc/self/exe", nullptr)) {
-        objects.insert(executable);
-        std::free(executable);
-    }
-    std::vector<std::pair<std::uintptr_t, std::uintptr_t>> ranges;
-    {
-        std::ifstream maps("/proc/self/maps");
-        std::string line;
-        while (std::getline(maps, line)) {
-            std::istringstream fields(line);
-            std::string span, permissions, offset, device, inode, path;
-            fields >> span >> permissions >> offset >> device >> inode;
-            std::getline(fields >> std::ws, path);
-            if (permissions != "r-xp" || inode == "0" || !objects.contains(path)) continue;
-            const auto dash = span.find('-');
-            if (dash == std::string::npos) continue;
-            ranges.emplace_back(std::stoull(span.substr(0, dash), nullptr, 16),
-                                std::stoull(span.substr(dash + 1), nullptr, 16));
-        }
-    }
-    // Read the whole list before changing a mapping the list describes.
-    for (const auto& [start, end] : ranges) copy_to_huge_pages(start, end);
 }
 #endif // The helpers serve the Linux zygote only.
 
@@ -292,7 +172,7 @@ int run_worker_zygote(const WorkerOptions& options) {
         std::cerr << "neura-server-host: worker zygote: " << error.what() << '\n';
         return 70;
     }
-    map_code_in_huge_pages();
+    (void)map_segments_in_huge_pages();
     release_free_memory();
     const unsigned char loaded = 'R';
     if (!send_all(control, &loaded, 1)) return 70;

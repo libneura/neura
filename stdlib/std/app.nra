@@ -399,8 +399,7 @@ export let App = module (
 
     /// @brief A response with the given content type and text body.
     let typed = func(status: int, content_type: string, content: string) -> Response {
-        last fields: List<(string, string)> = new;
-        fields.append(("Content-Type", content_type));
+        last fields: List<(string, string)> = new([("Content-Type", content_type)]);
         return new Response(status, fields, strings.to_bytes(content));
     };
 
@@ -478,7 +477,14 @@ export let App = module (
                     last none: List<uint8> = new;
                     last request = new Request(assigned[2], assigned[3], pairs_of(assigned[4]), none, assigned[6],
                         assigned[7], assigned[1]);
-                    return answer(handler.handle(request, new BodyReader()));
+                    match (handler.handle(request, new BodyReader())) {
+                        Result.Ok(response) => {
+                            return send(response);
+                        },
+                        Result.Err(problem) => {
+                            return refuse(problem);
+                        },
+                    }
                 },
             }
             return bytes.ok();
@@ -510,7 +516,7 @@ export let App = module (
             if (assigned[0] == 2 as uint32) {
                 return send(empty(204));
             }
-            last body = read_all(assigned[5]);
+            last body = if (assigned[5] == 0) Result<List<uint8>>.Ok(new) else read_all(assigned[5]);
             match (body) {
                 Result.Err(problem) => {
                     return Result<Unit>.Err(problem);
@@ -518,33 +524,29 @@ export let App = module (
                 Result.Ok(content) => {
                     last request = new Request(assigned[2], assigned[3], pairs_of(assigned[4]), content, assigned[6],
                         assigned[7], assigned[1]);
-                    return answer(handler.handle(request));
+                    match (handler.handle(request)) {
+                        Result.Ok(response) => {
+                            return send(response);
+                        },
+                        Result.Err(problem) => {
+                            return refuse(problem);
+                        },
+                    }
                 },
             }
             return bytes.ok();
         };
 
-        /// @brief Sends a handler's response, or 500 for its error.
-        const answer = func(outcome: Result<Response>) -> Result<Unit> {
-            match (outcome) {
-                Result.Ok(response) => {
-                    return send(response);
-                },
-                Result.Err(problem) => {
-                    log(LogLevel.Error, "handler failed: " + errors.message(problem));
-                    return send(json(500, "{\"error\":\"internal\"}"));
-                },
-            }
-            return bytes.ok();
+        /// @brief Logs a handler's error and answers 500 for it.
+        const refuse = func(problem: errors.Error) -> Result<Unit> {
+            log(LogLevel.Error, "handler failed: " + errors.message(problem));
+            return send(json(500, "{\"error\":\"internal\"}"));
         };
 
-        /// @brief The whole request body of `length` bytes, or -1 for a length that is not known in advance. A request
-        /// without a body asks the host for nothing.
+        /// @brief The whole request body of `length` bytes, or -1 for a length that is not known in advance; not
+        /// called for a request without a body, so that one asks the host for nothing.
         const read_all = func(length: int64) -> Result<List<uint8>> {
             last collected: List<uint8> = new;
-            if (length == 0) {
-                return Result<List<uint8>>.Ok(collected);
-            }
             let wanted = 65536;
             if (length > 0 && length <= 1048576) {
                 wanted = length as int;

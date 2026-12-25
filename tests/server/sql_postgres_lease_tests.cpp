@@ -23,6 +23,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -1725,11 +1726,23 @@ void test_large_batches(Fixture& f) {
         statements.push_back("SELECT 1 /* " + std::string(900000, 'x') + " */");
         counts += ",0";
     }
+    const auto peak = [] {
+        rusage usage{};
+        ::getrusage(RUSAGE_SELF, &usage);
+#ifdef __APPLE__
+        return usage.ru_maxrss / 1024;
+#else
+        return usage.ru_maxrss;
+#endif
+    };
     for (const bool commit : {false, true}) {
+        const auto before = peak();
         Client client(f.direct, false);
         const auto lease = client.acquire(for_transaction);
         check(client.begin(lease).ok, "begin");
         check_equal(client.batch(lease, statements, commit).outcome(), "ok " + counts, "a large batch");
+        const auto grown = (peak() - before) / 1024;
+        check(grown < 100, "a large batch takes " + std::to_string(grown) + " MiB");
     }
     statements[0] = "SELECT pg_sleep(20)";
     for (const bool cancelled : {false, true}) {

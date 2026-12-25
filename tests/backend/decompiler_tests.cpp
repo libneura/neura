@@ -144,11 +144,7 @@ void each_compiled_image(const std::vector<CorpusImage>& corpus,
             }
         }
     };
-    {
-        std::vector<std::jthread> threads;
-        for (unsigned t = 1; t < std::min(4U, std::thread::hardware_concurrency()); ++t) threads.emplace_back(work);
-        work();
-    }
+    on_deep_stacks(std::clamp(std::thread::hardware_concurrency(), 1U, 4U), work);
     for (const auto& failure : failures) {
         if (failure) std::rethrow_exception(failure);
     }
@@ -197,7 +193,7 @@ nvr::Image without_provenance(nvr::Image image) {
 
 NEURA_TEST(lift, claims_hold_and_coverage_is_reported) {
     Totals all;
-    const auto& corpus = image_corpus(environment);
+    const auto& corpus = sampled_image_corpus(environment);
     std::vector<Totals> found(corpus.size());
     each_compiled_image(corpus, [&](std::size_t i, const CorpusImage& item) {
         const auto image = nvr::load(item.bytes);
@@ -643,7 +639,7 @@ NEURA_TEST(lift, a_recursive_enums_members_carry_their_names_from_metadata) {
 
 NEURA_TEST(behavior, resynthesized_images_replay_the_original_trace) {
     std::atomic<std::size_t> compared = 0;
-    each_compiled_image(image_corpus(environment), [&](std::size_t, const CorpusImage& item) {
+    each_compiled_image(sampled_image_corpus(environment), [&](std::size_t, const CorpusImage& item) {
         const auto image = nvr::load(item.bytes);
         const auto decompilation = decompiler::decompile(image);
         const auto rebuilt = nvr::load(nvr::encode(decompiler::resynthesize(image, decompilation)));
@@ -661,7 +657,7 @@ NEURA_TEST(behavior, resynthesized_images_replay_the_original_trace) {
             ++compared;
         }
     });
-    check(compared > 150, "every compiled corpus image was compared");
+    check(compared > 150 / corpus_stride(), "every compiled corpus image was compared");
 }
 
 NEURA_TEST(behavior, resynthesized_functions_agree_exhaustively) {

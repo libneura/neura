@@ -44,6 +44,14 @@ void prepared_detached_receipt_matrix(const server::worker::PreparedMuxImage& im
             std::this_thread::sleep_for(1ms);
         demand(child.relay.retired == count, "detached request never physically retired through NWM2");
     };
+    // A responder gives its place in the mailbox back after its client has read
+    // the reply. A request that needs that place starts only once it is free.
+    const auto detached = [&](const Child& child, std::size_t held = 0) {
+        const auto deadline = server::worker::Clock::now() + 2s;
+        while (child.mailbox->active() > held && server::worker::Clock::now() < deadline)
+            std::this_thread::sleep_for(1ms);
+        demand(child.mailbox->active() == held, "an answered request kept its place in the mailbox");
+    };
 
     {
         Child child(image);
@@ -55,11 +63,13 @@ void prepared_detached_receipt_matrix(const server::worker::PreparedMuxImage& im
         demand(tcp::reply(held.value) == Outcome{504, {}},
                "deadline converted a previously queued completion into a response");
         retired_by(child, 2);
+        detached(child);
         {
             auto next = start(child, "/?external-reuse");
             demand(tcp::reply(next.value) == Outcome{200, "external-reuse:12"},
                    "stale deadline receipt changed state or stole the only physical slot");
         }
+        detached(child);
         {
             auto reset = start(child, "/?external-hold", 4s);
             auto peer = start(child, "/?external-witness", 3s);
@@ -70,6 +80,7 @@ void prepared_detached_receipt_matrix(const server::worker::PreparedMuxImage& im
                    "could not reset the live held HTTP connection");
         }
         retired_by(child, 5);
+        detached(child);
         auto tail = start(child, "/?external-reuse-after-reset");
         demand(tcp::reply(tail.value) == Outcome{200, "external-reuse-after-reset:14"},
                "disconnect let a stale queued child completion reach reused scope");
@@ -102,6 +113,7 @@ void prepared_detached_receipt_matrix(const server::worker::PreparedMuxImage& im
         auto witness = start(doomed, "/?external-witness", 3s);
         demand(tcp::reply(witness.value) == Outcome{200, "external-witness:11"},
                "child-loss control did not prove a real queued receipt before fault");
+        detached(doomed, 1);
         auto trigger = start(doomed, "/?trap");
         demand(tcp::reply(trigger.value).first == 502, "trapped request escaped the failed authenticated child");
         // Observe the reaping edge without stealing waitpid from the owner

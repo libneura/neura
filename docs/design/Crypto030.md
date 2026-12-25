@@ -46,7 +46,8 @@ Neura has interfaces with type parameters but no value parameters, and a class c
 | cSHAKE128/256, TupleHash128/256 and their XOFs (2.3) | KAT | every sample of NIST's SP 800-185 example files (4 cSHAKE, 12 TupleHash) | implemented |
 | TurboSHAKE128/256 (2.3) | KAT | RFC 9861 section 5 (cases up to 17^3 bytes, all domain bytes given) | implemented |
 | BLAKE3 hash, keyed hash, derive_key, XOF (2.3) | KAT | official `test_vectors.json` at commit 657284b1, all 24 inputs up to 4097 bytes, 131 output bytes per mode | implemented; serial |
-| Multi-threaded SIMD BLAKE3, SHA-NI/AVX-512 acceleration (2.3) | not provided | the serial code gives the same results | not provided by this runtime |
+| SHA-NI for SHA-256 (2.3) | KAT | `kernels-digest` runs the portable and the SHA-NI compressor against an independent reference | implemented; the portable code where the processor has no SHA-NI |
+| Multi-threaded SIMD BLAKE3, AVX-512 acceleration, SHA-NI for other digests (2.3) | not provided | the serial code gives the same results | not provided by this runtime |
 | `MerkleTree<H>` with inclusion and consistency proofs (2.3) | logic | independent Python reference of RFC 6962 section 2.1 (`gen-merkle.py`), sizes 0 to 13, SHA-256 and SHA3-256; verification against tampered proofs | implemented |
 | HMAC over every hash: SHA-2 and SHA-3 (2.4) | KAT | Python `hmac`: 5 key and message shapes per digest (keys shorter than, equal to and longer than the block) | implemented |
 | KMAC128/256 and KMACXOF (2.4) | KAT | every NIST SP 800-185 KMAC and KMACXOF sample, and 8 `openssl mac` cases | implemented |

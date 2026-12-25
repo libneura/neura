@@ -265,13 +265,21 @@ private:
         return local;
     }
     std::map<SymbolId, std::vector<std::uint64_t>> enum_ordinals_;
-    std::map<SymbolId, bool> guarded_enums_;
     std::map<SymbolId, std::uint64_t> variant_ordinals_;
+    std::map<SymbolId, bool> guarded_enums_;
 
     bool stable_local(const IrNode& load) const {
         return load.op == IrOp::Load && load.operands.empty() && valid(load.symbol) &&
                symbol(load.symbol).kind == SymbolKind::Local && symbol(load.symbol).constant &&
                !deferred_binding(symbol(load.symbol));
+    }
+
+    // A variant's ordinal, read from the table once: the program does not
+    // change while it is verified.
+    std::uint64_t ordinal_of(SymbolId variant) {
+        const auto [found, added] = variant_ordinals_.try_emplace(variant, 0);
+        if (added) found->second = static_cast<std::uint64_t>(enum_ordinal(program_, variant));
+        return found->second;
     }
 
     const std::vector<std::uint64_t>& ordinals_of(SymbolId enumeration) {
@@ -280,14 +288,8 @@ private:
         std::vector<std::uint64_t> result;
         for (SymbolId id = 0; id < program_.symbols.size(); ++id)
             if (program_.symbols[id].kind == SymbolKind::Variant && program_.symbols[id].owner == enumeration)
-                result.push_back(result.size());
+                result.push_back(static_cast<std::uint64_t>(enum_ordinal(program_, id)));
         return enum_ordinals_.emplace(enumeration, std::move(result)).first->second;
-    }
-
-    std::uint64_t ordinal_of(SymbolId variant) {
-        const auto [found, added] = variant_ordinals_.try_emplace(variant, 0);
-        if (added) found->second = static_cast<std::uint64_t>(enum_ordinal(program_, variant));
-        return found->second;
     }
 
     // Whether a projection of the enum must be selected by a test of its

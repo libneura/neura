@@ -68,6 +68,18 @@ struct CorpusImage {
 // fixtures. Built once per process.
 const std::vector<CorpusImage>& image_corpus(const Environment& environment);
 
+// NEURA_TEST_CORPUS_STRIDE=n, a number from 1 to 16, or 1 without it. The
+// address sanitizer job sets it: there the tests that take longest over the
+// corpus (the decompiler's trace replay and lift claims, and the placement
+// tests) take longer than a CI job may run.
+std::size_t corpus_stride();
+
+// The corpus for those tests: every image, or with a stride n every n-th
+// compiled image and every hand-assembled fixture. A program's four builds
+// are neighbours, so a stride that is not a multiple of two takes a different
+// build of each program it reaches.
+const std::vector<CorpusImage>& sampled_image_corpus(const Environment& environment);
+
 struct Captured {
     nvm::RunResult result;
     std::string output;

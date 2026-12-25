@@ -7,10 +7,122 @@
 
 #include <algorithm>
 #include <bit>
+#include <iterator>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <sstream>
+
+namespace neura::nvm::tier3::detail {
+
+// Phis that feed one another and take one value `c` from outside are all
+// `c`: inlining carries a caller's value round a callee's loops through such
+// webs, and a frame may name any member of one. This holds for the latest
+// `c`, also when a loop defines `c` again: `c` dominates every phi of the
+// web, and each phi dominates the edges that carry it on. A path that ran
+// `c` again after a phi and then used the phi, or carried it on, without
+// running the phi again would reach that use around the phi.
+//
+// So the phis are taken in strongly connected groups, the ones a group reads
+// first. A group with two values from outside is no single value: its phis
+// that read outside stand for themselves, and the rest is looked at again
+// with them as values from outside.
+std::vector<std::uint32_t> reference_values(const Function& f) {
+    const auto n = f.insts.size();
+    std::vector<std::uint32_t> value(n);
+    std::iota(value.begin(), value.end(), 0U);
+    struct Group {
+        std::vector<std::uint32_t> phis;
+        bool connected = false;
+    };
+    std::vector<Group> pending(1);
+    for (const auto& block : f.blocks) {
+        for (const auto id : block.insts) {
+            if (f.insts[id].op == Op::Phi && f.insts[id].type.type == Type::Ref) pending.front().phis.push_back(id);
+        }
+    }
+    // The group a phi waits in; none once it is resolved.
+    std::vector<std::uint32_t> member(n, none);
+    std::vector<std::uint32_t> number(n, none);
+    std::vector<std::uint32_t> low(n, none);
+    const auto operands = [&](std::uint32_t phi) {
+        return std::span(f.extras).subspan(f.insts[phi].extra, f.insts[phi].count);
+    };
+    for (std::uint32_t tag = 0; !pending.empty(); ++tag) {
+        const auto group = std::move(pending.back());
+        pending.pop_back();
+        for (const auto phi : group.phis) member[phi] = tag;
+        if (group.connected) {
+            std::uint32_t only = none;
+            bool several = false;
+            std::vector<std::uint32_t> inner;
+            std::vector<std::uint32_t> edge;
+            for (const auto phi : group.phis) {
+                bool outside = false;
+                for (const auto operand : operands(phi)) {
+                    if (member[operand] == tag) continue;
+                    outside = true;
+                    several = several || (only != none && only != value[operand]);
+                    only = value[operand];
+                }
+                (outside ? edge : inner).push_back(phi);
+            }
+            if (!several) {
+                for (const auto phi : group.phis) {
+                    if (only != none) value[phi] = only;
+                    member[phi] = none;
+                }
+                continue;
+            }
+            for (const auto phi : edge) member[phi] = none;
+            if (!inner.empty()) pending.push_back({std::move(inner), false});
+            continue;
+        }
+        // Tarjan's algorithm, which finds a group after the ones it reads.
+        std::vector<Group> found;
+        std::vector<std::uint32_t> open;
+        std::vector<std::pair<std::uint32_t, std::size_t>> path;
+        std::uint32_t next = 0;
+        for (const auto phi : group.phis) number[phi] = none;
+        const auto enter = [&](std::uint32_t phi) {
+            number[phi] = low[phi] = next++;
+            open.push_back(phi);
+            path.emplace_back(phi, 0);
+        };
+        for (const auto first : group.phis) {
+            if (number[first] != none) continue;
+            enter(first);
+            while (!path.empty()) {
+                const auto phi = path.back().first;
+                const auto reads = operands(phi);
+                if (path.back().second < reads.size()) {
+                    const auto operand = reads[path.back().second++];
+                    if (member[operand] != tag) continue;
+                    if (number[operand] == none) enter(operand);
+                    else low[phi] = std::min(low[phi], number[operand]);
+                    continue;
+                }
+                path.pop_back();
+                if (!path.empty()) low[path.back().first] = std::min(low[path.back().first], low[phi]);
+                if (low[phi] != number[phi]) continue;
+                Group closed{{}, true};
+                while (true) {
+                    const auto last = open.back();
+                    open.pop_back();
+                    member[last] = none;
+                    closed.phis.push_back(last);
+                    if (last == phi) break;
+                }
+                found.push_back(std::move(closed));
+            }
+        }
+        std::move(found.rbegin(), found.rend(), std::back_inserter(pending));
+    }
+    return value;
+}
+
+} // namespace neura::nvm::tier3::detail
 
 namespace neura::nvm::tier3 {
 namespace {
@@ -47,6 +159,9 @@ bool has_value(Op op) {
     case Op::AllocObject:
     case Op::TextEqual:
     case Op::TextKernel:
+    case Op::TextRun:
+    case Op::RunCounter:
+    case Op::RunByte:
     case Op::FastOp:
     case Op::LoopBound: return true;
     default: return false;
@@ -107,7 +222,7 @@ bool needs_state(const Inst& in) {
 
 // An op that changes state outside the SSA values.
 bool effect(const Inst& in) {
-    if (heap_write(in.op)) return true;
+    if (heap_write(in.op) || in.op == Op::TextRun) return true;
     switch (in.op) {
     case Op::StateCall: return (in.flags & CheckReference) == 0;
     case Op::WriteBack:
@@ -123,7 +238,8 @@ bool effect(const Inst& in) {
 }
 
 // An op after which no check of the same image block may run (V5): the ones
-// that change what tier 1 would re-run.
+// that change what tier 1 would re-run. A TextRun is none: the states after it
+// are of a later arrival at its block (V15).
 bool commits(const Inst& in) {
     if (heap_write(in.op)) return true;
     switch (in.op) {
@@ -151,8 +267,8 @@ const char* name_of(Op op) {
                                   "loadelement", "loadversion", "loadglobal", "select", "storefield", "storeelement",
                                   "storeglobal", "widen", "allocobject", "append", "canon",     "sqrt",
                                   "resultword", "textequal", "textkernel", "fastop", "loopbound", "budgetheld",
-                                  "hostready", "frameenter", "frameleave"};
-    static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(Op::FrameLeave) + 1);
+                                  "hostready", "frameenter", "frameleave", "textrun", "runcounter", "runbyte"};
+    static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(Op::RunByte) + 1);
     return names[static_cast<int>(op)];
 }
 
@@ -203,6 +319,7 @@ public:
         regions();
         entries();
         frame_cells();
+        text_runs();
         return violations_;
     }
 
@@ -224,7 +341,7 @@ private:
         if (in.op == Op::Gather) {
             for (std::uint32_t i = 0; i < in.count; i += 2) visit(f_.extras[in.extra + i]);
         } else if (in.op == Op::Phi || in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call || fast_path(in.op) ||
-                   in.op == Op::Select || in.op == Op::Return) {
+                   in.op == Op::Select || in.op == Op::TextRun || in.op == Op::Return) {
             for (std::uint32_t i = 0; i < in.count; ++i) visit(f_.extras[in.extra + i]);
         }
     }
@@ -296,13 +413,15 @@ private:
                 }
             }
         }
-        // preds mirror succs.
-        std::vector<std::uint32_t> counted(f_.blocks.size(), 0);
-        for (const auto& block : f_.blocks) {
-            for (const auto s : block.succs) ++counted[s];
+        // preds mirror succs: the same blocks, each as often as it has an edge.
+        std::vector<std::vector<std::uint32_t>> incoming(f_.blocks.size());
+        for (std::uint32_t b = 0; b < f_.blocks.size(); ++b) {
+            for (const auto s : f_.blocks[b].succs) incoming[s].push_back(b);
         }
         for (std::uint32_t b = 0; b < f_.blocks.size(); ++b) {
-            if (counted[b] != f_.blocks[b].preds.size()) {
+            auto preds = f_.blocks[b].preds;
+            std::sort(preds.begin(), preds.end());
+            if (preds != incoming[b]) {
                 fail("V1", "block " + std::to_string(b) + " has predecessors that do not match the successor lists");
                 good = false;
             }
@@ -317,6 +436,16 @@ private:
             if (f_.insts[id].count != 0 &&
                 std::uint64_t{f_.insts[id].extra} + f_.insts[id].count > f_.extras.size()) {
                 fail("V1", "instruction " + std::to_string(id) + " has operands outside the operand table");
+                return false;
+            }
+        }
+        // A chain of callers ends, so that every later walk along one does.
+        std::vector<std::uint32_t> walk(f_.states.size(), none);
+        for (std::uint32_t first = 0; first < f_.states.size(); ++first) {
+            auto s = first;
+            for (; s < f_.states.size() && walk[s] == none; s = f_.states[s].caller) walk[s] = first;
+            if (s < f_.states.size() && walk[s] == first) {
+                fail("V1", "frame state " + std::to_string(s) + " is its own caller");
                 return false;
             }
         }
@@ -662,6 +791,56 @@ private:
                     fail("V2", at(id) + " takes a kernel counter that is not a 64-bit integer");
                 }
                 break;
+            case Op::TextRun: {
+                if (!inline_insertions(f_.variant)) fail("V2", at(id) + " bypasses the variant's required state helper");
+                // A narrower value, as a folded constant is, stands for itself
+                // zero-extended, as in a Phi.
+                const auto word = [&](std::uint32_t v) {
+                    return v != none && f_.insts[v].type.type == Type::Int && f_.insts[v].type.width <= 32;
+                };
+                const auto index = in.operands[2];
+                const auto end = in.operands[3];
+                if (in.operands[0] == none || f_.insts[in.operands[0]].type != ValueType{Type::Int, 64}) {
+                    fail("V2", at(id) + " takes a counter that is not a 64-bit integer");
+                }
+                if (in.type != ValueType{Type::Int, 32} || !word(index) || !word(end)) {
+                    fail("V2", at(id) + " runs over indices that are not integers of at most 32 bits");
+                }
+                if (in.count != 2) fail("V2", at(id) + " does not take a list and a text");
+                for (std::uint32_t j = 0; j < in.count; ++j) pointer(f_.extras[in.extra + j], "an entry");
+                const auto charge = run_charge(in.imm);
+                const auto steps = task_variant(f_.variant) ? packed::steps(charge) : charge;
+                const auto group = run_group(in.imm);
+                if (group == 0 || group > 8 || steps < 3 || charge > 0x7FFFFFFFU) {
+                    fail("V2", at(id) + " has a turn that is no loop's");
+                } else if (const auto batch = run_batch(in.imm); batch % group != 0 || batch == group) {
+                    fail("V2", at(id) + " has an append-run that is no loop's");
+                }
+                break;
+            }
+            case Op::RunCounter:
+            case Op::RunByte: {
+                const auto run = in.operands[in.op == Op::RunCounter ? 1 : 0];
+                const auto index = in.operands[in.op == Op::RunCounter ? 2 : 1];
+                if (run == none || f_.insts[run].op != Op::TextRun || index != f_.insts[run].operands[2]) {
+                    fail("V2", at(id) + " is not of a run and its index");
+                    break;
+                }
+                const auto& made = f_.insts[run];
+                if (in.op == Op::RunCounter) {
+                    if (in.type != ValueType{Type::Int, 64} || in.operands[0] != made.operands[0] || in.imm != made.imm) {
+                        fail("V2", at(id) + " does not count its run's turns");
+                    }
+                    break;
+                }
+                if (in.type != ValueType{Type::Int, 8} || made.count != 2 || in.operands[2] != f_.extras[made.extra + 1] ||
+                    byte_group(in.imm) != run_group(made.imm) || byte_place(in.imm) >= byte_group(in.imm) ||
+                    byte_batch(in.imm) != run_batch(made.imm)) {
+                    fail("V2", at(id) + " does not read its run's text");
+                }
+                operand_bits(in.operands[3], "the byte before");
+                break;
+            }
             case Op::Select:
                 integer_operand(in.operands[0], "its index");
                 for (std::uint32_t j = 0; j < in.count; ++j) operand_bits(f_.extras[in.extra + j], "a choice");
@@ -1296,11 +1475,13 @@ private:
         for (std::uint32_t b = 0; b < f_.blocks.size(); ++b) {
             if (!reachable(b)) continue;
             const auto& insts = f_.blocks[b].insts;
-            const auto points = live_after(live, b, [](const Inst& in) { return in.op == Op::Widen || safepoint(in); });
+            const auto points = live_after(
+                live, b, [](const Inst& in) { return in.op == Op::Widen || in.op == Op::TextRun || safepoint(in); });
             for (const auto& [k, after] : points) {
-                // A Widen moves the elements of an array or list: no data
-                // pointer read before it is used after it.
-                if (f_.insts[insts[k]].op == Op::Widen) {
+                // A Widen moves the elements of an array or list, a TextRun
+                // those of its list: no data pointer read before one is used
+                // after it.
+                if (f_.insts[insts[k]].op == Op::Widen || f_.insts[insts[k]].op == Op::TextRun) {
                     for (const auto v : after) {
                         if (f_.insts[v].op == Op::LoadData) {
                             fail("V6", "data pointer %" + std::to_string(v) + " is live across " + at(insts[k]));
@@ -1449,6 +1630,7 @@ private:
         // allocation, append or fast op needs its handle in a frame there.
         const auto entries = liveness([](const Inst& in) { return in.op == Op::Lookup; });
         const auto frame_slot = frame_slots();
+        const auto stands_for = detail::reference_values(f_);
         for (std::uint32_t b = 0; b < f_.blocks.size(); ++b) {
             if (!reachable(b)) continue;
             const auto& insts = f_.blocks[b].insts;
@@ -1469,13 +1651,14 @@ private:
                     }
                     continue;
                 }
-                // The values the state writes into the frames.
+                // The values the state writes into the frames, each as the one
+                // it stands for.
                 std::vector<std::uint32_t> named;
                 for (std::uint32_t s = in.state, depth = 0; s < f_.states.size() && depth < 64; s = f_.states[s].caller, ++depth) {
                     const auto& state = f_.states[s];
                     for (std::uint32_t r = 0; r < state.slots.size(); ++r) {
                         if (state.slots[r].kind == StateSlot::Kind::Value && state.slots[r].value < f_.insts.size()) {
-                            named.push_back(static_cast<std::uint32_t>(state.slots[r].value));
+                            named.push_back(stands_for[state.slots[r].value]);
                         }
                     }
                 }
@@ -1488,62 +1671,11 @@ private:
                     root = f_.states[root].caller;
                 }
                 const auto& physical = f_.states[root];
-                // A phi whose operands are one value (or itself) is that value
-                // (inlining leaves such phis for the passes to remove).
-                const auto one_operand = [&](std::uint32_t v) {
-                    for (std::uint32_t depth = 0; depth < 64 && v < f_.insts.size() && f_.insts[v].op == Op::Phi; ++depth) {
-                        const auto& phi = f_.insts[v];
-                        std::uint32_t only = none;
-                        for (std::uint32_t j = 0; j < phi.count; ++j) {
-                            const auto operand = f_.extras[phi.extra + j];
-                            if (operand == v || operand == only) continue;
-                            if (only != none) return v;
-                            only = operand;
-                        }
-                        if (only == none) return v;
-                        v = only;
-                    }
-                    return v;
-                };
-                // So is a phi that takes one value and, on its other edges,
-                // itself by way of such phis: a caller's value that a loop
-                // of an inlined callee carries round, through the phi at
-                // the loop's header and the single-operand phis of blocks
-                // inside the loop. Those edges are back edges (the phi
-                // dominates them), so the one value comes from outside the
-                // loop and is not defined again while the loop runs.
-                const auto same_value = [&](std::uint32_t v) {
-                    for (std::uint32_t depth = 0; depth < 64; ++depth) {
-                        v = one_operand(v);
-                        if (v >= f_.insts.size() || f_.insts[v].op != Op::Phi) return v;
-                        const auto& phi = f_.insts[v];
-                        std::uint32_t only = none;
-                        for (std::uint32_t j = 0; j < phi.count; ++j) {
-                            const auto operand = one_operand(f_.extras[phi.extra + j]);
-                            if (operand == v || operand == only) continue;
-                            if (only != none) return v;
-                            only = operand;
-                        }
-                        if (only == none) return v;
-                        v = only;
-                    }
-                    return v;
-                };
-                std::vector<std::uint32_t> canonical_named;
-                // Whether a frame holds the reference `v` at this safepoint.
+                std::sort(named.begin(), named.end());
+                // Whether a frame holds the reference `v` at this safepoint:
+                // by its own name or by that of a phi that is the same value.
                 const auto held = [&](std::uint32_t v) {
-                    if (std::find(named.begin(), named.end(), v) != named.end()) return true;
-                    // An inlined frame can name an earlier phi on the same
-                    // chain. Canonicalize its values on the first alias check
-                    // and reuse them for the rest of this safepoint.
-                    if (!named.empty()) {
-                        if (canonical_named.empty()) {
-                            canonical_named.reserve(named.size());
-                            for (const auto id : named) canonical_named.push_back(same_value(id));
-                            std::sort(canonical_named.begin(), canonical_named.end());
-                        }
-                        if (std::binary_search(canonical_named.begin(), canonical_named.end(), same_value(v))) return true;
-                    }
+                    if (std::binary_search(named.begin(), named.end(), stands_for[v])) return true;
                     // The frame already holds an unchanged slot's value.
                     return frame_slot[v] != none && physical.caller == none && frame_slot[v] < physical.slots.size() &&
                            physical.slots[frame_slot[v]].kind == StateSlot::Kind::Unchanged &&
@@ -1615,6 +1747,8 @@ private:
         case Op::Dispatch:
         case Op::AllocObject:
         case Op::Append:
+        case Op::TextRun:
+        case Op::RunCounter:
         case Op::TextKernel:
         case Op::FastOp: return true;
         default: return false;
@@ -1856,7 +1990,7 @@ private:
                 const auto short_of = [&](std::uint64_t p) {
                     return tasks ? packed::larger(p, longest[b]) != p : p < longest[b];
                 };
-                if (tasks && in.op == Op::TextKernel && short_of(in.aux)) {
+                if (((tasks && in.op == Op::TextKernel) || in.op == Op::TextRun) && short_of(in.aux)) {
                     fail("V8", at(id) + " covers less than the longest run to the next Budget");
                 }
                 if ((in.op == Op::Budget || in.op == Op::BudgetHeld) && short_of(in.imm)) {
@@ -2244,6 +2378,9 @@ private:
         case Op::LoadData:
         case Op::LoadStorage:
             return test.kind <= static_cast<std::uint8_t>(EntryKind::Bytes) && kind != EntryKind::Object;
+        case Op::TextRun:
+            // `field` is which of its two entries.
+            return field == 0 ? kind == EntryKind::List : kind == EntryKind::Text || kind == EntryKind::Bytes;
         case Op::LoadVersion: return kind == EntryKind::List;
         case Op::TextEqual:
         case Op::TextKernel: return kind == EntryKind::Text;
@@ -2263,7 +2400,7 @@ private:
                 first_kind[in.operands[0]] = id;
             }
         }
-        const auto check_entry = [&](std::uint32_t id, const Inst& in, std::uint32_t entry) {
+        const auto check_entry = [&](std::uint32_t id, const Inst& in, std::uint32_t entry, std::uint64_t field) {
             if (entry == none || entry >= f_.insts.size() || f_.insts[entry].op != Op::Lookup ||
                 (f_.insts[entry].imm & 1U) != 0) {
                 fail("V12", at(id) + " reads an entry that is not a lookup that deoptimizes for nil");
@@ -2275,7 +2412,7 @@ private:
             for (auto k = first_kind[entry]; !checked && k != none; k = next_kind[k]) {
                 const auto& test_id = f_.insts[k].imm;
                 checked = test_id < f_.type_tests.size() && available(k, block_of_[id], position_[id]) &&
-                          kind_admits(in.op, f_.type_tests[test_id], in.imm, words);
+                          kind_admits(in.op, f_.type_tests[test_id], field, words);
             }
             if (!checked) {
                 fail("V12", at(id) + " has no dominating kind check of entry %" + std::to_string(entry) +
@@ -2286,12 +2423,16 @@ private:
             const auto& in = f_.insts[id];
             if (block_of_[id] == none || !reachable(block_of_[id])) continue;
             if (in.op == Op::TextEqual) {
-                check_entry(id, in, in.operands[0]);
-                check_entry(id, in, in.operands[1]);
+                check_entry(id, in, in.operands[0], in.imm);
+                check_entry(id, in, in.operands[1], in.imm);
                 continue;
             }
             if (in.op == Op::TextKernel) {
-                check_entry(id, in, in.operands[1]);
+                check_entry(id, in, in.operands[1], in.imm);
+                continue;
+            }
+            if (in.op == Op::TextRun) {
+                for (std::uint32_t j = 0; j < in.count; ++j) check_entry(id, in, f_.extras[in.extra + j], j);
                 continue;
             }
             switch (in.op) {
@@ -2305,8 +2446,77 @@ private:
             case Op::LoadTag: break;
             default: continue;
             }
-            check_entry(id, in, in.operands[0]);
+            check_entry(id, in, in.operands[0], in.imm);
         }
+    }
+
+    // --- V15: a TextRun leaves the frame at a later arrival at its block -----------------------
+    //
+    // A TextRun appends bytes and charges steps, and the checks of its image block still come after
+    // it. They are sound because the turns are whole turns of the loop at whose head it stands: the
+    // frame after them is the one at another arrival there. So it stands in the block that starts
+    // the image block, its RunCounter follows at once, and every state of the same execution of the
+    // image block after it holds that count, which only the head's state after the turns does.
+
+    void text_runs() {
+        for (std::uint32_t b = 0; b < f_.blocks.size(); ++b) {
+            if (!reachable(b)) continue;
+            const auto& insts = f_.blocks[b].insts;
+            std::uint32_t count = none;
+            for (std::size_t k = 0; k < insts.size(); ++k) {
+                const auto& in = f_.insts[insts[k]];
+                if (in.op == Op::RunCounter && (k == 0 || insts[k - 1] != in.operands[1])) {
+                    fail("V15", at(insts[k]) + " does not follow its run at once");
+                }
+                if (in.op == Op::RunByte && (in.operands[0] == none || block_of_[in.operands[0]] != b)) {
+                    fail("V15", at(insts[k]) + " is not in the block of its run");
+                }
+                if (in.op != Op::TextRun) {
+                    if (count != none && !later_arrival(in, b, count)) {
+                        fail("V15", at(insts[k]) + " has a frame state from before the turns of a run");
+                    }
+                    continue;
+                }
+                if (!f_.blocks[b].image_start || count != none) fail("V15", at(insts[k]) + " is not at a loop's head");
+                if (k + 1 >= insts.size() || f_.insts[insts[k + 1]].op != Op::RunCounter ||
+                    f_.insts[insts[k + 1]].operands[1] != insts[k]) {
+                    fail("V15", at(insts[k]) + " has no count");
+                    break;
+                }
+                count = insts[k + 1];
+            }
+            if (count == none) continue;
+            // The rest of the image block's execution.
+            std::vector<std::uint8_t> seen(f_.blocks.size(), 0);
+            std::vector<std::uint32_t> work{b};
+            while (!work.empty()) {
+                const auto x = work.back();
+                work.pop_back();
+                for (const auto s : f_.blocks[x].succs) {
+                    const auto& next = f_.blocks[s];
+                    if (seen[s] || next.image_start || next.origin_block != f_.blocks[b].origin_block ||
+                        next.origin_function != f_.blocks[b].origin_function) {
+                        continue;
+                    }
+                    seen[s] = 1;
+                    work.push_back(s);
+                    for (const auto id : next.insts) {
+                        if (!later_arrival(f_.insts[id], b, count)) {
+                            fail("V15", at(id) + " has a frame state from before the turns of a run");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Whether the frame state of `in`, if it is one to run the image block of
+    // `b` again from, is of the arrival with the count `count`.
+    bool later_arrival(const Inst& in, std::uint32_t b, std::uint32_t count) const {
+        if (in.state == none || in.state >= f_.states.size() || (in.flags & Checked) == 0) return true;
+        const auto& state = f_.states[in.state];
+        return state.function != f_.blocks[b].origin_function || state.block != f_.blocks[b].origin_block ||
+               state.blocks == count;
     }
 
     const nvr::Image& image_;

@@ -148,7 +148,9 @@ def main():
         root = pathlib.Path(temporary)
         for name, (function, code, fixes, helps, hand) in CASES.items():
             case = root / f'{name}.nra'
-            case.write_text(DECLARATIONS + function + '\n')
+            # Written with LF on every host: an edit's offset counts the text the compiler
+            # reads, where a CR LF is one byte, and `apply` uses it on the file's bytes.
+            case.write_bytes((DECLARATIONS + function + '\n').encode())
             result = neura('check', '--error-format=json', case.name, cwd=root)
             found = [d for line in result.stderr.splitlines() if line.startswith('{')
                      for d in [json.loads(line)] if d.get('code') == code]

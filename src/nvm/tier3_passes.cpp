@@ -140,6 +140,7 @@ bool is_effect(const Inst& in) {
     case Op::Widen:
     case Op::AllocObject:
     case Op::Append:
+    case Op::TextRun:
     case Op::FrameEnter:
     case Op::FrameLeave:
     case Op::FastOp: return true;
@@ -185,7 +186,7 @@ void Replacements::apply(Function& f) {
             if (in.op == Op::Gather && (i % 2) != 0) continue;
             if (in.op != Op::Gather && in.op != Op::Phi && in.op != Op::StateCall && in.op != Op::Helper &&
                 in.op != Op::Call && in.op != Op::Select && in.op != Op::AllocObject && in.op != Op::Append &&
-                in.op != Op::FastOp && in.op != Op::Return) {
+                in.op != Op::FastOp && in.op != Op::TextRun && in.op != Op::Return) {
                 continue;
             }
             auto& extra = f.extras[in.extra + i];
@@ -365,7 +366,7 @@ bool budgets_fit(const Function& f) {
         for (const auto id : block.insts) {
             const auto& in = f.insts[id];
             if (in.op == Op::Budget && !fits(in.imm)) return false;
-            if (in.op == Op::TextKernel && !fits(in.aux)) return false;
+            if ((in.op == Op::TextKernel || in.op == Op::TextRun) && !fits(in.aux)) return false;
         }
     }
     return true;
@@ -429,7 +430,9 @@ void compute_budgets(Function& f) {
     for (std::uint32_t b = 0; b < n; ++b) {
         for (const auto id : f.blocks[b].insts) {
             if (f.insts[id].op == Op::Budget || f.insts[id].op == Op::BudgetHeld) f.insts[id].imm = longest[b];
-            else if (f.insts[id].op == Op::TextKernel) f.insts[id].aux = static_cast<std::uint32_t>(longest[b]);
+            else if (f.insts[id].op == Op::TextKernel || f.insts[id].op == Op::TextRun) {
+                f.insts[id].aux = static_cast<std::uint32_t>(longest[b]);
+            }
         }
     }
     // A LoopBound (tier3_chunk.cpp): the P of its block's Budget, and the
@@ -973,6 +976,12 @@ public:
             if (has_soft_cells) {
                 for (std::uint64_t i = 0; i < soft_cell_fields; ++i) kill(field(i));
             }
+            break;
+        case Op::TextRun:
+            // As an append, but no safepoint.
+            kill(entries);
+            kill(storage);
+            for (const std::uint64_t w : {1, 2, 4, 8}) kill(elements(w));
             break;
         case Op::StateCall:
             if ((in.flags & CheckReference) == 0) kill(all);

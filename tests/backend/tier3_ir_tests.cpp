@@ -9,6 +9,7 @@
 #include "nvm/tier2.hpp"
 #include "nvm/heap.hpp"
 #include "nvm/tier3.hpp"
+#include "nvm/tier3_passes.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -932,6 +933,55 @@ NEURA_TEST(tier3, a_check_in_a_block_that_assigns_a_slot_names_the_slot_before_t
 
 // --- The verifier ---------------------------------------------------------------
 
+NEURA_TEST(tier3, reference_phis_that_can_hold_one_value_stand_for_it) {
+    // Values 0 and 1 are not phis; the phis after them read the listed values.
+    const auto resolve = [](const std::vector<std::vector<std::uint32_t>>& phis) {
+        t3::Function ir;
+        ir.insts.resize(2);
+        for (auto& in : ir.insts) {
+            in.op = t3::Op::LoadElement;
+            in.type = {t3::Type::Ref, 0};
+        }
+        for (const auto& reads : phis) {
+            t3::Inst phi;
+            phi.op = t3::Op::Phi;
+            phi.type = {t3::Type::Ref, 0};
+            phi.extra = static_cast<std::uint32_t>(ir.extras.size());
+            phi.count = static_cast<std::uint32_t>(reads.size());
+            ir.extras.insert(ir.extras.end(), reads.begin(), reads.end());
+            ir.insts.push_back(phi);
+        }
+        ir.blocks.resize(1);
+        for (std::uint32_t id = 0; id < ir.insts.size(); ++id) ir.blocks[0].insts.push_back(id);
+        return t3::detail::reference_values(ir);
+    };
+    using Values = std::vector<std::uint32_t>;
+    const auto expect = [&](const char* what, const std::vector<std::vector<std::uint32_t>>& phis, const Values& wanted) {
+        check(resolve(phis) == wanted, what);
+    };
+    expect("a phi of one value, and one of that phi", {{0}, {2, 0}}, {0, 1, 0, 0});
+    expect("two values", {{0, 1}, {2}}, {0, 1, 2, 2});
+    // The web of tests/stdlib/net-fuzz/http1-tests.nra: a loop's header, a
+    // block inside it with five back edges, and a single-operand phi.
+    expect("a loop inside a loop", {{0, 3}, {2, 2, 2, 2, 2, 4}, {2}}, {0, 1, 0, 0, 0});
+    expect("... with another value on an inner edge", {{0, 3}, {2, 2, 1, 2, 2, 4}, {2}}, {0, 1, 2, 3, 2});
+    // The web of backend-encoding-deflate-internal: a group of five.
+    expect("a group of five", {{0, 6}, {2, 3}, {3, 4}, {3, 5}, {4, 4, 5, 6}}, {0, 1, 0, 0, 0, 0, 0});
+    expect("... with another value inside", {{0, 6}, {2, 3}, {3, 4, 1}, {3, 5}, {4, 4, 5, 6}},
+           {0, 1, 2, 2, 4, 2, 6});
+    // The value from outside may be a phi of two values itself.
+    expect("a phi carried round a loop", {{0, 1}, {2, 4}, {3}}, {0, 1, 2, 2, 2});
+    // An outer loop that takes another value does not hide what is the same
+    // inside it: 3 and 4 carry 2 round the inner loop, 5 is the change.
+    expect("an inner loop of a loop that changes the value", {{0, 5}, {2, 4}, {3}, {4, 1}}, {0, 1, 2, 2, 2, 5});
+    expect("phis that read only themselves", {{3}, {2}}, {0, 1, 2, 3});
+    // Many phis in a row: no recursion, and no work per pair.
+    std::vector<std::vector<std::uint32_t>> chain{{0, 100001}};
+    for (std::uint32_t id = 3; id < 100002; ++id) chain.push_back({id - 1});
+    const auto values = resolve(chain);
+    check(std::all_of(values.begin() + 2, values.end(), [](std::uint32_t v) { return v == 0; }), "a long chain");
+}
+
 NEURA_TEST(tier3, the_verifier_rejects_a_crafted_violation_of_each_rule) {
     const auto all = everything(environment);
     // V1: an operand read before it is defined.
@@ -941,6 +991,38 @@ NEURA_TEST(tier3, the_verifier_rejects_a_crafted_violation_of_each_rule) {
         expect_rejected(*found.image, *found.ir, "V1", "V1", [](t3::Function& ir) {
             const auto at = locate(ir, [](const t3::Inst& in) { return in.op == t3::Op::Lift && (in.flags & t3::Checked) != 0; });
             ir.insts[at.id].operands[0] = at.id;
+        });
+    }
+    // V1: predecessor lists of the right lengths with a wrong name in one.
+    {
+        const auto swapped = [](t3::Function& ir) {
+            for (std::uint32_t b = 0; b < ir.blocks.size(); ++b) {
+                for (std::uint32_t c = b + 1; c < ir.blocks.size(); ++c) {
+                    auto& left = ir.blocks[b].preds;
+                    auto& right = ir.blocks[c].preds;
+                    if (left.empty() || right.empty() || left[0] == right[0]) continue;
+                    std::swap(left[0], right[0]);
+                    return true;
+                }
+            }
+            return false;
+        };
+        const auto found = find_ir(all, [&](const t3::Function& ir) {
+            auto copy = ir;
+            return swapped(copy);
+        });
+        check(found.ir != nullptr, "an IR with two blocks of different predecessors");
+        expect_rejected(*found.image, *found.ir, "V1", "V1 with a wrong predecessor", [&](t3::Function& ir) { swapped(ir); });
+    }
+    // V1: a frame state that is its own caller, directly and by way of another.
+    {
+        const auto found = find_ir(all, [](const t3::Function& ir) { return ir.states.size() > 1; });
+        check(found.ir != nullptr, "an IR with two frame states");
+        expect_rejected(*found.image, *found.ir, "V1", "V1 with a state that calls itself",
+                        [](t3::Function& ir) { ir.states[0].caller = 0; });
+        expect_rejected(*found.image, *found.ir, "V1", "V1 with a cycle of callers", [](t3::Function& ir) {
+            ir.states[0].caller = 1;
+            ir.states[1].caller = 0;
         });
     }
     // V2: a pointer where an integer is expected.

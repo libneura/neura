@@ -21,6 +21,24 @@ inline constexpr const char* param_names_digest_sha256[] = {"bytes", "out"};
 inline constexpr Step buffer_digest_sha256_0[] = {{Op::Const, 32u}};
 inline constexpr BufferSize buffers_digest_sha256[] = {{1u, {"32", buffer_digest_sha256_0, 1u}}};
 
+inline void thunk_digest_hmac_sha256(void* const* args, void* result) {
+    *static_cast<neura_status*>(result) = neura_k_digest_hmac_sha256(*static_cast<neura_bytes const*>(args[0]), *static_cast<neura_bytes const*>(args[1]), *static_cast<neura_out_bytes* const*>(args[2]));
+}
+inline constexpr Step cost_digest_hmac_sha256[] = {{Op::Const, 6u}, {Op::Arg, 0u}, {Op::Arg, 1u}, {Op::Add, 0u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline constexpr Kind params_digest_hmac_sha256[] = {Kind::Bytes, Kind::Bytes, Kind::OutBytes};
+inline constexpr const char* param_names_digest_hmac_sha256[] = {"key", "message", "out"};
+inline constexpr Step buffer_digest_hmac_sha256_0[] = {{Op::Const, 32u}};
+inline constexpr BufferSize buffers_digest_hmac_sha256[] = {{2u, {"32", buffer_digest_hmac_sha256_0, 1u}}};
+
+inline void thunk_digest_sha256_state(void* const* args, void* result) {
+    *static_cast<neura_status*>(result) = neura_k_digest_sha256_state(*static_cast<neura_out_bytes* const*>(args[0]));
+}
+inline constexpr Step cost_digest_sha256_state[] = {{Op::Const, 2u}};
+inline constexpr Kind params_digest_sha256_state[] = {Kind::OutBytes};
+inline constexpr const char* param_names_digest_sha256_state[] = {"out"};
+inline constexpr Step buffer_digest_sha256_state_0[] = {{Op::Const, 112u}};
+inline constexpr BufferSize buffers_digest_sha256_state[] = {{0u, {"112", buffer_digest_sha256_state_0, 1u}}};
+
 inline void thunk_digest_sha256_init(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_digest_sha256_init(*static_cast<neura_state* const*>(args[0]));
 }
@@ -521,6 +539,10 @@ namespace neura::kernels {
 inline constexpr KernelInfo kKernels[] = {
     {"neura.digest.sha256", 1u, {"1 + bytes / 64", generated::cost_digest_sha256, 5u},
      generated::params_digest_sha256, generated::param_names_digest_sha256, 2u, Kind::Status, generated::buffers_digest_sha256, 1u, generated::thunk_digest_sha256},
+    {"neura.digest.hmac_sha256", 1u, {"6 + (key + message) / 64", generated::cost_digest_hmac_sha256, 7u},
+     generated::params_digest_hmac_sha256, generated::param_names_digest_hmac_sha256, 3u, Kind::Status, generated::buffers_digest_hmac_sha256, 1u, generated::thunk_digest_hmac_sha256},
+    {"neura.digest.sha256_state", 1u, {"2", generated::cost_digest_sha256_state, 1u},
+     generated::params_digest_sha256_state, generated::param_names_digest_sha256_state, 1u, Kind::Status, generated::buffers_digest_sha256_state, 1u, generated::thunk_digest_sha256_state},
     {"neura.digest.sha256_init", 1u, {"1", generated::cost_digest_sha256_init, 1u},
      generated::params_digest_sha256_init, generated::param_names_digest_sha256_init, 1u, Kind::Status, generated::buffers_digest_sha256_init, 1u, generated::thunk_digest_sha256_init},
     {"neura.digest.sha256_update", 1u, {"1 + bytes / 64", generated::cost_digest_sha256_update, 5u},
@@ -655,6 +677,6 @@ inline constexpr KernelInfo kKernels[] = {
      generated::params_text_split, generated::param_names_text_split, 5u, Kind::Status, nullptr, 0u, generated::thunk_text_split},
 };
 
-inline constexpr std::size_t kKernelCount = 67;
+inline constexpr std::size_t kKernelCount = 69;
 
 }  // namespace neura::kernels

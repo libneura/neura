@@ -25,6 +25,7 @@
 #include "server/json_line.hpp"
 #include "server/request_worker.hpp"
 #include "server/sessions.hpp"
+#include "server/slot_pool.hpp"
 #include "server/sql_host.hpp"
 #include "server/web_bundle.hpp"
 #include "server/worker_arena.hpp"
@@ -57,6 +58,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -842,7 +844,7 @@ public:
                 http::ConnectionClock::time_point head_deadline, const std::string& peer, bool secure) {
         // Paired with response_written(), which the connection calls once
         // this response has been written or has failed.
-        ++in_flight_;
+        ++shared_.in_flight;
         handle_received(head, body, writer, head_deadline, peer, secure, Verdict::Handler);
     }
 
@@ -1037,7 +1039,7 @@ public:
 
     // http::Admission, for the event loops: the same limits, with a waiter in
     // the same S-3 queue that is told of its slot instead of a thread woken.
-    void received() override { ++in_flight_; }
+    void received() override { ++shared_.in_flight; }
 
     std::optional<Verdict> admit(const http::RequestHead& head, const std::string& peer, Waiter& request) override {
         if (!serves_host(head)) return Verdict::Handler; // Answered 421, whatever runs.
@@ -1065,7 +1067,7 @@ public:
 
     void abandon(const std::string& peer, Verdict verdict) override {
         if (verdict == Verdict::Admitted) release(peer);
-        --in_flight_;
+        --shared_.in_flight;
     }
 
     void log(std::uint32_t level, std::string_view id, std::string_view message,
@@ -1081,14 +1083,14 @@ public:
     void count_reactor(const http::Reactor& reactor) { reactor_.store(&reactor, std::memory_order_release); }
 #endif
 
-    std::size_t in_flight() const { return in_flight_.load(); }
-    void response_written() { --in_flight_; }
+    std::size_t in_flight() const { return shared_.in_flight.load(); }
+    void response_written() { --shared_.in_flight; }
 
     // S-1 slots in use. A request holds its slot from admission until its
     // worker has been reaped, so this is 0 only when every worker that took
     // a request has exited. Ready workers and the zygote hold none.
     std::size_t slots_held() {
-        return running_.load(std::memory_order_acquire);
+        return shared_.running.load(std::memory_order_acquire);
     }
 
 #ifdef _WIN32
@@ -1179,7 +1181,7 @@ private:
 #endif
 
     std::string next_id() {
-        return format_request_id(id_prefix_, sequence_.fetch_add(1) + 1);
+        return format_request_id(id_prefix_, shared_.sequence.fetch_add(1) + 1);
     }
 
     static http::BufferedResponse error_response(int status) {
@@ -1245,16 +1247,16 @@ private:
     // others are served while its requests wait or time out.
     // Whether `peer` could take a slot now. Called with admission_mutex_ held.
     bool try_acquire_running() noexcept {
-        auto cur = running_.load(std::memory_order_acquire);
+        auto cur = shared_.running.load(std::memory_order_acquire);
         while (cur < options_.max_workers) {
-            if (running_.compare_exchange_weak(cur, cur + 1, std::memory_order_seq_cst, std::memory_order_acquire))
+            if (shared_.running.compare_exchange_weak(cur, cur + 1, std::memory_order_seq_cst, std::memory_order_acquire))
                 return true;
         }
         return false;
     }
 
     bool slot_fits(const std::string& peer) const {
-        if (running_.load(std::memory_order_seq_cst) >= options_.max_workers) return false;
+        if (shared_.running.load(std::memory_order_seq_cst) >= options_.max_workers) return false;
         if (client_workers_ >= options_.max_workers) return true;
         const auto found = held_by_client_.find(peer);
         return found == held_by_client_.end() || found->second < client_workers_;
@@ -1377,12 +1379,12 @@ private:
                 return;
             }
         }
-        running_.fetch_sub(1, std::memory_order_seq_cst);
+        shared_.running.fetch_sub(1, std::memory_order_seq_cst);
     }
 
     void release(const std::string& peer) {
         if (client_workers_ >= options_.max_workers) {
-            running_.fetch_sub(1, std::memory_order_seq_cst);
+            shared_.running.fetch_sub(1, std::memory_order_seq_cst);
             if (slow_waiters_.load(std::memory_order_seq_cst) == 0) return;
             std::lock_guard lock(admission_mutex_);
             if (!draining.load(std::memory_order_acquire)) {
@@ -1571,7 +1573,7 @@ private:
             std::lock_guard lock(pids_mutex_);
             live_.emplace(worker.pid, std::move(*process));
         }
-        ++metrics_.starts;
+        metrics_.often.add(Metrics::starts);
         worker.channel = std::make_unique<Channel>(pair[0], worker::PeerRole::Host, worker::server_identity(image_digest_));
         worker::Hello hello;
         hello.role = worker::PeerRole::Host;
@@ -1704,7 +1706,7 @@ private:
             std::lock_guard lock(pids_mutex_);
             live_.insert(pid);
         }
-        ++metrics_.starts;
+        metrics_.often.add(Metrics::starts);
         Worker worker{pid, std::make_unique<Channel>(pair[0], worker::PeerRole::Host,
                                                      worker::server_identity(image_digest_), nonblocking)};
         // Here, off the request path when the worker is started ahead.
@@ -2361,22 +2363,7 @@ private:
 
     class RunnerLease {
     public:
-        explicit RunnerLease(Host& host) : host_(host) {
-            std::unique_lock lock(host_.runner_slots_mutex_);
-            auto& free = host_.runner_slots_;
-            if (free.empty()) {
-                lock.unlock();
-                slot_ = std::make_unique<RunnerSlot>();
-                lock.lock();
-            } else {
-                // The slot used last has the warmest heap and caches.
-                slot_ = std::move(free.back());
-                free.pop_back();
-            }
-            // Room for every slot in use, so returning one cannot fail.
-            free.reserve(free.size() + host_.runner_slots_busy_ + 1);
-            ++host_.runner_slots_busy_;
-        }
+        explicit RunnerLease(Host& host) : host_(host), slot_(host.runner_slots_.take()) {}
         RunnerLease(const RunnerLease&) = delete;
         RunnerLease& operator=(const RunnerLease&) = delete;
         ~RunnerLease() {
@@ -2385,12 +2372,9 @@ private:
                 slot_->host->application.reset(nullptr, false, false);
                 if (host_.sql_.enabled()) slot_->host->sql.reset(nullptr, false);
             }
-            // A slot whose run trapped or threw is destroyed, before the
-            // busy count that stands for it goes down.
-            if (!keep_) slot_.reset();
-            std::lock_guard lock(host_.runner_slots_mutex_);
-            --host_.runner_slots_busy_;
-            if (slot_) host_.runner_slots_.push_back(std::move(slot_));
+            // A slot whose run trapped or threw is destroyed.
+            if (keep_) host_.runner_slots_.give(std::move(slot_));
+            else host_.runner_slots_.discard(std::move(slot_));
         }
 
         RunnerSlot& slot() { return *slot_; }
@@ -2439,7 +2423,7 @@ private:
         if (options_.worker_jit && !neura::jit::parse_mode(*options_.worker_jit, limits.jit)) {
             return outcome;
         }
-        ++metrics_.starts;
+        metrics_.often.add(Metrics::starts);
         const std::vector<std::string> arguments;
         int status = 0;
         if (!options_.record_directory) {
@@ -2546,7 +2530,7 @@ private:
 
     void count_response(int status) {
         const auto index = static_cast<std::size_t>(std::clamp(status / 100, 1, 5) - 1);
-        ++metrics_.responses[index];
+        metrics_.often.add(index);
     }
 
     // The Prometheus text exposition of the host's counters and the
@@ -2573,14 +2557,14 @@ private:
             }
         };
         std::vector<std::pair<std::string, std::uint64_t>> classes;
-        for (std::size_t i = 0; i < metrics_.responses.size(); ++i) {
-            classes.emplace_back("{class=\"" + std::to_string(i + 1) + "xx\"}", metrics_.responses[i].load());
+        for (std::size_t i = 0; i < Metrics::starts; ++i) {
+            classes.emplace_back("{class=\"" + std::to_string(i + 1) + "xx\"}", metrics_.often.load(i));
         }
         add("neura_http_responses_total", "counter", "Responses by status class.", classes);
         add("neura_http_rejected_total", "counter", "Requests answered 503 by admission (S-1, S-3) or the drain.",
             {{"", metrics_.rejected.load()}});
         add("neura_http_timeouts_total", "counter", "Requests past their deadline (S-8).", {{"", metrics_.timeouts.load()}});
-        add("neura_worker_starts_total", "counter", "Request workers started.", {{"", metrics_.starts.load()}});
+        add("neura_worker_starts_total", "counter", "Request workers started.", {{"", metrics_.often.load(Metrics::starts)}});
         add("neura_worker_resets_total", "counter", "Clean workers returned to the ready queue.",
             {{"", metrics_.resets.load()}});
         add("neura_worker_abnormal_exits_total", "counter", "Workers that trapped, failed or were killed.",
@@ -2591,7 +2575,7 @@ private:
         std::size_t waiting = 0;
         {
             std::lock_guard lock(admission_mutex_);
-            running = running_;
+            running = shared_.running;
             waiting = waiting_;
         }
         std::size_t ready = 0;
@@ -2599,15 +2583,10 @@ private:
             std::lock_guard lock(ready_mutex_);
             ready = ready_.size();
         }
-        add("neura_http_in_flight", "gauge", "Requests being answered.", {{"", in_flight_.load()}});
+        add("neura_http_in_flight", "gauge", "Requests being answered.", {{"", shared_.in_flight.load()}});
         if (options_.isolation == HostOptions::IsolationMode::InProcess) {
-            std::size_t busy = 0;
-            std::size_t built = 0;
-            {
-                std::lock_guard lock(runner_slots_mutex_);
-                busy = runner_slots_busy_;
-                built = busy + runner_slots_.size();
-            }
+            const auto [built, free] = runner_slots_.count();
+            const auto busy = built - std::min(built, free);
             add("neura_inproc_runner_slots_built", "gauge", "In-process runner slots that exist, at most S-1.",
                 {{"", built}});
             add("neura_inproc_runner_slots_busy", "gauge", "In-process runner slots serving a request.", {{"", busy}});
@@ -2911,16 +2890,21 @@ private:
     std::vector<std::string> local_hosts_;
     worker::ImageDigest image_digest_{};
     std::uint64_t id_prefix_ = 0;
-    std::atomic<std::uint64_t> sequence_{0};
 
-    std::mutex admission_mutex_;
+    // Written by every request, at its start and at its end: together, and
+    // apart from what requests only read.
+    struct alignas(64) {
+        std::atomic<std::uint64_t> sequence{0};
+        std::atomic<std::size_t> running{0};
+        std::atomic<std::size_t> in_flight{0};
+    } shared_;
+
+    alignas(64) std::mutex admission_mutex_;
     std::list<SlotWaiter*> slot_waiters_;
-    std::atomic<std::size_t> running_{0};
     std::atomic<std::size_t> waiting_{0};
     std::atomic<std::size_t> slow_waiters_{0};
     std::size_t client_workers_ = 1;
     std::map<std::string, std::size_t, std::less<>> held_by_client_;
-    std::atomic<std::size_t> in_flight_{0};
 
     std::mutex ready_mutex_;
     std::condition_variable ready_changed_;
@@ -2965,10 +2949,11 @@ private:
     std::atomic<long> refusals_left_{0};
 
     struct Metrics {
-        std::array<std::atomic<std::uint64_t>, 5> responses{};
+        // Of every request: the responses by status class, then the starts.
+        static constexpr std::size_t starts = 5;
+        ShardedCounters<starts + 1> often;
         std::atomic<std::uint64_t> rejected{0};
         std::atomic<std::uint64_t> timeouts{0};
-        std::atomic<std::uint64_t> starts{0};
         std::atomic<std::uint64_t> resets{0};
         std::atomic<std::uint64_t> abnormal{0};
         std::atomic<std::uint64_t> retried{0};
@@ -2984,11 +2969,9 @@ private:
     std::shared_ptr<neura::nvm::BlockingPool> inproc_dns_pool_;
     std::shared_ptr<neura::nvm::SchedulerMetrics> scheduler_metrics_;
     bool snapshot_init_active_ = false;
-    // Free runner slots, the one used last at the back. After the image,
+    // Leased under an S-1 slot, so there are at most S-1. After the image,
     // tier cache and pools they refer to, so they are destroyed first.
-    std::mutex runner_slots_mutex_;
-    std::vector<std::unique_ptr<RunnerSlot>> runner_slots_;
-    std::size_t runner_slots_busy_ = 0;
+    SlotPool<RunnerSlot> runner_slots_;
 #ifdef __linux__
     std::atomic<const http::Reactor*> reactor_{nullptr};
 #endif
@@ -3615,20 +3598,29 @@ int serve(HostOptions options, const char* argv0) {
         Host* raw = host.get();
         std::string peer(connection.peer_address());
         const bool secure = connection.secure();
-        active.push_back({std::jthread([raw, finished, peer, secure, connection = std::move(connection)]() mutable {
-                              const http::Responder respond =
-                                  [raw, &peer, secure](const http::RequestHead& head, http::RequestBody& body,
-                                                       http::ResponseWriter& writer,
-                                                       http::ConnectionClock::time_point deadline) {
-                                      raw->handle(head, body, writer, deadline, peer, secure);
-                                  };
-                              try {
-                                  (void)std::move(connection).serve(respond);
-                              } catch (const std::exception&) {
-                              }
-                              finished->store(true);
-                          }),
-                          finished});
+        // A thread that the system refuses (its limit on threads, or memory)
+        // costs this connection, which closes as the unstarted thread's
+        // function is destroyed, and not the host.
+        try {
+            active.push_back({std::jthread([raw, finished, peer, secure, connection = std::move(connection)]() mutable {
+                                  const http::Responder respond =
+                                      [raw, &peer, secure](const http::RequestHead& head, http::RequestBody& body,
+                                                           http::ResponseWriter& writer,
+                                                           http::ConnectionClock::time_point deadline) {
+                                          raw->handle(head, body, writer, deadline, peer, secure);
+                                      };
+                                  try {
+                                      (void)std::move(connection).serve(respond);
+                                  } catch (const std::exception&) {
+                                  }
+                                  finished->store(true);
+                              }),
+                              finished});
+        } catch (const std::system_error& error) {
+            accept_problems.note(*host, std::string("a connection was closed: no thread could be started to serve "
+                                                    "it: ") + error.what());
+            std::this_thread::sleep_for(accept_backoff);
+        }
     }
 
     // Drain: stop accepting, answer 503 to new requests, and wait up to S-12

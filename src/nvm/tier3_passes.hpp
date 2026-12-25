@@ -80,6 +80,7 @@ void for_each_operand_position(const Inst& in, Visit&& visit) {
     case Op::AllocObject:
     case Op::Append:
     case Op::FastOp:
+    case Op::TextRun:
     case Op::Return:
         for (std::uint32_t i = 0; i < in.count; ++i) visit(operand_slots + i);
         break;
@@ -284,6 +285,10 @@ enum class NanClass : std::uint8_t {
 
 // The class of every value (design 7.2): a fixed point over the phis.
 std::vector<NanClass> nan_classes(const Function& f);
+
+// For each value, the one it stands for: another when it is a reference phi
+// that can hold only that value, else itself (tier3_verify.cpp).
+std::vector<std::uint32_t> reference_values(const Function& f);
 
 // By entry: the float slots whose entry value the classes take as clean and
 // that reach a deferred phi through phis and abs: their Function::clean_slots.

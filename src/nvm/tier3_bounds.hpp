@@ -77,6 +77,7 @@ inline bool changes_lengths(const Inst& in) {
     case Op::Call:
     case Op::AllocObject:
     case Op::Append:
+    case Op::TextRun:
     case Op::FastOp: return true;
     case Op::StateCall: return (in.flags & CheckReference) == 0;
     default: return false;
@@ -119,6 +120,7 @@ inline bool component_word(const Function& f, std::uint32_t word, std::uint32_t 
         return (same_value(f, m.operands[0], index) && constant_of(f, m.operands[1], k) && k == per) ||
                (same_value(f, m.operands[1], index) && constant_of(f, m.operands[0], k) && k == per);
     };
+    if (word == none) return false;
     if (product(word)) return component == 0;
     // The range pass makes an addition it proves cannot overflow wrapping.
     const auto& add = f.insts[word];

@@ -16,6 +16,10 @@
 #                          line instead: its two optimized runs must give the
 #                          same results and steps, and only their peak heap
 #                          cells are not compared.
+#   Runs at the same time  With RUNS_AT_ONCE=ON the three runs of a file are
+#                          started together, for an area whose tests use no
+#                          file, port or other thing that two runs share. The
+#                          same results are compared.
 #   Windows single run     On Windows the files that WINDOWS_SINGLE_OPTIMIZED_RUN
 #                          names below run optimized once (and unoptimized once):
 #                          the heaviest PQC signing files, which run for hours on
@@ -60,6 +64,27 @@ function(neura prefix directory)
     set("${prefix}_stderr" "${stderr}" PARENT_SCOPE)
 endfunction()
 
+# Starts one `neura` run per prefix at the same time; <prefix>_arguments holds
+# its arguments. Sets what neura() sets for each.
+function(neura_at_once directory)
+    set(commands)
+    foreach(prefix IN LISTS ARGN)
+        file(REMOVE "${directory}/${prefix}.status" "${directory}/${prefix}.stdout" "${directory}/${prefix}.stderr")
+        list(APPEND commands COMMAND "${CMAKE_COMMAND}" "-DRESULT=${directory}/${prefix}"
+            -P "${SOURCE_DIR}/tests/stdlib/run-to-files.cmake" -- "${NEURA}" ${${prefix}_arguments})
+    endforeach()
+    execute_process(${commands} WORKING_DIRECTORY "${directory}")
+    foreach(prefix IN LISTS ARGN)
+        foreach(part IN ITEMS status stdout stderr)
+            set(text "no ${part}: the run did not end")
+            if(EXISTS "${directory}/${prefix}.${part}")
+                file(READ "${directory}/${prefix}.${part}" text)
+            endif()
+            set("${prefix}_${part}" "${text}" PARENT_SCOPE)
+        endforeach()
+    endforeach()
+endfunction()
+
 # Test files. A long area may be split into several CTest entries (see
 # NEURA_STDLIB_SPLIT_FILES in CMakeLists.txt): ONLY_FILE runs that one test
 # file and nothing else; SKIP_FILES (names without .nra, separated by commas) leaves
@@ -87,7 +112,14 @@ foreach(file IN LISTS test_files)
     string(REPLACE "@AREA_DIR@" "${area_dir}" test_options "${test_options}")
     string(REPLACE "@NATIVE_DIR@" "${NATIVE_TEST_DIR}" test_options "${test_options}")
     separate_arguments(test_options)
-    neura(first "${TEST_DIR}" test --stats ${test_options} ${support} "${file}")
+    if(RUNS_AT_ONCE)
+        set(first_arguments test --stats ${test_options} ${support} "${file}")
+        set(second_arguments ${first_arguments})
+        set(plain_arguments test --no-optimize ${test_options} ${support} "${file}")
+        neura_at_once("${TEST_DIR}" first second plain)
+    else()
+        neura(first "${TEST_DIR}" test --stats ${test_options} ${support} "${file}")
+    endif()
     if(NOT first_status STREQUAL "0")
         message(FATAL_ERROR "${AREA}/${name}: tests failed (status ${first_status})\n${first_stdout}${first_stderr}")
     endif()
@@ -97,7 +129,7 @@ foreach(file IN LISTS test_files)
         message(STATUS "${AREA}/${name}: one optimized run on Windows (WINDOWS_SINGLE_OPTIMIZED_RUN)")
         set(second_status "${first_status}")
         set(second_stdout "${first_stdout}")
-    else()
+    elseif(NOT RUNS_AT_ONCE)
         neura(second "${TEST_DIR}" test --stats ${test_options} ${support} "${file}")
     endif()
     file(STRINGS "${file}" host_dependent REGEX "^// host-dependent-counts: [^ ]")
@@ -118,7 +150,9 @@ foreach(file IN LISTS test_files)
     if(NOT second_status STREQUAL "0" OR NOT second_compared STREQUAL first_compared)
         message(FATAL_ERROR "${AREA}/${name}: a second run differed\n${first_stdout}\n${second_stdout}")
     endif()
-    neura(plain "${TEST_DIR}" test --no-optimize ${test_options} ${support} "${file}")
+    if(NOT RUNS_AT_ONCE)
+        neura(plain "${TEST_DIR}" test --no-optimize ${test_options} ${support} "${file}")
+    endif()
     string(REGEX REPLACE " \\(steps [0-9]+, peak heap cells [0-9]+(, peak stack cells [0-9]+)?\\)" "" expected "${first_stdout}")
     if(NOT plain_status STREQUAL "0" OR NOT plain_stdout STREQUAL expected)
         message(FATAL_ERROR "${AREA}/${name}: unoptimized results differ (status ${plain_status})\n"

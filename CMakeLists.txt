@@ -4955,6 +4955,11 @@ if(BUILD_TESTING AND NEURA_SDK)
         if(area STREQUAL "net-fuzz")
             set(split_files h2-tests ws-tests sse-tests grpc-tests multipart-tests)
         endif()
+        # The token tests compute only: a file's three runs share nothing (tests/stdlib/area.cmake).
+        set(runs_at_once OFF)
+        if(area STREQUAL "crypto-token")
+            set(runs_at_once ON)
+        endif()
         string(REPLACE ";" "," skipped "${split_files}")
         if(area STREQUAL "net-http-proto" AND NOT TARGET neura_nghttp2)
             # The native codec test covers typed Unsupported in this configuration.
@@ -4976,9 +4981,13 @@ if(BUILD_TESTING AND NEURA_SDK)
             "-DAREA=${area}"
             "-DNATIVE_TEST_DIR=${neura_native_test_dir}"
             "-DSKIP_FILES=${skipped}"
+            "-DRUNS_AT_ONCE=${runs_at_once}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/area.cmake"
         )
         set_tests_properties(stdlib-${area} PROPERTIES FIXTURES_REQUIRED stdlib)
+        if(runs_at_once)
+            set_tests_properties(stdlib-${area} PROPERTIES PROCESSORS 3)
+        endif()
         foreach(file IN LISTS split_files)
             string(REGEX REPLACE "-tests$" "" part "${file}")
             set(supported_wrapper)

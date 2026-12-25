@@ -1792,11 +1792,11 @@ private:
                 }
             }
             store_kernel_steps(ia, first_word + step.index);
-            // A function with several result words returns through the
-            // helper: popping the frame in place writes one result slot. So
-            // does a function that enters a storage region (NVR 1.7): the
-            // helper releases the regions its frame left open.
-            if (t3::fast_calls(f_.variant) && step.index == 0 && !f_.enters_region) inline_pop();
+            // The words after the first are in the context, from where the pop
+            // copies them to the caller's frame. A function that enters a
+            // storage region (NVR 1.7) returns through the helper, which
+            // releases the regions its frame left open.
+            if (t3::fast_calls(f_.variant) && !f_.enters_region) inline_pop(step.index);
             a_.mov(S64, x64::rdx, counter);
             a_.mov(S64, x64::rdi, context);
             a_.mov(S32, x64::rcx, imm32(step.index));
@@ -2082,6 +2082,12 @@ private:
         if (counting()) a_.alu(Alu::add, S64, Mem::at(context, off::inline_calls), Imm32{1});
     }
 
+    // Word `word` of a result of several, counted from 0; from 1 on they are
+    // in the context.
+    static Mem result_word(std::uint32_t word) {
+        return Mem::at(context, off::result_words + static_cast<std::int32_t>(8 * (word - 1)));
+    }
+
     // A return to a native caller with the innermost frame popped in place,
     // exactly as commit_exit's Return does: when the frame is not the last
     // nor a callback's (else the return helper, which deoptimizes), the
@@ -2089,15 +2095,16 @@ private:
     // the value (in rsi) and its flag, and its block is the return block.
     // The return block's step is C's; the value comes back in rax. An
     // activation the dispatcher entered returns through the helper, which
-    // ends it as a Leave.
-    void inline_pop() {
+    // ends it as a Leave. `words` more result words, which the Return left in
+    // the context, go to the caller's slots after the first, with their flags.
+    void inline_pop(std::uint32_t words) {
         const auto slow = a_.label();
         const auto record = x64::rax, size = x64::rcx, t = x64::rdx, header = x64::rdi, caller = x64::r8,
                    at = x64::r9, arena = x64::r10;
         if (native_frames_) {
             // A native frame (past the stack's innermost one) returns to its
-            // caller's code, which writes the result: the frame register
-            // goes back to the caller's slots from the link.
+            // caller's code, which writes every word of the result: the frame
+            // register goes back to the caller's slots from the link.
             const auto stacked = a_.label();
             a_.alu(Alu::cmp, S64, frame, Mem::at(context, off::slots));
             a_.jcc(Cond::e, stacked);
@@ -2140,8 +2147,13 @@ private:
         a_.alu(Alu::add, S64, at, t);
         a_.mov(S64, arena, Mem::at(record, frame_off::slots));
         a_.mov(S64, Mem::at(arena, at, 8), x64::rsi);
+        for (std::uint32_t word = 1; word <= words; ++word) {
+            a_.mov(S64, t, result_word(word));
+            a_.mov(S64, Mem::at(arena, at, 8, displacement(8ULL * word)), t);
+        }
         a_.mov(S64, arena, Mem::at(record, frame_off::initialized));
-        a_.mov(S8, Mem::at(arena, at, 1), Imm32{1});
+        a_.lea(S64, arena, Mem::at(arena, at, 1));
+        store_bytes(arena, 0, std::vector<std::uint8_t>(1 + std::size_t{words}, 1), t);
         a_.bind(no_result);
         a_.mov(S32, t, Mem::at(header, frame_off::return_block));
         a_.mov(S32, Mem::at(caller, frame_off::block), t);
@@ -2400,7 +2412,13 @@ private:
         a_.mov(S64, Mem::at(context, off::flags), x64::rdx);
         if (exit.result_slot != nvr::absent) {
             a_.mov(S64, Mem::at(frame, displacement(8ULL * exit.result_slot)), x64::rax);
-            a_.mov(S8, Mem::at(x64::rdx, displacement(exit.result_slot)), Imm32{1});
+            const auto found = f_.call_results.find(callee);
+            const auto words = found == f_.call_results.end() ? 0U : found->second - 1;
+            for (std::uint32_t word = 1; word <= words; ++word) {
+                a_.mov(S64, x64::r9, result_word(word));
+                a_.mov(S64, Mem::at(frame, displacement(8ULL * (exit.result_slot + word))), x64::r9);
+            }
+            store_bytes(x64::rdx, displacement(exit.result_slot), std::vector<std::uint8_t>(1 + std::size_t{words}, 1), x64::r9);
         }
         a_.mov(S64, x64::rdx, Mem::at(context, off::block));
         a_.mov(S32, Mem::at(x64::rdx), imm32(exit.resume));

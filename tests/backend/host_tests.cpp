@@ -251,9 +251,9 @@ NEURA_TEST(host, application_answers_replace_the_answer_before) {
         std::uint32_t code = 0;
         std::string chunk;
         std::optional<nvm::ServerRequest> assigned;
+        bool viewed = false; // As the server host does: next() is not asked then.
         std::optional<nvm::ServerRequest> next() override { return assigned; }
-        // The host has the request to look at, which answers in place.
-        const nvm::ServerRequest* peek_next() override { return assigned ? &*assigned : nullptr; }
+        const nvm::ServerRequest* peek_next() override { return viewed && assigned ? &*assigned : nullptr; }
         std::uint32_t read_body(std::size_t max, std::string& out) override {
             out = chunk.substr(0, max);
             return code;
@@ -302,11 +302,21 @@ NEURA_TEST(host, application_answers_replace_the_answer_before) {
         check_equal(fresh.success, success, label + ": a fresh answer");
         check(kept.success == fresh.success && !kept.exit_status && same(kept.value, fresh.value), label);
     };
-    next(false, "no request");
-    exchange.assigned = assigned;
-    next(true, "a request after a failure");
-    exchange.assigned->headers.clear();
-    next(true, "a request with less than the one before");
+    for (const bool viewed : {false, true}) {
+        const std::string how = viewed ? ", viewed" : ", moved";
+        exchange.viewed = viewed;
+        exchange.assigned.reset();
+        kept = dirty;
+        next(false, "no request" + how);
+        exchange.assigned = assigned;
+        next(true, "a request after a failure" + how);
+        exchange.assigned->headers.pop_back();
+        next(true, "a request with fewer headers than the one before" + how);
+        exchange.assigned->headers.clear();
+        next(true, "a request without headers after one with some" + how);
+        exchange.assigned->target = "\xff";
+        next(false, "a request that is not text" + how);
+    }
 
     kept = dirty;
     exchange.chunk = "a chunk of the body";

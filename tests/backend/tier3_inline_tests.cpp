@@ -9,6 +9,7 @@
 #include "graph_test_support.hpp"
 
 #include "jit/tier3_native.hpp"
+#include "nvm/heap.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier2.hpp"
 #include "nvm/tier3.hpp"
@@ -616,8 +617,13 @@ NEURA_TEST(tier3, a_guarded_append_run_inlines_its_short_arm_and_replays_its_lon
         }
         check_equal(after_short, before, "15-byte appends do not take the outlined arm");
         // The loop's turns are made at its head (Op::TextRun), so neither arm
-        // runs; a limit inside them, below, takes the outlined arm.
-        check_equal(append_deopts(), after_short, "16-byte appends that fit every limit stay in machine code");
+        // runs; a limit inside them, below, takes the outlined arm. So does
+        // an append without native allocation (AddressSanitizer).
+        if (nvm::Heap::native_allocation()) {
+            check_equal(append_deopts(), after_short, "16-byte appends that fit every limit stay in machine code");
+        } else {
+            check(append_deopts() > after_short, "16-byte appends without native allocation take the outlined arm");
+        }
     }
 
     const std::string utf8 = "A\xc3\xa9\xf0\x9f\x99\x82"

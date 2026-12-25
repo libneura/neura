@@ -11,12 +11,14 @@
 #include "backend/converter.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
+#include "nvr/names.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <functional>
 #include <limits>
+#include <map>
 
 namespace neura::testing {
 namespace {
@@ -389,6 +391,47 @@ NEURA_TEST(tier3, native_code_that_goes_on_keeps_the_interval_between_clock_read
         check(reference <= interval, "tier 0 reads the clock within an interval");
         check_equal(stopped_after(2, arguments), reference, named(arguments) + ": steps after the request");
     }
+}
+
+// A clock read in a callee's loop credits the steps up to it to the callee,
+// whose code runs, and not to the program that the context held last.
+NEURA_TEST(tier3, a_clock_read_in_a_callee_that_allocates_credits_its_steps_to_it) {
+    if (!goes_on()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "clock-callee.nra"});
+    const auto names = nvr::decode_names(image);
+    const std::atomic<bool> cancelled{false};
+    const Arguments arguments{"40", "1500"};
+    const auto run = [&](nvm::TierCache* cache) {
+        auto limits = limits_at(cache ? 2 : 0, cache);
+        limits.soft_heap_window = std::uint64_t{1} << 20;
+        limits.request_cancelled = &cancelled;
+        limits.request_deadline = std::numeric_limits<std::int64_t>::max();
+        return run_captured(image, limits, std::nullopt, arguments);
+    };
+    const auto expected = run(nullptr);
+    auto options = options_for(Tier3::Native);
+    options.native_inlining = false;
+    nvm::TierCache cache(image, options);
+    const auto steps_of = [&](const nvm::TierStatistics& statistics) {
+        std::map<std::string, std::uint64_t> steps;
+        for (const auto& [block, count] : statistics.region_steps) steps[names->functions.at(block.first)] += count;
+        return steps;
+    };
+    for (int i = 0; i < 3; ++i) Pair::same(run(&cache), expected, "clock-callee");
+    const auto before = cache.statistics();
+    Pair::same(run(&cache), expected, "clock-callee, warm");
+    const auto after = cache.statistics();
+    check(after.native.clock_reads - before.native.clock_reads > 100, "the clock is read in native code");
+    std::uint64_t callee = 0;
+    std::uint64_t others = 0;
+    const auto earlier = steps_of(before);
+    for (const auto& [name, count] : steps_of(after)) {
+        const auto found = earlier.find(name);
+        const auto steps = count - (found == earlier.end() ? 0 : found->second);
+        (name.ends_with("fill") ? callee : others) += steps;
+    }
+    check(callee > others * 20, "the callee's steps are its own: " + std::to_string(callee) + " and " +
+                                    std::to_string(others) + " of the others");
 }
 
 NEURA_TEST(tier3, a_request_with_time_left_stays_in_native_code_at_its_clock_reads) {

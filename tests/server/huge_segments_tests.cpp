@@ -138,7 +138,9 @@ int main(int argc, char** argv) {
                   name + " holds what its file holds");
         }
     }
-    check(whole == 2, "code and constants have whole huge pages to move");
+    // Some file systems let a library start between two huge pages. The
+    // constants can then be too short to hold a whole one.
+    check(whole == 2 || (whole == 1 && library.base % huge != 0), "code and constants have whole huge pages to move");
     if (failures == 0) std::puts("huge segments: ok");
     return failures == 0 ? 0 : 1;
 }

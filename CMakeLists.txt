@@ -617,6 +617,7 @@ add_library(neura_compiler STATIC
     src/ir-optimization/locals.cpp
     src/ir-optimization/optimizer.cpp
     src/ir-optimization/passes.cpp
+    src/ir-optimization/reachable.cpp
     src/ir-optimization/value_passes.cpp
     src/backend/converter.cpp
     src/util/source_map.cpp

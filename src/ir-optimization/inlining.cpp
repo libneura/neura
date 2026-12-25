@@ -534,6 +534,14 @@ std::vector<InlineRefusal> Inliner::refusals() const {
 
 std::size_t inline_calls(IrProgram& program) { return Inliner(program).run(); }
 
-std::vector<InlineRefusal> inline_refusals(IrProgram& program) { return Inliner(program).refusals(); }
+std::vector<InlineRefusal> inline_refusals(IrProgram& program) {
+    // Only .Inline(always: true) is ever refused aloud; without one, the
+    // analyses of the whole program are not needed.
+    if (std::ranges::none_of(program.symbols, [](const IrSymbol& item) {
+            return item.kind == SymbolKind::Function && inline_directive(item) == InlineDirective::Always;
+        }))
+        return {};
+    return Inliner(program).refusals();
+}
 
 } // namespace neura::optimization

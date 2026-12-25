@@ -5856,7 +5856,15 @@ void prepare_for_conversion(IrProgram& program, const BuildOptions& options) {
     check_inline_limit(program, program.instantiation_sites);
     if (options.optimize) {
         progress::report(progress::Stage::Optimize, "Verify input and analyze program");
-        optimize(program);
+        // The entry point overrides Std.Program's main, and only what it can
+        // run is converted.
+        OptimizationOptions optimization;
+        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+            const auto& item = program.symbols[id];
+            if (item.kind == SymbolKind::Function && item.name == "main" && item.has_body)
+                optimization.entries.push_back(id);
+        }
+        optimize(program, optimization);
     } else {
         progress::report(progress::Stage::NeuraIR, "Verify unoptimized program");
         require_valid_ir(program, "before conversion");

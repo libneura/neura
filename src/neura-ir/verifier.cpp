@@ -169,8 +169,9 @@ bool prepared_constant(const IrNode& node) {
 
 class Verifier {
 public:
-    explicit Verifier(const IrProgram& program)
-        : program_(program), initialized_(program.symbols.size(), false), chains_(program),
+    // The bodies of `aside` are not in the program for now.
+    explicit Verifier(const IrProgram& program, const std::set<SymbolId>& aside = {})
+        : program_(program), aside_(aside), initialized_(program.symbols.size(), false), chains_(program),
           function_values_(program.symbols.size(), false) {
         for (SymbolId id = 0; id < program.symbols.size(); ++id)
             if (program.symbols[id].kind == SymbolKind::Function && program.symbols[id].name == "$invoke")
@@ -368,6 +369,7 @@ private:
     std::map<SymbolId, SymbolId> invokes_;
 
     const IrProgram& program_;
+    const std::set<SymbolId> aside_;
     std::vector<VerificationIssue> issues_;
     std::vector<std::vector<SymbolId>> scopes_;
     std::vector<bool> initialized_;
@@ -1259,6 +1261,7 @@ private:
             if (function.kind != SymbolKind::Function || function.name != "init" || !function.has_body ||
                 function.external || !valid(function.owner) || !derived(program_, function.owner))
                 continue;
+            if (aside_.contains(id)) continue;
             const auto found = bodies.find(id);
             // Specialization leaves a generic class's constructors without a
             // body; their copies in its instances are checked.
@@ -3586,6 +3589,10 @@ void throw_first(std::vector<VerificationIssue> issues, std::string_view stage) 
 } // namespace
 
 void require_valid_ir(const IrProgram& program, std::string_view stage) { throw_first(verify_ir(program), stage); }
+
+void require_valid_ir(const IrProgram& program, std::string_view stage, const std::set<SymbolId>& aside) {
+    throw_first(Verifier(program, aside).run(), stage);
+}
 
 namespace {
 

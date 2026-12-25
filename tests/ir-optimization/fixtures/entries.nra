@@ -1,0 +1,39 @@
+// Optimizing for chosen entries (OptimizationOptions::entries): `start` runs
+// `used`, and by its call every implementation of Shape, but not `unused`.
+let Shape = interface (
+    let area = func() -> int64;
+);
+
+let Square = class implements Shape (
+    export let area = func() -> int64 => 2 * 3;
+);
+
+let Unmade = class implements Shape (
+    export let area = func() -> int64 => 4 * 5;
+);
+
+let Sized = class (
+    export let side: int64;
+
+    export let init = func(length: int64) {
+        side = length;
+    };
+);
+
+// Nothing reaches this constructor, which has to start with its base's.
+let Fixed = class:Sized (
+    export let init = func() {
+        super.init(6 * 7);
+    };
+);
+
+let Entries = module (
+    export let used = func() -> int64 => 1 + 2;
+
+    export let unused = func() -> int64 => 3 + 4;
+
+    export let start = func() -> int64 {
+        let shape: Shape = new Square();
+        return shape.area() + used();
+    };
+);

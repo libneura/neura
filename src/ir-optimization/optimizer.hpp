@@ -24,6 +24,11 @@ struct OptimizationOptions {
     // Names of the passes to enable. Enabled passes always run in pipeline
     // order, whatever order they are listed in.
     std::vector<std::string> passes = all_pass_names();
+    // When not empty, the functions the program is converted for: only the
+    // bodies it can run from them (reachable.hpp) are rewritten, and the
+    // others stay as they are. The rewritten bodies are the same either way.
+    // Empty optimizes every body, for callers that show or run any of them.
+    std::vector<SymbolId> entries;
 };
 
 struct PassStatistics {

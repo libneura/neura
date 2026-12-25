@@ -167,7 +167,10 @@ nvr::Image convert_test_source(const Options& options, TestSource& source) {
     neura::materialize_reference_storage(program);
     neura::check_inline_limit(program);
     if (options.optimize) {
-        neura::optimize(program);
+        neura::OptimizationOptions optimization;
+        // Coverage also converts functions that no test reaches.
+        if (!options.test_coverage) optimization.entries = tests;
+        neura::optimize(program, optimization);
     } else {
         neura::require_valid_ir(program, "before conversion");
     }

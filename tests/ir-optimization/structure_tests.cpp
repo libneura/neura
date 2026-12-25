@@ -288,6 +288,32 @@ NEURA_TEST(structure, rejects_unknown_and_repeated_passes) {
     }
 }
 
+// With entries, the bodies they can run come out as without, and every other
+// body stays as lowered and where it was.
+NEURA_TEST(structure, entries_leave_unreachable_bodies_alone) {
+    const auto original = lower_fixture(environment, "entries.nra");
+    auto whole = original;
+    optimize(whole);
+    auto chosen = original;
+    OptimizationOptions options;
+    options.entries = {find_symbol(original, "Entries.start")};
+    optimize(chosen, options);
+    check_equal(chosen.bodies.size(), original.bodies.size(), "body count");
+    for (std::size_t i = 0; i < original.bodies.size(); ++i)
+        check_equal(chosen.bodies[i].owner, original.bodies[i].owner, "body order");
+    for (const auto* name : {"Entries.start", "Entries.used", "Square.area", "Unmade.area"})
+        check_equal(shape(chosen, body_of(chosen, name)), shape(whole, body_of(whole, name)),
+                    std::string(name) + " is optimized as in the whole program");
+    check_equal(shape(chosen, body_of(chosen, "Unmade.area")), "(return (integer 20))",
+                "every target of a dispatched call is reached");
+    for (const auto* name : {"Entries.unused", "Fixed.init"}) {
+        check_equal(shape(chosen, body_of(chosen, name)), shape(original, body_of(original, name)),
+                    std::string(name) + " stays as lowered");
+        check(shape(whole, body_of(whole, name)) != shape(original, body_of(original, name)),
+              std::string(name) + " has something to optimize");
+    }
+}
+
 NEURA_TEST(structure, optimization_is_deterministic_and_preserves_symbols) {
     std::vector<std::vector<fs::path>> inputs;
     for (const auto& file : fixture_files(environment)) {

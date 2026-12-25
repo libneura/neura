@@ -6,9 +6,11 @@
 #include "neura-ir/tags.hpp"
 #include "neura-ir/verifier.hpp"
 #include "passes.hpp"
+#include "reachable.hpp"
 
 #include <algorithm>
 #include <iterator>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <tuple>
@@ -95,6 +97,41 @@ void report_inline_refusals(IrProgram& program) {
     }
 }
 
+// Takes the bodies outside `kept` out of the program while it is optimized
+// and puts them back, in their places, at the end.
+class SetAside {
+public:
+    SetAside(IrProgram& program, const std::set<SymbolId>& kept) : program_(program) {
+        std::vector<IrBody> bodies;
+        for (auto& body : program.bodies) {
+            const bool keep = kept.contains(body.owner);
+            keeps_.push_back(keep);
+            if (!keep) owners_.insert(body.owner);
+            (keep ? bodies : others_).push_back(std::move(body));
+        }
+        program.bodies = std::move(bodies);
+    }
+    ~SetAside() {
+        // No pass adds, removes or reorders bodies.
+        std::vector<IrBody> bodies;
+        bodies.reserve(keeps_.size());
+        auto kept = program_.bodies.begin();
+        auto other = others_.begin();
+        for (const bool keep : keeps_) bodies.push_back(std::move(keep ? *kept++ : *other++));
+        program_.bodies = std::move(bodies);
+    }
+    SetAside(const SetAside&) = delete;
+    SetAside& operator=(const SetAside&) = delete;
+
+    const std::set<SymbolId>& owners() const { return owners_; }
+
+private:
+    IrProgram& program_;
+    std::vector<bool> keeps_;
+    std::vector<IrBody> others_;
+    std::set<SymbolId> owners_;
+};
+
 Measure measure(const IrProgram& program) {
     Measure result;
     for (const auto& body : program.bodies) {
@@ -158,6 +195,11 @@ OptimizationReport optimize(IrProgram& program, const OptimizationOptions& optio
     require_valid_ir(program, "before optimization");
     if (std::ranges::any_of(enabled, [](const RegisteredPass* pass) { return pass->info.name == "inline-calls"; }))
         report_inline_refusals(program);
+    std::optional<SetAside> aside;
+    if (!options.entries.empty()) aside.emplace(program, optimization::reachable_bodies(program, options.entries));
+    const auto verify = [&](const std::string& stage) {
+        require_valid_ir(program, stage, aside ? aside->owners() : std::set<SymbolId>{});
+    };
     // Every rewrite in a round removes at least one node, or keeps the node
     // count and moves nodes out of a loop, so each round that changes the
     // program strictly decreases (nodes, loop weight) lexicographically.
@@ -182,7 +224,7 @@ OptimizationReport optimize(IrProgram& program, const OptimizationOptions& optio
                 analyses.clear();
                 const auto stage = "after pass '" + report.passes[i].name + "' in round " +
                                    std::to_string(report.rounds);
-                require_valid_ir(program, stage);
+                verify(stage);
                 const auto new_size = measure(program);
                 if (std::tie(new_size.nodes, new_size.loop_weight) >= std::tie(size.nodes, size.loop_weight)) {
                     throw std::logic_error("pass reported rewrites without shrinking the program " + stage);
@@ -203,7 +245,7 @@ OptimizationReport optimize(IrProgram& program, const OptimizationOptions& optio
             analyses.clear();
             const auto stage = "after pass '" + report.passes[i].name + "' following round " +
                                std::to_string(report.rounds);
-            require_valid_ir(program, stage);
+            verify(stage);
             const auto new_size = measure(program);
             if (new_size.calls >= size.calls) {
                 throw std::logic_error("pass reported rewrites without removing a call " + stage);

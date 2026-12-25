@@ -2,6 +2,7 @@
 
 #include "ir.hpp"
 
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,6 +41,8 @@ std::vector<VerificationIssue> verify_started_requests(const IrProgram& program)
 // Throws a Diagnostic at the first issue. `stage` names the boundary being
 // checked, for example "before optimization".
 void require_valid_ir(const IrProgram& program, std::string_view stage);
+// The same while the bodies of `aside`, verified before, are kept elsewhere.
+void require_valid_ir(const IrProgram& program, std::string_view stage, const std::set<SymbolId>& aside);
 
 // require_valid_ir for lowered NeuraIR (lowering's output or a .nir file,
 // before specialization), with the started-request rules and the visibility

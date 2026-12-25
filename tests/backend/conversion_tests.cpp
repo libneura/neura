@@ -10,6 +10,7 @@
 #include "lift/hints.hpp"
 #include "lift/proof.hpp"
 #include "ir-optimization/optimizer.hpp"
+#include "ir-optimization/reachable.hpp"
 #include "neura-ir/float.hpp"
 #include "nvr/names.hpp"
 #include "neura-ir/integer.hpp"
@@ -634,14 +635,39 @@ NEURA_TEST(conversion, exits_skip_jump_only_blocks) {
     check(checked > 1000, "too few exits were checked");
 }
 
+// Two builds give the same image, and so does the program optimized as a
+// whole: a build optimizes only what its entry point can run
+// (OptimizationOptions::entries), and the image holds no body left out.
 NEURA_TEST(conversion, conversion_is_deterministic) {
+    std::size_t left_out = 0;
     for (const auto& entry : fs::directory_iterator(backend_dir(environment) / "programs")) {
-        if (entry.path().extension() == ".nra") {
-            check(nvr::encode(backend::build(lower_files({entry.path()})).image) ==
-                      nvr::encode(backend::build(lower_files({entry.path()})).image),
-                  entry.path().filename().string() + ": two builds differ");
-        }
+        if (entry.path().extension() != ".nra") continue;
+        const auto name = entry.path().filename().string();
+        auto whole = lower_files({entry.path()});
+        const auto built = backend::build(whole);
+        const auto image = nvr::encode(built.image);
+        check(image == nvr::encode(backend::build(lower_files({entry.path()})).image), name + ": two builds differ");
+
+        backend::BuildOptions prepare;
+        prepare.optimize = false;
+        backend::prepare_for_conversion(whole, prepare);
+        std::vector<SymbolId> entries;
+        for (SymbolId id = 0; id < whole.symbols.size(); ++id)
+            if (whole.symbols[id].name == "main" && whole.symbols[id].has_body) entries.push_back(id);
+        const auto reached = optimization::reachable_bodies(whole, entries);
+        std::set<SymbolId> bodies;
+        for (const auto& body : whole.bodies) bodies.insert(body.owner);
+        for (const auto& origin : built.functions)
+            check(!bodies.contains(origin.symbol) || reached.contains(origin.symbol),
+                  name + ": the image holds a body that was not optimized");
+        left_out += bodies.size() - reached.size();
+        optimize(whole);
+        backend::ConversionOptions convert;
+        convert.elide_nil_checks = true;
+        check(image == nvr::encode(backend::convert(whole, convert).image),
+              name + ": optimizing only what is reached changes the image");
     }
+    check(left_out > 1000, "too few bodies were left out");
 }
 
 NEURA_TEST(conversion, lift_hints_are_optional) {

@@ -2981,7 +2981,7 @@ bool TierCache::native_ready(const tier2::Region& program, std::uint64_t arrival
         const auto first = first_entry_[op.a];
         const auto blocks = image_.functions[op.a].blocks.size();
         for (std::size_t b = 0; b < blocks; ++b) {
-            activity += counts_[first + b].load(std::memory_order_relaxed) +
+            activity += count_of(first + b).load(std::memory_order_relaxed) +
                         region_counts_[first + b].load(std::memory_order_relaxed);
         }
     }

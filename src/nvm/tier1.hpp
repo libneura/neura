@@ -434,7 +434,7 @@ public:
 
     // Counts one more execution of a block that is not settled yet.
     std::uint64_t count(std::uint32_t function, std::uint32_t block) {
-        return counts_[first_entry_[function] + block].fetch_add(1, std::memory_order_relaxed) + 1;
+        return count_of(first_entry_[function] + block).fetch_add(1, std::memory_order_relaxed) + 1;
     }
 
     // Tier 2. The region entered at a block, formed from the lowered blocks
@@ -583,7 +583,17 @@ private:
     std::atomic<bool> prepared_plans_taken_{false};
     std::vector<Entry> entries_;
     std::unique_ptr<std::atomic<const lift::LoweredBlock*>[]> fast_lowered_;
-    std::unique_ptr<std::atomic<std::uint64_t>[]> counts_;
+    // How often each block ran, by its entry (count_of). A worker forked from
+    // the server's zygote copies every page it counts in, so the counters
+    // start at a page and lie in as few as they can.
+    struct alignas(4096) CountPage {
+        static constexpr std::size_t size = 4096 / sizeof(std::atomic<std::uint64_t>);
+        std::atomic<std::uint64_t> counts[size];
+    };
+    std::unique_ptr<CountPage[]> counts_;
+    std::atomic<std::uint64_t>& count_of(std::size_t entry) const {
+        return counts_[entry / CountPage::size].counts[entry % CountPage::size];
+    }
     mutable std::mutex mutex_;
     struct QueuedProof {
         std::uint32_t function;

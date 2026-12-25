@@ -435,6 +435,31 @@ def test_migrations(args):
         host.stop()
 
 
+def test_batches(args):
+    image = build(args, "tests/server/fixtures/sql-probe.nra", "sql-probe.nvr")
+    database = Path(args.work) / "batch.db"
+    for path in Path(args.work).glob("batch.db*"):
+        path.unlink()
+    host = Host(args, image, "--sql-pool", f"main=sqlite:{database}")
+    try:
+        call(args, host.port, "POST", "/setup")
+        status, body = call(args, host.port, "POST", "/batch?a")
+        check(status == 200 and body == b"[1, 1]", f"a batch: {status} {body!r}")
+        status, body = call(args, host.port, "POST", "/insert?b-2")
+        status, body = call(args, host.port, "POST", "/batch?b")
+        check(status == 200 and body.startswith(b"1 ") and b"probe" in body, f"its second statement fails: {status} {body!r}")
+        status, body = call(args, host.port, "GET", "/count")
+        check(body == b"3", f"a failed batch stored nothing: {status} {body!r}")
+        # Above the channel's 1 MiB: the transaction ends all the same, and
+        # what follows on the connection is not part of it.
+        status, body = call(args, host.port, "POST", "/batch-big?1100000")
+        check(status == 200 and body.startswith(b"-1 ") and body.endswith(b" 1"), f"a batch above 1 MiB: {status} {body!r}")
+        status, body = call(args, host.port, "GET", "/count")
+        check(body == b"4", f"only the statement after it was stored: {status} {body!r}")
+    finally:
+        host.stop()
+
+
 def test_record_replay(args):
     image = build(args, "tests/server/fixtures/sql-probe.nra", "sql-probe.nvr")
     database = Path(args.work) / "replay.db"
@@ -449,14 +474,16 @@ def test_record_replay(args):
         call(args, host.port, "POST", "/setup")
         status, body = call(args, host.port, "POST", "/insert?replayed")
         check(status == 200, f"recorded insert: {status} {body!r}")
+        status, batched = call(args, host.port, "POST", "/batch?replayed-batch")
+        check(status == 200 and batched == b"[1, 1]", f"recorded batch: {status} {batched!r}")
     finally:
         host.stop()
     recorded = sorted(traces.glob("*.trace"), key=lambda path: path.stat().st_mtime)
-    check(len(recorded) == 2, f"one trace per request: {recorded}")
+    check(len(recorded) == 3, f"one trace per request: {recorded}")
     for path in Path(args.work).glob("replay.db*"):
         path.unlink()
-    if recorded:
-        result = subprocess.run([args.neura, "run", "--replay", str(recorded[-1]), str(image)],
+    for trace in recorded[-2:]:
+        result = subprocess.run([args.neura, "run", "--replay", str(trace), str(image)],
                                 capture_output=True, text=True, timeout=60)
         check(result.returncode == 0, f"replay without a host or a database: {result.returncode} {result.stderr}")
         check(not any(Path(args.work).glob("replay.db*")), "the replay opened no database")
@@ -1308,7 +1335,7 @@ def main():
             return SKIP
         tests = [test_postgres]
     else:
-        tests = [test_sqlite_crud, test_sqlite_probes, test_migrations, test_record_replay, test_without_pools]
+        tests = [test_sqlite_crud, test_sqlite_probes, test_migrations, test_batches, test_record_replay, test_without_pools]
     for test in tests:
         if args.only and args.only != test.__name__:
             continue

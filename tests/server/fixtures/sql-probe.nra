@@ -4,6 +4,9 @@
 //   GET  /env?NAME    the environment variable NAME (with --allow-env), or 404
 //   POST /setup       creates the table probe (v TEXT NOT NULL UNIQUE)
 //   POST /insert?V    inserts V; a duplicate answers 409 with the error's code and detail
+//   POST /batch?V     inserts V and V-2 with one commit_batch: the affected counts, or the error's code and detail
+//   POST /batch-big?N in a transaction inserts "lost", then runs a commit_batch with a text of N bytes, then
+//                     inserts "kept" on the same connection: the batch's error
 //   POST /leak        acquires a connection, begins a transaction, inserts "leaked", and answers without
 //                     committing or closing anything
 //   GET or POST /access    PostgreSQL: transaction and session default read-only settings
@@ -68,6 +71,12 @@ let SqlProbe = module:program.Entry (
         }
         if (request.path == "/insert") {
             return answer(pool.execute("INSERT INTO probe (v) VALUES ($1)", request.query));
+        }
+        if (request.path == "/batch") {
+            return batch(pool, request.query);
+        }
+        if (request.path == "/batch-big") {
+            return big_batch(pool, request.query);
         }
         if (request.path == "/leak") {
             match (pool.acquire()) {
@@ -274,6 +283,59 @@ let SqlProbe = module:program.Entry (
                 return Result<app.Response>.Ok(app.text(200, inserted + "\n" + copied + "\n" + after + "\n" + committed));
             },
         }
+    };
+
+    /// @brief Inserts `value` and `value`-2 and commits, in one call.
+    let batch = func(pool: sql.Pool, value: string) -> Result<app.Response> {
+        last statements = new sql.Batch();
+        last _ = statements.add("INSERT INTO probe (v) VALUES ($1)", value);
+        last _ = statements.add("INSERT INTO probe (v) VALUES ($1)", value + "-2");
+        match (pool.begin()) {
+            Result.Err(problem) => {
+                return Result<app.Response>.Err(problem);
+            },
+            Result.Ok(transaction) => {
+                last outcome = counted(transaction.commit_batch(statements));
+                transaction.close();
+                return Result<app.Response>.Ok(app.text(200, outcome));
+            },
+        }
+    };
+
+    /// @brief A batch that may be too large to send, and a statement after it.
+    let big_batch = func(pool: sql.Pool, bytes: string) -> Result<app.Response> {
+        last length = match (integers.parse(bytes)) {
+            Result.Ok(number) => number,
+            Result.Err(_) => 0,
+        };
+        last statements = new sql.Batch();
+        last _ = statements.add("INSERT INTO probe (v) VALUES ($1)", strings.repeat("x", length));
+        match (pool.acquire()) {
+            Result.Err(problem) => {
+                return Result<app.Response>.Err(problem);
+            },
+            Result.Ok(connection) => {
+                match (connection.begin()) {
+                    Result.Err(problem) => {
+                        return Result<app.Response>.Err(problem);
+                    },
+                    Result.Ok(transaction) => {
+                        last _ = transaction.execute("INSERT INTO probe (v) VALUES ('lost')");
+                        last outcome = counted(transaction.commit_batch(statements));
+                        last after = told(connection.execute("INSERT INTO probe (v) VALUES ('kept')"));
+                        connection.close();
+                        return Result<app.Response>.Ok(app.text(200, outcome + " " + after));
+                    },
+                }
+            },
+        }
+    };
+
+    /// @brief The affected counts, or the index of the statement that failed and the error's message.
+    let counted = func(outcome: Result<List<int64>>) -> string => match (outcome) {
+        Result.Ok(counts) => counts.to_string(),
+        Result.Err(problem) => optional.value_or<int>(sql.failed_statement(problem), -1).to_string() + " "
+            + errors.message(problem),
     };
 
     /// @brief The affected row count or the error's message.

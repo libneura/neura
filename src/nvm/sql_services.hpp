@@ -92,7 +92,7 @@ inline constexpr std::uint8_t bytes = 5;
 //                                                              committed, 2 repeatable read, 3 serializable
 // neura.sql.execute(int64 connection, string sql, values) -> int64 affected rows
 // neura.sql.execute_batch(int64 connection, List<string> sqls, List<uint64> counts, values, bool commit)
-//     -> [List<uint64> affected rows, uint32 error, string detail]
+//     -> [List<uint64> affected rows, uint32 error, string detail, int64 failed statement or -1]
 //     `values` holds the parameters of all statements, `counts` how many each one takes. A statement that
 //     fails is an answer, not a failed call: `affected` then ends before it, and `error` is not 0.
 // neura.sql.query(int64 connection, string sql, values, int32 limit)

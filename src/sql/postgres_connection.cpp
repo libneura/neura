@@ -448,41 +448,31 @@ public:
         // Row by row even here: the rows of a query are dropped as they
         // come instead of being held whole by libpq.
         if (auto status = send(sql, parameters, wait, true); !status.ok()) return status;
-        bool answered = false;
-        const auto status = read_affected(wait, affected, answered);
-        if (!broken_) finish_read(wait);
-        return status;
-    }
-
-    // The answer of one statement whose rows are dropped. `answered` tells
-    // whether the server gave it, be it an error.
-    Status read_affected(const Wait& wait, std::int64_t& affected, bool& answered) {
         Status status;
         affected = 0;
-        answered = false;
         while (PGresult* result = next(wait, status)) {
             if (status.ok() && PQresultStatus(result) == PGRES_SINGLE_TUPLE) {
                 if (auto refused = refuse_row(result); !refused.ok()) {
                     PQclear(result);
                     return refused;
                 }
-            } else if (status.ok()) {
-                // libpq reports a lost connection as an error of the statement.
-                answered = PQstatus(connection_) == CONNECTION_OK;
             }
             if (status.ok()) {
                 status = check(result, wait);
-                // INSERT, UPDATE, DELETE and MERGE count their rows, with or
-                // without RETURNING; a query affects none, as on SQLite.
-                const std::string_view tag = PQcmdStatus(result);
-                const char* count = PQcmdTuples(result);
-                if (status.ok() && count && *count && !tag.starts_with("SELECT")) {
-                    affected = std::strtoll(count, nullptr, 10);
-                }
+                if (status.ok()) affected = affected_rows(result);
             }
             PQclear(result);
         }
+        finish_read(wait);
         return status;
+    }
+
+    // INSERT, UPDATE, DELETE and MERGE count their rows, with or without
+    // RETURNING; a query affects none, as on SQLite.
+    static std::int64_t affected_rows(PGresult* result) {
+        const std::string_view tag = PQcmdStatus(result);
+        const char* count = PQcmdTuples(result);
+        return count && *count && !tag.starts_with("SELECT") ? std::strtoll(count, nullptr, 10) : 0;
     }
 
     // libpq receives a whole row before returning it, and keeps an input
@@ -580,37 +570,44 @@ public:
         Status status;
         std::string tag;
         bool answered = false;
+        bool refused = false;
         while (PGresult* result = next(wait, status)) {
             answered = true;
             if (status.ok()) {
                 status = check(result, wait);
                 tag = PQcmdStatus(result);
+                refused = !status.ok() && server_refused(result);
             }
             PQclear(result);
         }
         if (!answered || PQstatus(connection_) != CONNECTION_OK) return lost_commit();
-        if (status.code == host_error::connection_reset) return lost_commit();
         if (status.code == host_error::timed_out || status.code == host_error::cancelled) {
             // The answer did not arrive in time: the outcome is unknown.
             broken_ = true;
             return Status::failure(host_error::outcome_unknown, "COMMIT did not complete before the deadline");
         }
-        if (status.ok() && (failed || tag == "ROLLBACK")) {
+        if (!status.ok()) return refused ? status : lost_commit();
+        if (failed || tag == "ROLLBACK") {
             return Status::failure(host_error::invalid_input,
                                    "a statement of the transaction failed; COMMIT rolled it back");
         }
-        return status;
+        return tag == "COMMIT" ? status : lost_commit();
     }
 
     Status execute_batch(const std::vector<Statement>& statements, bool commit, const Wait& wait,
-                         std::vector<std::int64_t>& affected) override {
+                         BatchResult& result) override {
         if (statements.empty()) return commit ? this->commit(wait) : Status::success();
-        const auto status = send_batch(statements, commit, wait, affected);
+        const auto status = send_batch(statements, commit, wait, result);
         if (!commit || status.ok()) return status;
         // The transaction ends here either way. When the server has not said
         // that it failed, it may have committed it.
-        if (broken_) return batch_failed_ ? status : lost_commit();
-        if (!rollback(Wait{Clock::now() + std::chrono::seconds(5), nullptr}).ok()) broken_ = true;
+        if (!batch_failed_) {
+            result.failed = -1;
+            return lost_commit();
+        }
+        // Without time for a ROLLBACK the connection's end is the rollback.
+        const bool open = !begin_pending_ && (segments_ > 0 || PQtransactionStatus(connection_) != PQTRANS_IDLE);
+        if (broken_ || (open && (wait.expired() || wait.cancel_requested())) || !rollback(wait).ok()) broken_ = true;
         return status;
     }
 
@@ -744,6 +741,17 @@ private:
         broken_ = true;
         return Status::failure(host_error::outcome_unknown,
                                "the connection failed after COMMIT was sent; the outcome is unknown");
+    }
+
+    // Whether a failed answer says that the statement, and with it the
+    // transaction, failed. A FATAL answer ends the session, and an error of
+    // the connection can come from a pooler or proxy: neither says what the
+    // server did with the statements it already had, a COMMIT among them.
+    static bool server_refused(const PGresult* result) {
+        const char* severity = PQresultErrorField(result, PG_DIAG_SEVERITY_NONLOCALIZED);
+        const char* state = PQresultErrorField(result, PG_DIAG_SQLSTATE);
+        const std::string_view code = state ? state : "08";
+        return severity && std::string_view(severity) == "ERROR" && !code.starts_with("08") && !code.starts_with("57P0");
     }
 
     // COPY from or to the client. libpq answers PQgetResult with this same
@@ -1056,74 +1064,158 @@ private:
                                  values.data(), lengths.data(), formats.data(), 0) == 1;
     }
 
+    // The answers of a batch, in the order they come: what begins the
+    // transaction, the statements, COMMIT.
+    struct Answers {
+        std::size_t begins = 0;     // Of BEGIN and SET.
+        std::size_t statements = 0; // Of the application, that can be sent.
+        std::size_t sent = 0;       // Commands handed to libpq.
+        std::size_t read = 0;       // Commands whose answer has been read to its end.
+        bool row_by_row = false;    // Set for the statement whose answer is read next.
+        Status status;              // The first failure; nothing is read after it.
+        bool answered = false;      // The failure is the answer to a command, not a missing one.
+
+        bool at_statement() const { return read >= begins && read < begins + statements; }
+    };
+
+    // Reads the answers that have arrived, and with `all` waits for those of
+    // every command sent. A statement's rows are dropped as they come.
+    void read_answers(Answers& answers, const Wait& wait, bool all, std::vector<std::int64_t>& affected) {
+        if (!answers.status.ok()) return;
+        while (answers.status.ok() && answers.read < answers.sent) {
+            const bool statement = answers.at_statement();
+            if (statement && !answers.row_by_row) {
+                // Before libpq looks at anything of this answer.
+                if (PQsetSingleRowMode(connection_) != 1) {
+                    answers.status = lost("cannot read the statement row by row");
+                    return;
+                }
+                answers.row_by_row = true;
+                affected.push_back(0);
+            }
+            if (!all && PQisBusy(connection_)) return;
+            PGresult* result = next(wait, answers.status);
+            if (!result) {
+                answers.answered = answers.status.code == host_error::unsupported; // COPY
+                if (!answers.status.ok()) break;
+                ++answers.read;
+                answers.row_by_row = false;
+                continue;
+            }
+            const bool row = PQresultStatus(result) == PGRES_SINGLE_TUPLE;
+            answers.status = row ? refuse_row(result) : check(result, wait);
+            const std::string_view tag = PQcmdStatus(result);
+            if (!answers.status.ok()) {
+                answers.answered = row || PQresultErrorField(result, PG_DIAG_SQLSTATE);
+                if (!row && server_refused(result)) batch_failed_ = true;
+            } else if (statement) {
+                if (!row) affected.back() = affected_rows(result);
+            } else if (answers.read < answers.begins) {
+                if (tag != (answers.read == 0 ? "BEGIN" : "SET")) answers.status = lost("could not start a transaction");
+            } else if (tag == "ROLLBACK") {
+                batch_failed_ = true;
+                answers.status = Status::failure(host_error::invalid_input,
+                                                 "a statement of the transaction failed; COMMIT rolled it back");
+            } else if (tag != "COMMIT") {
+                answers.status = lost("no answer to COMMIT");
+            }
+            PQclear(result);
+        }
+        if (answers.status.ok()) return;
+        if (answers.at_statement()) affected.pop_back();
+        // The rest of the failed answer: a lost connection shows there.
+        Status ignored = answers.status;
+        while (!broken_) {
+            PGresult* rest = next(wait, ignored);
+            if (!rest) return;
+            PQclear(rest);
+        }
+    }
+
     // The statements of a transaction in one segment: after one that fails,
-    // the server skips the rest, the COMMIT included.
-    Status send_batch(const std::vector<Statement>& statements, bool commit, const Wait& wait,
-                      std::vector<std::int64_t>& affected) {
+    // the server skips the rest, the COMMIT included. Answers are read while
+    // the batch is being sent, since the server begins with the first
+    // statement before it has the last.
+    Status send_batch(const std::vector<Statement>& statements, bool commit, const Wait& wait, BatchResult& result) {
         batch_failed_ = true; // Nothing has been sent.
         if (wait.expired() || wait.cancel_requested()) return wait.interrupted();
         // As when sent one by one, the statements before one that cannot be
         // sent still run.
+        Answers answers;
         Status refused;
-        std::size_t count = 0;
-        while (count < statements.size() &&
-               (refused = validate(statements[count].sql, statements[count].parameters)).ok()) ++count;
-        if (count == 0) return refused;
-        if (count < statements.size()) commit = false;
+        while (answers.statements < statements.size()) {
+            const auto& statement = statements[answers.statements];
+            if (refused = validate(statement.sql, statement.parameters); !refused.ok()) break;
+            ++answers.statements;
+        }
+        if (!refused.ok()) commit = false;
+        if (answers.statements == 0) {
+            result.failed = 0;
+            return refused;
+        }
         if (!settle(wait)) return lost("the connection was lost");
         if (read_only_ && (!explicit_read_ || PQtransactionStatus(connection_) != PQTRANS_INTRANS))
             return Status::failure(host_error::invalid_input, "read transaction is not active; roll it back");
-        const bool begins = std::exchange(begin_pending_, false);
         discarded_ = rolled_back_ = false;
-        bool queued = PQenterPipelineMode(connection_) == 1 && (!begins || queue_begin());
-        for (std::size_t i = 0; queued && i < count; ++i) queued = post(statements[i].sql, statements[i].parameters);
-        if (queued && commit) queued = queue("COMMIT");
-        queued = queued && queue_sync();
-        // Behind a Sync of its own, as in send_commit_and_reset().
-        if (queued && commit && use_ == LeaseUse::Transaction) queued = queue("DISCARD ALL") && queue_sync();
-        if (!queued) {
+        const bool begins = std::exchange(begin_pending_, false);
+        if (PQenterPipelineMode(connection_) != 1 || (begins && !queue_begin()))
             return lost(trimmed(PQerrorMessage(connection_)));
+        answers.begins = answers.sent = begins ? 1 + options_.durable : 0;
+        for (std::size_t i = 0; i < answers.statements && answers.status.ok(); ++i) {
+            if (!post(statements[i].sql, statements[i].parameters)) return lost(trimmed(PQerrorMessage(connection_)));
+            ++answers.sent;
+            read_answers(answers, wait, false, result.affected);
         }
-        batch_failed_ = !commit; // From here on the server may commit.
-        if (!flush(wait)) return lost("cannot send the statements");
-        if (begins) {
-            if (auto status = read_begun(wait); !status.ok()) {
-                // An answered error; a lost connection or a deadline breaks
-                // the connection before this.
-                if (!broken_) batch_failed_ = true;
-                broken_ = true;
-                return status;
+        if (!broken_) {
+            // libpq may send what it is handed at once, and the server acts
+            // on COMMIT without the Sync: from here on it may commit.
+            const bool commits = commit && answers.status.ok();
+            if (commits) {
+                batch_failed_ = false;
+                explicit_read_ = false;
+                if (!queue("COMMIT")) return lost(trimmed(PQerrorMessage(connection_)));
+                ++answers.sent;
             }
+            // The reset stands behind a Sync of its own, as in
+            // send_commit_and_reset().
+            if (!queue_sync() ||
+                (commits && use_ == LeaseUse::Transaction && !(queue("DISCARD ALL") && queue_sync())))
+                return lost(trimmed(PQerrorMessage(connection_)));
+            flush_batch(answers, wait, result.affected);
+            read_answers(answers, wait, true, result.affected);
         }
-        for (std::size_t i = 0; i < count; ++i) {
-            if (PQsetSingleRowMode(connection_) != 1) return lost("cannot read the statement row by row");
-            std::int64_t rows = 0;
-            bool answered = false;
-            if (auto status = read_affected(wait, rows, answered); !status.ok()) {
-                if (answered) batch_failed_ = true;
-                if (!broken_) (void)settle(wait);
-                return status;
+        if (!answers.status.ok()) {
+            // A transaction that never began: nothing may follow.
+            if (answers.read < answers.begins) broken_ = true;
+            // The server answers a batch at its end: when no answer comes, it
+            // is not known which statement was running.
+            if (answers.answered && answers.at_statement())
+                result.failed = static_cast<std::int64_t>(answers.read - answers.begins);
+            return answers.status;
+        }
+        if (!refused.ok()) result.failed = static_cast<std::int64_t>(answers.statements);
+        return refused;
+    }
+
+    // Sends what libpq still holds of a batch and reads the answers that
+    // come meanwhile.
+    void flush_batch(Answers& answers, const Wait& wait, std::vector<std::int64_t>& affected) {
+        while (!broken_) {
+            const int pending = PQflush(connection_);
+            if (pending == 0) return;
+            const int ready = pending < 0 ? -1 : wait_socket(connection_, platform::poll_in | platform::poll_out, wait);
+            if (ready > 0 && PQconsumeInput(connection_)) {
+                read_answers(answers, wait, false, affected);
+                continue;
             }
-            affected.push_back(rows);
-        }
-        if (!commit) return refused;
-        explicit_read_ = false;
-        Status status;
-        std::string tag;
-        while (PGresult* result = next(wait, status)) {
-            if (status.ok()) {
-                status = check(result, wait);
-                tag = PQcmdStatus(result);
-                batch_failed_ = !status.ok() && PQstatus(connection_) == CONNECTION_OK;
+            const auto status = ready == 0 ? wait.interrupted() : lost("cannot send the statements").status;
+            if (ready == 0) cancel();
+            if (answers.status.ok()) {
+                answers.status = status;
+                if (answers.row_by_row) affected.pop_back();
             }
-            PQclear(result);
+            return;
         }
-        if (status.ok() && tag == "ROLLBACK") {
-            return Status::failure(host_error::invalid_input,
-                                   "a statement of the transaction failed; COMMIT rolled it back");
-        }
-        if (status.ok() && tag != "COMMIT") return lost("no answer to COMMIT");
-        return status;
     }
 
     Status send(std::string_view sql, const std::vector<Value>& parameters, const Wait& wait, bool rows) {

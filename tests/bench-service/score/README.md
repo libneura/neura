@@ -316,11 +316,18 @@ other throughput workloads 64 connections cannot fill either queue of Neura.
 
 ### Which Java
 
-The report prints two aggregates. The first is against Tomcat 11, the reference
-of design section 14. The second is against the fastest Java server of each workload, as
-sizing finds it before any round; it runs in the same hold as Tomcat and Neura. Every
-score line names what it is against. The score is the one against the fastest server; the
-figures against Tomcat are information and never stand in for a missing one.
+The report starts with two aggregates side by side, each with the weight that it covers:
+against Tomcat 11, and against the fastest Java server of each workload, as sizing finds
+it before any round; that one runs in the same hold as Tomcat and Neura. Design section
+14.2 speaks of one mainstream maintained framework. Which of the two that means is the
+owner's decision, so neither is called the score, and a figure against Tomcat never
+stands in for a missing one against the fastest.
+
+A row depends on the Java classes of its own workload and server only. After a change to
+one workload's program, `merge` into a new directory keeps the rows of the others.
+
+In W7 Java sends the two settings of its transaction in one round trip. Neura needs two,
+because `Std.Sql` sends one statement in a call.
 
 `run --engines java,java-jetty,java-helidon,neura-inproc` compares Tomcat 11, Jetty 12
 and Helidon 4, all on virtual threads. The two others are in `../java-servers`: the

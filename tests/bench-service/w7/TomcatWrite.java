@@ -43,8 +43,8 @@ public final class TomcatWrite extends HttpServlet {
             connection.setAutoCommit(false);
             try {
                 try (var configure = connection.createStatement()) {
-                    configure.executeUpdate("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
-                    configure.executeUpdate("SET LOCAL synchronous_commit = on");
+                    configure.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED; "
+                            + "SET LOCAL synchronous_commit = on");  // one round trip
                 }
                 int units = 1 + id % 997;
                 try {

@@ -13,9 +13,11 @@ already recorded is not repeated. Nothing here changes the plan.
 
 import argparse
 import ast
+import contextlib
 import functools
 import ctypes
 import hashlib
+import io
 import json
 import math
 import os
@@ -71,6 +73,9 @@ SERVLETS = {"w1": "TomcatInfo", "w2": "TomcatRecord", "w3": "TomcatFanout", "w4"
 JAVA_SERVERS = {"java": ("Tomcat 11", SERVLETS),
                 "java-jetty": ("Jetty 12", dict.fromkeys(SERVLETS, "JettyServer")),
                 "java-helidon": ("Helidon 4", dict.fromkeys(SERVLETS, "HelidonServer"))}
+
+
+TOMCAT, FASTEST = "Tomcat 11", "the fastest Java server per workload"
 
 
 def is_java(engine):
@@ -161,16 +166,49 @@ def machine_id():
     return path.read_text().strip()
 
 
+def java_classes(folder, main, workload):
+    """The class files that a server's main class can reach. Service names the classes of all
+    workloads, Service$W1 and so on; only this workload's, and those that it uses, belong to it."""
+    files = {f.stem: f for f in folder.glob("*.class")}
+    own = "Service$" + ("W1" if workload in ("w5", "w6") else workload.upper())
+    found, todo = {}, [main]
+    while todo:
+        name = todo.pop()
+        if name in found:
+            continue
+        found[name] = files[name]
+        code = files[name].read_bytes()
+        todo += [other for other in files if b"\1" + len(other).to_bytes(2, "big") + other.encode() in code
+                 and (other == own or not re.match(r"Service\$W\d", other) or re.match(r"Service\$W\d", name))]
+    return [found[name] for name in sorted(found)]
+
+
+def java_part(s, workload, engine):
+    """Hash of the JDK's release, the jars and the classes behind a row of a Java server, so that
+    a change to one workload's program leaves the others valid. Neura's rows have that of all
+    Java servers of their workload, which they are compared with."""
+    if not is_java(engine):
+        return hashlib.sha256("".join(java_part(s, workload, e) for e in JAVA_SERVERS if workload in JAVA_SERVERS[e][1]
+                                      ).encode()).hexdigest()[:16]
+    main, files = JAVA_SERVERS[engine][1][workload], sorted(s["java"].glob("*.jar"))
+    if engine == "java":
+        files += java_classes(s["java"] / "classes", main, workload)
+    else:
+        files += sorted((s["java"] / "servers").glob("*.jar")) + java_classes(s["java"] / "servers/classes", main, workload)
+        files += [s["java"] / "classes" / f"{name}.class" for name in ("Info", "TomcatRecord")[:1 + (workload == "w2")]]
+    return hashlib.sha256((file_digest(*files) + java_release(s)).encode()).hexdigest()[:16]
+
+
 def identity(args, s, workload=None, engine=None):
-    """What a result depends on. Rows are compared and reused only when equal."""
-    java_version = java_release(s)
-    java_files = [f for kind in ("*.jar", "*.class") for f in sorted(s["java"].rglob(kind))]
+    """What a result depends on. Rows are compared and reused only when equal. Without a
+    workload, "java" holds the hash of every one, for misfits()."""
     return dict(cpu=cpu_model(), kernel=os.uname().release, microcode=cpu_model("microcode"), machine=machine_id(),
                 **({"plan": plan_part(workload, engine), "runner": runner_part(workload)} if workload else {}),
                 generator=file_digest(s["loadgen"]), database=f"{database_release()}, seeds {file_digest(*SEEDS)}",
                 python=".".join(map(str, sys.version_info[:2])), survey=bool(getattr(args, "survey", False)),
                 system={name: Path(path).read_text().strip() if Path(path).exists() else None for name, path in SYSTEM.items()},
-                java=hashlib.sha256((file_digest(*java_files) + java_version).encode()).hexdigest()[:16],
+                java=java_part(s, workload, engine) if workload else
+                {f"{w} {e}": java_part(s, w, e) for e in [*JAVA_SERVERS, "neura"] for w in JAVA_SERVERS.get(e, (0, WORKLOADS))[1]},
                 neura=file_digest(args.host, args.pg_host, *core_libraries(args.host),
                                   *core_libraries(args.pg_host), *sorted(s["images"].glob("*.nvr"))))
 
@@ -188,6 +226,8 @@ def scope(key, row):
     (and Java's or Neura's), and only one workload has to stay on one machine (W6 on W1's)."""
     if key == "plan":
         return key, row["workload"], is_java(row["engine"])
+    if key == "java":
+        return key, row["workload"], row["engine"] if is_java(row["engine"]) else "neura"
     if key == "runner":
         return key, row["workload"] == "w6"
     return (key, "w1" if row["workload"] == "w6" else row["workload"]) if key == "machine" else (key,)
@@ -195,7 +235,8 @@ def scope(key, row):
 
 def misfits(row, current):
     """The keys in which a row differs from what would be measured now."""
-    now = dict(current, plan=plan_part(row["workload"], row["engine"]), runner=runner_part(row["workload"]))
+    now = dict(current, plan=plan_part(row["workload"], row["engine"]), runner=runner_part(row["workload"]),
+               java=current["java"].get(f"{row['workload']} {row['engine'] if is_java(row['engine']) else 'neura'}"))
     return [key for key in identity_keys(row) if row.get("identity", {}).get(key) != now[key]]
 
 
@@ -2025,17 +2066,25 @@ def report(args):
         on = [w for w in WORKLOADS if any(x["workload"] == w and x["identity"].get("machine") == name for x in rows)]
         print(f"machine {name}: {r['cpu']}, kernel {r['identity'].get('kernel')}, microcode "
               f"{r['identity'].get('microcode')}: {', '.join(on)}")
-    print("\n# Against Tomcat 11, for information: the score counts against the fastest Java server, below\n")
-    report_against(args, s, [r for r in rows if not is_java(r["engine"]) or r["engine"] == "java"], "Tomcat 11")
-    print("\n# THE SCORE: against the fastest Java server of each workload. What cannot be measured against it is not "
-          "replaced by the figure against Tomcat\n")
-    others = {r["engine"] for r in rows if is_java(r["engine"])} - {"java"}
-    if others:
-        found, best = against_fastest(rows)
-        print("chosen by sizing: " + ", ".join(f"{w} {JAVA_SERVERS[best[w]][0]}" for w in WORKLOADS) + "\n")
-        report_against(args, s, found, "the fastest Java server per workload")
-    else:
-        print("Not measured: Tomcat is the only Java server in these results.")
+    details, lines = io.StringIO(), []
+    with contextlib.redirect_stdout(details):
+        print("\n# Against Tomcat 11\n")
+        lines += report_against(args, s, [r for r in rows if not is_java(r["engine"]) or r["engine"] == "java"], TOMCAT)
+        print("\n# Against the fastest Java server of each workload. What cannot be measured against it is not "
+              "replaced by the figure against Tomcat\n")
+        if {r["engine"] for r in rows if is_java(r["engine"])} - {"java"}:
+            found, best = against_fastest(rows)
+            print("chosen by sizing: " + ", ".join(f"{w} {JAVA_SERVERS[best[w]][0]}" for w in WORKLOADS) + "\n")
+            lines += report_against(args, s, found, FASTEST)
+        else:
+            print("Not measured: Tomcat is the only Java server in these results.")
+            lines += [(engine, FASTEST, "not measured", "-", "") for engine in ("neura-inproc", "neura-oneshot")]
+    print("\n# Both aggregates. Which one counts for design section 14 is the owner's decision; neither is called the "
+          "score here\n\n| Neura | against | result | weight with a ratio | without a ratio |\n|---|---|---|---|---|")
+    for line in sorted(lines, key=lambda one: one[0]):
+        print("| " + " | ".join(line) + " |")
+    print("\nA factor over less than the full weight is renormalised and is not the target of design section 14.")
+    print(details.getvalue(), end="")
     window_table([dict(r, engine=JAVA_SERVERS[r["engine"]][0]) if is_java(r["engine"]) else r for r in rows])
     failures_table(rows)
     dependency_table(rows)
@@ -2084,7 +2133,9 @@ def java_table(rows):
 
 
 def report_against(args, s, rows, reference):
-    """The ratios, the score and the claim against one choice of Java servers (engine "java" in rows)."""
+    """Print the ratios, the aggregate and the claim against one choice of Java servers (engine
+    "java" in rows); returns one line for each Neura engine: engine, reference, result, weight, rest."""
+    summary = []
     engines = ["java", "neura-inproc", "neura-oneshot"]
     needed = lambda engine: 1 if args.survey else rounds_of(engine)
     print(f"plan {PLAN_HASH}. neura-inproc gives NO process isolation between requests; neura-oneshot is the default.\n")
@@ -2193,6 +2244,13 @@ def report_against(args, s, rows, reference):
                     and more_rounds_needed(rows, engines)
                     and min(map(len, have.values())) < PLAN["max_repetitions"]):
                 line += f"; INTERVAL WIDER than +/-{PLAN['interval_half_width']:.0%}: run again for more rounds"
+        met = None
+        if len(have) == len(WORKLOADS) and not missing[engine] and not args.survey:
+            note = s["out"] / "explanations.json"  # {"w3/java": "why", ...}, written by hand
+            met, lines = claim(rows, have, engine, json.loads(note.read_text()) if note.exists() else {})
+        kind = "INCOMPLETE" if missing[engine] else "NOT QUALIFIED" if met is None else "claimed" if met else "not claimed"
+        summary.append((titled(engine), reference, f"{kind}: {line or 'no factor'}", f"{weight:.2f} of 1.00",
+                        ", ".join(w + (" (not measurable)" if w in missing[engine] else "") for w in WORKLOADS if w not in have) or "none"))
         if missing[engine]:
             print(f"{titled(engine)} against {reference}: North Star score INCOMPLETE, NOT QUALIFIED, nothing is claimed. Not measurable on "
                   "this machine: " + ", ".join(f"{w} (weight {PLAN['weights'][w]:.2f})" for w in missing[engine])
@@ -2203,9 +2261,7 @@ def report_against(args, s, rows, reference):
                 print(f"{titled(engine)} against {reference}: WITHOUT {', '.join(missing[engine])}: over the measurable workloads with a ratio ({', '.join(have)}), weights "
                       f"renormalised from {weight:.2f}, NOT the target of design section 14: {line}")
             continue
-        if len(have) == len(WORKLOADS) and not args.survey:
-            note = s["out"] / "explanations.json"  # {"w3/java": "why", ...}, written by hand
-            met, lines = claim(rows, have, engine, json.loads(note.read_text()) if note.exists() else {})
+        if met is not None:
             print(f"{titled(engine)} against {reference}: North Star score {line}, target {PLAN['target']:.2f}: "
                   f"{'CLAIMED' if met else 'not claimed'}; closed-loop peaks are diagnostic only")
             print("\n".join(lines))
@@ -2214,6 +2270,7 @@ def report_against(args, s, rows, reference):
         if have:
             print(f"{titled(engine)} against {reference}: over the {len(have)} valid workloads ({', '.join(have)}), weight {weight:.2f}, "
                   f"not a score: {line}")
+    return summary
 
 
 def titled(engine):

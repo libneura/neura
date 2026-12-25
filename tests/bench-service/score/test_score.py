@@ -327,7 +327,7 @@ class PlanParts(unittest.TestCase):
                 score.check_identity(rows)
 
     def test_merge_keeps_what_still_holds(self):
-        now = self.row("w1")["identity"]
+        now = dict(self.row("w1")["identity"], java={f"{w} {e}": "j" for w in score.WORKLOADS for e in ("java", "neura")})
         self.assertEqual(score.misfits(self.row("w2", database="old"), now), ["database"])
         self.assertEqual(score.misfits(self.row("w4", database="old"), now), [])  # it has no database
         self.assertEqual(score.misfits(self.row("w6", runner=score.runner_part("w1")), now), ["runner"])
@@ -343,6 +343,44 @@ class PlanParts(unittest.TestCase):
             score.merge(args)  # nothing twice
             self.assertEqual(score.results(dict(out=Path(out))), rows[:1])
         self.assertIn("1 row(s) copied; 1 left, other neura; 1 left, other plan", text.getvalue())
+
+
+class JavaPart(unittest.TestCase):
+    def test_a_program_change_voids_its_own_rows(self):
+        name = lambda *names: b"".join(b"\1" + len(n).to_bytes(2, "big") + n.encode() for n in names)
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(score, "java_release", lambda _: "25"):
+            java, tomcat = Path(d), Path(d) / "classes"
+            servers = java / "servers/classes"
+            servers.mkdir(parents=True)
+            tomcat.mkdir()
+            for main in set(score.SERVLETS.values()) - {"TomcatInfo"}:
+                (tomcat / f"{main}.class").write_bytes(name(main, "TomcatInfo"))
+            (tomcat / "TomcatInfo.class").write_bytes(name("TomcatInfo", "Info"))
+            (tomcat / "Info.class").write_bytes(b"i")
+            parts = [f"Service$W{n}" for n in (1, 2, 3, 4, 7, 8, 9, 10)]
+            (servers / "Service.class").write_bytes(name(*parts))
+            for part in parts:
+                uses = [f"Service$W{n}" for n in (1, 3, 4, 8, 9)] if part == "Service$W10" else []
+                (servers / f"{part}.class").write_bytes(name(part, "Service", *uses))
+            for main in ("JettyServer", "HelidonServer"):
+                (servers / f"{main}.class").write_bytes(name(main, "Service"))
+            sides = [(w, e) for w in score.WORKLOADS for e in (*score.JAVA_SERVERS, "neura-inproc")]
+            hashes = lambda: {one: score.java_part(dict(java=java), *one) for one in sides}
+
+            def voided(file):
+                before = hashes()
+                file.write_bytes(file.read_bytes() + b"x")
+                after = hashes()
+                return {one for one in sides if before[one] != after[one]}
+            servers_of = lambda *names: {(w, e) for w in names for e in ("java-jetty", "java-helidon", "neura-inproc")}
+            self.assertEqual(voided(tomcat / "TomcatWrite.class"), {("w7", "java"), ("w7", "neura-inproc")})
+            self.assertEqual(voided(tomcat / "TomcatIdle.class"), {("w5", "java"), ("w5", "neura-inproc")})
+            self.assertEqual(voided(servers / "Service$W7.class"), servers_of("w7"))
+            self.assertEqual(voided(servers / "Service$W4.class"), servers_of("w4", "w10"))
+            self.assertEqual(voided(servers / "Service$W1.class"), servers_of("w1", "w5", "w6", "w10"))
+            self.assertEqual(voided(servers / "JettyServer.class"),
+                             {(w, e) for w in score.WORKLOADS for e in ("java-jetty", "neura-inproc")})
+            self.assertEqual(voided(tomcat / "Info.class"), set(sides))
 
 
 class ReleaseBuild(unittest.TestCase):
@@ -579,14 +617,18 @@ class JavaServers(unittest.TestCase):
             self.assertEqual(score.fastest_java(rows, "w1"), "java")
             self.assertEqual(score.candidates_for("w2", "java-x"), [])
             text = Measurability().report(rows)
-            first, second = text.split("# THE SCORE: against the fastest Java server")
+            first, second = text.split("# Against the fastest Java server")
             row = lambda part: next(line for line in part.splitlines() if line.startswith("| w4 | neura-inproc"))
             self.assertIn("2.000 (2.000-2.000)", row(first))
             self.assertIn("1.250 (1.250-1.250)", row(second))
             self.assertIn("w4 X 1", second)
+            top = text.split("# Against Tomcat 11")[0]
+            for reference in (score.TOMCAT, score.FASTEST):
+                self.assertIn(f"| {score.titled('neura-inproc')} | {reference} | ", top)
+            self.assertNotIn("THE SCORE", text)
             # A server that the generator could not size may be the fastest.
             rows.append(dict(rows[0], workload="w4", engine="java-x", kind="unsized", rep=0, reason="late"))
-            first, second = Measurability().report(rows).split("# THE SCORE: against the fastest Java server")
+            first, second = Measurability().report(rows).split("# Against the fastest Java server")
             self.assertNotIn("w4 NOT MEASURABLE", first)
             self.assertIn("w4 NOT MEASURABLE", second)
 

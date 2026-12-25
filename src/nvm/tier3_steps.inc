@@ -576,6 +576,12 @@
         try {
             self.push_frame(callee, self.region_arguments_, exit->result_slot, exit->resume);
         } catch (const Fault& failure) {
+            // The call polls after its push: the poll that came with the
+            // block's step is not made (poll() at the quantum starts at 0).
+            if (exit->poll && self.tier3_tasks_) {
+                auto& polls = self.scheduler_->polls;
+                polls = (polls != 0 ? polls : std::max<std::uint64_t>(1, self.limits_.task_quantum)) - 1;
+            }
             self.trap(failure);
             ++self.region_counts_.traps;
             ++self.native_counts_.traps;

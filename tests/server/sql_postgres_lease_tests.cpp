@@ -1482,6 +1482,38 @@ void test_batches(Fixture& f) {
             }
         }
     }
+    // The request is cancelled while the batch waits at one of its steps.
+    for (const auto wait : {open_lease, for_transaction}) {
+        for (const bool commit : {false, true}) {
+            for (const std::string at : {"BEGIN ISOLATION LEVEL READ COMMITTED", "INSERT INTO lease_log VALUES ('b1')",
+                                         "INSERT INTO lease_log VALUES ('b2')", "COMMIT"}) {
+                if (!commit && at == "COMMIT") continue;
+                const auto what = "a batch cancelled at " + at + (commit ? ", committing" : "") + " (wait " + std::to_string(wait) + ")";
+                clear();
+                const auto before = f.next_lease_is_clean("before " + what);
+                f.relay.arm(Fault::Stall, at);
+                {
+                    Client client(f.engine, false);
+                    const auto lease = client.acquire(wait);
+                    check(client.begin_with(lease, Isolation::ReadCommitted, true).ok, what + ": begin");
+                    std::thread waker([&] {
+                        std::this_thread::sleep_for(100ms);
+                        client.session.cancel();
+                    });
+                    const auto answer = client.batch(lease, {first, second}, commit);
+                    waker.join();
+                    check(answer.code == (commit ? host_error::outcome_unknown : host_error::cancelled), what + ": " + answer.outcome());
+                }
+                check(f.relay.fired(), what + ": the fault was used");
+                f.relay.disarm();
+                check(f.next_lease_is_clean(what) != before, what + ": the connection was dropped");
+                std::this_thread::sleep_for(50ms);
+                const auto rows = stored();
+                if (commit) check(rows == "ok 0" || rows == "ok 2", what + ": unknown, rows " + rows);
+                else check_equal(rows, "ok 0", what + ": the rows");
+            }
+        }
+    }
     clear();
 }
 

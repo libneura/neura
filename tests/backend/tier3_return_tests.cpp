@@ -11,10 +11,14 @@
 #include "backend/converter.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
+#include "nvr/names.cpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <limits>
+#include <map>
 
 namespace neura::testing {
 namespace {
@@ -94,6 +98,104 @@ std::string named(const Arguments& arguments) {
     for (const auto& argument : arguments) label += (label.empty() ? "" : " ") + argument;
     return label;
 }
+
+// The steps between two clock readings of a request, and nearly as many: a
+// stretch of blocks that does not fit ends one a little early.
+constexpr std::uint64_t interval = nvm::tier3::clock_interval;
+constexpr std::uint64_t most = interval - interval / 32;
+
+// A clock that changes every vector register a call may change, which the clock
+// of the host need not do.
+std::int64_t destructive_clock() {
+#if defined(__x86_64__) && defined(__GNUC__)
+    __asm__ volatile("pcmpeqd %%xmm0, %%xmm0\n\t"
+                     "pcmpeqd %%xmm1, %%xmm1\n\t"
+                     "pcmpeqd %%xmm2, %%xmm2\n\t"
+                     "pcmpeqd %%xmm3, %%xmm3\n\t"
+                     "pcmpeqd %%xmm4, %%xmm4\n\t"
+                     "pcmpeqd %%xmm5, %%xmm5\n\t"
+                     "pcmpeqd %%xmm6, %%xmm6\n\t"
+                     "pcmpeqd %%xmm7, %%xmm7\n\t"
+                     "pcmpeqd %%xmm8, %%xmm8\n\t"
+                     "pcmpeqd %%xmm9, %%xmm9\n\t"
+                     "pcmpeqd %%xmm10, %%xmm10\n\t"
+                     "pcmpeqd %%xmm11, %%xmm11\n\t"
+                     "pcmpeqd %%xmm12, %%xmm12\n\t"
+                     "pcmpeqd %%xmm13, %%xmm13\n\t"
+                     "pcmpeqd %%xmm14, %%xmm14\n\t"
+                     "pcmpeqd %%xmm15, %%xmm15\n\t"
+                     : : : "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15");
+#endif
+    return 0;
+}
+
+// A run as a request on a clock that shows the run's own steps, so that a
+// test sees the step of every reading and sets a deadline or a cancellation
+// at one.
+struct Watched {
+    std::vector<std::uint64_t> reads;
+    std::uint64_t steps = 0;
+    std::uint64_t cancelled_after = 0;  // the reading that cancels, from 1; 0: none
+    std::string error;
+    std::vector<std::uint64_t> slices;  // the steps after each slice
+    bool finished = false;
+    std::vector<nvm::Execution::Tier3Frame> frames;
+    std::vector<std::uint64_t> heap;
+
+    // The run stopped by a cancellation at the step `at`.
+    void stop(const nvr::Image& image, nvm::RunLimits limits, const Arguments& arguments, std::uint64_t at) {
+        std::atomic<bool> cancelled{false};
+        limits.request_cancelled = &cancelled;
+        nvm::Execution execution(image, arguments, limits);
+        while (execution.steps() < at) {
+            const auto event = execution.advance_slice(at - execution.steps());
+            if (!event) continue;
+            if (event->kind != nvm::Event::Kind::HostRequest) break;
+            execution.complete(nvm::HostCompletion::ok());
+        }
+        cancelled = true;
+        try {
+            execution.advance();
+        } catch (const std::exception& thrown) {
+            error = thrown.what();
+        }
+        end(execution);
+    }
+
+    void end(const nvm::Execution& execution) {
+        steps = execution.steps();
+        frames = execution.tier3_frames();
+        heap = execution.heap_snapshot();
+    }
+
+    void run(const nvr::Image& image, nvm::RunLimits limits, const Arguments& arguments,
+             std::int64_t deadline = std::numeric_limits<std::int64_t>::max(), std::uint64_t slice = 0) {
+        std::atomic<bool> cancelled{false};
+        nvm::Execution* running = nullptr;
+        const std::function<std::int64_t()> clock = [&] {
+            reads.push_back(running ? running->steps() : 0);
+            if (cancelled_after != 0 && reads.size() == cancelled_after) cancelled = true;
+            return static_cast<std::int64_t>(reads.back());
+        };
+        limits.request_cancelled = &cancelled;
+        limits.request_deadline = deadline;
+        limits.request_clock = &clock;
+        nvm::Execution execution(image, arguments, limits);
+        running = &execution;
+        try {
+            while (!finished) {
+                const auto event = slice == 0 ? std::optional(execution.advance()) : execution.advance_slice(slice);
+                slices.push_back(execution.steps());
+                if (!event) continue;
+                if (event->kind == nvm::Event::Kind::HostRequest) execution.complete(nvm::HostCompletion::ok());
+                else finished = true;
+            }
+        } catch (const std::exception& thrown) {
+            error = thrown.what();
+        }
+        end(execution);
+    }
+};
 
 nvr::Image returns_image(const Environment& environment) {
     return build_program({backend_dir(environment) / "tier3" / "returns.nra"});
@@ -255,7 +357,7 @@ NEURA_TEST(tier3, native_code_is_made_for_an_entry_that_runs_often) {
 
 NEURA_TEST(tier3, native_code_that_goes_on_keeps_the_interval_between_clock_reads) {
     // The deadline passes while the program's first request is answered. The
-    // run stops at the next clock read, at most 1024 steps after the one
+    // run stops at the next clock read, at most an interval after the one
     // before the request, and at the same step as at tier 0.
     const auto image = returns_image(environment);
     const auto now = [] {
@@ -286,9 +388,50 @@ NEURA_TEST(tier3, native_code_that_goes_on_keeps_the_interval_between_clock_read
     for (const auto* depth : {"263", "300", "333", "700"}) {
         const Arguments arguments{"mutual", depth, "50"};
         const auto reference = stopped_after(0, arguments);
-        check(reference <= 1024, "tier 0 reads the clock within 1024 steps");
+        check(reference <= interval, "tier 0 reads the clock within an interval");
         check_equal(stopped_after(2, arguments), reference, named(arguments) + ": steps after the request");
     }
+}
+
+// A clock read in a callee's loop credits the steps up to it to the callee,
+// whose code runs, and not to the program that the context held last.
+NEURA_TEST(tier3, a_clock_read_in_a_callee_that_allocates_credits_its_steps_to_it) {
+    if (!goes_on()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "clock-callee.nra"});
+    const auto names = nvr::decode_names(image);
+    const std::atomic<bool> cancelled{false};
+    const Arguments arguments{"40", "1500"};
+    const auto run = [&](nvm::TierCache* cache) {
+        auto limits = limits_at(cache ? 2 : 0, cache);
+        limits.soft_heap_window = std::uint64_t{1} << 20;
+        limits.request_cancelled = &cancelled;
+        limits.request_deadline = std::numeric_limits<std::int64_t>::max();
+        return run_captured(image, limits, std::nullopt, arguments);
+    };
+    const auto expected = run(nullptr);
+    auto options = options_for(Tier3::Native);
+    options.native_inlining = false;
+    nvm::TierCache cache(image, options);
+    const auto steps_of = [&](const nvm::TierStatistics& statistics) {
+        std::map<std::string, std::uint64_t> steps;
+        for (const auto& [block, count] : statistics.region_steps) steps[names->functions.at(block.first)] += count;
+        return steps;
+    };
+    for (int i = 0; i < 3; ++i) Pair::same(run(&cache), expected, "clock-callee");
+    const auto before = cache.statistics();
+    Pair::same(run(&cache), expected, "clock-callee, warm");
+    const auto after = cache.statistics();
+    check(after.native.clock_reads - before.native.clock_reads > 100, "the clock is read in native code");
+    std::uint64_t callee = 0;
+    std::uint64_t others = 0;
+    const auto earlier = steps_of(before);
+    for (const auto& [name, count] : steps_of(after)) {
+        const auto found = earlier.find(name);
+        const auto steps = count - (found == earlier.end() ? 0 : found->second);
+        (name.ends_with("fill") ? callee : others) += steps;
+    }
+    check(callee > others * 20, "the callee's steps are its own: " + std::to_string(callee) + " and " +
+                                    std::to_string(others) + " of the others");
 }
 
 NEURA_TEST(tier3, a_request_with_time_left_stays_in_native_code_at_its_clock_reads) {
@@ -309,15 +452,15 @@ NEURA_TEST(tier3, a_request_with_time_left_stays_in_native_code_at_its_clock_rea
         const auto after = pair.counts();
         const auto stopped = after.budget - before.budget;
         const auto reads = after.clock_reads - before.clock_reads;
-        check(stopped <= (goes_on() ? 2 : run.result.steps / 1000 + 2), named(arguments) + ": native code does not stop for a clock read: " + std::to_string(stopped) +
+        check(stopped <= (goes_on() ? 2 : run.result.steps / most + 2), named(arguments) + ": native code does not stop for a clock read: " + std::to_string(stopped) +
                                 " times in " + std::to_string(run.result.steps) + " steps");
-        check(reads <= run.result.steps / 1000 + 2, named(arguments) + ": it reads the clock once in 1024 steps: " +
+        check(reads <= run.result.steps / most + 2, named(arguments) + ": it reads the clock once in an interval: " +
                                                         std::to_string(reads) + " times in " +
                                                         std::to_string(run.result.steps) + " steps");
-        if (goes_on()) check(reads >= run.result.steps / 2048, named(arguments) + ": it reads the clock: " + std::to_string(reads));
+        if (goes_on()) check(reads >= run.result.steps / (2 * interval), named(arguments) + ": it reads the clock: " + std::to_string(reads));
         // A step limit a few steps past a clock read, or short of one, is
         // still met at its step.
-        for (std::uint64_t steps = 1000; steps < 1060; steps += 3) {
+        for (std::uint64_t steps = interval - 24; steps < interval + 36; steps += 3) {
             pair.compare(named(arguments) + " as a request with " + std::to_string(steps) + " steps", arguments,
                          [&](nvm::RunLimits& limits) {
                              limits.request_cancelled = &cancelled;
@@ -390,6 +533,91 @@ NEURA_TEST(tier3, a_clock_read_in_native_code_keeps_values_and_counts) {
         }
         if (goes_on() && program != std::string_view("hash-string.nra")) {
             check(reads > 0, std::string(program) + ": native code reads the clock");
+        }
+    }
+}
+
+// A request's clock on a clock that shows steps: every reading comes at most an
+// interval after the last, and a deadline or a cancellation ends the run there.
+NEURA_TEST(tier3, native_code_reads_a_requests_clock_where_the_interpreter_does) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "clock-reads.nra"});
+    for (const auto& arguments : std::vector<Arguments>{{"pressure", "3000"}, {"kernels", "3000"}, {"uneven", "3000"}, {"five", "3000"}}) {
+        Pair pair(image);
+        for (int i = 0; i < 3; ++i) pair.compare(named(arguments), arguments);
+        const auto watched = [&](std::uint8_t tier, nvm::TierCache* cache, auto... rest) {
+            Watched run;
+            run.run(image, limits_at(tier, cache), arguments, rest...);
+            return run;
+        };
+        const auto reference = watched(0, nullptr);
+        const auto interpreted = watched(2, &pair.interpreted);
+        const auto native = watched(2, &pair.native);
+        const auto label = named(arguments);
+        const std::atomic<bool> never{false};
+        const std::function<std::int64_t()> clock = destructive_clock;
+        pair.compare(label + " as a request", arguments, [&](nvm::RunLimits& limits) {
+            limits.request_cancelled = &never;
+            limits.request_clock = &clock;
+        });
+        check(reference.finished && interpreted.finished && native.finished, label + ": the runs finish");
+        check_equal(native.steps, reference.steps, label + ": steps");
+        // The interpreter of tier 3's IR has the dispatcher read the clock at
+        // the Budget where machine code reads it in place. (The dispatcher
+        // runs the last blocks of an interval of `pressure` one at a time.)
+        if (goes_on() && arguments[0] != "pressure") {
+            check(native.reads == interpreted.reads, label + ": machine code reads the clock at the interpreter's steps");
+            check(pair.counts().clock_reads > 0, label + ": native code reads the clock");
+        }
+        // The interval is met but for the steps of one kernel call.
+        const std::uint64_t kernel = arguments[0] == "kernels" ? 4 : 0;
+        for (std::size_t i = 1; i < native.reads.size(); ++i) {
+            check(native.reads[i] <= native.reads[i - 1] + interval + kernel, label + ": reading " + std::to_string(i) + " is late");
+        }
+        check(native.steps <= native.reads.back() + interval + kernel, label + ": the clock is read to the end");
+        // A deadline and a cancellation end the run at the next reading.
+        const auto middle = static_cast<std::int64_t>(reference.steps / 2);
+        for (auto* cache : {&pair.native, &pair.interpreted}) {
+            const auto late = watched(2, cache, middle);
+            check_equal(late.error, std::string("request deadline passed"), label);
+            check(late.steps >= static_cast<std::uint64_t>(middle) && late.steps <= middle + interval + kernel, label + ": it ends at its deadline");
+            Watched stopped;
+            stopped.cancelled_after = 4;
+            stopped.run(image, limits_at(2, cache), arguments);
+            check_equal(stopped.error, std::string("request cancelled"), label);
+            check_equal(stopped.reads.size(), std::size_t{4}, label + ": no reading after the cancellation");
+            check(stopped.steps <= stopped.reads.back() + interval + kernel, label + ": it ends at its cancellation");
+            // Tier 0 stopped at the same step has the same frames and heap.
+            for (const Watched* ended : {&late, static_cast<const Watched*>(&stopped)}) {
+                Watched same;
+                same.stop(image, limits_at(0), arguments, ended->steps);
+                const auto at = label + " stopped at step " + std::to_string(ended->steps);
+                check_equal(same.error, std::string("request cancelled"), at);
+                check_equal(same.steps, ended->steps, at + ": steps");
+                check(!same.frames.empty(), at + ": there are frames");
+                check_same_frames(ended->frames, same.frames, at);
+                check(same.heap == ended->heap, at + ": the heap is tier 0's");
+            }
+        }
+    }
+}
+
+// What a slice may run bounds the room that a clock reading gives.
+NEURA_TEST(tier3, a_clock_reading_does_not_lengthen_a_slice_of_a_request) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "clock-reads.nra"});
+    for (const auto& arguments : std::vector<Arguments>{{"pressure", "3000"}, {"uneven", "3000"}}) {
+        Pair pair(image);
+        for (int i = 0; i < 3; ++i) pair.compare(named(arguments), arguments);
+        for (const std::uint64_t slice : {std::uint64_t{64}, interval - 1, 3 * interval + 7}) {
+            Watched native;
+            native.run(image, limits_at(2, &pair.native), arguments, std::numeric_limits<std::int64_t>::max(), slice);
+            const auto label = named(arguments) + " in slices of " + std::to_string(slice);
+            check(native.finished, label + ": the run finishes");
+            // A kernel call, as in reading the arguments, is not divided.
+            std::uint64_t last = 0;
+            for (const auto steps : native.slices) {
+                check(steps - last <= slice + 4, label + ": one of " + std::to_string(steps - last) + " steps");
+                last = steps;
+            }
         }
     }
 }

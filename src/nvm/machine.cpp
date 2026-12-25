@@ -1533,7 +1533,7 @@ public:
                      scoped_app_cleanup_steps, scoped_app_checkpoint_margin, reference_pair_reservation,
                      scoped_app_credit_lanes, prepared_spawn_evidence, scheduler_execution,
                      reject_first_resident_peer_result, reject_first_resident_peer_head, request_deadline, request_cancelled,
-                     scheduler_mode, parallel_config, parallel_trace_recorder, parallel_trace_replayer,
+                     request_clock, scheduler_mode, parallel_config, parallel_trace_recorder, parallel_trace_replayer,
                      scheduler_metrics, resource_budget] = limits;
         // The debugger retains regions for inspection. Coverage uses a
         // per-block callback. Neither is an ordinary execution.
@@ -6763,6 +6763,7 @@ private:
         tier3_context_.operations = {};
         limits_.request_deadline = limits.request_deadline;
         limits_.request_cancelled = limits.request_cancelled;
+        limits_.request_clock = limits.request_clock;
         limits_.task_dump = limits.task_dump;
         limits_.max_steps = limits.max_steps;
         ceiling_steps_ = limits.max_steps;
@@ -8222,6 +8223,7 @@ private:
         RunLimits limits;
         limits.max_steps = item.max_steps;
         limits.request_cancelled = parent.request_cancelled;
+        limits.request_clock = parent.request_clock;
         if (parent.request_deadline != PendingOperation::no_deadline) {
             limits.request_deadline = parent.request_deadline;
             limits.block_observer = parent.block_observer;
@@ -10403,6 +10405,12 @@ private:
         }
     }
 
+    std::int64_t request_now() const {
+        if (limits_.request_clock) return (*limits_.request_clock)();
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
     // Request cancellation is asynchronous. Bound the interval between
     // clock reads using the existing region allowance. Check again before
     // a host effect even if compilation consumed the remaining time.
@@ -10410,9 +10418,7 @@ private:
         if (!limits_.request_cancelled) return;
         if (limits_.interrupted()) throw std::runtime_error("request cancelled");
         if (before_host || steps_ >= request_check_at_) {
-            const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now().time_since_epoch()).count();
-            if (now >= limits_.request_deadline) throw std::runtime_error("request deadline passed");
+            if (request_now() >= limits_.request_deadline) throw std::runtime_error("request deadline passed");
             request_check_at_ = steps_ + std::min<std::uint64_t>(tier3::clock_interval, UINT64_MAX - steps_);
         }
     }

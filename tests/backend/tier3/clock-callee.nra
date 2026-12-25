@@ -1,0 +1,46 @@
+// A function called by native code that allocates in a loop long enough for a
+// request's clock to be read there (State::tier3_native_renew_room), and a
+// caller that uses the runtime before each call. Nearly all steps are the
+// callee's, and are recorded as such. The first argument is
+// the number of calls, the second the turns of each.
+// tests/backend/tier3_return_tests.cpp runs it.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tier3ClockCallee = module:program.Entry (
+    let Cell = class (
+        export let value: int = 0;
+    );
+
+    let fill = func(turns: int) -> int {
+        let total = 0;
+        for (let i = 0; i < turns; i = i + 1) {
+            total = (total + i % 7) % 1000;
+            if (i % 512 == 511) {
+                let cell = new Cell();
+                cell.value = total;
+                total = cell.value + 1;
+            }
+        }
+        return total;
+    };
+
+    let drive = func(calls: int, turns: int) -> int {
+        let total = 0;
+        for (let i = 0; i < calls; i = i + 1) {
+            // The runtime makes the text, for this function's program.
+            let text = "call " + (if (i % 2 == 0) "even" else "odd");
+            total = (total + fill(turns) + (if (text == "call odd") 1 else 2)) % 1000;
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let calls = result.value_or<int32>(int32s.parse(args[0]), 4);
+        let turns = result.value_or<int32>(int32s.parse(args[1]), 100);
+        console.println("{}", drive(calls, turns));
+        return program.ExitCode.Ok;
+    };
+);

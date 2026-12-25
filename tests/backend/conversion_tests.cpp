@@ -663,6 +663,17 @@ NEURA_TEST(conversion, lift_hints_are_optional) {
               "hint for function " + std::to_string(key.first) + " block " + std::to_string(key.second) +
                   " regenerates its block");
     }
+    // The entry function's own blocks, which map the ExitCode of main to the
+    // process status, have one each like any comparison: without it a warm
+    // service finds their form by a search with a time limit, or never.
+    const auto& start = with_hints.functions[with_hints.entry];
+    std::size_t compared = 0;
+    for (std::uint32_t b = 0; b < start.blocks.size(); ++b) {
+        if (with_hints.graphs[start.blocks[b].graph].nodes.empty()) continue;
+        ++compared;
+        check(hints.contains({with_hints.entry, b}), "the entry function's block " + std::to_string(b) + " has a hint");
+    }
+    check(compared > 2, "the entry function compares the exit code");
     check(nvr::encode(with_hints).size() > nvr::encode(without_hints).size(), "the section takes bytes");
     check(nvr::load(nvr::encode(with_hints)).minor_version == nvr::load(nvr::encode(without_hints)).minor_version,
           "the section raises no format version");

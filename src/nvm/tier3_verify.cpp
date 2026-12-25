@@ -1462,6 +1462,59 @@ private:
         return slot_of;
     }
 
+    // For each value, the value it carries: itself, or for a phi the one value
+    // that reaches it from outside a group of phis which otherwise take only
+    // each other. Inlining leaves such groups: a caller's value goes round the
+    // loops of a callee, nested ones too, through a phi at each header and at
+    // the blocks where paths join.
+    //
+    // Why a phi p of a group holds the present value of the group's w wherever
+    // p is used: every way into the group takes w, so w dominates p, and they
+    // stand in different blocks, since the first arrival at a block cannot
+    // take a value the block defines. Were w defined again and p then used
+    // without p in between, a path that reaches w without p (p does not
+    // dominate w) would reach that use without p, which p dominates. So each
+    // use of p, and of the phis p takes from, comes after a definition of its
+    // own that is later than the last of w.
+    std::vector<std::uint32_t> carried_values() const {
+        constexpr std::uint32_t unset = none - 1;
+        std::vector<std::uint32_t> value(f_.insts.size());
+        std::vector<std::uint32_t> phis;
+        for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
+            value[id] = id;
+            if (block_of_[id] == none || !reachable(block_of_[id]) || f_.insts[id].op != Op::Phi) continue;
+            value[id] = unset;
+            phis.push_back(id);
+        }
+        // Every phi starts as part of any group. One that takes two values
+        // stands for itself from then on; the others follow their operands
+        // until nothing changes.
+        bool changed = true;
+        for (std::size_t round = 0; changed && round < 64; ++round) {
+            changed = false;
+            for (const auto phi : phis) {
+                if (value[phi] == phi) continue;
+                const auto& in = f_.insts[phi];
+                auto meet = unset;
+                for (std::uint32_t i = 0; i < in.count && meet != phi; ++i) {
+                    const auto operand = f_.extras[in.extra + i];
+                    const auto taken = operand < value.size() ? value[operand] : phi;
+                    if (operand == phi || taken == unset || taken == meet) continue;
+                    meet = meet == unset ? taken : phi;
+                }
+                if (meet == value[phi]) continue;
+                value[phi] = meet;
+                changed = true;
+            }
+        }
+        // Short of the end of that, a group may rest on a value that was
+        // still to change.
+        for (const auto phi : phis) {
+            if (changed || value[phi] == unset) value[phi] = phi;
+        }
+        return value;
+    }
+
     void roots() {
         // The literal nil handle does not denote a heap entry. Folding a
         // reference phi to nil may turn a frame-state slot into a constant.
@@ -1505,6 +1558,7 @@ private:
         // allocation, append or fast op needs its handle in a frame there.
         const auto entries = liveness([](const Inst& in) { return in.op == Op::Lookup; });
         const auto frame_slot = frame_slots();
+        std::vector<std::uint32_t> carried;  // carried_values(), once a frame needs it
         for (std::uint32_t b = 0; b < f_.blocks.size(); ++b) {
             if (!reachable(b)) continue;
             const auto& insts = f_.blocks[b].insts;
@@ -1544,61 +1598,21 @@ private:
                     root = f_.states[root].caller;
                 }
                 const auto& physical = f_.states[root];
-                // A phi whose operands are one value (or itself) is that value
-                // (inlining leaves such phis for the passes to remove).
-                const auto one_operand = [&](std::uint32_t v) {
-                    for (std::uint32_t depth = 0; depth < 64 && v < f_.insts.size() && f_.insts[v].op == Op::Phi; ++depth) {
-                        const auto& phi = f_.insts[v];
-                        std::uint32_t only = none;
-                        for (std::uint32_t j = 0; j < phi.count; ++j) {
-                            const auto operand = f_.extras[phi.extra + j];
-                            if (operand == v || operand == only) continue;
-                            if (only != none) return v;
-                            only = operand;
-                        }
-                        if (only == none) return v;
-                        v = only;
-                    }
-                    return v;
-                };
-                // So is a phi that takes one value and, on its other edges,
-                // itself by way of such phis: a caller's value that a loop
-                // of an inlined callee carries round, through the phi at
-                // the loop's header and the single-operand phis of blocks
-                // inside the loop. Those edges are back edges (the phi
-                // dominates them), so the one value comes from outside the
-                // loop and is not defined again while the loop runs.
-                const auto same_value = [&](std::uint32_t v) {
-                    for (std::uint32_t depth = 0; depth < 64; ++depth) {
-                        v = one_operand(v);
-                        if (v >= f_.insts.size() || f_.insts[v].op != Op::Phi) return v;
-                        const auto& phi = f_.insts[v];
-                        std::uint32_t only = none;
-                        for (std::uint32_t j = 0; j < phi.count; ++j) {
-                            const auto operand = one_operand(f_.extras[phi.extra + j]);
-                            if (operand == v || operand == only) continue;
-                            if (only != none) return v;
-                            only = operand;
-                        }
-                        if (only == none) return v;
-                        v = only;
-                    }
-                    return v;
-                };
                 std::vector<std::uint32_t> canonical_named;
                 // Whether a frame holds the reference `v` at this safepoint.
                 const auto held = [&](std::uint32_t v) {
                     if (std::find(named.begin(), named.end(), v) != named.end()) return true;
-                    // An inlined frame can name an earlier phi on the same
-                    // chain. Canonicalize its values on the first alias check
-                    // and reuse them for the rest of this safepoint.
+                    // An inlined frame can name another phi that carries the
+                    // same value. The values of the frames are looked up on
+                    // the first alias check and kept for this safepoint.
                     if (!named.empty()) {
+                        if (carried.empty()) carried = carried_values();
                         if (canonical_named.empty()) {
                             canonical_named.reserve(named.size());
-                            for (const auto id : named) canonical_named.push_back(same_value(id));
+                            for (const auto id : named) canonical_named.push_back(carried[id]);
                             std::sort(canonical_named.begin(), canonical_named.end());
                         }
-                        if (std::binary_search(canonical_named.begin(), canonical_named.end(), same_value(v))) return true;
+                        if (std::binary_search(canonical_named.begin(), canonical_named.end(), carried[v])) return true;
                     }
                     // The frame already holds an unchanged slot's value.
                     return frame_slot[v] != none && physical.caller == none && frame_slot[v] < physical.slots.size() &&

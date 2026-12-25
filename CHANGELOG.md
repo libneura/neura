@@ -349,6 +349,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Fixed
 
+- `Transaction.commit` of `Std.Data.Sql` on PostgreSQL reports `OutcomeUnknown` when the answer to `COMMIT` ends the session or is an error of the connection, which a pooler or proxy can send although the server has committed. It could report such an answer as a failed commit. [SQL](docs/runtime/Sql.md#connections-transactions-and-cursors)
 - The timeout of an HTTP client exchange counts from its request. A run that waited in a task lost the time that the start of the exchange took, so a request could time out just before its own deadline.
 - `neura runtime shutdown` waits until the supervisor process has exited. It could report that the service has shut down some milliseconds earlier.
 - On a machine without IPv6, a connection to `localhost` that fails reports why `127.0.0.1` failed, such as `ConnectionRefused`. It reported `InvalidInput`, the error of the IPv6 address that could not be tried. HTTP client fetches do the same.

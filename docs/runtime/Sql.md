@@ -115,7 +115,7 @@ A PostgreSQL pool connects with the parameters its URL gives and libpq's compile
 
 `Connection`, `Transaction` and `Cursor` are closeable. A closed one, a transaction after its end, and a cursor after its close fail with `InvalidInput`; closing twice does nothing. A connection runs one statement at a time; while a cursor is open on it, other statements fail with `InvalidInput`. A second `begin` on a connection with an open transaction is `InvalidInput`.
 
-A commit that fails has rolled back, with one exception: when the connection fails after `COMMIT` was sent and before its answer, `commit` fails with `OutcomeUnknown`, nothing is retried, and the host discards that connection. On PostgreSQL a statement that fails inside a transaction leaves it failed: later statements fail with `InvalidInput` and `commit` reports `InvalidInput` after rolling back. On SQLite the transaction stays usable and the failed statement has no effect.
+A commit that fails has rolled back, with one exception: when the connection fails after `COMMIT` was sent and before its answer, or the answer ends the session or is an error of the connection, `commit` fails with `OutcomeUnknown`, nothing is retried, and the host discards that connection. On PostgreSQL a statement that fails inside a transaction leaves it failed: later statements fail with `InvalidInput` and `commit` reports `InvalidInput` after rolling back. On SQLite the transaction stays usable and the failed statement has no effect.
 
 On PostgreSQL the `BEGIN` of a transaction that may write is sent with the transaction's first statement, in one round trip. The transaction therefore starts then: `now()` is the time of the first statement, not of `begin`, and a connection that has been lost shows as `ConnectionLost` at the first statement, or at `commit` when there was none, while `begin` succeeds. When `BEGIN` fails, the server skips the statement, and every later call on the lease fails with `ConnectionLost`.
 
@@ -123,9 +123,11 @@ SQLite transactions begin with `BEGIN IMMEDIATE`, which takes the write lock at 
 
 ### Batches
 
-A batch runs its statements in order in the open transaction and stops at the first that fails; `failed_statement(error)` is that statement's index, from 0. After a failed `execute_batch` the transaction is still open, as after a failed `execute`: on PostgreSQL it can only be rolled back, on SQLite what ran before the failure is still in it. `commit_batch` always ends the transaction: it commits when every statement succeeded and otherwise rolls back.
+A batch runs its statements in order in the open transaction and stops at the first that fails; `failed_statement(error)` is that statement's index, from 0, and `None` when the error is not one of a statement: nothing ran, no answer came, the transaction did not begin, its commit failed, or its outcome is unknown. After a failed `execute_batch` the transaction is still open, as after a failed `execute`: on PostgreSQL it can only be rolled back, on SQLite what ran before the failure is still in it. `commit_batch` ends the transaction: it commits when every statement succeeded and otherwise rolls back. Only while a cursor is open on the connection is the call refused with `InvalidInput`, like every other statement there: nothing runs, and the transaction stays open and active until the program closes the cursor and ends it.
 
-On PostgreSQL the batch is one round trip, together with the `BEGIN` it may bring along and the `COMMIT` of `commit_batch`. After an error the server skips the rest, so a `COMMIT` never follows a failed statement. The affected rows of `commit_batch` arrive after the commit: a program that must check them before it commits uses `execute_batch` and then `commit`. When the connection fails, the deadline passes or the request is cancelled before the server has answered all of `commit_batch`, the server may have committed, and the call fails with `OutcomeUnknown`, also where a single `execute` would have failed with `ConnectionLost`, `TimedOut` or `Cancelled`. A program that has to know which statement was waiting uses `execute_batch`.
+On PostgreSQL the batch is one round trip, together with the `BEGIN` it may bring along and the `COMMIT` of `commit_batch`. After an error the server skips the rest, so a `COMMIT` never follows a failed statement. The affected rows of `commit_batch` arrive after the commit: a program that must check them before it commits uses `execute_batch` and then `commit`. When the connection fails, the deadline passes or the request is cancelled before the server has answered all of `commit_batch`, the server may have committed, and the call fails with `OutcomeUnknown`, also where a single `execute` would have failed with `ConnectionLost`, `TimedOut` or `Cancelled`. So does an answer that ends the session or reports a failure of the connection, since a pooler or proxy can give it after the server has committed. `execute_batch` keeps the error, but the server answers the whole batch at its end, so a statement that ran into the deadline is not named: a program that has to know it runs the statements one by one.
+
+The rollback after a failed `commit_batch` runs under the request's deadline. When that has passed, the host closes the connection instead, which rolls back as well. A batch is part of its transaction and no more: a `COMMIT` that the program writes as a statement ends the transaction there, and what it committed stays when a later statement fails.
 
 ```neura
 last batch = new sql.Batch();
@@ -145,7 +147,9 @@ match (pool.begin_with(new sql.TransactionOptions(sql.Isolation.ReadCommitted, t
 
 The number of statements has no bound of its own. Each statement and parameter has the bounds of a single `execute`, and the whole batch has to fit the channel's 1 MiB where the program runs in a worker process: above that the call fails with `TooLarge`, nothing of the batch has run, and a `commit_batch` rolls its transaction back. A statement above its own bound ends the batch where it stands, like one that fails.
 
-A batch's results carry row counts and no rows. A statement that needs the result of an earlier one belongs in a later call. On SQLite the options ask for nothing more than every transaction has: it is serializable, and its commit is on disk.
+`durable` sets PostgreSQL's `synchronous_commit` to `on` for the transaction. That is also what it becomes where the server or role has `remote_apply`: the commit is then still on disk, also on a synchronous standby, but no longer waits until the standby shows it. Leave `durable` off to keep the server's setting.
+
+A batch's results carry row counts and no rows: rows that a statement returns are dropped as they arrive. A statement that needs the result of an earlier one belongs in a later call. On SQLite the options ask for nothing more than every transaction has: it is serializable, and its commit is on disk.
 
 ## Jobs and streamed uploads
 
@@ -221,7 +225,7 @@ Every failure is an `Error.Custom` whose detail is an `SqlError`: its `kind`, th
 | `CapabilityDenied` | No host pools: `neura run` without `--sql-pool`, or a host without pools |
 | `TooLarge` | A page above S-11 rows, or a page or a statement above the channel's 1 MiB; a value, parameter or statement text above the pool's bound on one value, or a statement that needs more memory than SQLite may hold in the host ([Memory bounds](#memory-bounds)) |
 | `Busy` | SQLite's lock is held past the busy timeout; PostgreSQL is out of resources |
-| `OutcomeUnknown` | The connection failed between `COMMIT` and its answer |
+| `OutcomeUnknown` | The connection failed between `COMMIT` and its answer, or the answer was one of the connection and not of the commit |
 | `PoolExhausted` | S-10 acquires already wait on the pool |
 | `ConstraintViolation` | A unique, foreign-key, check or not-null failure; the detail is the constraint's name (PostgreSQL) or SQLite's message, such as `UNIQUE constraint failed: users.email` |
 | `Serialization` | A serialization failure or a deadlock (PostgreSQL), or an SQLite snapshot that cannot be upgraded |
@@ -339,7 +343,7 @@ The SQL services are host services like any other: with `--record-dir` each requ
 | `neura.sql.begin`, `commit`, `rollback` | Connection handle | none |
 | `neura.sql.begin_with` | Connection handle, isolation (`int32`: 0 the database's default, 1 read committed, 2 repeatable read, 3 serializable), durable (`bool`) | none |
 | `neura.sql.execute` | Connection handle, SQL text, values | Affected rows (`int64`) |
-| `neura.sql.execute_batch` | Connection handle, SQL texts, the number of values of each (`List<uint64>`), all values, commit (`bool`) | Affected rows of the statements that succeeded (`List<uint64>`), the error code of the first that failed or 0, its detail |
+| `neura.sql.execute_batch` | Connection handle, SQL texts, the number of values of each (`List<uint64>`), all values, commit (`bool`) | Affected rows of the statements known to have succeeded (`List<uint64>`), the error code or 0, its detail, the index of the statement that failed or -1 (`int64`) |
 | `neura.sql.query` | As `execute`, and a row limit (`int32`) | Column names, values, a flag: more rows exist |
 | `neura.sql.open_cursor` | As `execute` | Cursor handle, column names |
 | `neura.sql.fetch` | Cursor handle, maximum rows (`int32`) | Values, a flag: more rows exist |

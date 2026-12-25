@@ -97,6 +97,15 @@ struct Statement {
     std::vector<Value> parameters;
 };
 
+// What a batch of statements did: the affected rows of each that succeeded,
+// and the index of the one that failed, or -1 when the failure is not one of
+// a statement: nothing was sent, no answer came, the transaction did not
+// begin, its commit failed, or its outcome is unknown.
+struct BatchResult {
+    std::vector<std::int64_t> affected;
+    std::int64_t failed = -1;
+};
+
 class Connection {
 public:
     virtual ~Connection() = default;
@@ -116,13 +125,12 @@ public:
     // OutcomeUnknown when the connection failed after COMMIT was sent.
     virtual Status commit(const Wait& wait) = 0;
     virtual Status rollback(const Wait& wait) = 0;
-    // Runs the statements in order inside the open transaction and appends
-    // the affected rows of each to `affected`, up to the first that fails;
-    // none after it runs. With `commit` the transaction then ends: committed
+    // Runs the statements in order inside the open transaction, up to the
+    // first that fails; none after it runs. With `commit` the transaction then ends: committed
     // when every statement succeeded, otherwise rolled back. OutcomeUnknown
     // as for commit().
     virtual Status execute_batch(const std::vector<Statement>& statements, bool commit, const Wait& wait,
-                                 std::vector<std::int64_t>& affected);
+                                 BatchResult& result);
     // Statements separated by semicolons, without parameters: a migration.
     virtual Status execute_script(std::string_view sql, const Wait& wait) = 0;
     // Back to a clean state for the next lease: no transaction, no open

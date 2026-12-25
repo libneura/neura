@@ -429,14 +429,21 @@ constexpr std::size_t argument_counts[] = {0, 1, 2, 1, 1, 1, 1, 6, 7, 6, 2, 1, 3
 // One after the other, for a provider that gains nothing from sending them
 // together.
 Status Connection::execute_batch(const std::vector<Statement>& statements, bool commit, const Wait& wait,
-                                 std::vector<std::int64_t>& affected) {
+                                 BatchResult& result) {
+    // Not under the request's deadline: a rollback is local work, and one
+    // that is refused would cost a sqlite::memory: database.
+    const auto undo = [&](Status status) {
+        if (commit && usable()) (void)rollback(Wait{Clock::now() + std::chrono::seconds(5), nullptr});
+        return status;
+    };
+    if (wait.expired() || wait.cancel_requested()) return undo(wait.interrupted());
     for (const auto& statement : statements) {
         std::int64_t count = 0;
         if (auto status = execute(statement.sql, statement.parameters, wait, count); !status.ok()) {
-            if (commit && usable()) (void)rollback(Wait{Clock::now() + std::chrono::seconds(5), nullptr});
-            return status;
+            result.failed = static_cast<std::int64_t>(result.affected.size());
+            return undo(status);
         }
-        affected.push_back(count);
+        result.affected.push_back(count);
     }
     return commit ? this->commit(wait) : Status::success();
 }
@@ -623,11 +630,11 @@ SqlAnswer Session::call(SqlOperation operation, const std::vector<HostValue>& ar
             return invalid("the parameter lists do not agree");
         const bool commit = arguments[7].bits != 0;
         if (commit) held->transaction = false;
-        std::vector<std::int64_t> affected;
-        const auto status = held->connection->execute_batch(statements, commit, wait, affected);
+        BatchResult result;
+        const auto status = held->connection->execute_batch(statements, commit, wait, result);
         HostValue rows;
-        rows.elements.reserve(affected.size());
-        for (const auto count : affected) rows.elements.push_back(HostValue{static_cast<std::uint64_t>(count), {}, {}});
+        rows.elements.reserve(result.affected.size());
+        for (const auto count : result.affected) rows.elements.push_back(HostValue{static_cast<std::uint64_t>(count), {}, {}});
         // The detail becomes a Neura string, which must be UTF-8.
         auto detail = status.detail;
         if (!nvr::valid_utf8(detail)) {
@@ -639,6 +646,7 @@ SqlAnswer Session::call(SqlOperation operation, const std::vector<HostValue>& ar
         fields.push_back(std::move(rows));
         fields.push_back(HostValue{status.code, {}, {}});
         fields.push_back(HostValue{0, std::move(detail), {}});
+        fields.push_back(HostValue{static_cast<std::uint64_t>(result.failed), {}, {}});
         return answer_value(tuple_of(std::move(fields)));
     }
 

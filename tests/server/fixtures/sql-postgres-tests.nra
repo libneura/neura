@@ -124,6 +124,18 @@ let SqlPostgresTests = module (
             last count = test.assert_ok<sql.Row>(pool.query_one("SELECT count(*) AS n FROM pg_batch"));
             test.assert_equal<int64>(3, test.assert_ok<int64>(count.int64("n")));
         }
+
+        // Every statement runs, and the commit fails: no statement is the one that failed.
+        test.assert_ok<int64>(pool.execute("DROP TABLE pg_batch"));
+        test.assert_ok<int64>(pool.execute("CREATE TABLE pg_batch (v TEXT UNIQUE DEFERRABLE INITIALLY DEFERRED)"));
+        last late = new sql.Batch();
+        test.assert_ok<Unit>(late.add("INSERT INTO pg_batch VALUES ('x')"));
+        test.assert_ok<Unit>(late.add("INSERT INTO pg_batch VALUES ('x')"));
+        last deferred = test.assert_ok<sql.Transaction>(pool.begin());
+        last refused = test.assert_err<List<int64>>(deferred.commit_batch(late));
+        test.assert(kind(refused) == sql.ErrorKind.ConstraintViolation);
+        test.assert_equal<int>(-1, optional.value_or<int>(sql.failed_statement(refused), -1));
+        test.assert_ok<Unit>(deferred.close());
         test.assert_ok<int64>(pool.execute("DROP TABLE pg_batch"));
     };
 

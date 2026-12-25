@@ -57,8 +57,9 @@ export let Sql = module (
     const CursorOutcome = enum (Ok((int64, List<string>)), Error(uint32));
     /// @brief Fetched rows as the four value lists, and whether more rows exist.
     const RowsOutcome = enum (Ok((List<uint8>, List<uint64>, List<string>, List<List<uint8>>, bool)), Error(uint32));
-    /// @brief A batch: the affected rows of the statements that ran, a host error code or 0, and its detail.
-    const BatchOutcome = enum (Ok((List<uint64>, uint32, string)), Error(uint32));
+    /// @brief A batch: the affected rows of the statements that ran, a host error code or 0, its detail, and the
+    /// index of the statement that failed or -1.
+    const BatchOutcome = enum (Ok((List<uint64>, uint32, string, int64)), Error(uint32));
     /// @brief The detail text of the last failed SQL call.
     const TextOutcome = enum (Ok(string), Error(uint32));
 
@@ -193,8 +194,9 @@ export let Sql = module (
         };
     };
 
-    /// @brief The index, from 0, of the statement of a `Batch` that failed; None for any other error, such as
-    /// one of the commit.
+    /// @brief The index, from 0, of the statement of a `Batch` that failed; None when the error is not one of a
+    /// statement: nothing ran, no answer came, the transaction did not begin, its commit failed, or its outcome
+    /// is unknown.
     .[NoDiscard, Since("0.3.1")]
     export let failed_statement = func(problem: errors.Error) -> int? {
         return match (errors.root_cause(problem)) {
@@ -983,35 +985,25 @@ export let Sql = module (
         .Pure
         export const length = func -> int => texts.length;
 
-        /// @brief Sends the batch on a lease: the affected row count of each statement.
+        /// @brief Sends the batch on a lease: the affected row count of each statement, and whether the host
+        /// took the batch. One that it did not take, such as one above the channel's bound, has changed nothing.
         .Internal
-        export const run = func(lease: int64, commit: bool) -> Result<List<int64>> {
+        export const run = func(lease: int64, commit: bool) -> (Result<List<int64>>, bool) {
             last action = if (commit) "commit_batch" else "execute_batch";
             last wire = new Wire(parameters);
             return match (host_execute_batch(lease, texts, counts, wire.kinds, wire.bits, wire.texts, wire.blobs,
                 commit)) {
-                BatchOutcome.Error(code) => Result<List<int64>>.Err(not_run(lease, commit, code, action)),
-                BatchOutcome.Ok(ran) => if (ran[1] == 0) Result<List<int64>>.Ok(counts_of(ran[0]))
-                    else Result<List<int64>>.Err(problem_of(ran[0].length, kind_of_code(ran[1]), ran[2], action)),
+                BatchOutcome.Error(code) => (Result<List<int64>>.Err(host_failure(code, action)), false),
+                BatchOutcome.Ok(ran) => if (ran[1] == 0) (Result<List<int64>>.Ok(counts_of(ran[0])), true)
+                    else (Result<List<int64>>.Err(problem_of(ran[3] as int, kind_of_code(ran[1]), ran[2], action)),
+                        true),
             };
         };
 
-        /// @brief The error of a batch the host did not take, such as one above the channel's bound. A
-        /// transaction that it should have ended is still open there, so it is rolled back here.
-        const not_run = func(lease: int64, commit: bool, code: uint32, action: string) -> errors.Error {
-            last problem = host_failure(code, action);
-            if (commit) {
-                host_rollback(lease);
-            }
-            return problem;
-        };
-
-        /// @brief The error of a batch of which `ran` statements succeeded.
-        const problem_of = func(ran: int, kind: ErrorKind, detail: string, action: string) -> errors.Error {
+        /// @brief The error of a batch; `failed` is the statement that it belongs to, or -1.
+        const problem_of = func(failed: int, kind: ErrorKind, detail: string, action: string) -> errors.Error {
             last problem = new SqlError(kind, action, detail);
-            if (ran < texts.length && kind != ErrorKind.OutcomeUnknown) {
-                problem.set_batch_statement(ran);
-            }
+            problem.set_batch_statement(failed);
             return errors.Error.Custom(problem);
         };
     );
@@ -1031,7 +1023,8 @@ export let Sql = module (
     export const Isolation = enum (Default, ReadCommitted, RepeatableRead, Serializable);
 
     /// @brief How a transaction runs; `durable` means that a commit which returned Ok is on the server's disk,
-    /// also where the server or the role has `synchronous_commit` off.
+    /// also where the server or the role has `synchronous_commit` off. On PostgreSQL it sets
+    /// `synchronous_commit` to `on` for the transaction, also where it was `remote_apply`.
     .[Since("0.3.1")]
     export const TransactionOptions = class (
         /// @brief The isolation level.
@@ -1405,18 +1398,28 @@ export let Sql = module (
         .[NoDiscard, Since("0.3.1")]
         export const execute_batch = func(batch: Batch) -> Result<List<int64>> {
             return unless (active) Result<List<int64>>.Err(closed("transaction", "execute_batch"));
-            return batch.run(lease, false);
+            return batch.run(lease, false)[0];
         };
 
         /// @brief Runs a batch and commits, in the same round trip on PostgreSQL. When a statement or the
-        /// commit fails, everything has rolled back; OutcomeUnknown is as for `commit`. The transaction has
-        /// ended either way. The affected counts arrive after the commit: a program that must check them
-        /// first uses `execute_batch`.
+        /// commit fails, the transaction has rolled back; OutcomeUnknown is as for `commit`. It has ended
+        /// either way, unless a cursor is open on the connection: the call is then refused, and the
+        /// transaction stays open and active. The affected counts arrive after the commit: a program that must
+        /// check them first uses `execute_batch`.
         .[NoDiscard, Since("0.3.1")]
         export const commit_batch = func(batch: Batch) -> Result<List<int64>> {
             return unless (active) Result<List<int64>>.Err(closed("transaction", "commit_batch"));
             active = false;
-            return batch.run(lease, true);
+            last ran = batch.run(lease, true);
+            if (!ran[1]) {
+                // The transaction is still open at the host. It refuses to roll it back only while a cursor is
+                // open, and then the program can still end it.
+                active = match (host_rollback(lease)) {
+                    DoneOutcome.Ok => false,
+                    DoneOutcome.Error(code) => kind_of_code(code) == ErrorKind.InvalidInput,
+                };
+            }
+            return ran[0];
         };
 
         /// @brief Commits. Err means the transaction rolled back, or for OutcomeUnknown that its outcome is

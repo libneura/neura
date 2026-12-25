@@ -14,6 +14,7 @@
 #include "nvr/names.hpp"
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <cfenv>
 #include <cstdint>
@@ -3770,6 +3771,85 @@ NEURA_TEST(tier3, a_split_test_gives_the_phis_of_a_shared_successor_the_same_val
     }
 }
 
+NEURA_TEST(tier3, a_split_test_keeps_its_place_among_the_ways_into_both_successors) {
+    // The block with the test is not the first way into its successors, as the
+    // end test of a loop is not where the loop is entered.
+    for (const auto kind : {Opcode::Or, Opcode::And}) {
+        const std::string label = kind == Opcode::Or ? "x || y" : "x && y";
+        Ir ir(4);
+        const auto top = ir.block(1);
+        const auto left = ir.block(2);
+        const auto head = ir.block(3);
+        const auto yes = ir.block(4);
+        const auto no = ir.block(5);
+        const auto entry = ir.entry(1, top);
+        ir.branch(top, ir.lift(top, Opcode::Less, true, entry.slot[2], entry.slot[3]), left, head);
+        ir.branch(left, ir.lift(left, Opcode::Equal, true, entry.slot[2], entry.slot[3]), yes, no);
+        const auto x = ir.lift(head, Opcode::Less, true, entry.slot[0], entry.slot[1]);
+        const auto y = ir.lift(head, Opcode::Equal, true, entry.slot[1], ir.konst(head, 7));
+        ir.branch(head, ir.lift(head, kind, false, x, y), yes, no);
+        std::array<std::uint32_t, 2> merged{};
+        for (const auto to : {yes, no}) {
+            const auto phi = ir.phi(to, 32, 2);
+            merged[to == yes ? 0 : 1] = phi;
+            check_equal(ir.f.blocks[to].preds.at(1), head, label + ": the test's block is the second way in");
+            ir.set_phi(phi, 0, entry.slot[2]);
+            ir.set_phi(phi, 1, entry.slot[0]);
+            ir.deopt(to, entry.counter, ir.state(to == yes ? 4 : 5, entry.counter, {{0, phi}}));
+        }
+        ir.finish();
+        ir.expect_valid(label + " before");
+        const auto next = static_cast<std::uint32_t>(ir.f.blocks.size());
+        check(d3::split_tests(ir.f, ir.counts), label + " is split");
+        // Every edge is known at both its ends.
+        std::size_t out = 0, in = 0;
+        for (std::uint32_t b = 0; b < ir.f.blocks.size(); ++b) {
+            for (const auto to : ir.f.blocks[b].succs) {
+                const auto& preds = ir.f.blocks[to].preds;
+                check(std::find(preds.begin(), preds.end(), b) != preds.end(), label + ": a successor knows the way in");
+                ++out;
+            }
+            in += ir.f.blocks[b].preds.size();
+        }
+        check_equal(in, out, label + ": and no other");
+        const auto shared = kind == Opcode::Or ? yes : no;
+        check_equal(ir.f.blocks[shared].preds.size(), std::size_t{3}, label + ": one successor is reached from both tests");
+        for (const auto to : {yes, no}) {
+            const auto& phi = ir.f.insts[merged[to == yes ? 0 : 1]];
+            check_equal(std::size_t{phi.count}, ir.f.blocks[to].preds.size(), label + ": a value for each way in");
+            for (std::uint32_t k = 0; k < phi.count; ++k) {
+                const auto from = ir.f.blocks[to].preds[k];
+                check(from == left || from == head || from == next, label + ": the ways in");
+                check_equal(ir.f.extras[phi.extra + k], entry.slot[from == left ? 2 : 0], label + ": each brings its value");
+            }
+        }
+        ir.finish();
+        ir.expect_valid(label + " split");
+    }
+}
+
+NEURA_TEST(tier3, a_value_that_a_later_frame_state_names_stays_before_a_split_test) {
+    Ir ir(2);
+    const auto head = ir.block(1);
+    const auto yes = ir.block(2);
+    const auto no = ir.block(3);
+    const auto entry = ir.entry(1, head);
+    const auto x = ir.lift(head, Opcode::Less, true, entry.slot[0], entry.slot[1]);
+    // Only the second test and the state of the first way out read the sum.
+    const auto sum = ir.lift(head, Opcode::AddWrapping, true, entry.slot[0], entry.slot[1]);
+    const auto y = ir.lift(head, Opcode::Equal, true, sum, entry.slot[1]);
+    ir.branch(head, ir.lift(head, Opcode::Or, false, x, y), yes, no);
+    ir.deopt(yes, entry.counter, ir.state(2, entry.counter, {{0, sum}}));
+    ir.deopt(no, entry.counter, ir.state(3, entry.counter));
+    ir.finish();
+    ir.expect_valid("before");
+    check(d3::split_tests(ir.f, ir.counts), "the test is split");
+    check_equal(ir.block_of(sum), head, "the sum is there on both ways");
+    check(ir.block_of(y) != head, "its test is not");
+    ir.finish();
+    ir.expect_valid("split");
+}
+
 NEURA_TEST(tier3, a_test_of_the_other_kind_or_with_another_reader_or_a_check_stays_whole) {
     // `x || y || (y2 && z)`: two splits, and the && stays one test.
     {
@@ -3832,6 +3912,7 @@ NEURA_TEST(tier3, programs_whose_paths_decide_later_branches_match_tier_0_at_eve
         run_captured(image, limits_at(2, &cache), std::nullopt, {"order", "9"});
         run_captured(image, limits_at(2, &cache), std::nullopt, {"both", "9"});
         run_captured(image, limits_at(2, &cache), std::nullopt, {"digits", "9"});
+        run_captured(image, limits_at(2, &cache), std::nullopt, {"ends", "9"});
         for (auto& built : build_all(image, cache)) {
             if (!built.result.program) continue;
             auto& ir = built.result.program->ir;
@@ -3843,7 +3924,7 @@ NEURA_TEST(tier3, programs_whose_paths_decide_later_branches_match_tier_0_at_eve
         check(total[name] > 0, std::string("the passes did `") + name + "`");
     }
     for (const auto after : {1U, 7U}) {
-        for (const auto* mode : {"both", "either", "order", "digits", "fail"}) {
+        for (const auto* mode : {"both", "either", "order", "digits", "ends", "fail"}) {
             nvm::TierCache cache(image, native_options(after, true));
             const auto label = std::string(mode) + " after " + std::to_string(after);
             compare_with_tier_0(image, cache, label, {mode, "9"});

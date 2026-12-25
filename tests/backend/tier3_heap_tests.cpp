@@ -715,6 +715,7 @@ NEURA_TEST(tier3, a_clock_read_in_the_turns_of_a_copy_loop_is_made_there) {
         const bool native = heap_mode == nvm::TierOptions::Tier3::Native;
         const auto mode = std::string(native ? "machine code" : "IR interpreter");
         nvm::TierCache cache(image, heap_options());
+        bool reads_natively = !native || !machine_code_runs() || nvm::tier_check_enabled() || nvm::tier_shadow_enabled();
         for (const auto* length : {"17", "64", "100", "150", "200"}) {
             const std::vector<std::string> arguments{length};
             const auto label = mode + ", length " + length;
@@ -725,7 +726,12 @@ NEURA_TEST(tier3, a_clock_read_in_the_turns_of_a_copy_loop_is_made_there) {
             const auto whole = same_as_tier_0(image, cache, label + ", as a request", arguments, request).result;
             const auto timed = cache.statistics().native;
             if (native && machine_code_runs() && !nvm::tier_check_enabled() && !nvm::tier_shadow_enabled()) {
-                check(timed.clock_reads > plain.clock_reads, label + ": native code reads the clock");
+                // Without native allocation (AddressSanitizer) few of the steps
+                // are native: a read falls into them at some lengths only.
+                reads_natively |= timed.clock_reads > plain.clock_reads;
+                if (nvm::Heap::native_allocation()) {
+                    check(timed.clock_reads > plain.clock_reads, label + ": native code reads the clock");
+                }
                 check_equal(timed.exits - plain.exits, plain.exits - start.exits, label + ": no more exits as a request");
             }
             const auto after = [&](std::uint8_t tier) {
@@ -759,6 +765,7 @@ NEURA_TEST(tier3, a_clock_read_in_the_turns_of_a_copy_loop_is_made_there) {
             check(replayed.matches, label + ": tier 0 replays it: " + replayed.difference);
             check_equal(replayed.trace.steps, recorded.steps, label + ": replayed steps");
         }
+        check(reads_natively, mode + ": native code reads the clock at some length");
     });
 }
 

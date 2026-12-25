@@ -1694,32 +1694,27 @@ private:
             ::close(pair[1]);
             pair[1] = moved;
         }
-        // The host's Hello is in the socket before a process has the other
-        // end: a new worker finds it instead of waiting for it. The worker's
-        // own is still checked below, before the host assigns it anything.
-        auto channel = std::make_unique<Channel>(pair[0], worker::PeerRole::Host,
-                                                 worker::server_identity(image_digest_), nonblocking);
-        worker::Hello hello;
-        hello.role = worker::PeerRole::Host;
-        hello.identity = worker::server_identity(image_digest_);
-        if (channel->send_hello(hello, Clock::now() + 10s) != Channel::Status::Ok) {
-            ::close(pair[1]);
-            return std::nullopt;
-        }
         const bool refuse = take_refusal();
         pid_t pid = fork_from_zygote(pair[1], refuse);
         if (pid < 0) pid = exec_worker(pair[1], refuse);
         ::close(pair[1]);
-        if (pid < 0) return std::nullopt;
+        if (pid < 0) {
+            ::close(pair[0]);
+            return std::nullopt;
+        }
         {
             std::lock_guard lock(pids_mutex_);
             live_.insert(pid);
         }
         metrics_.often.add(Metrics::starts);
-        Worker worker{pid, std::move(channel)};
+        Worker worker{pid, std::make_unique<Channel>(pair[0], worker::PeerRole::Host,
+                                                     worker::server_identity(image_digest_), nonblocking)};
         // Here, off the request path when the worker is started ahead.
         worker.pidfd = Descriptor(open_pidfd(pid));
-        if (worker.channel->receive_hello(Clock::now() + 10s) != Channel::Status::Ok) {
+        worker::Hello hello;
+        hello.role = worker::PeerRole::Host;
+        hello.identity = worker::server_identity(image_digest_);
+        if (worker.channel->greet(hello, Clock::now() + 10s) != Channel::Status::Ok) {
             log(4, {}, "request worker failed its greeting");
             discard(worker);
             return std::nullopt;

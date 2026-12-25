@@ -818,6 +818,9 @@ struct RunLimits {
     // Optional interrupt word owned by the request until every worker
     // joins. Unlike block_observer, this permits budgeted native execution.
     const std::atomic<bool>* request_cancelled = nullptr;
+    // Tests only: what a request's deadline is compared with, in place of
+    // the steady clock.
+    const std::function<std::int64_t()>* request_clock = nullptr;
     bool interrupted() const noexcept {
         return request_cancelled && request_cancelled->load(std::memory_order_acquire);
     }
@@ -1511,9 +1514,10 @@ public:
 RunResult run(const nvr::Image& image, const Bindings& bindings, std::span<const std::string> arguments,
               RunLimits limits = {}, TaskClock* clock = nullptr);
 
-// Reuses a thread-local Execution across clean single-task requests on the same
-// image with empty arguments, resetting all mutable heap, global, frame, and
+// Reuses an Execution across clean requests on the same image with empty
+// arguments, resetting all mutable heap, global, frame, scheduler and
 // accounting state above the immutable image-constant baseline between runs.
+// An image with tasks is driven as run() drives it, by the reference scheduler.
 // Any trap, collection, identity hash, region/free/alias op, or ineligible
 // configuration discards the cached Execution so the next run starts fresh.
 class ReusableRunner {

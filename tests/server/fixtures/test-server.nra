@@ -116,6 +116,15 @@ let TestServer = module:program.Entry (
             fields.append(("X-Body-Length", request.body.length.to_string()));
             return Result<app.Response>.Ok(new app.Response(201, fields, request.body));
         }
+        if (request.path == "/mirror") {
+            // Everything the request holds, as fields and a body of the response.
+            last fields: List<(string, string)> = new;
+            fields.append(("X-Line", request.method + " " + request.path + " " + request.query));
+            for (let i = 0; i < request.headers.length; i++) {
+                fields.append(("X-" + request.headers[i][0], request.headers[i][1]));
+            }
+            return Result<app.Response>.Ok(new app.Response(200, fields, request.body));
+        }
         if (request.path == "/config") {
             return match (context.config(request.query)) {
                 optional.Optional.Some(value) => Result<app.Response>.Ok(app.text(200, value)),

@@ -7,6 +7,7 @@
 #include "cli/tool.hpp"
 #include "platform/host_memory.hpp"
 #include "platform/text.hpp"
+#include "util/detached_thread.hpp"
 
 #include "cli/commands.hpp"
 #include "nvm/environment.hpp"
@@ -18,7 +19,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
-#include <thread>
 
 #ifdef _WIN32
 #include "platform/console.hpp"
@@ -172,14 +172,14 @@ void close_from(int first, int keep) {
 // macOS has no parent-death signal: a thread waits for the supervisor to
 // exit and ends the worker with it. Untested.
 void watch_supervisor(pid_t supervisor) {
-    std::thread([supervisor] {
+    util::start_detached([supervisor] {
         const int queue = ::kqueue();
         if (queue < 0) return;
         struct kevent change;
         EV_SET(&change, supervisor, EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, nullptr);
         struct kevent event;
         if (::kevent(queue, &change, 1, &event, 1, nullptr) >= 0 || ::getppid() != supervisor) ::kill(::getpid(), SIGKILL);
-    }).detach();
+    });
 }
 #endif
 

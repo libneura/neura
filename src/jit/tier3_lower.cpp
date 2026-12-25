@@ -18,6 +18,7 @@
 //   whose current value the virtual register is wherever it is live (see
 //   assign_homes).
 #include "jit/tier3_lower.hpp"
+#include "jit/tier3_native.hpp"
 
 #include "lift/evaluate.hpp"
 #include "nvm/heap.hpp"
@@ -275,7 +276,8 @@ private:
             if (operand != t3::none) f(operand);
         }
         if (in.op == Op::Phi || in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call || in.op == Op::Select ||
-            in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp || in.op == Op::Return) {
+            in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp || in.op == Op::TextRun ||
+            in.op == Op::Return) {
             for (std::uint32_t i = 0; i < in.count; ++i) f(f_.extras[in.extra + i]);
         } else if (in.op == Op::Gather) {
             for (std::uint32_t i = 0; i < in.count; i += 2) f(f_.extras[in.extra + i]);
@@ -350,7 +352,8 @@ private:
             const auto& in = f_.insts[id];
             // An instruction in no block is dead (the passes leave them).
             if (block_of_[id] == t3::none) continue;
-            if ((in.op == Op::EntryCounter && in.imm == 0) || in.op == Op::CounterAdd || in.op == Op::Phi) {
+            if ((in.op == Op::EntryCounter && in.imm == 0) || in.op == Op::CounterAdd || in.op == Op::RunCounter ||
+                in.op == Op::Phi) {
                 counter_[id] = 1;
                 candidates.push_back(id);
             }
@@ -361,7 +364,7 @@ private:
                 if (!counter_[id]) continue;
                 const auto& in = f_.insts[id];
                 bool keep = true;
-                if (in.op == Op::CounterAdd) {
+                if (in.op == Op::CounterAdd || in.op == Op::RunCounter) {
                     keep = in.operands[0] < n && counter_[in.operands[0]];
                 } else if (in.op == Op::Phi) {
                     for (std::uint32_t i = 0; i < in.count && keep; ++i) {
@@ -439,6 +442,13 @@ private:
                     expect(in.operands[0]);
                     current = id;
                     break;
+                case Op::RunCounter:
+                    // The code of its TextRun has added the turns to r12.
+                    if (!counter_[id]) refuse("a run of turns that the block counter does not count");
+                    expect(in.operands[0]);
+                    if (id_before(block, id) != in.operands[1]) refuse("a run's count that does not follow it");
+                    current = id;
+                    break;
                 case Op::Budget:
                 case Op::BudgetHeld:
                 case Op::LoopBound:
@@ -451,6 +461,7 @@ private:
                 case Op::Append:
                 case Op::FastOp:
                 case Op::TextKernel:
+                case Op::TextRun:
                     expect(in.operands[0]);
                     for (int k = 1; k < 4; ++k) {
                         if (in.operands[k] != t3::none && counter_[in.operands[k]]) refuse("the block counter as a value");
@@ -486,10 +497,16 @@ private:
         }
     }
 
+    // The instruction before `id` in its block.
+    static std::uint32_t id_before(const t3::Block& block, std::uint32_t id) {
+        const auto found = std::find(block.insts.begin(), block.insts.end(), id);
+        return found == block.insts.begin() || found == block.insts.end() ? t3::none : *(found - 1);
+    }
+
     template <typename F>
     void for_each_extra(const t3::Inst& in, F&& f) const {
         if (in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call || in.op == Op::Select ||
-            in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp) {
+            in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp || in.op == Op::TextRun) {
             for (std::uint32_t i = 0; i < in.count; ++i) f(f_.extras[in.extra + i]);
         }
     }
@@ -949,6 +966,33 @@ private:
         return check_pair(ib, ia);
     }
 
+    // ~x & y, whose complement nothing else reads.
+    struct AndNotMatch {
+        std::uint32_t complement = t3::none;
+        std::uint32_t x = t3::none;
+        std::uint32_t y = t3::none;
+    };
+
+    std::optional<AndNotMatch> match_and_not(const t3::Inst& in) {
+        if (!features().bmi || in.op != Op::Lift || in.lifted.op != Opcode::BitAnd || (in.flags & t3::Checked) != 0) {
+            return std::nullopt;
+        }
+        for (const unsigned k : {0U, 1U}) {
+            const auto c = in.operands[k];
+            const auto y = in.operands[1 - k];
+            if (c == t3::none || y == t3::none || canon(c) != c || uses_[c] != 1 || is_const(c) || is_const(y)) continue;
+            const auto& complement = f_.insts[c];
+            if (complement.op != Op::Lift || complement.lifted.op != Opcode::BitNot ||
+                (complement.flags & t3::Checked) != 0 || complement.lifted.width != in.lifted.width) {
+                continue;
+            }
+            const auto x = complement.operands[0];
+            if (is_const(x)) continue;
+            return AndNotMatch{c, x, y};
+        }
+        return std::nullopt;
+    }
+
     // Compares whose only use is the branch that ends their block, and the
     // constants that some operand needs in a register.
     void decide_constants() {
@@ -963,6 +1007,7 @@ private:
                     if (uses_[r->a] == 1 && block_of_[r->a] == b) fused_[r->a] = 1;
                     if (uses_[r->b] == 1 && block_of_[r->b] == b) fused_[r->b] = 1;
                 }
+                if (const auto m = match_and_not(f_.insts[id]); m && block_of_[m->complement] == b) fused_[m->complement] = 1;
             }
             const auto last = insts.back();
             const auto& branch = f_.insts[last];
@@ -1018,6 +1063,8 @@ private:
                         need_as(r->value, mir::RegClass::Gpr);
                         continue;
                     }
+                    // Neither operand of an and-not is known.
+                    if (const auto m = match_and_not(in); m && fused_[m->complement]) continue;
                     const auto step = lift_step(id);
                     const auto shape = lift_shape(in.lifted, step);
                     need_as(in.operands[0], file(shape.a_xmm));
@@ -1418,7 +1465,19 @@ private:
                 step.imm = r->amount;
                 auto& inst = emit(std::move(step));
                 inst.uses.push_back(reg(operand));
-                inst.defs.push_back(same(vreg(id)));
+                inst.defs.push_back(features().bmi ? reg(vreg(id)) : same(vreg(id)));
+                return;
+            }
+            if (const auto m = match_and_not(in); m && fused_[m->complement]) {
+                const auto x = use_as(m->x, mir::RegClass::Gpr);
+                const auto y = use_as(m->y, mir::RegClass::Gpr);
+                Step step;
+                step.kind = Kind::AndNot;
+                step.inst = id;
+                auto& inst = emit(std::move(step));
+                inst.uses.push_back(reg(x));
+                inst.uses.push_back(reg(y));
+                inst.defs.push_back(reg(vreg(id)));
                 return;
             }
             auto step = lift_step(id);
@@ -1972,6 +2031,33 @@ private:
             add_state(inst, in.state);
             return;
         }
+        case Op::TextRun: {
+            // Uses: the index, the end, the list, the text, and K.
+            step.kind = Kind::TextRun;
+            step.index = in.aux;
+            step.imm = in.imm;
+            auto& inst = emit(std::move(step));
+            use(inst, 2);
+            use(inst, 3);
+            for (std::uint32_t i = 0; i < 2; ++i) inst.uses.push_back(reg(value(f_.extras[in.extra + i])));
+            if (in.operands[1] != t3::none) use(inst, 1);
+            def(inst);
+            inst.temps_gpr = 3;
+            // Growing the list is a call.
+            inst.clobbers_xmm = allocatable_xmm;
+            return;
+        }
+        case Op::RunCounter: return;
+        case Op::RunByte: {
+            step.kind = Kind::RunByte;
+            step.imm = in.imm;
+            auto& inst = emit(std::move(step));
+            for (unsigned k = 0; k < 3; ++k) use(inst, k);
+            inst.uses.push_back(any(value(in.operands[3])));
+            def(inst);
+            inst.temps_gpr = 1;
+            return;
+        }
         case Op::AllocObject:
         case Op::Append:
         case Op::FastOp: {
@@ -2002,13 +2088,19 @@ private:
             // An inline text slice (tier3_emit's text_slice) takes six.
             const bool slice = in.op == Op::FastOp && (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::TextSlice) &&
                                in.count == 3;
+            // So do the text of an integer (int_text) and a join of up to
+            // four texts (concat_text).
+            const auto fast_kind = static_cast<t3::FastOpKind>(in.op == Op::FastOp ? in.imm & 0xFFU : 0U);
+            const bool small_text = in.op == Op::FastOp &&
+                                    ((fast_kind == t3::FastOpKind::IntText && ((in.imm >> 40) & 0xFFU) != 0) ||
+                                     (fast_kind == t3::FastOpKind::ConcatText && in.count <= 4));
             // An inline empty list (tier3_emit's empty_list) takes four.
             const bool empty_list = in.op == Op::FastOp &&
                                     (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::AllocEmptyCollection) &&
                                     in.count == 0 && ((in.imm >> 40) & 1U) != 0;
             const auto temps = in.op == Op::AllocObject ? 4U
                              : in.op == Op::Append      ? 3U
-                             : slice                    ? 6U
+                             : slice || small_text      ? 6U
                              : empty_list               ? 4U
                                                         : 1U;
             if (f_.states[in.state].caller != t3::none) {

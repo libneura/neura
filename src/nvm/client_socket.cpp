@@ -1,5 +1,6 @@
 #include "client_socket.hpp"
 #include "platform/socket.hpp"
+#include "util/detached_thread.hpp"
 #include <algorithm>
 #include <cerrno>
 #include <condition_variable>
@@ -7,7 +8,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
 #include <utility>
 #ifdef _WIN32
 #include "platform/windows.hpp"
@@ -146,7 +146,7 @@ bool numeric_address(NumericAddress& address, const char* host, std::int32_t por
     const auto percent = text.find('%');
     if (percent != std::string::npos) {
         std::uint32_t scope = 0;
-        if (::inet_pton(AF_INET6, text.substr(0, percent).c_str(), &v6->sin6_addr) != 1 ||
+        if (strict_inet_pton(AF_INET6, text.substr(0, percent).c_str(), &v6->sin6_addr) != 1 ||
             !zone_index(text.substr(percent + 1), scope))
             return false;
         v6->sin6_family = AF_INET6;
@@ -154,12 +154,12 @@ bool numeric_address(NumericAddress& address, const char* host, std::int32_t por
         v6->sin6_scope_id = scope;
         address.info.ai_family = AF_INET6;
         address.info.ai_addrlen = sizeof(sockaddr_in6);
-    } else if (::inet_pton(AF_INET, host, &v4->sin_addr) == 1) {
+    } else if (strict_inet_pton(AF_INET, host, &v4->sin_addr) == 1) {
         v4->sin_family = AF_INET;
         v4->sin_port = htons(static_cast<std::uint16_t>(port));
         address.info.ai_family = AF_INET;
         address.info.ai_addrlen = sizeof(sockaddr_in);
-    } else if (::inet_pton(AF_INET6, host, &v6->sin6_addr) == 1) {
+    } else if (strict_inet_pton(AF_INET6, host, &v6->sin6_addr) == 1) {
         v6->sin6_family = AF_INET6;
         v6->sin6_port = htons(static_cast<std::uint16_t>(port));
         address.info.ai_family = AF_INET6;
@@ -258,21 +258,22 @@ std::shared_ptr<Resolution> resolve(const std::string& host, std::int32_t port, 
     slot_lock.unlock();
     waiting.reset();
     try {
-        std::thread([resolution, pool, host, service = std::to_string(port)] {
+        util::start_detached([resolution, pool, host, service = std::to_string(port)] {
             addrinfo hints{};
             hints.ai_family = AF_UNSPEC;
             hints.ai_socktype = SOCK_STREAM;
             addrinfo* found = nullptr;
             const auto result = ::getaddrinfo(host.c_str(), service.c_str(), &hints, &found);
+            // Before the answer, so that whoever has it finds the slot free.
+            pool->release();
             {
                 std::lock_guard lock(resolution->mutex);
                 resolution->addresses = found;
                 resolution->error = result;
                 resolution->done = true;
             }
-            pool->release();
             resolution->ready.notify_one();
-        }).detach();
+        });
     } catch (...) {
         pool->release();
         error = host_error::other;
@@ -350,7 +351,12 @@ Candidates::Step Candidates::attempt() {
         }
         allowed_candidate_ = true;
     }
-    descriptor_ = ::socket(entry->ai_family, SOCK_STREAM, 0);
+#ifdef __linux__
+    constexpr int kind = SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC; // All that prepare_socket() would set.
+#else
+    constexpr int kind = SOCK_STREAM;
+#endif
+    descriptor_ = ::socket(entry->ai_family, kind, 0);
     if (descriptor_ == invalid_native_socket) {
         // A family that this machine lacks must not hide why another address failed.
         const auto code = platform::last_socket_error().code;
@@ -358,7 +364,7 @@ Candidates::Step Candidates::attempt() {
         return Step::Failed;
     }
     attempted_ = true;
-    if (!prepare_socket(descriptor_)) return failed(error_code(platform::last_socket_error().code));
+    if (kind == SOCK_STREAM && !prepare_socket(descriptor_)) return failed(error_code(platform::last_socket_error().code));
     if (::connect(descriptor_, entry->ai_addr, static_cast<int>(entry->ai_addrlen)) == 0) return Step::Connected;
     const auto problem = platform::last_socket_error();
     if (problem.would_block()) return Step::Waiting;

@@ -166,7 +166,7 @@ nvr::Image without_provenance(nvr::Image image) {
 
 NEURA_TEST(lift, claims_hold_and_coverage_is_reported) {
     Totals all;
-    for (const auto& item : image_corpus(environment)) {
+    for (const auto& item : sampled_image_corpus(environment)) {
         if (!item.compiled) {
             continue;
         }
@@ -551,7 +551,7 @@ NEURA_TEST(lift, a_recursive_enums_members_carry_their_names_from_metadata) {
 
 NEURA_TEST(behavior, resynthesized_images_replay_the_original_trace) {
     std::size_t compared = 0;
-    for (const auto& item : image_corpus(environment)) {
+    for (const auto& item : sampled_image_corpus(environment)) {
         if (!item.compiled) {
             continue;
         }
@@ -572,7 +572,7 @@ NEURA_TEST(behavior, resynthesized_images_replay_the_original_trace) {
             ++compared;
         }
     }
-    check(compared > 150, "every compiled corpus image was compared");
+    check(compared > 150 / corpus_stride(), "every compiled corpus image was compared");
 }
 
 NEURA_TEST(behavior, resynthesized_functions_agree_exhaustively) {

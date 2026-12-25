@@ -22,17 +22,17 @@ Cfg::Cfg(const Function& f) {
     std::vector<std::uint32_t> order;
     std::vector<std::pair<std::uint32_t, std::size_t>> stack{{root, 0}};
     seen[root] = 1;
-    const auto successors = [&](std::uint32_t b) -> std::vector<std::uint32_t> {
-        if (b == root) {
-            std::vector<std::uint32_t> roots;
-            for (const auto& entry : f.entries) roots.push_back(entry.ir_block);
-            return roots;
-        }
-        return f.blocks[b].succs;
-    };
+    // The root's successors are the entries' blocks.
+    std::vector<std::uint32_t> roots;
+    std::vector<std::uint8_t> entered(n, 0);
+    for (const auto& entry : f.entries) {
+        roots.push_back(entry.ir_block);
+        entered[entry.ir_block] = 1;
+    }
+    order.reserve(n + 1);
     while (!stack.empty()) {
         auto& [b, next] = stack.back();
-        const auto succs = successors(b);
+        const auto& succs = b == root ? roots : f.blocks[b].succs;
         if (next == succs.size()) {
             order.push_back(b);
             stack.pop_back();
@@ -52,23 +52,16 @@ Cfg::Cfg(const Function& f) {
     }
     idom.assign(n + 1, none);
     idom[root] = root;
-    const auto predecessors = [&](std::uint32_t b) {
-        std::vector<std::uint32_t> list = f.blocks[b].preds;
-        for (const auto& entry : f.entries) {
-            if (entry.ir_block == b) list.push_back(root);
-        }
-        return list;
-    };
     for (bool changed = true; changed;) {
         changed = false;
         for (const auto b : order) {
             if (b == root) continue;
             std::uint32_t chosen = none;
-            for (const auto p : predecessors(b)) {
-                if (number[p] == none || idom[p] == none) continue;
+            const auto join = [&](std::uint32_t p) {
+                if (number[p] == none || idom[p] == none) return;
                 if (chosen == none) {
                     chosen = p;
-                    continue;
+                    return;
                 }
                 auto x = p;
                 auto y = chosen;
@@ -77,7 +70,9 @@ Cfg::Cfg(const Function& f) {
                     while (number[y] > number[x]) y = idom[y];
                 }
                 chosen = x;
-            }
+            };
+            for (const auto p : f.blocks[b].preds) join(p);
+            if (entered[b]) join(root);
             if (chosen != idom[b]) {
                 idom[b] = chosen;
                 changed = true;
@@ -139,6 +134,7 @@ bool is_effect(const Inst& in) {
     case Op::Widen:
     case Op::AllocObject:
     case Op::Append:
+    case Op::TextRun:
     case Op::FrameEnter:
     case Op::FrameLeave:
     case Op::FastOp: return true;
@@ -184,7 +180,7 @@ void Replacements::apply(Function& f) {
             if (in.op == Op::Gather && (i % 2) != 0) continue;
             if (in.op != Op::Gather && in.op != Op::Phi && in.op != Op::StateCall && in.op != Op::Helper &&
                 in.op != Op::Call && in.op != Op::Select && in.op != Op::AllocObject && in.op != Op::Append &&
-                in.op != Op::FastOp && in.op != Op::Return) {
+                in.op != Op::FastOp && in.op != Op::TextRun && in.op != Op::Return) {
                 continue;
             }
             auto& extra = f.extras[in.extra + i];
@@ -364,7 +360,7 @@ bool budgets_fit(const Function& f) {
         for (const auto id : block.insts) {
             const auto& in = f.insts[id];
             if (in.op == Op::Budget && !fits(in.imm)) return false;
-            if (in.op == Op::TextKernel && !fits(in.aux)) return false;
+            if ((in.op == Op::TextKernel || in.op == Op::TextRun) && !fits(in.aux)) return false;
         }
     }
     return true;
@@ -428,7 +424,9 @@ void compute_budgets(Function& f) {
     for (std::uint32_t b = 0; b < n; ++b) {
         for (const auto id : f.blocks[b].insts) {
             if (f.insts[id].op == Op::Budget || f.insts[id].op == Op::BudgetHeld) f.insts[id].imm = longest[b];
-            else if (f.insts[id].op == Op::TextKernel) f.insts[id].aux = static_cast<std::uint32_t>(longest[b]);
+            else if (f.insts[id].op == Op::TextKernel || f.insts[id].op == Op::TextRun) {
+                f.insts[id].aux = static_cast<std::uint32_t>(longest[b]);
+            }
         }
     }
     // A LoopBound (tier3_chunk.cpp): the P of its block's Budget, and the
@@ -453,7 +451,8 @@ bool is_const(const Function& f, std::uint32_t v) { return v != none && f.insts[
 
 std::uint64_t mask_bits(unsigned width) { return lift::mask_of(width); }
 
-// Rewrites `in` into a constant of its own type, keeping its place and id.
+} // namespace
+
 void make_constant(Inst& in, std::uint64_t bits) {
     in.op = Op::Const;
     in.operands[0] = in.operands[1] = in.operands[2] = none;
@@ -466,6 +465,8 @@ void make_constant(Inst& in, std::uint64_t bits) {
     in.flags = 0;
     in.aux = none;
 }
+
+namespace {
 
 // Integer operations whose result and failure do not depend on the order of
 // their operands. (A float's NaN payload may.)
@@ -593,6 +594,53 @@ bool merge_counter_adds(Function& f, Counts& counts) {
         }
         block.insts = std::move(kept);
     }
+    return true;
+}
+
+// An integer op with a constant that gives its first operand back, x + 0 or
+// x * 1, is that operand: none of these can fail. Inlining makes them, of an
+// offset or a scale the caller leaves at its default. The constant is the
+// second operand (fold_values). A float op is none of them: it also makes a
+// NaN canonical, and -0 + 0 is 0.
+bool copy_identities(Function& f, Counts& counts) {
+    using lift::Opcode;
+    Replacements repl(f.insts.size());
+    std::uint64_t copies = 0;
+    for (auto& block : f.blocks) {
+        const auto copied = copies;
+        for (const auto id : block.insts) {
+            const auto& in = f.insts[id];
+            if (in.op != Op::Lift || in.operands[0] == none || !is_const(f, in.operands[1])) continue;
+            const auto width = in.lifted.width;
+            const auto ones = lift::mask_of(width);
+            const auto constant = f.insts[in.operands[1]].imm & ones;
+            bool same = false;
+            switch (in.lifted.op) {
+            case Opcode::Add:
+            case Opcode::AddWrapping:
+            case Opcode::Subtract:
+            case Opcode::SubtractWrapping:
+            case Opcode::BitOr:
+            case Opcode::BitXor: same = constant == 0; break;
+            // A count can be wider than what it shifts, and fails when it is too large.
+            case Opcode::ShiftLeft:
+            case Opcode::ShiftRight: same = f.insts[in.operands[1]].imm == 0; break;
+            // 1 of width 1 is -1 when signed.
+            case Opcode::Multiply:
+            case Opcode::Divide: same = constant == 1 && width > 1; break;
+            case Opcode::BitAnd: same = constant == ones; break;
+            default: break;
+            }
+            const auto& type = f.insts[in.operands[0]].type;
+            if (!same || type.type != in.type.type || type.width != in.type.width || type.width != width) continue;
+            repl.set(id, in.operands[0]);
+            ++copies;
+        }
+        if (copies != copied) std::erase_if(block.insts, [&](std::uint32_t id) { return repl.find(id) != id; });
+    }
+    if (copies == 0) return false;
+    counts["copy.identity"] += copies;
+    repl.apply(f);
     return true;
 }
 
@@ -809,6 +857,7 @@ bool simplify(Function& f, Counts& counts) {
         }
         changed |= fold_control(f, counts);
         changed |= remove_unreachable(f);
+        changed |= copy_identities(f, counts);
         changed |= copy_phis(f, counts);
         changed |= merge_counter_adds(f, counts);
         changed |= reduce_remainder_tests(f, counts);
@@ -972,6 +1021,12 @@ public:
             if (has_soft_cells) {
                 for (std::uint64_t i = 0; i < soft_cell_fields; ++i) kill(field(i));
             }
+            break;
+        case Op::TextRun:
+            // As an append, but no safepoint.
+            kill(entries);
+            kill(storage);
+            for (const std::uint64_t w : {1, 2, 4, 8}) kill(elements(w));
             break;
         case Op::StateCall:
             if ((in.flags & CheckReference) == 0) kill(all);
@@ -1478,6 +1533,15 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
     const bool has_soft_cells = image_uses_soft_cells(image);
     run("fold and propagate", [&] { simplify(f, counts); });
     run("value numbering", [&] { number_values(f, counts, has_soft_cells); });
+    // Fewer blocks for the passes after this.
+    if (merge_blocks(f, counts)) run("block merging", [] {});
+    const bool threaded = thread_branches(f, counts);
+    if (imply_tests(f, counts) || threaded) {
+        run("branch threading", [&] {
+            simplify(f, counts);
+            merge_blocks(f, counts);
+        });
+    }
     run("check elimination", [&] { eliminate_checks(image, f, counts); });
     run("fold and propagate", [&] { simplify(f, counts); });
     run("loop-invariant code motion", [&] { hoist_invariants(image, f, counts, checked_loops); });
@@ -1492,6 +1556,13 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
     run("dead code removal", [&] { remove_dead(f, counts); });
     run("fresh write barriers", [&] { elide_fresh_ref_writes(f, counts); });
     run("counted loops", [&] { chunk_counted_loops(f, counts); });
+    if (invert_loops(f, counts)) {
+        // The edges the copies share join equal values, and the last turn's
+        // phis have lost readers.
+        check("loop inversion");
+        copy_phis(f, counts);
+        remove_dead(f, counts);
+    }
     run("checkpoint lengths", [&] { compute_budgets(f); });
     f.pass_counts = std::move(counts);
 }

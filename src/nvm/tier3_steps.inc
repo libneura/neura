@@ -305,31 +305,35 @@
             self.check_request(true);
             self.reject_gc_journal_epoch();
             const auto& import = self.image_.imports[exit.target];
-            HostRequest request;
+            if (self.host_kept_.empty()) self.host_kept_.resize(self.image_.imports.size());
+            auto& [request, completion] = self.host_kept_[exit.target];
             request.sequence = self.sequence_++;
             request.import = exit.target;
             auto remaining = self.limits_.max_heap_cells;
-            request.arguments.reserve(count);
+            request.arguments.resize(count);
             for (std::uint32_t i = 0; i < count; ++i) {
-                request.arguments.push_back(self.value_to_host(arguments[i], import.parameter_types[i], remaining, 0));
+                self.value_to_host(request.arguments[i], arguments[i], import.parameter_types[i], remaining, 0);
             }
             // The run waits for its host, as it does between events.
-            HostCompletion completion;
             {
                 self.pending_ = Pending{exit.target, exit.result_slot, exit.resume, exit.error_slot, exit.error_resume};
                 self.serving_in_place_ = true;
                 struct Served {
                     State& state;
+                    HostRequest& request;
                     ~Served() {
+                        request.callbacks = nullptr;
                         state.serving_in_place_ = false;
                         state.pending_.reset();
                     }
-                } const served{self};
-                completion = self.in_place_->serve_owned(request);
+                } const served{self, request};
+                self.in_place_->serve_into(request, completion);
             }
             ++self.native_counts_.host_calls;
             // complete()
             const auto word = self.completion_word(exit.target, completion);
+            const bool success = completion.success;
+            self.release_host_scratch();
             if (self.finished_) return tier3::Status::Trapped;  // a process exit: the event is ready
             // advance(), up to the first block after the request.
             self.serve_dump_request();
@@ -343,20 +347,20 @@
                                          : blocks + left;
             }
             self.tier3_room(*context);
-            *result = completion.success ? 1 : 0;
-            context->result_words[0] = completion.success ? word.value_or(0) : 0;
-            context->result_words[1] = completion.success ? 0 : word.value_or(0);
+            *result = success ? 1 : 0;
+            context->result_words[0] = success ? word.value_or(0) : 0;
+            context->result_words[1] = success ? 0 : word.value_or(0);
             if (lift::float_environment_is_default() == context->float_default) return tier3::Status::Ok;
             // The service changed the floating-point environment, which
             // decides what native code may run: the frame goes on where the
             // answer sends it, and the dispatcher looks again.
             auto frame = self.frames_.back();
             if (word) {
-                const auto slot = completion.success ? exit.result_slot : exit.error_slot;
+                const auto slot = success ? exit.result_slot : exit.error_slot;
                 frame.slots[slot] = *word;
                 frame.initialized[slot] = 1;
             }
-            tier3_leave(context, completion.success ? exit.resume : exit.error_resume);
+            tier3_leave(context, success ? exit.resume : exit.error_resume);
             return tier3::Status::Left;
         } catch (const Fault& failure) {
             self.trap(failure);
@@ -383,8 +387,13 @@
             slots[i] = slot.value;
         }
         const auto& flag = state.flags[i];
+        const auto before = initialized[i];
         if (flag.kind == tier3::StateFlag::Kind::One) initialized[i] = 1;
         else if (flag.kind == tier3::StateFlag::Kind::Value) initialized[i] = static_cast<std::uint8_t>(values[flag.value] & 1U);
+        // A frame that native code pushed has what the stack held before in
+        // the word of a slot never written. Marked initialized, such a word
+        // could be wider than its slot, and tier3_admit would refuse the frame.
+        if (slot.kind == tier3::StateSlot::Kind::Dead && before == 0) slots[i] = 0;
     }
 
     // What the state's frame levels say to write into a frame: the slots and
@@ -691,6 +700,18 @@
         return 0;
     }
 
+    static std::uint64_t tier3_native_grow_run(tier3::Context* context, void* entry, std::uint64_t bytes,
+                                               std::uint64_t spec) {
+        try {
+            tier3_self(context).heap_.grow_list_entry_for_run(entry, static_cast<std::size_t>(bytes),
+                                                              static_cast<std::size_t>(tier3::run_singles(spec, bytes)));
+            tier3_native_status(context, tier3::NativeStatus::Ok);
+        } catch (...) {
+            tier3_native_exception(context);
+        }
+        return 0;
+    }
+
     static std::uint64_t tier3_native_fast_op(tier3::Context* context, std::uint64_t spec,
                                               const std::uint64_t* arguments, std::uint32_t count) noexcept {
         if (context->fast_allocation == 0) return 0;
@@ -952,7 +973,8 @@
         context.native_calls = 0;
         context.heap_functions = {&State::tier3_native_set_element, &State::tier3_native_check_heap,
                                   &State::tier3_native_inlined_helper, &State::tier3_native_grow_list,
-                                  &State::tier3_native_fast_op};
+                                  &State::tier3_native_grow_run, &State::tier3_native_fast_op,
+                                  &State::tier3_native_renew_room};
     }
 
     // The statistics of the inline allocations and appends of an activation.
@@ -1237,6 +1259,30 @@
         return value;
     }
 
+    // A Budget of native code that does not fit the room: where a request's
+    // next clock read is what stops it, the clock is read here, as the
+    // dispatcher reads it after such a deoptimization (clock_read_early), and
+    // the code goes on with every frame and activation as it is. Another
+    // nearer limit, a deadline that has passed and a cancellation deoptimize.
+    // Only the counters of the context are read: native frames may not be in
+    // the frame stack yet.
+    static std::uint64_t tier3_native_renew_room(tier3::Context* context) noexcept {
+        auto& self = tier3_self(context);
+        if (context->allowance_limit == 0 || !self.limits_.request_cancelled || !self.frames_.budgets.empty()) return 0;
+        context->region = context->program->ir.region;
+        self.tier3_flush(*context);
+        if (!self.clock_read_early()) return 0;
+        const auto left = self.request_check_at_ - self.steps_;
+        const auto blocks = context->C;
+        const auto next = left > std::numeric_limits<std::uint64_t>::max() - blocks
+                              ? std::numeric_limits<std::uint64_t>::max()
+                              : blocks + left;
+        context->allowance = std::min(context->allowance_limit, next);
+        self.tier3_room(*context);
+        ++self.native_counts_.clock_reads;
+        return 1;
+    }
+
     static constexpr tier3::NativeHelpers tier3_native_helpers_{
         &State::tier3_native_state,  &State::tier3_native_check_reference, &State::tier3_native_helper,
         &State::tier3_native_call,   &State::tier3_native_return,          &State::tier3_native_leave,
@@ -1424,8 +1470,11 @@
     // code there when it can (tier3_go_on): the machine stack is back where
     // it was, and C, K and the room go on counting. At every ending every
     // frame is as tier 1 would have it, the innermost frame's block is where
-    // the run goes on, and the steps are in the run's.
-    RegionOutcome run_native_program(const tier3::Program& published, std::uint32_t entry_index, std::uint64_t allowance) {
+    // the run goes on, and the steps are in the run's. `limit`: the blocks
+    // the run may make when a request's clock is read on the way
+    // (tier3::Context::allowance_limit).
+    RegionOutcome run_native_program(const tier3::Program& published, std::uint32_t entry_index, std::uint64_t allowance,
+                                     std::uint64_t limit = 0) {
         const bool float_default = lift::float_environment_is_default();
         tier3::Program::EntryCode selected{};
         if (!tier3_admit(published, entry_index, float_default, selected)) {
@@ -1446,6 +1495,7 @@
         context.K = 0;
         context.flushed = 0;
         context.allowance = allowance;
+        context.allowance_limit = tier3_tasks_ ? 0 : limit;
         context.native_depth = 0;
         context.region = &entered;
         context.next_block = 0;

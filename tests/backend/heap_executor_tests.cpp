@@ -15,6 +15,7 @@
 #include "neura_hash.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <fstream>
 #include <limits>
 #include <map>
@@ -465,6 +466,127 @@ NEURA_TEST(heap, state_operations_and_host_values_declare_element_widths) {
     // List<int16> (repeat, empty allocate), bool[], List<float32>.
     check_equal(widths.size(), std::size_t{7}, "collections");
     for (const unsigned width : {1U, 2U, 4U, 8U}) check(has(widths, width), "a collection of width " + std::to_string(width));
+}
+
+// What an answer costs, by the documented rule and not against another tier,
+// since every tier builds answers in the same code: a list or tuple holds one
+// cell and one per element, a text one and one per byte, each is one handle,
+// and a collection comes before the allocation that would take the live
+// cells past the collection point.
+NEURA_TEST(heap, host_answers_count_their_handles_and_cells_and_collect_when_due) {
+    if (std::getenv("NEURA_GC_WINDOW")) return; // It replaces the windows below.
+    // types: 0 void, 1 int32, 2 text, 3 text[], 4 int16,
+    // 5 object (layout 0: int16, text), 6 List<object>, 7 uint32
+    constexpr std::size_t requests = 12;
+    nvr::Image image;
+    image.types = {{Kind::Void},      {Kind::Signed, 32},   {Kind::Text},       {Kind::Array, 0, 2},
+                   {Kind::Signed, 16}, {Kind::Object, 0, 0}, {Kind::List, 0, 5}, {Kind::Unsigned, 32}};
+    image.layouts = {{nvr::absent, {4, 2}}};
+    image.graphs = {nvr::Graph{}};
+    image.constants = {{1, {0, 0, 0, 0}}};
+    image.imports = {{"test.rows", 1, {}, 6, 7}};
+    const auto program = [&](bool hold, std::size_t count) {
+        auto result = image;
+        nvr::Function entry;
+        entry.parameter_count = 1;
+        entry.result_type = 1;
+        entry.frame_types = {3, 7};
+        entry.frame_types.resize(2 + requests, 6);
+        for (std::uint32_t i = 0; i < count; ++i) {
+            nvr::Exit exit;
+            exit.kind = nvr::ExitKind::Host;
+            exit.target = 0;
+            exit.result_slot = hold ? 2 + i : 2; // Its own slot, or that of the last answer.
+            exit.resume = exit.error_resume = i + 1;
+            exit.error_slot = 1;
+            entry.blocks.push_back(one_exit(std::move(exit)));
+        }
+        entry.blocks.push_back(return_block({{ValueKind::Constant, 1, 0}}));
+        result.functions = {std::move(entry)};
+        return nvr::load(nvr::encode(result));
+    };
+    nvm::HostValue rows;
+    const std::vector<std::string> texts{"word", "", "a longer text"};
+    std::vector<std::uint64_t> allocations; // In order: the parts of an entry before the entry.
+    for (const auto& text : texts) {
+        nvm::HostValue bytes, row;
+        bytes.bytes = text;
+        row.elements = {scalar(7), bytes};
+        rows.elements.push_back(row);
+        allocations.push_back(1 + text.size());
+        allocations.push_back(1 + 2);
+    }
+    allocations.push_back(1 + texts.size());
+    std::uint64_t answer = 0;
+    for (const auto cells : allocations) answer += cells;
+    const std::vector<nvm::HostCompletion> answers(requests, nvm::HostCompletion::ok(rows));
+
+    nvm::RunLimits serial;
+    serial.gc = nvm::GCMode::Serial;
+    const auto run = [&](const nvr::Image& program_image, const nvm::RunLimits& limits) {
+        return finish(program_image, limits, {}, answers);
+    };
+    const auto traps = [&](const Finished& ended, nvm::TrapKind kind) {
+        return ended.event.kind == nvm::Event::Kind::Trapped && ended.event.trap.kind == kind;
+    };
+    const auto none = run(program(true, 0), serial);
+    const auto held = program(true, requests);
+    const auto all = run(held, serial);
+    check(all.event.kind == nvm::Event::Kind::Completed, describe(all, held));
+    check_equal(all.live, none.live + requests * answer, "the cells of the answers");
+    check_equal(all.peak, all.live, "the peak without garbage");
+    std::uint64_t first_handles = 0;
+    for (const auto& entry : none.entries) first_handles = std::max<std::uint64_t>(first_handles, entry.handle);
+
+    // One handle or one cell less than the answers need, of whatever kind the
+    // entry is that no longer fits.
+    for (std::size_t kept = 0; kept <= allocations.size(); ++kept) {
+        const auto label = std::to_string(kept) + " entries of the last answer";
+        auto limits = serial;
+        limits.max_handles = static_cast<decltype(limits.max_handles)>(first_handles + (requests - 1) * allocations.size() + kept);
+        const auto by_handles = run(held, limits);
+        std::uint64_t cells = none.live + (requests - 1) * answer;
+        for (std::size_t i = 0; i < kept; ++i) cells += allocations[i];
+        limits = serial;
+        limits.max_heap_cells = cells;
+        const auto by_cells = run(held, limits);
+        if (kept == allocations.size()) {
+            check(by_handles.event.kind == nvm::Event::Kind::Completed, label + " fit the handles: " + describe(by_handles, held));
+            check(by_cells.event.kind == nvm::Event::Kind::Completed, label + " fit the cells: " + describe(by_cells, held));
+        } else {
+            check(traps(by_handles, nvm::TrapKind::HandleLimit), label + ", handles: " + describe(by_handles, held));
+            check(traps(by_cells, nvm::TrapKind::HeapLimit), label + ", cells: " + describe(by_cells, held));
+            check_equal(by_handles.live, cells, label + " are live at the handle limit");
+        }
+    }
+
+    // Every answer replaces the last, which is garbage once it has.
+    const auto replaced = program(false, requests);
+    std::size_t collected = 0;
+    for (std::uint64_t window = 2 * answer + none.live; window < 5 * answer; ++window) {
+        auto limits = serial;
+        limits.soft_heap_window = window;
+        std::uint64_t live = none.live, peak = none.live, next = window;
+        for (std::size_t request = 0; request < requests; ++request) {
+            std::uint64_t building = 0;
+            for (const auto cells : allocations) {
+                if (live + cells > next) {
+                    live = none.live + (request > 0 ? answer : 0) + building;
+                    next = live + std::max(window, live / 2);
+                    ++collected;
+                }
+                live += cells;
+                building += cells;
+                peak = std::max(peak, live);
+            }
+        }
+        const auto ended = run(replaced, limits);
+        const auto label = "a window of " + std::to_string(window);
+        check(ended.event.kind == nvm::Event::Kind::Completed, label + ": " + describe(ended, replaced));
+        check_equal(ended.peak, peak, label + ": the peak");
+        check_equal(ended.live, live, label + ": the cells left");
+    }
+    check(collected > 0, "runs collect while an answer is built");
 }
 
 NEURA_TEST(heap, compiled_paths_declare_element_widths) {

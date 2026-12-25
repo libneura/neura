@@ -54,6 +54,12 @@ std::optional<nvm::SqlAnswer> decode_sql_answer(std::span<const std::uint8_t> pa
 // Return body after its identifier and transport error, or nothing with
 // the error code to report. A call above the channel's frame limit
 // answers too_large (16) without being sent.
+//
+// Every call waits for its Return, the release of a lease too, though its
+// answer tells a program nothing. The host has reset the connection by then.
+// A worker opens its own sockets and files, which the order of the channel
+// does not cover: one that went on at once could show others an effect while
+// its session still held a lock.
 class ChannelSql final : public nvm::SqlExchange {
 public:
     using Transport =

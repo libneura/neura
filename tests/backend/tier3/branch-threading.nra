@@ -1,0 +1,120 @@
+// Conditions that a path has decided before the paths join and the program
+// branches on them: `&&`, `||`, and a function that gives -1, 0 or 1. The
+// passes `branch threading` and `block merging` (docs/runtime/NVM.md, "Steps
+// and checks") send such a path on to where it goes; what the program gives,
+// its steps and its failures stay. Arguments: the case and a size.
+// tests/backend/tier3_pass_tests.cpp runs it.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Program as program;
+import Std.Collections.Lists as lists;
+
+let Tier3BranchThreading = module:program.Entry (
+    // The second test runs only when the first holds, in a loop's head and in
+    // its body; the values after the loop show which of them ended it.
+    let both = func(size: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = 0; i < size; i = i + 1) {
+            let x: int32 = i;
+            let turns: int32 = 0;
+            while (turns < 12 && x * x < 90) {
+                x = x + turns + 1;
+                turns = turns + 1;
+            }
+            let odd: bool = x % 2 == 1 && turns > 1;
+            if (odd) {
+                total = total + (x as int64);
+            }
+            total = total * 3 + (turns as int64);
+            if (odd && total % 5 != 0) {
+                total = total + 1;
+            }
+        }
+        return total;
+    };
+
+    let either = func(size: int32) -> int64 {
+        let total: int64 = 0;
+        let i: int32 = 0;
+        while (i < size || total % 7 != 0) {
+            if (i % 3 == 0 || i % 5 == 1 || total % 11 == 4) {
+                total = total + (i as int64) * 2;
+            } else {
+                total = total + 1;
+            }
+            i = i + 1;
+        }
+        return total * 100 + (i as int64);
+    };
+
+    let compared = func(a: int32, b: int32) -> int32 {
+        if (a < b) {
+            return -1;
+        }
+        if (a > b) {
+            return 1;
+        }
+        return 0;
+    };
+
+    // Three ways join in the comparison and part again after it.
+    let order = func(data: List<int32>) -> int64 {
+        let less: int64 = 0;
+        let more: int64 = 0;
+        let same: int64 = 0;
+        for (let i: int32 = 0; i < data.length; i = i + 1) {
+            for (let j: int32 = 0; j < data.length; j = j + 1) {
+                let way: int32 = compared(data[i], data[j]);
+                if (way < 0) {
+                    less = less + (j as int64);
+                } else if (way == 0) {
+                    same = same * 2 + 1;
+                } else {
+                    more = more + (i as int64);
+                }
+            }
+        }
+        return less * 10000 + more * 100 + same % 100;
+    };
+
+    // The index is out of the list only where the first test let it pass.
+    let fail = func(data: List<int32>, size: int32) -> int32 {
+        let total: int32 = 0;
+        for (let i: int32 = 0; i <= size; i = i + 1) {
+            if (i % 2 == 0 && data[i] > 2) {
+                total = total + data[i];
+            }
+        }
+        return total;
+    };
+
+    let number = func(text: string) -> int32 {
+        return result.value_or<int32>(int32s.parse(text), 0);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let size = number(args[1]);
+        let data = lists.filled<int32>(size, 0);
+        for (let i: int32 = 0; i < size; i = i + 1) {
+            data[i] = (i * 5) % 7;
+        }
+        let total: int64 = 0;
+        for (let call: int32 = 0; call < 4; call = call + 1) {
+            if (args[0] == "both") {
+                total = total + both(size + call) % 1000003;
+            } else if (args[0] == "either") {
+                total = total + either(size + call);
+            } else if (args[0] == "order") {
+                total = total + order(data);
+            } else {
+                total = total + (fail(data, size - 4 + call) as int64);
+            }
+        }
+        if (args[0] == "fail") {
+            total = total + (fail(data, size + 1) as int64);
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

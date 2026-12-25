@@ -110,25 +110,23 @@ auto process_id() {
 #endif
 }
 
-// A fresh directory below the system temporary directory, removed with
-// everything in it when the test ends.
+// Where a test's Unix socket paths go. A socket address holds 103 bytes of
+// path on macOS, and the temporary directory of a macOS user is some 60 bytes
+// below the root, which leaves too little for the paths of the grant tests.
+fs::path short_temporary_root() {
+#ifdef __APPLE__
+    return "/tmp";
+#else
+    return fs::temp_directory_path();
+#endif
+}
+
+// A fresh directory below the system temporary directory, or below `root`,
+// removed with everything in it when the test ends.
 class TemporaryDirectory {
 public:
-    explicit TemporaryDirectory(std::string_view name) {
-#ifdef __APPLE__
-        // macOS has a 104-byte sun_path and a long per-user TMPDIR.
-        // Leave room for the parent traversal and descriptor path probes.
-        if (name.starts_with("unix")) {
-            auto root = fs::canonical(fs::temp_directory_path());
-            if (root.native().size() > 60) root = "/private/tmp";
-            auto pattern = (root / "nh-XXXXXX").string();
-            check(::mkdtemp(pattern.data()) != nullptr, "create a short Unix socket directory");
-            path_ = pattern;
-            return;
-        }
-#endif
-        path_ = fs::temp_directory_path() /
-                ("neura-host-" + std::string(name) + "-" + std::to_string(process_id()));
+    explicit TemporaryDirectory(std::string_view name, const fs::path& root = fs::temp_directory_path()) {
+        path_ = root / ("neura-host-" + std::string(name) + "-" + std::to_string(process_id()));
         fs::remove_all(path_);
         fs::create_directories(path_);
         path_ = fs::canonical(path_);
@@ -244,6 +242,93 @@ NEURA_TEST(host, console_write_counts_partial_writes) {
     check_equal(host.error.contents(), std::string("err"), "error stream contents");
     expect_error(host.call("neura.console.write", {i32(0), bytes("x")}), host_error::invalid_input, "stream 0");
     expect_error(host.call("neura.console.write", {i32(3), bytes("x")}), host_error::invalid_input, "stream 3");
+}
+
+// The services of every request write each answer over the last one
+// (HostService::answer). Nothing of that one may decide or show in the next.
+NEURA_TEST(host, application_answers_replace_the_answer_before) {
+    struct Exchange final : nvm::ServerExchange {
+        std::uint32_t code = 0;
+        std::string chunk;
+        std::optional<nvm::ServerRequest> assigned;
+        bool viewed = false; // As the server host does: next() is not asked then.
+        std::optional<nvm::ServerRequest> next() override { return assigned; }
+        const nvm::ServerRequest* peek_next() override { return viewed && assigned ? &*assigned : nullptr; }
+        std::uint32_t read_body(std::size_t max, std::string& out) override {
+            out = chunk.substr(0, max);
+            return code;
+        }
+        std::uint32_t respond(std::uint32_t, const nvm::HeaderPairs&, std::string_view, bool) override { return 0; }
+        std::uint32_t write_body(std::string_view) override { return 0; }
+        std::uint32_t close_body() override { return 0; }
+        std::optional<std::string> config(std::string_view) override { return std::nullopt; }
+        std::uint32_t session(nvm::SessionOperation, std::string_view, std::string_view, std::string&) override { return 0; }
+        void log(std::uint32_t, std::string_view, const nvm::HeaderPairs&) override {}
+        std::uint32_t metric(std::string_view, std::uint32_t, std::int64_t) override { return 0; }
+    } exchange;
+    nvm::ApplicationServices services(&exchange, true, true);
+    nvm::HostRegistry registry;
+    services.register_all(registry);
+    const std::function<bool(const HostValue&, const HostValue&)> same = [&](const HostValue& a, const HostValue& b) {
+        return a.bits == b.bits && a.bytes == b.bytes &&
+               std::equal(a.elements.begin(), a.elements.end(), b.elements.begin(), b.elements.end(), same);
+    };
+    const auto answered = [&](const char* name, HostValue argument, HostCompletion& kept, bool success, const std::string& label) {
+        auto* service = registry.find(name, 1);
+        check(service != nullptr, name);
+        nvm::HostRequest request;
+        request.arguments.push_back(std::move(argument));
+        const auto fresh = service->invoke(request);
+        service->answer(request, kept);
+        check_equal(fresh.success, success, label + ": a fresh answer");
+        check_equal(kept.success, fresh.success, label + ": success");
+        check(!kept.exit_status, label + ": no exit");
+        check(same(kept.value, fresh.value), label + ": the value");
+    };
+
+    // From an answer in which everything is set, as no service gives it.
+    HostCompletion dirty = HostCompletion::terminate(3);
+    dirty.value = {9, "old", {bytes("older"), i32(4)}};
+    nvm::ServerRequest assigned;
+    assigned.headers = {{"a", "1"}, {"b", ""}};
+    auto kept = dirty;
+    const auto next = [&](bool success, const std::string& label) {
+        // A request is assigned once, so each answer needs its own.
+        nvm::HostRequest request;
+        services.reset(&exchange, true, true);
+        const auto fresh = registry.find("neura.http.server.next", 1)->invoke(request);
+        services.reset(&exchange, true, true);
+        registry.find("neura.http.server.next", 1)->answer(request, kept);
+        check_equal(fresh.success, success, label + ": a fresh answer");
+        check(kept.success == fresh.success && !kept.exit_status && same(kept.value, fresh.value), label);
+    };
+    for (const bool viewed : {false, true}) {
+        const std::string how = viewed ? ", viewed" : ", moved";
+        exchange.viewed = viewed;
+        exchange.assigned.reset();
+        kept = dirty;
+        next(false, "no request" + how);
+        exchange.assigned = assigned;
+        next(true, "a request after a failure" + how);
+        exchange.assigned->headers.pop_back();
+        next(true, "a request with fewer headers than the one before" + how);
+        exchange.assigned->headers.clear();
+        next(true, "a request without headers after one with some" + how);
+        exchange.assigned->target = "\xff";
+        next(false, "a request that is not text" + how);
+    }
+
+    kept = dirty;
+    exchange.chunk = "a chunk of the body";
+    for (const std::uint32_t code : {0U, 7U, 0U, 0U, 5U, 5U, 0U}) {
+        exchange.code = code;
+        answered("neura.http.server.body.read", i32(100), kept, code == 0, "body.read with code " + std::to_string(code));
+        if (code != 0) check_equal(kept.value.bits, std::uint64_t{code}, "the code of the failure");
+        exchange.chunk.pop_back();
+    }
+    answered("neura.http.server.body.read", i32(0), kept, false, "body.read of nothing");
+    exchange.chunk.clear();
+    answered("neura.http.server.body.read", i32(100), kept, true, "the end of the body after a failure");
 }
 
 NEURA_TEST(host, console_read_serves_input_until_the_end) {
@@ -867,6 +952,26 @@ NEURA_TEST(host, socket_services_report_error_codes) {
     check(!neura::nvm::provider::numeric_shorthand("fe80::1%lo"), "zoned");
     check(!neura::nvm::provider::numeric_shorthand("010.example.net"), "numeric label in a name");
     check(!neura::nvm::provider::numeric_shorthand("localhost"), "a name");
+    // A part with a leading zero is no address on any host, whatever the C
+    // library's inet_pton makes of it, and is a shorthand where the library's
+    // resolver would read it as a number.
+    {
+        using neura::nvm::provider::strict_inet_pton;
+        unsigned char raw[16];
+        for (const char* address : {"177.0.0.1", "0.0.0.0", "10.0.200.1", "255.255.255.255"}) {
+            check(strict_inet_pton(AF_INET, address, raw) == 1, address);
+        }
+        for (const char* refused : {"0177.0.0.1", "1.02.3.4", "1.2.3.00", "08.1.1.1", "127.1", ""}) {
+            check(strict_inet_pton(AF_INET, refused, raw) == 0, std::string("refused: ") + refused);
+        }
+        for (const char* address : {"::1", "fe80::1", "::ffff:127.0.0.1", "2001:db8::10.0.0.1", "::"}) {
+            check(strict_inet_pton(AF_INET6, address, raw) == 1, address);
+        }
+        for (const char* refused : {"::ffff:0177.0.0.1", "::ffff:1.2.3.04", "1.2.3.4"}) {
+            check(strict_inet_pton(AF_INET6, refused, raw) == 0, std::string("refused: ") + refused);
+        }
+        check(neura::nvm::provider::numeric_shorthand("0177.0.0.1"), "a leading zero");
+    }
     // A timeout near INT64_MAX is no practical limit: the deadline stops at
     // the clock's last point instead of wrapping into the past.
     {
@@ -1576,7 +1681,7 @@ NEURA_TEST(host, datagram_and_unix_socket_services) {
     expect_error(host.call("neura.net.udp.bind", {text("127.0.0.1"), i32(70000)}), host_error::invalid_input,
                  "udp port range");
 
-    TemporaryDirectory directory("unix");
+    TemporaryDirectory directory("unix", short_temporary_root());
     const auto path = (directory.path() / "s.sock").string();
     const auto listener = host.call("neura.net.unix.listen", {text(path)});
     expect_ok(listener, "unix listen");
@@ -1623,7 +1728,7 @@ NEURA_TEST(host, datagram_and_unix_socket_services) {
 // grant; an abstract name needs only the network grant. A path outside the
 // --allow-fs prefixes is CapabilityDenied whether or not it exists.
 NEURA_TEST(host, unix_socket_paths_need_the_file_grant) {
-    TemporaryDirectory dir("unixgrant");
+    TemporaryDirectory dir("unixgrant", short_temporary_root());
     const auto allowed = dir.path() / "allowed";
     const auto outside = dir.path() / "outside";
     fs::create_directories(allowed);
@@ -1762,7 +1867,7 @@ NEURA_TEST(host, unix_socket_paths_need_the_file_grant) {
 // descriptor. Either way no socket is made or reached beside the link's
 // target.
 NEURA_TEST(host, unix_socket_paths_refuse_a_directory_swapped_after_the_check) {
-    TemporaryDirectory dir("unixswap");
+    TemporaryDirectory dir("unixswap", short_temporary_root());
     const auto allowed = dir.path() / "allowed";
     const auto outside = dir.path() / "outside";
     fs::create_directories(allowed / "d");

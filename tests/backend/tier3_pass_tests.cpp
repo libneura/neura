@@ -200,6 +200,19 @@ public:
             exit_storage_.emplace_back();
             f.exits.push_back(&exit_storage_.back());
         }
+        if (op == t3::Op::Append) {
+            // An int32 at the end of a list of them.
+            if (image.types.size() == 2) {
+                nvr::Type list;
+                list.kind = nvr::TypeKind::List;
+                list.reference = 1;
+                image.types.push_back(list);
+            }
+            auto& exit = exit_storage_.back();
+            exit.kind = nvr::ExitKind::State;
+            exit.operation = nvr::StateOp::AppendElement;
+            exit.arguments = {{nvr::ValueKind::Slot, 2, 0}, {nvr::ValueKind::Slot, 1, 1}};
+        }
         return add(b, in);
     }
 

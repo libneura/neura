@@ -267,6 +267,18 @@ bool scalar_append(const nvr::Image& image, const nvr::Exit& exit) {
            nvr::collection_components(image, exit.arguments[0].type) == nullptr;
 }
 
+// An append of an aggregate element (NVR 1.7) of few enough words that native
+// code writes them itself.
+bool aggregate_append(const nvr::Image& image, const nvr::Exit& exit) {
+    if (exit.operation != nvr::StateOp::AppendElement || exit.arguments.empty() ||
+        image.types[exit.arguments[0].type].kind != nvr::TypeKind::List) {
+        return false;
+    }
+    const auto* components = nvr::collection_components(image, exit.arguments[0].type);
+    return components != nullptr && !components->empty() && components->size() <= max_append_words &&
+           exit.arguments.size() == 1 + components->size();
+}
+
 // Whether `exit` is the kernel exit that native code computes itself (design
 // 7.3): the KERN entry neura.math.sqrt at ABI version 1, whose kernel takes
 // one binary64 argument, charges the constant formula 1 and returns a
@@ -1760,7 +1772,8 @@ private:
         if (!inline_insertions(variant_)) return false;
         const bool allocates = exit.operation == nvr::StateOp::AllocateObject && arguments.empty() &&
                                exit.immediate < image_.layouts.size();
-        const bool appends = arguments.size() == 2 && scalar_append(image_, exit);
+        const bool aggregate = aggregate_append(image_, exit) && arguments.size() == exit.arguments.size();
+        const bool appends = aggregate || (arguments.size() == 2 && scalar_append(image_, exit));
         std::uint64_t fast_spec = 0;
         if (!allocates && !appends) {
             const auto pack = [](FastOpKind kind, std::uint32_t result_type, std::uint64_t extra = 0) {
@@ -1820,18 +1833,14 @@ private:
         in.operands[0] = charged;
         if (appends) {
             in.operands[1] = entry;
-            in.operands[2] = arguments[1];
+            if (!aggregate) in.operands[2] = arguments[1];
         }
         in.aux = op.index;
         in.imm = allocates ? image_.layouts[exit.immediate].fields.size()
+                           : aggregate ? 8
                            : appends ? declared_bytes(exit.arguments[0].type) : fast_spec;
         in.flags = Effect;
-        if (appends) {
-            const auto& col_type = image_.types[exit.arguments[0].type];
-            if (col_type.kind == nvr::TypeKind::List && nvr::is_reference(image_.types[col_type.reference].kind)) {
-                in.flags |= RefWrite;
-            }
-        }
+        if (appends && appends_reference(image_, exit.arguments[0].type)) in.flags |= RefWrite;
         in.state = commit_state(op.block, charged);
         in.type = (allocates || fast_spec != 0) ? slot_type_or(exit.result_slot, ValueType{Type::Ref, 64}) : ValueType{};
         set_extras(in, arguments);

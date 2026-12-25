@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Minor collections reclaim what whole collections would.
 
-Runs one program with every collection whole (NEURA_EXPERIMENT_OLD_GEN=0) and
+Runs each program with every collection whole (NEURA_EXPERIMENT_OLD_GEN=0) and
 with minor collections checked by a whole trace (NEURA_GC_VERIFY_MINOR=1), and
 compares the output, the statistics and the heap-limit traps."""
 import os
@@ -20,6 +20,10 @@ def check(condition, detail):
 # Heap limits and whether the run completes: ample room, a limit the churn
 # meets at every collection, and two that trap while the kept list is built.
 LIMITS = ((100000, True), (8000, True), (7000, False), (4000, False))
+
+# pairs.nra keeps its young objects in elements of two words of an old list.
+PROGRAMS = (("churn", b"minor 60156684 2000 137\n", LIMITS),
+            ("pairs", b"pairs 4448997\n", ((100000, True), (12000, True), (7000, False))))
 
 verified = re.compile(rb"neura: minor collections (\d+), each checked by a whole trace")
 
@@ -40,32 +44,37 @@ def main(compiler, runner):
            and k not in ("NEURA_EXPERIMENT_OLD_GEN", "NEURA_GC_VERIFY_MINOR", "NEURA_EXPERIMENT_GC_JOURNAL",
                          "NEURA_JIT")}
     env["NEURA_GPU"] = "off"
-    src = Path(__file__).with_name("churn.nra")
     with tempfile.TemporaryDirectory() as temp:
-        image = Path(temp) / "churn.nvr"
-        subprocess.run([compiler, "build", str(src), "-o", str(image)], env=env, timeout=60, check=True)
-        for tier, mode in ((0, None), (2, None), (2, "interp")):
-            tier_env = dict(env, NEURA_TIER3=mode) if mode else env
-            whole_env = dict(tier_env, NEURA_EXPERIMENT_OLD_GEN="0", NEURA_GC_VERIFY_MINOR="1")
-            minor_env = dict(tier_env, NEURA_GC_VERIFY_MINOR="1")
-            for cells, completes in LIMITS:
-                whole = run_image(runner, image, tier, cells, whole_env)
-                minor = run_image(runner, image, tier, cells, minor_env)
-                plain = run_image(runner, image, tier, cells, tier_env)
-                if completes:
-                    check(whole.returncode == 0 and whole.stdout == b"minor 60156684 2000 137\n", (cells, whole.stderr))
-                else:
-                    check(whole.returncode != 0 and b"heap limit exceeded" in whole.stderr, (cells, whole.stderr))
-                check(observable(minor) == observable(whole), (tier, mode, cells, minor.stderr, whole.stderr))
-                check(observable(plain) == observable(whole), (tier, mode, cells, plain.stderr, whole.stderr))
-                none = verified.search(whole.stderr)
-                check(none and int(none.group(1)) == 0, whole.stderr)
-                some = verified.search(minor.stderr)
-                check(some, minor.stderr)
-                # Without minor collections the comparison shows nothing.
-                if completes:
-                    check(int(some.group(1)) >= 8, (tier, mode, cells, some.group(0)))
-            print(f"tier {tier} ({mode or 'default'}): output, statistics and heap traps agree")
+        for program, output, limits in PROGRAMS:
+            image = Path(temp) / (program + ".nvr")
+            src = Path(__file__).with_name(program + ".nra")
+            subprocess.run([compiler, "build", str(src), "-o", str(image)], env=env, timeout=60, check=True)
+            check_program(runner, image, output, limits, env)
+
+
+def check_program(runner, image, output, limits, env):
+    for tier, mode in ((0, None), (2, None), (2, "interp")):
+        tier_env = dict(env, NEURA_TIER3=mode) if mode else env
+        whole_env = dict(tier_env, NEURA_EXPERIMENT_OLD_GEN="0", NEURA_GC_VERIFY_MINOR="1")
+        minor_env = dict(tier_env, NEURA_GC_VERIFY_MINOR="1")
+        for cells, completes in limits:
+            whole = run_image(runner, image, tier, cells, whole_env)
+            minor = run_image(runner, image, tier, cells, minor_env)
+            plain = run_image(runner, image, tier, cells, tier_env)
+            if completes:
+                check(whole.returncode == 0 and whole.stdout == output, (cells, whole.stderr))
+            else:
+                check(whole.returncode != 0 and b"heap limit exceeded" in whole.stderr, (cells, whole.stderr))
+            check(observable(minor) == observable(whole), (tier, mode, cells, minor.stderr, whole.stderr))
+            check(observable(plain) == observable(whole), (tier, mode, cells, plain.stderr, whole.stderr))
+            none = verified.search(whole.stderr)
+            check(none and int(none.group(1)) == 0, whole.stderr)
+            some = verified.search(minor.stderr)
+            check(some, minor.stderr)
+            # Without minor collections the comparison shows nothing.
+            if completes:
+                check(int(some.group(1)) >= 8, (tier, mode, cells, some.group(0)))
+        print(f"{image.stem}, tier {tier} ({mode or 'default'}): output, statistics and heap traps agree")
 
 
 if __name__ == "__main__":

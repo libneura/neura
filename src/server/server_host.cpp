@@ -904,10 +904,9 @@ public:
         request.target = head.target;
         request.headers.reserve(head.headers.size());
         for (const auto& header : head.headers) request.headers.emplace_back(header.name, header.value);
-        // A declared length of 0 is not yet an empty body while an HTTP/2
-        // stream is open: only reading it finds that it ended well.
-        const bool unended = head.stream_open && head.content_length == 0;
-        request.body_length = unended                                          ? -1
+        // The length an HTTP/2 head declares is not the body's while the
+        // stream is open: only reading to its end finds that it ended well.
+        request.body_length = head.stream_open                                 ? -1
                               : head.framing == http::BodyFraming::ContentLength ? static_cast<std::int64_t>(head.content_length)
                               : head.framing == http::BodyFraming::Chunked     ? -1
                                                                                : 0;

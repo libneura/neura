@@ -20,7 +20,8 @@
 //   headers     GET --path with an x-big field of --header-bytes bytes
 //   late-body   the request of fetch, but only its header block at first;
 //               the body and the end of the stream follow after --after-ms,
-//               or never without --body
+//               or never without --body; the first --early bytes of the body
+//               are sent at once
 //   streams     --count requests to --path sent before the server's
 //               SETTINGS are read, ignoring its stream limit
 //   drain       --count requests to --path; SIGTERM to --pid after
@@ -118,6 +119,7 @@ struct Options {
     int window = 65535;
     int hold_ms = 0;
     int after_ms = 0;
+    int early = 0;
     int header_bytes = 0;
     int pid = 0;
     int timeout_ms = 30000;
@@ -140,7 +142,8 @@ struct StreamResult {
 struct Request {
     std::string body;
     std::size_t offset = 0;
-    bool held = false; // Only the header block is sent for now.
+    bool held = false; // Only the header block and `early` bytes are sent for now.
+    std::size_t early = 0;
 };
 
 class Client {
@@ -191,6 +194,7 @@ public:
         const auto id = nghttp2_submit_request2(session_, nullptr, nva.data(), nva.size(), body ? &provider : nullptr,
                                                 nullptr);
         request->held = hold_body;
+        request->early = static_cast<std::size_t>(options_.early);
         if (id < 0) {
             delete request;
             return id;
@@ -425,11 +429,12 @@ private:
     static nghttp2_ssize read_request_body(nghttp2_session*, std::int32_t, std::uint8_t* output, std::size_t size,
                                            std::uint32_t* flags, nghttp2_data_source* source, void*) {
         auto& request = *static_cast<Request*>(source->ptr);
-        if (request.held) return NGHTTP2_ERR_DEFERRED;
-        const auto count = std::min(size, request.body.size() - request.offset);
+        const auto until = request.held ? std::min(request.early, request.body.size()) : request.body.size();
+        if (request.held && request.offset == until) return NGHTTP2_ERR_DEFERRED;
+        const auto count = std::min(size, until - request.offset);
         std::memcpy(output, request.body.data() + request.offset, count);
         request.offset += count;
-        if (request.offset == request.body.size()) *flags |= NGHTTP2_DATA_FLAG_EOF;
+        if (!request.held && request.offset == request.body.size()) *flags |= NGHTTP2_DATA_FLAG_EOF;
         return static_cast<nghttp2_ssize>(count);
     }
 
@@ -520,6 +525,7 @@ bool read_options(int argc, char** argv, Options& options) {
         else if (arg == "--window") options.window = std::atoi(value.c_str());
         else if (arg == "--hold-ms") options.hold_ms = std::atoi(value.c_str());
         else if (arg == "--after-ms") options.after_ms = std::atoi(value.c_str());
+        else if (arg == "--early") options.early = std::atoi(value.c_str());
         else if (arg == "--header-bytes") options.header_bytes = std::atoi(value.c_str());
         else if (arg == "--pid") options.pid = std::atoi(value.c_str());
         else if (arg == "--timeout-ms") options.timeout_ms = std::atoi(value.c_str());

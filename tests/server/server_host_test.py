@@ -2540,18 +2540,18 @@ def test_http2_streams(args, image):
     finally:
         host.stop()
 
-    # A head that declares a length of 0 but leaves the stream open: the body
-    # is empty only once the stream has ended, for a handler that is given the
+    # A head that declares a length but leaves the stream open: the body is
+    # whole only once the stream has ended, for a handler that is given the
     # whole body as for one that reads it, in a worker as in the host.
     for isolation in ("process", "in-process"):
         for streamed in ("no", "yes"):
             host = Host(args, image, "--h2c", f"--isolation={isolation}", "--request-timeout", "2",
                         "--config", f"streamed_body={streamed}")
-            where = f"content-length 0 on an open stream, {isolation}, streamed_body={streamed}"
+            where = f"a declared length on an open stream, {isolation}, streamed_body={streamed}"
 
-            def late(*options):
-                result = h2(host.port, "late-body", "--method", "POST", "--path", "/hello", "--header",
-                            "content-length:0", "--after-ms", 120, *options)
+            def late(*options, length=0, path="/hello"):
+                result = h2(host.port, "late-body", "--method", "POST", "--path", path, "--header",
+                            f"content-length:{length}", "--after-ms", 120, *options)
                 return result["streams"][0]
 
             try:
@@ -2562,6 +2562,16 @@ def test_http2_streams(args, image):
                       f"{where}, a late empty end: {stream}")
                 stream = late()
                 check(stream["status"] == 504, f"{where}, no end: {stream}")
+                # The declared three bytes arrive at once, the end 120 ms later.
+                path, status, body = ("/echo", 201, "abc") if streamed == "no" else ("/upload", 200, "received 3 in ")
+                early = {"length": 3, "path": path}
+                stream = late("--early", 3, "--body", "abcdef", **early)
+                check(stream["status"] == 0 and stream["error"] == 1, f"{where}, more than declared: {stream}")
+                stream = late("--early", 3, "--body", "abc", **early)
+                check(stream["status"] == status and stream["body"].startswith(body) and stream["closed_ms"] >= 100,
+                      f"{where}, the end after the declared bytes: {stream}")
+                stream = late("--early", 3, "--body", "abc", "--after-ms", 60000, **early)
+                check(stream["status"] == 504, f"{where}, no end after the declared bytes: {stream}")
             finally:
                 host.stop()
 

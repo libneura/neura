@@ -1,0 +1,35 @@
+// A task that is alone, with a request in each of its rounds and some
+// thousand steps of a loop after it (tests/backend/tier3_host_tests.cpp).
+// The number of arguments is the number of rounds.
+import Std.Probe.NativeHost as native;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    let work = func(rounds: int64) -> int64 {
+        let total: int64 = 0;
+        for (let round: int64 = 0; round < rounds; round = round + 1) {
+            match (native.lookup("round " + round.to_string())) {
+                native.LookupOutcome.Ok(found) => {
+                    total = total + 1;
+                },
+                native.LookupOutcome.Error(code) => {
+                    total = total + (code as int64);
+                },
+            }
+            for (let i: int64 = 0; i < 6000; i = i + 1) {
+                total = (total * 31 + i) % 1000003;
+            }
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let total: int64 = 0;
+        scope {
+            let only = spawn work(args.length as int64);
+            total = only.join();
+        }
+        let ignored = native.write(total.to_string(), true);
+        return program.ExitCode.Ok;
+    };
+);

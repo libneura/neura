@@ -1421,7 +1421,7 @@ StandardServices::StandardServices(ConsoleSink& output, ConsoleSink& error, Cons
         return HostCompletion::ok(tuple_value({scalar(1), bytes_value(std::move(text))}));
     });
 
-    add(signature("neura.clock.wall", {}, tuple({int64(), int32()})), [this](const HostRequest&) {
+    add_in_place(signature("neura.clock.wall", {}, tuple({int64(), int32()})), [this](const HostRequest&) {
         if (!capabilities_.clock) return denied();
         // Under virtual time the wall clock starts at 2000-01-01T00:00:00Z.
         constexpr std::int64_t virtual_epoch = 946'684'800LL * 1'000'000'000LL;
@@ -1438,7 +1438,7 @@ StandardServices::StandardServices(ConsoleSink& output, ConsoleSink& error, Cons
         return HostCompletion::ok(
             tuple_value({int64_value(seconds), int32_value(static_cast<std::int32_t>(nanos))}));
     });
-    add(signature("neura.clock.monotonic", {}, int64()), [this](const HostRequest&) {
+    add_in_place(signature("neura.clock.monotonic", {}, int64()), [this](const HostRequest&) {
         if (!capabilities_.clock) return denied();
         const auto now = clock_ ? clock_->now()
                                 : std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -1599,6 +1599,11 @@ StandardServices::~StandardServices() { end_run(); }
 
 void StandardServices::add(HostSignature signature, FunctionService::Handler handler) {
     services_.push_back(std::make_unique<FunctionService>(std::move(signature), std::move(handler)));
+}
+
+void StandardServices::add_in_place(HostSignature signature, FunctionService::Handler handler) {
+    add(std::move(signature), std::move(handler));
+    services_.back()->set_in_place(true);
 }
 
 void StandardServices::add_overlapping(HostSignature signature, FunctionService::Handler handler,

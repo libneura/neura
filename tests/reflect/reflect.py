@@ -12,9 +12,9 @@ source byte for byte, and two builds of one program must be identical
 and the round trip survive the boundary.
 
 The universe holds no type a program cannot name (Reflect030.md, The
-descriptor model): a program that imports every public module of the
-standard library lists its universe, and a second program must name each
-library type of that list with `nameof` through a public import or a public
+descriptor model): programs that together import every public module of the
+standard library list their universes, and other programs must name each
+library type of those lists with `nameof` through a public import or a public
 alias. No seal of the library has a public alias, which would make it
 nameable.
 
@@ -27,7 +27,9 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 
 NEURA = pathlib.Path(sys.argv[1]).resolve()
 PROGRAMS = pathlib.Path(__file__).resolve().parent / 'programs'
@@ -93,15 +95,25 @@ APP_EXPECTED = ('{"owner":{"name":"Ada","age":36},"total":12,"pin":"<redacted>"}
 # passed 300 seconds.
 TIMEOUT_SCALE = int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
 COMMAND_TIMEOUT = 300 * TIMEOUT_SCALE
-# A build or check that imports every public module lowers the whole library,
-# which takes minutes on a loaded runner, and under the sanitizers has passed
+# A build or check that imports a large part of the public modules lowers most
+# of the library, which takes minutes on a loaded runner, and under the sanitizers has passed
 # 900 seconds.
 WHOLE_LIBRARY_TIMEOUT = 900 * TIMEOUT_SCALE
 
 
+# The tests run at the same time (AtOnce), and at most this many compilers and programs with them: CTest reserves
+# as many processors.
+PROCESSES = threading.BoundedSemaphore(4)
+
+
+def execute(command, cwd=None, timeout=COMMAND_TIMEOUT, **env):
+    with PROCESSES:
+        return subprocess.run(command, capture_output=True, text=True, timeout=timeout, cwd=cwd,
+                              env={'NEURA_GPU': 'off', 'PATH': '/usr/bin:/bin', **env})
+
+
 def run(*arguments, cwd=None, timeout=COMMAND_TIMEOUT):
-    return subprocess.run([str(NEURA), *arguments], capture_output=True, text=True, timeout=timeout, cwd=cwd,
-                          env={'NEURA_GPU': 'off', 'PATH': '/usr/bin:/bin'})
+    return execute([str(NEURA), *arguments], cwd=cwd, timeout=timeout)
 
 
 def module_path(name):
@@ -130,6 +142,62 @@ def module_name(path):
 def internal_path(path):
     parts = path.split('/')
     return 'internal' in parts[:-1] or parts[-1] == 'internal.nra'
+
+
+def at_once(function, items):
+    """`function` of each item, in order, called at the same time. An assertion that fails in a call is raised
+    here; subTest belongs in the caller, since a test keeps its state for one thread."""
+    with ThreadPoolExecutor(16) as pool:
+        return list(pool.map(function, items))
+
+
+class AtOnce(unittest.TestSuite):
+    """Runs its tests at the same time, each with a result of its own, and adds those up in order."""
+
+    def run(self, result, debug=False):
+        def run_one(test):
+            own = unittest.TestResult()
+            test(own)
+            return own
+        for own in at_once(run_one, self):
+            result.testsRun += own.testsRun
+            result.failures += own.failures
+            result.errors += own.errors
+            result.skipped += own.skipped
+        return result
+
+
+class SourceBuilds:
+    """The image of each program built from source with the default options, built once for the tests that need it."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.images = {}
+
+    def image(self, source):
+        with self.lock:
+            entry = self.images.setdefault(source, [threading.Lock(), None])
+        with entry[0]:
+            if entry[1] is None:
+                entry[1] = build_source(source)
+            return entry[1]
+
+
+SOURCE_BUILDS = SourceBuilds()
+
+
+def build_source(source):
+    with tempfile.TemporaryDirectory() as scratch:
+        image = pathlib.Path(scratch) / (source.stem + '.nvr')
+        result = run('build', str(source), '-o', str(image))
+        if result.returncode != 0:
+            raise AssertionError(f'{source.name}: {result.stderr}')
+        return image.read_bytes()
+
+
+def slices(items, count):
+    """`items` in `count` runs of neighbours whose lengths differ by at most one."""
+    return [items[len(items) * i // count:len(items) * (i + 1) // count] for i in range(count)]
 
 
 def public_modules():
@@ -362,27 +430,41 @@ class ReflectBoundaryTests(unittest.TestCase):
         programs = sorted(PROGRAMS.glob('*.expected'))
         self.assertGreaterEqual(len(programs), 3)
         with tempfile.TemporaryDirectory() as scratch:
-            for expected in programs:
+            scratch = pathlib.Path(scratch)
+
+            def emit(expected):
                 source = expected.with_suffix('.nra')
-                module = pathlib.Path(scratch) / (source.name + '.nir')
-                result = run('emit-ir', str(source), '-o', str(module))
+                result = run('emit-ir', str(source), '-o', str(scratch / (source.name + '.nir')))
                 self.assertEqual(result.returncode, 0, result.stderr)
-                builds = {'source': [str(source)], 'unoptimized': ['--no-optimize', str(source)],
-                          'nir': [str(module)], 'nir-unoptimized': ['--no-optimize', str(module)],
-                          'stripped': ['--no-source-map', str(source)]}
-                for build, arguments in builds.items():
-                    image = pathlib.Path(scratch) / (source.name + '.' + build + '.nvr')
+
+            def build_and_run(case):
+                expected, build = case
+                source = expected.with_suffix('.nra')
+                module = scratch / (source.name + '.nir')
+                image = scratch / (source.name + '.' + build + '.nvr')
+                if build == 'source':
+                    image.write_bytes(SOURCE_BUILDS.image(source))
+                else:
+                    arguments = {'unoptimized': ['--no-optimize', str(source)], 'nir': [str(module)],
+                                 'nir-unoptimized': ['--no-optimize', str(module)],
+                                 'stripped': ['--no-source-map', str(source)]}[build]
                     result = run('build', *arguments, '-o', str(image))
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    if build in ('nir', 'nir-unoptimized'):
-                        source_build = 'source' if build == 'nir' else 'unoptimized'
-                        source_image = image.with_name(source.name + '.' + source_build + '.nvr')
-                        self.assertEqual(source_image.read_bytes(), image.read_bytes(), source.name)
-                    for tier in ([], ['--tier=0']):
-                        with self.subTest(program=source.name, build=build, tier=tier):
-                            result = run('run', *tier, str(image))
-                            self.assertEqual(result.returncode, 0, result.stderr)
-                            self.assertEqual(result.stdout, expected.read_text())
+                return image, [(tier, run('run', *tier, str(image))) for tier in ([], ['--tier=0'])]
+
+            at_once(emit, programs)
+            cases = [(expected, build) for expected in programs
+                     for build in ('source', 'unoptimized', 'nir', 'nir-unoptimized', 'stripped')]
+            images = {}
+            for (expected, build), (image, results) in zip(cases, at_once(build_and_run, cases)):
+                images[expected, build] = image.read_bytes()
+                for tier, result in results:
+                    with self.subTest(program=expected.stem, build=build, tier=tier):
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(result.stdout, expected.read_text())
+            for expected in programs:
+                self.assertEqual(images[expected, 'source'], images[expected, 'nir'], expected.stem)
+                self.assertEqual(images[expected, 'unoptimized'], images[expected, 'nir-unoptimized'], expected.stem)
 
     def test_reading_a_function_value_dynamically_traps(self):
         # Before, a program whose universe had a function-typed field or element did not build when it read any
@@ -516,41 +598,37 @@ let App = module:program.Entry (
             modes['tier 2 native'] = (['--tier=2', '--jit=on'], eager)
             modes['tier 3 native'] = (['--tier=2', '--jit=on'], {**verify, 'NEURA_TIER3': 'native'})
 
-        def execute(command, env, cwd):
-            return subprocess.run(command, capture_output=True, text=True, timeout=COMMAND_TIMEOUT, cwd=cwd,
-                                  env={'NEURA_GPU': 'off', 'NEURA_TIER3': 'off', 'PATH': '/usr/bin:/bin', **env})
-
-        for linked, ui in (('alone', ''), ('with Std.Ui', 'import Std.Ui as ui;')):
-            with tempfile.TemporaryDirectory() as scratch:
-                directory = pathlib.Path(scratch)
-                (directory / 'shape.nra').write_text(source.format(ui=ui))
-                result = run('build', 'shape.nra', '-o', 'shape.nvr', cwd=directory)
+        def run_modes(case):
+            directory, ui = case
+            directory.mkdir()
+            (directory / 'shape.nra').write_text(source.format(ui=ui))
+            result = run('build', 'shape.nra', '-o', 'shape.nvr', cwd=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            commands = {mode: ([str(NEURA), 'run', '--runtime=off', *flags, 'shape.nvr', '--'], env)
+                        for mode, (flags, env) in modes.items()}
+            if native:
+                result = run('build', '--native', 'shape.nvr', '-o', 'shape', cwd=directory)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                commands = {mode: ([str(NEURA), 'run', '--runtime=off', *flags, 'shape.nvr', '--'], env)
-                            for mode, (flags, env) in modes.items()}
-                if native:
-                    result = run('build', '--native', 'shape.nvr', '-o', 'shape', cwd=directory)
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    commands['native executable'] = ([str(directory / 'shape')],
-                                                     {**verify, 'NEURA_TIER3': 'native'})
-                for mode, (command, env) in commands.items():
-                    for case, message in traps.items():
-                        with self.subTest(program=linked, mode=mode, case=case):
-                            result = execute([*command, case], env, directory)
-                            self.assertNotEqual(result.returncode, 0, result.stderr)
-                            self.assertEqual(result.stdout, stdout)
-                            self.assertIn(message, result.stderr)
+                commands['native executable'] = ([str(directory / 'shape')], {**verify, 'NEURA_TIER3': 'native'})
+            return at_once(lambda run: (run, execute([*commands[run[0]][0], run[1]], cwd=directory,
+                                                     **{'NEURA_TIER3': 'off', **commands[run[0]][1]})),
+                           [(mode, case) for mode in commands for case in traps])
+
+        with tempfile.TemporaryDirectory() as scratch:
+            programs = {'alone': '', 'with Std.Ui': 'import Std.Ui as ui;'}
+            directories = [(pathlib.Path(scratch) / str(i), ui) for i, ui in enumerate(programs.values())]
+            for linked, results in zip(programs, at_once(run_modes, directories)):
+                for (mode, case), result in results:
+                    with self.subTest(program=linked, mode=mode, case=case):
+                        self.assertNotEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(result.stdout, stdout)
+                        self.assertIn(traps[case], result.stderr)
 
     def test_builds_are_deterministic(self):
-        with tempfile.TemporaryDirectory() as scratch:
-            for source in sorted(PROGRAMS.glob('*.nra')):
-                images = []
-                for attempt in range(2):
-                    image = pathlib.Path(scratch) / f'{source.stem}.{attempt}.nvr'
-                    result = run('build', str(source), '-o', str(image))
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    images.append(image.read_bytes())
-                self.assertEqual(images[0], images[1], source.name)
+        sources = sorted(PROGRAMS.glob('*.nra'))
+        for source, first, second in zip(sources, at_once(SOURCE_BUILDS.image, sources),
+                                         at_once(build_source, sources)):
+            self.assertEqual(first, second, source.name)
 
     def test_reflection_across_a_nir_module(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -575,24 +653,37 @@ let App = module:program.Entry (
         self.assertGreater(len(modules), 300)
         aliases = public_aliases()
         exported = public_names()
-        groups = [[m for m in modules if not m.startswith(FOREIGN)], [m for m in modules if m.startswith(FOREIGN)]]
+        foreign = [m for m in modules if m.startswith(FOREIGN)]
+        others = [m for m in modules if not m.startswith(FOREIGN)]
+        # Neighbours in the list share most of what they import, so the slices together cost less than one program
+        # with all of the modules, and their universes together are its universe.
+        walks = [(1, foreign)] + [(0, part) for part in slices(others, 8)]
         with tempfile.TemporaryDirectory() as scratch:
             directory = pathlib.Path(scratch)
-            for index, group in enumerate(groups):
-                walk = directory / f'walk{index}.nra'
+
+            def universe(numbered):
+                number, (_, part) = numbered
+                walk = directory / f'walk{number}.nra'
                 walk.write_text('import Std.Io.Console as console;\nimport Std.Program as program;\n'
                                 'import Std.Reflect.Core.TypeRegistry as registry;\n' +
-                                ''.join(f'import {m} as m{i};\n' for i, m in enumerate(group)) + WALK)
-                image = directory / f'walk{index}.nvr'
+                                ''.join(f'import {m} as m{i};\n' for i, m in enumerate(part)) + WALK)
+                image = directory / f'walk{number}.nvr'
                 result = run('build', str(walk), '-o', str(image), timeout=WHOLE_LIBRARY_TIMEOUT)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 result = run('run', str(image))
                 self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout.splitlines()
+
+            identities = [{}, {}]
+            for (group, _), found in zip(walks, at_once(universe, enumerate(walks))):
+                identities[group].update(dict.fromkeys(found))
+            checks = []
+            for index, group in enumerate(identities):
                 # Every library type, named through a public import: a generic
                 # instance by its generic declaration, a declaration of an
                 # internal module through the public alias that re-exports it.
-                imports, lines = {}, []
-                for identity in result.stdout.splitlines():
+                names = []
+                for identity in group:
                     if '@std/' not in identity:
                         continue
                     qualified, path = identity.split(':', 1)[1].rsplit('@std/', 1)
@@ -605,23 +696,29 @@ let App = module:program.Entry (
                     if internal_path(path):
                         found = aliases.get((module, parts[1])) if len(parts) > 1 else None
                         self.assertIsNotNone(found, f'{identity}: no public name')
-                        if found is None:
-                            continue
                         module, parts = found[0], [None, found[1]] + parts[2:]
-                    binding = imports.setdefault(module, f'm{len(imports)}')
-                    lines.append(f'let n{len(lines)} = nameof({binding}.{".".join(parts[1:])}); // {identity}\n')
-                self.assertGreater(len(lines), 30 if index else 500)
+                    names.append((module, '.'.join(parts[1:]), identity))
+                self.assertGreater(len(names), 30 if index else 500)
                 # A function type has no declaration of its own, and the types
                 # it names need not be in the universe: each must be the name
                 # of an exported declaration of a public module.
-                for identity in result.stdout.splitlines():
+                for identity in group:
                     if identity.startswith('12:'):
                         for word in set(re.findall(r'[A-Za-z_]\w*', identity[3:])) - BUILTIN_NAMES:
                             self.assertIn(word, exported, identity)
-                names = directory / f'names{index}.nra'
-                names.write_text(''.join(f'import {m} as {b};\n' for m, b in imports.items()) + ''.join(lines))
-                result = run('check', str(names), timeout=WHOLE_LIBRARY_TIMEOUT)
+                checks += [names] if index else slices(sorted(names), 4)
+
+            def check(numbered):
+                number, names = numbered
+                imports = {module: f'm{i}' for i, module in enumerate(dict.fromkeys(module for module, _, _ in names))}
+                source = directory / f'names{number}.nra'
+                source.write_text(''.join(f'import {m} as {b};\n' for m, b in imports.items()) +
+                                  ''.join(f'let n{i} = nameof({imports[module]}.{name}); // {identity}\n'
+                                          for i, (module, name, identity) in enumerate(names)))
+                result = run('check', str(source), timeout=WHOLE_LIBRARY_TIMEOUT)
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+            at_once(check, enumerate(checks))
 
     def test_no_seal_has_a_public_alias(self):
         seals = 0
@@ -738,4 +835,6 @@ let App = module:program.Entry (
 
 if __name__ == '__main__':
     sys.argv = sys.argv[:1]
-    unittest.main()
+    loader = unittest.TestLoader()
+    loader.suiteClass = AtOnce
+    unittest.main(testLoader=loader)

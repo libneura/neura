@@ -1185,9 +1185,9 @@ void Adapter::launch(const Json& arguments) {
             if (test == tests.end()) throw std::runtime_error("selected test no longer exists: " + test_filter);
             const auto symbol = test->symbol;
             require_valid_lowered_ir(program, "before debug specialization");
-            specialize(program);
+            const auto purity = specialize(program);
             check_using_results(program);
-            check_storage(program, StorageStage::Specialized);
+            check_storage(program, StorageStage::Specialized, purity.get());
             materialize_reference_storage(program);
             check_inline_limit(program);
             require_valid_ir(program, "before debug conversion");

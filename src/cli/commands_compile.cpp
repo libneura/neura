@@ -345,9 +345,9 @@ int emit_ir(const Options& options) {
     // default listing is what conversion receives: specialized and optimized.
     if (options.optimize) {
         neura::require_valid_lowered_ir(program, "before specialization");
-        neura::specialize(program);
+        const auto purity = neura::specialize(program);
         neura::check_using_results(program);
-        neura::check_storage(program, neura::StorageStage::Specialized);
+        neura::check_storage(program, neura::StorageStage::Specialized, purity.get());
         neura::materialize_reference_storage(program);
         neura::optimize(program);
     }
@@ -616,9 +616,9 @@ namespace {
 // listed once for each specialization the program uses.
 int task_safety_report(neura::IrProgram program) {
     neura::require_valid_lowered_ir(program, "before specialization");
-    neura::specialize(program);
+    const auto purity = neura::specialize(program);
     neura::check_using_results(program);
-    neura::check_storage(program, neura::StorageStage::Specialized);
+    neura::check_storage(program, neura::StorageStage::Specialized, purity.get());
     neura::materialize_reference_storage(program);
     const neura::TaskAnalysis analysis(program);
     const auto file_of = [&](neura::SymbolId id) {
@@ -684,9 +684,9 @@ int task_safety_report(neura::IrProgram program) {
 
 int check_program(neura::IrProgram program) {
     neura::require_valid_lowered_ir(program, "before specialization");
-    neura::specialize(program);
+    const auto purity = neura::specialize(program);
     neura::check_using_results(program);
-    neura::check_storage(program, neura::StorageStage::Specialized);
+    neura::check_storage(program, neura::StorageStage::Specialized, purity.get());
     neura::materialize_reference_storage(program);
     return 0;
 }

@@ -161,9 +161,9 @@ nvr::Image convert_test_source(const Options& options, TestSource& source) {
     // The function catalog predates law erasure. Its symbols can move
     // when a preceding declaration was a law or one of its parameters.
     neura::erase_laws(program, tests);
-    neura::specialize(program);
+    const auto purity = neura::specialize(program);
     neura::check_using_results(program);
-    neura::check_storage(program, neura::StorageStage::Specialized);
+    neura::check_storage(program, neura::StorageStage::Specialized, purity.get());
     neura::materialize_reference_storage(program);
     neura::check_inline_limit(program);
     if (options.optimize) {

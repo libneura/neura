@@ -242,7 +242,8 @@ std::vector<StorageEscape> find_storage_escapes(const IrProgram& program,
 std::vector<StorageEscape> find_storage_escapes(const IrProgram& program, const PurityAnalysis& purity,
                                                 StorageStage stage = StorageStage::Lowered);
 
-// Enforce ownership and borrow lifetimes on unmaterialized IR.
-void check_storage(const IrProgram& program, StorageStage stage);
+// Enforce ownership and borrow lifetimes on unmaterialized IR. `purity`, when
+// given, is the analysis of this very program, with every body looked at.
+void check_storage(const IrProgram& program, StorageStage stage, const PurityAnalysis* purity = nullptr);
 
 } // namespace neura

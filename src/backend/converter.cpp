@@ -5841,13 +5841,13 @@ void prepare_for_conversion(IrProgram& program, const BuildOptions& options) {
     progress::report(progress::Stage::NeuraIR, "Verify lowered program");
     require_valid_lowered_ir(program, "before specialization");
     progress::report(progress::Stage::NeuraIR, "Specialize generic types and functions");
-    specialize(program);
+    const auto purity = specialize(program);
     // A generic `using` whose Result carries an array once specialized
     // (docs/design/Lifetime030.md): E0473 at the `using`, before the storage
     // check would report the array inside the library.
     progress::report(progress::Stage::NeuraIR, "Check resource lifetimes and storage");
     check_using_results(program);
-    check_storage(program, StorageStage::Specialized);
+    check_storage(program, StorageStage::Specialized, purity.get());
     progress::report(progress::Stage::NeuraIR, "Materialize reference storage");
     materialize_reference_storage(program);
     // Tuples and payload enums are stored inline, a recursive payload boxed,

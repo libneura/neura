@@ -1708,8 +1708,8 @@ std::optional<Diagnostic> library_escape(const IrProgram& program, const Storage
 
 } // namespace
 
-void check_storage(const IrProgram& program, StorageStage stage) {
-    const auto escapes = find_storage_escapes(program, stage);
+void check_storage(const IrProgram& program, StorageStage stage, const PurityAnalysis* purity) {
+    const auto escapes = purity ? find_storage_escapes(program, *purity, stage) : find_storage_escapes(program, stage);
     for (const auto& escape : escapes) {
         if (auto diagnostic = library_escape(program, escape)) throw *diagnostic;
         auto message = std::string(describe_escape_kind(escape.kind));

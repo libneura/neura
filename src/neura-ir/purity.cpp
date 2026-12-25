@@ -1749,12 +1749,13 @@ std::string written_name(const IrProgram& program, SymbolId id) {
 
 } // namespace
 
-void check_pure_tags(const IrProgram& program, const std::function<bool(SymbolId)>& opaque, bool specialized) {
+std::unique_ptr<PurityAnalysis> check_pure_tags(const IrProgram& program,
+                                                const std::function<bool(SymbolId)>& opaque, bool specialized) {
     bool any = false;
     for (const auto& item : program.symbols) {
         if (item.kind == SymbolKind::Function && has_tag(item, TagId::Pure)) any = true;
     }
-    if (!any) return;
+    if (!any) return nullptr;
     const auto requirements = law_purity_requirements(program);
     const auto valid = [&](SymbolId id) { return id < program.symbols.size(); };
     // A generic declaration, or a member of one: after specialization only
@@ -1777,7 +1778,8 @@ void check_pure_tags(const IrProgram& program, const std::function<bool(SymbolId
         }
         return std::nullopt;
     };
-    const PurityAnalysis analysis(program, specialized ? std::function<bool(SymbolId)>{} : opaque);
+    auto made = std::make_unique<PurityAnalysis>(program, specialized ? std::function<bool(SymbolId)>{} : opaque);
+    const auto& analysis = *made;
     for (SymbolId id = 0; id < program.symbols.size(); ++id) {
         const auto& item = program.symbols[id];
         if (item.kind != SymbolKind::Function || !has_tag(item, TagId::Pure)) continue;
@@ -1819,6 +1821,7 @@ void check_pure_tags(const IrProgram& program, const std::function<bool(SymbolId
         error.help("remove .Pure, or move the effect to the caller");
         throw error;
     }
+    return made;
 }
 
 std::optional<std::string> formatting_help(const IrProgram& program,

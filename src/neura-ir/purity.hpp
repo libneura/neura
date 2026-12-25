@@ -260,9 +260,11 @@ private:
 // through a type parameter counts as pure, because its target is known only
 // in a specialization; with `specialized`, the check runs over the program
 // specialize() produced, where every such call has its concrete targets, and
-// it checks each specialization of a generic function marked #Pure.
-void check_pure_tags(const IrProgram& program, const std::function<bool(SymbolId)>& opaque,
-                     bool specialized = false);
+// it checks each specialization of a generic function marked #Pure. Returns
+// the analysis it made, or nothing when no function has the tag.
+std::unique_ptr<PurityAnalysis> check_pure_tags(const IrProgram& program,
+                                                const std::function<bool(SymbolId)>& opaque,
+                                                bool specialized = false);
 
 // Checks that every HTML factory of the program (a function with the
 // ui.factory attribute) is render-compatible (E1010), reporting at the hole

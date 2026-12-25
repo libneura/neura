@@ -1,8 +1,10 @@
 #pragma once
 
 #include "ir.hpp"
+#include "purity.hpp"
 
 #include <cstddef>
+#include <memory>
 
 namespace neura {
 
@@ -40,6 +42,8 @@ struct SpecializationLimits {
 //
 // The program must be verified first. Throws a Diagnostic at the
 // instantiating site when the nesting, size or instance limit is exceeded.
-void specialize(IrProgram& program, const SpecializationLimits& limits = {});
+// Returns the purity analysis its checks made when it describes the program as
+// it is afterward, for check_storage, and otherwise nothing.
+std::unique_ptr<PurityAnalysis> specialize(IrProgram& program, const SpecializationLimits& limits = {});
 
 } // namespace neura

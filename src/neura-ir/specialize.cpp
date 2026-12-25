@@ -2188,7 +2188,7 @@ void erase_generic_borrow_boxes(IrProgram& program) {
     });
 }
 
-void specialize(IrProgram& program, const SpecializationLimits& limits) {
+std::unique_ptr<PurityAnalysis> specialize(IrProgram& program, const SpecializationLimits& limits) {
     erase_laws(program);
     // Imports have been specialized. No compile-only body or recipe for
     // reconstructing a constant belongs to the executable program.
@@ -2254,15 +2254,16 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     // a call through a type parameter has its targets only now. The whole
     // program is checked, so a function whose callee is a specialization, or
     // an implementation in another module, is checked with it too.
-    check_pure_tags(program, {}, true);
+    auto purity = check_pure_tags(program, {}, true);
     check_render_factories(program, {}, true);
     // Synchronized methods take their receiver's guard only in a program that
     // spawns; the guard operations are then part of what the isolation
     // checks see.
-    lower_synchronized(program);
+    if (lower_synchronized(program)) purity.reset();
     check_task_safety(program);
     check_ownership(program, &origins);
     PointerConstruction(program).check();
+    return purity;
 }
 
 } // namespace neura

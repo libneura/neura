@@ -591,11 +591,12 @@ private:
 
 } // namespace
 
-void lower_synchronized(IrProgram& program) {
-    if (!has_spawn(program)) return;
+bool lower_synchronized(IrProgram& program) {
+    if (!has_spawn(program)) return false;
     SynchronizedLowering(program).run();
     // The calls the lowering added poll like every other call.
     insert_polls(program);
+    return true;
 }
 
 } // namespace neura

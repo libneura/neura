@@ -51,7 +51,8 @@ void declare_checked_tags(IrProgram& program, SymbolId first, const std::functio
 // method enters the guard, calls it, and exits the guard. A call on the receiver itself from a locked body calls the locked
 // method, so a synchronized method may call its siblings. The base-most class
 // with synchronized methods opens the guard among its field initializers. In
-// a program without a spawn this does nothing, so the methods stay plain.
-void lower_synchronized(IrProgram& program);
+// a program without a spawn this does nothing, so the methods stay plain, and
+// returns false.
+bool lower_synchronized(IrProgram& program);
 
 } // namespace neura

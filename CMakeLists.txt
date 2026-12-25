@@ -317,7 +317,7 @@ set(neura_nvm_sources
     src/nvm/hpack_provider.cpp
 )
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    list(APPEND neura_nvm_sources src/nvm/blocking_pool.cpp src/nvm/dns_blocking.cpp)
+    list(APPEND neura_nvm_sources src/nvm/blocking_pool.cpp src/nvm/dns_blocking.cpp src/nvm/origin_connections.cpp)
 endif()
 set(neura_nvm_common_sources
     src/nvm/driver.cpp
@@ -3068,6 +3068,12 @@ if(BUILD_TESTING AND NEURA_SDK)
                 --source "${CMAKE_CURRENT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/server-in-process-fetch-test"
                 ${in_process_fetch_options})
             set_tests_properties(server-in-process-fetch PROPERTIES TIMEOUT 300)
+            add_test(NAME server-origin-connections COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/origin_connections.py"
+                --neura "$<TARGET_FILE:neura>" --host "$<TARGET_FILE:neura-server-host>"
+                --source "${CMAKE_CURRENT_SOURCE_DIR}"
+                --work "${CMAKE_CURRENT_BINARY_DIR}/server-origin-connections-test")
+            set_tests_properties(server-origin-connections PROPERTIES TIMEOUT 300)
         endif()
 
         if(TARGET neura_worker_mux_loop_tests)

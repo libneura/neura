@@ -143,6 +143,9 @@ struct StandardServices::Tables {
     std::shared_ptr<provider::FetchJobs> fetch_jobs;
     // The tables whose fetch_jobs this state uses instead (share_exchanges).
     Tables* exchanges_of = nullptr;
+    // Connections to origins that runs leave to each other, or null
+    // (keep_origin_connections). Not a part of the run: end_run() keeps it.
+    std::shared_ptr<OriginConnections> origin_connections;
     // QUIC endpoints and connections of neura.net.quic.* (quic_provider.cpp).
     std::shared_ptr<provider::QuicTables> quic;
 };

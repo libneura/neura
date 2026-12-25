@@ -365,6 +365,7 @@ private:
 // socket the run left open and restarts the numbering; the destructor does
 // the same.
 class BlockingPool;
+class OriginConnections;
 
 class StandardServices {
 public:
@@ -397,6 +398,10 @@ public:
     void attach_post_fork_dns_pool(std::shared_ptr<BlockingPool> pool);
     // Attaches a bounded file-I/O BlockingPool independent from dns_pool.
     void attach_post_fork_fs_pool(std::shared_ptr<BlockingPool> pool);
+
+    // EXPERIMENT, Linux: plain HTTP fetches take their connections from here
+    // and leave them (origin_connections.hpp). Without it each has its own.
+    void keep_origin_connections(std::shared_ptr<OriginConnections> connections);
 
     std::size_t open_files() const;
     std::size_t open_sockets() const;

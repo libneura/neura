@@ -1,0 +1,62 @@
+import Std.App as app;
+import * from Std.Concurrent.Task;
+import Std.Text.Strings as strings;
+import Std.Net.Http.Fetch as http;
+import Std.Program as program;
+import Std.Time.Duration as durations;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+/// @brief Fetches what the query lists for tests/server/origin_connections.py: `;` separates fetches that
+/// follow each other (path /each) or overlap (path /all). One is `METHOD,url` or `METHOD,url,header`.
+let Fetches = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode => app.run(serve);
+
+    let serve = func(context: app.Context) -> Result<Unit> =>
+        context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> =>
+            Result<app.Response>.Ok(app.text(200,
+                if (request.path == "/all") all(request.query) else each(request.query)))));
+
+    let each = func(query: string) -> string {
+        last answers: List<string> = new;
+        for (let one in strings.split(query, ";")) {
+            answers.append(fetch(one));
+        }
+        return strings.join(answers, ";");
+    };
+
+    let all = func(query: string) -> string {
+        last answers: List<string> = new;
+        scope {
+            last tasks: List<Task<string>> = new;
+            for (let one in strings.split(query, ";")) {
+                tasks.append(spawn fetch(one));
+            }
+            for (let index = 0; index < tasks.length; index++) {
+                answers.append(tasks[index].join());
+            }
+        }
+        return strings.join(answers, ";");
+    };
+
+    let fetch = func(one: string) -> string {
+        last parts = strings.split(one, ",");
+        let request = http.request(parts[0], parts[1]).with_timeout(durations.of_millis(1500));
+        if (parts.length > 2) {
+            request = request.with_header(parts[2], "value");
+        }
+        return match (request.send()) {
+            Result.Ok(response) => match (response.text()) {
+                Result.Ok(text) => response.status.to_string() + " " + text,
+                Result.Err(_) => "no text",
+            },
+            Result.Err(problem) => match (http.failure_of(problem)) {
+                http.FetchFailure.OutcomeUnknown => "unknown",
+                http.FetchFailure.TimedOut => "timed out",
+                http.FetchFailure.CapabilityDenied => "denied",
+                http.FetchFailure.TooLarge => "too large",
+                _ => problem.to_string(),
+            },
+        };
+    };
+);

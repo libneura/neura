@@ -37,6 +37,7 @@
 #include <unistd.h>
 #ifdef __linux__
 #include <sys/eventfd.h>
+#include "origin_connections.hpp"
 #endif
 #endif
 #ifdef NEURA_NVM_TLS
@@ -687,12 +688,15 @@ void validate_response_fields(const Headers& headers, std::optional<std::uint64_
     if (length && chunked) reject(unknown);
     if (expects_body && length && *length > body_limit) reject(too_large);
 }
-std::string http1_head(const Url& url, const Request& request) {
-    std::string head =
-        request.method + " " + url.target + " HTTP/1.1\r\nHost: " + url.authority + "\r\nConnection: close\r\n";
+// `kept`: the connection may carry another request after this one.
+std::string http1_head(const Url& url, const Request& request, bool kept = false) {
+    static constexpr std::string_view closing = "Connection: close\r\n";
+    std::string head = request.method + " " + url.target + " HTTP/1.1\r\nHost: " + url.authority + "\r\n";
+    if (!kept) head += closing;
     for (const auto& [name, value] : request.headers) head += name + ": " + value + "\r\n";
     head += "Content-Length: " + std::to_string(request.body.size()) + "\r\n\r\n";
-    if (head.size() > head_limit) reject(too_large);
+    // The same limit for both.
+    if (head.size() + (kept ? closing.size() : 0) > head_limit) reject(too_large);
     return head;
 }
 
@@ -706,6 +710,7 @@ class Http1Reader {
     std::size_t budget_ = head_limit, framing_ = 0, fields_ = 0;
     std::uint64_t left_ = 0;
     int interim_ = 0;
+    bool persistent_ = false, delimited_ = false;
     Response response_;
 
     // The next line, or nothing until the rest of it has arrived. It takes
@@ -753,6 +758,7 @@ class Http1Reader {
         response_.status = static_cast<std::uint32_t>(number(text.substr(9, 3), 10));
         if (response_.status < 100 || response_.status > 599 || response_.status == 101) reject(unknown);
         response_.headers.clear();
+        persistent_ = text.starts_with("HTTP/1.1");
         part_ = Part::Field;
     }
 
@@ -778,8 +784,10 @@ class Http1Reader {
         } else if (!body) {
             part_ = Part::Done;
         } else if (chunked) {
+            delimited_ = true;
             begin_section(Part::Chunk);
         } else if (length) {
+            delimited_ = true;
             begin_data(Part::Length, *length);
         } else {
             part_ = Part::ToEnd;
@@ -873,6 +881,21 @@ class Http1Reader {
         if (part_ != Part::ToEnd) reject(unknown);
     }
     Response take() { return std::move(response_); }
+
+    // Whether the connection may carry another request, asked before take():
+    // the complete answer said where it ends, nothing came after it, and
+    // neither it nor its status tells of a connection with a state of its
+    // own. A login of the connection (NTLM, Negotiate) begins with a 401 or
+    // 407 or names the scheme.
+    bool leaves_connection() const {
+        if (part_ != Part::Done || !persistent_ || !delimited_ || taken_ != pending_.size()) return false;
+        if (response_.status == 401 || response_.status == 407 || response_.status == 408) return false;
+        return std::ranges::none_of(response_.headers, [](const auto& field) {
+            return (field.first == "connection" && lower(field.second) != "keep-alive") || field.first == "upgrade" ||
+                   field.first == "www-authenticate" || field.first == "proxy-authenticate" ||
+                   field.first == "authentication-info" || field.first == "proxy-authentication-info";
+        });
+    }
 };
 
 Response http1(Connection& connection, const Url& url, const Request& request) {
@@ -1156,6 +1179,21 @@ HostCompletion exchange(Hops hops, Clock::time_point deadline, client_socket::Ca
 // socket. An exchange with a name to look up or with TLS has a thread, and on
 // Windows every exchange has one.
 #ifndef _WIN32
+#ifdef __linux__
+// EXPERIMENT. Whether the request may share a connection with others: a GET
+// without a body, which may be sent again, whose fields are all known to say
+// nothing of who asks. Any other request has its own connection, as without
+// the experiment.
+bool shares_connection(const Request& request) {
+    static constexpr std::array<std::string_view, 12> harmless{
+        "accept",        "accept-charset",    "accept-encoding", "accept-language", "cache-control", "if-modified-since",
+        "if-none-match", "if-unmodified-since", "pragma",        "range",           "traceparent",   "user-agent"};
+    return request.method == "GET" && request.body.empty() && std::ranges::all_of(request.headers, [](const auto& field) {
+        return std::ranges::find(harmless, field.first) != harmless.end();
+    });
+}
+#endif
+
 class DirectExchange {
     Hops hops_;
     const Clock::time_point deadline_;
@@ -1168,6 +1206,63 @@ class DirectExchange {
     std::size_t written_ = 0;
     std::optional<Http1Reader> reader_;
     bool elsewhere_ = false;
+#ifdef __linux__
+    // EXPERIMENT. Null: every request has a connection of its own.
+    const std::shared_ptr<OriginConnections> kept_;
+    bool shares_ = false; // This request uses kept_.
+    bool again_ = false;  // On a new connection, after a kept one had ended.
+    bool taken_ = false;  // Its connection carried others, and nothing of the answer is here.
+    std::string address_; // The one tried last, numeric.
+    OriginConnections::Clock::time_point opened_;
+    std::uint32_t exchanges_ = 0;
+
+    // Whether a connection of an earlier request is there. The caller has
+    // checked the origin, and `filter` checks the address.
+    bool take_kept(const client_socket::AddressFilter& filter) {
+        shares_ = kept_ && shares_connection(hops_.request);
+        if (!shares_ || std::exchange(again_, false)) return false;
+        std::string head;
+        try {
+            head = http1_head(hops_.url, hops_.request, true);
+        } catch (const Failure&) {
+            return false; // Reported once a connection is open.
+        }
+        auto connection = kept_->take(hops_.url.origin(), filter);
+        if (!connection) return false;
+        socket_ = connection->descriptor;
+        address_ = std::move(connection->address);
+        opened_ = connection->opened;
+        exchanges_ = connection->exchanges;
+        taken_ = true;
+        head_ = std::move(head);
+        reader_.emplace(hops_.request);
+        return true;
+    }
+
+    // The connection failed. Whether that was a kept one that its origin had
+    // ended: nothing of an answer came, and the request, a GET, goes out once
+    // more, on a new connection and within the same time.
+    bool stale() {
+        if (!std::exchange(taken_, false)) return false;
+        platform::close_socket(std::exchange(socket_, invalid_native_socket));
+        kept_->note_retry();
+        again_ = true;
+        return true;
+    }
+
+    // Keeps the connection of a complete answer for another request.
+    bool leave_kept() {
+        if (!shares_ || !reader_->leaves_connection()) return false;
+        kept_->leave(hops_.url.origin(),
+                     {static_cast<int>(std::exchange(socket_, invalid_native_socket)), std::move(address_), opened_, exchanges_});
+        return true;
+    }
+    bool keeps() const { return shares_; }
+#else
+    static bool stale() { return false; }
+    static bool leave_kept() { return false; }
+    static bool keeps() { return false; }
+#endif
 
     void connect() {
         head_.clear();
@@ -1175,9 +1270,17 @@ class DirectExchange {
         auto filter = origin_filter(hops_.url, *origins_);
         filtered_ = static_cast<bool>(filter);
         permitted_address_ = false;
+#ifdef __linux__
+        if (take_kept(filter)) return;
+        opened_ = OriginConnections::Clock::now();
+        exchanges_ = 0;
+#endif
         if (filter)
             connecting_.emplace([this, filter = std::move(filter)](std::string_view numeric) {
                 const bool allowed = filter(numeric);
+#ifdef __linux__
+                if (shares_) address_ = numeric;
+#endif
                 permitted_address_ |= allowed;
                 return allowed;
             });
@@ -1191,7 +1294,7 @@ class DirectExchange {
     // left to be opened. Nothing when that is still so.
     std::optional<client_socket::Candidates::Step> send_at_once() {
         try {
-            head_ = http1_head(hops_.url, hops_.request);
+            head_ = http1_head(hops_.url, hops_.request, keeps());
         } catch (const Failure&) {
             return std::nullopt; // Reported once the connection is open.
         }
@@ -1237,7 +1340,7 @@ class DirectExchange {
         socket_ = connecting_->release();
         connecting_.reset();
         // Now, because a refused connection is reported before a head past its limit.
-        if (head_.empty()) head_ = http1_head(hops_.url, hops_.request);
+        if (head_.empty()) head_ = http1_head(hops_.url, hops_.request, keeps());
         reader_.emplace(hops_.request);
         return true;
     }
@@ -1260,7 +1363,7 @@ class DirectExchange {
             }
             const auto error = platform::last_socket_error();
             if (error.interrupted()) continue;
-            if (error.would_block()) return false;
+            if (error.would_block() || stale()) return false;
             reject(unknown);
         }
         return true;
@@ -1277,10 +1380,14 @@ class DirectExchange {
         for (int reads = 0; last || reads < 64;) {
             const auto count = ::recv(socket_, buffer.data(), buffer.size(), 0);
             if (count == 0) {
+                if (stale()) return false;
                 reader_->end();
                 return true;
             }
             if (count > 0) {
+#ifdef __linux__
+                taken_ = false;
+#endif
                 if (reader_->feed({buffer.data(), static_cast<std::size_t>(count)})) return true;
                 if (static_cast<std::size_t>(count) < buffer.size() && std::exchange(drained, true)) return false;
                 ++reads;
@@ -1288,7 +1395,7 @@ class DirectExchange {
             }
             const auto error = platform::last_socket_error();
             if (error.interrupted()) continue;
-            if (error.would_block()) return false;
+            if (error.would_block() || stale()) return false;
             reject(unknown);
         }
         return false;
@@ -1301,8 +1408,13 @@ class DirectExchange {
     }
 
     DirectExchange(Hops hops, Clock::time_point deadline, client_socket::Cancellation& cancellation,
-                   std::shared_ptr<const Origins> origins)
-        : hops_(std::move(hops)), deadline_(deadline), cancellation_(cancellation), origins_(std::move(origins)) {}
+                   std::shared_ptr<const Origins> origins,
+                   [[maybe_unused]] const std::shared_ptr<OriginConnections>& kept)
+        : hops_(std::move(hops)), deadline_(deadline), cancellation_(cancellation), origins_(std::move(origins))
+#ifdef __linux__
+        , kept_(kept)
+#endif
+    {}
     DirectExchange(const DirectExchange&) = delete;
     ~DirectExchange() { close(); }
 
@@ -1327,20 +1439,23 @@ class DirectExchange {
                 reject(host_error::timed_out);
             if (socket_ == invalid_native_socket) {
                 if (!connecting_) connect();
-                if (!connected()) return std::nullopt;
+                if (socket_ == invalid_native_socket && !connected()) return std::nullopt;
                 (void)sent();
+                if (socket_ == invalid_native_socket) continue; // stale()
                 return std::nullopt; // As below.
             }
             if (written_ < head_.size() + hops_.request.body.size()) {
                 // The peer needs time for its answer: do not look for it yet.
                 (void)sent();
+                if (socket_ == invalid_native_socket) continue;
                 return std::nullopt;
             }
             if (!received(late)) {
+                if (socket_ == invalid_native_socket) continue;
                 if (late) reject(host_error::timed_out);
                 return std::nullopt;
             }
-            platform::close_socket(std::exchange(socket_, invalid_native_socket));
+            if (!leave_kept()) platform::close_socket(std::exchange(socket_, invalid_native_socket));
             if (auto answer = hops_.follow(reader_->take())) return answer;
             hops_.begin();
             elsewhere_ = !serves(hops_.url);
@@ -1659,7 +1774,7 @@ class FetchOperation {
 #ifndef _WIN32
         if (DirectExchange::serves(hops.url)) {
             state_->direct = std::make_unique<DirectExchange>(std::move(hops), state_->deadline, state_->cancellation,
-                                                              state_->origins);
+                                                              state_->origins, tables.origin_connections);
             available->state = state_;
             return;
         }

@@ -129,6 +129,7 @@ neura-server-host [options] <image.nvr>
 | `--worker-tier 0\|1\|2`, `--worker-jit off\|on\|auto` | The highest execution tier and the native compilation of each worker, as `neura run --tier` and `--jit` | 2, auto |
 | `--worker-requests N` | Maximum assignments per worker process (1 to 1,000,000). A value above one needs a nonzero `--ready-workers`, and gives up per-request process isolation ([below](#reusing-worker-processes)) | 1 |
 | `--in-process-executors N\|auto` | Linux, with `--isolation=in-process`: serve plain HTTP/1.1 connections from N event loops instead of one thread per connection ([below](#event-loops)); `auto` is one per CPU, and more than S-1 are not used | 0, off |
+| `--experimental-origin-connections N` | Experiment. Linux, with `--isolation=in-process`: keep up to N idle connections of plain HTTP fetches for later requests ([below](#kept-origin-connections)) | 0, off |
 | `--worker-start zygote\|exec` | How workers start (below): forked from a zygote that loaded the image once, or each with `exec` | `zygote` on Linux, `exec` elsewhere |
 | `--admin-listen <address>:<port>` | The admin listener (below). Repeatable; give it a loopback address | none |
 | `--allow-fs[=prefix,...]`, `--allow-net`, `--allow-http-client[=origin,...]`, `--deny-http-client`, `--allow-env` | Grant the workers the named group. With `--allow-env` a worker's environment is the host's without its secrets ([Worker environment](#worker-environment)). HTTP client access enables outgoing `neura.http.fetch` requests, to the listed origins only when a list is given ([HTTP client origins](NVM.md#http-client-services)) | denied |
@@ -242,6 +243,28 @@ For network-enabled task images importing TCP connect or system resolution, the 
 Each request has its own limit of 16 overlapping HTTP client exchanges, and another of 16 overlapped TLS connects, with `Busy` beyond it, as in a worker process. An exchange or connect holds a socket and, unless it is plain HTTP to a numeric address or `localhost`, a thread; an exchange with a thread also holds an `eventfd`. The host thus holds at most 16 times S-1 exchanges and as many connects (128 of each with the defaults); raise the descriptor limit with S-1 where handlers fetch. A request that ends, traps, is cancelled or passes its deadline with exchanges in flight cancels them and waits for their threads before its S-1 slot is free. The cancellation ends a thread's wait for the network or for a name at once, so a handler that answers with a fetch still in flight, as after `Tasks.first_ok`, frees its slot without delay. What can hold it is a read of the system's CA certificates under way, which each `https` exchange and each TLS connect without a CA file of its own makes (about 10 ms of CPU for 120 certificates) and which cannot be interrupted. A cancelled exchange does not begin that read. Measured on 4 CPUs (Xeon, 2.8 GHz) with runs that end within 15 ms of starting 16 `https` exchanges: one run at a time ended in 20 to 40 ms (median; at most 52), eight at once in 120 to 141 ms (median; at most 457). A worker process that ends with its request (Linux) cancels its exchanges and leaves without waiting for them.
 
 Lookups of these host names, in every isolation mode, share four threads per process. A lookup cannot be interrupted: one that the name server does not answer keeps its thread after its request has ended, until the system's resolver gives up. In-process requests can thus delay each other's lookups, also after one of them has ended, each under its own timeout.
+
+#### Kept origin connections
+
+This is an experiment. It is off by default and may be changed or removed. With `--experimental-origin-connections N` the in-process requests of a service leave idle connections to HTTP origins to each other, at most N in all. Without the option, and in worker processes, each exchange opens a connection, says `Connection: close` and closes it.
+
+A connection is shared only by exchanges over plain HTTP with a numeric address or `localhost`. HTTPS and origins with a name to look up have a connection for each exchange. A request shares one when it is a `GET` without a body whose header fields are all among `Accept`, `Accept-Charset`, `Accept-Encoding`, `Accept-Language`, `Cache-Control`, `If-Modified-Since`, `If-None-Match`, `If-Unmodified-Since`, `Pragma`, `Range`, `Traceparent` and `User-Agent`. A connection stays for others after a complete HTTP/1.1 answer that has a length or is chunked, with nothing after it, unless the answer has status 401, 407 or 408, says anything but `keep-alive` in `Connection`, or has a field that belongs to a login or an upgrade. It ends after 4 seconds without use, 60 seconds in all or 1,000 exchanges.
+
+| What can be noticed or go wrong | What happens |
+| --- | --- |
+| The origin sees one connection for several requests, perhaps of different clients | Intended. An origin that ties a client to the connection must not be used with the option, except that a request with a field outside the list, such as `Authorization` or `Cookie`, never shares one. A credential in the URL does not prevent sharing. |
+| The answer's own fields differ, because the request no longer says `Connection: close` | An origin may answer with `Keep-Alive` or without `Connection`, and the program sees that. |
+| The origin has ended an idle connection | The `GET` goes out once more, on a new connection and within the same time limit, if nothing of an answer has come. The origin can receive it twice. |
+| Half an answer, then the end | `OutcomeUnknown`, as without the option, and no second try. |
+| Bytes arrive on an idle connection | It is closed. Bytes that arrive between that look and the request cannot be told from an answer: an origin that sends them can give one request what it meant for another. |
+| A fetch runs out of time or is cancelled | Its connection is closed. |
+| Order of closes | The host closes a connection when a limit is reached or when it stops, not after the answer. |
+| Access | The origin list and the address are checked for every fetch. `localhost` and `127.0.0.1` do not share connections. |
+| Limits | The limit of 16 overlapping exchanges holds for each request as before. Idle connections use up to N descriptors of the host besides. |
+| Record and replay | A request recorded with `--record-dir` has its own connections. A replay uses none. |
+| Timing | A fast answer can tell a program that another request has used the origin in the last seconds. |
+
+`neura_inproc_origin_connections_idle` and `neura_inproc_origin_connections_total{use="reused"|"opened"|"retried"}` on the admin listener count them.
 
 ## Requests and failures
 

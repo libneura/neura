@@ -6,6 +6,9 @@
 #include "cli/http_client_options.hpp"
 #include "cli/tool.hpp"
 #include "nvm/blocking_pool.hpp"
+#ifdef __linux__
+#include "nvm/origin_connections.hpp"
+#endif
 #include "nvm/scheduler_config.hpp"
 #include "nvm/tier1.hpp"
 #include "nvr/format.hpp"
@@ -165,6 +168,8 @@ constexpr std::string_view usage =
 #ifdef __linux__
     "  --in-process-executors N|auto  with --isolation=in-process, serve plain HTTP/1.1 connections from N\n"
     "                                 event loops (auto: one per CPU) instead of a thread each (default 0: off)\n"
+    "  --experimental-origin-connections N  with --isolation=in-process, keep up to N idle connections of plain\n"
+    "                                 HTTP fetches for later requests (default 0: off)\n"
 #endif
     "  --snapshot-init off|auto|require  reuse verified shared image/tier initialization (default auto)\n"
     "  --allow-fs[=prefix,...], --allow-net, --allow-env\n"
@@ -239,6 +244,8 @@ struct HostOptions {
     // Event loops for plain HTTP/1.1 connections in in-process mode; 0 gives
     // every connection a thread.
     std::size_t executors = 0;
+    // EXPERIMENT: idle connections to HTTP origins kept for later requests.
+    std::size_t origin_connections = 0;
     enum class SnapshotInitMode { Off, Auto, Require } snapshot_init = SnapshotInitMode::Auto;
 };
 
@@ -419,6 +426,9 @@ HostOptions read_options(int argc, char** argv) {
             const auto count = value_of(i, arg, "--in-process-executors");
             options.executors = count == "auto" ? available_processors()
                                                 : parse_count("--in-process-executors", count, 0, 256);
+        } else if (is(arg, "--experimental-origin-connections")) {
+            options.origin_connections = parse_count("--experimental-origin-connections",
+                                                     value_of(i, arg, "--experimental-origin-connections"), 0, 65536);
 #endif
         } else if (is(arg, "--snapshot-init")) {
             const auto mode = value_of(i, arg, "--snapshot-init");
@@ -494,6 +504,8 @@ HostOptions read_options(int argc, char** argv) {
     }
     if (options.executors > 0 && options.isolation != HostOptions::IsolationMode::InProcess)
         throw std::runtime_error("--in-process-executors requires --isolation=in-process");
+    if (options.origin_connections > 0 && options.isolation != HostOptions::IsolationMode::InProcess)
+        throw std::runtime_error("--experimental-origin-connections requires --isolation=in-process");
     if (options.scheduler_workers > 0 &&
         options.scheduler_mode == neura::nvm::SchedulerMode::Reference) {
         throw std::runtime_error("--scheduler-workers requires --scheduler=auto or --scheduler=parallel");
@@ -690,6 +702,11 @@ public:
                     return import.name == "neura.net.resolve" || import.name == "neura.net.connect";
                 })) {
                 inproc_dns_pool_ = std::make_shared<neura::nvm::BlockingPool>(4, 256);
+            }
+            if (options_.origin_connections > 0 && options_.capabilities.http_client) {
+                neura::nvm::OriginConnections::Limits limits;
+                limits.idle = options_.origin_connections;
+                origin_connections_ = std::make_shared<neura::nvm::OriginConnections>(limits);
             }
 #endif
             if (options_.capabilities.fs) {
@@ -2461,6 +2478,9 @@ private:
                     sql_exchange ? &*sql_exchange : nullptr, inproc_image_.get());
                 slot.host->services.hide_environment([this](std::string_view name) { return secret_variable(name); });
                 if (inproc_dns_pool_) slot.host->services.attach_post_fork_dns_pool(inproc_dns_pool_);
+#ifdef __linux__
+                if (origin_connections_) slot.host->services.keep_origin_connections(origin_connections_);
+#endif
                 if (inproc_fs_pool_) slot.host->services.attach_post_fork_fs_pool(inproc_fs_pool_);
                 slot.bindings = neura::nvm::bind(*inproc_image_, slot.host->registry);
                 if (options_.executors > 0) {
@@ -2620,6 +2640,15 @@ private:
                 {{"", built}});
             add("neura_inproc_runner_slots_busy", "gauge", "In-process runner slots serving a request.", {{"", busy}});
 #ifdef __linux__
+            if (origin_connections_) {
+                const auto counts = origin_connections_->counts();
+                add("neura_inproc_origin_connections_idle", "gauge", "Connections to origins kept for later requests.",
+                    {{"", counts.idle}});
+                add("neura_inproc_origin_connections_total", "counter",
+                    "Fetches that may share a connection, by the one they used; retried ones count as opened too.",
+                    {{"{use=\"reused\"}", counts.reused}, {"{use=\"opened\"}", counts.opened},
+                     {"{use=\"retried\"}", counts.retried}});
+            }
             if (const auto* reactor = reactor_.load(std::memory_order_acquire)) {
                 const auto stats = reactor->stats();
                 add("neura_inproc_executor_connections", "gauge", "Connections the event loops hold.",
@@ -2990,6 +3019,9 @@ private:
     std::shared_ptr<neura::nvm::TierCache> inproc_tier_cache_;
     std::shared_ptr<neura::nvm::BlockingPool> inproc_fs_pool_;
     std::shared_ptr<neura::nvm::BlockingPool> inproc_dns_pool_;
+#ifdef __linux__
+    std::shared_ptr<neura::nvm::OriginConnections> origin_connections_;
+#endif
     std::shared_ptr<neura::nvm::SchedulerMetrics> scheduler_metrics_;
     bool snapshot_init_active_ = false;
     // Free runner slots, the one used last at the back. After the image,

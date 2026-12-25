@@ -1648,6 +1648,10 @@ void StandardServices::leave_exchanges() { leave_fetches(*tables_); }
 
 void StandardServices::share_exchanges(StandardServices& run) { tables_->exchanges_of = run.tables_.get(); }
 
+void StandardServices::keep_origin_connections(std::shared_ptr<OriginConnections> connections) {
+    tables_->origin_connections = std::move(connections);
+}
+
 std::size_t StandardServices::open_files() const { return tables_->files.size(); }
 std::size_t StandardServices::open_sockets() const { return tables_->sockets.size(); }
 

@@ -331,12 +331,31 @@
             // complete()
             const auto word = self.completion_word(exit.target, completion);
             if (self.finished_) return tier3::Status::Trapped;  // a process exit: the event is ready
-            // advance(), up to the first block after the request.
+            // The frame goes on where the answer sends it, outside native code.
+            const auto leave = [&] {
+                auto frame = self.frames_.back();
+                if (word) {
+                    const auto slot = completion.success ? exit.result_slot : exit.error_slot;
+                    frame.slots[slot] = *word;
+                    frame.initialized[slot] = 1;
+                }
+                tier3_leave(context, completion.success ? exit.resume : exit.error_resume);
+                return tier3::Status::Left;
+            };
+            // advance(), up to the first block after the request. A dump of
+            // tasks names the block and the slots their frames go on with.
+            if (self.tier3_tasks_ && self.limits_.task_dump && self.limits_.task_dump->waiting()) {
+                const auto left = leave();
+                self.serve_dump_request();
+                self.check_request();
+                return left;
+            }
             self.serve_dump_request();
             self.check_request();
             if (self.limits_.request_cancelled) {
                 // The allowance counts C, which is what was flushed less K.
-                const auto blocks = context->flushed - std::min(context->K, context->flushed);
+                auto blocks = context->flushed - std::min(context->K, context->flushed);
+                if (self.tier3_tasks_) blocks = tier3::packed::steps(blocks);
                 const auto left = self.request_check_at_ - self.steps_;
                 context->allowance = left > std::numeric_limits<std::uint64_t>::max() - blocks
                                          ? std::numeric_limits<std::uint64_t>::max()
@@ -348,16 +367,8 @@
             context->result_words[1] = completion.success ? 0 : word.value_or(0);
             if (lift::float_environment_is_default() == context->float_default) return tier3::Status::Ok;
             // The service changed the floating-point environment, which
-            // decides what native code may run: the frame goes on where the
-            // answer sends it, and the dispatcher looks again.
-            auto frame = self.frames_.back();
-            if (word) {
-                const auto slot = completion.success ? exit.result_slot : exit.error_slot;
-                frame.slots[slot] = *word;
-                frame.initialized[slot] = 1;
-            }
-            tier3_leave(context, completion.success ? exit.resume : exit.error_resume);
-            return tier3::Status::Left;
+            // decides what native code may run: the dispatcher looks again.
+            return leave();
         } catch (const Fault& failure) {
             self.trap(failure);
             ++self.region_counts_.traps;

@@ -1785,13 +1785,16 @@ public:
 #ifndef NEURA_WASM_RUNTIME
     // From here until stop_serving_in_place, native code has `callbacks`
     // answer the requests of the imports whose services are in_place() now.
-    // Only for a plain run (plain_run), before it starts or between its events.
+    // Only for a plain run (plain_run, plain_task_run), before it starts or
+    // between its events. A request that overlaps parks its task, so it leaves.
     void serve_in_place(const Bindings& bindings, detail::ServiceCallbacks<Execution>& callbacks) {
         host_ready_.assign(image_.imports.size(), 0);
         if (!tier3_ready() || gc_journal_) return;
         for (std::size_t i = 0; i < host_ready_.size() && i < bindings.services.size(); ++i) {
             const auto* service = bindings.services[i];
-            host_ready_[i] = service && service->in_place() ? 1 : 0;
+            // The scheduler itself is made when the run starts.
+            const bool overlaps = image_.transferable_layouts && host_mode(static_cast<std::uint32_t>(i)) != 0;
+            host_ready_[i] = service && service->in_place() && !overlaps ? 1 : 0;
         }
         in_place_ = &callbacks;
     }
@@ -23861,7 +23864,8 @@ bool plain_run(const nvr::Image& image, const Bindings& bindings, const RunLimit
 }
 
 // An unwatched run of an image with tasks under the reference scheduler and
-// drive(). It may be reused.
+// drive(). It may be reused, and its native code may have requests served in
+// place.
 bool plain_task_run(const nvr::Image& image, const Bindings& bindings, const RunLimits& limits) {
     return image.transferable_layouts && limits.scheduler_execution == SchedulerExecution::Reference &&
            !limits.host_modes && !limits.host_scope_tracking && unwatched_run(bindings, limits);
@@ -23895,11 +23899,13 @@ private:
     Execution::State& state_;
 };
 
-// Drives a run with tasks from its start.
-static RunResult drive_to_end(Execution& execution, const Bindings& bindings, TaskClock* clock) {
+// Drives a run with tasks from its start; a `plain` one is a plain_task_run.
+static RunResult drive_to_end(Execution& execution, const Bindings& bindings, TaskClock* clock, bool plain) {
     SteadyTaskClock steady;
     std::uint64_t requests = 0;
     detail::ServiceCallbacks callbacks(execution, bindings, requests);
+    std::optional<InPlaceRequests> in_place;
+    if (plain) in_place.emplace(execution, bindings, callbacks);
     DriveHooks hooks;
     hooks.serve = [&](const Event& event) { return callbacks.serve(event.request); };
     hooks.issued = [&](const Event&, bool) { ++requests; };
@@ -23953,10 +23959,11 @@ RunResult run(const nvr::Image& image, const Bindings& bindings, std::span<const
             }
         }
     }
+    const bool plain = plain_task_run(image, bindings, limits);
     const auto modes = host_modes_for(image, bindings);
     if (!limits.host_modes) limits.host_modes = &modes;
     Execution execution(image, arguments, limits);
-    return drive_to_end(execution, bindings, clock);
+    return drive_to_end(execution, bindings, clock, plain);
 }
 
 struct ReusableRunner::Cached {
@@ -24051,7 +24058,7 @@ RunResult ReusableRunner::run(const nvr::Image& image, const Bindings& bindings,
     detail::ServiceCallbacks callbacks(execution, bindings, requests);
     try {
         if (tasks) {
-            auto result = drive_to_end(execution, bindings, clock);
+            auto result = drive_to_end(execution, bindings, clock, true);
             if (!result.completed || !execution.state_->can_reuse_after_run()) cached_.reset();
             return result;
         }

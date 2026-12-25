@@ -1022,6 +1022,13 @@ public:
 
     void mark_ready() { ready_for_requests_ = true; }
 
+    // NEURA_TIER_EXITS=1: the process ends without destroying the cache of
+    // the in-process requests, which would write them.
+    void write_native_exits() const {
+        if (!inproc_tier_cache_ || !neura::nvm::tier_exits_enabled()) return;
+        std::cerr << neura::nvm::describe_native_exits(inproc_tier_cache_->statistics().native_exits, 20);
+    }
+
     // Serialize the drain boundary with both paths to S-1. A waiter must
     // not need a running worker to exit before it can send its 503.
     void begin_drain() {
@@ -3682,6 +3689,7 @@ int serve(HostOptions options, const char* argv0) {
     }
     host->kill_all();
     host->log(2, {}, "stopped");
+    host->write_native_exits();
     std::cout.flush();
     std::cerr.flush();
     // Idle connection threads are not joined; the process ends here.

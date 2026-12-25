@@ -256,6 +256,16 @@ struct NativeCounts {
     std::uint64_t clock_reads = 0;
 };
 
+// The native activations that ended at a block, by a deoptimization or at a
+// callee that could not be entered, and the callers each took with it: their
+// frames were above the one the activation was entered with, and the
+// run enters native code again for each when its callee returns.
+struct NativeExit {
+    std::uint64_t times = 0;
+    std::uint64_t callers = 0;
+};
+using NativeExits = std::map<std::pair<std::uint32_t, std::uint32_t>, NativeExit>;
+
 struct TierStatistics {
     // Blocks in the image, blocks with a LIFT hint, and blocks with neurons
     // whose lifting was attempted and accepted, by source.
@@ -329,6 +339,8 @@ struct TierStatistics {
     std::map<std::string, std::uint64_t> native_loop_refusals;
     NativeCounts native;
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> native_deopts;
+    // By function and block; recorded also when only NEURA_TIER_EXITS asks.
+    NativeExits native_exits;
     // The heap checks tier 3's passes removed from the native programs made,
     // by kind (nil, lookup, kind, init, bounds, global), and those they moved
     // out of loops.
@@ -493,7 +505,8 @@ public:
     // entry): its bytes, or why it could not.
     void note_native_entry(std::uint64_t bytes, const std::string& failure, bool osr);
     void add_native_events(const NativeCounts& counts,
-                           const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts);
+                           const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts,
+                           const NativeExits& exits);
     std::uint64_t count_region(std::uint32_t function, std::uint32_t block) {
         return region_counts_[first_entry_[function] + block].fetch_add(1, std::memory_order_relaxed) + 1;
     }
@@ -822,6 +835,14 @@ bool tier_shadow_heap_always();
 // short test runs exercise tiers 1 and 2. It changes only which blocks run
 // lifted or in regions, and when.
 bool tier_eager();
+
+// NEURA_TIER_EXITS=1: every cache counts where native code ended and how many
+// callers each end took with it (TierStatistics::native_exits), also one that
+// records no other statistics, as a server's, and writes the blocks with the
+// most callers to standard error when it is destroyed. A server writes those
+// of its in-process requests when it stops.
+bool tier_exits_enabled();
+std::string describe_native_exits(const NativeExits& exits, std::size_t most);
 
 // NEURA_TIER_PROGRAMS=1: caches form function programs (TierOptions::programs).
 bool tier_programs_enabled();

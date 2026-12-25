@@ -3248,9 +3248,16 @@ void TierCache::note_native_entry(std::uint64_t bytes, const std::string& failur
 }
 
 void TierCache::add_native_events(const NativeCounts& counts,
-                                  const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts) {
-    if (!options_.record_statistics) return;
+                                  const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts,
+                                  const NativeExits& exits) {
+    if (!options_.record_statistics && exits.empty()) return;
     const std::lock_guard lock(mutex_);
+    for (const auto& [key, value] : exits) {
+        auto& exit = statistics_.native_exits[key];
+        exit.times += value.times;
+        exit.callers += value.callers;
+    }
+    if (!options_.record_statistics) return;
     auto& total = statistics_.native;
     total.entered += counts.entered;
     total.left += counts.left;

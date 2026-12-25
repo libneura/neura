@@ -6755,6 +6755,10 @@ private:
         region_counts_ = {};
         native_counts_ = {};
         native_deopts_.clear();
+        // A server's state ends with none of its runs: the cache gets their
+        // counts here (NEURA_TIER_EXITS).
+        if (tier_ && !native_exits_.empty()) tier_->add_native_events({}, {}, native_exits_);
+        native_exits_.clear();
         region_exception_ = nullptr;
         tier3_context_.C = 0;
         tier3_context_.K = 0;
@@ -22844,6 +22848,7 @@ private:
     tier3::Context tier3_context_;
     NativeCounts native_counts_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> native_deopts_;
+    NativeExits native_exits_;
     // Native code (src/jit): whether regions run it, the context it reads
     // and writes, and an exception a helper caught, rethrown when the code
     // returns.

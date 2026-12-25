@@ -1,0 +1,26 @@
+// A chain of calls past the depth native code nests to, which ends an
+// activation with all its callers. tests/backend/reuse_tests.cpp runs it many
+// times on one state and reads the count from the cache.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Deep = module:program.Entry (
+    let left = func(depth: int32, by: int64) -> int64 {
+        if (depth == 0) {
+            return by;
+        }
+        return right(depth - 1, by + 1) * 3 % 1000003;
+    };
+
+    let right = func(depth: int32, by: int64) -> int64 {
+        if (depth == 0) {
+            return by * 2;
+        }
+        return left(depth - 1, by) + (depth as int64);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(left(300, 1).to_string());
+        return program.ExitCode.Ok;
+    };
+);

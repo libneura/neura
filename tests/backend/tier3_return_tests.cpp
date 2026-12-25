@@ -326,6 +326,39 @@ NEURA_TEST(tier3, a_result_of_several_words_returns_in_native_code) {
     }
 }
 
+NEURA_TEST(tier3, the_statistics_say_how_many_callers_an_end_of_native_code_took) {
+    if (!goes_on()) return;
+    const auto image = returns_image(environment);
+    nvm::TierCache cache(image, options_for(Tier3::Native));
+    const auto run = [&](const Arguments& arguments) {
+        run_captured(image, limits_at(2, &cache), std::nullopt, arguments);
+        return cache.statistics().native_exits;
+    };
+    auto before = run({"mutual", "700", "3"});
+    for (int i = 0; i < 3; ++i) before = run({"mutual", "700", "3"});
+    // One activation nests 256 calls, so 700 calls end native code twice on
+    // the way down, each time with 256 callers. A return ends it with none.
+    // The program's library calls end it under one caller, at other blocks.
+    std::uint64_t times = 0, callers = 0;
+    for (const auto& [block, exit] : run({"mutual", "700", "3"})) {
+        const auto old = before.contains(block) ? before.at(block) : nvm::NativeExit{};
+        if (exit.callers - old.callers <= callers) continue;
+        times = exit.times - old.times;
+        callers = exit.callers - old.callers;
+    }
+    check_equal(times, std::uint64_t{6}, "ends at the native depth in three rounds");
+    check_equal(callers, std::uint64_t{6 * 256}, "the callers they took");
+    nvm::NativeExits exits;
+    exits[{4, 1}] = {9, 9};
+    exits[{2, 3}] = {1, 14};
+    exits[{7, 0}] = {5, 0};
+    exits[{5, 5}] = {2, 3};
+    check_equal(nvm::describe_native_exits(exits, 2),
+                std::string("tier: native code ended 1 times with 14 callers at function 2 block 3\n"
+                            "tier: native code ended 9 times with 9 callers at function 4 block 1\n"),
+                "the most callers come first, and an end without any is left out");
+}
+
 NEURA_TEST(tier3, native_code_that_goes_on_ends_where_a_limit_does) {
     const auto image = returns_image(environment);
     struct Case {

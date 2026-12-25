@@ -1121,15 +1121,7 @@ private:
             }
             PQclear(result);
         }
-        if (answers.status.ok()) return;
-        if (answers.at_statement()) affected.pop_back();
-        // The rest of the failed answer: a lost connection shows there.
-        Status ignored = answers.status;
-        while (!broken_) {
-            PGresult* rest = next(wait, ignored);
-            if (!rest) return;
-            PQclear(rest);
-        }
+        if (!answers.status.ok() && answers.at_statement()) affected.pop_back();
     }
 
     // The statements of a transaction in one segment: after one that fails,
@@ -1179,10 +1171,15 @@ private:
             // The reset stands behind a Sync of its own, as in
             // send_commit_and_reset().
             if (!queue_sync() ||
-                (commits && use_ == LeaseUse::Transaction && !(queue("DISCARD ALL") && queue_sync())))
-                return lost(trimmed(PQerrorMessage(connection_)));
-            flush_batch(answers, wait, result.affected);
-            read_answers(answers, wait, true, result.affected);
+                (commits && use_ == LeaseUse::Transaction && !(queue("DISCARD ALL") && queue_sync()))) {
+                // The server's error stays the answer when the connection
+                // ends behind it.
+                const Status gone = lost(trimmed(PQerrorMessage(connection_)));
+                if (answers.status.ok()) return gone;
+            } else {
+                flush_batch(answers, wait, result.affected);
+                read_answers(answers, wait, true, result.affected);
+            }
         }
         if (!answers.status.ok()) {
             // A transaction that never began: nothing may follow.

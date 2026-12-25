@@ -32,6 +32,7 @@ struct Region;
 }
 namespace tier3 {
 struct Program;
+struct WaitingGraphs;
 struct DispatchRecord;
 struct LoopSite;
 enum class Variant : std::uint8_t;
@@ -138,6 +139,10 @@ struct TierOptions {
     enum class Tier3 : std::uint8_t { Environment, Off, Interp, Native };
     Tier3 tier3 = Tier3::Environment;
     std::uint32_t native_after = 1000;
+    // The most IR instructions the specialized loop graphs of a cache may
+    // hold while they wait for their machine code (tier3::WaitingGraphs):
+    // about 256 bytes each.
+    std::uint64_t waiting_graph_instructions = std::uint64_t{1} << 15;
     // Whether tier 3's passes (tier3_passes.cpp) run on a built program;
     // NEURA_TIER3_PASSES=0 turns them off whatever this says. A test turns
     // them off to compare a run with and without.
@@ -685,6 +690,8 @@ private:
     std::unique_ptr<std::atomic<tier3::DispatchRecord*>[]> dispatch_records_;
     std::vector<std::unique_ptr<tier3::DispatchRecord[]>> dispatch_owned_;
     void make_dispatch_records(const tier2::Region& program);
+    // Shared with the programs, which hold it as long as a graph waits.
+    std::shared_ptr<tier3::WaitingGraphs> waiting_graphs_;
 #endif
     CompileObserver* compile_observer_ = nullptr;
     std::uint64_t native_lazy_entries_ = 0;

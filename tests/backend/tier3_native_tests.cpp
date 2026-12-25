@@ -21,6 +21,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <numeric>
 
 namespace neura::testing {
 namespace {
@@ -601,6 +602,52 @@ NEURA_TEST(tier3, a_loop_without_a_preflight_is_replaced_once_its_code_has_run_f
         check(soon ? replaced > 0 : replaced == 0, label + ": replaced only after a long run");
         check(soon || waiting > 0, label + ": an entry waits in its generic code");
     }
+}
+
+// The graphs that wait hold no more than the cache's limit, give back what
+// they held when they go, and an entry whose graph does not fit runs its
+// generic code.
+NEURA_TEST(tier3, graphs_that_wait_for_their_code_stay_within_the_limit) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-deferred.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const auto reference = run_at(image, 0, nullptr, {"2000"}, serial);
+    // What waits after two runs, and what the cache says it holds.
+    const auto waiting = [&](std::uint64_t limit, std::uint32_t after) {
+        auto options = machine_options();
+        options.native_after = after;
+        options.waiting_graph_instructions = limit;
+        nvm::TierCache cache(image, options);
+        const std::string label = "limit " + std::to_string(limit) + ", after " + std::to_string(after);
+        for (int run = 0; run < 2; ++run) check_same(run_at(image, 2, &cache, {"2000"}, serial), reference, label);
+        std::vector<std::uint64_t> graphs;
+        std::shared_ptr<t3::WaitingGraphs> held;
+        for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+            const auto* region = cache.program(f, 0).region;
+            if (!region) continue;
+            for (unsigned v = 0; v < t3::variant_count; ++v) {
+                const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+                if (!code || !code->lazy_entries) continue;
+                held = code->waiting_graphs;
+                for (std::size_t e = 0; e < code->entry_code.size(); ++e) {
+                    const auto& slot = code->lazy_entries[e];
+                    check_equal(slot.waiting.load(), slot.candidate != nullptr, label + ": only an entry with a graph waits");
+                    if (slot.candidate) graphs.push_back(slot.candidate->ir.insts.size());
+                }
+            }
+        }
+        const auto sum = std::accumulate(graphs.begin(), graphs.end(), std::uint64_t{0});
+        check(held != nullptr, label + ": native code with lazy entries");
+        check(sum <= limit, label + ": within the limit");
+        check_equal(held->held.load(), sum, label + ": what the waiting graphs hold");
+        return graphs;
+    };
+    const auto all = waiting(std::uint64_t{1} << 15, 5000);
+    check(!all.empty(), "a graph waits");
+    const auto sum = std::accumulate(all.begin(), all.end(), std::uint64_t{0});
+    check(waiting(sum - 1, 5000).size() < all.size(), "a graph over the limit is dropped");
+    check(waiting(0, 5000).empty(), "no graph waits without room");
+    waiting(std::uint64_t{1} << 15, 100);
 }
 
 NEURA_TEST(tier3_osr, specialised_heap_preheaders_replay_and_back_off) {

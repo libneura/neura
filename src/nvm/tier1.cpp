@@ -421,6 +421,7 @@ TierCache::TierCache(const nvr::Image& image, TierOptions options, lift::HintTab
             machine_code_off_ = available.error;
         } else {
             machine_code_ = true;
+            waiting_graphs_ = std::make_shared<tier3::WaitingGraphs>(options_.waiting_graph_instructions);
         }
         // The default is native tier 3 only where there is native code: a
         // platform without it runs as it did before tier 3, and says

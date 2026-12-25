@@ -32,9 +32,11 @@ enum class SqlOperation : std::uint32_t {
     OpenCursor = 9,
     Fetch = 10,
     CloseCursor = 11,
+    BeginWith = 12,
+    ExecuteBatch = 13,
 };
 
-inline constexpr std::uint32_t sql_operation_count = 11;
+inline constexpr std::uint32_t sql_operation_count = 13;
 
 // Two waits of neura.sql.acquire that also announce when the lease ends:
 // after its first statement (Pool.execute, query_one, query_page), or with
@@ -85,7 +87,14 @@ inline constexpr std::uint8_t bytes = 5;
 //                                                              see sql_acquire_for_statement
 // neura.sql.release(int64 connection) -> void
 // neura.sql.begin / commit / rollback(int64 connection) -> void
+// neura.sql.begin_with(int64 connection, int32 isolation, bool durable) -> void
+//                                                              isolation: 0 the database's default, 1 read
+//                                                              committed, 2 repeatable read, 3 serializable
 // neura.sql.execute(int64 connection, string sql, values) -> int64 affected rows
+// neura.sql.execute_batch(int64 connection, List<string> sqls, List<uint64> counts, values, bool commit)
+//     -> [List<uint64> affected rows, uint32 error, string detail]
+//     `values` holds the parameters of all statements, `counts` how many each one takes. A statement that
+//     fails is an answer, not a failed call: `affected` then ends before it, and `error` is not 0.
 // neura.sql.query(int64 connection, string sql, values, int32 limit)
 //     -> [List<string> columns, values, bool more]
 // neura.sql.open_cursor(int64 connection, string sql, values) -> [int64 cursor, List<string> columns]

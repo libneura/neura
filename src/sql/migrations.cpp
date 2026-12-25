@@ -96,7 +96,7 @@ Status migrate(Pool& pool, const std::vector<Migration>& migrations, bool apply,
         return failed(status, "cannot create neura_migrations");
     }
     for (;;) {
-        if (auto status = connection->begin(wait); !status.ok()) return failed(status, "cannot begin a migration");
+        if (auto status = connection->begin({}, wait); !status.ok()) return failed(status, "cannot begin a migration");
         struct Applied {
             std::int64_t version;
             std::string name;

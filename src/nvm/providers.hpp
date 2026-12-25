@@ -433,6 +433,9 @@ public:
 
 private:
     void add(HostSignature signature, FunctionService::Handler handler);
+    // A service that reads a value and calls nothing of the run
+    // (HostService::in_place).
+    void add_in_place(HostSignature signature, FunctionService::Handler handler);
     // Adds version 1 of an overlapping service, then version 2, the
     // cancellable form of the same service.
     void add_overlapping(HostSignature signature, FunctionService::Handler handler, FunctionService::Begin begin);

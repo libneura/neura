@@ -229,7 +229,9 @@
                         allowance = std::min(limit, total + (request_check_at_ - std::min(steps_, request_check_at_)));
                     }
                     if (outcome.deoptimized) {
-                        if (tier3_context_.reason != tier3::Reason::Budget || !clock_read_early()) break;
+                        // Beside a scheduler a Budget mostly ends at the
+                        // quantum, and the clock is read at tier 0's steps.
+                        if (tier3_tasks_ || tier3_context_.reason != tier3::Reason::Budget || !clock_read_early()) break;
                         allowance = std::min(limit, total + (request_check_at_ - steps_));
                     }
                     continue;

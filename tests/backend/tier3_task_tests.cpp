@@ -149,6 +149,7 @@ std::vector<std::uint64_t> sample(std::uint64_t first, std::uint64_t last, std::
 
 NEURA_TEST(tier3_tasks, tasks_in_native_code_match_tier_0_under_every_quantum) {
     const auto image = native_tasks(environment);
+    std::uint64_t continued = 0;
     for (const auto* mode : modes) {
         Subject subject{image, {mode}, mode};
         for (std::uint64_t quantum = 1; quantum <= 40; ++quantum) {
@@ -167,7 +168,13 @@ NEURA_TEST(tier3_tasks, tasks_in_native_code_match_tier_0_under_every_quantum) {
         }
         if (jit::native::supported()) {
             check(subject.machine.statistics().native.steps > 0, std::string(mode) + ": blocks ran in machine code");
+            continued += subject.machine.statistics().native.continued;
         }
+    }
+    // A return into a caller without an activation goes on in the caller's
+    // machine code, as it does in a run without tasks (tier3_go_on).
+    if (nvm::tier_ceiling() >= 2 && jit::native::supported()) {
+        check(continued > 0, "activations go on after a return without the dispatcher");
     }
 }
 

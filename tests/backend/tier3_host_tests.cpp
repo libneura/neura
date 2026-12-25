@@ -57,11 +57,14 @@ struct TestHost {
     // Called before each request is answered, with its number in the run; an
     // answer it gives replaces the service's.
     std::function<std::optional<HostCompletion>(std::uint64_t, const HostRequest&)> before;
+    bool overlapping;
     std::vector<HostRequest> requests;
     nvm::HostRegistry registry;
     std::vector<std::unique_ptr<nvm::FunctionService>> services;
 
-    TestHost() {
+    // With `overlaps`, services that a run with tasks starts without waiting;
+    // they answer at once all the same.
+    explicit TestHost(bool overlaps = false) : overlapping(overlaps) {
         const nvm::HostType error{Kind::Unsigned, 32};
         const nvm::HostType byte_list(Kind::List, std::vector<nvm::HostType>{{Kind::Unsigned, 8}});
         const nvm::HostType texts(Kind::List, std::vector<nvm::HostType>{{Kind::Text}});
@@ -92,16 +95,18 @@ struct TestHost {
     }
 
     void add(nvm::HostSignature signature, std::function<HostCompletion(std::uint64_t, const HostRequest&)> answer) {
-        services.push_back(std::make_unique<nvm::FunctionService>(
-            std::move(signature), [this, answer = std::move(answer)](const HostRequest& request) {
-                const std::uint64_t at = requests.size();
-                requests.push_back(request);
-                requests.back().callbacks = nullptr;
-                if (before) {
-                    if (auto replaced = before(at, request)) return *replaced;
-                }
-                return answer(at, request);
-            }));
+        const nvm::FunctionService::Handler handler = [this, answer = std::move(answer)](const HostRequest& request) {
+            const std::uint64_t at = requests.size();
+            requests.push_back(request);
+            requests.back().callbacks = nullptr;
+            if (before) {
+                if (auto replaced = before(at, request)) return *replaced;
+            }
+            return answer(at, request);
+        };
+        services.push_back(overlapping
+            ? std::make_unique<nvm::FunctionService>(std::move(signature), handler, handler, false)
+            : std::make_unique<nvm::FunctionService>(std::move(signature), handler));
         registry.add(*services.back());
     }
 
@@ -131,8 +136,9 @@ using Runner = std::function<nvm::RunResult(const nvr::Image&, const nvm::Bindin
                                             const nvm::RunLimits&)>;
 
 struct Bench {
-    explicit Bench(nvr::Image source) : image(std::move(source)), native(image, eager(nvm::TierOptions::Tier3::Native)),
-                                        interpreted(image, eager(nvm::TierOptions::Tier3::Interp)) {}
+    explicit Bench(nvr::Image source, bool overlapping = false)
+        : image(std::move(source)), native(image, eager(nvm::TierOptions::Tier3::Native)),
+          interpreted(image, eager(nvm::TierOptions::Tier3::Interp)), host(overlapping) {}
 
     nvr::Image image;
     nvm::TierCache native;
@@ -195,7 +201,8 @@ struct Bench {
 // The program of tests/backend/fixtures/native-host. Its services are declared in
 // a library module, which only a trusted library tree may hold: a copy of the
 // standard library with one more module.
-nvr::Image native_host(const Environment& environment, bool optimize = true, const char* source = "main.nra") {
+nvr::Image native_host(const Environment& environment, bool optimize = true, const char* source = "main.nra",
+                       bool source_map = true) {
     const auto fixtures = backend_dir(environment) / "fixtures" / "native-host";
     const auto library = fs::temp_directory_path() / ("neura-native-host-" + std::to_string(::getpid()));
     fs::remove_all(library);
@@ -207,6 +214,7 @@ nvr::Image native_host(const Environment& environment, bool optimize = true, con
     fs::remove_all(library);
     backend::BuildOptions options;
     options.optimize = optimize;
+    options.source_map = source_map;
     return nvr::load(nvr::encode(backend::build(std::move(program), options).image));
 }
 
@@ -246,24 +254,209 @@ NEURA_TEST(tier3, host_requests_served_in_place_are_the_requests_that_leave) {
     }
 }
 
-// A task's request parks it: the scheduler decides what runs meanwhile.
-NEURA_TEST(tier3, host_requests_of_tasks_are_not_served_in_place) {
+// Requests of tasks are served in place too, and change nothing the scheduler
+// decides: the same turns, counts and outcomes at every quantum.
+NEURA_TEST(tier3, host_requests_of_tasks_are_served_in_place) {
     Bench bench(native_host(environment, true, "tasks.nra"));
     bench.warm();
-    for (const std::uint64_t quantum : {1, 2, 3, 7, 1'024}) {
-        const auto ended = bench.compare("tasks with quantum " + std::to_string(quantum),
-                                         [&](nvm::RunLimits& limits) { limits.task_quantum = quantum; });
+    check_equal(bench.served(), std::uint64_t{0}, "nothing is served in place without in_place()");
+    // The runner a server keeps, which takes no arguments.
+    nvm::ReusableRunner runner;
+    const Runner kept = [&](const nvr::Image& image, const nvm::Bindings& bindings, std::span<const std::string>,
+                            const nvm::RunLimits& limits) { return runner.run(image, bindings, limits); };
+    for (const std::uint64_t quantum : {1, 2, 3, 7, 40, 1'024}) {
+        const auto limited = [&](nvm::RunLimits& limits) { limits.task_quantum = quantum; };
+        const auto label = "quantum " + std::to_string(quantum);
+        const auto ended = bench.compare("tasks with " + label, limited);
         check(ended.result.completed && ended.result.peak_tasks == 3, "the tasks end");
         check_equal(ended.requests.size(), 3 * (bench.rounds + 4) + 1, "every request is made");
-        // The runner a server keeps, which takes no arguments.
-        const auto kept = [](const nvr::Image& image, const nvm::Bindings& bindings, std::span<const std::string>,
-                             const nvm::RunLimits& limits) {
-            nvm::ReusableRunner runner;
-            return runner.run(image, bindings, limits);
+        for (const auto& request : ended.requests) check_equal(request.now, std::int64_t{0}, "no clock reading");
+        const auto reference = bench.run(0, nullptr, false, limited, kept);
+        for (int i = 0; i < 3; ++i) {
+            const auto before = bench.served();
+            check_same(bench.run(2, &bench.native, i != 1, limited, kept), reference, "a reusable runner with " + label);
+            if (native_runs()) check_equal(bench.served() != before, i != 1, "served in place when allowed, " + label);
+        }
+    }
+    if (!native_runs()) return;
+    const auto before = bench.served();
+    const auto requests = bench.run(2, &bench.native, true).requests.size();
+    check((bench.served() - before) * 10 >= requests * 7,
+          "most requests are served in place: " + std::to_string(bench.served() - before) + " of " + std::to_string(requests));
+}
+
+NEURA_TEST(tier3, host_requests_of_tasks_served_in_place_end_where_a_limit_does) {
+    Bench bench(native_host(environment, true, "tasks.nra"));
+    bench.warm();
+    bench.rounds = 1;
+    const auto whole = bench.compare("no limit");
+    for (const std::uint64_t quantum : {1, 5, 1'024}) {
+        const auto label = ", quantum " + std::to_string(quantum);
+        const auto with = [&](const Adjust& adjust) {
+            return [quantum, adjust](nvm::RunLimits& limits) {
+                limits.task_quantum = quantum;
+                adjust(limits);
+            };
         };
-        const auto limited = [&](nvm::RunLimits& limits) { limits.task_quantum = quantum; };
-        check_same(bench.run(2, &bench.native, true, limited, kept), bench.run(0, nullptr, false, limited, kept),
-                   "a reusable runner with quantum " + std::to_string(quantum));
+        for (std::uint64_t steps = 1; steps <= whole.result.steps + 1; steps += 1 + steps / 60) {
+            bench.compare(std::to_string(steps) + " steps" + label, with([&](nvm::RunLimits& limits) { limits.max_steps = steps; }));
+        }
+        for (std::uint64_t cells = 1; cells <= whole.result.peak_heap_cells + 1; cells += 1 + cells / 40) {
+            bench.compare(std::to_string(cells) + " cells" + label, with([&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; }));
+        }
+        for (std::uint64_t handles = 1; handles <= 200; handles += 1 + handles / 30) {
+            bench.compare(std::to_string(handles) + " handles" + label, with([&](nvm::RunLimits& limits) { limits.max_handles = handles; }));
+        }
+        for (std::uint64_t frames = 1; frames <= 6; ++frames) {
+            bench.compare(std::to_string(frames) + " frames" + label, with([&](nvm::RunLimits& limits) { limits.max_frames = frames; }));
+        }
+        for (const std::uint64_t window : {1, 16, 64, 4096}) {
+            bench.compare("window " + std::to_string(window) + label, with([&](nvm::RunLimits& limits) { limits.soft_heap_window = window; }));
+        }
+    }
+}
+
+NEURA_TEST(tier3, host_requests_of_tasks_served_in_place_stop_and_fail_as_the_reference_does) {
+    Bench bench(native_host(environment, true, "tasks.nra"));
+    std::atomic<bool> cancelled{false};
+    bench.warm();
+    bench.rounds = 1;
+    bench.prepare = [&] { cancelled = false; };
+    const Adjust watched = [&](nvm::RunLimits& limits) { limits.request_cancelled = &cancelled; };
+    const auto count = bench.compare("watched", watched).requests.size();
+    for (std::uint64_t at = 0; at < count; ++at) {
+        const auto name = " request " + std::to_string(at);
+        const auto answer = [&](std::function<std::optional<HostCompletion>()> act) {
+            bench.host.before = [at, act = std::move(act)](std::uint64_t request, const HostRequest&) {
+                return request == at ? act() : std::optional<HostCompletion>{};
+            };
+        };
+        answer([&] { cancelled = true; return std::nullopt; });
+        const auto stopped = bench.compare("cancelled in" + name, watched);
+        check_equal(stopped.error, std::string("request cancelled"), "the run stops");
+        check_equal(stopped.requests.size(), at + 1, "no request after the one that cancelled");
+        answer([]() -> std::optional<HostCompletion> { throw std::runtime_error("the service failed"); });
+        check_equal(bench.compare("a failure in" + name).error, std::string("the service failed"), "the run fails");
+        answer([] { std::fesetround(FE_UPWARD); return std::nullopt; });
+        bench.compare("rounding changed in" + name);
+        answer([] { return HostCompletion::ok(text("bytes")); });
+        const auto refused = bench.compare("a refused answer to" + name);
+        check(!refused.result.completed && refused.result.trap.kind == nvm::TrapKind::InvalidCompletion, "it traps");
+        answer([] { return HostCompletion::terminate(5); });
+        bench.compare("an exit in" + name);
+    }
+}
+
+// A dump asked for while a request is answered is written before the task
+// goes on, and names the same tasks, blocks and slots.
+NEURA_TEST(tier3, host_requests_of_tasks_served_in_place_answer_a_dump_request) {
+    // Without a source map a dump names blocks by number: a request and the
+    // block after it stand on one source line.
+    for (const bool source_map : {true, false}) {
+        Bench bench(native_host(environment, true, "tasks.nra", source_map));
+        bench.warm();
+        std::vector<std::pair<std::size_t, std::string>> dumps;
+        nvm::TaskDumpRequest dump;
+        dump.write = [&](const std::string& written) { dumps.emplace_back(bench.host.requests.size(), written); };
+        bench.host.before = [&](std::uint64_t request, const HostRequest&) -> std::optional<HostCompletion> {
+            if (request % 4 == 1) dump.requested = true;
+            return std::nullopt;
+        };
+        for (const std::uint64_t quantum : {1, 3, 1'024}) {
+            const auto with_dumps = [&](nvm::RunLimits& limits) {
+                limits.task_dump = &dump;
+                limits.task_quantum = quantum;
+            };
+            const auto reference = bench.run(0, nullptr, false, with_dumps);
+            const auto expected = std::exchange(dumps, {});
+            check(expected.size() > 5, "dumps were written");
+            for (auto* cache : {&bench.native, &bench.interpreted}) {
+                const auto served = bench.served();
+                check_same(bench.run(2, cache, true, with_dumps), reference, "with dump requests");
+                const auto actual = std::exchange(dumps, {});
+                check_equal(actual.size(), expected.size(), "every dump is written");
+                for (std::size_t i = 0; i < std::min(actual.size(), expected.size()); ++i) {
+                    check_equal(actual[i].first, expected[i].first, "a dump before the next request");
+                    check_equal(actual[i].second, expected[i].second, "what the dump says");
+                }
+                if (cache == &bench.native && native_runs()) check(bench.served() > served, "requests were served in place");
+            }
+        }
+        // A run cancelled in a request that a dump was asked for in writes the
+        // dump and stops there, before any limit the program reaches next.
+        std::atomic<bool> cancelled{false};
+        bench.prepare = [&] { cancelled = false; };
+        bench.rounds = 1;
+        const auto whole = bench.run(0, nullptr, false);
+        for (std::size_t at = 0; at + 1 < whole.requests.size(); ++at) {
+            bench.host.before = [&](std::uint64_t request, const HostRequest&) -> std::optional<HostCompletion> {
+                if (request == at) cancelled = dump.requested = true;
+                return std::nullopt;
+            };
+            for (std::uint64_t cells = 1; cells <= whole.result.peak_heap_cells; cells += 1 + cells / 25) {
+                const auto label = "a dump and an end in request " + std::to_string(at) + ", " + std::to_string(cells) + " cells";
+                bench.compare(label, [&](nvm::RunLimits& limits) {
+                    limits.task_dump = &dump;
+                    limits.request_cancelled = &cancelled;
+                    limits.max_heap_cells = cells;
+                });
+            }
+        }
+    }
+}
+
+// After a request of a task the clock is read again as soon as after one
+// that left: a deadline that passed meanwhile stops the run within the
+// interval between two reads, not at the next request.
+NEURA_TEST(tier3, a_task_reads_the_clock_soon_after_a_host_request_served_in_place) {
+    Bench bench(native_host(environment, true, "late-task.nra"));
+    const std::atomic<bool> cancelled{false};
+    const auto now = [] {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    };
+    const auto steps = [&] { return bench.native.statistics().native.steps; };
+    bench.rounds = 6;
+    bench.warm();
+    std::int64_t deadline = 0;
+    const Adjust watched = [&](nvm::RunLimits& limits) {
+        limits.request_cancelled = &cancelled;
+        limits.request_deadline = deadline = now() + 400'000'000;
+    };
+    const auto before = steps();
+    const auto whole = bench.compare("in time", [&](nvm::RunLimits& limits) { limits.request_cancelled = &cancelled; });
+    check(whole.result.completed && whole.requests.size() == bench.rounds + 1, "the program ends");
+    const auto round = whole.result.steps / bench.rounds;
+    check(round > 4 * 1024, "a round is longer than the interval");
+    if (native_runs()) check(steps() - before > whole.result.steps, "the rounds are native code");
+    for (const std::uint64_t at : {1, 2, 4}) {
+        // Late in one request, without the reads between the others.
+        bench.host.before = [&](std::uint64_t request, const HostRequest&) -> std::optional<HostCompletion> {
+            while (request == at && now() <= deadline) {}
+            return std::nullopt;
+        };
+        const auto name = "late in request " + std::to_string(at);
+        for (const bool in_place : {false, true}) {
+            const auto start = steps();
+            const auto ended = bench.run(2, &bench.native, in_place, watched);
+            check_equal(ended.error, std::string("request deadline passed"), name + ": the run stops");
+            check_equal(ended.requests.size(), at + 1, name + ": requests");
+            check(steps() - start <= round * at + 1024 + 256, name + ": it stops soon, after " +
+                      std::to_string(steps() - start) + " steps of rounds of " + std::to_string(round));
+        }
+    }
+}
+
+// A service that overlaps parks its task, whatever it says of in_place().
+NEURA_TEST(tier3, overlapping_host_requests_of_tasks_leave_native_code) {
+    Bench bench(native_host(environment, true, "tasks.nra"), true);
+    bench.warm();
+    for (const std::uint64_t quantum : {1, 7, 1'024}) {
+        const auto ended = bench.compare("overlapping, quantum " + std::to_string(quantum),
+                                         [&](nvm::RunLimits& limits) { limits.task_quantum = quantum; });
+        check(ended.result.completed && ended.result.peak_tasks == 3, "the tasks end");
+        // Each task asks "round 0", "round 1", ...: a parked task lets the
+        // others ask before it goes on.
+        check(ended.requests.at(1).arguments.at(0).bytes == "round 0", "a request parks its task");
     }
     check_equal(bench.served(), std::uint64_t{0}, "none is served in place");
     if (native_runs()) check(bench.native.statistics().native.steps > 0, "the tasks run in native code");

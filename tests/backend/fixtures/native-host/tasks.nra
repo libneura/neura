@@ -1,7 +1,7 @@
-// Host requests of tasks (docs/runtime/NVM.md, "Tier 3 with tasks"): a
-// request parks its task and the scheduler goes on with another, so none is
-// served from inside native code, whatever the service allows. Each of the
-// three makes four requests and one for each argument.
+// Host requests of tasks (docs/runtime/NVM.md, "Tier 3 with tasks"). Each of
+// the three makes four requests and one for each argument. One whose service
+// overlaps parks its task and the scheduler goes on with another; any other
+// may be served from inside native code.
 import Std.Probe.NativeHost as native;
 import Std.Program as program;
 

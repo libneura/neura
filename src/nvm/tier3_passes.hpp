@@ -73,6 +73,7 @@ void for_each_operand_position(const Inst& in, Visit&& visit) {
     case Op::AllocObject:
     case Op::Append:
     case Op::FastOp:
+    case Op::TextRun:
     case Op::Return:
         for (std::uint32_t i = 0; i < in.count; ++i) visit(operand_slots + i);
         break;
@@ -144,6 +145,19 @@ void drop_call_cells(Function& f);
 // Counted loops whose turns run against a bound in place of a Budget
 // (tier3_chunk.cpp): the last pass before compute_budgets.
 bool chunk_counted_loops(Function& f, Counts& counts);
+// Rewrites `in` into a constant of its own type, keeping its place and id.
+void make_constant(Inst& in, std::uint64_t bits);
+// Paths that decide a branch before they join sent on to the successor it
+// takes (tier3_rotate.cpp).
+bool thread_branches(Function& f, Counts& counts);
+// Blocks of pure operations joined to their only predecessor, when it goes
+// nowhere else (tier3_rotate.cpp).
+bool merge_blocks(Function& f, Counts& counts);
+// What a branch decided, as the constant that a phi gets on the way taken.
+bool imply_tests(Function& f, Counts& counts);
+// Loops that test at their head made to test at their end (tier3_rotate.cpp):
+// after every pass that looks for a Budget at a loop's head.
+bool invert_loops(Function& f, Counts& counts);
 // The shift of a LoopBound whose loop runs at most `turn` blocks between two
 // arrivals at its head: the least s of at least 1 with 2^s >= turn.
 inline std::uint32_t chunk_shift(std::uint64_t turn) {

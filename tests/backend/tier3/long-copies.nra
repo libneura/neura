@@ -1,0 +1,34 @@
+// A copy loop of a text (docs/runtime/NVM.md, "Copy loops") whose turns cost
+// more steps than a request has between two clock readings. A program with
+// tasks reads the clock elsewhere, so this one spawns none, unlike
+// copy-loops.nra. The argument is the length of the text.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tier3LongCopies = module:program.Entry (
+    let copy = func(out: List<uint8>, text: string, end: int32) {
+        let i = 0;
+        while (i < end) {
+            out.append(text.byte_at(i));
+            i += 1;
+        }
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last length = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let text = "abcdefghijklmnopqrstuvwxyz0123456789";
+        while (text.byte_length < length) {
+            text = text + text;
+        }
+        let total: int64 = 0;
+        for (let round = 0; round < 20; round++) {
+            last out: List<uint8> = new;
+            copy(out, text, length);
+            total = total * 31 % 1000003 + (out[length - 1] as int64) + (out.length as int64);
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -276,15 +276,28 @@ class FunctionService final : public HostService {
 public:
     using Handler = std::function<HostCompletion(const HostRequest&)>;
     using Begin = std::function<std::variant<HostCompletion, PendingOperation>(const HostRequest&)>;
+    // Writes the answer over an earlier one (HostService::answer).
+    using Filler = std::function<void(const HostRequest&, HostCompletion&)>;
     FunctionService(HostSignature signature, Handler handler)
         : signature_(std::move(signature)), handler_(std::move(handler)) {}
+    FunctionService(HostSignature signature, Filler filler)
+        : signature_(std::move(signature)), filler_(std::move(filler)) {}
     // An overlapping service: `handler` serves it when it is called without
     // tasks around (it may block), and `begin` starts it without blocking.
     FunctionService(HostSignature signature, Handler handler, Begin begin, bool cancellable)
         : signature_(std::move(signature)), handler_(std::move(handler)), begin_(std::move(begin)),
           cancellable_(cancellable) {}
     const HostSignature& signature() const override { return signature_; }
-    HostCompletion invoke(const HostRequest& request) override { return handler_(request); }
+    HostCompletion invoke(const HostRequest& request) override {
+        if (!filler_) return handler_(request);
+        HostCompletion completion;
+        filler_(request, completion);
+        return completion;
+    }
+    void answer(const HostRequest& request, HostCompletion& completion) override {
+        if (filler_) filler_(request, completion);
+        else completion = handler_(request);
+    }
     bool overlapping() const override { return static_cast<bool>(begin_); }
     bool cancellable() const override { return begin_ && cancellable_; }
     std::variant<HostCompletion, PendingOperation> begin(const HostRequest& request) override {
@@ -301,6 +314,7 @@ private:
     friend class StandardServices; // Attach the resolver before binding an execution.
     HostSignature signature_;
     Handler handler_;
+    Filler filler_; // Instead of handler_.
     Begin begin_;
     bool cancellable_ = false;
     BackgroundWork* background_ = nullptr;

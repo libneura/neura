@@ -6,17 +6,24 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cerrno>
 #include <condition_variable>
 #include <deque>
 #include <exception>
 #include <iterator>
 #include <list>
+#include <map>
 #include <mutex>
+#include <new>
 #include <optional>
+#include <set>
+#include <span>
 #include <pthread.h>
+#include <span>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
+#include <sys/mman.h>
 #include <system_error>
 #include <thread>
 #include <unordered_map>
@@ -56,6 +63,7 @@ private:
 
 struct Client;
 struct Connection;
+struct Exchange;
 struct Loop;
 
 // What a run asks of the reactor.
@@ -74,9 +82,9 @@ protected:
 // `left`) and for the loop's owner while it is suspended.
 class Run final : public platform::BlockingHook {
 public:
-    enum class Wait : std::uint8_t { None, Descriptor, Unpark };
+    enum class Wait : std::uint8_t { None, Descriptor, Several, Unpark };
 
-    explicit Run(Connection& connection) : connection_(connection) {}
+    explicit Run(Exchange& exchange) : exchange_(exchange) {}
 
     void before_blocking() noexcept override {
         stays_ = true;
@@ -84,9 +92,15 @@ public:
     }
     platform::Waited wait_descriptor(int number, short wanted, Clock::time_point until) noexcept override {
         if (stack == nullptr || stays_) return platform::Waited::NotHere;
-        descriptor = number;
-        events = wanted;
+        single = {number, wanted};
+        descriptors = {&single, 1};
         return suspend(Wait::Descriptor, until);
+    }
+    platform::Waited wait_descriptors(std::span<const platform::DescriptorWait> waits,
+                                      Clock::time_point until) noexcept override {
+        if (stack == nullptr || stays_) return platform::Waited::NotHere;
+        descriptors = waits; // On the request's stack, which keeps them.
+        return suspend(Wait::Several, until);
     }
     bool prepare_park() noexcept override {
         if (stack == nullptr || stays_) return false;
@@ -124,8 +138,8 @@ public:
     bool left = false; // The loop has been given away.
     // What a suspended request waits for, and how that ended.
     Wait wait = Wait::None;
-    int descriptor = -1;
-    short events = 0;
+    platform::DescriptorWait single;
+    std::span<const platform::DescriptorWait> descriptors; // Of a wait for descriptors.
     Clock::time_point until{};
     platform::Waited ended = platform::Waited::NotHere;
     bool listed = false; // In the loop's `suspended` or `parked`, by `wait`.
@@ -141,14 +155,150 @@ private:
         return ended;
     }
 
-    Connection& connection_;
+    Exchange& exchange_;
     std::atomic<Unparked> state_{Unparked::No};
     bool stays_ = false; // On its thread, to its end.
 };
 
+// What a connection needs from the first byte of a head to the end of its
+// response, and the bulk of its memory. A connection borrows one of its loop's
+// (ExchangePool) when bytes come, and gives it back once it has been idle for
+// a while: a busy one keeps it from request to request.
+struct Exchange {
+    Exchange(const Reactor::Handler& handler, const ConnectionLimits& limits, Clock::time_point now);
+
+    Connection* connection = nullptr;
+    const Responder respond;
+    Run run{*this};
+    ConnectionSession session; // Last: it ends with its input buffer, of which most requests touch little.
+};
+
+// The memory of a reactor's exchanges, mapped in blocks. Not from malloc: a
+// loop changes its thread, so the exchanges of each burst would come from
+// another of its arenas, and an arena keeps what it has. Here what is given
+// back returns to the system at once.
+class ExchangeStore {
+public:
+    ExchangeStore() = default;
+    ExchangeStore(const ExchangeStore&) = delete;
+    ExchangeStore& operator=(const ExchangeStore&) = delete;
+    ~ExchangeStore() {
+        for (const auto& [start, block] : blocks_) (void)::munmap(start, block_size);
+    }
+
+    struct Delete {
+        ExchangeStore* store = nullptr;
+        void operator()(Exchange* exchange) const noexcept { store->free({&exchange, 1}); }
+    };
+    using Pointer = std::unique_ptr<Exchange, Delete>;
+
+    template <typename... Arguments>
+    Pointer make(Arguments&&... arguments) {
+        void* slot = take();
+        try {
+            return Pointer(::new (slot) Exchange(std::forward<Arguments>(arguments)...), Delete{this});
+        } catch (...) {
+            std::lock_guard lock(mutex_);
+            give_back({&slot, 1});
+            throw;
+        }
+    }
+
+    // Together, neighbours cost one system call. Meanwhile other threads can
+    // wait for the process's address space: hence only a few at once.
+    void free(std::span<Exchange* const> exchanges) noexcept {
+        std::array<void*, at_once> slots;
+        while (!exchanges.empty()) {
+            const auto count = std::min(exchanges.size(), slots.size());
+            for (std::size_t i = 0; i < count; ++i) {
+                exchanges[i]->~Exchange();
+                slots[i] = exchanges[i];
+            }
+            std::lock_guard lock(mutex_);
+            give_back(std::span(slots).first(count));
+            exchanges = exchanges.subspan(count);
+        }
+    }
+
+    static constexpr std::size_t at_once = 16;
+
+private:
+    static constexpr std::size_t slots_per_block = 64;
+    // Whole pages for each, so that one can be given back alone.
+    static std::size_t page() {
+        static const auto size = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+        return size;
+    }
+    const std::size_t slot_size = (sizeof(Exchange) + page() - 1) / page() * page();
+    const std::size_t block_size = slot_size * slots_per_block;
+
+    void* take() {
+        std::lock_guard lock(mutex_);
+        if (with_space_.empty()) {
+            void* start = ::mmap(nullptr, block_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            if (start == MAP_FAILED) throw std::bad_alloc();
+            // A huge page would hold the unused parts of the buffers.
+            (void)::madvise(start, block_size, MADV_NOHUGEPAGE);
+            try {
+                blocks_.try_emplace(static_cast<char*>(start));
+                with_space_.insert(static_cast<char*>(start));
+            } catch (...) {
+                blocks_.erase(static_cast<char*>(start));
+                (void)::munmap(start, block_size);
+                throw;
+            }
+        }
+        // The lowest first, so that the others empty.
+        char* const start = *with_space_.begin();
+        auto& block = blocks_.find(start)->second;
+        const auto index = static_cast<std::size_t>(std::countr_one(block.used));
+        block.used |= std::uint64_t{1} << index;
+        if (~block.used == 0) block.full = with_space_.extract(with_space_.begin());
+        return start + index * slot_size;
+    }
+
+    // Reorders `slots`. Holds the mutex.
+    void give_back(std::span<void*> slots) noexcept {
+        std::ranges::sort(slots, std::less<>());
+        while (!slots.empty()) {
+            const auto at = std::prev(blocks_.upper_bound(static_cast<char*>(slots.front())));
+            char* const start = at->first;
+            auto& block = at->second;
+            std::uint64_t freed = 0;
+            while (!slots.empty() && static_cast<char*>(slots.front()) < start + block_size) {
+                freed |= std::uint64_t{1} << (static_cast<std::size_t>(static_cast<char*>(slots.front()) - start) / slot_size);
+                slots = slots.subspan(1);
+            }
+            block.used &= ~freed;
+            if (!block.full.empty()) with_space_.insert(std::move(block.full)); // Allocates nothing.
+            // Unmapping can fail where it would split a mapping; the block then stays, without its pages.
+            if (block.used == 0 && ::munmap(start, block_size) == 0) {
+                with_space_.erase(start);
+                blocks_.erase(at);
+                continue;
+            }
+            while (freed != 0) {
+                const auto first = static_cast<std::size_t>(std::countr_zero(freed));
+                const auto count = static_cast<std::size_t>(std::countr_one(freed >> first));
+                (void)::madvise(start + first * slot_size, count * slot_size, MADV_DONTNEED);
+                freed &= count == slots_per_block ? 0 : ~(((std::uint64_t{1} << count) - 1) << first);
+            }
+        }
+    }
+
+    std::mutex mutex_;
+    struct Block {
+        std::uint64_t used = 0; // A bit for each slot.
+        std::set<char*>::node_type full; // Its entry of with_space_, while it has none to give.
+    };
+    std::map<char*, Block> blocks_; // By start.
+    std::set<char*> with_space_;    // The starts of those with a free slot.
+};
+
 struct Connection final : Admission::Waiter {
     enum class State {
-        Idle,      // Waiting for (the rest of) a head: in `idle`, until the head's deadline.
+        Idle,      // Waiting for (the rest of) a head: in `idle`, until the head's deadline. Without an exchange
+                   // after a while without a byte of it, like one that lingers; all others have one.
         Waiting,   // For an S-1 slot: in `waiting`, until its host's time for that ends.
         Queued,    // A request can run or be refused: in `ready`.
         Running,   // A thread serves it. The loop touches nothing but `registered`.
@@ -157,23 +307,16 @@ struct Connection final : Admission::Waiter {
         Lingering, // Its last response is written: in `lingering`, reads are discarded.
     };
 
-    Connection(AcceptedConnection from, const Reactor::Handler& handler, Clock::time_point now)
-        : accepted(std::move(from)), peer(accepted.peer_address()), stream(accepted.release_socket()),
-          session(accepted.limits(), now),
-          respond([this, &handler](const RequestHead& head, RequestBody& body, ResponseWriter& writer,
-                                   Clock::time_point deadline) {
-              received = false;
-              handler(head, body, writer, deadline, peer, std::exchange(verdict, Admission::Verdict::Handler));
-          }) {}
+    Connection(AcceptedConnection from, Clock::time_point now)
+        : accepted(std::move(from)), peer(accepted.peer()), stream(accepted.release_socket()),
+          due(now + accepted.limits().head_timeout) {}
 
     void decided(Admission::Verdict given) noexcept override;
 
     AcceptedConnection accepted; // Destroyed last: the S-4 slot outlives the socket.
-    const std::string peer;
+    const std::string& peer; // Of `accepted`.
     ReactorStream stream;
-    ConnectionSession session;
-    const Responder respond;
-    Run run{*this};
+    ExchangeStore::Pointer exchange; // Attached and detached by the loop's owner.
 
     // Written by the thread that serves a request, read by the loop's owner
     // once it has the connection back.
@@ -190,11 +333,147 @@ struct Connection final : Admission::Waiter {
     bool rejected = false;
     bool body_missing = false;   // While queued: no byte of the request's body has been received.
     bool registered = false;     // With the loop's epoll descriptor.
-    Clock::time_point due{};     // The end of the wait, while in a list.
+    Clock::time_point due;       // The end of the wait, while in a list; until the first, that of the wait for a head.
     Clock::time_point ready_at{}; // When the queued head was complete: S-8 runs from here.
     std::size_t linger_left = 0;
+    std::size_t lent_at = 0; // With an exchange: its place in the pool's `lent_`.
     Connection* previous = nullptr; // In the one list it is in.
     Connection* next = nullptr;
+};
+
+Exchange::Exchange(const Reactor::Handler& handler, const ConnectionLimits& limits, Clock::time_point now)
+    : respond([this, &handler](const RequestHead& head, RequestBody& body, ResponseWriter& writer,
+                               Clock::time_point deadline) {
+          auto& served = *connection;
+          served.received = false;
+          handler(head, body, writer, deadline, served.peer,
+                  std::exchange(served.verdict, Admission::Verdict::Handler));
+      }),
+      session(limits, now) {}
+
+// The exchanges of one loop: those lent to its connections, and the spare
+// ones, the warmest last. Of these a few stay, and the others are freed once
+// none has been needed for a while.
+class ExchangePool {
+public:
+    explicit ExchangePool(ExchangeStore& store) : store_(store) {}
+    ~ExchangePool() {
+        while (!spare_.empty()) free_first(std::min(spare_.size(), ExchangeStore::at_once));
+    }
+
+    // For `connection`, whose next head's deadline is `due`: nothing of the
+    // exchange's earlier connections is left to read in it.
+    void attach(Connection& connection, const Reactor::Handler& handler) {
+        const auto& limits = connection.accepted.limits();
+        const auto started = connection.due - limits.head_timeout;
+        if (spare_.empty()) {
+            auto made = store_.make(handler, limits, started);
+            add(connection);
+            connection.exchange = std::move(made);
+            count(1);
+        } else {
+            add(connection);
+            connection.exchange = std::move(spare_.back());
+            spare_.pop_back();
+            least_ = std::min(least_, spare_.size());
+            connection.exchange->session.restart(limits, started);
+        }
+        connection.exchange->connection = &connection;
+    }
+    void detach(Connection& connection) {
+        if (connection.exchange == nullptr) return;
+        leave(connection);
+        connection.exchange->connection = nullptr;
+        spare_.push_back(std::move(connection.exchange));
+    }
+
+    // For a connection that comes from another loop, or goes to one, with its exchange.
+    void add(Connection& connection) {
+        idle_ = true; // Until trim() has looked.
+        connection.lent_at = lent_.size();
+        lent_.push_back(&connection);
+    }
+    void leave(Connection& connection) noexcept {
+        lent_.back()->lent_at = connection.lent_at;
+        lent_[connection.lent_at] = lent_.back();
+        lent_.pop_back();
+    }
+
+    // A connection with an exchange waits for a head again.
+    void idles() { idle_ = true; }
+
+    // Made here less freed here; an exchange can move to another loop with its
+    // connection, so only the sum over the loops means something.
+    std::ptrdiff_t made() const { return made_.load(std::memory_order_relaxed); }
+
+    // When trim() has something to do, or never.
+    Clock::time_point due() const {
+        return idle_ || unseen_ != 0 || spare_.size() > kept ? trim_at_ : Clock::time_point::max();
+    }
+    // At each look, takes back what idle connections have, and frees what has
+    // been spare since the last. A few at a time, with pauses: other requests
+    // wait for each part, those of other loops too where they need the
+    // address space.
+    void trim(Clock::time_point now) {
+        if (now >= trim_at_) trim_now(now);
+    }
+
+private:
+    static constexpr std::size_t kept = 16;
+    static constexpr std::chrono::milliseconds interval{100};
+    static constexpr std::chrono::milliseconds pause{1};
+    static constexpr std::size_t looked_at_once = 256;
+
+    // Seldom, so not a part of the loop, which would call other things instead.
+    [[gnu::noinline]] void trim_now(Clock::time_point now) {
+        if (excess_ == 0 && unseen_ == 0) {
+            // Those at the front have lain there since the last look.
+            excess_ = spare_.size() > kept ? std::min(least_, spare_.size() - kept) : 0;
+            least_ = spare_.size();
+            unseen_ = lent_.size();
+            idle_ = false;
+        }
+        // From the back: detach() fills a gap with the last, which has been seen.
+        unseen_ = std::min(unseen_, lent_.size());
+        for (auto left = std::min(unseen_, looked_at_once); left != 0; --left) {
+            auto& connection = *lent_[--unseen_];
+            if (connection.state != Connection::State::Idle || !connection.exchange->session.untouched()) continue;
+            if (connection.due - connection.accepted.limits().head_timeout + interval <= now) {
+                detach(connection);
+            } else {
+                idle_ = true; // For the next look.
+            }
+        }
+        // Some of them may have been lent since the look.
+        excess_ = std::min({excess_, least_, spare_.size() > kept ? spare_.size() - kept : 0});
+        const auto part = std::min(excess_, ExchangeStore::at_once);
+        if (part != 0) {
+            free_first(part);
+            count(-static_cast<std::ptrdiff_t>(part));
+            excess_ -= part;
+            least_ = std::min(least_, spare_.size());
+        }
+        trim_at_ = now + (excess_ != 0 || unseen_ != 0 ? pause : interval);
+    }
+
+    void count(std::ptrdiff_t change) { made_.store(made() + change, std::memory_order_relaxed); }
+
+    void free_first(std::size_t number) noexcept {
+        std::array<Exchange*, ExchangeStore::at_once> exchanges;
+        for (std::size_t i = 0; i < number; ++i) exchanges[i] = spare_[i].release();
+        spare_.erase(spare_.begin(), spare_.begin() + static_cast<std::ptrdiff_t>(number));
+        store_.free(std::span(exchanges).first(number));
+    }
+
+    ExchangeStore& store_;
+    std::vector<Connection*> lent_; // To these.
+    std::size_t unseen_ = 0;        // Of them, the first so many: still to be looked at.
+    bool idle_ = false;             // Whether one of them may be idle, and so give its exchange back.
+    std::vector<ExchangeStore::Pointer> spare_;
+    std::size_t least_ = 0;  // Of them, since trim() last looked.
+    std::size_t excess_ = 0; // Of them, still to be freed.
+    Clock::time_point trim_at_{};
+    std::atomic<std::ptrdiff_t> made_{0}; // Written by the loop's owner.
 };
 
 // The loop's connections from one address, and those of them that are queued.
@@ -339,10 +618,12 @@ constexpr std::uint64_t wake_id = 0;
 // In an identifier: the event is for what the connection's request waits
 // for, not for its socket. No table has so many slots.
 constexpr std::uint64_t request_bit = std::uint64_t{1} << 31;
+constexpr std::uint64_t several_bit = std::uint64_t{1} << 30; // With it: of a wait for several descriptors.
 
 struct Loop {
-    Loop() : epoll(::epoll_create1(EPOLL_CLOEXEC), "create an epoll descriptor"),
-             wake(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK), "create an event descriptor") {
+    explicit Loop(ExchangeStore& store)
+        : epoll(::epoll_create1(EPOLL_CLOEXEC), "create an epoll descriptor"),
+          wake(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK), "create an event descriptor"), exchanges(store) {
         epoll_event event{};
         event.events = EPOLLIN;
         event.data.u64 = wake_id;
@@ -379,6 +660,7 @@ struct Loop {
     // The owner's.
     std::unordered_map<std::string, Client> clients;
     ConnectionTable connections;
+    ExchangePool exchanges;
     WaitList idle;
     WaitList waiting;
     WaitList lingering;
@@ -427,7 +709,7 @@ void Run::unpark() noexcept {
     auto& home = *loop;
     {
         std::lock_guard lock(home.inbound_mutex);
-        home.unparked.push_back(&connection_);
+        home.unparked.push_back(exchange_.connection);
     }
     // The connection's request may have ended by now.
     if (const auto* here = static_cast<const Run*>(platform::current_blocking_hook());
@@ -450,7 +732,7 @@ public:
           kept_spares_(std::max<std::size_t>(16, 2 * options.executors)) {
         const auto count = std::max<std::size_t>(options.executors, 1);
         loops_.reserve(count);
-        for (std::size_t i = 0; i < count; ++i) loops_.push_back(std::make_unique<Loop>());
+        for (std::size_t i = 0; i < count; ++i) loops_.push_back(std::make_unique<Loop>(exchanges_));
         try {
             for (auto& loop : loops_) {
                 if (!reserve_spare()) throw std::system_error(EAGAIN, std::generic_category(), "start an executor");
@@ -466,7 +748,7 @@ public:
     ~Impl() { stop(); }
 
     void adopt(AcceptedConnection accepted) {
-        auto connection = std::make_unique<Connection>(std::move(accepted), handler_, Clock::now());
+        auto connection = std::make_unique<Connection>(std::move(accepted), Clock::now());
         if (!socket_io::configure_options(connection->stream.descriptor())) return;
         // The loop with the fewest connections; among equals, in turn.
         const auto start = next_loop_.fetch_add(1, std::memory_order_relaxed);
@@ -494,6 +776,9 @@ public:
         stats.handed_over = handed_over_.load(std::memory_order_relaxed);
         stats.taken_over = taken_over_.load(std::memory_order_relaxed);
         stats.moved = moved_.load(std::memory_order_relaxed);
+        std::ptrdiff_t exchanges = 0;
+        for (const auto& loop : loops_) exchanges += loop->exchanges.made();
+        stats.exchanges = static_cast<std::size_t>(std::max<std::ptrdiff_t>(exchanges, 0)); // One may be on its way.
         for (const auto& loop : loops_) stats.suspended += loop->suspensions.load(std::memory_order_relaxed);
         std::lock_guard lock(spares_mutex_);
         stats.threads = threads_.size();
@@ -537,11 +822,15 @@ private:
                 if (id == wake_id) {
                     drain(loop, now);
                 } else if ((id & request_bit) != 0) {
-                    if (auto* connection = loop.connections.find(id & ~request_bit)) descriptor_ready(loop, *connection);
+                    if (auto* connection = loop.connections.find(id & ~(request_bit | several_bit))) {
+                        const bool several = (id & several_bit) != 0;
+                        descriptor_ready(loop, *connection, several ? Run::Wait::Several : Run::Wait::Descriptor);
+                    }
                 } else if (auto* connection = loop.connections.find(id)) {
                     readable(loop, *connection, now);
                 }
             }
+            loop.exchanges.trim(now);
             expire(loop, now); // After the reads: what has arrived is not late because the loop was.
             if (loops_.size() > 1 && !loop.ready.empty()) balance(loop, now);
             auto last_end = now;
@@ -587,8 +876,9 @@ private:
     }
 
     static Clock::time_point end_of_run(Connection& connection) {
-        const bool next_head = connection.run.wait == Run::Wait::None && !connection.ended;
-        return next_head ? connection.session.head_started() : Clock::now();
+        const auto& exchange = *connection.exchange;
+        const bool next_head = exchange.run.wait == Run::Wait::None && !connection.ended;
+        return next_head ? exchange.session.head_started() : Clock::now();
     }
 
     static void note_queued(Loop& loop) {
@@ -597,7 +887,7 @@ private:
 
     int wait_time(const Loop& loop, bool stopping) const {
         if (loop.resumable != 0 || (!loop.ready.empty() && !stopping)) return 0;
-        auto due = Clock::time_point::max();
+        auto due = loop.exchanges.due();
         for (const auto* list : {&loop.idle, &loop.waiting, &loop.lingering, &loop.suspended, &loop.parked}) {
             if (!list->empty()) due = std::min(due, list->first()->due);
         }
@@ -606,7 +896,8 @@ private:
         return static_cast<int>(std::clamp<std::int64_t>(left, 0, 60'000));
     }
 
-    void expire(Loop& loop, Clock::time_point now) {
+    // In every round of the loop, and seldom more than a few comparisons.
+    [[gnu::always_inline]] void expire(Loop& loop, Clock::time_point now) {
         while (!loop.idle.empty() && loop.idle.first()->due <= now) {
             auto& connection = *loop.idle.first();
             loop.idle.remove(connection);
@@ -627,13 +918,12 @@ private:
         }
         while (!loop.suspended.empty() && loop.suspended.first()->due <= now) {
             auto& connection = *loop.suspended.first();
-            epoll_event event{};
-            (void)::epoll_ctl(loop.epoll.get(), EPOLL_CTL_DEL, connection.run.descriptor, &event);
+            forget(loop, connection.exchange->run.descriptors);
             resume(loop, connection, platform::Waited::TimedOut);
         }
         while (!loop.parked.empty() && loop.parked.first()->due <= now) {
             auto& connection = *loop.parked.first();
-            if (connection.run.stop_awaiting()) {
+            if (connection.exchange->run.stop_awaiting()) {
                 resume(loop, connection, platform::Waited::TimedOut);
             } else {
                 unlist(loop, connection); // On its way to take_unparked().
@@ -658,6 +948,7 @@ private:
             connection.client = &loop.clients[connection.peer];
             ++connection.client->connections;
             loop.connections.add(std::move(adopted));
+            if (connection.exchange != nullptr) loop.exchanges.add(connection);
             if (connection.state == Connection::State::Queued) { // From a busy loop.
                 enqueue(loop, connection);
             } else {
@@ -686,26 +977,35 @@ private:
         loop.unparked_now.clear();
     }
 
-    void descriptor_ready(Loop& loop, Connection& connection) {
-        if (connection.state == Connection::State::Suspended && connection.run.wait == Run::Wait::Descriptor) {
+    // `wait` is the kind of wait that the descriptor was watched for. Of
+    // several, the ones that did not end the wait are still watched, and may
+    // report during a later one.
+    void descriptor_ready(Loop& loop, Connection& connection, Run::Wait wait) {
+        if (connection.state == Connection::State::Suspended && connection.exchange->run.wait == wait) {
             resume(loop, connection, platform::Waited::Ready);
         }
     }
 
     // Waits for what the request has suspended itself for.
     void await(Loop& loop, Connection& connection) {
-        auto& run = connection.run;
+        auto& run = connection.exchange->run;
         loop.suspensions.store(loop.suspensions.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
         connection.state = Connection::State::Suspended;
-        if (run.wait == Run::Wait::Descriptor) {
+        if (run.wait != Run::Wait::Unpark) {
             // Reported once. The descriptor then stays with epoll, asleep, for
             // the next wait of whichever request has it; closing it removes it.
-            epoll_event event{};
-            event.events = static_cast<std::uint32_t>(run.events) | EPOLLONESHOT; // EPOLLIN is POLLIN, and so on.
-            event.data.u64 = connection.id | request_bit;
+            const auto id = connection.id | request_bit | (run.wait == Run::Wait::Several ? several_bit : 0);
             const auto epoll = loop.epoll.get();
-            if (::epoll_ctl(epoll, EPOLL_CTL_MOD, run.descriptor, &event) != 0 &&
-                (errno != ENOENT || ::epoll_ctl(epoll, EPOLL_CTL_ADD, run.descriptor, &event) != 0)) {
+            for (std::size_t i = 0; i < run.descriptors.size(); ++i) {
+                const auto& wait = run.descriptors[i];
+                epoll_event event{};
+                event.events = static_cast<std::uint32_t>(wait.events) | EPOLLONESHOT; // EPOLLIN is POLLIN, and so on.
+                event.data.u64 = id;
+                if (::epoll_ctl(epoll, EPOLL_CTL_MOD, wait.descriptor, &event) == 0 ||
+                    (errno == ENOENT && ::epoll_ctl(epoll, EPOLL_CTL_ADD, wait.descriptor, &event) == 0)) {
+                    continue;
+                }
+                forget(loop, run.descriptors.first(i));
                 resume(loop, connection, platform::Waited::NotHere);
                 return;
             }
@@ -718,20 +1018,28 @@ private:
         loop.asleep.store(loop.asleep.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
     }
 
+    static void forget(Loop& loop, std::span<const platform::DescriptorWait> descriptors) {
+        epoll_event event{};
+        for (const auto& wait : descriptors) {
+            (void)::epoll_ctl(loop.epoll.get(), EPOLL_CTL_DEL, wait.descriptor, &event);
+        }
+    }
+
     static WaitList& list_of(Loop& loop, const Run& run) {
-        return run.wait == Run::Wait::Descriptor ? loop.suspended : loop.parked;
+        return run.wait == Run::Wait::Unpark ? loop.parked : loop.suspended;
     }
 
     static void unlist(Loop& loop, Connection& connection) {
-        if (!std::exchange(connection.run.listed, false)) return;
-        list_of(loop, connection.run).remove(connection);
+        auto& run = connection.exchange->run;
+        if (!std::exchange(run.listed, false)) return;
+        list_of(loop, run).remove(connection);
         loop.asleep.store(loop.asleep.load(std::memory_order_relaxed) - 1, std::memory_order_relaxed);
     }
 
     // The request's wait is over: it goes on when its turn comes.
     void resume(Loop& loop, Connection& connection, platform::Waited how) {
         unlist(loop, connection);
-        connection.run.ended = how;
+        connection.exchange->run.ended = how;
         connection.state = Connection::State::Resumable;
         link_back(connection, loop.resumable_first, loop.resumable_last);
         ++loop.resumable;
@@ -751,14 +1059,17 @@ private:
             unwatch(loop, connection);
             return;
         case Connection::State::Idle: {
-            const auto space = connection.session.input_space();
-            const auto count = tcp_io::receive(connection.stream.descriptor(), space);
+            if (connection.exchange == nullptr) loop.exchanges.attach(connection, handler_);
+            auto& session = connection.exchange->session;
+            const auto count = tcp_io::receive(connection.stream.descriptor(), session.input_space());
             if (count > 0) {
-                connection.session.received(static_cast<std::size_t>(count));
+                session.received(static_cast<std::size_t>(count));
                 next_head(loop, connection, now);
                 return;
             }
-            if (count < 0 && (tcp_io::interrupted() || tcp_io::would_block())) return;
+            if (count < 0 && (tcp_io::interrupted() || tcp_io::would_block())) {
+                return;
+            }
             loop.idle.remove(connection); // Closed by the client, between requests or within a head.
             close(loop, connection);
             return;
@@ -782,7 +1093,7 @@ private:
     // Decodes what the connection has received and queues it when that
     // completes a head, whose S-8 deadline then runs from `now`.
     void next_head(Loop& loop, Connection& connection, Clock::time_point now) {
-        const auto step = connection.session.advance_head();
+        const auto step = connection.exchange->session.advance_head();
         if (step == ConnectionSession::HeadStep::NeedInput) {
             // One that was idle already keeps its place: the wait for a head
             // ends at the same time however its bytes trickle in.
@@ -810,13 +1121,14 @@ private:
     // (S-15), and its handler asks then: the loop comes to such a request
     // before the client's others, which cost it more.
     void admit(Loop& loop, Connection& connection) {
-        const auto body = connection.session.advance_body();
+        auto& session = connection.exchange->session;
+        const auto body = session.advance_body();
         if (body != ConnectionSession::BodyStep::Started) {
             connection.body_missing = body == ConnectionSession::BodyStep::NeedInput;
             enqueue(loop, connection, connection.body_missing);
             return;
         }
-        const auto verdict = admission_->admit(connection.session.request(), connection.peer, connection);
+        const auto verdict = admission_->admit(session.request(), connection.peer, connection);
         if (!verdict) { // decided() may have run already: drain() comes after this.
             connection.state = Connection::State::Waiting;
             loop.waiting.insert(connection, connection.ready_at + connection.accepted.limits().request_timeout -
@@ -830,9 +1142,10 @@ private:
     // For a queued request without its body's first byte: whether that has
     // come meanwhile, so that the request has been admitted like the others.
     bool receive_body(Loop& loop, Connection& connection) {
-        const auto count = tcp_io::receive(connection.stream.descriptor(), connection.session.input_space());
+        auto& session = connection.exchange->session;
+        const auto count = tcp_io::receive(connection.stream.descriptor(), session.input_space());
         if (count <= 0) return false;
-        connection.session.received(static_cast<std::size_t>(count));
+        session.received(static_cast<std::size_t>(count));
         admit(loop, connection);
         return true;
     }
@@ -883,6 +1196,7 @@ private:
         for (auto i = count; i != 0; --i) {
             auto& connection = loop.ready.pop_last();
             unwatch(loop, connection);
+            loop.exchanges.leave(connection);
             loop.adopted_now.push_back(remove(loop, connection));
         }
         note_queued(loop);
@@ -902,13 +1216,17 @@ private:
             return;
         }
         connection.state = Connection::State::Idle;
-        loop.idle.insert(connection, connection.session.head_deadline());
+        if (connection.exchange != nullptr) {
+            connection.due = connection.exchange->session.head_deadline();
+            loop.exchanges.idles();
+        }
+        loop.idle.insert(connection, connection.due);
     }
 
     // Prepares the request of the queued head of `connection`.
     void begin(Loop& loop, Connection& connection) {
         ++loop.begun;
-        auto& run = connection.run;
+        auto& run = connection.exchange->run;
         run.begin(*this, loop);
         if (!request_stacks_) return;
         if (loop.stacks.empty()) {
@@ -923,7 +1241,7 @@ private:
         }
         run.stack->prepare([](void* argument) noexcept {
             auto& request = *static_cast<Connection*>(argument);
-            static_cast<Impl*>(request.run.giver)->serve(request);
+            static_cast<Impl*>(request.exchange->run.giver)->serve(request);
         }, &connection);
     }
 
@@ -931,7 +1249,7 @@ private:
     // thread no longer owns the loop: the connection has then been returned
     // to it.
     bool run(Loop& loop, Connection& connection) {
-        auto& run = connection.run;
+        auto& run = connection.exchange->run;
         const auto mine = loop.turn.load(std::memory_order_relaxed) + 1;
         run.turn = mine;
         run.left = false;
@@ -956,11 +1274,12 @@ private:
 
     // The whole request, on the stack it has been given.
     void serve(Connection& connection) noexcept {
+        auto& exchange = *connection.exchange;
         std::optional<ConnectionEnd> end;
         try {
             end = connection.rejected
-                ? connection.session.reject(connection.stream)
-                : connection.session.serve_request(connection.stream, connection.respond, connection.ready_at);
+                ? exchange.session.reject(connection.stream)
+                : exchange.session.serve_request(connection.stream, exchange.respond, connection.ready_at);
         } catch (...) {
             end = ConnectionEnd::StreamFailure;
         }
@@ -977,18 +1296,20 @@ private:
     // After a run: the request's wait, or after its end the next head, the
     // wait before the close, or the close.
     void settle(Loop& loop, Connection& connection, Clock::time_point now) {
-        if (connection.run.wait != Run::Wait::None) {
+        auto& exchange = *connection.exchange;
+        if (exchange.run.wait != Run::Wait::None) {
             await(loop, connection);
             return;
         }
         --loop.begun;
-        if (auto stack = std::move(connection.run.stack)) {
+        if (auto stack = std::move(exchange.run.stack)) {
             // As many again as wait now, and a few.
             if (loop.stacks.size() < loop.begun + kept_stacks) loop.stacks.push_back(std::move(stack));
         }
         if (!connection.ended) {
-            next_head(loop, connection, connection.session.head_started());
+            next_head(loop, connection, exchange.session.head_started());
         } else if (connection.stream.lingering() && watch(loop, connection)) {
+            loop.exchanges.detach(connection);
             connection.state = Connection::State::Lingering;
             connection.linger_left = TcpStream::linger_bytes;
             loop.lingering.insert(connection, now + TcpStream::linger_time);
@@ -1019,6 +1340,7 @@ private:
     // go on reporting that.
     void close(Loop& loop, Connection& connection) {
         unwatch(loop, connection);
+        loop.exchanges.detach(connection);
         remove(loop, connection);
     }
 
@@ -1044,8 +1366,8 @@ private:
             {
                 std::lock_guard lock(spares_mutex_);
                 --reserved_;
+                if (stopping_.load(std::memory_order_relaxed)) wake_spares();
             }
-            if (stopping_.load(std::memory_order_acquire)) spare_wanted_.notify_all();
             return Pass::Lost;
         }
         give(loop);
@@ -1056,8 +1378,19 @@ private:
         {
             std::lock_guard lock(spares_mutex_);
             vacant_.push_back(&loop);
+            wake_spare();
         }
-        spare_wanted_.notify_one();
+    }
+
+    // The last to have waited: its caches are the warmest, and the loops stay
+    // with few threads, each of which keeps memory of its own in malloc. One
+    // that has just started may come first; the woken thread then waits on.
+    // Both hold spares_mutex_.
+    void wake_spare() noexcept {
+        if (last_waiting_ != nullptr) last_waiting_->wake.notify_one();
+    }
+    void wake_spares() noexcept {
+        for (auto* spare = first_waiting_; spare != nullptr; spare = spare->next) spare->wake.notify_one();
     }
 
     // Sets a spare thread aside for the next give(), starting one if needed.
@@ -1095,14 +1428,21 @@ private:
         std::unique_lock lock(spares_mutex_);
         for (;;) {
             // At the end too, a loop that is about to be given away needs its thread.
-            spare_wanted_.wait(lock, [this] {
+            const auto wanted = [this] {
                 return !vacant_.empty() || (stopping_.load(std::memory_order_relaxed) && parked_ > reserved_);
-            });
+            };
+            if (!wanted()) {
+                WaitingSpare me;
+                link_back(me, first_waiting_, last_waiting_);
+                me.wake.wait(lock, wanted);
+                unlink(me, first_waiting_, last_waiting_);
+            }
             --parked_;
             if (vacant_.empty()) break;
             auto& loop = *vacant_.front();
             vacant_.pop_front();
             --reserved_;
+            if (!vacant_.empty()) wake_spare(); // The same thread may have been woken for both.
             lock.unlock();
             own(loop);
             lock.lock();
@@ -1177,8 +1517,8 @@ private:
         {
             std::lock_guard lock(spares_mutex_);
             stopping_.store(true, std::memory_order_release);
+            wake_spares();
         }
-        spare_wanted_.notify_all();
         for (auto& loop : loops_) loop->signal();
         const auto wait_for_threads = [this] {
             std::unique_lock lock(spares_mutex_);
@@ -1213,6 +1553,7 @@ private:
     const std::chrono::microseconds stall_tick_;
     const bool request_stacks_;
     const std::size_t kept_spares_;
+    ExchangeStore exchanges_; // Outlives the loops' connections.
     std::vector<std::unique_ptr<Loop>> loops_;
     std::atomic<std::size_t> next_loop_{0};
     std::atomic<bool> stopping_{false};
@@ -1222,7 +1563,13 @@ private:
     std::atomic<std::uint64_t> moved_{0};
 
     mutable std::mutex spares_mutex_;
-    std::condition_variable spare_wanted_;
+    struct WaitingSpare {
+        std::condition_variable wake;
+        WaitingSpare* previous = nullptr;
+        WaitingSpare* next = nullptr;
+    };
+    WaitingSpare* first_waiting_ = nullptr;
+    WaitingSpare* last_waiting_ = nullptr; // The last to have come.
     std::condition_variable all_finished_;
     std::deque<Loop*> vacant_;           // Loops given away and not yet taken.
     std::size_t parked_ = 0;             // Threads waiting for a loop, those just started included.

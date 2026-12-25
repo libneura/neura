@@ -5,25 +5,24 @@
 #include "fixtures.hpp"
 #include "decompiler/assembly.hpp"
 #include "jit/tier3_native.hpp"
+#include "kernels/kernel_table.hpp"
 #include "nvm/heap.hpp"
+#include "nvm/parallel_scheduler.hpp"
+#include "nvm/providers.hpp"
 
 #include "neura_digest.h"
 #include "neura_hash.h"
 
 #include <algorithm>
-#include <atomic>
+#include <cstdlib>
 #include <fstream>
 #include <limits>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <vector>
-
-namespace neura::nvm {
-// Kernel arguments passed in place (src/nvm/machine.cpp); for tests only.
-extern std::atomic<std::uint64_t> kernel_views_in_place;
-} // namespace neura::nvm
 
 namespace neura::testing {
 namespace {
@@ -467,6 +466,127 @@ NEURA_TEST(heap, state_operations_and_host_values_declare_element_widths) {
     for (const unsigned width : {1U, 2U, 4U, 8U}) check(has(widths, width), "a collection of width " + std::to_string(width));
 }
 
+// What an answer costs, by the documented rule and not against another tier,
+// since every tier builds answers in the same code: a list or tuple holds one
+// cell and one per element, a text one and one per byte, each is one handle,
+// and a collection comes before the allocation that would take the live
+// cells past the collection point.
+NEURA_TEST(heap, host_answers_count_their_handles_and_cells_and_collect_when_due) {
+    if (std::getenv("NEURA_GC_WINDOW")) return; // It replaces the windows below.
+    // types: 0 void, 1 int32, 2 text, 3 text[], 4 int16,
+    // 5 object (layout 0: int16, text), 6 List<object>, 7 uint32
+    constexpr std::size_t requests = 12;
+    nvr::Image image;
+    image.types = {{Kind::Void},      {Kind::Signed, 32},   {Kind::Text},       {Kind::Array, 0, 2},
+                   {Kind::Signed, 16}, {Kind::Object, 0, 0}, {Kind::List, 0, 5}, {Kind::Unsigned, 32}};
+    image.layouts = {{nvr::absent, {4, 2}}};
+    image.graphs = {nvr::Graph{}};
+    image.constants = {{1, {0, 0, 0, 0}}};
+    image.imports = {{"test.rows", 1, {}, 6, 7}};
+    const auto program = [&](bool hold, std::size_t count) {
+        auto result = image;
+        nvr::Function entry;
+        entry.parameter_count = 1;
+        entry.result_type = 1;
+        entry.frame_types = {3, 7};
+        entry.frame_types.resize(2 + requests, 6);
+        for (std::uint32_t i = 0; i < count; ++i) {
+            nvr::Exit exit;
+            exit.kind = nvr::ExitKind::Host;
+            exit.target = 0;
+            exit.result_slot = hold ? 2 + i : 2; // Its own slot, or that of the last answer.
+            exit.resume = exit.error_resume = i + 1;
+            exit.error_slot = 1;
+            entry.blocks.push_back(one_exit(std::move(exit)));
+        }
+        entry.blocks.push_back(return_block({{ValueKind::Constant, 1, 0}}));
+        result.functions = {std::move(entry)};
+        return nvr::load(nvr::encode(result));
+    };
+    nvm::HostValue rows;
+    const std::vector<std::string> texts{"word", "", "a longer text"};
+    std::vector<std::uint64_t> allocations; // In order: the parts of an entry before the entry.
+    for (const auto& text : texts) {
+        nvm::HostValue bytes, row;
+        bytes.bytes = text;
+        row.elements = {scalar(7), bytes};
+        rows.elements.push_back(row);
+        allocations.push_back(1 + text.size());
+        allocations.push_back(1 + 2);
+    }
+    allocations.push_back(1 + texts.size());
+    std::uint64_t answer = 0;
+    for (const auto cells : allocations) answer += cells;
+    const std::vector<nvm::HostCompletion> answers(requests, nvm::HostCompletion::ok(rows));
+
+    nvm::RunLimits serial;
+    serial.gc = nvm::GCMode::Serial;
+    const auto run = [&](const nvr::Image& program_image, const nvm::RunLimits& limits) {
+        return finish(program_image, limits, {}, answers);
+    };
+    const auto traps = [&](const Finished& ended, nvm::TrapKind kind) {
+        return ended.event.kind == nvm::Event::Kind::Trapped && ended.event.trap.kind == kind;
+    };
+    const auto none = run(program(true, 0), serial);
+    const auto held = program(true, requests);
+    const auto all = run(held, serial);
+    check(all.event.kind == nvm::Event::Kind::Completed, describe(all, held));
+    check_equal(all.live, none.live + requests * answer, "the cells of the answers");
+    check_equal(all.peak, all.live, "the peak without garbage");
+    std::uint64_t first_handles = 0;
+    for (const auto& entry : none.entries) first_handles = std::max<std::uint64_t>(first_handles, entry.handle);
+
+    // One handle or one cell less than the answers need, of whatever kind the
+    // entry is that no longer fits.
+    for (std::size_t kept = 0; kept <= allocations.size(); ++kept) {
+        const auto label = std::to_string(kept) + " entries of the last answer";
+        auto limits = serial;
+        limits.max_handles = static_cast<decltype(limits.max_handles)>(first_handles + (requests - 1) * allocations.size() + kept);
+        const auto by_handles = run(held, limits);
+        std::uint64_t cells = none.live + (requests - 1) * answer;
+        for (std::size_t i = 0; i < kept; ++i) cells += allocations[i];
+        limits = serial;
+        limits.max_heap_cells = cells;
+        const auto by_cells = run(held, limits);
+        if (kept == allocations.size()) {
+            check(by_handles.event.kind == nvm::Event::Kind::Completed, label + " fit the handles: " + describe(by_handles, held));
+            check(by_cells.event.kind == nvm::Event::Kind::Completed, label + " fit the cells: " + describe(by_cells, held));
+        } else {
+            check(traps(by_handles, nvm::TrapKind::HandleLimit), label + ", handles: " + describe(by_handles, held));
+            check(traps(by_cells, nvm::TrapKind::HeapLimit), label + ", cells: " + describe(by_cells, held));
+            check_equal(by_handles.live, cells, label + " are live at the handle limit");
+        }
+    }
+
+    // Every answer replaces the last, which is garbage once it has.
+    const auto replaced = program(false, requests);
+    std::size_t collected = 0;
+    for (std::uint64_t window = 2 * answer + none.live; window < 5 * answer; ++window) {
+        auto limits = serial;
+        limits.soft_heap_window = window;
+        std::uint64_t live = none.live, peak = none.live, next = window;
+        for (std::size_t request = 0; request < requests; ++request) {
+            std::uint64_t building = 0;
+            for (const auto cells : allocations) {
+                if (live + cells > next) {
+                    live = none.live + (request > 0 ? answer : 0) + building;
+                    next = live + std::max(window, live / 2);
+                    ++collected;
+                }
+                live += cells;
+                building += cells;
+                peak = std::max(peak, live);
+            }
+        }
+        const auto ended = run(replaced, limits);
+        const auto label = "a window of " + std::to_string(window);
+        check(ended.event.kind == nvm::Event::Kind::Completed, label + ": " + describe(ended, replaced));
+        check_equal(ended.peak, peak, label + ": the peak");
+        check_equal(ended.live, live, label + ": the cells left");
+    }
+    check(collected > 0, "runs collect while an answer is built");
+}
+
 NEURA_TEST(heap, compiled_paths_declare_element_widths) {
     // Kernel results (a digest's List<uint8>), parallel results and the
     // values a parallel item returns (int32[] and string[] of imported
@@ -535,11 +655,10 @@ struct KernelRun {
 // slot 0 of the innermost frame (after a trap) or the returned one (when
 // `returns_collection`).
 KernelRun run_kernel_image(const nvr::Image& image, std::uint32_t collection_type, bool returns_collection) {
-    const auto before = nvm::kernel_views_in_place.load();
     nvm::Execution execution(image, std::uint32_t{0}, std::span<const std::uint64_t>{});
     KernelRun run;
     run.event = execution.advance();
-    run.in_place = nvm::kernel_views_in_place.load() - before;
+    run.in_place = execution.debug_kernel_views_in_place();
     std::uint64_t handle = 0;
     if (run.event.kind == nvm::Event::Kind::Trapped) {
         const auto snapshot = execution.debug_snapshot();
@@ -761,7 +880,7 @@ struct Observed {
 };
 
 Observed observe(const nvr::Image& image, nvm::RunLimits limits, const std::vector<std::string>& arguments,
-                 bool watch = false) {
+                 bool watch = false, std::optional<std::uint8_t> kernel_fill = {}) {
     CapturingConsole console;
     Observed observed;
     const nvm::Execution* current = nullptr;
@@ -777,6 +896,7 @@ Observed observe(const nvr::Image& image, nvm::RunLimits limits, const std::vect
         };
     }
     nvm::Execution execution(image, arguments, limits);
+    if (kernel_fill) execution.debug_fill_kernel_buffers(*kernel_fill, 4096);
     current = &execution;
     for (;;) {
         auto event = execution.advance();
@@ -849,6 +969,94 @@ std::uint64_t smallest_heap(const nvr::Image& image, nvm::RunLimits limits, cons
 // window of one cell, the fleet's 256, the default and one larger than the
 // run allocates. A larger window collects no more often, and the peak each
 // run reports is a limit it completes in.
+NEURA_TEST(heap, kernel_results_do_not_depend_on_old_buffer_bytes) {
+    // Output buffers are not cleared between kernel calls. Every kernel with
+    // an output buffer runs here, with successes and failures, and prints the
+    // same whatever the buffers held before.
+    const auto path = scratch_path("neura-heap-tests") / "kernel-buffers.nra";
+    fs::create_directories(path.parent_path());
+    std::ofstream(path) << R"(import Std.Core.Int64 as int64s;
+import Std.Core.UInt64 as uint64s;
+import Std.Core.Error as error;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Mac.Hmac as hmac;
+import Std.Digest.Sha256 as sha256s;
+import Std.Encoding.Base64 as base64;
+import Std.Encoding.Hex as hex;
+import Std.Encoding.Utf8 as utf8;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+import * from Std.Core.Result;
+
+const show = func(decoded: Result<List<uint8>>) -> string => match (decoded) {
+    Result.Ok(value) => value.length.to_string() + ":" + hex.encode(value),
+    Result.Err(failure) => "error " + error.message(failure),
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        for (let text in args) {
+            let bytes = utf8.encode(text);
+            console.print_line(hex.encode(sha256s.of(bytes)));
+            console.print_line(hex.encode(hmac.mac<sha2.Sha256>(bytes, bytes)));
+            let streamed = sha256s.create();
+            streamed.update(bytes);
+            console.print_line(hex.encode(streamed.finish()));
+            console.print_line(base64.encode(bytes) + " " + base64.encode_unpadded(bytes));
+            console.print_line(show(base64.decode(base64.encode(bytes))) + " " + show(base64.decode(text)));
+            console.print_line(show(hex.decode(hex.encode(bytes))) + " " + show(hex.decode(text)));
+            console.print_line(show(hex.decode(hex.encode(bytes) + "0")));
+            console.print_line(strings.to_ascii_lower(text) + strings.to_ascii_upper(text));
+            console.print_line("[" + strings.replace(text, "a", "") + "][" + strings.replace(text, "a", "bcd") + "]");
+            console.print_line(int64s.to_string_radix(0 - bytes.length as int64, 2) + " " +
+                               uint64s.to_string_radix(bytes.length as uint64, 16));
+        }
+        return program.ExitCode.Ok;
+    };
+);
+)";
+    const auto image = build_program({path});
+    std::set<std::string> named;
+    for (const auto& kernel : image.kernels) named.insert(kernel.name);
+    for (const auto& info : kernels::kKernels) {
+        for (std::size_t p = 0; p < info.param_count; ++p) {
+            if (info.params[p] != kernels::Kind::OutText && info.params[p] != kernels::Kind::OutBytes) continue;
+            check(named.contains(info.name), std::string("the program calls ") + info.name);
+        }
+    }
+    const std::vector<std::string> arguments{"", "a", "aaaa", "Zm9v", "00ffA", "a longer text with a few letters in it, and more than a block of 64 bytes"};
+    for (const auto& [name, limits] : tier_limits()) {
+        const auto zeros = observe(image, limits, arguments, false, std::uint8_t{0});
+        check(completed(zeros), std::string(name) + ": completes");
+        for (const std::uint8_t fill : {0xAA, 0xFF}) {
+            const auto filled = observe(image, limits, arguments, false, fill);
+            check(completed(filled), std::string(name) + ": completes with filled buffers");
+            check_equal(filled.output, zeros.output, std::string(name) + ": the output with filled buffers");
+        }
+    }
+
+    // The parallel engine's workers have buffers of their own.
+    const auto expected = observe(image, tier_limits().front().second, arguments, false, std::uint8_t{0}).output;
+    for (const std::size_t workers : {1, 4}) {
+        for (const std::uint8_t fill : {0x00, 0xAA, 0xFF}) {
+            const auto what = std::to_string(workers) + " workers, buffers filled with " + std::to_string(fill);
+            CapturingConsole console;
+            nvm::HostRegistry registry;
+            registry.add(console);
+            const auto bindings = nvm::bind(image, registry);
+            nvm::RunLimits limits;
+            limits.scheduler_mode = nvm::SchedulerMode::Parallel;
+            limits.parallel_config.workers = workers;
+            nvm::ParallelScheduler scheduler(image, bindings, arguments, limits);
+            scheduler.debug_fill_kernel_buffers(fill, 4096);
+            const auto run = scheduler.run();
+            check(run.completed, what + ": completes");
+            check_equal(console.output(), expected, what + ": the output");
+        }
+    }
+}
+
 NEURA_TEST(heap, the_soft_window_changes_how_often_the_collector_runs_and_nothing_else) {
     const auto image = build_program({environment.source_dir / "tests" / "pointer" / "heap-limit.nra"});
     check_equal(nvm::RunLimits{}.soft_heap_window, std::uint64_t{32768}, "the default window");

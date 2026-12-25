@@ -269,6 +269,37 @@ const checksum = func(bytes: List<uint8>) -> uint32 {
 ]=])
 expect(1 "" "error\\[E0911\\]: module 'TaggedKernels' is internal to its library" check "${TEST_DIR}/internal-kernels.nra")
 
+# A kernel writes the state it is given, so a .Pure function may pass it only
+# one it allocated (E0917, docs/lang/Tags.md).
+file(WRITE "${library}/state-kernels.nra" [=[
+export let StateKernels = module (
+    export let create = func() -> List<uint8> kernel("neura.digest.sha256_state", 1);
+    export let update = func(state: List<uint8>, bytes: List<uint8>) kernel("neura.digest.sha256_update", 1);
+);
+]=])
+file(WRITE "${TEST_DIR}/state-kernel-given.nra" [=[
+import Std.StateKernels as kernels;
+
+.Pure
+const feed = func(state: List<uint8>, bytes: List<uint8>) -> int {
+    kernels.update(state, bytes);
+    return 0;
+};
+]=])
+expect(1 "" "state-kernel-given[.]nra:3:1.*error\\[E0917\\]: [.]Pure function 'feed' is not pure: it passes a list it did not allocate to the kernel neura[.]digest[.]sha256_update, which writes it"
+       check --error-format=short "${TEST_DIR}/state-kernel-given.nra")
+file(WRITE "${TEST_DIR}/state-kernel-own.nra" [=[
+import Std.StateKernels as kernels;
+
+.Pure
+const feed = func(bytes: List<uint8>) -> int {
+    let state = kernels.create();
+    kernels.update(state, bytes);
+    return state.length;
+};
+]=])
+expect(0 "" "" check "${TEST_DIR}/state-kernel-own.nra")
+
 # A binding's signature must be the one its kernel's kinds give (E0781), and
 # the kernel must exist at that ABI version (E0782).
 foreach(case IN ITEMS

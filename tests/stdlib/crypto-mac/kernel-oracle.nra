@@ -1,0 +1,54 @@
+import Std.Crypto.Mac.Hmac as hmac;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Encoding.Hex as hex;
+import Std.Random.Random as random;
+import Std.Test as test;
+
+// The kernel oracle (CONTRIBUTING.md, "Kernel oracles"). `mac` and `verify` with SHA-256 run the
+// neura.digest.hmac_sha256 kernel; the class Hmac<Sha256> computes the tag in Neura. The two must agree byte
+// for byte on the lengths where a key or a message crosses a block, and on seeded random inputs.
+let HmacKernelOracle = module (
+    let pattern = func(length: int, step: int) -> List<uint8> {
+        last bytes: List<uint8> = new;
+        for (let i = 0; i < length; i++) {
+            bytes.append(((i * step + 7) % 256) as uint8);
+        }
+        return bytes;
+    };
+
+    let agree = func(key: List<uint8>, message: List<uint8>) {
+        last oracle = new hmac.Hmac<sha2.Sha256>(key);
+        oracle.update(message);
+        last expected = oracle.finish();
+        last tag = hmac.mac<sha2.Sha256>(key, message);
+        test.assert_equal_string(hex.encode(expected), hex.encode(tag));
+        test.assert(hmac.verify<sha2.Sha256>(key, message, expected));
+        tag[tag.length - 1] = tag[tag.length - 1] ^ 1;
+        test.assert(!hmac.verify<sha2.Sha256>(key, message, tag));
+    };
+
+    export let test_edge_corpus = func {
+        for (let key_length in [0, 1, 32, 63, 64, 65, 128, 129]) {
+            for (let length in [0, 1, 55, 56, 63, 64, 65, 200]) {
+                agree(pattern(key_length, 31), pattern(length, 13));
+            }
+        }
+    };
+
+    export let test_random_inputs = func {
+        last source = random.seeded(4231);
+        for (let round = 0; round < 40; round++) {
+            last key: List<uint8> = new;
+            last message: List<uint8> = new;
+            last key_length = source.next_int_below(140);
+            last length = source.next_int_below(300);
+            for (let i = 0; i < key_length; i++) {
+                key.append(source.next_int_below(256) as uint8);
+            }
+            for (let i = 0; i < length; i++) {
+                message.append(source.next_int_below(256) as uint8);
+            }
+            agree(key, message);
+        }
+    };
+);

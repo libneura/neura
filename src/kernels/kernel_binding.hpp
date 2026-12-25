@@ -156,6 +156,17 @@ inline Binding plan_binding(const KernelInfo& info) {
     return binding;
 }
 
+// plan_binding(info) of a kernel in the table, worked out once for the process.
+inline const Binding& binding_of(const KernelInfo& info) {
+    static const auto bindings = [] {
+        std::vector<Binding> all;
+        all.reserve(kKernelCount);
+        for (const auto& kernel : kKernels) all.push_back(plan_binding(kernel));
+        return all;
+    }();
+    return bindings[static_cast<std::size_t>(&info - kKernels)];
+}
+
 // The kernel with this name and ABI version, or null.
 inline const KernelInfo* find_kernel(std::string_view name, std::uint32_t version) {
     for (const auto& info : kKernels) {

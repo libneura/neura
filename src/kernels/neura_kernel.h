@@ -7,7 +7,9 @@
  *  - Pure. A kernel reads only its arguments and writes only the buffers,
  *    state, and result pointers it is given. It has no global mutable state,
  *    never allocates, never calls back into the runtime, and never reads the
- *    clock, the environment, the locale, or a file.
+ *    clock, the environment, the locale, or a file. The one thing it may keep
+ *    is which instructions the processor has, to choose between
+ *    implementations that compute the same results.
  *  - Self-contained. A kernel calls no libm function and no locale-dependent
  *    libc function. Floating point uses only C's + - * / and comparisons on
  *    IEEE 754 binary64 with round-to-nearest-even, compiled with
@@ -62,8 +64,9 @@
  *   length.
  *
  * Output buffers. The caller owns the memory: `data` with room for `cap`
- * elements. A kernel first works out the exact result length. If it exceeds
- * `cap`, the kernel stores that length in `len`, leaves `data` in an
+ * elements, whose values are unspecified: a kernel never reads an element it
+ * has not written. A kernel first works out the exact result length. If it
+ * exceeds `cap`, the kernel stores that length in `len`, leaves `data` in an
  * unspecified state, and returns NEURA_NEED_CAPACITY; the caller grows the
  * buffer and calls again (a retry is not charged again). Otherwise the
  * kernel writes the result and its length.

@@ -3,6 +3,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
+#include <span>
 
 namespace neura::platform {
 
@@ -12,6 +13,13 @@ enum class Waited {
     Ready,
     TimedOut,
     NotHere, // Nothing was waited for: the caller waits on its own thread.
+};
+
+// One of several waits: `descriptor` is ready for `events` (as for poll) or
+// has failed.
+struct DescriptorWait {
+    int descriptor = -1;
+    short events = 0;
 };
 
 // What a thread that serves connections from an event loop does about the
@@ -32,6 +40,14 @@ public:
     // failed, without a thread. No other request may wait for it meanwhile.
     virtual Waited wait_descriptor(int descriptor, short events, WaitClock::time_point until) noexcept {
         (void)descriptor, (void)events, (void)until;
+        return Waited::NotHere;
+    }
+
+    // The same for any of `waits`, or with none of them for the time alone.
+    // Ready only says that it is worth looking at them all again: it does not
+    // tell which one, and an earlier wait of the request may have caused it.
+    virtual Waited wait_descriptors(std::span<const DescriptorWait> waits, WaitClock::time_point until) noexcept {
+        (void)waits, (void)until;
         return Waited::NotHere;
     }
 
@@ -69,6 +85,11 @@ inline void before_blocking() noexcept {
 inline Waited wait_descriptor(int descriptor, short events, WaitClock::time_point until) noexcept {
     auto* hook = current_blocking_hook();
     return hook == nullptr ? Waited::NotHere : hook->wait_descriptor(descriptor, events, until);
+}
+
+inline Waited wait_descriptors(std::span<const DescriptorWait> waits, WaitClock::time_point until) noexcept {
+    auto* hook = current_blocking_hook();
+    return hook == nullptr ? Waited::NotHere : hook->wait_descriptors(waits, until);
 }
 
 // Where one request waits for another thread to change what `mutex` guards:

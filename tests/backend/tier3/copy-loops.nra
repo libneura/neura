@@ -1,0 +1,378 @@
+// Loops that append the bytes of a text to a list, for the copy loops of
+// tier 3 (docs/runtime/NVM.md, "Copy loops"), and loops that look like one
+// and are not. The first argument is the mode, the second a length. It
+// prints only sums: tests/backend/tier3_heap_tests.cpp also compares the heaps
+// the runs leave, word for word.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+
+let Tier3CopyLoops = module:program.Entry (
+    // No byte value repeats within a word's distance.
+    const Letters: string =
+        "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-*/=<>()[]{}.,:;!?#%&@_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ";
+
+    let kept: List<List<uint8>> = new;
+
+    let sum_of = func(values: List<uint8>) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < values.length; i++) {
+            total = (total * 31 + (values[i] as int64)) % 1000003;
+        }
+        return total;
+    };
+
+    // The loop's index and its last byte are read after it.
+    let copy = func(out: List<uint8>, text: string, start: int32, end: int32) -> int64 {
+        let i = start;
+        let byte: uint8 = 7;
+        while (i < end) {
+            byte = text.byte_at(i);
+            out.append(byte);
+            i += 1;
+        }
+        return (i as int64) * 256 + (byte as int64);
+    };
+
+    // The byte is read before the test, and its last value used once more.
+    let copy_pairs = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i <= end - 2) {
+            out.append(text.byte_at(i));
+            out.append(text.byte_at(i + 1));
+            i += 2;
+        }
+        return i;
+    };
+
+    let copy_threes = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i <= end - 3) {
+            out.append(text.byte_at(i));
+            out.append(text.byte_at(i + 1));
+            out.append(text.byte_at(i + 2));
+            i += 3;
+        }
+        return i;
+    };
+
+    let copy_fours = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i <= end - 4) {
+            out.append(text.byte_at(i));
+            out.append(text.byte_at(i + 1));
+            out.append(text.byte_at(i + 2));
+            out.append(text.byte_at(i + 3));
+            i += 4;
+        }
+        return i;
+    };
+
+    let copy_fives = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i <= end - 5) {
+            out.append(text.byte_at(i));
+            out.append(text.byte_at(i + 1));
+            out.append(text.byte_at(i + 2));
+            out.append(text.byte_at(i + 3));
+            out.append(text.byte_at(i + 4));
+            i += 5;
+        }
+        return i;
+    };
+
+    let copy_sixes = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i <= end - 6) {
+            out.append(text.byte_at(i));
+            out.append(text.byte_at(i + 1));
+            out.append(text.byte_at(i + 2));
+            out.append(text.byte_at(i + 3));
+            out.append(text.byte_at(i + 4));
+            out.append(text.byte_at(i + 5));
+            i += 6;
+        }
+        return i;
+    };
+
+    let copy_sevens = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i <= end - 7) {
+            out.append(text.byte_at(i));
+            out.append(text.byte_at(i + 1));
+            out.append(text.byte_at(i + 2));
+            out.append(text.byte_at(i + 3));
+            out.append(text.byte_at(i + 4));
+            out.append(text.byte_at(i + 5));
+            out.append(text.byte_at(i + 6));
+            i += 7;
+        }
+        return i;
+    };
+
+    let copy_eights = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i <= end - 8) {
+            out.append(text.byte_at(i));
+            out.append(text.byte_at(i + 1));
+            out.append(text.byte_at(i + 2));
+            out.append(text.byte_at(i + 3));
+            out.append(text.byte_at(i + 4));
+            out.append(text.byte_at(i + 5));
+            out.append(text.byte_at(i + 6));
+            out.append(text.byte_at(i + 7));
+            i += 8;
+        }
+        return i;
+    };
+
+    // --- No copy loops: each differs from one in a single place ---
+
+    // More bytes a turn than a copy loop has.
+    let copy_nines = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i <= end - 9) {
+            out.append(text.byte_at(i));
+            out.append(text.byte_at(i + 1));
+            out.append(text.byte_at(i + 2));
+            out.append(text.byte_at(i + 3));
+            out.append(text.byte_at(i + 4));
+            out.append(text.byte_at(i + 5));
+            out.append(text.byte_at(i + 6));
+            out.append(text.byte_at(i + 7));
+            out.append(text.byte_at(i + 8));
+            i += 9;
+        }
+        return i;
+    };
+
+    let every_second = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i < end) {
+            out.append(text.byte_at(i));
+            i += 2;
+        }
+        return i;
+    };
+
+    let swapped = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i <= end - 2) {
+            out.append(text.byte_at(i + 1));
+            out.append(text.byte_at(i));
+            i += 2;
+        }
+        return i;
+    };
+
+    let one_ahead = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let i = 0;
+        while (i < end) {
+            out.append(text.byte_at(i + 1));
+            i += 1;
+        }
+        return i;
+    };
+
+    let counted = func(out: List<uint8>, text: string, end: int32) -> int32 {
+        let spaces = 0;
+        for (let i = 0; i < end; i++) {
+            last byte = text.byte_at(i);
+            if (byte == 101) {
+                spaces += 1;
+            }
+            out.append(byte);
+        }
+        return spaces;
+    };
+
+    let to_two = func(out: List<uint8>, other: List<uint8>, text: string, end: int32) {
+        for (let i = 0; i < end; i++) {
+            out.append(text.byte_at(i));
+            other.append(text.byte_at(i));
+        }
+    };
+
+    let to_words = func(out: List<int32>, text: string, end: int32) {
+        for (let i = 0; i < end; i++) {
+            out.append(text.byte_at(i) as int32);
+        }
+    };
+
+    let from_list = func(out: List<uint8>, other: List<uint8>, end: int32) {
+        for (let i = 0; i < end; i++) {
+            out.append(other[i]);
+        }
+    };
+
+    // ---
+
+    let lengths = func(longest: int32) -> int64 {
+        let total: int64 = 0;
+        last out: List<uint8> = new;
+        kept.append(out);
+        for (let length = 0; length <= longest; length++) {
+            for (let start = 0; start <= 3; start++) {
+                total = (total * 31 + copy(out, Letters, start, start + length)) % 1000003;
+            }
+            total += copy_pairs(out, Letters, length) as int64;
+        }
+        return total + sum_of(out);
+    };
+
+    let groups = func(longest: int32) -> int64 {
+        let total: int64 = 0;
+        last out: List<uint8> = new;
+        kept.append(out);
+        for (let length = 0; length <= longest; length++) {
+            total = (total * 31 + (copy_threes(out, Letters, length) as int64)) % 1000003;
+            total = (total * 31 + (copy_fours(out, Letters, length) as int64)) % 1000003;
+            total = (total * 31 + (copy_fives(out, Letters, length) as int64)) % 1000003;
+            total = (total * 31 + (copy_sixes(out, Letters, length) as int64)) % 1000003;
+            total = (total * 31 + (copy_sevens(out, Letters, length) as int64)) % 1000003;
+            total = (total * 31 + (copy_eights(out, Letters, length) as int64)) % 1000003;
+            total = (total * 31 + (copy_nines(out, Letters, length) as int64)) % 1000003;
+        }
+        return total + sum_of(out);
+    };
+
+    // The loop inlined with a constant text and end, which are narrower than
+    // the loop's variables, and with a constant start.
+    let constants = func(rounds: int32) -> int64 {
+        let total: int64 = 0;
+        last out: List<uint8> = new;
+        kept.append(out);
+        for (let k = 0; k < rounds; k++) {
+            total = (total * 31 + copy(out, "abcdefghijkl", k % 5, 9)) % 1000003;
+            total = (total * 31 + copy(out, "abcdefghijkl", 2, 3 + k % 9)) % 1000003;
+            total = (total * 31 + copy(out, "abcdefghijkl", 3, 11)) % 1000003;
+        }
+        return total + sum_of(out);
+    };
+
+    // A long text into lists of short lengths, which grow for one byte at a
+    // time (append-runs.nra has the loops that grow at once).
+    let grown = func(length: int32) -> int64 {
+        let total: int64 = 0;
+        last long = Letters + Letters + Letters;
+        for (let first = 0; first <= 70; first += 7) {
+            last bytes: List<uint8> = new;
+            kept.append(bytes);
+            copy(bytes, Letters, 0, first);
+            copy(bytes, long, 0, length);
+            last threes: List<uint8> = new;
+            kept.append(threes);
+            copy(threes, Letters, 0, first);
+            copy_threes(threes, long, length);
+            last fours: List<uint8> = new;
+            kept.append(fours);
+            copy(fours, Letters, 0, first);
+            copy_fours(fours, long, length);
+            total = (total * 31 + sum_of(bytes) + sum_of(threes) + sum_of(fours)) % 1000003;
+        }
+        return total;
+    };
+
+    let builder = func(longest: int32) -> int64 {
+        let b = builders.create();
+        for (let length = 0; length <= longest; length++) {
+            b.append(Letters.slice(0, length));
+            b.append_int((length as int64) * -7919);
+        }
+        last text = b.to_string();
+        return (text.byte_length as int64) * 1000 + ((strings.hash(text) as int64) % 997);
+    };
+
+    let joined = func(longest: int32) -> int64 {
+        last parts: List<string> = new;
+        for (let length = 0; length <= longest; length++) {
+            parts.append(Letters.slice(1, 1 + length));
+        }
+        last text = strings.join(parts, "::");
+        return (text.byte_length as int64) * 1000 + ((strings.hash(text) as int64) % 997);
+    };
+
+    let others = func(longest: int32) -> int64 {
+        last out: List<uint8> = new;
+        last other: List<uint8> = new;
+        last words: List<int32> = new;
+        let total: int64 = 0;
+        for (let length = 0; length <= longest; length++) {
+            total += every_second(out, Letters, length) as int64;
+            total += swapped(out, Letters, length) as int64;
+            total += one_ahead(out, Letters, length) as int64;
+            total += counted(out, Letters, length) as int64;
+            to_two(out, other, Letters, length);
+            to_two(out, out, Letters, length);
+            to_words(words, Letters, length);
+            from_list(out, other, length);
+        }
+        for (let i = 0; i < words.length; i++) {
+            total = (total * 31 + (words[i] as int64)) % 1000003;
+        }
+        return total * 1000003 + sum_of(out) + sum_of(other);
+    };
+
+    // The end is past the text's, or the start before it: the loop traps in
+    // the turn that reads there, with the bytes before it appended.
+    let beyond = func(length: int32) -> int64 {
+        last out: List<uint8> = new;
+        kept.append(out);
+        for (let round = 0; round < 4; round++) {
+            copy(out, Letters, 0, 9);
+        }
+        return copy(out, Letters.slice(0, 20), 0, 20 + length);
+    };
+
+    let before = func(length: int32) -> int64 {
+        last out: List<uint8> = new;
+        kept.append(out);
+        for (let round = 0; round < 4; round++) {
+            copy(out, Letters, 0, 9);
+        }
+        return copy(out, Letters, 0 - length, 20);
+    };
+
+    let shared = func(longest: int32) -> int64 {
+        let total: int64 = 0;
+        scope {
+            let a = spawn builder(longest);
+            let b = spawn joined(longest);
+            total = lengths(longest) + groups(longest);
+            total += a.join() + b.join();
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last mode = args[0];
+        last length = result.value_or<int32>(int32s.parse(args[1]), 0);
+        let total: int64 = 0;
+        if (mode == "lengths") {
+            total = lengths(length);
+        } else if (mode == "groups") {
+            total = groups(length);
+        } else if (mode == "constants") {
+            total = constants(length);
+        } else if (mode == "grown") {
+            total = grown(length);
+        } else if (mode == "builder") {
+            total = builder(length);
+        } else if (mode == "joined") {
+            total = joined(length);
+        } else if (mode == "others") {
+            total = others(length);
+        } else if (mode == "beyond") {
+            total = beyond(length);
+        } else if (mode == "before") {
+            total = before(length);
+        } else {
+            total = shared(length);
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

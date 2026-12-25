@@ -84,6 +84,7 @@ enum class Kind : std::uint8_t {
     Sqrt,            // defs[0] = the binary64 square root of uses[0]; canonical unless `checked` is false
     Abs,             // defs[0] = uses[0] with the sign bit of `width` bits cleared
     RotateRight,     // defs[0] = ror(uses[0], imm) at `width` bits (32 or 64)
+    AndNot,          // defs[0] = ~uses[0] & uses[1] (Features::bmi)
     ResultWord,      // defs[0] = the context's result word imm (a word after the first of a multi-word result)
     TextEqual,       // defs[0] = 1 iff checked Text entries uses[0] and uses[1] have identical bytes
     TextKernel,      // defs[0] = inline pure text kernel imm on checked Text entry uses[0] (budget uses[1], P=index)
@@ -94,6 +95,13 @@ enum class Kind : std::uint8_t {
     HostReady,       // defs[0] = whether the run serves import `index` in place
     FrameEnter,      // the imm cells of an inlined frame onto the live cells and the peak, or its stub
     FrameLeave,      // the imm cells of an inlined frame off the live cells
+    // defs[0] = the index after the turns of a copy loop (Op::TextRun) from uses[0] to uses[1], which append the
+    // bytes of text entry uses[3] to list entry uses[2]; uses[4]: K, in a function with inline kernels; imm: its
+    // run_spec, index: its P. Its charge goes onto the counter register.
+    TextRun,
+    // defs[0] = the byte (imm: a byte_spec) that the turns from uses[1] to uses[0] leave of text entry uses[2], or
+    // uses[3] when there were none
+    RunByte,
 };
 
 struct Step {

@@ -990,10 +990,20 @@ export let Sql = module (
             last wire = new Wire(parameters);
             return match (host_execute_batch(lease, texts, counts, wire.kinds, wire.bits, wire.texts, wire.blobs,
                 commit)) {
-                BatchOutcome.Error(code) => Result<List<int64>>.Err(host_failure(code, action)),
+                BatchOutcome.Error(code) => Result<List<int64>>.Err(not_run(lease, commit, code, action)),
                 BatchOutcome.Ok(ran) => if (ran[1] == 0) Result<List<int64>>.Ok(counts_of(ran[0]))
                     else Result<List<int64>>.Err(problem_of(ran[0].length, kind_of_code(ran[1]), ran[2], action)),
             };
+        };
+
+        /// @brief The error of a batch the host did not take, such as one above the channel's bound. A
+        /// transaction that it should have ended is still open there, so it is rolled back here.
+        const not_run = func(lease: int64, commit: bool, code: uint32, action: string) -> errors.Error {
+            last problem = host_failure(code, action);
+            if (commit) {
+                host_rollback(lease);
+            }
+            return problem;
         };
 
         /// @brief The error of a batch of which `ran` statements succeeded.

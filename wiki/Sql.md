@@ -130,6 +130,24 @@ A batch runs its statements in order in the open transaction and stops at the fi
 
 On PostgreSQL the batch is one round trip, together with the `BEGIN` it may bring along and the `COMMIT` of `commit_batch`. After an error the server skips the rest, so a `COMMIT` never follows a failed statement. The affected rows of `commit_batch` arrive after the commit: a program that must check them before it commits uses `execute_batch` and then `commit`. When the connection fails or the deadline passes before the server has answered all of `commit_batch`, the server may have committed, and the call fails with `OutcomeUnknown`, also where a single `execute` would have failed with `ConnectionLost` or `TimedOut`. A program that has to know which statement was waiting uses `execute_batch`.
 
+```neura
+last batch = new sql.Batch();
+last _ = batch.add("UPDATE parts SET quantity = quantity - $2 WHERE id = $1", id, taken);
+last _ = batch.add("INSERT INTO movements (part, quantity) VALUES ($1, $2)", id, taken);
+match (pool.begin_with(new sql.TransactionOptions(sql.Isolation.ReadCommitted, true))) {
+    Result.Ok(transaction) => {
+        last counts = transaction.commit_batch(batch);
+        last _ = transaction.close();
+        return counts;
+    },
+    Result.Err(problem) => {
+        return Result<List<int64>>.Err(problem);
+    },
+}
+```
+
+The number of statements has no bound of its own. Each statement and parameter has the bounds of a single `execute`, and the whole batch has to fit the channel's 1 MiB where the program runs in a worker process: above that the call fails with `TooLarge`, nothing of the batch has run, and a `commit_batch` rolls its transaction back. A statement above its own bound ends the batch where it stands, like one that fails.
+
 A batch's results carry row counts and no rows. A statement that needs the result of an earlier one belongs in a later call. On SQLite the options ask for nothing more than every transaction has: it is serializable, and its commit is on disk.
 
 ## Jobs and streamed uploads

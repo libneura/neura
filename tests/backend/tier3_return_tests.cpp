@@ -11,7 +11,7 @@
 #include "backend/converter.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
-#include "nvr/names.cpp"
+#include "nvr/names.hpp"
 
 #include <algorithm>
 #include <atomic>

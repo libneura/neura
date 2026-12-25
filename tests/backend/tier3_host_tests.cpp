@@ -589,6 +589,84 @@ NEURA_TEST(tier3, a_reused_execution_serves_host_requests_in_place) {
     }
 }
 
+// The execution keeps the storage of its requests and answers from one request
+// and one run to the next, and releases it once enough has passed through.
+NEURA_TEST(tier3, a_reused_execution_leaves_nothing_of_a_request_in_the_next) {
+    Bench bench(native_host(environment));
+    bench.warm();
+    nvm::ReusableRunner runner;
+    const Runner reuse = [&](const nvr::Image& image, const nvm::Bindings& bindings, std::span<const std::string>,
+                             const nvm::RunLimits& limits) { return runner.run(image, bindings, limits); };
+    bench.rounds = 0;
+    // Without a collection, after which the runner starts from a new execution.
+    const Adjust roomy = [](nvm::RunLimits& limits) { limits.soft_heap_window = nvm::RunLimits{}.soft_heap_window; };
+    // The longer texts reach the arguments of later requests too.
+    std::size_t length = 0;
+    bench.host.before = [&](std::uint64_t at, const HostRequest& request) -> std::optional<HostCompletion> {
+        if (length == 0 || request.arguments.size() != 1 || request.arguments[0].bytes.empty()) return std::nullopt;
+        HostValue answer;
+        answer.elements = {word(1), text(std::string(length + at, 's'))};
+        return HostCompletion::ok(std::move(answer));
+    };
+    std::vector<Ended> expected;
+    const std::vector<std::size_t> lengths{0, 40, 5000, 300000};
+    for (const auto each : lengths) {
+        length = each;
+        expected.push_back(bench.run(0, nullptr, false, roomy));
+    }
+    const auto before = bench.served();
+    std::size_t kept = 0;
+    for (const std::size_t at : {2, 0, 1, 0, 3, 0, 2, 1, 3, 3, 0}) {
+        length = lengths[at];
+        kept += runner.held().handles != 0;
+        check_same(bench.run(2, &bench.native, true, roomy, reuse), expected[at],
+                   "after another run, texts of " + std::to_string(length));
+    }
+    check(kept >= 5, "runs go on from the execution of another: " + std::to_string(kept));
+    if (native_runs()) check(bench.served() != before, "requests are served in place");
+}
+
+// What the storage of the requests holds is bounded by what has passed since
+// it was last released, not by the largest request there ever was. A service
+// sees it as the capacity of the text it is given.
+NEURA_TEST(tier3, a_reused_execution_releases_the_storage_of_a_large_request) {
+    if (!native_runs()) return;
+    Bench bench(native_host(environment));
+    bench.warm();
+    nvm::ReusableRunner runner;
+    const Runner reuse = [&](const nvr::Image& image, const nvm::Bindings& bindings, std::span<const std::string>,
+                             const nvm::RunLimits& limits) { return runner.run(image, bindings, limits); };
+    bench.rounds = 0;
+    const Adjust roomy = [](nvm::RunLimits& limits) { limits.soft_heap_window = std::uint64_t{1} << 22; };
+    constexpr std::size_t large = 60'000;
+    std::size_t length = 0, capacity = 0, passed = 0;
+    bench.host.before = [&](std::uint64_t, const HostRequest& request) -> std::optional<HostCompletion> {
+        for (const auto& argument : request.arguments) {
+            passed += argument.bytes.size();
+            capacity = std::max(capacity, argument.bytes.capacity());
+        }
+        // Only lookup's answers grow: a request for one text.
+        if (request.arguments.size() != 1 || request.arguments[0].bytes.empty()) return std::nullopt;
+        HostValue answer;
+        answer.elements = {word(1), text(std::string(length, 's'))};
+        passed += length;
+        return HostCompletion::ok(std::move(answer));
+    };
+    const auto run = [&](std::size_t each) {
+        length = each;
+        capacity = 0;
+        const auto ended = bench.run(2, &bench.native, true, roomy, reuse);
+        check(ended.error.empty() && runner.held().handles != 0, "the execution is kept: " + ended.error);
+        return capacity;
+    };
+    check(run(large) >= large, "a large text is passed");
+    check(run(1'000) >= large, "its storage is used again");
+    passed = 0;
+    while (passed < 2 * 256 * 1024) run(1'000);
+    const auto left = run(1'000);
+    check(left < large / 4, "storage of " + std::to_string(left) + " bytes is left after " + std::to_string(passed) + " more");
+}
+
 // --- Loops around requests -------------------------------------------------------------------
 
 // The passes that move, merge or leave out checks and reads of a loop, and

@@ -2,7 +2,11 @@
 // a time, never more than there are permits, and none lost.
 #include "server/slot_pool.hpp"
 
+#include <algorithm>
+#include <array>
 #include <atomic>
+#include <barrier>
+#include <chrono>
 #include <iostream>
 #include <memory>
 #include <semaphore>
@@ -86,6 +90,77 @@ void test_bound(int threads, int permits) {
     check(alive == 0, "the pool destroys its slots");
 }
 
+// A search is held after it has passed the cell of `giver`. A slot given back
+// then must not leave the search with nothing to find: once the giver's permit
+// is another user's, that user can take the slot the search had yet to reach.
+std::atomic<std::size_t> held_cell{server::thread_shards};
+std::atomic<bool> held{false};
+std::atomic<bool> passed{false};
+
+struct HoldSearch {
+    static void cell_searched(std::size_t cell) {
+        if (cell != held_cell || held.exchange(true)) return;
+        // The giver waits for the search to end, so this ends by the clock.
+        const auto limit = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+        while (!passed && std::chrono::steady_clock::now() < limit) std::this_thread::yield();
+    }
+};
+
+void test_give_during_search() {
+    most = 0;
+    {
+        server::SlotPool<Slot, HoldSearch> pool;
+        std::counting_semaphore<> permit(2);
+        std::array<std::size_t, 3> shards{};
+        std::barrier ready(3);
+        std::atomic<int> step{0};
+        const auto wait_for = [&](int reached) {
+            while (step < reached) std::this_thread::yield();
+        };
+        const auto user = [&](std::size_t index) {
+            shards[index] = server::thread_shard();
+            ready.arrive_and_wait();
+            // Cells are searched in the order of the shards.
+            const auto rank = std::ranges::count_if(shards, [&](std::size_t other) { return other < shards[index]; });
+            if (rank == 0) { // The giver: it holds one of two slots when the search passes its cell.
+                permit.acquire();
+                auto slot = pool.take();
+                step = 1;
+                while (!held) std::this_thread::yield();
+                pool.give(std::move(slot));
+                permit.release();
+            } else if (rank == 1) { // Leaves the other slot in its cell, and wants it back with the giver's permit.
+                wait_for(1);
+                permit.acquire();
+                pool.give(pool.take());
+                permit.release();
+                step = 2;
+                while (!held) std::this_thread::yield();
+                permit.acquire();
+                auto slot = pool.take();
+                passed = true;
+                wait_for(3); // Not before the search has ended without it.
+                pool.give(std::move(slot));
+                permit.release();
+            } else { // Searches.
+                wait_for(2);
+                permit.acquire();
+                held_cell = std::ranges::min(shards);
+                auto slot = pool.take();
+                step = 3;
+                pool.give(std::move(slot));
+                permit.release();
+            }
+        };
+        std::vector<std::thread> users;
+        for (std::size_t i = 0; i < shards.size(); ++i) users.emplace_back(user, i);
+        for (auto& thread : users) thread.join();
+        check(held, "the search was held");
+        check(most == 2, std::to_string(most) + " slots for two permits when one is given back during a search");
+    }
+    check(alive == 0, "the pool destroys its slots");
+}
+
 void test_counters() {
     server::ShardedCounters<2> counters;
     std::vector<std::thread> threads;
@@ -106,6 +181,7 @@ int main() {
         test_bound(4, 2);
         test_bound(24, 5);
         test_bound(6, 1);
+        test_give_during_search();
         test_counters();
     } catch (const std::exception& error) {
         std::cerr << "slot pool: " << error.what() << '\n';

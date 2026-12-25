@@ -38,7 +38,16 @@ namespace neura::jit::native {
 // - Every check jumps to a stub that stores the values its frame state names
 //   into the context's value array and calls the deoptimization helper.
 //
-// The bytes depend only on the IR: the same function gives the same code.
+// The bytes depend only on the IR and the processor's features below: the
+// same function gives the same code on the same machine. What the code does
+// is the same on every one.
+
+// Instructions beyond x86-64's baseline that the code may use, when the
+// processor has them. NEURA_TIER3_CPU=baseline uses none.
+struct Features {
+    bool bmi = false;  // BMI1 and BMI2: andn, rorx
+};
+const Features& features();
 
 // The entry offset of an entry whose code another generate_entry makes.
 inline constexpr std::uint32_t lazy = 0xFFFFFFFFU;

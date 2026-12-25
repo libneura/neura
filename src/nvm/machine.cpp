@@ -250,11 +250,6 @@ FrameLocation trap_location(const Trap& trap, const nvr::Image& image) {
     return frame_location(image, frames);
 }
 
-// Kernel arguments passed as a view into the heap entry instead of a packed
-// copy, over the life of the process. Read by tests only; it decides nothing.
-// Tests declare it themselves, so the public headers do not name it.
-std::atomic<std::uint64_t> kernel_views_in_place{0};
-
 namespace {
 
 struct Fault {
@@ -2734,6 +2729,10 @@ public:
     DebugPosition debug_position() const;
     DebugSnapshot debug_snapshot() const;
     DebugValue debug_value(std::uint32_t type, std::uint64_t bits, bool initialized) const;
+    std::uint64_t debug_kernel_views_in_place() const { return kernel_scratch_.views_in_place; }
+    void debug_fill_kernel_buffers(std::uint8_t fill, std::size_t bytes) {
+        kernel_scratch_.buffers.assign(detail::max_kernel_params, std::vector<std::uint8_t>(bytes, fill));
+    }
     std::vector<DebugValue> debug_children(std::uint32_t type, std::uint64_t handle,
                                            std::size_t start, std::size_t count) const;
 
@@ -3341,15 +3340,16 @@ private:
                 fault(TrapKind::InvalidCompletion, "host completion for void holds " + held);
             return std::nullopt;
         }
-        std::vector<std::uint64_t> temporary_roots;
+        host_roots_.clear();
         auto remaining = limits_.max_heap_cells;
-        return host_to_value(completion.value, type, temporary_roots, remaining, 0);
+        return host_to_value(completion.value, type, host_roots_, remaining, 0);
     }
 
     // Writes a host response into the frame that waits for it and moves that
     // frame to the continuation the response selects.
     void apply_completion(FrameStack& frames, const Pending& pending, const HostCompletion& completion) {
         const auto word = completion_word(pending.import, completion);
+        release_host_scratch();
         if (completion.exit_status) return;
         if (word) {
             const auto slot = completion.success ? pending.success_slot : pending.error_slot;
@@ -3718,7 +3718,7 @@ private:
 #ifndef NEURA_WASM_RUNTIME
         const bool keep_static_for_reuse =
             reusable_mode_ && event.kind == Event::Kind::Completed && !used_reuse_blocker_ && regions_fit_reuse() &&
-            collections_ == 0 && !scheduler_ && !parallel_ && !shadow_ && !gc_journal_ && !verify_vm_roots_ &&
+            collections_ == 0 && tasks_fit_reuse() && !parallel_ && !shadow_ && !gc_journal_ && !verify_vm_roots_ &&
             !heap_log_ && !fleet_heap_ && frames_.empty() && (!concurrent_gc_ || auto_waiting_);
         if (concurrent_gc_ && !keep_static_for_reuse) concurrent_gc_->close();
         stop_resident_scope();
@@ -6488,6 +6488,17 @@ private:
         return cleared;
     }
 
+    // Whether an allocation of `cells` cells passes allocate()'s checks and
+    // ensure_heap_cells() has nothing to do for it: no collection, no step of
+    // one, no trap. next_collection_ never exceeds the heap limit.
+    bool allocates_quietly(std::uint64_t cells) const {
+#ifndef NEURA_WASM_RUNTIME
+        if (gc_trace_due_ || rolling_final_) return false;
+#endif
+        return heap_.last_handle() < limits_.max_handles &&
+               cells <= next_collection_ - std::min(live_cells_, next_collection_);
+    }
+
     // Allocates the entry `entry` holds. If the allocation collects, the
     // references the entry holds are marked (visit_heap_edges).
     std::uint64_t allocate(Heap::Builder&& entry, std::span<const std::uint64_t> temporary_roots = {}) {
@@ -6515,6 +6526,16 @@ private:
         const auto cells = Heap::text_cells(bytes.size());
         ensure_heap_cells(cells, "allocation of ", temporary_roots);
         return insert_allocation(heap_.create_text(kind, type_index, bytes), cells);
+    }
+
+    // As allocate(), for an object with all its fields. The roots name the
+    // references among them.
+    std::uint64_t allocate_object(std::uint32_t layout, std::span<const std::uint64_t> fields,
+                                  std::span<const std::uint64_t> temporary_roots) {
+        if (heap_.last_handle() >= limits_.max_handles) fault(TrapKind::HandleLimit);
+        const auto cells = 1 + static_cast<std::uint64_t>(fields.size());
+        ensure_heap_cells(cells, "allocation of ", temporary_roots);
+        return insert_allocation(heap_.create_object(layout, fields), cells);
     }
 
     // As allocate(), for an array or list of one-byte elements whose bytes
@@ -6698,8 +6719,18 @@ private:
                 heap_.last_handle() - initial_handles_ <= soft_window_floor_);
     }
 
+    // Whether a finished run with tasks left only its root behind: no other
+    // task, and no host request that is under way or whose answer waits. The
+    // next run gets a new scheduler, so channels, guards, timers and numbers
+    // need no look.
+    bool tasks_fit_reuse() const noexcept {
+        return !scheduler_ || (limits_.scheduler_execution == SchedulerExecution::Reference &&
+                               scheduler_->tasks.size() == 1 && scheduler_->scopes.empty() &&
+                               scheduler_->requests.empty() && scheduler_->started.empty());
+    }
+
     bool can_reuse_after_run() const noexcept {
-        return started_ && arguments_.empty() && !item_ && !start_function_ && !scheduler_ && !parallel_ && !shadow_ &&
+        return started_ && arguments_.empty() && !item_ && !start_function_ && tasks_fit_reuse() && !parallel_ && !shadow_ &&
                !gc_journal_ && !verify_vm_roots_ && !heap_log_ && !fleet_heap_ && finished_ &&
                finished_->kind == Event::Kind::Completed && collections_ == 0 && !used_reuse_blocker_ &&
                regions_fit_reuse() && !heap_.has_storage_aliases() && heap_.last_identity() == 0 &&
@@ -6768,6 +6799,14 @@ private:
         limits_.max_steps = limits.max_steps;
         ceiling_steps_ = limits.max_steps;
         const auto entry = entry_.value_or(image_.entry);
+        if (scheduler_) {
+            *scheduler_ = Scheduler{};
+            scheduler_->tasks.try_emplace(0);
+            tier3_alone_ = false;
+            // The frame of a task counts as heap cells.
+            push_frame(entry, std::vector<std::uint64_t>{initial_arguments_handle_}, nvr::absent, 0);
+            return;
+        }
         const std::array<std::uint64_t, 1> args_handle{initial_arguments_handle_};
         if (limits_.max_frames == 0) fault(TrapKind::FrameLimit, "calling function " + std::to_string(entry));
         make_frame(frames_, entry, args_handle, nvr::absent, 0);
@@ -21390,25 +21429,38 @@ private:
     }
 
     HostValue value_to_host(std::uint64_t bits, std::uint32_t type_index, std::uint64_t& remaining, unsigned depth) {
-        if (depth > 128) fault(TrapKind::ReferenceType, "host value nesting exceeds 128");
         HostValue value;
+        value_to_host(value, bits, type_index, remaining, depth);
+        return value;
+    }
+
+    // Into a value that may hold an earlier one, whose storage is used again
+    // and of which nothing remains.
+    void value_to_host(HostValue& value, std::uint64_t bits, std::uint32_t type_index, std::uint64_t& remaining,
+                       unsigned depth) {
+        if (depth > 128) fault(TrapKind::ReferenceType, "host value nesting exceeds 128");
         const auto& t = type(type_index);
+        value.bits = 0;
         switch (t.kind) {
         case nvr::TypeKind::Text:
         case nvr::TypeKind::Bytes: {
             const auto bytes = heap_.text(typed_entry(bits, type_index));
             consume_host_cells(bytes.size(), remaining);
+            host_passed_ += bytes.size();
             value.bytes = bytes;
+            value.elements.clear();
             break;
         }
         case nvr::TypeKind::Object: {
             const auto item = typed_entry(bits, type_index);
             const auto& fields = image_.layouts[t.reference].fields;
             consume_host_cells(fields.size(), remaining);
-            value.elements.reserve(fields.size());
+            host_passed_ += fields.size() * sizeof(HostValue);
+            value.bytes.clear();
+            value.elements.resize(fields.size());
             for (std::uint32_t i = 0; i < fields.size(); ++i) {
                 if (!heap_.initialized(item, i)) fault(TrapKind::UninitializedField, "host tuple field " + std::to_string(i));
-                value.elements.push_back(value_to_host(heap_.field(item, i), fields[i], remaining, depth + 1));
+                value_to_host(value.elements[i], heap_.field(item, i), fields[i], remaining, depth + 1);
             }
             break;
         }
@@ -21418,21 +21470,42 @@ private:
             const auto count = heap_.length(item);
             consume_host_cells(count, remaining);
             if (byte_element(t.reference)) {
+                host_passed_ += count;
                 value.bytes.resize(count);
                 heap_.copy_out(item, value.bytes.data(), ElementWidth::W1);
+                value.elements.clear();
             } else {
-                value.elements.reserve(count);
+                host_passed_ += count * sizeof(HostValue);
+                value.bytes.clear();
+                value.elements.resize(count);
                 for (std::size_t i = 0; i < count; ++i) {
-                    value.elements.push_back(value_to_host(heap_.element(item, i), t.reference, remaining, depth + 1));
+                    value_to_host(value.elements[i], heap_.element(item, i), t.reference, remaining, depth + 1);
                 }
             }
             break;
         }
         default:
             value.bits = bits;
+            value.bytes.clear();
+            value.elements.clear();
             break;
         }
-        return value;
+    }
+
+    // Host values keep their storage from one request to the next, also in the
+    // next run of a reused execution. No kept string or list is larger than
+    // what has passed through it, so releasing all of it each time this much
+    // has passed bounds the storage an execution keeps, whatever its shape.
+    static constexpr std::uint64_t kept_host_bytes = 256 * 1024;
+    void release_host_scratch() {
+        if (host_passed_ < kept_host_bytes) return;
+        host_passed_ = 0;
+#ifndef NEURA_WASM_RUNTIME
+        for (auto& kept : host_kept_) kept = {};
+#endif
+        // Not `= {}`, which assigns an empty list and keeps the storage.
+        host_cells_ = std::vector<std::uint64_t>();
+        host_roots_ = std::vector<std::uint64_t>();
     }
 
     // What a host value holds besides the empty value: "a number", "text"
@@ -21476,8 +21549,11 @@ private:
                                 unsigned depth) {
         if (depth > 128) fault(TrapKind::InvalidCompletion, "host value nesting exceeds 128");
         const auto& t = type(type_index);
+        if (depth == 0) host_cells_.clear();
         // Refuses the parts of the value that the type does not use.
         const auto refuse = [&](bool bits, bool bytes, bool elements) {
+            if (!(bits && value.bits != 0) && !(bytes && !value.bytes.empty()) && !(elements && !value.elements.empty()))
+                return;
             const char* held = bits && value.bits != 0             ? "a number"
                                : bytes && !value.bytes.empty()       ? "text"
                                : elements && !value.elements.empty() ? "a list"
@@ -21527,6 +21603,7 @@ private:
                 fault(TrapKind::InvalidCompletion, "text completion is not valid UTF-8");
             }
             consume_host_cells(value.bytes.size(), remaining);
+            host_passed_ += value.bytes.size();
             return allocate_text(t.kind == nvr::TypeKind::Text ? EntryKind::Text : EntryKind::Bytes, type_index,
                                  value.bytes, temporary_roots);
         }
@@ -21537,6 +21614,7 @@ private:
             const bool bytes = !tuple && byte_element(t.reference);
             const auto count = bytes ? value.bytes.size() : value.elements.size();
             consume_host_cells(count, remaining);
+            host_passed_ += bytes ? count : count * sizeof(HostValue);
             if (tuple && image_.layouts[t.reference].fields.size() != count)
                 fault(TrapKind::InvalidCompletion, "host tuple completion has the wrong number of elements");
             if ((bytes && !value.elements.empty()) || (!bytes && !value.bytes.empty()))
@@ -21545,23 +21623,38 @@ private:
                 return allocate_byte_collection(t.kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List,
                                                 type_index, value.bytes, temporary_roots);
             }
-            auto item = tuple ? Heap::Builder::object(t.reference, count)
-                              : Heap::Builder::collection(t.kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List,
-                                                          type_index, collection_width(type_index));
-            if (!tuple) item.reserve(count);
+            // The cells of the entry, on the stack that host_cells_ is for the
+            // entries being built around it.
+            const auto kind = t.kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List;
+            const auto first = host_cells_.size();
             const auto root_start = temporary_roots.size();
             for (std::size_t i = 0; i < count; ++i) {
                 if (bytes) {
-                    item.push(static_cast<unsigned char>(value.bytes[i]));
+                    host_cells_.push_back(static_cast<unsigned char>(value.bytes[i]));
                     continue;
                 }
                 const auto element_type = tuple ? image_.layouts[t.reference].fields[i] : t.reference;
                 const auto cell = host_to_value(value.elements[i], element_type, temporary_roots, remaining, depth + 1);
-                if (tuple) item.set_field(static_cast<std::uint32_t>(i), cell);
-                else item.push(cell);
+                host_cells_.push_back(cell);
                 if (nvr::is_reference(type(element_type).kind)) temporary_roots.push_back(cell);
             }
-            const auto result = allocate(std::move(item), temporary_roots);
+            const auto cells = std::span<const std::uint64_t>(host_cells_).subspan(first);
+            std::uint64_t result = 0;
+            if (allocates_quietly(1 + std::uint64_t{count})) {
+                result = insert_allocation(tuple ? heap_.create_object(t.reference, cells)
+                                                 : heap_.create_collection(kind, type_index, collection_width(type_index), cells),
+                                           1 + std::uint64_t{count});
+            } else {
+                auto item = tuple ? Heap::Builder::object(t.reference, count)
+                                  : Heap::Builder::collection(kind, type_index, collection_width(type_index));
+                if (!tuple) item.reserve(count);
+                for (std::size_t i = 0; i < count; ++i) {
+                    if (tuple) item.set_field(static_cast<std::uint32_t>(i), cells[i]);
+                    else item.push(cells[i]);
+                }
+                result = allocate(std::move(item), temporary_roots);
+            }
+            host_cells_.resize(first);
             temporary_roots.resize(root_start);
             return result;
         }
@@ -22378,16 +22471,17 @@ private:
     const kernels::Binding& kernel_binding(std::uint32_t index) {
         if (kernel_bindings_.size() != image_.kernels.size()) kernel_bindings_.resize(image_.kernels.size());
         auto& slot = kernel_bindings_[index];
-        if (!slot.info) {
+        if (!slot) {
             const auto& entry = image_.kernels[index];
             const auto* info = kernels::find_kernel(entry.name, entry.abi_version);
             if (!info) fault(TrapKind::InvalidCompletion, "no kernel " + entry.name);
-            slot = kernels::plan_binding(*info);
-            if (slot.problem || info->param_count > detail::max_kernel_params) {
+            const auto& binding = kernels::binding_of(*info);
+            if (binding.problem || info->param_count > detail::max_kernel_params) {
                 fault(TrapKind::InvalidCompletion, "kernel " + entry.name + " has no binding");
             }
+            slot = &binding;
         }
-        return slot;
+        return *slot;
     }
 
     // Charges a kernel's declared steps before it runs, with the limit check
@@ -22422,12 +22516,14 @@ private:
     }
 
     std::uint64_t run_kernel(const nvr::Exit& exit, const std::vector<std::uint64_t>& args) {
-        return detail::invoke_kernel(image_, heap_, kernel_binding(exit.immediate), kernel_buffers_, exit, args,
+        return detail::invoke_kernel(image_, heap_, kernel_binding(exit.immediate), kernel_scratch_, exit, args,
             [&](auto h, auto t) { return typed_entry(h, t); },
             [&](auto cost) { charge_kernel_steps(cost); },
-            [&](auto t) { return collection_width(t); },
             [&](auto&&... values) { return allocate_text(std::forward<decltype(values)>(values)...); },
-            [&](auto&& item, auto roots) { return allocate(std::move(item), roots); },
+            [&](auto t, auto bytes, auto roots) {
+                return allocate_byte_collection(EntryKind::List, t, bytes, roots);
+            },
+            [&](auto layout, auto fields, auto roots) { return allocate_object(layout, fields, roots); },
             [&](auto... values) { fault(values...); });
     }
 
@@ -22704,8 +22800,8 @@ private:
     // Kernel exits: each KERN entry's binding, and the argument and output
     // buffers they reuse, one per kernel parameter.
 
-    std::vector<kernels::Binding> kernel_bindings_;
-    std::vector<std::vector<std::uint8_t>> kernel_buffers_;
+    std::vector<const kernels::Binding*> kernel_bindings_;
+    detail::KernelScratch kernel_scratch_;
     // Tier 1 (tier1_steps.inc): the cache, its owner when the run has its own, and
     // the buffers of a tier step: input values, lowered output values, the
     // lowered block's registers, and each wired output lane's source.
@@ -22779,7 +22875,21 @@ private:
     detail::ServiceCallbacks<Execution>* in_place_ = nullptr;
     std::vector<std::uint8_t> host_ready_;
     bool serving_in_place_ = false;
+    // The last request and answer of each import in tier3_host, kept for
+    // their storage: an import's values have the same shape every time.
+    struct KeptHost {
+        HostRequest request;
+        HostCompletion completion;
+    };
+    std::vector<KeptHost> host_kept_;
 #endif
+    // Scratch of host_to_value: the cells of the entries being built and, for
+    // completion_word, the references among them.
+    std::vector<std::uint64_t> host_cells_;
+    std::vector<std::uint64_t> host_roots_;
+    // The bytes of host values converted since the scratch above was last
+    // released (release_host_scratch), which bounds what it holds.
+    std::uint64_t host_passed_ = 0;
     // NEURA_TIER_CHECK=1: the heap and global writes of state operations,
     // in order, while a region and its tier-1 replay run.
     std::vector<HeapWrite>* heap_log_ = nullptr;
@@ -23721,6 +23831,10 @@ std::optional<std::array<std::uint64_t,3>> Execution::completed_plain_i64_tree(
 std::string Execution::dump_tasks(TaskDumpFormat format) const { return state_->dump_tasks(format); }
 DebugPosition Execution::debug_position() const { return state_->debug_position(); }
 DebugSnapshot Execution::debug_snapshot() const { return state_->debug_snapshot(); }
+std::uint64_t Execution::debug_kernel_views_in_place() const { return state_->debug_kernel_views_in_place(); }
+void Execution::debug_fill_kernel_buffers(std::uint8_t fill, std::size_t bytes) {
+    state_->debug_fill_kernel_buffers(fill, bytes);
+}
 std::vector<DebugValue> Execution::debug_children(std::uint32_t type, std::uint64_t handle,
                                                   std::size_t start, std::size_t count) const {
     return state_->debug_children(type, handle, start, count);
@@ -23847,12 +23961,9 @@ void SteadyTaskClock::wait_until(std::int64_t deadline) {
 
 namespace {
 
-// Whether nothing watches, records, checks, schedules or replaces the parts
-// of this run: it is an image without tasks, advanced to its end by one
-// loop. Such a run may be reused (ReusableRunner), and its native code may
-// have requests served in place.
-bool plain_run(const nvr::Image& image, const Bindings& bindings, const RunLimits& limits) {
-    return !image.transferable_layouts && limits.scheduler_mode == SchedulerMode::Reference &&
+// Whether nothing watches, records, checks or replaces the parts of this run.
+bool unwatched_run(const Bindings& bindings, const RunLimits& limits) {
+    return limits.scheduler_mode == SchedulerMode::Reference &&
            limits.parallel_workers == 1 && !imports_background_work(bindings) && !limits.graph_device &&
            !limits.tier_shadow && !limits.tier_times && !limits.profile && !limits.observer && !limits.block_observer &&
            !limits.chooser && !limits.schedule && !limits.channel_commit_observer && !limits.join_commit_observer &&
@@ -23861,6 +23972,20 @@ bool plain_run(const nvr::Image& image, const Bindings& bindings, const RunLimit
            !limits.scoped_app_credit_lanes && !limits.keep_regions_at_end && !limits.background_heap_release &&
            !limits.verify_background_mark && !limits.verify_concurrent_object_mark && !tier_check_enabled() &&
            !tier_shadow_enabled();
+}
+
+// An unwatched run of an image without tasks, advanced to its end by one
+// loop. It may be reused (ReusableRunner), and its native code may have
+// requests served in place.
+bool plain_run(const nvr::Image& image, const Bindings& bindings, const RunLimits& limits) {
+    return !image.transferable_layouts && unwatched_run(bindings, limits);
+}
+
+// An unwatched run of an image with tasks under the reference scheduler and
+// drive(). It may be reused.
+bool plain_task_run(const nvr::Image& image, const Bindings& bindings, const RunLimits& limits) {
+    return image.transferable_layouts && limits.scheduler_execution == SchedulerExecution::Reference &&
+           !limits.host_modes && !limits.host_scope_tracking && unwatched_run(bindings, limits);
 }
 
 // NEURA_TIER3_HOST_CALLS=0: every host request leaves native code, to compare.
@@ -23890,6 +24015,18 @@ public:
 private:
     Execution::State& state_;
 };
+
+// Drives a run with tasks from its start.
+static RunResult drive_to_end(Execution& execution, const Bindings& bindings, TaskClock* clock) {
+    SteadyTaskClock steady;
+    std::uint64_t requests = 0;
+    detail::ServiceCallbacks callbacks(execution, bindings, requests);
+    DriveHooks hooks;
+    hooks.serve = [&](const Event& event) { return callbacks.serve(event.request); };
+    hooks.issued = [&](const Event&, bool) { ++requests; };
+    const auto last = drive(execution, bindings, clock ? *clock : steady, hooks);
+    return detail::finished_result(execution, last, requests);
+}
 
 RunResult run(const nvr::Image& image, const Bindings& bindings, std::span<const std::string> arguments,
               RunLimits limits, TaskClock* clock) {
@@ -23937,17 +24074,10 @@ RunResult run(const nvr::Image& image, const Bindings& bindings, std::span<const
             }
         }
     }
-    SteadyTaskClock steady;
-    if (!clock) clock = &steady;
     const auto modes = host_modes_for(image, bindings);
     if (!limits.host_modes) limits.host_modes = &modes;
     Execution execution(image, arguments, limits);
-    detail::ServiceCallbacks callbacks(execution, bindings, requests);
-    DriveHooks hooks;
-    hooks.serve = [&](const Event& event) { return callbacks.serve(event.request); };
-    hooks.issued = [&](const Event&, bool) { ++requests; };
-    const auto last = drive(execution, bindings, *clock, hooks);
-    return detail::finished_result(execution, last, requests);
+    return drive_to_end(execution, bindings, clock);
 }
 
 struct ReusableRunner::Cached {
@@ -23961,6 +24091,13 @@ struct ReusableRunner::Cached {
     std::uint64_t max_frames = 0;
     std::uint64_t max_stack_cells = 0;
     std::uint64_t soft_heap_window = 0;
+    // For an image with tasks only.
+    std::uint64_t max_tasks = 0;
+    std::uint64_t task_quantum = 0;
+    std::uint64_t max_queued_messages = 0;
+    std::uint64_t max_pending_requests = 0;
+    std::uint64_t max_held_answer_cells = 0;
+    std::vector<std::uint8_t> host_modes; // The execution's limits point here.
     std::optional<Execution> execution;
 };
 
@@ -23983,10 +24120,13 @@ std::string ReusableRunner::check_held() const {
 
 RunResult ReusableRunner::run(const nvr::Image& image, const Bindings& bindings, RunLimits limits, TaskClock* clock) {
     if (limits.scheduler_mode == SchedulerMode::Auto) resolve_auto_scheduler(image, limits);
-    if (!plain_run(image, bindings, limits)) {
+    const bool tasks = plain_task_run(image, bindings, limits);
+    if (!tasks && !plain_run(image, bindings, limits)) {
         cached_.reset();
         return nvm::run(image, bindings, {}, limits, clock);
     }
+    std::vector<std::uint8_t> host_modes;
+    if (tasks) host_modes = host_modes_for(image, bindings);
 
     const bool matches = cached_ && cached_->execution && cached_->image == &image &&
                          cached_->tier_cache == limits.tier_cache && cached_->tier == limits.tier &&
@@ -23994,7 +24134,13 @@ RunResult ReusableRunner::run(const nvr::Image& image, const Bindings& bindings,
                          cached_->max_heap_cells == limits.max_heap_cells &&
                          cached_->max_handles == limits.max_handles && cached_->max_frames == limits.max_frames &&
                          cached_->max_stack_cells == limits.max_stack_cells &&
-                         cached_->soft_heap_window == limits.soft_heap_window;
+                         cached_->soft_heap_window == limits.soft_heap_window &&
+                         (!tasks || (cached_->max_tasks == limits.max_tasks &&
+                                     cached_->task_quantum == limits.task_quantum &&
+                                     cached_->max_queued_messages == limits.max_queued_messages &&
+                                     cached_->max_pending_requests == limits.max_pending_requests &&
+                                     cached_->max_held_answer_cells == limits.max_held_answer_cells &&
+                                     cached_->host_modes == host_modes));
     if (matches) {
         cached_->execution->state_->reset_for_reuse(limits);
     } else {
@@ -24009,8 +24155,15 @@ RunResult ReusableRunner::run(const nvr::Image& image, const Bindings& bindings,
         cached_->max_frames = limits.max_frames;
         cached_->max_stack_cells = limits.max_stack_cells;
         cached_->soft_heap_window = limits.soft_heap_window;
+        cached_->max_tasks = limits.max_tasks;
+        cached_->task_quantum = limits.task_quantum;
+        cached_->max_queued_messages = limits.max_queued_messages;
+        cached_->max_pending_requests = limits.max_pending_requests;
+        cached_->max_held_answer_cells = limits.max_held_answer_cells;
+        cached_->host_modes = std::move(host_modes);
+        if (tasks) limits.host_modes = &cached_->host_modes;
         cached_->execution.emplace(image, std::span<const std::string>{}, limits);
-        cached_->execution->state_->allow_sparse_frames();
+        if (!tasks) cached_->execution->state_->allow_sparse_frames();
         cached_->execution->state_->reusable_mode_ = true;
     }
 
@@ -24018,6 +24171,11 @@ RunResult ReusableRunner::run(const nvr::Image& image, const Bindings& bindings,
     std::uint64_t requests = 0;
     detail::ServiceCallbacks callbacks(execution, bindings, requests);
     try {
+        if (tasks) {
+            auto result = drive_to_end(execution, bindings, clock);
+            if (!result.completed || !execution.state_->can_reuse_after_run()) cached_.reset();
+            return result;
+        }
         std::optional<InPlaceRequests> in_place(std::in_place, execution, bindings, callbacks);
         for (;;) {
             auto event = execution.advance();

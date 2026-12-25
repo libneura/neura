@@ -1,8 +1,8 @@
 // ReusableRunner (src/nvm/machine.hpp): a run on the state an earlier run left
 // is observably the run on a new state: the same requests with the same
 // numbers and arguments, the same steps, heap and region cells, traps and
-// outcome, whatever ran before. The program is tests/backend/reuse/requests.nra;
-// each letter of its input is one operation.
+// outcome, whatever ran before. The programs are requests.nra and tasks.nra in
+// tests/backend/reuse; each letter of their input is one operation.
 #include "graph_test_support.hpp"
 
 #include "nvm/providers.hpp"
@@ -18,6 +18,10 @@
 #include <utility>
 #include <vector>
 
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#include <malloc.h>
+#endif
+
 namespace neura::testing {
 namespace {
 
@@ -32,9 +36,19 @@ struct Answered {
     std::string exception;
 };
 
-// Answers a request's console: its input is one line.
+// Moves only when a run would otherwise wait.
+struct RequestClock final : nvm::TaskClock {
+    std::int64_t now() override { return time; }
+    void wait_until(std::int64_t deadline) override { time = std::max(time, deadline); }
+    bool virtual_time() const override { return true; }
+    std::int64_t time = 0;
+};
+
+// Answers a request's console: its input is one line. Also its clock and its
+// exit, for the program with tasks.
 struct Console {
     std::string line;
+    RequestClock clock;
     bool read = false;
     std::vector<HostRequest> requests;
     std::function<void(std::size_t)> arrived; // Given the number of requests so far.
@@ -50,14 +64,42 @@ struct Console {
             return HostCompletion::ok(std::move(answer));
         });
         add({"neura.console.write_line", 1, {{Kind::Text}}, {Kind::Void}, error}, [] { return HostCompletion::ok(); });
+        add({"neura.clock.monotonic", 1, {}, {Kind::Signed, 64}, error},
+            [this] { return HostCompletion::ok({static_cast<std::uint64_t>(clock.time), {}, {}}); });
+        // Overlaps: each request waits for its own time.
+        services.push_back(std::make_unique<nvm::FunctionService>(
+            nvm::HostSignature{"neura.clock.sleep", 2, {{Kind::Signed, 64}}, {Kind::Void}, error},
+            [this](const HostRequest& request) {
+                note(request);
+                return HostCompletion::ok();
+            },
+            [this](const HostRequest& request) -> std::variant<HostCompletion, nvm::PendingOperation> {
+                note(request);
+                nvm::PendingOperation operation;
+                operation.deadline = clock.time + static_cast<std::int64_t>(request.arguments.at(0).bits);
+                operation.attempt = [](bool cancelled) -> std::optional<HostCompletion> {
+                    if (cancelled) return HostCompletion::failed({nvm::host_error::cancelled, {}, {}});
+                    return std::nullopt;
+                };
+                operation.expire = [] { return HostCompletion::ok(); };
+                return operation;
+            },
+            true));
+        registry.add(*services.back());
+        add({"neura.process.exit", 1, {{Kind::Signed, 32}}, {Kind::Void}, error},
+            [this] { return HostCompletion::terminate(static_cast<std::int32_t>(requests.back().arguments.at(0).bits)); });
+    }
+
+    void note(const HostRequest& request) {
+        requests.push_back(request);
+        requests.back().callbacks = nullptr;
+        arrived(requests.size());
     }
 
     void add(nvm::HostSignature signature, std::function<HostCompletion()> answer) {
         services.push_back(std::make_unique<nvm::FunctionService>(
             std::move(signature), [this, answer = std::move(answer)](const HostRequest& request) {
-                requests.push_back(request);
-                requests.back().callbacks = nullptr;
-                arrived(requests.size());
+                note(request);
                 return answer();
             }));
         registry.add(*services.back());
@@ -98,6 +140,8 @@ struct Service {
     Console console;
     std::uint64_t max_heap_cells = std::uint64_t{1} << 26;
     std::uint64_t soft_heap_window = 32768;
+    std::uint64_t max_tasks = nvm::RunLimits{}.max_tasks;
+    std::uint64_t task_quantum = nvm::RunLimits{}.task_quantum;
     Interruption interruption;
     std::atomic<bool> cancelled = false;
 
@@ -106,6 +150,8 @@ struct Service {
         limits.max_steps = interruption.max_steps ? interruption.max_steps : 20'000'000;
         limits.max_heap_cells = max_heap_cells;
         limits.soft_heap_window = soft_heap_window;
+        limits.max_tasks = max_tasks;
+        limits.task_quantum = task_quantum;
         limits.tier = level;
         if (level) limits.tier_cache = &tier;
         limits.request_cancelled = &cancelled;
@@ -118,12 +164,14 @@ struct Service {
         console.line = line;
         console.read = false;
         console.requests.clear();
+        console.clock.time = 1'000'000;
         cancelled = false;
         const auto bindings = nvm::bind(image, console.registry);
         Answered answered;
         try {
             answered.result =
-                runner ? runner->run(image, bindings, limits(level)) : nvm::run(image, bindings, {}, limits(level));
+                runner ? runner->run(image, bindings, limits(level), &console.clock)
+                       : nvm::run(image, bindings, {}, limits(level), &console.clock);
         } catch (const std::runtime_error& error) {
             answered.exception = error.what();
         }
@@ -140,6 +188,9 @@ struct Service {
         const auto actual = answer(line, &runner, level);
         check_equal(actual.exception, expected.exception, label + " exception");
         check_same_run(actual.result, expected.result, label);
+        check_equal(actual.result.peak_tasks, expected.result.peak_tasks, label + " peak tasks");
+        check_equal(actual.result.peak_queued_messages, expected.result.peak_queued_messages, label + " peak queued messages");
+        check_equal(actual.result.peak_pending_requests, expected.result.peak_pending_requests, label + " peak pending requests");
         check_equal(actual.result.text_allocations, expected.result.text_allocations, label + " text allocations");
         check_equal(actual.result.text_bytes_copied, expected.result.text_bytes_copied, label + " text bytes");
         check_equal(actual.requests.size(), expected.requests.size(), label + " request count");
@@ -178,6 +229,16 @@ struct Service {
         return 8 * peak;
     }
 };
+
+// The bytes the process has allocated; zero where the allocator does not say.
+std::size_t allocated_bytes() {
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    const auto info = ::mallinfo2();
+    return info.uordblks + info.hblkhd;
+#else
+    return 0;
+#endif
+}
 
 // What each letter does is in requests.nra.
 const std::string operations = "lornaAbBucgGkpihfsSvx";
@@ -368,13 +429,130 @@ NEURA_TEST(reuse, large_regions_do_not_stay_with_the_runner) {
     }
 }
 
-// No state is kept of an image with tasks.
-NEURA_TEST(reuse, requests_with_tasks_run_on_a_new_state) {
+// What each letter does is in tasks.nra. Those of `ending` end the run in the
+// middle of a scope or a trap, or collect, and leave no state.
+const std::string task_operations = "jcugtaoinskpGxXfd";
+const std::string ending = "GxXfd";
+
+// Each operation with tasks after each other one, on every tier.
+NEURA_TEST(reuse, every_pair_of_requests_with_tasks_runs_as_on_a_new_state) {
+    Service service(environment, "tasks.nra");
+    for (const std::uint8_t level : {0, 1, 2}) {
+        for (const char first : task_operations) {
+            for (const char second : task_operations) {
+                nvm::ReusableRunner runner;
+                service.check_request(std::string{first}, runner, "none", level);
+                check_equal(runner.held().handles != 0, ending.find(first) == std::string::npos,
+                            std::string("the state is kept after request ") + first);
+                service.check_request(std::string{second, 'p'}, runner, std::string{first}, level);
+                service.check_request("jkp", runner, std::string{first, ',', second}, level);
+            }
+        }
+    }
+}
+
+// Tasks, their channels, guards and timers, at the ends that a limit, a
+// deadline, a client that leaves or a failing service gives the run.
+NEURA_TEST(reuse, a_request_with_tasks_cut_short_leaves_nothing) {
+    Service service(environment, "tasks.nra");
+    std::vector<Interruption> cuts{{.cancel_at = 1}, {.cancel_at = 2}, {.throw_at = 1}, {.throw_at = 3}, {.deadline = true}};
+    for (const std::uint64_t steps : {1, 60, 250, 600, 1000, 2000, 5000}) cuts.push_back({.max_steps = steps});
+    for (const auto& cut : cuts) {
+        for (const std::string first : {"jcg", "uta", "onk", "cio"}) {
+            for (const std::string second : {"cj", "gap", "to"}) {
+                nvm::ReusableRunner runner;
+                service.interruption = {};
+                service.check_request("aukc", runner, "none");
+                check(runner.held().handles != 0, "the state is kept before a request that is cut short");
+                service.interruption = cut;
+                service.check_request(first, runner, "aukc");
+                service.interruption = {};
+                service.check_request(second, runner, first + " cut short");
+                service.check_request("kp", runner, second);
+            }
+        }
+    }
+}
+
+// The frames and records of tasks are heap cells: at each limit around the
+// least one that a request needs, both states trap, or neither.
+NEURA_TEST(reuse, the_least_heap_limit_of_a_request_with_tasks_is_the_same) {
+    Service service(environment, "tasks.nra");
+    // Each second request needs a larger limit than the first one does to
+    // keep its state: many tasks that hold their own objects.
+    for (const std::string first : {"i", "a", "u"}) {
+        for (const std::string second : {"nnnj", "gcj"}) {
+            const auto least = service.least_heap_limit(second);
+            for (auto cells = least - 4; cells < least + 12; ++cells) {
+                service.max_heap_cells = cells;
+                const auto label = " under " + std::to_string(cells) + " cells";
+                nvm::ReusableRunner runner;
+                service.check_request(first, runner, "none" + label);
+                service.check_request(second, runner, first + label);
+                service.check_request(first, runner, second + label);
+            }
+        }
+    }
+}
+
+NEURA_TEST(reuse, requests_with_tasks_after_any_others_run_as_the_first) {
+    Service service(environment, "tasks.nra");
+    for (const bool interrupted : {false, true}) {
+        std::mt19937 random(20261224);
+        nvm::ReusableRunner runner;
+        std::string before = "none";
+        std::size_t kept = 0;
+        for (int request = 0; request < 400; ++request) {
+            std::string line;
+            for (auto length = 1 + random() % 4; length > 0; --length) {
+                line += task_operations[random() % (task_operations.size() - (request % 4 ? ending.size() : 0))];
+            }
+            service.interruption = {};
+            if (interrupted) {
+                switch (random() % 8) {
+                case 0: service.interruption.max_steps = 100 + random() % 4000; break;
+                case 1: service.interruption.cancel_at = 1 + random() % 4; break;
+                case 2: service.interruption.throw_at = 1 + random() % 4; break;
+                default: break;
+                }
+            }
+            service.check_request(line, runner, before);
+            kept += runner.held().handles != 0;
+            before = line;
+        }
+        check(kept > 100, "requests with tasks whose state was kept");
+    }
+}
+
+// The most host requests at once are those of the request itself, not of an
+// earlier one on the same state.
+NEURA_TEST(reuse, pending_requests_are_counted_for_each_request) {
+    Service service(environment, "tasks.nra");
+    for (const std::uint8_t level : {0, 1, 2}) {
+        nvm::ReusableRunner runner;
+        check_equal(service.answer("s", &runner, level).result.peak_pending_requests, std::uint64_t{3}, "three at once");
+        check(runner.held().handles != 0, "the state is kept");
+        check_equal(service.answer("j", &runner, level).result.peak_pending_requests, std::uint64_t{0}, "none after three");
+    }
+}
+
+// The settings of the tasks belong to a kept state: another one is made for a
+// request under other limits.
+NEURA_TEST(reuse, a_request_with_tasks_runs_under_its_own_limits) {
     Service service(environment, "tasks.nra");
     nvm::ReusableRunner runner;
-    for (const std::string line : {"", "abc", "abcdefghij", "a"}) {
-        service.check_request(line, runner, "another");
-        check_equal(runner.held().handles, std::uint64_t{0}, "handles kept of a request with tasks");
+    for (const std::uint64_t tasks : {1000, 3, 1000, 2, 1000}) {
+        service.max_tasks = tasks;
+        for (const std::string line : {"j", "n", "c", "j"}) {
+            service.check_request(line, runner, "another under " + std::to_string(tasks) + " tasks");
+        }
+    }
+    service.max_tasks = nvm::RunLimits{}.max_tasks;
+    for (const std::uint64_t quantum : {256, 1, 7, 256}) {
+        service.task_quantum = quantum;
+        for (const std::string line : {"j", "cg", "n"}) {
+            service.check_request(line, runner, "another at quantum " + std::to_string(quantum));
+        }
     }
 }
 
@@ -392,6 +570,44 @@ NEURA_TEST(reuse, ten_thousand_requests_hold_what_one_does) {
         check_equal(runner.held().handles, held.handles, "handles after request " + std::to_string(i + 2));
         check_equal(runner.held().static_handles, held.static_handles, "static region after request " + std::to_string(i + 2));
     }
+}
+
+// The same with tasks: their stacks, channels, guards and timers go with each
+// request, and what a request grew that collected goes with its state.
+NEURA_TEST(reuse, ten_thousand_requests_with_tasks_hold_what_the_first_ones_do) {
+    Service service(environment, "tasks.nra");
+    nvm::ReusableRunner runner;
+    std::string kept;
+    for (const char operation : task_operations)
+        if (ending.find(operation) == std::string::npos) kept += operation;
+    const auto round = [&] {
+        for (const char operation : kept) {
+            const auto answered = service.answer(std::string{operation}, &runner);
+            check(answered.result.completed, std::string("request ") + operation + " completes");
+        }
+        // The last one is the same in each round, so what it left is too.
+        service.answer("j", &runner);
+    };
+    // The first rounds make the code and the plans, which stay.
+    for (int i = 0; i < 100; ++i) {
+        if (i % 50 == 49) service.answer("G", &runner);
+        round();
+    }
+    const auto held = runner.held();
+    const auto bytes = allocated_bytes();
+    check(held.handles != 0, "the state is kept after requests with tasks");
+    for (int i = 0; i < 850; ++i) {
+        if (i % 50 == 49) {
+            service.answer("G", &runner);
+            check_equal(runner.held().handles, std::uint64_t{0}, "handles kept of a request that collected");
+        }
+        round();
+    }
+    check_equal(runner.held().handles, held.handles, "handles after ten thousand requests with tasks");
+    check_equal(runner.held().static_handles, held.static_handles, "static region after ten thousand requests with tasks");
+    const auto now = allocated_bytes();
+    check(now <= bytes + 64 * 1024, "ten thousand requests with tasks hold " + std::to_string(now) + " bytes, the first ones " +
+                                         std::to_string(bytes));
 }
 
 } // namespace neura::testing

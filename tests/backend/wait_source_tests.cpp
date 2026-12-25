@@ -1,5 +1,6 @@
 #include "nvm/driver.hpp"
 #include "nvm/providers.hpp"
+#include "platform/blocking_hook.hpp"
 
 #include <array>
 #include <cerrno>
@@ -65,6 +66,37 @@ PendingOperation with_source(WaitSource wait_source) {
     PendingOperation operation;
     operation.wait_source = std::move(wait_source);
     return operation;
+}
+
+// An event loop that cannot wait for a request: it only counts how often a
+// request would have taken its thread.
+struct CountingHook final : neura::platform::BlockingHook {
+    CountingHook() { neura::platform::blocking_hook = this; }
+    ~CountingHook() { neura::platform::blocking_hook = nullptr; }
+    void before_blocking() noexcept override { ++given_away; }
+    int given_away = 0;
+};
+
+// A run whose timer is due does not wait, so it keeps its event loop.
+void due_time_keeps_the_event_loop() {
+    LiveClock clock;
+    PendingRequests pending(clock);
+    CountingHook hook;
+    check(pending.wait(clock.now()).empty(), "a timer completed a request");
+    check(hook.given_away == 0, "a timer that was due gave the event loop away");
+    int attempts = 0;
+    PendingOperation polled;
+    polled.attempt = [&](bool cancelled) -> std::optional<HostCompletion> {
+        ++attempts;
+        if (cancelled) return value(0);
+        return std::nullopt;
+    };
+    pending.add(1, std::move(polled), false);
+    check(pending.wait(clock.now()).empty() && attempts > 0, "a request was not looked at when a timer was due");
+    check(hook.given_away == 0, "a due timer beside a request gave the event loop away");
+    const auto later = clock.now() + 2'000'000;
+    while (clock.now() < later) check(pending.wait(later).empty(), "the request completed early");
+    check(hook.given_away > 0, "a wait on the thread kept the event loop");
 }
 
 void polled_and_external() {
@@ -1095,6 +1127,7 @@ int main() {
             }
         }
 #endif
+        due_time_keeps_the_event_loop();
         polled_and_external();
         external_cancel_and_deadline();
         replaced_descriptor();

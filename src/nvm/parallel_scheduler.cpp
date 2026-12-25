@@ -445,7 +445,7 @@ struct ParallelScheduler::Impl {
         std::vector<std::uint64_t> arguments;
         std::uint64_t pending_steps = 0;
 
-        std::vector<std::vector<std::uint8_t>> kernel_buffers;
+        detail::KernelScratch kernel;
         std::vector<std::int64_t> wires;
         std::vector<std::int64_t> wire_inputs;
         std::uint64_t receiver = 0;
@@ -2081,7 +2081,7 @@ struct ParallelScheduler::Impl {
                         static_cast<std::uint32_t>(nvr::TrapReason::InvalidDispatch));
         }
 
-        const auto binding = kernels::plan_binding(*kinfo);
+        const auto& binding = kernels::binding_of(*kinfo);
         if (binding.problem || kinfo->param_count > detail::max_kernel_params ||
             binding.arguments.size() != args.size()) {
             raise_fault(TrapKind::InvalidCompletion, "invalid kernel binding");
@@ -2095,19 +2095,23 @@ struct ParallelScheduler::Impl {
             if (lock.owns_lock()) lock.unlock();
             for (auto h : roots) temp.push(h);
         };
-        const auto value = detail::invoke_kernel(image_, heap_, binding, scratch.kernel_buffers, exit, args,
+        const auto value = detail::invoke_kernel(image_, heap_, binding, scratch.kernel, exit, args,
             [&](auto h, auto) { return resolve_object_ref_locked(h, "kernel"); },
             [&](auto cost) { charge_steps(worker_id, task, cost); },
-            [&](auto t) { return heap_width(image_, image_.types[t].reference); },
             [&](auto kind, auto type, std::string_view bytes, auto roots) {
                 prepare(roots);
                 return allocate_managed(worker_id, &task, Heap::text_cells(bytes.size()), 1, false,
                     [&](Heap& hp) { return hp.create_text(kind, type, bytes); });
             },
-            [&](Heap::Builder&& item, auto roots) {
+            [&](auto type, std::string_view bytes, auto roots) {
                 prepare(roots);
-                return allocate_managed(worker_id, &task, item.cells(), 1, false,
-                    [&](Heap& hp) { return hp.create(std::move(item)); });
+                return allocate_managed(worker_id, &task, 1 + bytes.size(), 1, false,
+                    [&](Heap& hp) { return hp.create_byte_collection(EntryKind::List, type, bytes); });
+            },
+            [&](auto layout, std::span<const std::uint64_t> fields, auto roots) {
+                prepare(roots);
+                return allocate_managed(worker_id, &task, 1 + fields.size(), 1, false,
+                    [&](Heap& hp) { return hp.create_object(layout, fields); });
             },
             [](TrapKind kind, std::string msg = {}, std::uint32_t reason = 0) {
                 raise_fault(kind, std::move(msg), reason);
@@ -6002,6 +6006,12 @@ SchedulerMetricsSnapshot ParallelScheduler::metrics_snapshot() const noexcept {
 
 std::string ParallelScheduler::prometheus_metrics(std::string_view prefix) const {
     return impl_->metrics_->format_prometheus(prefix);
+}
+
+void ParallelScheduler::debug_fill_kernel_buffers(std::uint8_t fill, std::size_t bytes) {
+    for (auto& scratch : impl_->worker_scratches_) {
+        scratch.kernel.buffers.assign(detail::max_kernel_params, std::vector<std::uint8_t>(bytes, fill));
+    }
 }
 
 RunResult run_parallel(const nvr::Image& image,

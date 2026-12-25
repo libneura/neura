@@ -4,6 +4,7 @@
 
 #include <arpa/inet.h>
 #include <netdb.h>
+#include <pthread.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -12,6 +13,7 @@
 #endif
 #include <algorithm>
 #include <cassert>
+#include <cerrno>
 #include <thread>
 
 using namespace neura::nvm::provider;
@@ -21,6 +23,12 @@ namespace {
 std::atomic<unsigned> stalled{0};
 std::atomic<bool> release_lookup{false};
 std::atomic<unsigned> numeric_lookups{0};
+std::atomic<bool> refuse_threads{false};
+}
+
+extern "C" int __real_pthread_create(pthread_t*, const pthread_attr_t*, void* (*)(void*), void*);
+extern "C" int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* attributes, void* (*run)(void*), void* argument) {
+    return refuse_threads.load() ? EAGAIN : __real_pthread_create(thread, attributes, run, argument);
 }
 
 extern "C" int __real_getaddrinfo(const char*, const char*, const addrinfo*, addrinfo**);
@@ -66,6 +74,16 @@ int main() {
         assert(lookup("stall.test", 150ms, error) == invalid_native_socket);
         assert(error == neura::nvm::host_error::timed_out);
     };
+
+    // A lookup whose thread cannot be started gives its slot back: there are four.
+    refuse_threads.store(true);
+    for (int i = 0; i < 5; ++i) {
+        std::uint32_t failed = 0;
+        assert(lookup("loopback.test", 1s, failed) == invalid_native_socket);
+        assert(failed == neura::nvm::host_error::other);
+    }
+    refuse_threads.store(false);
+    success("loopback.test");
 
     start_stalled();
     assert(stalled.load() == 1);

@@ -16,61 +16,75 @@ inline void thunk_digest_sha256(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_digest_sha256(*static_cast<neura_bytes const*>(args[0]), *static_cast<neura_out_bytes* const*>(args[1]));
 }
 inline constexpr Step cost_digest_sha256[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_digest_sha256(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 64u)); }
 inline constexpr Kind params_digest_sha256[] = {Kind::Bytes, Kind::OutBytes};
 inline constexpr const char* param_names_digest_sha256[] = {"bytes", "out"};
 inline constexpr Step buffer_digest_sha256_0[] = {{Op::Const, 32u}};
-inline constexpr BufferSize buffers_digest_sha256[] = {{1u, {"32", buffer_digest_sha256_0, 1u}}};
+inline std::uint64_t compute_buffer_digest_sha256_0(const std::uint64_t* /*args*/) { return 32u; }
+inline constexpr BufferSize buffers_digest_sha256[] = {{1u, {"32", buffer_digest_sha256_0, 1u, compute_buffer_digest_sha256_0}}};
 
 inline void thunk_digest_hmac_sha256(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_digest_hmac_sha256(*static_cast<neura_bytes const*>(args[0]), *static_cast<neura_bytes const*>(args[1]), *static_cast<neura_out_bytes* const*>(args[2]));
 }
 inline constexpr Step cost_digest_hmac_sha256[] = {{Op::Const, 6u}, {Op::Arg, 0u}, {Op::Arg, 1u}, {Op::Add, 0u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_digest_hmac_sha256(const std::uint64_t* args) { return formula_add(6u, formula_div(formula_add(args[0], args[1]), 64u)); }
 inline constexpr Kind params_digest_hmac_sha256[] = {Kind::Bytes, Kind::Bytes, Kind::OutBytes};
 inline constexpr const char* param_names_digest_hmac_sha256[] = {"key", "message", "out"};
 inline constexpr Step buffer_digest_hmac_sha256_0[] = {{Op::Const, 32u}};
-inline constexpr BufferSize buffers_digest_hmac_sha256[] = {{2u, {"32", buffer_digest_hmac_sha256_0, 1u}}};
+inline std::uint64_t compute_buffer_digest_hmac_sha256_0(const std::uint64_t* /*args*/) { return 32u; }
+inline constexpr BufferSize buffers_digest_hmac_sha256[] = {{2u, {"32", buffer_digest_hmac_sha256_0, 1u, compute_buffer_digest_hmac_sha256_0}}};
 
 inline void thunk_digest_sha256_state(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_digest_sha256_state(*static_cast<neura_out_bytes* const*>(args[0]));
 }
 inline constexpr Step cost_digest_sha256_state[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_digest_sha256_state(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_digest_sha256_state[] = {Kind::OutBytes};
 inline constexpr const char* param_names_digest_sha256_state[] = {"out"};
 inline constexpr Step buffer_digest_sha256_state_0[] = {{Op::Const, 112u}};
-inline constexpr BufferSize buffers_digest_sha256_state[] = {{0u, {"112", buffer_digest_sha256_state_0, 1u}}};
+inline std::uint64_t compute_buffer_digest_sha256_state_0(const std::uint64_t* /*args*/) { return 112u; }
+inline constexpr BufferSize buffers_digest_sha256_state[] = {{0u, {"112", buffer_digest_sha256_state_0, 1u, compute_buffer_digest_sha256_state_0}}};
 
 inline void thunk_digest_sha256_init(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_digest_sha256_init(*static_cast<neura_state* const*>(args[0]));
 }
 inline constexpr Step cost_digest_sha256_init[] = {{Op::Const, 1u}};
+inline std::uint64_t compute_cost_digest_sha256_init(const std::uint64_t* /*args*/) { return 1u; }
 inline constexpr Kind params_digest_sha256_init[] = {Kind::State};
 inline constexpr const char* param_names_digest_sha256_init[] = {"state"};
 inline constexpr Step buffer_digest_sha256_init_0[] = {{Op::Const, 112u}};
-inline constexpr BufferSize buffers_digest_sha256_init[] = {{0u, {"112", buffer_digest_sha256_init_0, 1u}}};
+inline std::uint64_t compute_buffer_digest_sha256_init_0(const std::uint64_t* /*args*/) { return 112u; }
+inline constexpr BufferSize buffers_digest_sha256_init[] = {{0u, {"112", buffer_digest_sha256_init_0, 1u, compute_buffer_digest_sha256_init_0}}};
 
 inline void thunk_digest_sha256_update(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_digest_sha256_update(*static_cast<neura_state* const*>(args[0]), *static_cast<neura_bytes const*>(args[1]));
 }
 inline constexpr Step cost_digest_sha256_update[] = {{Op::Const, 1u}, {Op::Arg, 1u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_digest_sha256_update(const std::uint64_t* args) { return formula_add(1u, formula_div(args[1], 64u)); }
 inline constexpr Kind params_digest_sha256_update[] = {Kind::State, Kind::Bytes};
 inline constexpr const char* param_names_digest_sha256_update[] = {"state", "bytes"};
 inline constexpr Step buffer_digest_sha256_update_0[] = {{Op::Const, 112u}};
-inline constexpr BufferSize buffers_digest_sha256_update[] = {{0u, {"112", buffer_digest_sha256_update_0, 1u}}};
+inline std::uint64_t compute_buffer_digest_sha256_update_0(const std::uint64_t* /*args*/) { return 112u; }
+inline constexpr BufferSize buffers_digest_sha256_update[] = {{0u, {"112", buffer_digest_sha256_update_0, 1u, compute_buffer_digest_sha256_update_0}}};
 
 inline void thunk_digest_sha256_finish(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_digest_sha256_finish(*static_cast<neura_state* const*>(args[0]), *static_cast<neura_out_bytes* const*>(args[1]));
 }
 inline constexpr Step cost_digest_sha256_finish[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_digest_sha256_finish(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_digest_sha256_finish[] = {Kind::State, Kind::OutBytes};
 inline constexpr const char* param_names_digest_sha256_finish[] = {"state", "out"};
 inline constexpr Step buffer_digest_sha256_finish_0[] = {{Op::Const, 112u}};
+inline std::uint64_t compute_buffer_digest_sha256_finish_0(const std::uint64_t* /*args*/) { return 112u; }
 inline constexpr Step buffer_digest_sha256_finish_1[] = {{Op::Const, 32u}};
-inline constexpr BufferSize buffers_digest_sha256_finish[] = {{0u, {"112", buffer_digest_sha256_finish_0, 1u}}, {1u, {"32", buffer_digest_sha256_finish_1, 1u}}};
+inline std::uint64_t compute_buffer_digest_sha256_finish_1(const std::uint64_t* /*args*/) { return 32u; }
+inline constexpr BufferSize buffers_digest_sha256_finish[] = {{0u, {"112", buffer_digest_sha256_finish_0, 1u, compute_buffer_digest_sha256_finish_0}}, {1u, {"32", buffer_digest_sha256_finish_1, 1u, compute_buffer_digest_sha256_finish_1}}};
 
 inline void thunk_digest_crc32(void* const* args, void* result) {
     *static_cast<neura_u32*>(result) = neura_k_digest_crc32(*static_cast<neura_bytes const*>(args[0]));
 }
 inline constexpr Step cost_digest_crc32[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_digest_crc32(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 64u)); }
 inline constexpr Kind params_digest_crc32[] = {Kind::Bytes};
 inline constexpr const char* param_names_digest_crc32[] = {"bytes"};
 
@@ -78,6 +92,7 @@ inline void thunk_digest_crc32_update(void* const* args, void* result) {
     *static_cast<neura_u32*>(result) = neura_k_digest_crc32_update(*static_cast<neura_u32 const*>(args[0]), *static_cast<neura_bytes const*>(args[1]));
 }
 inline constexpr Step cost_digest_crc32_update[] = {{Op::Const, 1u}, {Op::Arg, 1u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_digest_crc32_update(const std::uint64_t* args) { return formula_add(1u, formula_div(args[1], 64u)); }
 inline constexpr Kind params_digest_crc32_update[] = {Kind::U32, Kind::Bytes};
 inline constexpr const char* param_names_digest_crc32_update[] = {"register_value", "bytes"};
 
@@ -85,6 +100,7 @@ inline void thunk_encoding_utf8_validate(void* const* args, void* result) {
     *static_cast<neura_i64*>(result) = neura_k_encoding_utf8_validate(*static_cast<neura_bytes const*>(args[0]));
 }
 inline constexpr Step cost_encoding_utf8_validate[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_encoding_utf8_validate(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 64u)); }
 inline constexpr Kind params_encoding_utf8_validate[] = {Kind::Bytes};
 inline constexpr const char* param_names_encoding_utf8_validate[] = {"bytes"};
 
@@ -92,6 +108,7 @@ inline void thunk_encoding_utf8_check(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_encoding_utf8_check(*static_cast<neura_bytes const*>(args[0]), *static_cast<neura_i64* const*>(args[1]));
 }
 inline constexpr Step cost_encoding_utf8_check[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_encoding_utf8_check(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 64u)); }
 inline constexpr Kind params_encoding_utf8_check[] = {Kind::Bytes, Kind::ResultI64};
 inline constexpr const char* param_names_encoding_utf8_check[] = {"bytes", "error_offset"};
 
@@ -99,6 +116,7 @@ inline void thunk_encoding_utf8_scalar_count(void* const* args, void* result) {
     *static_cast<neura_i64*>(result) = neura_k_encoding_utf8_scalar_count(*static_cast<neura_text const*>(args[0]));
 }
 inline constexpr Step cost_encoding_utf8_scalar_count[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_encoding_utf8_scalar_count(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 64u)); }
 inline constexpr Kind params_encoding_utf8_scalar_count[] = {Kind::Text};
 inline constexpr const char* param_names_encoding_utf8_scalar_count[] = {"text"};
 
@@ -106,42 +124,51 @@ inline void thunk_encoding_base64_encode(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_encoding_base64_encode(*static_cast<neura_bytes const*>(args[0]), *static_cast<neura_bool const*>(args[1]), *static_cast<neura_bool const*>(args[2]), *static_cast<neura_out_text* const*>(args[3]));
 }
 inline constexpr Step cost_encoding_base64_encode[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 48u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_encoding_base64_encode(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 48u)); }
 inline constexpr Kind params_encoding_base64_encode[] = {Kind::Bytes, Kind::Bool, Kind::Bool, Kind::OutText};
 inline constexpr const char* param_names_encoding_base64_encode[] = {"bytes", "url", "padded", "out"};
 inline constexpr Step buffer_encoding_base64_encode_0[] = {{Op::Const, 4u}, {Op::Arg, 0u}, {Op::Const, 2u}, {Op::Add, 0u}, {Op::Const, 3u}, {Op::Div, 0u}, {Op::Mul, 0u}};
-inline constexpr BufferSize buffers_encoding_base64_encode[] = {{3u, {"4 * ((bytes + 2) / 3)", buffer_encoding_base64_encode_0, 7u}}};
+inline std::uint64_t compute_buffer_encoding_base64_encode_0(const std::uint64_t* args) { return formula_mul(4u, formula_div(formula_add(args[0], 2u), 3u)); }
+inline constexpr BufferSize buffers_encoding_base64_encode[] = {{3u, {"4 * ((bytes + 2) / 3)", buffer_encoding_base64_encode_0, 7u, compute_buffer_encoding_base64_encode_0}}};
 
 inline void thunk_encoding_base64_decode(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_encoding_base64_decode(*static_cast<neura_text const*>(args[0]), *static_cast<neura_bool const*>(args[1]), *static_cast<neura_bool const*>(args[2]), *static_cast<neura_out_bytes* const*>(args[3]), *static_cast<neura_i64* const*>(args[4]));
 }
 inline constexpr Step cost_encoding_base64_decode[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_encoding_base64_decode(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 64u)); }
 inline constexpr Kind params_encoding_base64_decode[] = {Kind::Text, Kind::Bool, Kind::Bool, Kind::OutBytes, Kind::ResultI64};
 inline constexpr const char* param_names_encoding_base64_decode[] = {"text", "url", "padded", "out", "error_offset"};
 inline constexpr Step buffer_encoding_base64_decode_0[] = {{Op::Const, 3u}, {Op::Arg, 0u}, {Op::Const, 4u}, {Op::Div, 0u}, {Op::Mul, 0u}, {Op::Const, 2u}, {Op::Add, 0u}};
-inline constexpr BufferSize buffers_encoding_base64_decode[] = {{3u, {"3 * (text / 4) + 2", buffer_encoding_base64_decode_0, 7u}}};
+inline std::uint64_t compute_buffer_encoding_base64_decode_0(const std::uint64_t* args) { return formula_add(formula_mul(3u, formula_div(args[0], 4u)), 2u); }
+inline constexpr BufferSize buffers_encoding_base64_decode[] = {{3u, {"3 * (text / 4) + 2", buffer_encoding_base64_decode_0, 7u, compute_buffer_encoding_base64_decode_0}}};
 
 inline void thunk_encoding_hex_encode(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_encoding_hex_encode(*static_cast<neura_bytes const*>(args[0]), *static_cast<neura_out_text* const*>(args[1]));
 }
 inline constexpr Step cost_encoding_hex_encode[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 32u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_encoding_hex_encode(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 32u)); }
 inline constexpr Kind params_encoding_hex_encode[] = {Kind::Bytes, Kind::OutText};
 inline constexpr const char* param_names_encoding_hex_encode[] = {"bytes", "out"};
 inline constexpr Step buffer_encoding_hex_encode_0[] = {{Op::Const, 2u}, {Op::Arg, 0u}, {Op::Mul, 0u}};
-inline constexpr BufferSize buffers_encoding_hex_encode[] = {{1u, {"2 * bytes", buffer_encoding_hex_encode_0, 3u}}};
+inline std::uint64_t compute_buffer_encoding_hex_encode_0(const std::uint64_t* args) { return formula_mul(2u, args[0]); }
+inline constexpr BufferSize buffers_encoding_hex_encode[] = {{1u, {"2 * bytes", buffer_encoding_hex_encode_0, 3u, compute_buffer_encoding_hex_encode_0}}};
 
 inline void thunk_encoding_hex_decode(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_encoding_hex_decode(*static_cast<neura_text const*>(args[0]), *static_cast<neura_out_bytes* const*>(args[1]), *static_cast<neura_i64* const*>(args[2]));
 }
 inline constexpr Step cost_encoding_hex_decode[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_encoding_hex_decode(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 64u)); }
 inline constexpr Kind params_encoding_hex_decode[] = {Kind::Text, Kind::OutBytes, Kind::ResultI64};
 inline constexpr const char* param_names_encoding_hex_decode[] = {"text", "out", "error_offset"};
 inline constexpr Step buffer_encoding_hex_decode_0[] = {{Op::Arg, 0u}, {Op::Const, 2u}, {Op::Div, 0u}};
-inline constexpr BufferSize buffers_encoding_hex_decode[] = {{1u, {"text / 2", buffer_encoding_hex_decode_0, 3u}}};
+inline std::uint64_t compute_buffer_encoding_hex_decode_0(const std::uint64_t* args) { return formula_div(args[0], 2u); }
+inline constexpr BufferSize buffers_encoding_hex_decode[] = {{1u, {"text / 2", buffer_encoding_hex_decode_0, 3u, compute_buffer_encoding_hex_decode_0}}};
 
 inline void thunk_hash_string(void* const* args, void* result) {
     *static_cast<neura_u32*>(result) = neura_k_hash_string(*static_cast<neura_text const*>(args[0]));
 }
 inline constexpr Step cost_hash_string[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_hash_string(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 64u)); }
 inline constexpr Kind params_hash_string[] = {Kind::Text};
 inline constexpr const char* param_names_hash_string[] = {"s"};
 
@@ -149,6 +176,7 @@ inline void thunk_hash_combine(void* const* args, void* result) {
     *static_cast<neura_u32*>(result) = neura_k_hash_combine(*static_cast<neura_u32 const*>(args[0]), *static_cast<neura_u32 const*>(args[1]));
 }
 inline constexpr Step cost_hash_combine[] = {{Op::Const, 1u}};
+inline std::uint64_t compute_cost_hash_combine(const std::uint64_t* /*args*/) { return 1u; }
 inline constexpr Kind params_hash_combine[] = {Kind::U32, Kind::U32};
 inline constexpr const char* param_names_hash_combine[] = {"seed", "value"};
 
@@ -156,6 +184,7 @@ inline void thunk_hash_spread(void* const* args, void* result) {
     *static_cast<neura_u32*>(result) = neura_k_hash_spread(*static_cast<neura_u32 const*>(args[0]));
 }
 inline constexpr Step cost_hash_spread[] = {{Op::Const, 1u}};
+inline std::uint64_t compute_cost_hash_spread(const std::uint64_t* /*args*/) { return 1u; }
 inline constexpr Kind params_hash_spread[] = {Kind::U32};
 inline constexpr const char* param_names_hash_spread[] = {"hash"};
 
@@ -163,6 +192,7 @@ inline void thunk_hash_i64(void* const* args, void* result) {
     *static_cast<neura_u32*>(result) = neura_k_hash_i64(*static_cast<neura_i64 const*>(args[0]));
 }
 inline constexpr Step cost_hash_i64[] = {{Op::Const, 1u}};
+inline std::uint64_t compute_cost_hash_i64(const std::uint64_t* /*args*/) { return 1u; }
 inline constexpr Kind params_hash_i64[] = {Kind::I64};
 inline constexpr const char* param_names_hash_i64[] = {"value"};
 
@@ -170,6 +200,7 @@ inline void thunk_hash_u64(void* const* args, void* result) {
     *static_cast<neura_u32*>(result) = neura_k_hash_u64(*static_cast<neura_u64 const*>(args[0]));
 }
 inline constexpr Step cost_hash_u64[] = {{Op::Const, 1u}};
+inline std::uint64_t compute_cost_hash_u64(const std::uint64_t* /*args*/) { return 1u; }
 inline constexpr Kind params_hash_u64[] = {Kind::U64};
 inline constexpr const char* param_names_hash_u64[] = {"value"};
 
@@ -177,6 +208,7 @@ inline void thunk_hash_f64(void* const* args, void* result) {
     *static_cast<neura_u32*>(result) = neura_k_hash_f64(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_hash_f64[] = {{Op::Const, 1u}};
+inline std::uint64_t compute_cost_hash_f64(const std::uint64_t* /*args*/) { return 1u; }
 inline constexpr Kind params_hash_f64[] = {Kind::F64};
 inline constexpr const char* param_names_hash_f64[] = {"value"};
 
@@ -184,6 +216,7 @@ inline void thunk_hash_list_u8(void* const* args, void* result) {
     *static_cast<neura_u32*>(result) = neura_k_hash_list_u8(*static_cast<neura_view_u8 const*>(args[0]));
 }
 inline constexpr Step cost_hash_list_u8[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_hash_list_u8(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 64u)); }
 inline constexpr Kind params_hash_list_u8[] = {Kind::ViewU8};
 inline constexpr const char* param_names_hash_list_u8[] = {"items"};
 
@@ -191,6 +224,7 @@ inline void thunk_hash_list_i64(void* const* args, void* result) {
     *static_cast<neura_u32*>(result) = neura_k_hash_list_i64(*static_cast<neura_view_i64 const*>(args[0]));
 }
 inline constexpr Step cost_hash_list_i64[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 16u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_hash_list_i64(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 16u)); }
 inline constexpr Kind params_hash_list_i64[] = {Kind::ViewI64};
 inline constexpr const char* param_names_hash_list_i64[] = {"items"};
 
@@ -198,6 +232,7 @@ inline void thunk_hash_list_u64(void* const* args, void* result) {
     *static_cast<neura_u32*>(result) = neura_k_hash_list_u64(*static_cast<neura_view_u64 const*>(args[0]));
 }
 inline constexpr Step cost_hash_list_u64[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 16u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_hash_list_u64(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 16u)); }
 inline constexpr Kind params_hash_list_u64[] = {Kind::ViewU64};
 inline constexpr const char* param_names_hash_list_u64[] = {"items"};
 
@@ -205,6 +240,7 @@ inline void thunk_hash_list_f64(void* const* args, void* result) {
     *static_cast<neura_u32*>(result) = neura_k_hash_list_f64(*static_cast<neura_view_f64 const*>(args[0]));
 }
 inline constexpr Step cost_hash_list_f64[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 16u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_hash_list_f64(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 16u)); }
 inline constexpr Kind params_hash_list_f64[] = {Kind::ViewF64};
 inline constexpr const char* param_names_hash_list_f64[] = {"items"};
 
@@ -212,24 +248,29 @@ inline void thunk_integer_format_i64(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_integer_format_i64(*static_cast<neura_i64 const*>(args[0]), *static_cast<neura_i64 const*>(args[1]), *static_cast<neura_out_text* const*>(args[2]));
 }
 inline constexpr Step cost_integer_format_i64[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_integer_format_i64(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_integer_format_i64[] = {Kind::I64, Kind::I64, Kind::OutText};
 inline constexpr const char* param_names_integer_format_i64[] = {"value", "radix", "out"};
 inline constexpr Step buffer_integer_format_i64_0[] = {{Op::Const, 65u}};
-inline constexpr BufferSize buffers_integer_format_i64[] = {{2u, {"65", buffer_integer_format_i64_0, 1u}}};
+inline std::uint64_t compute_buffer_integer_format_i64_0(const std::uint64_t* /*args*/) { return 65u; }
+inline constexpr BufferSize buffers_integer_format_i64[] = {{2u, {"65", buffer_integer_format_i64_0, 1u, compute_buffer_integer_format_i64_0}}};
 
 inline void thunk_integer_format_u64(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_integer_format_u64(*static_cast<neura_u64 const*>(args[0]), *static_cast<neura_i64 const*>(args[1]), *static_cast<neura_out_text* const*>(args[2]));
 }
 inline constexpr Step cost_integer_format_u64[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_integer_format_u64(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_integer_format_u64[] = {Kind::U64, Kind::I64, Kind::OutText};
 inline constexpr const char* param_names_integer_format_u64[] = {"value", "radix", "out"};
 inline constexpr Step buffer_integer_format_u64_0[] = {{Op::Const, 64u}};
-inline constexpr BufferSize buffers_integer_format_u64[] = {{2u, {"64", buffer_integer_format_u64_0, 1u}}};
+inline std::uint64_t compute_buffer_integer_format_u64_0(const std::uint64_t* /*args*/) { return 64u; }
+inline constexpr BufferSize buffers_integer_format_u64[] = {{2u, {"64", buffer_integer_format_u64_0, 1u, compute_buffer_integer_format_u64_0}}};
 
 inline void thunk_integer_parse_i64(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_integer_parse_i64(*static_cast<neura_text const*>(args[0]), *static_cast<neura_i64 const*>(args[1]), *static_cast<neura_i64* const*>(args[2]), *static_cast<neura_i64* const*>(args[3]));
 }
 inline constexpr Step cost_integer_parse_i64[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 16u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_integer_parse_i64(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 16u)); }
 inline constexpr Kind params_integer_parse_i64[] = {Kind::Text, Kind::I64, Kind::ResultI64, Kind::ResultI64};
 inline constexpr const char* param_names_integer_parse_i64[] = {"text", "radix", "result", "error_offset"};
 
@@ -237,6 +278,7 @@ inline void thunk_integer_parse_u64(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_integer_parse_u64(*static_cast<neura_text const*>(args[0]), *static_cast<neura_i64 const*>(args[1]), *static_cast<neura_u64* const*>(args[2]), *static_cast<neura_i64* const*>(args[3]));
 }
 inline constexpr Step cost_integer_parse_u64[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 16u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_integer_parse_u64(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 16u)); }
 inline constexpr Kind params_integer_parse_u64[] = {Kind::Text, Kind::I64, Kind::ResultU64, Kind::ResultI64};
 inline constexpr const char* param_names_integer_parse_u64[] = {"text", "radix", "result", "error_offset"};
 
@@ -244,6 +286,7 @@ inline void thunk_math_sqrt(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_sqrt(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_sqrt[] = {{Op::Const, 1u}};
+inline std::uint64_t compute_cost_math_sqrt(const std::uint64_t* /*args*/) { return 1u; }
 inline constexpr Kind params_math_sqrt[] = {Kind::F64};
 inline constexpr const char* param_names_math_sqrt[] = {"x"};
 
@@ -251,6 +294,7 @@ inline void thunk_math_cbrt(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_cbrt(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_cbrt[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_math_cbrt(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_math_cbrt[] = {Kind::F64};
 inline constexpr const char* param_names_math_cbrt[] = {"x"};
 
@@ -258,6 +302,7 @@ inline void thunk_math_hypot(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_hypot(*static_cast<neura_f64 const*>(args[0]), *static_cast<neura_f64 const*>(args[1]));
 }
 inline constexpr Step cost_math_hypot[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_math_hypot(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_math_hypot[] = {Kind::F64, Kind::F64};
 inline constexpr const char* param_names_math_hypot[] = {"x", "y"};
 
@@ -265,6 +310,7 @@ inline void thunk_math_exp(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_exp(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_exp[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_math_exp(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_math_exp[] = {Kind::F64};
 inline constexpr const char* param_names_math_exp[] = {"x"};
 
@@ -272,6 +318,7 @@ inline void thunk_math_expm1(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_expm1(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_expm1[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_math_expm1(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_math_expm1[] = {Kind::F64};
 inline constexpr const char* param_names_math_expm1[] = {"x"};
 
@@ -279,6 +326,7 @@ inline void thunk_math_log(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_log(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_log[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_math_log(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_math_log[] = {Kind::F64};
 inline constexpr const char* param_names_math_log[] = {"x"};
 
@@ -286,6 +334,7 @@ inline void thunk_math_log1p(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_log1p(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_log1p[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_math_log1p(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_math_log1p[] = {Kind::F64};
 inline constexpr const char* param_names_math_log1p[] = {"x"};
 
@@ -293,6 +342,7 @@ inline void thunk_math_log10(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_log10(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_log10[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_math_log10(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_math_log10[] = {Kind::F64};
 inline constexpr const char* param_names_math_log10[] = {"x"};
 
@@ -300,6 +350,7 @@ inline void thunk_math_log2(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_log2(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_log2[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_math_log2(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_math_log2[] = {Kind::F64};
 inline constexpr const char* param_names_math_log2[] = {"x"};
 
@@ -307,6 +358,7 @@ inline void thunk_math_pow(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_pow(*static_cast<neura_f64 const*>(args[0]), *static_cast<neura_f64 const*>(args[1]));
 }
 inline constexpr Step cost_math_pow[] = {{Op::Const, 4u}};
+inline std::uint64_t compute_cost_math_pow(const std::uint64_t* /*args*/) { return 4u; }
 inline constexpr Kind params_math_pow[] = {Kind::F64, Kind::F64};
 inline constexpr const char* param_names_math_pow[] = {"x", "y"};
 
@@ -314,6 +366,7 @@ inline void thunk_math_sin(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_sin(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_sin[] = {{Op::Const, 4u}};
+inline std::uint64_t compute_cost_math_sin(const std::uint64_t* /*args*/) { return 4u; }
 inline constexpr Kind params_math_sin[] = {Kind::F64};
 inline constexpr const char* param_names_math_sin[] = {"x"};
 
@@ -321,6 +374,7 @@ inline void thunk_math_cos(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_cos(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_cos[] = {{Op::Const, 4u}};
+inline std::uint64_t compute_cost_math_cos(const std::uint64_t* /*args*/) { return 4u; }
 inline constexpr Kind params_math_cos[] = {Kind::F64};
 inline constexpr const char* param_names_math_cos[] = {"x"};
 
@@ -328,6 +382,7 @@ inline void thunk_math_tan(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_tan(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_tan[] = {{Op::Const, 4u}};
+inline std::uint64_t compute_cost_math_tan(const std::uint64_t* /*args*/) { return 4u; }
 inline constexpr Kind params_math_tan[] = {Kind::F64};
 inline constexpr const char* param_names_math_tan[] = {"x"};
 
@@ -335,6 +390,7 @@ inline void thunk_math_asin(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_asin(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_asin[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_math_asin(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_math_asin[] = {Kind::F64};
 inline constexpr const char* param_names_math_asin[] = {"x"};
 
@@ -342,6 +398,7 @@ inline void thunk_math_acos(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_acos(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_acos[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_math_acos(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_math_acos[] = {Kind::F64};
 inline constexpr const char* param_names_math_acos[] = {"x"};
 
@@ -349,6 +406,7 @@ inline void thunk_math_atan(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_atan(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_atan[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_math_atan(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_math_atan[] = {Kind::F64};
 inline constexpr const char* param_names_math_atan[] = {"x"};
 
@@ -356,6 +414,7 @@ inline void thunk_math_atan2(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_atan2(*static_cast<neura_f64 const*>(args[0]), *static_cast<neura_f64 const*>(args[1]));
 }
 inline constexpr Step cost_math_atan2[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_math_atan2(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_math_atan2[] = {Kind::F64, Kind::F64};
 inline constexpr const char* param_names_math_atan2[] = {"y", "x"};
 
@@ -363,6 +422,7 @@ inline void thunk_math_sinh(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_sinh(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_sinh[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_math_sinh(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_math_sinh[] = {Kind::F64};
 inline constexpr const char* param_names_math_sinh[] = {"x"};
 
@@ -370,6 +430,7 @@ inline void thunk_math_cosh(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_cosh(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_cosh[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_math_cosh(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_math_cosh[] = {Kind::F64};
 inline constexpr const char* param_names_math_cosh[] = {"x"};
 
@@ -377,6 +438,7 @@ inline void thunk_math_tanh(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_tanh(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_tanh[] = {{Op::Const, 2u}};
+inline std::uint64_t compute_cost_math_tanh(const std::uint64_t* /*args*/) { return 2u; }
 inline constexpr Kind params_math_tanh[] = {Kind::F64};
 inline constexpr const char* param_names_math_tanh[] = {"x"};
 
@@ -384,6 +446,7 @@ inline void thunk_math_to_radians(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_to_radians(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_to_radians[] = {{Op::Const, 1u}};
+inline std::uint64_t compute_cost_math_to_radians(const std::uint64_t* /*args*/) { return 1u; }
 inline constexpr Kind params_math_to_radians[] = {Kind::F64};
 inline constexpr const char* param_names_math_to_radians[] = {"degrees"};
 
@@ -391,6 +454,7 @@ inline void thunk_math_to_degrees(void* const* args, void* result) {
     *static_cast<neura_f64*>(result) = neura_k_math_to_degrees(*static_cast<neura_f64 const*>(args[0]));
 }
 inline constexpr Step cost_math_to_degrees[] = {{Op::Const, 1u}};
+inline std::uint64_t compute_cost_math_to_degrees(const std::uint64_t* /*args*/) { return 1u; }
 inline constexpr Kind params_math_to_degrees[] = {Kind::F64};
 inline constexpr const char* param_names_math_to_degrees[] = {"radians"};
 
@@ -398,33 +462,40 @@ inline void thunk_sort_i64(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_sort_i64(*static_cast<neura_mut_i64 const*>(args[0]), *static_cast<neura_mut_i64 const*>(args[1]));
 }
 inline constexpr Step cost_sort_i64[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 1u}, {Op::Arg, 0u}, {Op::Log2, 0u}, {Op::Add, 0u}, {Op::Mul, 0u}, {Op::Const, 8u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_sort_i64(const std::uint64_t* args) { return formula_add(1u, formula_div(formula_mul(args[0], formula_add(1u, formula_log2(args[0]))), 8u)); }
 inline constexpr Kind params_sort_i64[] = {Kind::MutI64, Kind::MutI64};
 inline constexpr const char* param_names_sort_i64[] = {"items", "scratch"};
 inline constexpr Step buffer_sort_i64_0[] = {{Op::Arg, 0u}};
-inline constexpr BufferSize buffers_sort_i64[] = {{1u, {"items", buffer_sort_i64_0, 1u}}};
+inline std::uint64_t compute_buffer_sort_i64_0(const std::uint64_t* args) { return args[0]; }
+inline constexpr BufferSize buffers_sort_i64[] = {{1u, {"items", buffer_sort_i64_0, 1u, compute_buffer_sort_i64_0}}};
 
 inline void thunk_sort_u64(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_sort_u64(*static_cast<neura_mut_u64 const*>(args[0]), *static_cast<neura_mut_u64 const*>(args[1]));
 }
 inline constexpr Step cost_sort_u64[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 1u}, {Op::Arg, 0u}, {Op::Log2, 0u}, {Op::Add, 0u}, {Op::Mul, 0u}, {Op::Const, 8u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_sort_u64(const std::uint64_t* args) { return formula_add(1u, formula_div(formula_mul(args[0], formula_add(1u, formula_log2(args[0]))), 8u)); }
 inline constexpr Kind params_sort_u64[] = {Kind::MutU64, Kind::MutU64};
 inline constexpr const char* param_names_sort_u64[] = {"items", "scratch"};
 inline constexpr Step buffer_sort_u64_0[] = {{Op::Arg, 0u}};
-inline constexpr BufferSize buffers_sort_u64[] = {{1u, {"items", buffer_sort_u64_0, 1u}}};
+inline std::uint64_t compute_buffer_sort_u64_0(const std::uint64_t* args) { return args[0]; }
+inline constexpr BufferSize buffers_sort_u64[] = {{1u, {"items", buffer_sort_u64_0, 1u, compute_buffer_sort_u64_0}}};
 
 inline void thunk_sort_f64(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_sort_f64(*static_cast<neura_mut_f64 const*>(args[0]), *static_cast<neura_mut_f64 const*>(args[1]));
 }
 inline constexpr Step cost_sort_f64[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 1u}, {Op::Arg, 0u}, {Op::Log2, 0u}, {Op::Add, 0u}, {Op::Mul, 0u}, {Op::Const, 8u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_sort_f64(const std::uint64_t* args) { return formula_add(1u, formula_div(formula_mul(args[0], formula_add(1u, formula_log2(args[0]))), 8u)); }
 inline constexpr Kind params_sort_f64[] = {Kind::MutF64, Kind::MutF64};
 inline constexpr const char* param_names_sort_f64[] = {"items", "scratch"};
 inline constexpr Step buffer_sort_f64_0[] = {{Op::Arg, 0u}};
-inline constexpr BufferSize buffers_sort_f64[] = {{1u, {"items", buffer_sort_f64_0, 1u}}};
+inline std::uint64_t compute_buffer_sort_f64_0(const std::uint64_t* args) { return args[0]; }
+inline constexpr BufferSize buffers_sort_f64[] = {{1u, {"items", buffer_sort_f64_0, 1u, compute_buffer_sort_f64_0}}};
 
 inline void thunk_text_index_of(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_text_index_of(*static_cast<neura_text const*>(args[0]), *static_cast<neura_text const*>(args[1]), *static_cast<neura_i64 const*>(args[2]), *static_cast<neura_i64 const*>(args[3]), *static_cast<neura_i64* const*>(args[4]));
 }
 inline constexpr Step cost_text_index_of[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Arg, 2u}, {Op::Sub, 0u}, {Op::Arg, 3u}, {Op::Arg, 1u}, {Op::Add, 0u}, {Op::Min, 0u}, {Op::Const, 16u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_text_index_of(const std::uint64_t* args) { return formula_add(1u, formula_div(formula_min(formula_sub(args[0], args[2]), formula_add(args[3], args[1])), 16u)); }
 inline constexpr Kind params_text_index_of[] = {Kind::Text, Kind::Text, Kind::I64, Kind::I64, Kind::ResultI64};
 inline constexpr const char* param_names_text_index_of[] = {"s", "needle", "from", "limit", "result"};
 
@@ -432,6 +503,7 @@ inline void thunk_text_last_index_of(void* const* args, void* result) {
     *static_cast<neura_i64*>(result) = neura_k_text_last_index_of(*static_cast<neura_text const*>(args[0]), *static_cast<neura_text const*>(args[1]));
 }
 inline constexpr Step cost_text_last_index_of[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 16u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_text_last_index_of(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 16u)); }
 inline constexpr Kind params_text_last_index_of[] = {Kind::Text, Kind::Text};
 inline constexpr const char* param_names_text_last_index_of[] = {"s", "needle"};
 
@@ -439,6 +511,7 @@ inline void thunk_text_contains(void* const* args, void* result) {
     *static_cast<neura_bool*>(result) = neura_k_text_contains(*static_cast<neura_text const*>(args[0]), *static_cast<neura_text const*>(args[1]));
 }
 inline constexpr Step cost_text_contains[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 16u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_text_contains(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 16u)); }
 inline constexpr Kind params_text_contains[] = {Kind::Text, Kind::Text};
 inline constexpr const char* param_names_text_contains[] = {"s", "needle"};
 
@@ -446,6 +519,7 @@ inline void thunk_text_starts_with(void* const* args, void* result) {
     *static_cast<neura_bool*>(result) = neura_k_text_starts_with(*static_cast<neura_text const*>(args[0]), *static_cast<neura_text const*>(args[1]));
 }
 inline constexpr Step cost_text_starts_with[] = {{Op::Const, 1u}, {Op::Arg, 1u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_text_starts_with(const std::uint64_t* args) { return formula_add(1u, formula_div(args[1], 64u)); }
 inline constexpr Kind params_text_starts_with[] = {Kind::Text, Kind::Text};
 inline constexpr const char* param_names_text_starts_with[] = {"s", "prefix"};
 
@@ -453,6 +527,7 @@ inline void thunk_text_ends_with(void* const* args, void* result) {
     *static_cast<neura_bool*>(result) = neura_k_text_ends_with(*static_cast<neura_text const*>(args[0]), *static_cast<neura_text const*>(args[1]));
 }
 inline constexpr Step cost_text_ends_with[] = {{Op::Const, 1u}, {Op::Arg, 1u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_text_ends_with(const std::uint64_t* args) { return formula_add(1u, formula_div(args[1], 64u)); }
 inline constexpr Kind params_text_ends_with[] = {Kind::Text, Kind::Text};
 inline constexpr const char* param_names_text_ends_with[] = {"s", "suffix"};
 
@@ -460,6 +535,7 @@ inline void thunk_text_compare(void* const* args, void* result) {
     *static_cast<neura_i32*>(result) = neura_k_text_compare(*static_cast<neura_text const*>(args[0]), *static_cast<neura_text const*>(args[1]));
 }
 inline constexpr Step cost_text_compare[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Arg, 1u}, {Op::Min, 0u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_text_compare(const std::uint64_t* args) { return formula_add(1u, formula_div(formula_min(args[0], args[1]), 64u)); }
 inline constexpr Kind params_text_compare[] = {Kind::Text, Kind::Text};
 inline constexpr const char* param_names_text_compare[] = {"a", "b"};
 
@@ -467,6 +543,7 @@ inline void thunk_text_count(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_text_count(*static_cast<neura_text const*>(args[0]), *static_cast<neura_text const*>(args[1]), *static_cast<neura_i64* const*>(args[2]));
 }
 inline constexpr Step cost_text_count[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 16u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_text_count(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 16u)); }
 inline constexpr Kind params_text_count[] = {Kind::Text, Kind::Text, Kind::ResultI64};
 inline constexpr const char* param_names_text_count[] = {"s", "target", "result"};
 
@@ -474,24 +551,29 @@ inline void thunk_text_ascii_lower(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_text_ascii_lower(*static_cast<neura_text const*>(args[0]), *static_cast<neura_out_text* const*>(args[1]));
 }
 inline constexpr Step cost_text_ascii_lower[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 32u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_text_ascii_lower(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 32u)); }
 inline constexpr Kind params_text_ascii_lower[] = {Kind::Text, Kind::OutText};
 inline constexpr const char* param_names_text_ascii_lower[] = {"s", "out"};
 inline constexpr Step buffer_text_ascii_lower_0[] = {{Op::Arg, 0u}};
-inline constexpr BufferSize buffers_text_ascii_lower[] = {{1u, {"s", buffer_text_ascii_lower_0, 1u}}};
+inline std::uint64_t compute_buffer_text_ascii_lower_0(const std::uint64_t* args) { return args[0]; }
+inline constexpr BufferSize buffers_text_ascii_lower[] = {{1u, {"s", buffer_text_ascii_lower_0, 1u, compute_buffer_text_ascii_lower_0}}};
 
 inline void thunk_text_ascii_upper(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_text_ascii_upper(*static_cast<neura_text const*>(args[0]), *static_cast<neura_out_text* const*>(args[1]));
 }
 inline constexpr Step cost_text_ascii_upper[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 32u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_text_ascii_upper(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 32u)); }
 inline constexpr Kind params_text_ascii_upper[] = {Kind::Text, Kind::OutText};
 inline constexpr const char* param_names_text_ascii_upper[] = {"s", "out"};
 inline constexpr Step buffer_text_ascii_upper_0[] = {{Op::Arg, 0u}};
-inline constexpr BufferSize buffers_text_ascii_upper[] = {{1u, {"s", buffer_text_ascii_upper_0, 1u}}};
+inline std::uint64_t compute_buffer_text_ascii_upper_0(const std::uint64_t* args) { return args[0]; }
+inline constexpr BufferSize buffers_text_ascii_upper[] = {{1u, {"s", buffer_text_ascii_upper_0, 1u, compute_buffer_text_ascii_upper_0}}};
 
 inline void thunk_text_space_prefix_length(void* const* args, void* result) {
     *static_cast<neura_i64*>(result) = neura_k_text_space_prefix_length(*static_cast<neura_text const*>(args[0]));
 }
 inline constexpr Step cost_text_space_prefix_length[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_text_space_prefix_length(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 64u)); }
 inline constexpr Kind params_text_space_prefix_length[] = {Kind::Text};
 inline constexpr const char* param_names_text_space_prefix_length[] = {"s"};
 
@@ -499,6 +581,7 @@ inline void thunk_text_space_suffix_start(void* const* args, void* result) {
     *static_cast<neura_i64*>(result) = neura_k_text_space_suffix_start(*static_cast<neura_text const*>(args[0]));
 }
 inline constexpr Step cost_text_space_suffix_start[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_text_space_suffix_start(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 64u)); }
 inline constexpr Kind params_text_space_suffix_start[] = {Kind::Text};
 inline constexpr const char* param_names_text_space_suffix_start[] = {"s"};
 
@@ -506,6 +589,7 @@ inline void thunk_text_blank_prefix_length(void* const* args, void* result) {
     *static_cast<neura_i64*>(result) = neura_k_text_blank_prefix_length(*static_cast<neura_text const*>(args[0]));
 }
 inline constexpr Step cost_text_blank_prefix_length[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_text_blank_prefix_length(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 64u)); }
 inline constexpr Kind params_text_blank_prefix_length[] = {Kind::Text};
 inline constexpr const char* param_names_text_blank_prefix_length[] = {"s"};
 
@@ -513,6 +597,7 @@ inline void thunk_text_blank_suffix_start(void* const* args, void* result) {
     *static_cast<neura_i64*>(result) = neura_k_text_blank_suffix_start(*static_cast<neura_text const*>(args[0]));
 }
 inline constexpr Step cost_text_blank_suffix_start[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_text_blank_suffix_start(const std::uint64_t* args) { return formula_add(1u, formula_div(args[0], 64u)); }
 inline constexpr Kind params_text_blank_suffix_start[] = {Kind::Text};
 inline constexpr const char* param_names_text_blank_suffix_start[] = {"s"};
 
@@ -520,15 +605,18 @@ inline void thunk_text_replace(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_text_replace(*static_cast<neura_text const*>(args[0]), *static_cast<neura_text const*>(args[1]), *static_cast<neura_text const*>(args[2]), *static_cast<neura_i64 const*>(args[3]), *static_cast<neura_out_text* const*>(args[4]));
 }
 inline constexpr Step cost_text_replace[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 16u}, {Op::Div, 0u}, {Op::Add, 0u}, {Op::Arg, 0u}, {Op::Arg, 1u}, {Op::Div, 0u}, {Op::Arg, 3u}, {Op::Min, 0u}, {Op::Arg, 2u}, {Op::Mul, 0u}, {Op::Const, 64u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_text_replace(const std::uint64_t* args) { return formula_add(formula_add(1u, formula_div(args[0], 16u)), formula_div(formula_mul(formula_min(formula_div(args[0], args[1]), args[3]), args[2]), 64u)); }
 inline constexpr Kind params_text_replace[] = {Kind::Text, Kind::Text, Kind::Text, Kind::I64, Kind::OutText};
 inline constexpr const char* param_names_text_replace[] = {"s", "target", "replacement", "limit", "out"};
 inline constexpr Step buffer_text_replace_0[] = {{Op::Arg, 0u}, {Op::Arg, 0u}, {Op::Arg, 1u}, {Op::Div, 0u}, {Op::Arg, 3u}, {Op::Min, 0u}, {Op::Arg, 2u}, {Op::Mul, 0u}, {Op::Add, 0u}};
-inline constexpr BufferSize buffers_text_replace[] = {{4u, {"s + min(s / target, limit) * replacement", buffer_text_replace_0, 9u}}};
+inline std::uint64_t compute_buffer_text_replace_0(const std::uint64_t* args) { return formula_add(args[0], formula_mul(formula_min(formula_div(args[0], args[1]), args[3]), args[2])); }
+inline constexpr BufferSize buffers_text_replace[] = {{4u, {"s + min(s / target, limit) * replacement", buffer_text_replace_0, 9u, compute_buffer_text_replace_0}}};
 
 inline void thunk_text_split(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_text_split(*static_cast<neura_text const*>(args[0]), *static_cast<neura_text const*>(args[1]), *static_cast<neura_i64 const*>(args[2]), *static_cast<neura_mut_i64 const*>(args[3]), *static_cast<neura_i64* const*>(args[4]));
 }
 inline constexpr Step cost_text_split[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Arg, 3u}, {Op::Add, 0u}, {Op::Const, 16u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_text_split(const std::uint64_t* args) { return formula_add(1u, formula_div(formula_add(args[0], args[3]), 16u)); }
 inline constexpr Kind params_text_split[] = {Kind::Text, Kind::Text, Kind::I64, Kind::MutI64, Kind::ResultI64};
 inline constexpr const char* param_names_text_split[] = {"s", "separator", "limit", "offsets", "result"};
 
@@ -537,143 +625,143 @@ inline constexpr const char* param_names_text_split[] = {"s", "separator", "limi
 namespace neura::kernels {
 
 inline constexpr KernelInfo kKernels[] = {
-    {"neura.digest.sha256", 1u, {"1 + bytes / 64", generated::cost_digest_sha256, 5u},
+    {"neura.digest.sha256", 1u, {"1 + bytes / 64", generated::cost_digest_sha256, 5u, generated::compute_cost_digest_sha256},
      generated::params_digest_sha256, generated::param_names_digest_sha256, 2u, Kind::Status, generated::buffers_digest_sha256, 1u, generated::thunk_digest_sha256},
-    {"neura.digest.hmac_sha256", 1u, {"6 + (key + message) / 64", generated::cost_digest_hmac_sha256, 7u},
+    {"neura.digest.hmac_sha256", 1u, {"6 + (key + message) / 64", generated::cost_digest_hmac_sha256, 7u, generated::compute_cost_digest_hmac_sha256},
      generated::params_digest_hmac_sha256, generated::param_names_digest_hmac_sha256, 3u, Kind::Status, generated::buffers_digest_hmac_sha256, 1u, generated::thunk_digest_hmac_sha256},
-    {"neura.digest.sha256_state", 1u, {"2", generated::cost_digest_sha256_state, 1u},
+    {"neura.digest.sha256_state", 1u, {"2", generated::cost_digest_sha256_state, 1u, generated::compute_cost_digest_sha256_state},
      generated::params_digest_sha256_state, generated::param_names_digest_sha256_state, 1u, Kind::Status, generated::buffers_digest_sha256_state, 1u, generated::thunk_digest_sha256_state},
-    {"neura.digest.sha256_init", 1u, {"1", generated::cost_digest_sha256_init, 1u},
+    {"neura.digest.sha256_init", 1u, {"1", generated::cost_digest_sha256_init, 1u, generated::compute_cost_digest_sha256_init},
      generated::params_digest_sha256_init, generated::param_names_digest_sha256_init, 1u, Kind::Status, generated::buffers_digest_sha256_init, 1u, generated::thunk_digest_sha256_init},
-    {"neura.digest.sha256_update", 1u, {"1 + bytes / 64", generated::cost_digest_sha256_update, 5u},
+    {"neura.digest.sha256_update", 1u, {"1 + bytes / 64", generated::cost_digest_sha256_update, 5u, generated::compute_cost_digest_sha256_update},
      generated::params_digest_sha256_update, generated::param_names_digest_sha256_update, 2u, Kind::Status, generated::buffers_digest_sha256_update, 1u, generated::thunk_digest_sha256_update},
-    {"neura.digest.sha256_finish", 1u, {"2", generated::cost_digest_sha256_finish, 1u},
+    {"neura.digest.sha256_finish", 1u, {"2", generated::cost_digest_sha256_finish, 1u, generated::compute_cost_digest_sha256_finish},
      generated::params_digest_sha256_finish, generated::param_names_digest_sha256_finish, 2u, Kind::Status, generated::buffers_digest_sha256_finish, 2u, generated::thunk_digest_sha256_finish},
-    {"neura.digest.crc32", 1u, {"1 + bytes / 64", generated::cost_digest_crc32, 5u},
+    {"neura.digest.crc32", 1u, {"1 + bytes / 64", generated::cost_digest_crc32, 5u, generated::compute_cost_digest_crc32},
      generated::params_digest_crc32, generated::param_names_digest_crc32, 1u, Kind::U32, nullptr, 0u, generated::thunk_digest_crc32},
-    {"neura.digest.crc32_update", 1u, {"1 + bytes / 64", generated::cost_digest_crc32_update, 5u},
+    {"neura.digest.crc32_update", 1u, {"1 + bytes / 64", generated::cost_digest_crc32_update, 5u, generated::compute_cost_digest_crc32_update},
      generated::params_digest_crc32_update, generated::param_names_digest_crc32_update, 2u, Kind::U32, nullptr, 0u, generated::thunk_digest_crc32_update},
-    {"neura.encoding.utf8_validate", 1u, {"1 + bytes / 64", generated::cost_encoding_utf8_validate, 5u},
+    {"neura.encoding.utf8_validate", 1u, {"1 + bytes / 64", generated::cost_encoding_utf8_validate, 5u, generated::compute_cost_encoding_utf8_validate},
      generated::params_encoding_utf8_validate, generated::param_names_encoding_utf8_validate, 1u, Kind::I64, nullptr, 0u, generated::thunk_encoding_utf8_validate},
-    {"neura.encoding.utf8_check", 1u, {"1 + bytes / 64", generated::cost_encoding_utf8_check, 5u},
+    {"neura.encoding.utf8_check", 1u, {"1 + bytes / 64", generated::cost_encoding_utf8_check, 5u, generated::compute_cost_encoding_utf8_check},
      generated::params_encoding_utf8_check, generated::param_names_encoding_utf8_check, 2u, Kind::Status, nullptr, 0u, generated::thunk_encoding_utf8_check},
-    {"neura.encoding.utf8_scalar_count", 1u, {"1 + text / 64", generated::cost_encoding_utf8_scalar_count, 5u},
+    {"neura.encoding.utf8_scalar_count", 1u, {"1 + text / 64", generated::cost_encoding_utf8_scalar_count, 5u, generated::compute_cost_encoding_utf8_scalar_count},
      generated::params_encoding_utf8_scalar_count, generated::param_names_encoding_utf8_scalar_count, 1u, Kind::I64, nullptr, 0u, generated::thunk_encoding_utf8_scalar_count},
-    {"neura.encoding.base64_encode", 1u, {"1 + bytes / 48", generated::cost_encoding_base64_encode, 5u},
+    {"neura.encoding.base64_encode", 1u, {"1 + bytes / 48", generated::cost_encoding_base64_encode, 5u, generated::compute_cost_encoding_base64_encode},
      generated::params_encoding_base64_encode, generated::param_names_encoding_base64_encode, 4u, Kind::Status, generated::buffers_encoding_base64_encode, 1u, generated::thunk_encoding_base64_encode},
-    {"neura.encoding.base64_decode", 1u, {"1 + text / 64", generated::cost_encoding_base64_decode, 5u},
+    {"neura.encoding.base64_decode", 1u, {"1 + text / 64", generated::cost_encoding_base64_decode, 5u, generated::compute_cost_encoding_base64_decode},
      generated::params_encoding_base64_decode, generated::param_names_encoding_base64_decode, 5u, Kind::Status, generated::buffers_encoding_base64_decode, 1u, generated::thunk_encoding_base64_decode},
-    {"neura.encoding.hex_encode", 1u, {"1 + bytes / 32", generated::cost_encoding_hex_encode, 5u},
+    {"neura.encoding.hex_encode", 1u, {"1 + bytes / 32", generated::cost_encoding_hex_encode, 5u, generated::compute_cost_encoding_hex_encode},
      generated::params_encoding_hex_encode, generated::param_names_encoding_hex_encode, 2u, Kind::Status, generated::buffers_encoding_hex_encode, 1u, generated::thunk_encoding_hex_encode},
-    {"neura.encoding.hex_decode", 1u, {"1 + text / 64", generated::cost_encoding_hex_decode, 5u},
+    {"neura.encoding.hex_decode", 1u, {"1 + text / 64", generated::cost_encoding_hex_decode, 5u, generated::compute_cost_encoding_hex_decode},
      generated::params_encoding_hex_decode, generated::param_names_encoding_hex_decode, 3u, Kind::Status, generated::buffers_encoding_hex_decode, 1u, generated::thunk_encoding_hex_decode},
-    {"neura.hash.string", 1u, {"1 + s / 64", generated::cost_hash_string, 5u},
+    {"neura.hash.string", 1u, {"1 + s / 64", generated::cost_hash_string, 5u, generated::compute_cost_hash_string},
      generated::params_hash_string, generated::param_names_hash_string, 1u, Kind::U32, nullptr, 0u, generated::thunk_hash_string},
-    {"neura.hash.combine", 1u, {"1", generated::cost_hash_combine, 1u},
+    {"neura.hash.combine", 1u, {"1", generated::cost_hash_combine, 1u, generated::compute_cost_hash_combine},
      generated::params_hash_combine, generated::param_names_hash_combine, 2u, Kind::U32, nullptr, 0u, generated::thunk_hash_combine},
-    {"neura.hash.spread", 1u, {"1", generated::cost_hash_spread, 1u},
+    {"neura.hash.spread", 1u, {"1", generated::cost_hash_spread, 1u, generated::compute_cost_hash_spread},
      generated::params_hash_spread, generated::param_names_hash_spread, 1u, Kind::U32, nullptr, 0u, generated::thunk_hash_spread},
-    {"neura.hash.i64", 1u, {"1", generated::cost_hash_i64, 1u},
+    {"neura.hash.i64", 1u, {"1", generated::cost_hash_i64, 1u, generated::compute_cost_hash_i64},
      generated::params_hash_i64, generated::param_names_hash_i64, 1u, Kind::U32, nullptr, 0u, generated::thunk_hash_i64},
-    {"neura.hash.u64", 1u, {"1", generated::cost_hash_u64, 1u},
+    {"neura.hash.u64", 1u, {"1", generated::cost_hash_u64, 1u, generated::compute_cost_hash_u64},
      generated::params_hash_u64, generated::param_names_hash_u64, 1u, Kind::U32, nullptr, 0u, generated::thunk_hash_u64},
-    {"neura.hash.f64", 1u, {"1", generated::cost_hash_f64, 1u},
+    {"neura.hash.f64", 1u, {"1", generated::cost_hash_f64, 1u, generated::compute_cost_hash_f64},
      generated::params_hash_f64, generated::param_names_hash_f64, 1u, Kind::U32, nullptr, 0u, generated::thunk_hash_f64},
-    {"neura.hash.list_u8", 1u, {"1 + items / 64", generated::cost_hash_list_u8, 5u},
+    {"neura.hash.list_u8", 1u, {"1 + items / 64", generated::cost_hash_list_u8, 5u, generated::compute_cost_hash_list_u8},
      generated::params_hash_list_u8, generated::param_names_hash_list_u8, 1u, Kind::U32, nullptr, 0u, generated::thunk_hash_list_u8},
-    {"neura.hash.list_i64", 1u, {"1 + items / 16", generated::cost_hash_list_i64, 5u},
+    {"neura.hash.list_i64", 1u, {"1 + items / 16", generated::cost_hash_list_i64, 5u, generated::compute_cost_hash_list_i64},
      generated::params_hash_list_i64, generated::param_names_hash_list_i64, 1u, Kind::U32, nullptr, 0u, generated::thunk_hash_list_i64},
-    {"neura.hash.list_u64", 1u, {"1 + items / 16", generated::cost_hash_list_u64, 5u},
+    {"neura.hash.list_u64", 1u, {"1 + items / 16", generated::cost_hash_list_u64, 5u, generated::compute_cost_hash_list_u64},
      generated::params_hash_list_u64, generated::param_names_hash_list_u64, 1u, Kind::U32, nullptr, 0u, generated::thunk_hash_list_u64},
-    {"neura.hash.list_f64", 1u, {"1 + items / 16", generated::cost_hash_list_f64, 5u},
+    {"neura.hash.list_f64", 1u, {"1 + items / 16", generated::cost_hash_list_f64, 5u, generated::compute_cost_hash_list_f64},
      generated::params_hash_list_f64, generated::param_names_hash_list_f64, 1u, Kind::U32, nullptr, 0u, generated::thunk_hash_list_f64},
-    {"neura.integer.format_i64", 1u, {"2", generated::cost_integer_format_i64, 1u},
+    {"neura.integer.format_i64", 1u, {"2", generated::cost_integer_format_i64, 1u, generated::compute_cost_integer_format_i64},
      generated::params_integer_format_i64, generated::param_names_integer_format_i64, 3u, Kind::Status, generated::buffers_integer_format_i64, 1u, generated::thunk_integer_format_i64},
-    {"neura.integer.format_u64", 1u, {"2", generated::cost_integer_format_u64, 1u},
+    {"neura.integer.format_u64", 1u, {"2", generated::cost_integer_format_u64, 1u, generated::compute_cost_integer_format_u64},
      generated::params_integer_format_u64, generated::param_names_integer_format_u64, 3u, Kind::Status, generated::buffers_integer_format_u64, 1u, generated::thunk_integer_format_u64},
-    {"neura.integer.parse_i64", 1u, {"1 + text / 16", generated::cost_integer_parse_i64, 5u},
+    {"neura.integer.parse_i64", 1u, {"1 + text / 16", generated::cost_integer_parse_i64, 5u, generated::compute_cost_integer_parse_i64},
      generated::params_integer_parse_i64, generated::param_names_integer_parse_i64, 4u, Kind::Status, nullptr, 0u, generated::thunk_integer_parse_i64},
-    {"neura.integer.parse_u64", 1u, {"1 + text / 16", generated::cost_integer_parse_u64, 5u},
+    {"neura.integer.parse_u64", 1u, {"1 + text / 16", generated::cost_integer_parse_u64, 5u, generated::compute_cost_integer_parse_u64},
      generated::params_integer_parse_u64, generated::param_names_integer_parse_u64, 4u, Kind::Status, nullptr, 0u, generated::thunk_integer_parse_u64},
-    {"neura.math.sqrt", 1u, {"1", generated::cost_math_sqrt, 1u},
+    {"neura.math.sqrt", 1u, {"1", generated::cost_math_sqrt, 1u, generated::compute_cost_math_sqrt},
      generated::params_math_sqrt, generated::param_names_math_sqrt, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_sqrt},
-    {"neura.math.cbrt", 1u, {"2", generated::cost_math_cbrt, 1u},
+    {"neura.math.cbrt", 1u, {"2", generated::cost_math_cbrt, 1u, generated::compute_cost_math_cbrt},
      generated::params_math_cbrt, generated::param_names_math_cbrt, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_cbrt},
-    {"neura.math.hypot", 1u, {"2", generated::cost_math_hypot, 1u},
+    {"neura.math.hypot", 1u, {"2", generated::cost_math_hypot, 1u, generated::compute_cost_math_hypot},
      generated::params_math_hypot, generated::param_names_math_hypot, 2u, Kind::F64, nullptr, 0u, generated::thunk_math_hypot},
-    {"neura.math.exp", 1u, {"2", generated::cost_math_exp, 1u},
+    {"neura.math.exp", 1u, {"2", generated::cost_math_exp, 1u, generated::compute_cost_math_exp},
      generated::params_math_exp, generated::param_names_math_exp, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_exp},
-    {"neura.math.expm1", 1u, {"2", generated::cost_math_expm1, 1u},
+    {"neura.math.expm1", 1u, {"2", generated::cost_math_expm1, 1u, generated::compute_cost_math_expm1},
      generated::params_math_expm1, generated::param_names_math_expm1, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_expm1},
-    {"neura.math.log", 1u, {"2", generated::cost_math_log, 1u},
+    {"neura.math.log", 1u, {"2", generated::cost_math_log, 1u, generated::compute_cost_math_log},
      generated::params_math_log, generated::param_names_math_log, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_log},
-    {"neura.math.log1p", 1u, {"2", generated::cost_math_log1p, 1u},
+    {"neura.math.log1p", 1u, {"2", generated::cost_math_log1p, 1u, generated::compute_cost_math_log1p},
      generated::params_math_log1p, generated::param_names_math_log1p, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_log1p},
-    {"neura.math.log10", 1u, {"2", generated::cost_math_log10, 1u},
+    {"neura.math.log10", 1u, {"2", generated::cost_math_log10, 1u, generated::compute_cost_math_log10},
      generated::params_math_log10, generated::param_names_math_log10, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_log10},
-    {"neura.math.log2", 1u, {"2", generated::cost_math_log2, 1u},
+    {"neura.math.log2", 1u, {"2", generated::cost_math_log2, 1u, generated::compute_cost_math_log2},
      generated::params_math_log2, generated::param_names_math_log2, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_log2},
-    {"neura.math.pow", 1u, {"4", generated::cost_math_pow, 1u},
+    {"neura.math.pow", 1u, {"4", generated::cost_math_pow, 1u, generated::compute_cost_math_pow},
      generated::params_math_pow, generated::param_names_math_pow, 2u, Kind::F64, nullptr, 0u, generated::thunk_math_pow},
-    {"neura.math.sin", 1u, {"4", generated::cost_math_sin, 1u},
+    {"neura.math.sin", 1u, {"4", generated::cost_math_sin, 1u, generated::compute_cost_math_sin},
      generated::params_math_sin, generated::param_names_math_sin, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_sin},
-    {"neura.math.cos", 1u, {"4", generated::cost_math_cos, 1u},
+    {"neura.math.cos", 1u, {"4", generated::cost_math_cos, 1u, generated::compute_cost_math_cos},
      generated::params_math_cos, generated::param_names_math_cos, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_cos},
-    {"neura.math.tan", 1u, {"4", generated::cost_math_tan, 1u},
+    {"neura.math.tan", 1u, {"4", generated::cost_math_tan, 1u, generated::compute_cost_math_tan},
      generated::params_math_tan, generated::param_names_math_tan, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_tan},
-    {"neura.math.asin", 1u, {"2", generated::cost_math_asin, 1u},
+    {"neura.math.asin", 1u, {"2", generated::cost_math_asin, 1u, generated::compute_cost_math_asin},
      generated::params_math_asin, generated::param_names_math_asin, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_asin},
-    {"neura.math.acos", 1u, {"2", generated::cost_math_acos, 1u},
+    {"neura.math.acos", 1u, {"2", generated::cost_math_acos, 1u, generated::compute_cost_math_acos},
      generated::params_math_acos, generated::param_names_math_acos, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_acos},
-    {"neura.math.atan", 1u, {"2", generated::cost_math_atan, 1u},
+    {"neura.math.atan", 1u, {"2", generated::cost_math_atan, 1u, generated::compute_cost_math_atan},
      generated::params_math_atan, generated::param_names_math_atan, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_atan},
-    {"neura.math.atan2", 1u, {"2", generated::cost_math_atan2, 1u},
+    {"neura.math.atan2", 1u, {"2", generated::cost_math_atan2, 1u, generated::compute_cost_math_atan2},
      generated::params_math_atan2, generated::param_names_math_atan2, 2u, Kind::F64, nullptr, 0u, generated::thunk_math_atan2},
-    {"neura.math.sinh", 1u, {"2", generated::cost_math_sinh, 1u},
+    {"neura.math.sinh", 1u, {"2", generated::cost_math_sinh, 1u, generated::compute_cost_math_sinh},
      generated::params_math_sinh, generated::param_names_math_sinh, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_sinh},
-    {"neura.math.cosh", 1u, {"2", generated::cost_math_cosh, 1u},
+    {"neura.math.cosh", 1u, {"2", generated::cost_math_cosh, 1u, generated::compute_cost_math_cosh},
      generated::params_math_cosh, generated::param_names_math_cosh, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_cosh},
-    {"neura.math.tanh", 1u, {"2", generated::cost_math_tanh, 1u},
+    {"neura.math.tanh", 1u, {"2", generated::cost_math_tanh, 1u, generated::compute_cost_math_tanh},
      generated::params_math_tanh, generated::param_names_math_tanh, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_tanh},
-    {"neura.math.to_radians", 1u, {"1", generated::cost_math_to_radians, 1u},
+    {"neura.math.to_radians", 1u, {"1", generated::cost_math_to_radians, 1u, generated::compute_cost_math_to_radians},
      generated::params_math_to_radians, generated::param_names_math_to_radians, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_to_radians},
-    {"neura.math.to_degrees", 1u, {"1", generated::cost_math_to_degrees, 1u},
+    {"neura.math.to_degrees", 1u, {"1", generated::cost_math_to_degrees, 1u, generated::compute_cost_math_to_degrees},
      generated::params_math_to_degrees, generated::param_names_math_to_degrees, 1u, Kind::F64, nullptr, 0u, generated::thunk_math_to_degrees},
-    {"neura.sort.i64", 1u, {"1 + items * (1 + log2(items)) / 8", generated::cost_sort_i64, 10u},
+    {"neura.sort.i64", 1u, {"1 + items * (1 + log2(items)) / 8", generated::cost_sort_i64, 10u, generated::compute_cost_sort_i64},
      generated::params_sort_i64, generated::param_names_sort_i64, 2u, Kind::Status, generated::buffers_sort_i64, 1u, generated::thunk_sort_i64},
-    {"neura.sort.u64", 1u, {"1 + items * (1 + log2(items)) / 8", generated::cost_sort_u64, 10u},
+    {"neura.sort.u64", 1u, {"1 + items * (1 + log2(items)) / 8", generated::cost_sort_u64, 10u, generated::compute_cost_sort_u64},
      generated::params_sort_u64, generated::param_names_sort_u64, 2u, Kind::Status, generated::buffers_sort_u64, 1u, generated::thunk_sort_u64},
-    {"neura.sort.f64", 1u, {"1 + items * (1 + log2(items)) / 8", generated::cost_sort_f64, 10u},
+    {"neura.sort.f64", 1u, {"1 + items * (1 + log2(items)) / 8", generated::cost_sort_f64, 10u, generated::compute_cost_sort_f64},
      generated::params_sort_f64, generated::param_names_sort_f64, 2u, Kind::Status, generated::buffers_sort_f64, 1u, generated::thunk_sort_f64},
-    {"neura.text.index_of", 1u, {"1 + min(s - from, limit + needle) / 16", generated::cost_text_index_of, 11u},
+    {"neura.text.index_of", 1u, {"1 + min(s - from, limit + needle) / 16", generated::cost_text_index_of, 11u, generated::compute_cost_text_index_of},
      generated::params_text_index_of, generated::param_names_text_index_of, 5u, Kind::Status, nullptr, 0u, generated::thunk_text_index_of},
-    {"neura.text.last_index_of", 1u, {"1 + s / 16", generated::cost_text_last_index_of, 5u},
+    {"neura.text.last_index_of", 1u, {"1 + s / 16", generated::cost_text_last_index_of, 5u, generated::compute_cost_text_last_index_of},
      generated::params_text_last_index_of, generated::param_names_text_last_index_of, 2u, Kind::I64, nullptr, 0u, generated::thunk_text_last_index_of},
-    {"neura.text.contains", 1u, {"1 + s / 16", generated::cost_text_contains, 5u},
+    {"neura.text.contains", 1u, {"1 + s / 16", generated::cost_text_contains, 5u, generated::compute_cost_text_contains},
      generated::params_text_contains, generated::param_names_text_contains, 2u, Kind::Bool, nullptr, 0u, generated::thunk_text_contains},
-    {"neura.text.starts_with", 1u, {"1 + prefix / 64", generated::cost_text_starts_with, 5u},
+    {"neura.text.starts_with", 1u, {"1 + prefix / 64", generated::cost_text_starts_with, 5u, generated::compute_cost_text_starts_with},
      generated::params_text_starts_with, generated::param_names_text_starts_with, 2u, Kind::Bool, nullptr, 0u, generated::thunk_text_starts_with},
-    {"neura.text.ends_with", 1u, {"1 + suffix / 64", generated::cost_text_ends_with, 5u},
+    {"neura.text.ends_with", 1u, {"1 + suffix / 64", generated::cost_text_ends_with, 5u, generated::compute_cost_text_ends_with},
      generated::params_text_ends_with, generated::param_names_text_ends_with, 2u, Kind::Bool, nullptr, 0u, generated::thunk_text_ends_with},
-    {"neura.text.compare", 1u, {"1 + min(a, b) / 64", generated::cost_text_compare, 7u},
+    {"neura.text.compare", 1u, {"1 + min(a, b) / 64", generated::cost_text_compare, 7u, generated::compute_cost_text_compare},
      generated::params_text_compare, generated::param_names_text_compare, 2u, Kind::I32, nullptr, 0u, generated::thunk_text_compare},
-    {"neura.text.count", 1u, {"1 + s / 16", generated::cost_text_count, 5u},
+    {"neura.text.count", 1u, {"1 + s / 16", generated::cost_text_count, 5u, generated::compute_cost_text_count},
      generated::params_text_count, generated::param_names_text_count, 3u, Kind::Status, nullptr, 0u, generated::thunk_text_count},
-    {"neura.text.ascii_lower", 1u, {"1 + s / 32", generated::cost_text_ascii_lower, 5u},
+    {"neura.text.ascii_lower", 1u, {"1 + s / 32", generated::cost_text_ascii_lower, 5u, generated::compute_cost_text_ascii_lower},
      generated::params_text_ascii_lower, generated::param_names_text_ascii_lower, 2u, Kind::Status, generated::buffers_text_ascii_lower, 1u, generated::thunk_text_ascii_lower},
-    {"neura.text.ascii_upper", 1u, {"1 + s / 32", generated::cost_text_ascii_upper, 5u},
+    {"neura.text.ascii_upper", 1u, {"1 + s / 32", generated::cost_text_ascii_upper, 5u, generated::compute_cost_text_ascii_upper},
      generated::params_text_ascii_upper, generated::param_names_text_ascii_upper, 2u, Kind::Status, generated::buffers_text_ascii_upper, 1u, generated::thunk_text_ascii_upper},
-    {"neura.text.space_prefix_length", 1u, {"1 + s / 64", generated::cost_text_space_prefix_length, 5u},
+    {"neura.text.space_prefix_length", 1u, {"1 + s / 64", generated::cost_text_space_prefix_length, 5u, generated::compute_cost_text_space_prefix_length},
      generated::params_text_space_prefix_length, generated::param_names_text_space_prefix_length, 1u, Kind::I64, nullptr, 0u, generated::thunk_text_space_prefix_length},
-    {"neura.text.space_suffix_start", 1u, {"1 + s / 64", generated::cost_text_space_suffix_start, 5u},
+    {"neura.text.space_suffix_start", 1u, {"1 + s / 64", generated::cost_text_space_suffix_start, 5u, generated::compute_cost_text_space_suffix_start},
      generated::params_text_space_suffix_start, generated::param_names_text_space_suffix_start, 1u, Kind::I64, nullptr, 0u, generated::thunk_text_space_suffix_start},
-    {"neura.text.blank_prefix_length", 1u, {"1 + s / 64", generated::cost_text_blank_prefix_length, 5u},
+    {"neura.text.blank_prefix_length", 1u, {"1 + s / 64", generated::cost_text_blank_prefix_length, 5u, generated::compute_cost_text_blank_prefix_length},
      generated::params_text_blank_prefix_length, generated::param_names_text_blank_prefix_length, 1u, Kind::I64, nullptr, 0u, generated::thunk_text_blank_prefix_length},
-    {"neura.text.blank_suffix_start", 1u, {"1 + s / 64", generated::cost_text_blank_suffix_start, 5u},
+    {"neura.text.blank_suffix_start", 1u, {"1 + s / 64", generated::cost_text_blank_suffix_start, 5u, generated::compute_cost_text_blank_suffix_start},
      generated::params_text_blank_suffix_start, generated::param_names_text_blank_suffix_start, 1u, Kind::I64, nullptr, 0u, generated::thunk_text_blank_suffix_start},
-    {"neura.text.replace", 1u, {"1 + s / 16 + min(s / target, limit) * replacement / 64", generated::cost_text_replace, 15u},
+    {"neura.text.replace", 1u, {"1 + s / 16 + min(s / target, limit) * replacement / 64", generated::cost_text_replace, 15u, generated::compute_cost_text_replace},
      generated::params_text_replace, generated::param_names_text_replace, 5u, Kind::Status, generated::buffers_text_replace, 1u, generated::thunk_text_replace},
-    {"neura.text.split", 1u, {"1 + (s + offsets) / 16", generated::cost_text_split, 7u},
+    {"neura.text.split", 1u, {"1 + (s + offsets) / 16", generated::cost_text_split, 7u, generated::compute_cost_text_split},
      generated::params_text_split, generated::param_names_text_split, 5u, Kind::Status, nullptr, 0u, generated::thunk_text_split},
 };
 

@@ -223,8 +223,9 @@ int accept_socket(int listener, sockaddr_storage& address, socklen_t& size) {
 
 struct AcceptedConnection::State {
     State(Socket fd, std::shared_ptr<ConnectionSlots> pool, std::string address,
-          TlsContextHandle context, const ListenerLimits& settings)
-        : socket(std::move(fd)), slots(std::move(pool)), peer(std::move(address)), tls(std::move(context)), limits(settings) {
+          TlsContextHandle context, std::shared_ptr<const ListenerLimits> settings)
+        : socket(std::move(fd)), slots(std::move(pool)), peer(std::move(address)), tls(std::move(context)),
+          limits(std::move(settings)) {
         slots->used.fetch_add(1, std::memory_order_relaxed);
     }
 
@@ -237,11 +238,11 @@ struct AcceptedConnection::State {
     std::shared_ptr<ConnectionSlots> slots;
     std::string peer;
     TlsContextHandle tls;
-    ListenerLimits limits;
+    std::shared_ptr<const ListenerLimits> limits; // The set's, which the connection can outlive.
 };
 
 struct ListenerSet::State {
-    ListenerLimits limits;
+    std::shared_ptr<const ListenerLimits> limits;
     std::vector<ListenEndpoint> configurations;
     std::vector<BoundEndpoint> endpoints;
     std::vector<TlsContextHandle> contexts;
@@ -263,7 +264,7 @@ std::string_view AcceptedConnection::peer_address() const { return state_ ? std:
 bool AcceptedConnection::secure() const { return state_ && state_->tls; }
 
 std::size_t AcceptedConnection::response_bytes() const {
-    return state_ ? state_->limits.http.response_bytes : ConnectionLimits{}.response_bytes;
+    return state_ ? state_->limits->http.response_bytes : ConnectionLimits{}.response_bytes;
 }
 
 ServeResult AcceptedConnection::serve(const Responder& respond) && {
@@ -272,27 +273,29 @@ ServeResult AcceptedConnection::serve(const Responder& respond) && {
 #ifdef NEURA_SERVER_TLS_ENABLED
     if (state->tls) {
         const auto end = serve_tls_connection(state->socket.release(), std::move(state->tls), respond,
-                                              state->limits.http, state->limits.handshake_timeout,
+                                              state->limits->http, state->limits->handshake_timeout,
                                               SocketSetup::Options);
         return {end.http, end.handshake};
     }
 #endif
-    return {serve_tcp_connection(state->socket.release(), respond, state->limits.http, SocketSetup::Options),
+    return {serve_tcp_connection(state->socket.release(), respond, state->limits->http, SocketSetup::Options),
             std::nullopt};
 }
 
 #ifdef __linux__
 ServeResult AcceptedConnection::serve_observed(const ObservedTcpResponder& respond, std::stop_token close) && {
     auto state = std::move(state_);
-    if (!state || state->tls || state->limits.http.http2.cleartext)
+    if (!state || state->tls || state->limits->http.http2.cleartext)
         throw std::logic_error("observed responder requires an unused plain HTTP/1 TCP connection");
-    return {serve_observed_tcp_connection(state->socket.release(), respond, state->limits.http, close,
+    return {serve_observed_tcp_connection(state->socket.release(), respond, state->limits->http, close,
                                           SocketSetup::Options), std::nullopt};
 }
 
-bool AcceptedConnection::plain_http1() const { return state_ && !state_->tls && !state_->limits.http.http2.cleartext; }
+bool AcceptedConnection::plain_http1() const { return state_ && !state_->tls && !state_->limits->http.http2.cleartext; }
 
-const ConnectionLimits& AcceptedConnection::limits() const { return state_->limits.http; }
+const std::string& AcceptedConnection::peer() const { return state_->peer; }
+
+const ConnectionLimits& AcceptedConnection::limits() const { return state_->limits->http; }
 
 platform::native_socket AcceptedConnection::release_socket() { return state_->socket.release(); }
 #endif
@@ -305,7 +308,7 @@ ListenerSet::ListenerSet(std::span<const ListenEndpoint> endpoints, ListenerLimi
     if (const auto error = platform::ensure_sockets()) throw std::system_error(error, "start Winsock");
 #endif
     auto& state = *state_;
-    state.limits = limits;
+    state.limits = std::make_shared<const ListenerLimits>(limits);
     state.configurations.assign(endpoints.begin(), endpoints.end());
     state.contexts = load_contexts(endpoints, limits.http.http2.tls);
     state.sockets.reserve(endpoints.size());
@@ -381,7 +384,7 @@ AcceptResult ListenerSet::accept_until(ConnectionClock::time_point deadline) {
             if (!state.reserve.valid()) state.reserve = Socket(open_reserve());
 #endif
             state.next = (index + 1) % count;
-            if (state.slots->used.load(std::memory_order_relaxed) >= state.limits.connections) {
+            if (state.slots->used.load(std::memory_order_relaxed) >= state.limits->connections) {
                 return {AcceptStatus::Refused, std::nullopt};
             }
             // Every accepted socket is non-blocking and close-on-exec from
@@ -398,7 +401,7 @@ AcceptResult ListenerSet::accept_until(ConnectionClock::time_point deadline) {
 }
 
 void ListenerSet::reload_tls() {
-    state_->contexts = load_contexts(state_->configurations, state_->limits.http.http2.tls);
+    state_->contexts = load_contexts(state_->configurations, state_->limits->http.http2.tls);
 }
 
 } // namespace neura::server::http

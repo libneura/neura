@@ -1216,6 +1216,13 @@ public:
     DebugSnapshot debug_snapshot() const;
     std::vector<DebugValue> debug_children(std::uint32_t type, std::uint64_t handle,
                                            std::size_t start = 0, std::size_t count = 100) const;
+    // Tests only: how many kernel arguments were passed as a view into the
+    // heap entry instead of a packed copy.
+    std::uint64_t debug_kernel_views_in_place() const;
+    // Tests only, before the first advance(): gives every kernel buffer of
+    // the serial engine `bytes` bytes of `fill`, as if earlier calls had left
+    // them. No result may depend on them.
+    void debug_fill_kernel_buffers(std::uint8_t fill, std::size_t bytes);
 
     // The most tasks that were live at once, counting the root. Zero for a
     // serial image.
@@ -1507,9 +1514,10 @@ public:
 RunResult run(const nvr::Image& image, const Bindings& bindings, std::span<const std::string> arguments,
               RunLimits limits = {}, TaskClock* clock = nullptr);
 
-// Reuses a thread-local Execution across clean single-task requests on the same
-// image with empty arguments, resetting all mutable heap, global, frame, and
+// Reuses an Execution across clean requests on the same image with empty
+// arguments, resetting all mutable heap, global, frame, scheduler and
 // accounting state above the immutable image-constant baseline between runs.
+// An image with tasks is driven as run() drives it, by the reference scheduler.
 // Any trap, collection, identity hash, region/free/alias op, or ineligible
 // configuration discards the cached Execution so the next run starts fresh.
 class ReusableRunner {

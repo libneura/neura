@@ -285,17 +285,47 @@ neura_status neura_k_encoding_base64_decode(neura_text text, neura_bool url, neu
     return NEURA_OK;
 }
 
+/* Little-endian loads and stores, written out so that compilers make one
+ * instruction of each on a little-endian processor. */
+static uint32_t load_u32(const uint8_t* b) {
+    return (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+}
+
+static void store_u32(uint8_t* b, uint32_t x) {
+    b[0] = (uint8_t)x;
+    b[1] = (uint8_t)(x >> 8);
+    b[2] = (uint8_t)(x >> 16);
+    b[3] = (uint8_t)(x >> 24);
+}
+
+/* Four bytes at a time as eight digits in one word, first digit in the lowest
+ * byte. No branch or table index depends on the bytes, which may be secret. */
+static uint64_t hex_digits_of(uint32_t bytes) {
+    uint64_t x = bytes;
+    x = (x | (x << 16)) & UINT64_C(0x0000ffff0000ffff);
+    x = (x | (x << 8)) & UINT64_C(0x00ff00ff00ff00ff);
+    x = ((x >> 4) | (x << 8)) & UINT64_C(0x0f0f0f0f0f0f0f0f);
+    /* 1 in each byte that is a letter: 10 through 15 plus 6 reaches 16. */
+    const uint64_t letters = ((x + UINT64_C(0x0606060606060606)) >> 4) & UINT64_C(0x0101010101010101);
+    return x + UINT64_C(0x3030303030303030) + letters * ('a' - '0' - 10);
+}
+
 neura_status neura_k_encoding_hex_encode(neura_bytes bytes, neura_out_text* out) {
     uint64_t needed = bytes.len * 2;
     if (bytes.len > UINT64_MAX / 2 || needed > out->cap) {
         out->len = needed;
         return NEURA_NEED_CAPACITY;
     }
-    static const uint8_t digits[16] = {'0', '1', '2', '3', '4', '5', '6', '7',
-                                       '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'};
-    for (uint64_t i = 0; i < bytes.len; i++) {
-        out->data[2 * i] = digits[bytes.data[i] >> 4];
-        out->data[2 * i + 1] = digits[bytes.data[i] & 15];
+    uint64_t i = 0;
+    for (; bytes.len - i >= 4; i += 4) {
+        const uint64_t digits = hex_digits_of(load_u32(bytes.data + i));
+        store_u32(out->data + 2 * i, (uint32_t)digits);
+        store_u32(out->data + 2 * i + 4, (uint32_t)(digits >> 32));
+    }
+    for (; i < bytes.len; i++) {
+        const uint64_t digits = hex_digits_of(bytes.data[i]);
+        out->data[2 * i] = (uint8_t)digits;
+        out->data[2 * i + 1] = (uint8_t)(digits >> 8);
     }
     out->len = needed;
     return NEURA_OK;
@@ -315,10 +345,40 @@ static uint8_t hex_value(uint8_t b) {
     return 255;
 }
 
+/* The four bytes that eight digits encode, first byte lowest, or 0 when one of
+ * them is not a digit. Only that answer depends on the digits' values. */
+static int hex_values_of(const uint8_t* t, uint32_t* bytes) {
+    const uint64_t ones = UINT64_C(0x0101010101010101);
+    const uint64_t high = ones * 0x80;
+    uint64_t x = load_u32(t) | (uint64_t)load_u32(t + 4) << 32;
+    if (x & high) {
+        return 0;
+    }
+    /* Every byte is below 128, so no sum below carries into the next byte;
+     * bit 7 of a sum tells whether the byte reached the bound. */
+    const uint64_t lower = x | ones * 0x20;
+    const uint64_t digit = (x + ones * (0x80 - '0')) & ~(x + ones * (0x80 - '9' - 1)) & high;
+    const uint64_t letter = (lower + ones * (0x80 - 'a')) & ~(lower + ones * (0x80 - 'f' - 1)) & high;
+    if ((digit | letter) != high) {
+        return 0;
+    }
+    x = (x & ones * 0x0f) + (letter >> 7) * 9;
+    x = ((x << 4) | (x >> 8)) & UINT64_C(0x00ff00ff00ff00ff);
+    x = (x | (x >> 8)) & UINT64_C(0x0000ffff0000ffff);
+    *bytes = (uint32_t)(x | (x >> 16));
+    return 1;
+}
+
 neura_status neura_k_encoding_hex_decode(neura_text text, neura_out_bytes* out, neura_i64* error_offset) {
     const uint8_t* t = text.data;
     uint64_t count = text.len;
     uint64_t i = 0;
+    /* Whole words of digits while they are valid and fit; the loops below
+     * find the first error, a lone digit, and the rest. */
+    for (uint32_t four; count - i >= 8 && out->cap - i / 2 >= 4 && hex_values_of(t + i, &four); i += 8) {
+        store_u32(out->data + i / 2, four);
+    }
+    const uint64_t decoded = i / 2;
     while (i + 1 < count) {
         uint8_t high = hex_value(t[i]);
         uint8_t low = hex_value(t[i + 1]);
@@ -338,7 +398,7 @@ neura_status neura_k_encoding_hex_decode(neura_text text, neura_out_bytes* out, 
         out->len = length;
         return NEURA_NEED_CAPACITY;
     }
-    for (uint64_t k = 0; k < length; k++) {
+    for (uint64_t k = decoded; k < length; k++) {
         out->data[k] = (uint8_t)((hex_value(t[2 * k]) << 4) | hex_value(t[2 * k + 1]));
     }
     out->len = length;

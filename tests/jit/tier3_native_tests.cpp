@@ -1696,6 +1696,73 @@ NEURA_TEST(jit, tier_3_a_conversion_that_keeps_every_bit_is_its_operand) {
     }
 }
 
+// ~x & y is one instruction where the processor has it (Features::bmi), when
+// nothing else reads the complement; the values are the same either way.
+NEURA_TEST(jit, tier_3_a_complement_and_a_mask_are_one_operation_when_nothing_else_reads_the_complement) {
+    if (!native_runs()) return;
+    for (const unsigned width : {8U, 32U, 64U}) {
+        for (const bool complement_first : {true, false}) {
+            for (const bool named : {false, true}) {
+                Builder b(4);
+                const auto x = b.value(0, t3::Op::EntryLoad, width, 0);
+                const auto y = b.value(0, t3::Op::EntryLoad, width, 1);
+                const auto c = b.value(0, t3::Op::EntryCounter, 64, 0);
+                t3::Inst jump;
+                jump.op = t3::Op::Jump;
+                b.add(0, jump);
+                const auto lifted = [&](Opcode op, std::uint32_t first, std::uint32_t second) {
+                    t3::Inst in;
+                    in.op = t3::Op::Lift;
+                    in.type = {t3::Type::Int, static_cast<std::uint8_t>(width)};
+                    in.lifted.op = op;
+                    in.lifted.width = static_cast<std::uint8_t>(width);
+                    in.operands[0] = first;
+                    in.operands[1] = second;
+                    return b.add(1, in);
+                };
+                const auto complement = lifted(Opcode::BitNot, x, t3::none);
+                const auto both = complement_first ? lifted(Opcode::BitAnd, complement, y)
+                                                   : lifted(Opcode::BitAnd, y, complement);
+                const auto c1 = b.value(1, t3::Op::CounterAdd, 64, 1, c);
+                t3::Inst back;
+                back.op = t3::Op::WriteBack;
+                back.flags = t3::Effect;
+                back.state = b.state(c1, 4);
+                // The operands too, so that the result cannot take their registers.
+                b.f.states[back.state].slots[0] = {t3::StateSlot::Kind::Value, y};
+                b.f.states[back.state].slots[1] = {t3::StateSlot::Kind::Value, x};
+                b.f.states[back.state].slots[2] = {t3::StateSlot::Kind::Value, both};
+                if (named) b.f.states[back.state].slots[3] = {t3::StateSlot::Kind::Value, complement};
+                b.add(1, back);
+                t3::Inst leave;
+                leave.op = t3::Op::Leave;
+                leave.operands[0] = c1;
+                leave.imm = 9;
+                b.add(1, leave);
+                const auto what = "~x & y at " + std::to_string(width) + (complement_first ? "" : ", swapped") +
+                                  (named ? ", named" : "");
+                const auto lowered = jit::native::lower(b.f, {0});
+                const auto single = std::count_if(lowered.steps.begin(), lowered.steps.end(), [](const auto& step) {
+                    return step.kind == jit::native::Kind::AndNot;
+                });
+                check_equal(single, jit::native::features().bmi && !named ? 1L : 0L, what + ": operations");
+                const auto compiled = compile(std::move(b.f));
+                check(compiled.program != nullptr, what + " compiles: " + compiled.failure);
+                const auto all = width == 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << width) - 1;
+                for (const auto first : boundary_values(width, false)) {
+                    for (const auto second : boundary_values(width, false)) {
+                        const auto fake = run(*compiled.program, {first, second, 0x55, 0x77});
+                        check_equal(fake.slots[0], second, what + ": y");
+                        check_equal(fake.slots[1], first, what + ": x");
+                        check_equal(fake.slots[2], ~first & second & all, what + ": the result");
+                        check_equal(fake.slots[3], named ? ~first & all : std::uint64_t{0x77}, what + ": the complement");
+                    }
+                }
+            }
+        }
+    }
+}
+
 NEURA_TEST(jit, tier_3_recovery_only_entry_loads_stay_in_the_frame_until_a_loop_deoptimizes) {
     if (!native_runs()) return;
     for (const bool data_use : {false, true}) {

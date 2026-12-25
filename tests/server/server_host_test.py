@@ -16,6 +16,7 @@ import shutil
 import signal
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
@@ -438,6 +439,22 @@ def test_basic(args, image):
         host.stop()
 
 
+def copied_heap_pages(zygote, worker):
+    """How many pages of the zygote's malloc heap a worker has its own copy of: the present pages of that range
+    that no other process maps (bit 56 of the page map)."""
+    def heap(pid):
+        for line in Path(f"/proc/{pid}/maps").read_text().splitlines():
+            if line.endswith("[heap]"):
+                return [int(end, 16) for end in line.split()[0].split("-")]
+        return [0, 0]
+    page = os.sysconf("SC_PAGE_SIZE")
+    begin, end = heap(zygote)
+    with open(f"/proc/{worker}/pagemap", "rb") as pages:
+        pages.seek(begin // page * 8)
+        entries = pages.read((end - begin) // page * 8)
+    return sum(1 for (entry,) in struct.iter_unpack("=Q", entries) if entry >> 63 & 1 and entry >> 56 & 1)
+
+
 def test_worker_arena(args, image):
     # A zygote's one-shot worker allocates from its own region and falls back
     # to glibc past it: a region far smaller than the request still serves it.
@@ -458,6 +475,23 @@ def test_worker_arena(args, image):
             continue  # A sanitizer build, which has no region (and no preload).
         check(len(used) >= 3 and all(0 < size <= int(capacity or 4 << 20) for size in used),
               f"region {capacity}: {used}")
+    # A worker leaves the zygote's heap as it was, but for a few pages: what
+    # it writes there it must first copy. It takes its region before its first
+    # allocation, and the zygote has sorted its free chunks (worker_zygote.cpp).
+    if args.fault_preload:
+        host = Host(args, image, "--ready-workers", "0", "--request-timeout", "30")
+        try:
+            thread = threading.Thread(target=lambda: request(host.port, "GET", "/sleep"), daemon=True)
+            thread.start()
+            # The handler sleeps far longer than the worker takes to reach it.
+            time.sleep(1.0)
+            workers, zygotes = host.children(running=True), host.children(zygote=True)
+            check(len(workers) == 1 and len(zygotes) == 1, f"a sleeping worker and its zygote: {workers} {zygotes}")
+            copied = copied_heap_pages(zygotes[0], workers[0])
+            print(f"heap pages a worker copied: {copied}", flush=True)
+            check(0 < copied <= 6, f"pages of the zygote's heap a worker copied: {copied}")
+        finally:
+            host.stop()
     # Under a data or address-space limit the region, which counts against
     # it in full, would leave a request less than it has without: none then.
     if args.fault_preload:  # A sanitizer build cannot run under such limits.
@@ -1692,6 +1726,70 @@ def test_in_process_slots(args, image):
         host.stop()
 
 
+def test_in_process_storage(args, image):
+    # A slot keeps the storage of its host requests and answers. No byte of
+    # one request may show in the next, whose fields are shorter, fewer or
+    # absent: /mirror answers with everything its request holds, and the
+    # answer has to be the one a worker of its own gives.
+    def message(fill, target, fields, length, method="POST"):
+        lines = [f"{method} /mirror?{fill * target} HTTP/1.1", "Host: localhost"]
+        lines += [f"{fill}{n}: {fill * size}" for n, size in enumerate(fields)]
+        if method == "POST":
+            lines.append(f"Content-Length: {length}")
+        return "\r\n".join(lines).encode() + b"\r\n\r\n" + fill.encode() * length
+
+    large = [message("s", 900, [700, 1, 60, 0, 300] * 4, 9000), message("t", 40, [40] * 30, 300000),
+             message("u", 3000, [], 1)]
+    # A slot is given up after a run that collected its heap, as those for
+    # the large ones do. These leave it, with its storage, to the next.
+    small = [message("a", 1, [1], 1), message("b", 0, [], 0, "GET"), message("c", 17, [0, 16, 15] * 3, 40),
+             message("d", 0, [], 0), message("e", 90, [80, 0, 1, 30], 120)]
+
+    def answer(connection, data):
+        connection.sendall(data)
+        response = http.client.HTTPResponse(connection)
+        response.begin()
+        fields = [field for field in response.getheaders() if field[0].lower() not in ("date", "x-request-id")]
+        return response.status, fields, response.read()
+
+    alone = Host(args, image, "--no-startup-check")
+    try:
+        expected = {}
+        for data in large + small:
+            with socket.create_connection(("127.0.0.1", alone.port), timeout=30) as connection:
+                expected[data] = answer(connection, data)
+                check(expected[data][0] == 200, f"a mirrored request: {expected[data][0]}")
+        lines = [dict(fields)["X-Line"] for _, fields, _ in expected.values()]
+        check(len(set(lines)) == len(lines), f"the requests differ: {len(set(lines))} of {len(lines)}")
+    finally:
+        alone.stop()
+
+    host = Host(args, image, "--isolation=in-process", "--max-workers", "1", "--max-client-workers", "1",
+                "--no-startup-check", env={**os.environ, "NEURA_TIER3_COUNTS": "1"})
+    try:
+        with socket.create_connection(("127.0.0.1", host.port), timeout=30) as first, \
+                socket.create_connection(("127.0.0.1", host.port), timeout=30) as second:
+            # Long enough for the handler to run in native code, which is what
+            # serves its host requests from kept storage.
+            for n in range(500):
+                order = [small[(n + i * (1 + n % 4)) % len(small)] for i in range(len(small))]
+                if n % 10 == 9:
+                    order.insert(2, large[n // 10 % len(large)])
+                for i, sent in enumerate(order):
+                    for connection in (first, second)[:1 + i % 2]:
+                        actual = answer(connection, sent)
+                        if actual != expected[sent]:
+                            check(False, f"round {n}: {sent[:60]!r} got {actual[0]} {actual[1]} {actual[2][:60]!r}")
+                            return
+    finally:
+        host.stop()
+    counts = [int(line.rsplit("HostCalls=", 1)[1]) for line in host.stderr().splitlines() if "HostCalls=" in line]
+    if not counts:
+        print("SKIP: this build runs no native code that could serve a request", flush=True)
+        return
+    check(sum(count >= 2 for count in counts) > 500, f"few runs served their requests in place: {len(counts)}")
+
+
 def test_in_process_connections_end(args, image):
     # The state a connection's last request left goes when the connection
     # does. That must neither harm the host, whatever ran before on the
@@ -2400,7 +2498,7 @@ def main():
              test_stream_before_body, test_http_body_adapters, test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_cut_assignment, test_stopped_worker, test_zygote_restart,
              test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check, test_host_memory_failure,
              test_in_process_resolver, test_in_process_deadline, test_in_process_static_arrays,
-             test_in_process_connections_end, test_in_process_slots, test_in_process_trap_then_close,
+             test_in_process_connections_end, test_in_process_slots, test_in_process_storage, test_in_process_trap_then_close,
              test_in_process_late_answer,
              test_in_process_admission, test_in_process_executors,
              test_in_process_waits_in_native_code, test_parallel_isolation, test_record_replay, test_without_host, test_tls,

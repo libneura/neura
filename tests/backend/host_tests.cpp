@@ -244,6 +244,93 @@ NEURA_TEST(host, console_write_counts_partial_writes) {
     expect_error(host.call("neura.console.write", {i32(3), bytes("x")}), host_error::invalid_input, "stream 3");
 }
 
+// The services of every request write each answer over the last one
+// (HostService::answer). Nothing of that one may decide or show in the next.
+NEURA_TEST(host, application_answers_replace_the_answer_before) {
+    struct Exchange final : nvm::ServerExchange {
+        std::uint32_t code = 0;
+        std::string chunk;
+        std::optional<nvm::ServerRequest> assigned;
+        bool viewed = false; // As the server host does: next() is not asked then.
+        std::optional<nvm::ServerRequest> next() override { return assigned; }
+        const nvm::ServerRequest* peek_next() override { return viewed && assigned ? &*assigned : nullptr; }
+        std::uint32_t read_body(std::size_t max, std::string& out) override {
+            out = chunk.substr(0, max);
+            return code;
+        }
+        std::uint32_t respond(std::uint32_t, const nvm::HeaderPairs&, std::string_view, bool) override { return 0; }
+        std::uint32_t write_body(std::string_view) override { return 0; }
+        std::uint32_t close_body() override { return 0; }
+        std::optional<std::string> config(std::string_view) override { return std::nullopt; }
+        std::uint32_t session(nvm::SessionOperation, std::string_view, std::string_view, std::string&) override { return 0; }
+        void log(std::uint32_t, std::string_view, const nvm::HeaderPairs&) override {}
+        std::uint32_t metric(std::string_view, std::uint32_t, std::int64_t) override { return 0; }
+    } exchange;
+    nvm::ApplicationServices services(&exchange, true, true);
+    nvm::HostRegistry registry;
+    services.register_all(registry);
+    const std::function<bool(const HostValue&, const HostValue&)> same = [&](const HostValue& a, const HostValue& b) {
+        return a.bits == b.bits && a.bytes == b.bytes &&
+               std::equal(a.elements.begin(), a.elements.end(), b.elements.begin(), b.elements.end(), same);
+    };
+    const auto answered = [&](const char* name, HostValue argument, HostCompletion& kept, bool success, const std::string& label) {
+        auto* service = registry.find(name, 1);
+        check(service != nullptr, name);
+        nvm::HostRequest request;
+        request.arguments.push_back(std::move(argument));
+        const auto fresh = service->invoke(request);
+        service->answer(request, kept);
+        check_equal(fresh.success, success, label + ": a fresh answer");
+        check_equal(kept.success, fresh.success, label + ": success");
+        check(!kept.exit_status, label + ": no exit");
+        check(same(kept.value, fresh.value), label + ": the value");
+    };
+
+    // From an answer in which everything is set, as no service gives it.
+    HostCompletion dirty = HostCompletion::terminate(3);
+    dirty.value = {9, "old", {bytes("older"), i32(4)}};
+    nvm::ServerRequest assigned;
+    assigned.headers = {{"a", "1"}, {"b", ""}};
+    auto kept = dirty;
+    const auto next = [&](bool success, const std::string& label) {
+        // A request is assigned once, so each answer needs its own.
+        nvm::HostRequest request;
+        services.reset(&exchange, true, true);
+        const auto fresh = registry.find("neura.http.server.next", 1)->invoke(request);
+        services.reset(&exchange, true, true);
+        registry.find("neura.http.server.next", 1)->answer(request, kept);
+        check_equal(fresh.success, success, label + ": a fresh answer");
+        check(kept.success == fresh.success && !kept.exit_status && same(kept.value, fresh.value), label);
+    };
+    for (const bool viewed : {false, true}) {
+        const std::string how = viewed ? ", viewed" : ", moved";
+        exchange.viewed = viewed;
+        exchange.assigned.reset();
+        kept = dirty;
+        next(false, "no request" + how);
+        exchange.assigned = assigned;
+        next(true, "a request after a failure" + how);
+        exchange.assigned->headers.pop_back();
+        next(true, "a request with fewer headers than the one before" + how);
+        exchange.assigned->headers.clear();
+        next(true, "a request without headers after one with some" + how);
+        exchange.assigned->target = "\xff";
+        next(false, "a request that is not text" + how);
+    }
+
+    kept = dirty;
+    exchange.chunk = "a chunk of the body";
+    for (const std::uint32_t code : {0U, 7U, 0U, 0U, 5U, 5U, 0U}) {
+        exchange.code = code;
+        answered("neura.http.server.body.read", i32(100), kept, code == 0, "body.read with code " + std::to_string(code));
+        if (code != 0) check_equal(kept.value.bits, std::uint64_t{code}, "the code of the failure");
+        exchange.chunk.pop_back();
+    }
+    answered("neura.http.server.body.read", i32(0), kept, false, "body.read of nothing");
+    exchange.chunk.clear();
+    answered("neura.http.server.body.read", i32(100), kept, true, "the end of the body after a failure");
+}
+
 NEURA_TEST(host, console_read_serves_input_until_the_end) {
     Host host({}, "line\nmore");
     auto read = host.call("neura.console.read", {i32(100)});

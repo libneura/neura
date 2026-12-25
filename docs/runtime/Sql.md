@@ -129,6 +129,7 @@ On PostgreSQL the batch is one round trip, together with the `BEGIN` it may brin
 
 The rollback after a failed `commit_batch` runs under the request's deadline. When that has passed, the host closes the connection instead, which rolls back as well. A batch is part of its transaction and no more: a `COMMIT` that the program writes as a statement ends the transaction there, and what it committed stays when a later statement fails.
 
+<!-- example: fragment: the body of a function that is given the pool, id and taken -->
 ```neura
 last batch = new sql.Batch();
 last _ = batch.add("UPDATE parts SET quantity = quantity - $2 WHERE id = $1", id, taken);

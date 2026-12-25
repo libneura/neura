@@ -1001,7 +1001,7 @@ export let Sql = module (
                 BatchOutcome.Error(code) => (Result<List<int64>>.Err(host_failure(code, action)), false),
                 BatchOutcome.Ok(ran) => if (ran[1] == 0) (Result<List<int64>>.Ok(counts_of(ran[0])), true)
                     else (Result<List<int64>>.Err(problem_of(ran[3] as int, kind_of_code(ran[1]), ran[2], action)),
-                        true),
+                    true),
             };
         };
 

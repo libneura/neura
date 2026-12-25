@@ -136,6 +136,14 @@ let SqlPostgresTests = module (
         test.assert(kind(refused) == sql.ErrorKind.ConstraintViolation);
         test.assert_equal<int>(-1, optional.value_or<int>(sql.failed_statement(refused), -1));
         test.assert_ok<Unit>(deferred.close());
+
+        // On a lost connection the rollback fails too, and nothing is left to end.
+        last ended = test.assert_ok<sql.Transaction>(pool.begin());
+        test.assert_err<int64>(ended.execute("SELECT pg_terminate_backend(pg_backend_pid())"));
+        test.assert_err<int64>(ended.execute("SELECT 1"));
+        test.assert_err<List<int64>>(ended.commit_batch(late));
+        test.assert(!ended.is_active());
+        test.assert_ok<Unit>(ended.close());
         test.assert_ok<int64>(pool.execute("DROP TABLE pg_batch"));
     };
 

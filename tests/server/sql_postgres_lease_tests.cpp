@@ -1440,6 +1440,32 @@ void test_batches(Fixture& f) {
         f.next_lease_is_clean("a batch whose COMMIT fails");
     }
 
+    // A transaction that did not begin: the connection takes nothing more,
+    // or the next statement would run outside a transaction.
+    for (const auto wait : {open_lease, for_transaction}) {
+        for (const bool commit : {false, true}) {
+            for (const std::string at : {"BEGIN ISOLATION LEVEL READ COMMITTED", "SET LOCAL synchronous_commit = on"}) {
+                const auto what = at + " of a batch is refused" + (commit ? ", committing" : "") + " (wait " + std::to_string(wait) + ")";
+                clear();
+                const auto before = f.next_lease_is_clean("before " + what);
+                f.relay.arm(Fault::Replace, at, fails);
+                {
+                    Client client(f.engine, false);
+                    const auto lease = client.acquire(wait);
+                    check(client.begin_with(lease, Isolation::ReadCommitted, true).ok, what + ": begin");
+                    const auto answer = client.batch(lease, {first}, commit);
+                    check(f.relay.disarm(), what + ": the fault was used");
+                    check(!answer.ok && answer.failed == -1, what + ": " + answer.outcome());
+                    const auto next = client.execute(lease, second);
+                    check(next.code == host_error::connection_reset, what + ": the next statement: " + next.outcome());
+                    check(!client.batch(lease, {second}, false).ok, what + ": the next batch");
+                }
+                check_equal(stored(), "ok 0", what + ": the rows");
+                check(f.next_lease_is_clean(what) != before, what + ": the connection was kept");
+            }
+        }
+    }
+
     // What cannot be sent stops the batch where it stands.
     for (const bool commit : {false, true}) {
         clear();
@@ -1744,19 +1770,45 @@ void test_large_batches(Fixture& f) {
         const auto grown = (peak() - before) / 1024;
         check(grown < 100, "a large batch takes " + std::to_string(grown) + " MiB");
     }
+    // More than the sockets between the two hold, so the wait begins while
+    // the batch is still being sent.
+    for (int i = 0; i < 30; ++i) statements.push_back(statements[1]);
     statements[0] = "SELECT pg_sleep(20)";
     for (const bool cancelled : {false, true}) {
-        Client client(f.direct, false, cancelled ? 60s : 500ms);
+        {
+            Client client(f.direct, false, cancelled ? 60s : 500ms);
+            const auto lease = client.acquire(for_transaction);
+            check(client.begin(lease).ok, "begin");
+            check(client.execute(lease, "SELECT 1").ok, "a statement that takes the BEGIN along");
+            std::thread waker([&] {
+                std::this_thread::sleep_for(300ms);
+                if (cancelled) client.session.cancel();
+            });
+            const auto answer = client.batch(lease, statements, false);
+            waker.join();
+            check(answer.code == (cancelled ? host_error::cancelled : host_error::timed_out), "a large batch that waits: " + answer.outcome());
+            check_equal(answer.failed, -1, "a large batch that waits: the index");
+            check_equal(answer.value, "", "a large batch that waits: no statement is known to have run");
+        }
+        // The server was told, and does not sleep to the end.
+        const auto running = [&] {
+            return f.observe("SELECT count(*)::text FROM pg_stat_activity WHERE state = 'active' AND query = 'SELECT pg_sleep(20)'");
+        };
+        for (int i = 0; i < 100 && running() != "ok 0"; ++i) std::this_thread::sleep_for(50ms);
+        check_equal(running(), "ok 0", "a large batch that waits: the statement was cancelled");
+    }
+    // A statement fails and the connection ends while the batch is still being
+    // sent: the server's error is the answer.
+    statements[0] = "SELECT (1 / 0)::text";
+    for (const bool commit : {false, true}) {
+        Client client(f.engine, false);
         const auto lease = client.acquire(for_transaction);
         check(client.begin(lease).ok, "begin");
-        std::thread waker([&] {
-            std::this_thread::sleep_for(300ms);
-            if (cancelled) client.session.cancel();
-        });
-        const auto answer = client.batch(lease, statements, false);
-        waker.join();
-        check(answer.code == (cancelled ? host_error::cancelled : host_error::timed_out), "a large batch that waits: " + answer.outcome());
-        check_equal(answer.failed, -1, "a large batch that waits: the index");
+        f.relay.arm(Fault::LastAnswer, "error");
+        const auto answer = client.batch(lease, statements, commit);
+        check(f.relay.disarm(), "the connection ended behind the error");
+        check_equal(answer.outcome(), "error 4 invalid data value (SQLSTATE 22012)", "an error while a batch is sent");
+        check_equal(answer.failed, 0, "an error while a batch is sent: the index");
     }
     // A row above the bound, before and behind the end of what is sent.
     for (const bool commit : {false, true}) {

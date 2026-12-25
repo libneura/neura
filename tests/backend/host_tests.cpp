@@ -2325,6 +2325,14 @@ public:
     void begin(std::int64_t lease) {
         check(session_.call(nvm::SqlOperation::Begin, {i64(lease)}).completion.success, "begin");
     }
+    // A batch of one statement that commits.
+    nvm::SqlAnswer commit_batch(std::int64_t lease, std::string statement) {
+        HostValue texts, counts;
+        texts.elements.push_back(text(std::move(statement)));
+        counts.elements.push_back(HostValue{0, {}, {}});
+        return session_.call(nvm::SqlOperation::ExecuteBatch, {i64(lease), std::move(texts), std::move(counts), HostValue{},
+                                                              HostValue{}, HostValue{}, HostValue{}, i32(1)});
+    }
     void set_deadline(sql::Clock::time_point deadline) { session_.set_deadline(deadline); }
     nvm::SqlAnswer open_cursor(std::int64_t lease, std::string statement) {
         return session_.call(nvm::SqlOperation::OpenCursor, arguments(lease, std::move(statement)));
@@ -2561,6 +2569,29 @@ NEURA_TEST(host, sql_sqlite_refuses_attach) {
     pool.refused(lease, "ATTACH ':memory:' AS m");
     pool.refused(lease, "ATTACH 'file:" + pool.outside("uri.db") + "?mode=rwc' AS u");
     check(!fs::exists(pool.outside("created.db")) && !fs::exists(pool.outside("uri.db")), "no file was created");
+    pool.release(lease);
+}
+
+// A batch that commits ends its transaction also when the deadline has passed
+// before it starts: SQLite holds no transaction and no lock afterwards.
+NEURA_TEST(host, sql_sqlite_batch_after_the_deadline_rolls_back) {
+    SqliteFilePool pool("sql-batch-deadline");
+    const auto lease = pool.acquire();
+    pool.run(lease, "CREATE TABLE t(v)");
+    pool.begin(lease);
+    pool.run(lease, "INSERT INTO t VALUES (1)");
+    pool.set_deadline(sql::Clock::now() - std::chrono::seconds(1));
+    const auto answer = pool.commit_batch(lease, "INSERT INTO t VALUES (2)");
+    check(answer.completion.success, "the batch is answered: " + answer.detail);
+    if (answer.completion.success) {
+        const auto& fields = answer.completion.value.elements;
+        check_equal(fields.at(0).elements.size(), 0U, "no statement ran");
+        check_equal(fields.at(1).bits, static_cast<std::uint64_t>(host_error::timed_out), "the batch timed out");
+        check_equal(static_cast<std::int64_t>(fields.at(3).bits), std::int64_t{-1}, "no statement failed");
+    }
+    pool.set_deadline(sql::Clock::now() + std::chrono::seconds(60));
+    check_equal(pool.number(lease, "SELECT count(*) FROM t"), std::int64_t{0}, "the transaction was rolled back");
+    pool.begin(lease);
     pool.release(lease);
 }
 

@@ -595,12 +595,14 @@ NEURA_TEST(tier3_tasks, tasks_in_native_code_decide_where_tier_0_does_when_cance
     for (const auto* mode : modes) {
         nvm::TierCache machine(image, native_options(Tier3::Native));
         nvm::TierCache interpreter(image, native_options(Tier3::Interp));
+        nvm::TierCache regions(image, native_options(Tier3::Off));
         const auto compare = [&](std::uint64_t quantum, std::uint64_t cancel_at, std::uint64_t slice) {
             const auto expected = turns(nullptr, mode, quantum, cancel_at, slice);
             const auto name = std::string(mode) + " with quantum " + std::to_string(quantum) + ", cancelled at event " +
                               std::to_string(cancel_at) + ", in slices of " + std::to_string(slice);
             check_equal(turns(&machine, mode, quantum, cancel_at, slice), expected, name + ", machine code");
             check_equal(turns(&interpreter, mode, quantum, cancel_at, slice), expected, name + ", IR interpreter");
+            check_equal(turns(&regions, mode, quantum, cancel_at, slice), expected, name + ", regions");
         };
         for (const std::uint64_t quantum : {3ULL, 1'024ULL}) {
             for (std::uint64_t event = 1; event <= 24; ++event) {

@@ -8,8 +8,9 @@
  *   104        how many of those bytes are in use, 0 through 63
  *   105        1 once the digest is finished, otherwise 0
  *   [106, 112) zero
- * sha256_init writes a fresh state. A state of another length, or one that
- * breaks a rule above, gives NEURA_TRAP_INVALID_STATE. Updating or finishing a finished state gives
+ * sha256_state returns a fresh state and sha256_init writes one. A state of
+ * another length, or one that breaks a rule above, gives
+ * NEURA_TRAP_INVALID_STATE. Updating or finishing a finished state gives
  * NEURA_TRAP_DIGEST_FINISHED, as Sha256.update and Sha256.finish trap. */
 #ifndef NEURA_DIGEST_H
 #define NEURA_DIGEST_H
@@ -27,7 +28,20 @@ NEURA_KERNEL("neura.digest.sha256", 1, "1 + bytes / 64")
 NEURA_KERNEL_BUFFER("out", "32")
 neura_status neura_k_digest_sha256(neura_bytes bytes, neura_out_bytes* out);
 
-/* new Sha256(): a fresh running digest. */
+/* `Hmac.mac<Sha256>`: the 32-byte HMAC-SHA-256 tag (RFC 2104) of the message
+ * under the key. The work depends only on the two lengths. The charge counts
+ * the blocks of both passes and of a key longer than a block, which is hashed
+ * first. */
+NEURA_KERNEL("neura.digest.hmac_sha256", 1, "6 + (key + message) / 64")
+NEURA_KERNEL_BUFFER("out", "32")
+neura_status neura_k_digest_hmac_sha256(neura_bytes key, neura_bytes message, neura_out_bytes* out);
+
+/* new Sha256(): the state of a fresh running digest, as a new list. */
+NEURA_KERNEL("neura.digest.sha256_state", 1, "2")
+NEURA_KERNEL_BUFFER("out", "112")
+neura_status neura_k_digest_sha256_state(neura_out_bytes* out);
+
+/* Writes the state of a fresh running digest over an existing one. */
 NEURA_KERNEL("neura.digest.sha256_init", 1, "1")
 NEURA_KERNEL_BUFFER("state", "112")
 neura_status neura_k_digest_sha256_init(neura_state* state);

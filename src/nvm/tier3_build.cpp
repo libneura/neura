@@ -2852,6 +2852,7 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
                 if (std::getenv("NEURA_TIER_DUMP")) {
                     std::fprintf(stderr, "tier 3 OSR program %u of function %u at block %u:\n",
                                  ir.region->program_id, ir.function, osr->ir.entries.front().block);
+                    std::fputs(describe(osr->ir).c_str(), stderr);
                     for (const auto& [name, count] : osr->ir.pass_counts)
                         std::fprintf(stderr, "pass %s %llu\n", name.c_str(), static_cast<unsigned long long>(count));
                 }
@@ -3154,6 +3155,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                 text += "pass " + name + " " + std::to_string(count) + "\n";
             }
             if (const auto& entry = built.program->function_entry) {
+                text += "entry 0 of " + tier3::describe(entry->ir);
                 for (const auto& [name, count] : entry->ir.pass_counts) {
                     text += "entry 0 pass " + name + " " + std::to_string(count) + "\n";
                 }
@@ -3274,6 +3276,7 @@ void TierCache::add_native_events(const NativeCounts& counts,
     total.native_calls += counts.native_calls;
     total.host_calls += counts.host_calls;
     total.continued += counts.continued;
+    total.clock_reads += counts.clock_reads;
     for (const auto& [key, value] : deopts) statistics_.native_deopts[key] += value;
 }
 

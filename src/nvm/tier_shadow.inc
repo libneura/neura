@@ -151,6 +151,15 @@
         }
         serve_dump_request();
         for (;;) {
+#ifndef NEURA_WASM_RUNTIME
+            // As advance(): a task goes on in native code where it is selected.
+            if (tier3_tasks_ && scheduler_ && scheduler_->deciding) {
+                if (auto event = select_for_native_code()) {
+                    if (shadow_) shadow_event(*event);
+                    return std::move(*event);
+                }
+            }
+#endif
             // A difference reported to the test hooks ends the shadow, and the
             // run goes on without sync points.
             if (tier2_) {

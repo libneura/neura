@@ -23,15 +23,18 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <climits>
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <mutex>
@@ -43,6 +46,12 @@
 #include <vector>
 
 namespace {
+
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define NEURA_LEASE_TESTS_ASAN 1
+#endif
+#endif
 
 using namespace std::chrono_literals;
 namespace sql = neura::sql;
@@ -451,13 +460,20 @@ struct Client {
     Answer begin_with(std::int64_t lease, sql::Isolation isolation, bool durable) {
         return call(SqlOperation::BeginWith, {bits(lease), bits(static_cast<int>(isolation)), bits(durable)});
     }
-    Answer batch(std::int64_t lease, const std::vector<std::string>& statements, bool commit) {
-        HostValue texts, counts;
+    // `parameter` is the only parameter of the second statement.
+    Answer batch(std::int64_t lease, const std::vector<std::string>& statements, bool commit,
+                 const std::string* parameter = nullptr) {
+        HostValue texts, counts, kinds, words, parameters;
         for (const auto& statement : statements) {
+            counts.elements.push_back(bits(parameter && texts.elements.size() == 1));
             texts.elements.push_back(text(statement));
-            counts.elements.push_back(bits(0));
         }
-        return call(SqlOperation::ExecuteBatch, {bits(lease), texts, counts, {}, {}, {}, {}, bits(commit)});
+        if (parameter) {
+            kinds.bytes.push_back(static_cast<char>(nvm::sql_kind::text));
+            words.elements.push_back(bits(0));
+            parameters.elements.push_back(text(*parameter));
+        }
+        return call(SqlOperation::ExecuteBatch, {bits(lease), texts, counts, kinds, words, parameters, {}, bits(commit)});
     }
     Answer commit(std::int64_t lease) { return call(SqlOperation::Commit, {bits(lease)}); }
     Answer rollback(std::int64_t lease) { return call(SqlOperation::Rollback, {bits(lease)}); }
@@ -1395,6 +1411,32 @@ void test_batches(Fixture& f) {
             check_equal(stored(), "ok 2", "the rows of a batch" + end);
             f.next_lease_is_clean("a batch" + end);
 
+            // A large statement waits for the answers of the statements
+            // before it, not for what begins the transaction.
+            const std::string filler = " /* " + std::string(20000, 'x') + " */";
+            struct Large {
+                std::vector<std::string> statements;
+                int waits;
+                const std::string* parameter = nullptr;
+            };
+            for (const auto& [large, waits, parameter] : {Large{{first + filler, "SELECT 1"}, 0},
+                                                          Large{{first, "SELECT 1" + filler, "SELECT 2" + filler}, 2},
+                                                          Large{{first, "SELECT length($1::text)", "SELECT 2"}, 1, &filler}}) {
+                clear();
+                f.next_lease_is_clean("before a large statement" + end);
+                f.relay.take_trips();
+                {
+                    Client client(f.engine, false);
+                    const auto lease = client.acquire(wait);
+                    check(client.begin(lease).ok, "begin");
+                    check(client.batch(lease, large, commit, parameter).ok, "a batch with a large statement" + end);
+                    check(client.commit(lease).ok == !commit, "a commit after a large statement" + end);
+                    check(client.release(lease).ok, "release");
+                }
+                check_equal(f.relay.take_trips(), 1 + waits + !commit + (wait == open_lease), "round trips with a large statement" + end);
+                check_equal(stored(), "ok 1", "the rows of a batch with a large statement" + end);
+            }
+
             // The statement that fails, first, between and last; begun with
             // the batch or before it.
             for (const std::size_t at : {0, 1, 2}) {
@@ -1437,6 +1479,32 @@ void test_batches(Fixture& f) {
         }
         check_equal(stored(), "ok 0", "the rows of a batch whose COMMIT fails");
         f.next_lease_is_clean("a batch whose COMMIT fails");
+    }
+
+    // A transaction that did not begin: the connection takes nothing more,
+    // or the next statement would run outside a transaction.
+    for (const auto wait : {open_lease, for_transaction}) {
+        for (const bool commit : {false, true}) {
+            for (const std::string at : {"BEGIN ISOLATION LEVEL READ COMMITTED", "SET LOCAL synchronous_commit = on"}) {
+                const auto what = at + " of a batch is refused" + (commit ? ", committing" : "") + " (wait " + std::to_string(wait) + ")";
+                clear();
+                const auto before = f.next_lease_is_clean("before " + what);
+                f.relay.arm(Fault::Replace, at, fails);
+                {
+                    Client client(f.engine, false);
+                    const auto lease = client.acquire(wait);
+                    check(client.begin_with(lease, Isolation::ReadCommitted, true).ok, what + ": begin");
+                    const auto answer = client.batch(lease, {first}, commit);
+                    check(f.relay.disarm(), what + ": the fault was used");
+                    check(!answer.ok && answer.failed == -1, what + ": " + answer.outcome());
+                    const auto next = client.execute(lease, second);
+                    check(next.code == host_error::connection_reset, what + ": the next statement: " + next.outcome());
+                    check(!client.batch(lease, {second}, false).ok, what + ": the next batch");
+                }
+                check_equal(stored(), "ok 0", what + ": the rows");
+                check(f.next_lease_is_clean(what) != before, what + ": the connection was kept");
+            }
+        }
     }
 
     // What cannot be sent stops the batch where it stands.
@@ -1620,8 +1688,12 @@ void test_batches_that_do_not_run(Fixture& f) {
                 check(client.begin(lease).ok, "begin");
                 if (begun) check(client.execute(lease, first).ok, "a statement before the deadline");
                 std::this_thread::sleep_for(320ms);
+                f.relay.arm(Fault::Replace, "ROLLBACK", "SELECT 1");
                 const auto answer = client.batch(lease, {second}, commit);
                 check(answer.code == host_error::timed_out && answer.failed == -1, "a batch after the deadline: " + answer.outcome());
+                // The connection's end is the rollback: no time is left to wait for the answer to one.
+                const bool rolled_back = f.relay.disarm();
+                if (commit) check(!rolled_back, "a ROLLBACK was sent after the deadline" + label);
                 client.release(lease);
                 check_equal(stored(), "ok ", "the rows of a batch after the deadline" + label);
             }
@@ -1716,34 +1788,125 @@ void test_answers_to_a_commit(Fixture& f) {
     clear();
 }
 
-// Statements that take long to send, behind one that answers at length or
-// does not answer.
+// The most memory the process held while `run` ran, beyond what it held
+// before, in MiB. Without Linux's resettable mark, only what is new.
+long memory_taken(const std::function<void()>& run) {
+#ifdef __linux__
+    const auto field = [](const std::string& name) {
+        std::ifstream status("/proc/self/status");
+        for (std::string line; std::getline(status, line);)
+            if (line.starts_with(name)) return std::stol(line.substr(name.size()));
+        return 0L;
+    };
+    const auto before = field("VmRSS:");
+    std::ofstream("/proc/self/clear_refs") << 5 << std::flush;
+    run();
+    return (field("VmHWM:") - before) / 1024;
+#else
+    const auto peak = [] {
+        rusage usage{};
+        ::getrusage(RUSAGE_SELF, &usage);
+#ifdef __APPLE__
+        return usage.ru_maxrss / 1024;
+#else
+        return usage.ru_maxrss;
+#endif
+    };
+    const auto before = peak();
+    run();
+    return (peak() - before) / 1024;
+#endif
+}
+
+// The rows of a batch are not collected, whatever is still to be sent when
+// they come.
+void test_memory_of_batches(Fixture& f) {
+    const auto rows = [](int count) { return "SELECT repeat('x', 100000) FROM generate_series(1, " + std::to_string(count) + ")"; };
+    const auto padded = [](const std::string& statement, std::size_t bytes) {
+        return statement + " /* " + std::string(bytes, 'x') + " */";
+    };
+    // The limits, in MiB, are for what malloc hands out again at once, which
+    // the address sanitizer's does not.
+#if defined(__SANITIZE_ADDRESS__) || defined(NEURA_LEASE_TESTS_ASAN)
+    constexpr long few = 100, some = 100;
+#else
+    constexpr long few = 16, some = 35;
+#endif
+    struct Batch {
+        std::string name;
+        long limit;
+        std::vector<std::string> statements;
+    };
+    std::vector<Batch> batches{{"large statements behind many rows", 100, {rows(5000)}},
+                               {"large statements with many rows each", few, {}},
+                               {"small statements behind many rows", some, {rows(5000)}}};
+    auto& large = batches[0].statements;
+    for (int i = 0; i < 10; ++i) large.push_back(padded("SELECT 1", 900000));
+    auto& each = batches[1].statements;
+    for (int i = 0; i < 10; ++i) each.push_back(padded(rows(500), 900000));
+    auto& small = batches[2].statements;
+    for (int i = 0; i < 2000; ++i) small.push_back(padded("SELECT 1", 6000));
+    for (const auto& [name, limit, statements] : batches) {
+        std::string counts = "ok 0";
+        for (std::size_t i = 1; i < statements.size(); ++i) counts += ",0";
+        for (const bool commit : {false, true}) {
+            const auto taken = memory_taken([&] {
+                Client client(f.direct, false);
+                const auto lease = client.acquire(for_transaction);
+                check(client.begin(lease).ok, "begin");
+                const auto answer = client.batch(lease, statements, commit);
+                check(answer.outcome() == counts, name + ": " + answer.outcome().substr(0, 200));
+                client.release(lease);
+            });
+            std::cout << "   " << name << ": " << taken << " MiB" << std::endl;
+            check(taken < limit, name + " take " + std::to_string(taken) + " MiB");
+        }
+    }
+}
+
+// Statements that take long to send, behind one that does not answer.
 void test_large_batches(Fixture& f) {
-    std::vector<std::string> statements{"SELECT repeat('x', 100000) FROM generate_series(1, 5000)"};
-    std::string counts = "0";
-    for (int i = 0; i < 10; ++i) {
-        statements.push_back("SELECT 1 /* " + std::string(900000, 'x') + " */");
-        counts += ",0";
-    }
-    for (const bool commit : {false, true}) {
-        Client client(f.direct, false);
-        const auto lease = client.acquire(for_transaction);
-        check(client.begin(lease).ok, "begin");
-        check_equal(client.batch(lease, statements, commit).outcome(), "ok " + counts, "a large batch");
-    }
+    std::vector<std::string> statements{""};
+    for (int i = 0; i < 10; ++i) statements.push_back("SELECT 1 /* " + std::string(900000, 'x') + " */");
+    // More than the sockets between the two hold, so the wait begins while
+    // the batch is still being sent.
+    for (int i = 0; i < 30; ++i) statements.push_back(statements[1]);
     statements[0] = "SELECT pg_sleep(20)";
     for (const bool cancelled : {false, true}) {
-        Client client(f.direct, false, cancelled ? 60s : 500ms);
+        {
+            Client client(f.direct, false, cancelled ? 60s : 500ms);
+            const auto lease = client.acquire(for_transaction);
+            check(client.begin(lease).ok, "begin");
+            check(client.execute(lease, "SELECT 1").ok, "a statement that takes the BEGIN along");
+            std::thread waker([&] {
+                std::this_thread::sleep_for(300ms);
+                if (cancelled) client.session.cancel();
+            });
+            const auto answer = client.batch(lease, statements, false);
+            waker.join();
+            check(answer.code == (cancelled ? host_error::cancelled : host_error::timed_out), "a large batch that waits: " + answer.outcome());
+            check_equal(answer.failed, -1, "a large batch that waits: the index");
+            check_equal(answer.value, "", "a large batch that waits: no statement is known to have run");
+        }
+        // The server was told, and does not sleep to the end.
+        const auto running = [&] {
+            return f.observe("SELECT count(*)::text FROM pg_stat_activity WHERE state = 'active' AND query = 'SELECT pg_sleep(20)'");
+        };
+        for (int i = 0; i < 100 && running() != "ok 0"; ++i) std::this_thread::sleep_for(50ms);
+        check_equal(running(), "ok 0", "a large batch that waits: the statement was cancelled");
+    }
+    // A statement fails and the connection ends while the batch is still being
+    // sent: the server's error is the answer.
+    statements[0] = "SELECT (1 / 0)::text";
+    for (const bool commit : {false, true}) {
+        Client client(f.engine, false);
         const auto lease = client.acquire(for_transaction);
         check(client.begin(lease).ok, "begin");
-        std::thread waker([&] {
-            std::this_thread::sleep_for(300ms);
-            if (cancelled) client.session.cancel();
-        });
-        const auto answer = client.batch(lease, statements, false);
-        waker.join();
-        check(answer.code == (cancelled ? host_error::cancelled : host_error::timed_out), "a large batch that waits: " + answer.outcome());
-        check_equal(answer.failed, -1, "a large batch that waits: the index");
+        f.relay.arm(Fault::LastAnswer, "error");
+        const auto answer = client.batch(lease, statements, commit);
+        check(f.relay.disarm(), "the connection ended behind the error");
+        check_equal(answer.outcome(), "error 4 invalid data value (SQLSTATE 22012)", "an error while a batch is sent");
+        check_equal(answer.failed, 0, "an error while a batch is sent: the index");
     }
     // A row above the bound, before and behind the end of what is sent.
     for (const bool commit : {false, true}) {
@@ -2168,6 +2331,7 @@ int main(int argc, char** argv) try {
         {"batches", test_batches},
         {"batches that do not run", test_batches_that_do_not_run},
         {"answers to a COMMIT", test_answers_to_a_commit},
+        {"memory of batches", test_memory_of_batches},
         {"large batches", test_large_batches},
         {"nothing reaches the next lease", test_nothing_reaches_the_next_lease},
         {"a lock ends with its lease", test_a_lock_ends_with_its_lease},
@@ -2190,7 +2354,11 @@ int main(int argc, char** argv) try {
         {"concurrent leases", test_concurrent_leases},
         {"a connection outlasts the request that began it", test_a_connection_outlasts_the_request_that_began_it},
     };
+    const char* only = std::getenv("ONLY");
+    check(!only || std::ranges::any_of(tests, [&](const auto& test) { return std::string_view(test.first) == only; }),
+          std::string("no test is called ") + (only ? only : ""));
     for (const auto& [name, test] : tests) {
+        if (only && std::string_view(name) != only) continue;
         std::cout << "-- " << name << std::endl;
         test(fixture);
         fixture.relay.disarm();

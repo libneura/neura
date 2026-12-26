@@ -5771,9 +5771,7 @@ void FunctionCompiler::return_standard_status(const IrType& type, const Values& 
     const auto tag = value.front();
     const auto matches = [&](SymbolId variant) {
         const auto input = lanes(tag);
-        const auto ordinal = c_.ordinal(variant);
-        return described(bits(boolean, {equal(current().synth.circuit(), input, constant_word(ordinal, 32))}),
-                         binary_form("==", boolean, tag, immediate(tag.type, ordinal)));
+        return bits(boolean, {equal(current().synth.circuit(), input, constant_word(c_.ordinal(variant), 32))});
     };
     const auto complete = [&](Operand status) {
         ExitSpec exit;
@@ -5797,10 +5795,10 @@ void FunctionCompiler::return_standard_status(const IrType& type, const Values& 
     const auto upper = new_block();
     const auto valid = new_block();
     const auto below = less(current().synth.circuit(), lanes(status), constant_word(0, 32), true);
-    branch(described(bits(boolean, {below}), binary_form("<", boolean, status, immediate(status.type, 0))), invalid, upper);
+    branch(bits(boolean, {below}), invalid, upper);
     begin(upper, span);
     const auto above = less(current().synth.circuit(), constant_word(255, 32), lanes(status), true);
-    branch(described(bits(boolean, {above}), binary_form(">", boolean, status, immediate(status.type, 255))), invalid, valid);
+    branch(bits(boolean, {above}), invalid, valid);
     begin(valid, span);
     complete(status);
     begin(invalid, span);

@@ -1104,6 +1104,112 @@ NEURA_TEST(jit, tier_3_an_append_counts_the_most_cells_without_a_visit_of_the_he
     }
 }
 
+// The address of the entry that a handle on the first page names.
+std::uint64_t entry_of(const nvm::Heap& heap, std::uint64_t handle) {
+    using H = nvm::Heap;
+    const auto* page = reinterpret_cast<const unsigned char*>(heap.handle_table()->pages[0]);
+    std::uintptr_t entry;
+    std::memcpy(&entry, page + H::page_entries_offset(), sizeof(entry));
+    std::memcpy(&entry, reinterpret_cast<const unsigned char*>(entry) + handle * sizeof(entry), sizeof(entry));
+    return entry;
+}
+
+// A text made inline and the turns of a copy loop made at once count their
+// cells in code of their own, which raises the most live cells too.
+NEURA_TEST(jit, tier_3_a_text_and_a_run_of_appends_count_the_most_cells) {
+    using H = nvm::Heap;
+    if (!native_runs() || !H::native_allocation()) return;
+    for (const bool run : {false, true}) {
+        for (const bool check_peak : {false, true}) {
+            Builder b(3);
+            b.f.check_peak = check_peak;
+            const auto counter = b.value(0, t3::Op::EntryCounter, 64);
+            std::uint32_t slots[3];
+            for (std::uint32_t slot = 0; slot < 3; ++slot) {
+                const bool pointer = run && slot < 2;
+                slots[slot] = b.value(0, t3::Op::EntryLoad, run && slot == 2 ? 32 : 64, slot);
+                if (pointer) b.f.insts[slots[slot]].type = b.f.slot_types[slot] = {t3::Type::Ptr, 0};
+            }
+            const auto zero = b.value(0, t3::Op::Const, 32, 0);
+            t3::Inst jump;
+            jump.op = t3::Op::Jump;
+            b.add(0, jump);
+            nvr::Exit exit;
+            exit.operation = nvr::StateOp::AppendElement;  // which one does not matter: its helper is not called
+            b.f.exits.push_back(&exit);
+            auto left = counter;
+            t3::Inst made;
+            made.flags = t3::Effect;
+            made.operands[0] = counter;
+            made.extra = static_cast<std::uint32_t>(b.f.extras.size());
+            if (run) {
+                b.f.extras.insert(b.f.extras.end(), {slots[0], slots[1]});
+                made.op = t3::Op::TextRun;
+                made.type = {t3::Type::Int, 32};
+                made.count = 2;
+                made.operands[2] = zero;
+                made.operands[3] = slots[2];
+                made.imm = t3::run_spec(3, 1, 0);
+                made.aux = 0;
+                const auto turns = b.add(1, made);
+                left = b.value(1, t3::Op::RunCounter, 64, made.imm, counter);
+                b.f.insts[left].operands[1] = turns;
+                b.f.insts[left].operands[2] = zero;
+            } else {
+                b.f.extras.push_back(slots[0]);
+                made.op = t3::Op::FastOp;
+                made.type = {t3::Type::Int, 64};
+                made.count = 1;
+                made.imm = static_cast<std::uint64_t>(t3::FastOpKind::IntText) | (std::uint64_t{2} << 40) |
+                           (std::uint64_t{64} << 48);
+                made.aux = 0;
+                made.state = b.state(counter, 0);
+                b.add(1, made);
+            }
+            t3::Inst leave;
+            leave.op = t3::Op::Leave;
+            leave.operands[0] = left;
+            leave.imm = 9;
+            b.add(1, leave);
+            const auto compiled = compile(std::move(b.f));
+            const auto label = std::string(run ? "a run" : "a text") + (check_peak ? " and peak" : " and no peak");
+            check(compiled.program != nullptr, label + " compiles: " + compiled.failure);
+
+            H heap;
+            // A list with room for four bytes, and a text of four.
+            const auto list = heap.create_collection(nvm::EntryKind::List, 0, nvm::ElementWidth::W1, {});
+            for (int i = 0; i < 4; ++i) heap.append(heap.find(list), 0);
+            for (int i = 0; i < 4; ++i) heap.remove(heap.find(list), 0);
+            const auto text = heap.create_text(nvm::EntryKind::Text, 0, "abcd");
+            heap.prepare_native_handles();
+            std::uint64_t live = 4, peak = 4, next = 100, most = 0;
+            t3::Context context;
+            context.old_gen_dirty = heap.old_gen_dirty_ptr();
+            context.handle_table = heap.handle_table();
+            context.flat_handles = heap.handle_table()->flat;
+            context.flat_capacity = heap.mapped_handles();
+            context.allocator = heap.native_allocator();
+            context.text_counters = heap.native_text_counters();
+            context.max_handles = 1000;
+            context.fast_allocation = 1;
+            context.live_cells = &live;
+            context.peak_cells = &peak;
+            context.most_cells = &most;
+            context.next_collection = &next;
+            // The text -421 has four bytes, which are the cells after its own.
+            const std::vector<std::uint64_t> frame = run
+                ? std::vector<std::uint64_t>{entry_of(heap, list), entry_of(heap, text), 4}
+                : std::vector<std::uint64_t>{std::uint64_t{0} - 421, 0, 0};
+            const auto result = run_with_context(context, *compiled.program, frame);
+            check(result.left_at == 9, label + ": the frame leaves");
+            check_equal(run ? context.fast_appends : context.fast_allocations, std::uint64_t{run ? 4U : 1U},
+                        label + ": made inline");
+            check_equal(live, std::uint64_t{run ? 8U : 9U}, label + ": the live cells");
+            check_equal(most, check_peak ? live : 0, label + ": the most live cells");
+        }
+    }
+}
+
 // What each setting of NEURA_TIER3_VERIFY puts in the code a cache makes. The
 // setting is read once in a process, so this test runs itself again for each.
 NEURA_TEST(jit, tier_3_each_verifier_setting_makes_its_checks) {

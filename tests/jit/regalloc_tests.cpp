@@ -34,6 +34,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -329,6 +330,43 @@ void stored_once_test() {
     count(a.blocks[body].edges[0]);
     expect(loads_in_loop > 0, "stored once: the loop's temps take registers from the kept values");
     expect(stores_in_loop == 0, "stored once: the loop stores no kept value, since its stack location already holds it");
+}
+
+// The loads from memory into a register that is overwritten in the same
+// block before an instruction or a move reads it. A frame state that names
+// the register is no reader: it can name the memory.
+std::size_t unread_loads(const Function& f, const Allocation& a) {
+    std::size_t unread = 0;
+    for (std::size_t b = 0; b < f.blocks.size(); ++b) {
+        std::map<std::pair<RegClass, std::uint32_t>, bool> loaded;  // registers a load filled that nothing read yet
+        const auto read = [&](RegClass cls, const Location& l) {
+            if (l.kind == LocKind::Reg) loaded.erase({cls, l.index});
+        };
+        const auto write = [&](RegClass cls, const Location& l, bool load) {
+            if (l.kind != LocKind::Reg) return;
+            unread += loaded.erase({cls, l.index});
+            if (load) loaded[{cls, l.index}] = true;
+        };
+        const auto moves = [&](const std::vector<Move>& list) {
+            for (const auto& m : list) {
+                read(m.cls, m.from);
+                write(m.cls, m.to, m.from.kind != LocKind::Reg);
+            }
+        };
+        for (std::size_t k = 0; k < f.blocks[b].insts.size(); ++k) {
+            const auto& inst = f.blocks[b].insts[k];
+            const auto& at = a.blocks[b].insts[k];
+            moves(at.before);
+            for (std::size_t u = 0; u < inst.uses.size(); ++u) read(inst.uses[u].vreg.cls, at.uses[u]);
+            for (std::uint8_t r = 0; r < 16; ++r) {
+                if ((inst.clobbers_gpr >> r) & 1U) write(RegClass::Gpr, in_reg(r), false);
+                if ((inst.clobbers_xmm >> r) & 1U) write(RegClass::Xmm, in_reg(r), false);
+            }
+            for (std::size_t d = 0; d < inst.defs.size(); ++d) write(inst.defs[d].vreg.cls, at.defs[d], false);
+            moves(at.after);
+        }
+    }
+    return unread;
 }
 
 // A value that a loop reads between two stretches that need every
@@ -1590,6 +1628,7 @@ std::int64_t budget_for(std::uint64_t seed) {
 
 struct RandomStats {
     std::size_t functions = 0, rejected = 0, invalid = 0, nondeterministic = 0, instructions = 0, largest = 0;
+    std::size_t unread = 0;  // loads whose register nothing reads
     std::uint64_t largest_seed = 0;
     double generate = 0, allocate = 0, check = 0;  // seconds
 };
@@ -1635,6 +1674,7 @@ RandomStats random_test(std::uint64_t first, std::uint64_t count, bool verbose) 
             report(seed, errors.front());
             continue;
         }
+        stats.unread += unread_loads(f, a);
         if (!(mir::allocate(f) == a)) {
             ++stats.nondeterministic;
             report(seed, "a second allocation differs");
@@ -2363,6 +2403,10 @@ int main(int argc, char** argv) {
     expect(stats.invalid == 0, "random: " + std::to_string(stats.invalid) + " allocations refused by the checker");
     expect(stats.nondeterministic == 0,
            "random: " + std::to_string(stats.nondeterministic) + " allocations differ when repeated");
+    // Not none: a part of a value can cover stretches apart from each other
+    // and be read in a later one only, and it is loaded for the first too.
+    expect(stats.unread * 1000 <= stats.functions,
+           "random: " + std::to_string(stats.unread) + " loads into registers that nothing reads");
     std::printf("random: %zu functions (%zu instructions, largest %zu at seed %llu): %zu rejected, "
                 "%zu refused by the checker, %zu nondeterministic\n",
                 stats.functions, stats.instructions, stats.largest, static_cast<unsigned long long>(stats.largest_seed),

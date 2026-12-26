@@ -422,7 +422,7 @@ HostValue text_list(const std::vector<std::string>& texts) {
     return list;
 }
 
-constexpr std::size_t argument_counts[] = {0, 1, 2, 1, 1, 1, 1, 6, 7, 6, 2, 1, 3, 8};
+constexpr std::size_t argument_counts[] = {0, 1, 2, 1, 1, 1, 1, 6, 7, 6, 2, 1, 3, 8, 1};
 
 } // namespace
 
@@ -587,6 +587,15 @@ SqlAnswer Session::call(SqlOperation operation, const std::vector<HostValue>& ar
         held->transaction = false;
         if (operation == SqlOperation::Commit) return answer(held->connection->commit(wait));
         return answer(held->connection->rollback(wait));
+    }
+
+    // The host's own state: a commit or rollback refused beside an open cursor
+    // leaves the transaction open, and every other one ends it before the
+    // provider is asked.
+    case SqlOperation::InTransaction: {
+        const auto* held = lease(arguments[0]);
+        if (!held) return invalid("unknown connection handle");
+        return answer_value(HostValue{held->transaction ? 1U : 0U, {}, {}});
     }
 
     case SqlOperation::Execute: {

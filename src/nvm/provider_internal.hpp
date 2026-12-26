@@ -5,12 +5,16 @@
 
 #include "providers.hpp"
 
+#include <algorithm>
+#include <bit>
 #include <chrono>
-#include <cstdint>
 #include <climits>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
+#include <new>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -28,6 +32,27 @@
 namespace neura::nvm {
 
 namespace provider {
+// Memory that never lies across the boundary of two pages, for an object of
+// at most a page.
+template <typename T> struct OnePageAllocator {
+    using value_type = T;
+    OnePageAllocator() = default;
+    template <typename U> OnePageAllocator(const OnePageAllocator<U>&) {}
+    static constexpr std::align_val_t alignment(std::size_t count) {
+        return std::align_val_t{std::max(alignof(T), std::bit_ceil(count * sizeof(T)))};
+    }
+    T* allocate(std::size_t count) { return static_cast<T*>(::operator new(count * sizeof(T), alignment(count))); }
+    void deallocate(T* at, std::size_t count) { ::operator delete(at, alignment(count)); }
+    template <typename U> bool operator==(const OnePageAllocator<U>&) const { return true; }
+};
+
+// The state services share. The server's zygote makes it, and a worker forked
+// from it copies every page it writes: the state is in one.
+template <typename State> std::shared_ptr<State> make_service_state() {
+    static_assert(sizeof(State) <= 1024);
+    return std::allocate_shared<State>(OnePageAllocator<State>{});
+}
+
 // What the file and socket tables hold: a HANDLE and a SOCKET on Windows, a
 // descriptor elsewhere, each with the value that means "none".
 #ifdef _WIN32

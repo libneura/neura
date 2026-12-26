@@ -435,6 +435,9 @@ def test_migrations(args):
         host.stop()
 
 
+REFUSED_COMMIT = b"refused Transaction(main, active); committed Transaction(main, ended)"
+
+
 def test_batches(args):
     image = build(args, "tests/server/fixtures/sql-probe.nra", "sql-probe.nvr")
     database = Path(args.work) / "batch.db"
@@ -450,6 +453,11 @@ def test_batches(args):
         check(status == 200 and body.startswith(b"1 ") and b"probe" in body, f"its second statement fails: {status} {body!r}")
         status, body = call(args, host.port, "GET", "/count")
         check(body == b"3", f"a failed batch stored nothing: {status} {body!r}")
+        # The library asks the host whether the transaction is still open.
+        status, body = call(args, host.port, "POST", "/refused-commit?c")
+        check(status == 200 and body == REFUSED_COMMIT, f"a commit beside a cursor: {status} {body!r}")
+        status, body = call(args, host.port, "GET", "/count")
+        check(body == b"4", f"the second commit stored the row: {status} {body!r}")
         # Above the channel's 1 MiB: the transaction ends all the same, and
         # what follows on the connection is not part of it.
         status, body = call(args, host.port, "POST", "/batch-big?1100000")
@@ -460,7 +468,7 @@ def test_batches(args):
               f"a batch above 1 MiB: {status} {body!r}")
         check((b"the pool's bound on one value" in body) != channel, f"which bound it is above: {body!r}")
         status, body = call(args, host.port, "GET", "/count")
-        check(body == b"4", f"only the statement after it was stored: {status} {body!r}")
+        check(body == b"5", f"only the statement after it was stored: {status} {body!r}")
     finally:
         host.stop()
 
@@ -481,13 +489,15 @@ def test_record_replay(args):
         check(status == 200, f"recorded insert: {status} {body!r}")
         status, batched = call(args, host.port, "POST", "/batch?replayed-batch")
         check(status == 200 and batched == b"[1, 1]", f"recorded batch: {status} {batched!r}")
+        status, body = call(args, host.port, "POST", "/refused-commit?replayed-commit")
+        check(status == 200 and body == REFUSED_COMMIT, f"recorded commit beside a cursor: {status} {body!r}")
     finally:
         host.stop()
     recorded = sorted(traces.glob("*.trace"), key=lambda path: path.stat().st_mtime)
-    check(len(recorded) == 3, f"one trace per request: {recorded}")
+    check(len(recorded) == 4, f"one trace per request: {recorded}")
     for path in Path(args.work).glob("replay.db*"):
         path.unlink()
-    for trace in recorded[-2:]:
+    for trace in recorded[-3:]:
         result = subprocess.run([args.neura, "run", "--replay", str(trace), str(image)],
                                 capture_output=True, text=True, timeout=60)
         check(result.returncode == 0, f"replay without a host or a database: {result.returncode} {result.stderr}")

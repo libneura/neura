@@ -3584,6 +3584,35 @@ NEURA_TEST(tier3, a_phi_gets_the_constant_that_the_branch_before_it_decided) {
     }
 }
 
+NEURA_TEST(tier3, a_test_decided_before_two_ways_met_is_not_known_after) {
+    // head: test ? left : right; both go on to met, which decides something
+    // else. The way from met to the join says nothing of the test.
+    Ir ir(2);
+    const auto head = ir.block(1);
+    const auto left = ir.block(2);
+    const auto right = ir.block(3);
+    const auto met = ir.block(4);
+    const auto side = ir.block(5);
+    const auto join = ir.block(6);
+    const auto entry = ir.entry(1, head);
+    const auto test = ir.lift(head, Opcode::Less, true, entry.slot[0], entry.slot[1]);
+    ir.branch(head, test, left, right);
+    ir.jump(left, met);
+    ir.jump(right, met);
+    const auto other = ir.lift(met, Opcode::Equal, true, entry.slot[0], entry.slot[1]);
+    ir.branch(met, other, side, join);
+    ir.jump(side, join);
+    const auto merged = ir.phi(join, 1, 2);
+    ir.set_phi(merged, 0, test);
+    ir.set_phi(merged, 1, test);
+    ir.deopt(join, entry.counter, ir.state(6, entry.counter, {{0, merged}}));
+    ir.finish();
+    ir.expect_valid("before");
+    check(!d3::imply_tests(ir.f, ir.counts), "no way to the join decided the test");
+    check(ir.f.extras[ir.f.insts[merged].extra] == test && ir.f.extras[ir.f.insts[merged].extra + 1] == test,
+          "the phi keeps it");
+}
+
 NEURA_TEST(tier3, a_block_of_pure_operations_joins_its_only_predecessor_and_others_stay) {
     for (const int kind : {0, 1, 2, 3}) {
         Ir ir(2);
@@ -3645,6 +3674,34 @@ NEURA_TEST(tier3, programs_whose_paths_decide_later_branches_match_tier_0_at_eve
             }
         }
     }
+}
+
+// tests/backend/tier3/rewrites-that-must-not-happen.nra: each case is one step
+// away from what a pass or the lowering matches.
+void expect_no_wrong_rewrite(const Environment& environment, const std::string& mode, const std::string& output) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "rewrites-that-must-not-happen.nra"});
+    check_equal(run_captured(image, limits_at(0), std::nullopt, {mode, "300"}).output, output + "\n", mode + " at tier 0");
+    using Tier3 = nvm::TierOptions::Tier3;
+    for (const auto tier3 : {Tier3::Interp, Tier3::Native}) {
+        auto options = native_options();
+        options.tier3 = tier3;
+        nvm::TierCache cache(image, options);
+        const auto label = mode + (tier3 == Tier3::Native ? " in machine code" : " in the IR interpreter");
+        for (int run = 0; run < 3; ++run) compare_with_tier_0(image, cache, label + " run " + std::to_string(run), {mode, "300"});
+        if (programs_run()) check(cache.statistics().native.steps > 0, label + ": tier 3 ran the program");
+    }
+}
+
+NEURA_TEST(tier3, shifts_that_are_no_rotate_and_rotates_of_32_bits_keep_their_value) {
+    expect_no_wrong_rewrite(environment, "shifts", "5739017207311010955");
+}
+
+NEURA_TEST(tier3, a_float_plus_zero_is_not_the_float) {
+    expect_no_wrong_rewrite(environment, "zeros", "300300");
+}
+
+NEURA_TEST(tier3, a_program_whose_ways_meet_between_two_uses_of_a_test_matches_tier_0) {
+    expect_no_wrong_rewrite(environment, "met", "982040");
 }
 
 NEURA_TEST(tier3, the_passes_leave_every_function_program_of_the_test_programs_well_formed_and_remove_checks_from_them) {

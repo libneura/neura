@@ -139,7 +139,7 @@ struct ApplicationServices::State {
 
 ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_server, bool app,
                                          std::uint64_t response_bytes)
-    : state_(std::make_shared<State>()) {
+    : state_(provider::make_service_state<State>()) {
     state_->exchange = exchange;
     state_->http_server = http_server && exchange;
     state_->app = app && exchange;

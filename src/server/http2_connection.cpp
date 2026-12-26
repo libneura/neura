@@ -577,6 +577,7 @@ private:
         }
         if (const int status = check_request_head(head, limits_.request); status != 0) return answer(id, status);
         if (head.framing != BodyFraming::ContentLength) head.framing = end_stream ? BodyFraming::None : BodyFraming::Chunked;
+        head.stream_open = !end_stream;
         const auto shared = streams_.at(id);
         {
             std::lock_guard lock(mutex_);
@@ -935,6 +936,9 @@ public:
         if (length_ && written_ != *length_) return fail();
         finished_ = true;
         std::unique_lock lock(connection_.mutex_);
+        // The end of a response without a body leaves with its head. A client
+        // that has it may close before the responder gets here.
+        if (stream_.end_flushed) return StreamStatus::Ready;
         if (stream_.reset) return fail();
         stream_.outbound_end = true;
         stream_.head_ready = true;

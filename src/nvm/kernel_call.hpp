@@ -9,6 +9,8 @@
 #include <array>
 #include <cstring>
 #include <limits>
+#include <new>
+#include <type_traits>
 
 namespace neura::nvm {
 namespace detail {
@@ -103,7 +105,18 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
     std::array<Cell, max_kernel_params> cells;
     // Resolve the arguments and the lengths and values the formulas see.
     std::array<std::uint64_t, max_kernel_params> values;
-    std::array<Heap::Ref, max_kernel_params> items;
+    // The references among the arguments. Only their places are ever set, not
+    // all sixteen to null, and no other place is read: the loop below sets
+    // one for each argument that is not a scalar, before anything can read
+    // it, and the layout and the copy-back read exactly those. A trap half
+    // way leaves without reading any. The collector does not know this
+    // array: nothing allocates until the kernel's result, by when the
+    // references are no longer used, and that allocation names its own roots.
+    union Items {
+        Items() {}
+        Heap::Ref at[max_kernel_params];
+    } items;
+    static_assert(std::is_trivially_copyable_v<Heap::Ref> && std::is_trivially_destructible_v<Heap::Ref>);
     std::fill_n(values.begin(), count, 0);
     for (std::size_t a = 0; a < binding.arguments.size(); ++a) {
         const auto p = binding.arguments[a];
@@ -114,8 +127,9 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
             // scalar now instead of searching for its argument again.
             store_scalar(kind, args[a], cells[p].bytes);
         } else {
-            items[p] = typed_entry(args[a], exit.arguments[a].type);
-            values[p] = heap_.length(items[p]);
+            const auto item = typed_entry(args[a], exit.arguments[a].type);
+            ::new (static_cast<void*>(&items.at[p])) Heap::Ref(item);
+            values[p] = heap_.length(item);
         }
     }
     charge_kernel_steps(info.cost.compute(values.data()));
@@ -136,12 +150,18 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
     std::array<void*, max_kernel_params> pointers;
     // The C ABI can pad between a pointer and a uint64_t, as on wasm32.
     // The view declarations all use the same pointer/length layout.
+    static constexpr auto output_offset = alignof(neura_out_bytes);
+    static constexpr auto state_offset = alignof(neura_state);
+    // The records are built where the kernel reads them, and read field by
+    // field, not copied as a whole: a copy would load two fields at once
+    // right after each was stored by itself, which the processor can only do
+    // once both stores have reached the cache.
     const auto view = [](Cell& cell, const void* data, std::uint64_t length) {
-        const neura_bytes record{static_cast<const std::uint8_t*>(data), length};
-        std::memcpy(cell.bytes, &record, sizeof record);
+        ::new (static_cast<void*>(cell.bytes)) neura_bytes{static_cast<const std::uint8_t*>(data), length};
     };
-    constexpr auto output_offset = alignof(neura_out_bytes);
-    constexpr auto state_offset = alignof(neura_state);
+    const auto output_record = [](Cell& cell) {
+        return std::launder(reinterpret_cast<neura_out_bytes*>(cell.bytes + output_offset));
+    };
     static_assert(sizeof(neura_bytes) <= sizeof(Cell));
     static_assert(output_offset >= sizeof(void*) && output_offset + sizeof(neura_out_bytes) <= sizeof(Cell));
     static_assert(state_offset >= sizeof(void*) && state_offset + sizeof(neura_state) <= sizeof(Cell));
@@ -171,7 +191,7 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
         switch (binding.roles[p]) {
         case Role::Argument: {
             if (kernels::scalar_kind(kind)) break;
-            const auto item = items[p];
+            const auto item = items.at[p];
             const auto element = kernels::element_kind(kind);
             const bool read_only = kind == Kind::Text || kind == Kind::Bytes || kernels::view_kind(kind);
             if (read_only) {
@@ -190,9 +210,8 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
             pack(p, item, element);
             auto& buffer = kernel_buffers_[p];
             if (kind == Kind::State) {
-                const neura_state record{buffer.data(), buffer.size()};
                 void* state = cell.bytes + state_offset;
-                std::memcpy(state, &record, sizeof record);
+                ::new (state) neura_state{buffer.data(), buffer.size()};
                 std::memcpy(cell.bytes, &state, sizeof state);
             } else {
                 view(cell, buffer.data(), buffer.size() / element_bytes(element));
@@ -213,9 +232,8 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
                 // The kernel reports how many bytes it wrote, and only
                 // those are read, so the rest needs no value.
                 if (const auto room = buffer_bytes(sizes[p]); buffer.size() < room) buffer.resize(room);
-                const neura_out_bytes record{buffer.data(), 0, sizes[p]};
                 void* out = cell.bytes + output_offset;
-                std::memcpy(out, &record, sizeof record);
+                ::new (out) neura_out_bytes{buffer.data(), 0, sizes[p]};
                 std::memcpy(cell.bytes, &out, sizeof out);
             } else {
                 results[p] = 0;
@@ -236,16 +254,13 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
         if (info.result != Kind::Status) break;
         std::memcpy(&status, returned, sizeof status);
         if (status != NEURA_NEED_CAPACITY || attempt == 1 || binding.value_param == kernels::Binding::none) break;
-        auto& cell = cells[binding.value_param];
-        neura_out_bytes out{};
-        std::memcpy(&out, cell.bytes + output_offset, sizeof out);
+        auto& out = *output_record(cells[binding.value_param]);
         if (out.len <= out.cap) break;
         auto& buffer = kernel_buffers_[binding.value_param];
         buffer.assign(buffer_bytes(out.len), 0);
         out.data = buffer.data();
         out.cap = out.len;
         out.len = 0;
-        std::memcpy(cell.bytes + output_offset, &out, sizeof out);
     }
     const bool error = status >= NEURA_ERR_INVALID_START_BYTE && status < NEURA_TRAP_OFFSET_OUT_OF_RANGE;
     if (status != NEURA_OK && !(error && binding.result == kernels::ResultShape::Outcome)) {
@@ -263,7 +278,7 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
         const auto element = kernels::element_kind(kind);
         const auto& buffer = kernel_buffers_[p];
         const auto width = element_bytes(element);
-        heap_.copy_in(items[p], buffer.data(), buffer.size() / width, static_cast<ElementWidth>(width));
+        heap_.copy_in(items.at[p], buffer.data(), buffer.size() / width, static_cast<ElementWidth>(width));
     }
 
     // The result, allocated as ConstructText and collection allocation
@@ -279,8 +294,7 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
             if (empty) return 0;
             return value_bits() & kernel_mask(kernels::scalar_width(kind));
         }
-        neura_out_bytes out{};
-        std::memcpy(&out, cells[binding.value_param].bytes + output_offset, sizeof out);
+        const auto& out = *output_record(cells[binding.value_param]);
         const auto length = empty ? 0 : static_cast<std::size_t>(std::min(out.len, out.cap));
         if (kind == Kind::OutText) {
             const std::string_view bytes(reinterpret_cast<const char*>(out.data), length);

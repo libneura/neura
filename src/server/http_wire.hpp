@@ -30,6 +30,9 @@ struct RequestHead {
     std::uint64_t content_length = 0; // Defined for ContentLength framing.
     bool expect_continue = false;
     bool connection_close = false;
+    // HTTP/2: the header block did not end the stream, so the body's end is
+    // still to come, whatever length the head declares.
+    bool stream_open = false;
 };
 
 enum class ReadEvent {

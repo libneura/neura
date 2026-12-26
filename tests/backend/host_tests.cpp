@@ -34,14 +34,17 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <functional>
 #include <iterator>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <thread>
+#include <vector>
 
 #ifndef _WIN32
 #ifdef NEURA_NVM_TLS
@@ -2325,6 +2328,16 @@ public:
     void begin(std::int64_t lease) {
         check(session_.call(nvm::SqlOperation::Begin, {i64(lease)}).completion.success, "begin");
     }
+    // A call whose only argument is a handle.
+    nvm::SqlAnswer call(nvm::SqlOperation operation, std::int64_t handle) { return session_.call(operation, {i64(handle)}); }
+    // A batch of one statement that commits.
+    nvm::SqlAnswer commit_batch(std::int64_t lease, std::string statement) {
+        HostValue texts, counts;
+        texts.elements.push_back(text(std::move(statement)));
+        counts.elements.push_back(HostValue{0, {}, {}});
+        return session_.call(nvm::SqlOperation::ExecuteBatch, {i64(lease), std::move(texts), std::move(counts), HostValue{},
+                                                              HostValue{}, HostValue{}, HostValue{}, i32(1)});
+    }
     void set_deadline(sql::Clock::time_point deadline) { session_.set_deadline(deadline); }
     nvm::SqlAnswer open_cursor(std::int64_t lease, std::string statement) {
         return session_.call(nvm::SqlOperation::OpenCursor, arguments(lease, std::move(statement)));
@@ -2561,6 +2574,65 @@ NEURA_TEST(host, sql_sqlite_refuses_attach) {
     pool.refused(lease, "ATTACH ':memory:' AS m");
     pool.refused(lease, "ATTACH 'file:" + pool.outside("uri.db") + "?mode=rwc' AS u");
     check(!fs::exists(pool.outside("created.db")) && !fs::exists(pool.outside("uri.db")), "no file was created");
+    pool.release(lease);
+}
+
+// A batch that commits ends its transaction also when the deadline has passed
+// before it starts: SQLite holds no transaction and no lock afterwards.
+NEURA_TEST(host, sql_sqlite_batch_after_the_deadline_rolls_back) {
+    SqliteFilePool pool("sql-batch-deadline");
+    const auto lease = pool.acquire();
+    pool.run(lease, "CREATE TABLE t(v)");
+    pool.begin(lease);
+    pool.run(lease, "INSERT INTO t VALUES (1)");
+    pool.set_deadline(sql::Clock::now() - std::chrono::seconds(1));
+    const auto answer = pool.commit_batch(lease, "INSERT INTO t VALUES (2)");
+    check(answer.completion.success, "the batch is answered: " + answer.detail);
+    if (answer.completion.success) {
+        const auto& fields = answer.completion.value.elements;
+        check_equal(fields.at(0).elements.size(), 0U, "no statement ran");
+        check_equal(fields.at(1).bits, static_cast<std::uint64_t>(host_error::timed_out), "the batch timed out");
+        check_equal(static_cast<std::int64_t>(fields.at(3).bits), std::int64_t{-1}, "no statement failed");
+    }
+    pool.set_deadline(sql::Clock::now() + std::chrono::seconds(60));
+    check_equal(pool.number(lease, "SELECT count(*) FROM t"), std::int64_t{0}, "the transaction was rolled back");
+    pool.begin(lease);
+    pool.release(lease);
+}
+
+// neura.sql.in_transaction is the host's own record: only a commit or rollback
+// refused beside an open cursor leaves the transaction open.
+NEURA_TEST(host, sql_in_transaction_follows_the_host) {
+    SqliteFilePool pool("sql-in-transaction");
+    const auto lease = pool.acquire();
+    const auto expect = [&](std::uint64_t open, const std::string& what) {
+        const auto answer = pool.call(nvm::SqlOperation::InTransaction, lease);
+        check(answer.completion.success, what + ": " + answer.detail);
+        check_equal(answer.completion.value.bits, open, what);
+    };
+    pool.run(lease, "CREATE TABLE t(v INTEGER PRIMARY KEY)");
+    expect(0, "before the begin");
+    for (const auto end : {nvm::SqlOperation::Commit, nvm::SqlOperation::Rollback}) {
+        pool.begin(lease);
+        expect(1, "after the begin");
+        const auto cursor = pool.open_cursor(lease, "SELECT 1");
+        check(cursor.completion.success, "open the cursor: " + cursor.detail);
+        check(!pool.call(end, lease).completion.success, "the end is refused beside the cursor");
+        expect(1, "refused beside the cursor");
+        const auto handle = static_cast<std::int64_t>(cursor.completion.value.elements.at(0).bits);
+        check(pool.call(nvm::SqlOperation::CloseCursor, handle).completion.success, "close the cursor");
+        check(pool.call(end, lease).completion.success, "the end after the cursor");
+        expect(0, "after the end");
+    }
+    // SQLite rolls the transaction back itself; the commit finds none.
+    pool.begin(lease);
+    pool.run(lease, "INSERT INTO t VALUES (1)");
+    check(!pool.execute(lease, "INSERT OR ROLLBACK INTO t VALUES (1)").completion.success, "a statement that rolls back");
+    check(!pool.call(nvm::SqlOperation::Commit, lease).completion.success, "the commit of nothing");
+    expect(0, "after a failed commit");
+    const auto unknown = pool.call(nvm::SqlOperation::InTransaction, lease + 1);
+    check(!unknown.completion.success, "an unknown handle");
+    check_equal(unknown.completion.value.bits, static_cast<std::uint64_t>(host_error::invalid_input), "an unknown handle");
     pool.release(lease);
 }
 
@@ -5539,6 +5611,24 @@ NEURA_TEST(host, credential_headers_remember_only_credentials) {
     for (int i = 0; i < 100; ++i) check(slow.redact(text) == text, "no occurrence");
     check(slow.redact(text, true) == "[redacted]", "the cut text is the start of the value");
     check(std::chrono::steady_clock::now() - started < std::chrono::seconds(2), "the search is linear");
+}
+
+// A forked worker copies the pages it writes, so the state of a service is in one.
+NEURA_TEST(host, the_state_of_a_service_never_lies_across_two_pages) {
+    struct State {
+        std::array<char, 48> bytes;
+    };
+    std::vector<std::shared_ptr<State>> states;
+    std::vector<std::unique_ptr<char[]>> between;
+    for (std::size_t i = 0; i < 1024; ++i) {
+        states.push_back(nvm::provider::make_service_state<State>());
+        between.push_back(std::make_unique<char[]>(1 + i * 7 % 96));
+    }
+    for (const auto& state : states) {
+        // Its reference counts lie before it in the same block.
+        const auto at = reinterpret_cast<std::uintptr_t>(state.get());
+        check((at - 1) / 4096 == (at + sizeof(State) - 1) / 4096, "the state and its counts are in one page");
+    }
 }
 
 } // namespace

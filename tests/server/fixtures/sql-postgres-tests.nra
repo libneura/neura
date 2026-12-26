@@ -90,10 +90,59 @@ let SqlPostgresTests = module (
         test.assert(kind(after) == sql.ErrorKind.InvalidInput);
         last commit = test.assert_err<Unit>(transaction.commit());
         test.assert(kind(commit) == sql.ErrorKind.InvalidInput);
+        test.assert(strings.contains(detail(commit), "a statement of the transaction failed"));
+        test.assert(!transaction.is_active());
         test.assert_ok<Unit>(transaction.close());
         last count = test.assert_ok<sql.Row>(pool.query_one("SELECT count(*) AS n FROM pg_probe"));
         test.assert_equal<int64>(1, test.assert_ok<int64>(count.int64("n")));
         test.assert_ok<int64>(pool.execute("DROP TABLE pg_probe"));
+    };
+
+    export let test_failed_commit_leaves_nothing_open = func() -> void {
+        last pool = main();
+        test.assert_ok<int64>(pool.execute("DROP TABLE IF EXISTS pg_ended"));
+        test.assert_ok<int64>(pool.execute("CREATE TABLE pg_ended (v INT UNIQUE DEFERRABLE INITIALLY DEFERRED)"));
+        last connection = test.assert_ok<sql.Connection>(pool.acquire());
+        // The commit fails, or rolls back what a failed statement left.
+        for (let last_statement in ["INSERT INTO pg_ended VALUES (1), (1)", "SELECT 1 / 0"]) {
+            last failed = test.assert_ok<sql.Transaction>(connection.begin());
+            last _ = failed.execute(last_statement);
+            test.assert_err<Unit>(failed.commit());
+            test.assert(!failed.is_active());
+            test.assert_ok<Unit>(failed.close());
+            // The connection is in no transaction: what it writes is stored at once.
+            test.assert_ok<int64>(connection.execute("INSERT INTO pg_ended SELECT count(*) + 2 FROM pg_ended"));
+        }
+        last seen = test.assert_ok<sql.Row>(pool.query_one("SELECT sum(v) AS total FROM pg_ended"));
+        test.assert_equal<int64>(5, test.assert_ok<int64>(seen.int64("total")));
+        test.assert_ok<Unit>(connection.close());
+        test.assert_ok<int64>(pool.execute("DROP TABLE pg_ended"));
+    };
+
+    export let test_database_cannot_keep_a_transaction_active = func() -> void {
+        last pool = main();
+        test.assert_ok<int64>(pool.execute("DROP TABLE IF EXISTS pg_says"));
+        test.assert_ok<int64>(pool.execute("CREATE TABLE pg_says (v INT)"));
+        // At COMMIT the database fails with the text of the host's own refusal beside an open cursor.
+        test.assert_ok<int64>(pool.execute("CREATE OR REPLACE FUNCTION pg_says_so() RETURNS trigger LANGUAGE plpgsql "
+            + "AS $f$ BEGIN RAISE EXCEPTION 'a cursor is open on this connection; close it first' "
+            + "USING ERRCODE = '42000'; END $f$"));
+        test.assert_ok<int64>(pool.execute("CREATE CONSTRAINT TRIGGER pg_says_so AFTER INSERT ON pg_says "
+            + "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.v = 1) EXECUTE FUNCTION pg_says_so()"));
+        last connection = test.assert_ok<sql.Connection>(pool.acquire());
+        last ended = test.assert_ok<sql.Transaction>(connection.begin());
+        test.assert_ok<int64>(ended.execute("INSERT INTO pg_says VALUES (1)"));
+        last problem = test.assert_err<Unit>(ended.commit());
+        test.assert(kind(problem) == sql.ErrorKind.InvalidInput);
+        test.assert(strings.contains(detail(problem), "a cursor is open on this connection"));
+        test.assert(!ended.is_active());
+        test.assert_err<int64>(ended.execute("INSERT INTO pg_says VALUES (2)"));
+        test.assert_ok<Unit>(ended.close());
+        test.assert_ok<Unit>(connection.close());
+        last count = test.assert_ok<sql.Row>(pool.query_one("SELECT count(*) AS n FROM pg_says"));
+        test.assert_equal<int64>(0, test.assert_ok<int64>(count.int64("n")));
+        test.assert_ok<int64>(pool.execute("DROP TABLE pg_says"));
+        test.assert_ok<int64>(pool.execute("DROP FUNCTION pg_says_so()"));
     };
 
     export let test_batches = func() -> void {
@@ -136,6 +185,14 @@ let SqlPostgresTests = module (
         test.assert(kind(refused) == sql.ErrorKind.ConstraintViolation);
         test.assert_equal<int>(-1, optional.value_or<int>(sql.failed_statement(refused), -1));
         test.assert_ok<Unit>(deferred.close());
+
+        // On a lost connection the rollback fails too, and nothing is left to end.
+        last ended = test.assert_ok<sql.Transaction>(pool.begin());
+        test.assert_err<int64>(ended.execute("SELECT pg_terminate_backend(pg_backend_pid())"));
+        test.assert_err<int64>(ended.execute("SELECT 1"));
+        test.assert_err<List<int64>>(ended.commit_batch(late));
+        test.assert(!ended.is_active());
+        test.assert_ok<Unit>(ended.close());
         test.assert_ok<int64>(pool.execute("DROP TABLE pg_batch"));
     };
 

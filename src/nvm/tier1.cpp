@@ -463,6 +463,7 @@ TierCache::TierCache(const nvr::Image& image, TierOptions options, lift::HintTab
     entries_ = std::vector<Entry>(total);
     fast_lowered_ = std::make_unique<std::atomic<const lift::LoweredBlock*>[]>(total);
     counts_ = std::make_unique<CountPage[]>((total + CountPage::size - 1) / CountPage::size);
+    region_counts_ = std::make_unique<CountPage[]>((total + CountPage::size - 1) / CountPage::size);
     regions_ = std::vector<RegionEntry>(total);
     fast_regions_ = std::make_unique<std::atomic<const tier2::Region*>[]>(total);
     programs_ = std::vector<RegionEntry>(image.functions.size());
@@ -477,7 +478,6 @@ TierCache::TierCache(const nvr::Image& image, TierOptions options, lift::HintTab
     native_programs_ = std::make_unique<std::atomic<const tier3::Program*>[]>(native_capacity_ * tier3::variant_count);
     dispatch_records_ = std::make_unique<std::atomic<tier3::DispatchRecord*>[]>(native_capacity_);
 #endif
-    region_counts_ = std::make_unique<std::atomic<std::uint64_t>[]>(total);
     statistics_.blocks = total;
     statistics_.hinted = hints_.size();
 }

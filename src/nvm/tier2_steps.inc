@@ -200,6 +200,8 @@
     // makes that reading first (check_request).
     bool tier3_read_ahead() {
         if (limits_.interrupted() || request_ahead_at_ == steps_) return false;
+        // A dump of the tasks is made at a poll outside native code.
+        if (limits_.task_dump && limits_.task_dump->waiting()) return false;
         if (request_now() >= limits_.request_deadline) return false;
         request_read_ahead_ = true;
         request_ahead_at_ = steps_;
@@ -212,6 +214,9 @@
     // the current block has no region, or a region deoptimized there, or
     // the allowance is spent: the next block runs at tier 1.
     std::uint64_t run_regions(std::uint64_t allowance, bool fleet_admission = false) {
+        // The task that runs next is chosen before anything is checked, as
+        // step() does it: a request that ends here ends after that decision.
+        if (scheduler_ && scheduler_->deciding) return 0;
 #ifndef NEURA_WASM_RUNTIME
         const auto limit = std::min(allowance, frames_.remaining_steps());
 #endif

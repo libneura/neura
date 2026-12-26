@@ -55,8 +55,8 @@ int main(int argc, char** argv) {
     for (const auto& [identity, capture] : std::array{
              std::pair{proof::Identity{alpha, alpha_end}, &a}, std::pair{proof::Identity{beta, beta_end}, &b}}) {
         const auto replayed = proof::replay(image, identity, capture->trace, 256);
-        check(capture->report.provider_boundaries == 3 && capture->report.real_adapter_calls == 3 &&
-              replayed.provider_boundaries == 3 && replayed.real_adapter_calls == 0 &&
+        check(capture->report.provider_boundaries == 2 && capture->report.real_adapter_calls == 2 &&
+              replayed.provider_boundaries == 2 && replayed.real_adapter_calls == 0 &&
               replayed.response_intent == capture->report.response_intent, "replay repeated or changed App effects");
         check(proof::record(image, identity, 256).trace == capture->trace, "in-memory App recording was nondeterministic");
     }
@@ -86,5 +86,5 @@ int main(int argc, char** argv) {
     }
     check(altered && changed.finish(0), "archive tampered provider projection");
     invalid([&] { (void)proof::replay(image, {alpha, alpha_end}, changed.encode(), 256); });
-    std::cout << "isolated SDK App replay: 2 requests, 6 exact provider boundaries replayed, 0 exchange calls\n";
+    std::cout << "isolated SDK App replay: 2 requests, 4 exact provider boundaries replayed, 0 exchange calls\n";
 }

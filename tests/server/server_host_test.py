@@ -1970,7 +1970,12 @@ def test_in_process_connections_end(args, image):
         code = host.stop()
     check(code == 0, f"the host's end after a deadline: {code}")
 
-    host = Host(args, image, "--isolation=in-process", "--no-startup-check")
+    # AddressSanitizer keeps freed memory back, 256 MB of it by default: with
+    # little of that, what the connections leave behind shows there too.
+    env = dict(os.environ)
+    if env.get("NEURA_TEST_SANITIZERS") == "1":
+        env["ASAN_OPTIONS"] = ":".join(filter(None, (env.get("ASAN_OPTIONS"), "quarantine_size_mb=1")))
+    host = Host(args, image, "--isolation=in-process", "--no-startup-check", env=env)
     try:
         for n in range(10):
             check(connect(host, "/trap", "/hello")[1] == hello, f"after a trap, connection {n}")
@@ -1978,9 +1983,14 @@ def test_in_process_connections_end(args, image):
             check(host.process.poll() is None and connect(host, "/hello") == [hello],
                   f"another client after connection {n} trapped and closed: {host.stderr()[-300:]}")
         if LINUX:
+            # A sanitized host holds some MB of a connection for a few ms after
+            # its end: they are not what connections leave behind.
+            settle = 0.3 if os.environ.get("NEURA_TEST_SANITIZERS") == "1" else 0
+            time.sleep(settle)
             virtual, resident = memory()
             for _ in range(600):
                 check(connect(host, "/hello") == [hello], "one of many connections")
+            time.sleep(settle)
             virtual_after, resident_after = memory()
             check(resident_after - resident < 16, f"600 connections: resident {resident} -> {resident_after} MB")
             check(virtual_after - virtual < 20000, f"600 connections: virtual {virtual} -> {virtual_after} MB")
@@ -2018,9 +2028,11 @@ def test_in_process_late_answer(args, image):
     # leaves between the two is complete, and unless it says "Connection:
     # close" the client's next request on the connection is answered. The
     # client reads nothing until then, so the host is still writing.
-    size = 12_000_000
+    # A sanitized build makes less than 2 MB of the answer in a second: there
+    # it is smaller, though still more than the sockets hold, and S-8 later.
+    size, limit = (6_000_000, 10) if os.environ.get("NEURA_TEST_SANITIZERS") == "1" else (12_000_000, 2)
     for loops in ([], ["--in-process-executors", "1"]) if LINUX else ([],):
-        host = Host(args, image, "--isolation=in-process", "--request-timeout", "2", *loops,
+        host = Host(args, image, "--isolation=in-process", "--request-timeout", str(limit), *loops,
                     "--max-response-bytes", str(size))
         late = 0
         try:
@@ -2032,7 +2044,7 @@ def test_in_process_late_answer(args, image):
                     client.connect(("127.0.0.1", host.port))
                     start = time.monotonic()
                     client.sendall(f"GET /big?{size} HTTP/1.1\r\nHost: 127.0.0.1:{host.port}\r\n\r\n".encode())
-                    time.sleep(max(0, start + 1.952 + attempt % 5 * 0.006 - time.monotonic()))
+                    time.sleep(max(0, start + limit - 0.048 + attempt % 5 * 0.006 - time.monotonic()))
                     try:
                         status, body = read_response(client)
                     except ConnectionError:
@@ -2241,8 +2253,14 @@ def test_in_process_waits_in_native_code(args, image):
         with sock:
             return b"".join(iter(lambda: sock.recv(1 << 16), b""))
 
-    def handoffs():
-        return labelled_metric(host.ports["admin"], 'neura_inproc_executor_handoffs_total{cause="wait"}')
+    def handoffs(path):
+        # A sanitized build needs so long to get to the wait for a body that
+        # the loop has been taken from it as from a long request: there that
+        # counts as well. The wait of a response must be the cause everywhere.
+        sanitized = os.environ.get("NEURA_TEST_SANITIZERS") == "1"
+        causes = ("wait", "long") if sanitized and path == "/upload" else ("wait",)
+        return sum(labelled_metric(host.ports["admin"], f'neura_inproc_executor_handoffs_total{{cause="{cause}"}}')
+                   for cause in causes)
 
     try:
         for n in range(8):
@@ -2253,12 +2271,12 @@ def test_in_process_waits_in_native_code(args, image):
                 check(b"read 5" in answer, f"stream {n}: {answer[-80:]}")
         # Half a body, and a response of 8 MB that its client does not read.
         for path, size, sent in (("/upload", 700_000, 350_000), ("/stream-first", 5, 5)):
-            before = handoffs()
+            before = handoffs(path)
             sock = begin(path, size, sent)
             deadline = time.time() + 5
-            while handoffs() == before and time.time() < deadline:
+            while handoffs(path) == before and time.time() < deadline:
                 time.sleep(0.005)
-            check(handoffs() > before, f"{path}: the loop did not change hands before the wait")
+            check(handoffs(path) > before, f"{path}: the loop did not change hands before the wait")
             times = []
             for _ in range(20):
                 asked = time.time()
@@ -2328,6 +2346,37 @@ def test_record_replay(args, image):
         result = subprocess.run([args.neura, "run", "--replay", str(traces[0]), str(image)],
                                 capture_output=True, text=True, timeout=60)
         check(result.returncode == 0, f"replay without a host: {result.returncode} {result.stderr}")
+
+    # The client has the whole answer to a HEAD before the program has written
+    # its stream, and closes: the program still runs to its end.
+    shutil.rmtree(directory, ignore_errors=True)
+    directory.mkdir()
+    host = Host(args, image, "--record-dir", str(directory), "--no-startup-check", "--ready-workers", "0")
+    try:
+        status, _, _ = request(host.port, "HEAD", "/stream?3")
+        check(status == 200, f"a recorded HEAD: {status}")
+    finally:
+        host.stop()
+    traces = list(directory.glob("*.trace"))
+    check(len(traces) == 1, f"one trace of a HEAD: {traces}")
+    check("ended abnormally" not in host.stderr(), f"the worker of a HEAD: {host.stderr()}")
+
+    # A request without a body does not ask the host for one: over HTTP/2 its
+    # head has ended the stream, and its length is known as well.
+    for method, path, body, reads in (("GET", "/hello", None, False), ("POST", "/echo", None, False),
+                                      ("POST", "/echo", b"recorded", True)):
+        shutil.rmtree(directory, ignore_errors=True)
+        directory.mkdir()
+        host = Host(args, image, "--record-dir", str(directory), "--no-startup-check", "--ready-workers", "0")
+        try:
+            status, _, _ = request(host.port, method, path, body=body)
+            check(status == (201 if method == "POST" else 200), f"a {method} with the body {body!r}: {status}")
+        finally:
+            host.stop()
+        traces = list(directory.glob("*.trace"))
+        check(len(traces) == 1, f"one trace of a {method}: {traces}")
+        asked = any(b"body.read" in trace.read_bytes() for trace in traces)
+        check(asked == reads, f"a {method} with the body {body!r} asked the host for it: {asked}")
 
 
 def test_without_host(args, image):
@@ -2539,6 +2588,41 @@ def test_http2_streams(args, image):
         check(result["streams"][0]["status"] == 413, f"body past S-6 over h2: {result['streams'][0]['status']}")
     finally:
         host.stop()
+
+    # A head that declares a length but leaves the stream open: the body is
+    # whole only once the stream has ended, for a handler that is given the
+    # whole body as for one that reads it, in a worker as in the host.
+    for isolation in ("process", "in-process"):
+        for streamed in ("no", "yes"):
+            host = Host(args, image, "--h2c", f"--isolation={isolation}", "--request-timeout", "2",
+                        "--config", f"streamed_body={streamed}")
+            where = f"a declared length on an open stream, {isolation}, streamed_body={streamed}"
+
+            def late(*options, length=0, path="/hello"):
+                result = h2(host.port, "late-body", "--method", "POST", "--path", path, "--header",
+                            f"content-length:{length}", "--after-ms", 120, *options)
+                return result["streams"][0]
+
+            try:
+                stream = late("--body", "abc")
+                check(stream["status"] == 0 and stream["error"] == 1, f"{where}, DATA after all: {stream}")
+                stream = late("--body", "")
+                check(stream["status"] == 200 and stream["error"] == 0 and stream["closed_ms"] >= 100,
+                      f"{where}, a late empty end: {stream}")
+                stream = late()
+                check(stream["status"] == 504, f"{where}, no end: {stream}")
+                # The declared three bytes arrive at once, the end 120 ms later.
+                path, status, body = ("/echo", 201, "abc") if streamed == "no" else ("/upload", 200, "received 3 in ")
+                early = {"length": 3, "path": path}
+                stream = late("--early", 3, "--body", "abcdef", **early)
+                check(stream["status"] == 0 and stream["error"] == 1, f"{where}, more than declared: {stream}")
+                stream = late("--early", 3, "--body", "abc", **early)
+                check(stream["status"] == status and stream["body"].startswith(body) and stream["closed_ms"] >= 100,
+                      f"{where}, the end after the declared bytes: {stream}")
+                stream = late("--early", 3, "--body", "abc", "--after-ms", 60000, **early)
+                check(stream["status"] == 504, f"{where}, no end after the declared bytes: {stream}")
+            finally:
+                host.stop()
 
     # S-14: streams beyond --max-streams are refused (REFUSED_STREAM), even
     # from a client that ignores the server's setting.

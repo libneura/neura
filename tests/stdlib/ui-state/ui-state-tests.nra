@@ -680,6 +680,60 @@ let UiStateTests = module (
         root.close();
     };
 
+    // A single keyed child can also dirty its siblings while rendering.
+    // Later siblings render in this pass, earlier ones in the next.
+    export let test_keyed_notifications_during_render = func() -> void {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last trace: List<string> = new;
+        last states: List<ui.State<int32>> = new;
+        last rows: List<ui.Component> = new;
+        last keys: List<string> = new;
+        for (let i = 0; i < 3; i++) {
+            last key = "r" + i.to_string();
+            last state = new ui.State<int32>(0);
+            states.append(state);
+            keys.append(key);
+            rows.append(ui.component<int32>(state, new func(n: int32) -> ui.View {
+                trace.append(key + "=" + n.to_string());
+                if (key == "r1" && n == 1) {
+                    states[0].set(2);
+                    states[2].set(2);
+                }
+                return moved_row_view(key, n);
+            }));
+        }
+        last order = new ui.State<frozen.FrozenList<int32>>(frozen.of<int32>(0, 1, 2));
+        last top = ui.component<frozen.FrozenList<int32>>(order, new func(ids: frozen.FrozenList<int32>) -> ui.View {
+            last views: List<ui.View> = new;
+            for (let row in rows) {
+                views.append(ui.slot(row));
+            }
+            return moved_rows_view(ids, keys, views);
+        });
+        last root = mounted(host, "#app", top);
+        root.post(1, top, false, new func() {
+            states[1].set(1);
+        });
+        root.run();
+        test.assert_equal_string("r0=0; r1=0; r2=0; r1=1; r2=2; r0=2", join(trace));
+        test.assert(root.stats().commits == 3);
+
+        // Multiple invalidations must use document order, including a
+        // parent that changes the order before the child renders.
+        root.post(2, top, false, new func() {
+            states[0].set(3);
+            order.set(frozen.of<int32>(2, 1, 0));
+        });
+        root.post(3, top, false, new func() {
+            states[0].set(4);
+            states[2].set(5);
+        });
+        root.run();
+        test.assert_equal_string("r0=0; r1=0; r2=0; r1=1; r2=2; r0=2; r0=3; r2=5; r0=4", join(trace));
+        root.close();
+    };
+
     // A root list can plan a permutation without reopening its retained
     // rows. Each gap moves before its own anchor, including the final gap.
     export let test_root_list_separate_move_anchors = func() -> void {

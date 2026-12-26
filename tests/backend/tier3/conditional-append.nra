@@ -1,0 +1,61 @@
+// A missing destination is valid until the conditional append executes.
+// On failure, retain the work and the output before the original trap.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Bucket = class (
+    export let items: List<int> = new;
+
+    export let add = func(value: int) {
+        items.append(value);
+    };
+);
+
+.NoInline
+const fill = func(bucket: Bucket?, first: int) -> int {
+    let total = 0;
+    for (let i = 0; i < 40; i += 1) {
+        total += i;
+        if (i >= first && (i & 3) == 1) {
+            (bucket as Bucket).add(total);
+        }
+    }
+    return total;
+};
+
+.NoInline
+const replace = func(bucket: Bucket, second: List<int>) {
+    for (let i = 0; i < 40; i += 1) {
+        if (i == 17) {
+            bucket.items = second;
+        }
+        if ((i & 3) == 1) {
+            bucket.add(i);
+        }
+    }
+};
+
+let Entry = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last bucket: Bucket = new;
+        let sum = 0;
+        for (let turn = 0; turn < 40; turn += 1) {
+            sum += fill(bucket, 0);
+        }
+        console.print_line(sum.to_string());
+        console.print_line(bucket.items.length.to_string());
+        if (args.length > 0 && args[0] == "replace") {
+            last before = bucket.items;
+            last after: List<int> = new;
+            replace(bucket, after);
+            console.print_line(before.length.to_string());
+            console.print_line(after.length.to_string());
+        } else if (args.length > 0) {
+            console.print_line(fill(nil, 40).to_string());
+            if (args[0] == "late") {
+                console.print_line(fill(nil, 37).to_string());
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

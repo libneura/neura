@@ -1004,6 +1004,7 @@ private:
         }
     }
 
+#ifndef NEURA_WASM_RUNTIME
     // The initialized flags of the slots at the start of each entry's block,
     // proven over every path of the function from block 0 (Region::Entry::flags).
     // The flags a frame has at a block are the slots some exit on the way
@@ -1126,6 +1127,7 @@ private:
             }
         }
     }
+#endif
 
     std::uint32_t slot_register(std::uint32_t slot) {
         const auto [it, inserted] = slot_registers_.emplace(slot, static_cast<std::uint32_t>(region_.slots.size()));

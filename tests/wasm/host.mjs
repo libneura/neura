@@ -86,6 +86,9 @@ function collect(module, image, oracle, options, budget, doIdle, kernelBoundarie
                 // Refusing every call would give the same trap and step count.
                 equal(/returns [1-9]/.test(run.tierStatistics), true, 'guarded call returned in tier 2');
             }
+            if (options.checkCalls && options.tier === 2 && budget === 17) {
+                equal(/; calls [1-9]/.test(run.tierStatistics), true, 'recursive calls reached tier 2');
+            }
             return { proofCount: pauses.length, maxProofMs: Math.max(0, ...pauses), queued };
         }
     } finally {
@@ -154,10 +157,13 @@ async function main() {
     rejects(() => new NvmExecution(module, hello.subarray(0, 5)), /magic|header|truncated|short/i);
     const outcomes = [];
     const appends = await read('appendRuns.nvr');
+    const calls = await read('calls.nvr');
     for (const [name, image, options] of [
         ['hello', hello, {}], ['overflow', trap, {}], ['clock', clock, { args: ['héllo'] }],
         ['regions', regions, {}], ['stepLimit', regions, { maxSteps: 11n }],
         ['guardedSlot', await read('guardedSlot.nvr'), { checkSlot: true }],
+        ['calls', calls, { args: ['calls', '35'], checkCalls: true }],
+        ['callLimit', calls, { args: ['calls', '35'], maxSteps: 17307n }],
         ['stateBounds', await read('stateBounds.nvr'), {}],
         ['appendRuns', appends, { checkAppends: true }],
         ['appendLimit', appends, { checkAppends: true, maxSteps: 119n }],

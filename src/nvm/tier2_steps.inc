@@ -867,19 +867,34 @@
                 // committed; the caller stays at the call block; the step;
                 // push_frame, whose fault is the run's trap here; the poll.
                 const auto& exit = *program->exits[op.index];
-                auto& arguments = region_arguments_;
-                arguments.clear();
-                for (unsigned i = 0; i < op.width; ++i) arguments.push_back(reg(program->operands[op.other + i]));
                 frames_.back().block = op.block;
                 ++done;
                 ++blocks;
                 flush();
-                try {
-                    push_frame(op.a, arguments, exit.result_slot, exit.resume);
-                } catch (const Fault& failure) {
-                    trap(failure);
-                    ++region_counts_.traps;
-                    return {blocks - 1, true};
+#ifdef NEURA_WASM_RUNTIME
+                // The flush charges the caller without moving its slots.
+                // Leave frame limits, new call budgets, collection (which
+                // roots the arguments), and arena growth to push_frame.
+                const auto& called = image_.functions[op.a];
+                const auto cells = frame_cells(op.a);
+                if (frames_.size() < limits_.max_frames && !called.max_steps &&
+                    (!scheduler_ || allocates_quietly(cells)) &&
+                    frames_.try_push_program(op.a, called.frame_types.size(), op.width, exit.result_slot, exit.resume,
+                        [&](unsigned i) { return reg(program->operands[op.other + i]); })) {
+                    if (scheduler_) add_live_cells(cells);
+                } else
+#endif
+                {
+                    auto& arguments = region_arguments_;
+                    arguments.clear();
+                    for (unsigned i = 0; i < op.width; ++i) arguments.push_back(reg(program->operands[op.other + i]));
+                    try {
+                        push_frame(op.a, arguments, exit.result_slot, exit.resume);
+                    } catch (const Fault& failure) {
+                        trap(failure);
+                        ++region_counts_.traps;
+                        return {blocks - 1, true};
+                    }
                 }
                 frames_.set_called_from(program);
                 ++region_counts_.calls;

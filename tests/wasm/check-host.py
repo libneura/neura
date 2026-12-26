@@ -54,6 +54,7 @@ def make_fixtures(neura, wasm, work):
         'taskRoots': HERE / 'task-roots.nra',
         'textSnapshot': HERE / 'text-snapshot.nra',
         'listObjects': HERE / 'list-objects.nra',
+        'calls': ROOT / 'tests/backend/tier/program-calls.nra',
         'guardedSlot': HERE / 'guarded-slot.nvra',
         'stateBounds': HERE / 'state-bounds.nra',
         'regions': ROOT / 'tests/backend/programs/array-regions.nra',
@@ -76,6 +77,9 @@ def make_fixtures(neura, wasm, work):
                           '3:monotonic', '4:monotonic', '5:PT0.000000001S\n'])
         elif name == 'sha256' or name == 'sorting':
             oracles[name] = native_oracle(neura, image, arguments=('6000' if name == 'sha256' else '600',))
+        elif name == 'calls':
+            oracles[name] = native_oracle(neura, image, arguments=('calls', '35'))
+            oracles['callLimit'] = native_oracle(neura, image, arguments=('calls', '35'), options=('--max-steps', '17307'))
         else:
             oracles[name] = native_oracle(neura, image)
     oracles['stepLimit'] = native_oracle(neura, work / 'regions.nvr', options=('--max-steps', '11'))

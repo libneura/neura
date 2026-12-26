@@ -2869,6 +2869,28 @@ private:
             record_.slot_size = slots;
         }
 
+#ifdef NEURA_WASM_RUNTIME
+        // A prepared call whose arguments are still in the caller's
+        // registers. Only fill the frame directly when neither arena
+        // needs to grow, so the caller's slot pointers remain valid.
+        template <typename Read>
+        bool try_push_program(std::uint32_t function, std::size_t slots, unsigned arguments,
+                              std::uint32_t return_slot, std::uint32_t return_block, const Read& read) {
+            const auto base = record_.slot_size;
+            if (record_.size >= record_.capacity || slots > record_.slot_capacity - base || arguments > slots)
+                return false;
+            auto* const values = slots_.get() + base;
+            auto* const flags = initialized_.get() + base;
+            for (unsigned i = 0; i < arguments; ++i) values[i] = read(i);
+            std::fill(values + arguments, values + slots, std::uint64_t{0});
+            std::fill_n(flags, arguments, std::uint8_t{1});
+            std::fill(flags + arguments, flags + slots, std::uint8_t{0});
+            headers_[record_.size++] = FrameHeader{function, 0, return_slot, return_block, base, false, nullptr};
+            record_.slot_size += slots;
+            return true;
+        }
+#endif
+
         // Writes the header of a native frame (tier3::Context::native_frame)
         // whose slots and flags are already at `base` in the arenas, which
         // hold them: the header array grows if it must, the arenas do not.

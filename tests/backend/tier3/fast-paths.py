@@ -59,6 +59,7 @@ with tempfile.TemporaryDirectory() as directory:
         ("recurrence", ["0"], b"scalar suffix table"),
         ("recurrence-dependent", ["0"], None),
         ("recursive-read", ["300"], b"read-only recursion"),
+        ("recursive-inputs", [], b"read-only recursion"),
         ("recursive-write", [], None),
     ):
         image = build(name)
@@ -76,6 +77,9 @@ with tempfile.TemporaryDirectory() as directory:
             compare(image, ["-1"], trap=b"arithmetic")
             for frames in (25, 255, 256, 257):
                 compare(image, args, ["--max-frames", str(frames)])
+        if name == "recursive-inputs":
+            compare(image, ["overflow"], trap=b"arithmetic")
+            compare(image, args, ["--max-frames", "30"])
 
     # Counters that start below zero, in loops hot enough for the default
     # settings: a guard the range pass took out again proves nothing.

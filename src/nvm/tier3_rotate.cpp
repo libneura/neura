@@ -716,6 +716,138 @@ bool thread_branches(Function& f, Counts& counts) {
     return copies != 0;
 }
 
+// `x < lo || x > hi` and `x >= lo && x <= hi` with constants lo <= hi are one comparison: x is between the two exactly
+// when `x - lo`, modulo 2^width, is at most `hi - lo` as an unsigned word. Both tests become that one, where nothing
+// else reads them. Late, so that no other pass has to know the form.
+bool join_ranges(Function& f, Counts& counts) {
+    using lift::Opcode;
+    const auto kind_of = [&](std::uint32_t id) -> std::optional<Opcode> {
+        const auto& in = f.insts[id];
+        if (in.op != Op::Lift || (in.flags & Checked) != 0 || in.operands[0] == in.operands[1]) return std::nullopt;
+        if (in.lifted.op != Opcode::And && in.lifted.op != Opcode::Or) return std::nullopt;
+        return in.lifted.op;
+    };
+    const auto is_const = [&](std::uint32_t v) { return v != none && f.insts[v].op == Op::Const; };
+    // `value op constant`, turned around where the constant comes first.
+    struct Bound {
+        std::uint32_t value = none;
+        std::uint32_t constant = none;
+        Opcode op = Opcode::Less;
+    };
+    const auto bound_of = [&](std::uint32_t id) -> std::optional<Bound> {
+        const auto& in = f.insts[id];
+        if (in.op != Op::Lift || (in.flags & Checked) != 0 || in.lifted.format != lift::FloatType::None) return std::nullopt;
+        const auto mirrored = [](Opcode op) -> std::optional<Opcode> {
+            switch (op) {
+            case Opcode::Less: return Opcode::Greater;
+            case Opcode::LessEqual: return Opcode::GreaterEqual;
+            case Opcode::Greater: return Opcode::Less;
+            case Opcode::GreaterEqual: return Opcode::LessEqual;
+            default: return std::nullopt;
+            }
+        };
+        const auto turned = mirrored(in.lifted.op);
+        if (!turned) return std::nullopt;
+        const bool left = is_const(in.operands[0]);
+        if (left == is_const(in.operands[1])) return std::nullopt;
+        const auto value = in.operands[left ? 1 : 0];
+        const auto& type = f.insts[value].type;
+        // An unsigned comparison reads the whole word, the difference only the width.
+        if (in.lifted.width == 0 || in.lifted.width > 64 || type.type != Type::Int || type.width > in.lifted.width) return std::nullopt;
+        return Bound{value, in.operands[left ? 0 : 1], left ? *turned : in.lifted.op};
+    };
+    std::vector<std::uint32_t> uses;
+    bool any = false;
+    for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+        for (std::size_t at = 0; at < f.blocks[b].insts.size(); ++at) {
+            const auto id = f.blocks[b].insts[at];
+            const auto kind = kind_of(id);
+            if (!kind) continue;
+            const auto x = f.insts[id].operands[0];
+            const auto y = f.insts[id].operands[1];
+            const auto first = bound_of(x);
+            const auto second = bound_of(y);
+            if (!first || !second || first->value != second->value) continue;
+            const auto& lifted = f.insts[x].lifted;
+            if (lifted.width != f.insts[y].lifted.width || lifted.is_signed != f.insts[y].lifted.is_signed) continue;
+            const unsigned w = lifted.width;
+            const auto mask = lift::mask_of(w);
+            // Words in the order of the comparison: a signed one with its sign bit turned over.
+            const auto flip = lifted.is_signed ? std::uint64_t{1} << (w - 1) : 0;
+            const bool either = *kind == Opcode::Or;
+            std::optional<std::uint64_t> low, high;  // the ends of the range, both inside
+            for (const auto& bound : {*first, *second}) {
+                const auto c = (f.insts[bound.constant].imm & mask) ^ flip;
+                const bool below = bound.op == Opcode::Less || bound.op == Opcode::LessEqual;
+                const bool strict = bound.op == Opcode::Less || bound.op == Opcode::Greater;
+                if (below == either) {
+                    // || : x < c starts the range at c. && : x > c starts it after c.
+                    const bool next = either ? !strict : strict;
+                    if (next && c == mask) break;
+                    low = c + (next ? 1 : 0);
+                } else {
+                    const bool before = either ? !strict : strict;
+                    if (before && c == 0) break;
+                    high = c - (before ? 1 : 0);
+                }
+            }
+            if (!low || !high || *low > *high) continue;
+            if (uses.empty()) {
+                uses.assign(f.insts.size(), 0);
+                for (const auto& block : f.blocks) {
+                    for (const auto reader : block.insts) {
+                        const auto& in = f.insts[reader];
+                        for_each_operand(f, in, [&](std::uint32_t v) { ++uses[v]; });
+                        for_each_state_value(f, in.state, [&](std::uint32_t v) { ++uses[v]; });
+                        if (in.guard != none) ++uses[in.guard];
+                    }
+                }
+            }
+            if (uses[x] != 1 || uses[y] != 1) continue;
+
+            const auto add = [&](Inst in) {
+                in.origin_block = f.insts[id].origin_block;
+                in.origin_function = f.insts[id].origin_function;
+                const auto made = static_cast<std::uint32_t>(f.insts.size());
+                f.insts.push_back(std::move(in));
+                uses.push_back(1);
+                auto& insts = f.blocks[b].insts;
+                insts.insert(insts.begin() + static_cast<std::ptrdiff_t>(at), made);
+                ++at;
+                return made;
+            };
+            Inst constant;
+            constant.op = Op::Const;
+            constant.type = {Type::Int, static_cast<std::uint8_t>(w)};
+            constant.imm = *low ^ flip;
+            const auto start = constant.imm == 0 ? none : add(constant);
+            constant.imm = *high - *low;
+            const auto length = add(constant);
+            auto offset = first->value;
+            if (start != none) {
+                Inst difference;
+                difference.op = Op::Lift;
+                difference.lifted.op = Opcode::SubtractWrapping;
+                difference.lifted.width = static_cast<std::uint8_t>(w);
+                difference.type = constant.type;
+                difference.operands[0] = offset;
+                difference.operands[1] = start;
+                offset = add(difference);
+            }
+            auto& test = f.insts[id];
+            test.lifted = {};
+            test.lifted.op = either ? Opcode::Greater : Opcode::LessEqual;
+            test.lifted.width = static_cast<std::uint8_t>(w);
+            test.operands[0] = offset;
+            test.operands[1] = length;
+            ++counts["join.range"];
+            any = true;
+        }
+    }
+    if (any) remove_dead(f, counts);
+    return any;
+}
+
 // A branch on `x || y` or `x && y` whose operands are tests of their own, read by nothing else, becomes a branch on x
 // and, in a new block, one on y:
 //

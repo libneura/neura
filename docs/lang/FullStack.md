@@ -352,7 +352,7 @@ Inside the body, SQL strings and comments do not end a hole or the body.
 | `.Validate(validator: name)` | endpoints | Names a `.Pure` function of the endpoint's parameters, without the context, that returns a `T?` of the endpoint's result type. The server calls it before the body: `nil` lets the body run, and a value is the answer. The browser may call the same function before it sends. |
 | `.Bridge(name: string)` | modules | The same partition for a desktop target: the web side calls through the [desktop bridge](../apps/Desktop.md) instead of HTTP. |
 | `.Sensitive` | classes, fields and values | Rejected at any depth in endpoint parameters or results ([E1041](../diagnostics/E1041.md)). |
-| `.MaxSteps(steps: integer)` | functions, methods | The [per-call step budget](Tags.md#resource-management) on any function. On an endpoint it caps the steps of the application call, including all tasks running during its scope, through a [budgeted scope](../runtime/NVR.md#scheduler-operations-15) (NVR 1.20) instead of the per-call `STEP` section, so a server image keeps its tiers. A per-call limit on a function the endpoint calls still applies; each traps at its own limit. |
+| `.MaxSteps(steps: integer)` | functions, methods | The [per-call step budget](Tags.md#resource-management) on any function. On an endpoint it caps the steps of the application call, including all tasks running during its scope, through a [budgeted scope](../runtime/NVR.md#scheduler-operations-15) (NVR 1.20) instead of the per-call `STEP` section, so the call keeps every tier. A per-call limit on a function the endpoint calls still applies; each traps at its own limit. |
 
 Tag arguments stay literals and qualified names ([Tags](Tags.md#syntax)): a duration is a number of seconds.
 

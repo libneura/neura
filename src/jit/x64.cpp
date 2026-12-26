@@ -641,6 +641,9 @@ void Assembler::sse(std::uint8_t prefix, std::uint8_t opcode, unsigned reg, cons
     encode(e, reg, rm);
 }
 
+void Assembler::pcmpeqb(Xmm to, const XmmRm& from) { sse(0x66, 0x74, to.n, from); }
+void Assembler::pmovmskb(Gpr to, Xmm from) { sse(0x66, 0xD7, to.n, XmmRm(from)); }
+
 void Assembler::movq(Xmm to, Gpr from) { sse(0x66, 0x6E, to.n, Rm(from), true); }
 void Assembler::movq(Gpr to, Xmm from) { sse(0x66, 0x7E, from.n, Rm(to), true); }
 void Assembler::movd(Xmm to, Gpr from) { sse(0x66, 0x6E, to.n, Rm(from)); }

@@ -52,7 +52,8 @@ struct GadgetAdvice {
     std::vector<std::uint32_t> instance;
     // By instance: its input signals, each as the graph wires of its terms.
     // A wire of a dropped neuron is left out.
-    std::vector<std::vector<std::vector<std::uint32_t>>> inputs;
+    using Inputs = std::vector<std::vector<std::uint32_t>>;
+    std::vector<Inputs> inputs;
 };
 
 class Circuit {
@@ -76,13 +77,15 @@ public:
         Gadget& operator=(const Gadget&) = delete;
 
     private:
-        void open(std::vector<Signal> inputs, bool opaque);
+        void open(GadgetAdvice::Inputs inputs, bool opaque);
         Circuit* circuit_;
         bool open_ = false;
     };
 
-    // The advice recorded for the graph finish() returns.
-    GadgetAdvice gadget_advice() const;
+    // The advice recorded for the graph finish() returns. With a finished
+    // temporary, reuse the recording itself for the mapped wire lists.
+    GadgetAdvice gadget_advice() const &;
+    GadgetAdvice gadget_advice() &&;
 
     // A new input lane. Lanes are numbered in the order they are created.
     Signal input();
@@ -124,9 +127,11 @@ private:
         Signal input;
     };
 
-    // An opaque instance keeps its nested neurons. Decide before copying
-    // the input signals of a gadget that will not be recorded.
+    // An opaque instance keeps its nested neurons. Decide before recording
+    // any wires for a nested gadget.
     bool record_instance() const { return recording_ && (open_.empty() || !open_.back().second); }
+
+    GadgetAdvice map_advice(std::vector<GadgetAdvice::Inputs> instances) const;
 
     // Records the instance of the neuron just created.
     void created();
@@ -139,7 +144,7 @@ private:
     // whether each is opaque.
     bool recording_ = false;
     std::vector<std::uint32_t> neuron_instance_;
-    std::vector<std::vector<Signal>> instances_;
+    std::vector<GadgetAdvice::Inputs> instances_;
     std::vector<std::pair<std::uint32_t, bool>> open_;
 };
 

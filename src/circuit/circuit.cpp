@@ -34,6 +34,14 @@ Signal combine(const Signal& a, std::int64_t fa, const Signal& b, std::int64_t f
     return result;
 }
 
+// A recorded input only needs the identities of its contributing wires.
+std::vector<WireId> input_wires(const Signal& signal) {
+    std::vector<WireId> wires;
+    wires.reserve(signal.terms.size());
+    for (const auto& [wire, weight] : signal.terms) wires.push_back(wire);
+    return wires;
+}
+
 } // namespace
 
 Signal operator+(const Signal& left, const Signal& right) { return combine(left, 1, right, 1); }
@@ -45,18 +53,21 @@ Signal operator-(std::int64_t left, const Signal& right) { return Signal::of(lef
 Circuit::Gadget::Gadget(Circuit& circuit, std::initializer_list<const Signal*> inputs, bool opaque)
     : circuit_(&circuit) {
     if (!circuit.record_instance()) return;
-    std::vector<Signal> signals;
+    GadgetAdvice::Inputs signals;
     signals.reserve(inputs.size());
-    for (const auto* input : inputs) signals.push_back(*input);
+    for (const auto* input : inputs) signals.push_back(input_wires(*input));
     open(std::move(signals), opaque);
 }
 
 Circuit::Gadget::Gadget(Circuit& circuit, const std::vector<Signal>& inputs, bool opaque) : circuit_(&circuit) {
     if (!circuit.record_instance()) return;
-    open(inputs, opaque);
+    GadgetAdvice::Inputs signals;
+    signals.reserve(inputs.size());
+    for (const auto& input : inputs) signals.push_back(input_wires(input));
+    open(std::move(signals), opaque);
 }
 
-void Circuit::Gadget::open(std::vector<Signal> inputs, bool opaque) {
+void Circuit::Gadget::open(GadgetAdvice::Inputs inputs, bool opaque) {
     auto& c = *circuit_;
     c.open_.emplace_back(static_cast<std::uint32_t>(c.instances_.size()), opaque);
     c.instances_.push_back(std::move(inputs));
@@ -71,7 +82,12 @@ void Circuit::created() {
     if (recording_) neuron_instance_.push_back(open_.empty() ? nvr::absent : open_.back().first);
 }
 
-GadgetAdvice Circuit::gadget_advice() const {
+GadgetAdvice Circuit::gadget_advice() const & { return map_advice(instances_); }
+
+GadgetAdvice Circuit::gadget_advice() && { return map_advice(std::move(instances_)); }
+
+GadgetAdvice Circuit::map_advice(std::vector<GadgetAdvice::Inputs> instances) const {
+    if (!recording_ || neuron_instance_.size() != neurons_.size()) return {};
     // The neurons and wires of finish().
     std::vector<std::uint8_t> needed(neurons_.size(), 0);
     for (auto wire : outputs_) {
@@ -89,24 +105,23 @@ GadgetAdvice Circuit::gadget_advice() const {
         if (needed[i]) position[i] = inputs_ + kept++;
     }
     GadgetAdvice advice;
-    if (!recording_ || neuron_instance_.size() != neurons_.size()) return advice;
     advice.instance.reserve(kept);
     for (std::size_t i = 0; i < neurons_.size(); ++i) {
         if (needed[i]) advice.instance.push_back(neuron_instance_[i]);
     }
-    advice.inputs.reserve(instances_.size());
-    for (const auto& inputs : instances_) {
-        auto& mapped = advice.inputs.emplace_back();
-        mapped.reserve(inputs.size());
-        for (const auto& signal : inputs) {
-            auto& wires = mapped.emplace_back();
-            wires.reserve(signal.terms.size());
-            for (const auto& [wire, weight] : signal.terms) {
+    // Reuse the recording in place after replay. Some terms name
+    // neurons that finish() discarded and have no graph wire.
+    for (auto& inputs : instances) {
+        for (auto& wires : inputs) {
+            std::size_t count = 0;
+            for (auto wire : wires) {
                 const auto final = (wire & neuron_wire) == 0 ? wire : position[wire & ~neuron_wire];
-                if (final != nvr::absent) wires.push_back(final);
+                if (final != nvr::absent) wires[count++] = final;
             }
+            wires.resize(count);
         }
     }
+    advice.inputs = std::move(instances);
     return advice;
 }
 

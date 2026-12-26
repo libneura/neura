@@ -376,7 +376,7 @@ std::optional<nvr::Block> replay(const nvr::Image& image, const nvr::Block& orig
     }
     block.graph = original.graph;
     graph = std::move(tables.graph_);
-    if (advice) *advice = synth.circuit().gadget_advice();
+    if (advice) *advice = std::move(synth.circuit()).gadget_advice();
     return block;
 }
 

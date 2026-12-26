@@ -1713,6 +1713,33 @@ NEURA_TEST(overflow, elimination_proves_small_float_circuits_and_accepts_nothing
               << " true but not proven\n";
 }
 
+NEURA_TEST(overflow, moving_gadget_advice_preserves_wire_order_and_drops_dead_terms) {
+    backend::Circuit circuit;
+    circuit.record_gadgets();
+    const auto a = circuit.input();
+    const auto b = circuit.input();
+    const auto dead = circuit.relu(a - b);
+    const auto kept = circuit.relu(b - a);
+    const auto mixed = a + dead + 3 * kept;
+    const auto constant = backend::Signal::of(4);
+    {
+        const backend::Circuit::Gadget gadget(circuit, {&mixed, &constant});
+        circuit.output(circuit.relu(kept + b));
+    }
+    {
+        const backend::Circuit::Gadget gadget(circuit, std::vector{dead, kept, b});
+        circuit.output(circuit.relu(a + kept));
+    }
+    const auto graph = circuit.finish();
+    const auto copy = circuit.gadget_advice();
+    const auto moved = std::move(circuit).gadget_advice();
+    check(graph.nodes.size() == 3, "the first neuron was dropped");
+    check(moved.instance == std::vector<std::uint32_t>{nvr::absent, 0, 1}, "the retained neurons' instances");
+    check(moved.inputs == std::vector<backend::GadgetAdvice::Inputs>{{{0, 2}, {}}, {{}, {2}, {1}}},
+          "ordered inputs retain their signal boundaries and use the final wire numbers");
+    check(copy.instance == moved.instance && copy.inputs == moved.inputs, "advice before and after moving");
+}
+
 NEURA_TEST(overflow, advice_finds_proofs_and_never_makes_a_false_one) {
     // The gadget advice the circuit library records only tells the analysis
     // which cut to try first. Small float circuits, their advice, and

@@ -320,6 +320,7 @@ enum Flag : std::uint16_t {
     BoundsProven = 32,   // Element access whose bounds were proved without a guard.
     RefWrite = 64,       // Heap write/append whose target field or element can hold a reference.
     Charged = 128,       // FrameEnter: its call is inlined, so the op stands for the push.
+    FieldInitialized = 256, // StoreField: a dominating check or store proves the bit is already set.
 };
 
 struct Inst {

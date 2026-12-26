@@ -1,0 +1,61 @@
+// Remainders by 1 and shifts by the width or more, with an operand that
+// becomes a constant where the callee is inlined, for the tier 3 tests of
+// operations with a constant (tests/backend/tier3_pass_tests.cpp). The first
+// argument names the operation, the second the number of rounds. A shift is
+// by 0 until its last round.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+let ConstantOperands = module:program.Entry (
+    let rest = func(value: int32, by: int32) -> int32 {
+        return value % by;
+    };
+
+    let rest_unsigned = func(value: uint32, by: uint32) -> uint32 {
+        return value % by;
+    };
+
+    let left = func(value: int32, count: int64) -> int32 {
+        return value << count;
+    };
+
+    let right = func(value: int32, count: int64) -> int32 {
+        return value >> count;
+    };
+
+    let remainders = func(rounds: int32) -> int32 {
+        let total = 0;
+        for (let i = 0; i < rounds; i = i + 1) {
+            total = (total + rest(i - 5, 1) + (rest_unsigned(i as uint32, 1) as int32) + 3) % 1009;
+        }
+        return total;
+    };
+
+    let shifted = func(rounds: int32, wide: bool, to_left: bool) -> int32 {
+        let total = 0;
+        for (let i = 0; i < rounds; i = i + 1) {
+            let value = i + 1;
+            if (i + 1 < rounds) {
+                value = left(value, 0) + right(value, 0);
+            } else if (wide) {
+                // The low 32 bits of the count are 0.
+                value = if (to_left) left(value, 4294967296) else right(value, 4294967296);
+            } else {
+                value = if (to_left) left(value, 32) else right(value, 32);
+            }
+            total = (total + value) % 1009;
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let rounds = result.value_or<int32>(int32s.parse(args[1]), 0);
+        let total = if (args[0] == "remainder") remainders(rounds)
+            else shifted(rounds, args[0] == "wide-left" || args[0] == "wide-right",
+            args[0] == "left" || args[0] == "wide-left");
+        console.println("constant-operands {}", total);
+        return program.ExitCode.Ok;
+    };
+);

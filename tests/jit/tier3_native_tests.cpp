@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -31,6 +32,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #ifndef _WIN32
@@ -1207,6 +1209,77 @@ NEURA_TEST(jit, tier_3_a_text_and_a_run_of_appends_count_the_most_cells) {
             check_equal(live, std::uint64_t{run ? 8U : 9U}, label + ": the live cells");
             check_equal(most, check_peak ? live : 0, label + ": the most live cells");
         }
+    }
+}
+
+// The entry of `handle`, a handle of the first page, as native code reads it.
+static std::uint64_t first_page_entry(const nvm::Heap& heap, std::uint64_t handle) {
+    using H = nvm::Heap;
+    const auto* page = reinterpret_cast<const unsigned char*>(heap.handle_table()->pages[0]);
+    std::uintptr_t entry;
+    std::memcpy(&entry, page + H::page_entries_offset(), sizeof(entry));
+    std::memcpy(&entry, reinterpret_cast<const unsigned char*>(entry) + handle * sizeof(entry), sizeof(entry));
+    return entry;
+}
+
+// Two or more appends in a row to one list add their cells to the live ones at
+// once, and raise the most cells there were with them (Function::check_peak).
+NEURA_TEST(jit, tier_3_appends_in_a_row_count_the_most_cells) {
+    if (!native_runs()) return;
+    using H = nvm::Heap;
+    for (const bool check_peak : {false, true}) {
+        Builder b(2);
+        b.f.check_peak = check_peak;
+        const auto list = b.value(0, t3::Op::EntryLoad, 64, 0);
+        b.f.insts[list].type = b.f.slot_types[0] = {t3::Type::Ptr, 0};
+        const auto value = b.value(0, t3::Op::EntryLoad, 64, 1);
+        const auto counter = b.value(0, t3::Op::EntryCounter, 64);
+        t3::Inst jump;
+        jump.op = t3::Op::Jump;
+        b.add(0, jump);
+        nvr::Exit exit;
+        exit.operation = nvr::StateOp::AppendElement;
+        b.f.exits.push_back(&exit);
+        const auto state = b.state(counter, 0);
+        for (int i = 0; i < 3; ++i) {
+            t3::Inst append;
+            append.op = t3::Op::Append;
+            append.flags = t3::Effect;
+            append.imm = 8;
+            append.aux = 0;
+            append.state = state;
+            append.operands[0] = counter;
+            append.operands[1] = list;
+            append.operands[2] = value;
+            b.add(1, append);
+        }
+        t3::Inst leave;
+        leave.op = t3::Op::Leave;
+        leave.operands[0] = counter;
+        leave.imm = 9;
+        b.add(1, leave);
+        check_equal(jit::native::generate(b.f, true).code.append_runs, 1U, "the appends are one run");
+        const auto compiled = compile(std::move(b.f));
+        check(compiled.program != nullptr, "the appends compile: " + compiled.failure);
+
+        H heap;
+        const auto bag = heap.create_collection(nvm::EntryKind::List, 0, nvm::ElementWidth::W8, {});
+        for (int i = 0; i < 3; ++i) heap.append(heap.find(bag), 0);
+        for (int i = 0; i < 3; ++i) heap.remove(heap.find(bag), 0);
+        // The run's three cells just fit.
+        std::uint64_t live = 4, peak = 4, next = 7, most = 0;
+        t3::Context context;
+        context.old_gen_dirty = heap.old_gen_dirty_ptr();
+        context.fast_allocation = 1;
+        context.live_cells = &live;
+        context.peak_cells = &peak;
+        context.most_cells = &most;
+        context.next_collection = &next;
+        const auto result = run_with_context(context, *compiled.program, {first_page_entry(heap, bag), 5});
+        const std::string label = check_peak ? "checked" : "unchecked";
+        check(result.left_at == 9 && context.fast_appends == 3 && heap.length(heap.find(bag)) == 3 && live == 7,
+              label + ": the appends ran inline");
+        check_equal(most, std::uint64_t{check_peak ? 7U : 0U}, label + ": the most live cells");
     }
 }
 
@@ -2417,6 +2490,95 @@ NEURA_TEST(jit, tier_3_gathers_match_the_bit_by_bit_definition) {
     }
     check(failures == 0, "every gather gives its lanes: " + first);
     check(cases > 2000, "the shapes ran");
+}
+
+// NEURA_TIER3_CPU=baseline leaves out what the code would take from the
+// processor, and unset takes AVX where the processor has it. The setting is
+// read once in a process, so this test runs itself again for each.
+NEURA_TEST(jit, tier_3_the_baseline_setting_leaves_the_processors_features_out) {
+#if defined(__linux__) && defined(__x86_64__)
+    if (!native_runs()) return;
+    constexpr const char* name = "tier_3_the_baseline_setting_leaves_the_processors_features_out";
+    constexpr const char* marker = "NEURA_TEST_CPU_SETTING";
+    if (const char* setting = std::getenv(marker)) {
+        const bool baseline = std::string_view(setting) == "baseline";
+        __builtin_cpu_init();
+        const bool avx = !baseline && __builtin_cpu_supports("avx") != 0;
+        const bool bmi = !baseline && __builtin_cpu_supports("bmi") != 0 && __builtin_cpu_supports("bmi2") != 0;
+        check_equal(jit::native::features().avx, avx, "AVX");
+        check_equal(jit::native::features().bmi, bmi, "BMI1 and BMI2");
+        // a + b with a in the frame state after it, so that the sum cannot
+        // take the register of a: vaddsd with AVX, a move and addsd without.
+        Builder b(3);
+        const auto real = [&](std::uint32_t id) { b.f.insts[id].type = {t3::Type::F64, 64}; return id; };
+        const auto x = real(b.value(0, t3::Op::EntryLoad, 64, 0));
+        const auto y = real(b.value(0, t3::Op::EntryLoad, 64, 1));
+        const auto c = b.value(0, t3::Op::EntryCounter, 64, 0);
+        t3::Inst jump;
+        jump.op = t3::Op::Jump;
+        b.add(0, jump);
+        const auto lifted = [&](Opcode op, std::uint32_t first, std::uint32_t second) {
+            t3::Inst in;
+            in.op = t3::Op::Lift;
+            in.type = {t3::Type::F64, 64};
+            in.lifted.op = op;
+            in.lifted.width = 64;
+            in.lifted.format = lift::FloatType::Binary64;
+            in.operands[0] = first;
+            in.operands[1] = second;
+            return b.add(1, in);
+        };
+        const auto sum = lifted(Opcode::FloatAdd, x, y);
+        const auto product = lifted(Opcode::FloatMultiply, sum, x);
+        const auto last = lifted(Opcode::FloatSubtract, product, sum);
+        const auto c1 = b.value(1, t3::Op::CounterAdd, 64, 1, c);
+        t3::Inst back;
+        back.op = t3::Op::WriteBack;
+        back.flags = t3::Effect;
+        back.state = b.state(c1, 3);
+        b.f.states[back.state].slots[0] = {t3::StateSlot::Kind::Value, sum};
+        b.f.states[back.state].slots[1] = {t3::StateSlot::Kind::Value, product};
+        b.f.states[back.state].slots[2] = {t3::StateSlot::Kind::Value, last};
+        b.add(1, back);
+        t3::Inst leave;
+        leave.op = t3::Op::Leave;
+        leave.operands[0] = c1;
+        leave.imm = 9;
+        b.add(1, leave);
+        const auto compiled = compile(std::move(b.f));
+        check(compiled.program != nullptr, "the function compiles: " + compiled.failure);
+        // VEX in two bytes (C5), then R.vvvv.L.pp with pp = F2, then the
+        // opcode of an addition, a multiplication or a subtraction.
+        unsigned found = 0;
+        for (std::size_t i = 0; i + 2 < compiled.bytes.size(); ++i) {
+            const auto opcode = compiled.bytes[i + 2];
+            found += compiled.bytes[i] == 0xC5 && (compiled.bytes[i + 1] & 7U) == 3 &&
+                     (opcode == 0x58 || opcode == 0x59 || opcode == 0x5C);
+        }
+        check(avx ? found != 0 : found == 0, "three-operand floats in the code: " + std::to_string(found));
+        const auto word = [](double value) { return std::bit_cast<std::uint64_t>(value); };
+        const auto fake = run(*compiled.program, {word(1.5), word(2.25), 0});
+        check_equal(fake.slots[0], word(3.75), "the sum");
+        check_equal(fake.slots[1], word(5.625), "the product");
+        check_equal(fake.slots[2], word(1.875), "the difference");
+        return;
+    }
+    const auto source = environment.source_dir.string();
+    for (const auto* setting : {"unset", "baseline"}) {
+        const auto child = ::fork();
+        check(child >= 0, "fork");
+        if (child == 0) {
+            if (std::string_view(setting) == "unset") ::unsetenv("NEURA_TIER3_CPU");
+            else ::setenv("NEURA_TIER3_CPU", setting, 1);
+            ::setenv(marker, setting, 1);
+            ::execl("/proc/self/exe", "neura_backend_tests", "jit", source.c_str(), name, static_cast<char*>(nullptr));
+            ::_exit(127);
+        }
+        int status = 0;
+        check(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+              std::string("NEURA_TIER3_CPU ") + setting);
+    }
+#endif
 }
 
 NEURA_TEST(jit, tier_3_code_is_the_same_for_the_same_ir) {

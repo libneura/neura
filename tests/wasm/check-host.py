@@ -52,6 +52,7 @@ def make_fixtures(neura, wasm, work):
         'clock': HERE / 'clock.nra',
         'roots': HERE / 'roots.nra',
         'taskRoots': HERE / 'task-roots.nra',
+        'textSnapshot': HERE / 'text-snapshot.nra',
         'guardedSlot': HERE / 'guarded-slot.nvra',
         'stateBounds': HERE / 'state-bounds.nra',
         'regions': ROOT / 'tests/backend/programs/array-regions.nra',

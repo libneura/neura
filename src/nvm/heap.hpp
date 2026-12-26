@@ -839,6 +839,27 @@ public:
         return store_new(&item->head);
     }
 
+    // A large text's final block can hold its snapshot across a collection.
+    // No pooled block, handle or page is reserved during the check. A failed
+    // check or handle reservation releases the unpublished block.
+    template <class Check>
+    std::uint64_t create_large_text(std::uint32_t type, std::string_view bytes, Check check) {
+        const auto size = inline_bytes(bytes.size(), ElementWidth::W1);
+        if (size <= Blocks::largest) throw std::logic_error("expected an unpooled text block");
+        std::unique_ptr<void, decltype(&std::free)> block(detail::allocate_unpooled(size), &std::free);
+        auto* item = new (block.get()) ArrayEntry{};
+        item->head = {EntryKind::Text, inline_flag, ElementWidth::W1, ElementWidth::W1, type, bytes.size()};
+        item->data = reinterpret_cast<unsigned char*>(item + 1);
+        std::memcpy(item->data, bytes.data(), bytes.size());
+        check();
+        reserve_handle();
+        if (blocks_.reserve_enabled_) ++blocks_.stats_.large_blocks;
+        ++text_counters_.allocations;
+        text_counters_.bytes_copied += item->head.count;
+        block.release();
+        return store_new(&item->head);
+    }
+
     // A text entry of `total` bytes holding `parts` in order, the sum of
     // whose sizes is `total`: one block of the final length, each part's
     // bytes copied once into place (ConcatText, NVR 1.9). The parts may be

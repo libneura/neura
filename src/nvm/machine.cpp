@@ -6555,6 +6555,29 @@ private:
         return insert_allocation(heap_.create_text(kind, type_index, bytes), cells);
     }
 
+    // A validated view into the heap. The source can die at this very
+    // allocation, so take the copy before a possible collection without
+    // adding the source to the root set.
+    std::uint64_t copy_text(std::uint32_t type, std::string_view bytes) {
+        const auto cells = Heap::text_cells(bytes.size());
+        if (cells <= next_collection_ - std::min(live_cells_, next_collection_)) {
+            return allocate_text(EntryKind::Text, type, bytes);
+        }
+        auto text = Heap::Builder::text(EntryKind::Text, type);
+        if (bytes.size() <= Heap::allocator_largest()) {
+            text.append(bytes);
+            return allocate(std::move(text));
+        }
+        if (bytes.size() > max_text_bytes) fault(TrapKind::InvalidText, "text exceeds the int32 byte length limit");
+        if (heap_.last_handle() >= limits_.max_handles) fault(TrapKind::HandleLimit);
+        // Keep the same builder boundary for the collector. A text builder
+        // has no outgoing edges, regardless of where its bytes are held.
+        const auto handle = heap_.create_large_text(type, bytes, [&] {
+            ensure_heap_cells(cells, "allocation of ", {}, &text);
+        });
+        return insert_allocation(handle, cells);
+    }
+
     // As allocate(), for an object with all its fields. The roots name the
     // references among them.
     std::uint64_t allocate_object(std::uint32_t layout, std::span<const std::uint64_t> fields,
@@ -22421,43 +22444,21 @@ private:
                 fault(TrapKind::InvalidText, "text slice endpoints must be on UTF-8 boundaries");
             }
             const auto bytes = source.substr(static_cast<std::size_t>(start), static_cast<std::size_t>(end - start));
-            // If this fits before the next collection, copy straight into
-            // the result. Otherwise keep the original collector roots and
-            // accounting: the source need not survive this exit.
-            const auto cells = Heap::text_cells(bytes.size());
-            if (live_cells_ <= next_collection_ && cells <= next_collection_ - live_cells_)
-                return allocate_text(EntryKind::Text, types[0].type, bytes);
-            auto text = Heap::Builder::text(EntryKind::Text, types[0].type);
-            text.append(bytes);
-            return allocate(std::move(text));
+            return copy_text(types[0].type, bytes);
         }
         case nvr::StateOp::TextFromUtf8: {
             const auto source = typed_entry(args[0], types[0].type);
             const auto text_type = image_.layouts[exit.immediate].fields[1];
             bool valid = heap_.length(source) <= max_text_bytes;
             std::uint64_t handle = 0;
-            // Bytes kept one to an element are checked where they are and,
-            // if the text fits before the next collection, copied straight
-            // into it (as TextSlice does). Otherwise the text is built
-            // outside the heap first, which keeps the collector's roots and
-            // accounting: the source need not survive this exit.
+            // When the source holds bytes, validate them once, in place.
             const auto elements = heap_.elements(source);
-            bool direct = false;
             if (elements.width == ElementWidth::W1) {
-                std::string_view bytes(static_cast<const char*>(elements.data), valid ? elements.length : 0);
-                if (valid && !nvr::valid_utf8(bytes)) {
-                    valid = false;
-                    bytes = {};
-                }
-                const auto cells = Heap::text_cells(bytes.size());
-                if (live_cells_ <= next_collection_ && cells <= next_collection_ - live_cells_) {
-                    handle = allocate_text(EntryKind::Text, text_type, bytes);
-                    direct = true;
-                }
-            }
-            if (!direct) {
+                const std::string_view bytes(static_cast<const char*>(elements.data), valid ? elements.length : 0);
+                valid = valid && nvr::valid_utf8(bytes);
+                handle = copy_text(text_type, valid ? bytes : std::string_view{});
+            } else {
                 auto text = Heap::Builder::text(EntryKind::Text, text_type);
-                valid = heap_.length(source) <= max_text_bytes;
                 if (valid) {
                     text.append_elements(heap_, source);
                     valid = nvr::valid_utf8(text.bytes());

@@ -27,6 +27,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <climits>
@@ -45,6 +46,12 @@
 #include <vector>
 
 namespace {
+
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define NEURA_LEASE_TESTS_ASAN 1
+#endif
+#endif
 
 using namespace std::chrono_literals;
 namespace sql = neura::sql;
@@ -453,13 +460,20 @@ struct Client {
     Answer begin_with(std::int64_t lease, sql::Isolation isolation, bool durable) {
         return call(SqlOperation::BeginWith, {bits(lease), bits(static_cast<int>(isolation)), bits(durable)});
     }
-    Answer batch(std::int64_t lease, const std::vector<std::string>& statements, bool commit) {
-        HostValue texts, counts;
+    // `parameter` is the only parameter of the second statement.
+    Answer batch(std::int64_t lease, const std::vector<std::string>& statements, bool commit,
+                 const std::string* parameter = nullptr) {
+        HostValue texts, counts, kinds, words, parameters;
         for (const auto& statement : statements) {
+            counts.elements.push_back(bits(parameter && texts.elements.size() == 1));
             texts.elements.push_back(text(statement));
-            counts.elements.push_back(bits(0));
         }
-        return call(SqlOperation::ExecuteBatch, {bits(lease), texts, counts, {}, {}, {}, {}, bits(commit)});
+        if (parameter) {
+            kinds.bytes.push_back(static_cast<char>(nvm::sql_kind::text));
+            words.elements.push_back(bits(0));
+            parameters.elements.push_back(text(*parameter));
+        }
+        return call(SqlOperation::ExecuteBatch, {bits(lease), texts, counts, kinds, words, parameters, {}, bits(commit)});
     }
     Answer commit(std::int64_t lease) { return call(SqlOperation::Commit, {bits(lease)}); }
     Answer rollback(std::int64_t lease) { return call(SqlOperation::Rollback, {bits(lease)}); }
@@ -1400,8 +1414,14 @@ void test_batches(Fixture& f) {
             // A large statement waits for the answers of the statements
             // before it, not for what begins the transaction.
             const std::string filler = " /* " + std::string(20000, 'x') + " */";
-            for (const auto& [large, waits] : {std::pair{std::vector{first + filler, std::string("SELECT 1")}, 0},
-                                               std::pair{std::vector{first, "SELECT 1" + filler, "SELECT 2" + filler}, 2}}) {
+            struct Large {
+                std::vector<std::string> statements;
+                int waits;
+                const std::string* parameter = nullptr;
+            };
+            for (const auto& [large, waits, parameter] : {Large{{first + filler, "SELECT 1"}, 0},
+                                                          Large{{first, "SELECT 1" + filler, "SELECT 2" + filler}, 2},
+                                                          Large{{first, "SELECT length($1::text)", "SELECT 2"}, 1, &filler}}) {
                 clear();
                 f.next_lease_is_clean("before a large statement" + end);
                 f.relay.take_trips();
@@ -1409,7 +1429,7 @@ void test_batches(Fixture& f) {
                     Client client(f.engine, false);
                     const auto lease = client.acquire(wait);
                     check(client.begin(lease).ok, "begin");
-                    check(client.batch(lease, large, commit).ok, "a batch with a large statement" + end);
+                    check(client.batch(lease, large, commit, parameter).ok, "a batch with a large statement" + end);
                     check(client.commit(lease).ok == !commit, "a commit after a large statement" + end);
                     check(client.release(lease).ok, "release");
                 }
@@ -1768,8 +1788,6 @@ void test_answers_to_a_commit(Fixture& f) {
     clear();
 }
 
-// Statements that take long to send, behind one that answers at length or
-// does not answer.
 // The most memory the process held while `run` ran, beyond what it held
 // before, in MiB. Without Linux's resettable mark, only what is new.
 long memory_taken(const std::function<void()>& run) {
@@ -1807,15 +1825,28 @@ void test_memory_of_batches(Fixture& f) {
     const auto padded = [](const std::string& statement, std::size_t bytes) {
         return statement + " /* " + std::string(bytes, 'x') + " */";
     };
-    std::vector<std::pair<std::string, std::vector<std::string>>> batches;
-    batches.reserve(3);
-    auto& large = batches.emplace_back("large statements behind many rows", std::vector{rows(5000)}).second;
+    // The limits, in MiB, are for what malloc hands out again at once, which
+    // the address sanitizer's does not.
+#if defined(__SANITIZE_ADDRESS__) || defined(NEURA_LEASE_TESTS_ASAN)
+    constexpr long few = 100, some = 100;
+#else
+    constexpr long few = 16, some = 35;
+#endif
+    struct Batch {
+        std::string name;
+        long limit;
+        std::vector<std::string> statements;
+    };
+    std::vector<Batch> batches{{"large statements behind many rows", 100, {rows(5000)}},
+                               {"large statements with many rows each", few, {}},
+                               {"small statements behind many rows", some, {rows(5000)}}};
+    auto& large = batches[0].statements;
     for (int i = 0; i < 10; ++i) large.push_back(padded("SELECT 1", 900000));
-    auto& each = batches.emplace_back("large statements with many rows each", std::vector<std::string>{}).second;
+    auto& each = batches[1].statements;
     for (int i = 0; i < 10; ++i) each.push_back(padded(rows(500), 900000));
-    auto& small = batches.emplace_back("small statements behind many rows", std::vector{rows(5000)}).second;
+    auto& small = batches[2].statements;
     for (int i = 0; i < 2000; ++i) small.push_back(padded("SELECT 1", 6000));
-    for (const auto& [name, statements] : batches) {
+    for (const auto& [name, limit, statements] : batches) {
         std::string counts = "ok 0";
         for (std::size_t i = 1; i < statements.size(); ++i) counts += ",0";
         for (const bool commit : {false, true}) {
@@ -1828,11 +1859,12 @@ void test_memory_of_batches(Fixture& f) {
                 client.release(lease);
             });
             std::cout << "   " << name << ": " << taken << " MiB" << std::endl;
-            check(taken < 100, name + " take " + std::to_string(taken) + " MiB");
+            check(taken < limit, name + " take " + std::to_string(taken) + " MiB");
         }
     }
 }
 
+// Statements that take long to send, behind one that does not answer.
 void test_large_batches(Fixture& f) {
     std::vector<std::string> statements{""};
     for (int i = 0; i < 10; ++i) statements.push_back("SELECT 1 /* " + std::string(900000, 'x') + " */");
@@ -2322,8 +2354,11 @@ int main(int argc, char** argv) try {
         {"concurrent leases", test_concurrent_leases},
         {"a connection outlasts the request that began it", test_a_connection_outlasts_the_request_that_began_it},
     };
+    const char* only = std::getenv("ONLY");
+    check(!only || std::ranges::any_of(tests, [&](const auto& test) { return std::string_view(test.first) == only; }),
+          std::string("no test is called ") + (only ? only : ""));
     for (const auto& [name, test] : tests) {
-        if (std::getenv("ONLY") && std::string_view(name) != std::getenv("ONLY")) continue;
+        if (only && std::string_view(name) != only) continue;
         std::cout << "-- " << name << std::endl;
         test(fixture);
         fixture.relay.disarm();

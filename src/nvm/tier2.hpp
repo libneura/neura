@@ -3,6 +3,7 @@
 #include "lift/lowered_block.hpp"
 #include "nvr/image.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -280,6 +281,18 @@ struct Region {
 // the length and version reads of such a collection; the operations that
 // allocate, append or remove on one are not (a program runs them as helpers).
 bool inline_state_operation(const nvr::Exit& exit);
+
+// Whether every slot that `entry` of the function program `program` reads is
+// initialized in the frame and fits its width (Region::slot_widths): what the
+// dispatcher checks before it enters the program there, at tier 2 and in
+// native code.
+inline bool entry_reads_hold(const Region& program, const Region::Entry& entry, const std::uint64_t* slots,
+                             const std::uint8_t* initialized) {
+    return std::ranges::all_of(entry.reads, [&](const std::uint32_t slot) {
+        const auto width = program.slot_widths[slot];
+        return initialized[slot] != 0 && (width >= 64 || (slots[slot] >> width) == 0);
+    });
+}
 
 // How tier 1 runs a block, as region formation needs it.
 struct BlockForm {

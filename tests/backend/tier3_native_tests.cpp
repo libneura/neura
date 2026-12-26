@@ -17,6 +17,7 @@
 #include "nvm/tier3.hpp"
 #include "nvm/tier3_frame_liveness.hpp"
 
+#include <algorithm>
 #include <cfenv>
 #include <cstdlib>
 #include <fstream>
@@ -1025,6 +1026,94 @@ NEURA_TEST(tier3, a_slot_the_step_of_an_inlined_call_writes_is_kept_for_the_call
     }
     check(written != 0, "a caller has a slot that is dead at the call and live after it");
     check(rejected != 0, "the verifier rejects a state without such a slot");
+}
+
+// The verifier's rule for a slot that a caller omits, at every caller of every
+// chain of states: with three frames each caller is asked about its own
+// callee, every word of a callee's result counts as written by the return,
+// and the slot after the last word does not.
+NEURA_TEST(tier3, a_caller_in_a_chain_omits_only_what_its_own_callees_return_leaves_dead) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "call-chains.nra"});
+    const std::vector<std::string> arguments{"12"};
+    nvm::TierCache cache(image, machine_options());
+    const auto adjust = [](nvm::RunLimits& limits) { limits.profile = false; };
+    for (int i = 0; i < 3; ++i) compare(image, cache, "call-chains", arguments, adjust);
+    const auto whole = run_at(image, 0, nullptr, arguments, adjust).result;
+    check(whole.completed, "the program completes");
+    for (std::uint64_t steps = 1; steps <= whole.steps + 1; ++steps) {
+        compare(image, cache, "call-chains with " + std::to_string(steps) + " steps", arguments, [&](nvm::RunLimits& limits) {
+            adjust(limits);
+            limits.max_steps = steps;
+        });
+    }
+    if (!machine_code_runs() || !t3::passes_enabled() || t3::verify_enabled() || nvm::tier_check_enabled() ||
+        nvm::tier_shadow_enabled() || std::getenv("NEURA_TIER3_TEST_FULL_FRAMES") != nullptr) {
+        return;
+    }
+    const auto refuses = [&](const t3::Function& ir) {
+        return std::ranges::any_of(t3::verify(image, ir), [](const std::string& violation) {
+            return violation.ends_with("omits a caller's scalar that is needed where its callee returns");
+        });
+    };
+    std::size_t outer = 0;  // slots needed in a caller whose callee has an inlined callee itself
+    std::size_t later = 0;  // omitted slots of a result's second and later words
+    std::size_t past = 0;   // needed slots right after a result
+    for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+        const auto resolved = cache.program(function, std::uint64_t{1} << 40);
+        if (!resolved.region) continue;
+        const auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
+        if (!code || !code->function_entry) continue;
+        const auto& ir = code->function_entry->ir;
+        const auto violations = t3::verify(image, ir);
+        check(violations.empty(), "function " + std::to_string(function) + ": " + (violations.empty() ? "" : violations.front()));
+        std::vector<bool> seen(ir.states.size());
+        for (const auto& block : ir.blocks) {
+            for (const auto id : block.insts) {
+                bool innermost = true;
+                for (auto s = ir.insts[id].state; s != t3::none && ir.states[s].caller != t3::none; s = ir.states[s].caller) {
+                    const auto& child = ir.states[s];
+                    const bool nested = !innermost;
+                    innermost = false;
+                    const auto width = static_cast<std::uint32_t>(1 + image.functions[child.function].more_results.size());
+                    if (seen[s] || width == 1) continue;
+                    seen[s] = true;
+                    const auto& caller = ir.states[child.caller];
+                    const t3::detail::FrameLiveness liveness(image, caller.function);
+                    for (std::uint32_t slot = 0; slot < caller.slots.size(); ++slot) {
+                        if (!liveness.dead_scalar(caller.block, slot)) continue;
+                        const bool live = !liveness.dead_scalar(child.return_block, slot);
+                        const bool result = slot >= child.return_slot && slot - child.return_slot < width;
+                        const auto label = "state " + std::to_string(child.caller) + " of function " +
+                                           std::to_string(function) + " without slot " + std::to_string(slot);
+                        auto without = ir;
+                        without.states[child.caller].slots[slot] = {t3::StateSlot::Kind::Dead, 0};
+                        without.states[child.caller].flags[slot] = {};
+                        check_equal(refuses(without), live && !result, label);
+                        if (live && result && slot != child.return_slot) ++later;
+                        if (!live || result) continue;
+                        if (nested) ++outer;
+                        if (slot < width) continue;
+                        // The result moved to end right before the slot, in
+                        // every state called from this one. The state no
+                        // longer omits the words it had there, so that only
+                        // the slot can be refused.
+                        for (auto& state : without.states) {
+                            if (state.caller == child.caller) state.return_slot = slot - width;
+                        }
+                        auto& words = without.states[child.caller].slots;
+                        std::fill_n(words.begin() + child.return_slot, width, t3::StateSlot{});
+                        check(refuses(without), label + ", which follows the result");
+                        words[slot] = {};
+                        check(!refuses(without), label + ", named after the result");
+                        ++past;
+                    }
+                }
+            }
+        }
+    }
+    check(outer != 0, "a caller two calls out has a slot that only its own callee's return needs");
+    check(later != 0, "a caller has a live second word of a result");
+    check(past != 0, "a caller has a needed slot after a result");
 }
 
 } // namespace neura::testing

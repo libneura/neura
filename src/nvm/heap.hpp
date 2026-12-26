@@ -888,8 +888,8 @@ public:
     // Fast non-throwing inline-pool allocation of a text or bytes entry when
     // the handle page and pool block are already available; returns 0 without
     // modifying the heap otherwise.
-    std::uint64_t try_fast_create_text(EntryKind kind, std::uint32_t type, std::size_t length,
-                                       unsigned char*& out_data) noexcept {
+    NEURA_HEAP_INLINE std::uint64_t try_fast_create_text(EntryKind kind, std::uint32_t type, std::size_t length,
+                                                         unsigned char*& out_data) noexcept {
         const auto bytes = sizeof(ArrayEntry) + length;
         if (bytes < length) return 0;
         const auto h = blocks_.native.last + 1;
@@ -985,11 +985,24 @@ public:
     // Where native code adds to the counters: entries, then bytes.
     std::uint64_t* native_text_counters() noexcept { return &text_counters_.allocations; }
 
-    // Releases every handle above `keep_through` and restores the watermark
-    // to `keep_through`. Caller must ensure no aliases, identities, or
-    // in-flight background collections exist and handles 1..keep_through are
-    // immutable baseline entries.
-    void reset_above(std::uint64_t keep_through, TextCounters baseline) noexcept {
+    // The last page can contain both permanent entries and entries
+    // made by the run. Save its subtotal along with the handle, so that
+    // resetting the page need not read every temporary entry's header.
+    struct Watermark {
+        std::uint64_t last = 0;
+        std::uint64_t counts = 0;
+    };
+    Watermark watermark() const noexcept {
+        const auto last = blocks_.native.last;
+        const auto page = static_cast<std::size_t>(last >> page_bits);
+        return {last, page < pages_.size() && pages_[page] ? pages_[page]->counts : 0};
+    }
+
+    // Release every handle assigned since the watermark. The entries
+    // through it must be unchanged, with no aliases, identities or
+    // background collections in flight.
+    void reset_above(Watermark kept, TextCounters baseline) noexcept {
+        const auto keep_through = kept.last;
         const auto last = blocks_.native.last;
         const auto keep_page = static_cast<std::size_t>(keep_through >> page_bits);
         const auto last_page = static_cast<std::size_t>(last >> page_bits);
@@ -1004,20 +1017,32 @@ public:
                 }
                 const std::size_t begin = page == keep_page ? static_cast<std::size_t>((keep_through & page_mask) + 1) : 0;
                 const std::size_t end = page == last_page ? static_cast<std::size_t>((last & page_mask) + 1) : page_size;
+#ifndef NEURA_WASM_RUNTIME
+                stored->marks.fill(0);
+                stored->marked = 0;
+                // As in sweep_page_unread, only a list can own a second
+                // block on a regular page. Tracked pages also need their
+                // charge adjusted for each entry.
+                if (Blocks::pooled && !stored->irregular && !widened_array_ && !track_gc_writes_) {
+                    for (std::size_t index = begin; index < end; ++index) {
+                        auto* item = stored->entries[index];
+                        if (item && !freed.add_entry(item)) {
+                            dispose(item, [&](void* block, std::size_t bytes) { freed.add(block, bytes); });
+                        }
+                    }
+                    std::fill(stored->entries + begin, stored->entries + end, nullptr);
+                    stored->counts = page == keep_page ? kept.counts : 0;
+                    continue;
+                }
+#endif
                 for (std::size_t index = begin; index < end; ++index) {
                     if (auto* item = stored->entries[index]) {
-#ifndef NEURA_WASM_RUNTIME
                         if (track_gc_writes_) stored->forget(item);
-#endif
                         stored->leave(item);
                         dispose(std::exchange(stored->entries[index], nullptr),
                                 [&](void* block, std::size_t bytes) { freed.add(block, bytes); });
                     }
                 }
-#ifndef NEURA_WASM_RUNTIME
-                stored->marks.fill(0);
-                stored->marked = 0;
-#endif
             }
             blocks_.native.last = keep_through;
         }

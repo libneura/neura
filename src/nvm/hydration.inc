@@ -92,13 +92,13 @@ std::string Execution::suspend_ui(std::size_t limit) {
     out.put(1);
     out.put(s.steps_);
     out.put(s.sequence_);
-    out.put(s.initial_handles_);
+    out.put(s.initial_heap_.last);
     out.put(s.heap_.last_handle());
     out.put(s.heap_.last_identity());
     // Constant handles and the empty argv are reconstructed by start().
     s.heap_.for_each([&](std::uint64_t handle, Heap::Ref ref) {
         check_ui(!s.heap_.retained_storage(handle));
-        if (handle <= s.initial_handles_) {
+        if (handle <= s.initial_heap_.last) {
             check_ui(!s.heap_.identity(ref));
             return;
         }
@@ -193,7 +193,7 @@ void Execution::resume_ui(std::string_view bytes) try {
     s.start();
     s.steps_ = in.take(std::min<std::uint64_t>(s.limits_.max_steps, 10'000'000));
     s.sequence_ = in.take(s.steps_);
-    check_ui(s.sequence_ && in.take() == s.initial_handles_);
+    check_ui(s.sequence_ && in.take() == s.initial_heap_.last);
     auto& heap = s.heap_;
     const auto last = in.take(std::min(s.limits_.max_handles, ui_cells));
     check_ui(last >= heap.last_handle());
@@ -356,7 +356,7 @@ void Execution::resume_ui(std::string_view bytes) try {
         const auto type = heap.type(ref);
         if (heap.kind(ref) == EntryKind::Object) {
             // Constants came from start(), not the continuation.
-            if (h > s.initial_handles_) check_ui(layouts.allows(type, heap.in_region(ref)));
+            if (h > s.initial_heap_.last) check_ui(layouts.allows(type, heap.in_region(ref)));
             const auto& fields = s.image_.layouts[type].fields;
             for (std::uint32_t i = 0; i < fields.size(); ++i)
                 if (heap.initialized(ref, i)) validate(fields[i], heap.field(ref, i));

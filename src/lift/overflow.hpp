@@ -111,11 +111,11 @@ struct OverflowProof {
 // after checking every intermediate. The lift library tries the cheaper
 // pass first and refines only when it is not enough.
 //
-// `work`, when given, bounds the case analysis: each node it evaluates for
-// one assignment costs one unit, taken from *work. A node whose sources keep
-// their values from the previous assignment is not evaluated again, and an
-// enumeration the analysis has already made is not made again, so neither
-// costs anything. When it runs out, the proof stops as `exhausted`. The
+// `work`, when given, bounds the case analysis in scalar evaluation units.
+// Each node costs one unit per assignment, except when no variable it
+// depends on has advanced. A repeated enumeration found in the cache is
+// free. Batched and scalar evaluations charge the same units. When the
+// allowance runs out, the proof stops as `exhausted`. The
 // bound changes only whether an answer is found, never which: a proof found
 // within it is the proof found without.
 //

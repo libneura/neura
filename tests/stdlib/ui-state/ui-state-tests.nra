@@ -11,6 +11,12 @@ let counter_view = html(count: int32, on_add: func(ui.ClickEvent) -> void) {
     <button type="button" on:click={on_add}>{count}</button>
 };
 
+let detail_view = html(label: string, count: int32, detail: string, advance: func(ui.ClickEvent) -> void,
+    open: func(ui.ClickEvent) -> void) {
+    <button type="button" data-label={label} on:click={advance}>{count}</button>
+    <button type="button" on:click(once)={open}>{detail}</button>
+};
+
 let panel_view = html(title: string, child: ui.View) {
     <section><h1>{title}</h1>{child}</section>
 };
@@ -538,6 +544,66 @@ let UiStateTests = module (
         test.assert_equal_string("nodes 8, listeners 2, templates 3, queued 0", root.host_stats().to_string());
         root.close();
         test.assert_equal_string("nodes 0, listeners 0, templates 0, queued 0", root.host_stats().to_string());
+    };
+
+    // A refused value at the end of a leaf keeps the earlier text and listener.
+    // A listener delivered once stays removed through both text and attribute changes.
+    export let test_leaf_values_and_listeners = func() -> void {
+        let host = new model.Host();
+        host.reconcile_commits();
+        let step = new ui.State<int32>(0);
+        let seen: List<string> = new;
+        let failures: List<string> = new;
+        let child = ui.component<int32>(step, new func(n: int32) -> ui.View {
+            let detail = n.to_string();
+            if (n == 2) {
+                while (detail.byte_length <= 1048576) {
+                    detail += detail;
+                }
+            }
+            // Retry the refused text with a valid detail and a changed attribute.
+            // All three changes must still be sent.
+            last count = if (n == 3) 2 else n;
+            return detail_view(if (n < 3) "old" else "new", count, detail, new func(event: ui.ClickEvent) {
+                seen.append(n.to_string());
+                step.set(seen.length as int32);
+            }, new func(event: ui.ClickEvent) {
+                test.assert_equal_int32(1, n);
+            });
+        });
+        let top = ui.component<int32>(new ui.State<int32>(0), new func(n: int32) -> ui.View =>
+            panel_view("Parts", ui.slot(child)));
+        let root = mounted(host, "#app", top);
+        root.on_render_failure(new func(failure: ui.RenderFailure) {
+            match (failure) {
+                ui.RenderFailure.Invalid(diagnostic) => {
+                    failures.append(diagnostic.kind.to_string());
+                },
+                ui.RenderFailure.Fault(_) => {
+                    failures.append("fault");
+                },
+            }
+        });
+        host.clear_log();
+        test.assert(host.dispatch_click(root, 1, click()));
+        root.run();
+        test.assert_equal_string("commit 2 on root 1: 1 render, 2 operations", host.log[0]);
+        test.assert(host.dispatch_click(root, 2, click()));
+        root.run();
+        test.assert(host.dispatch_click(root, 1, click()));
+        root.run();
+        test.assert_equal_string("LimitExceeded", join(failures));
+        host.clear_log();
+        test.assert(host.dispatch_click(root, 1, click()));
+        root.run();
+        test.assert_equal_string("0; 1; 1", join(seen));
+        test.assert_equal_string("commit 4 on root 1: 1 render, 3 operations", host.log[0]);
+        test.assert_equal_bool(false, host.dispatch_click(root, 2, click()));
+        test.assert(host.dispatch_click(root, 1, click()));
+        root.run();
+        test.assert_equal_string("0; 1; 1; 3", join(seen));
+        test.assert_equal_bool(false, host.dispatch_click(root, 2, click()));
+        root.close();
     };
 
     // A refused child commit keeps the mounted tree; the next valid render of the child converges to it.

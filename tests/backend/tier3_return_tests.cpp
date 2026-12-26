@@ -728,7 +728,8 @@ NEURA_TEST(tier3, a_clock_read_in_native_code_keeps_values_and_counts) {
 // interval after the last, and a deadline or a cancellation ends the run there.
 NEURA_TEST(tier3, native_code_reads_a_requests_clock_where_the_interpreter_does) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "clock-reads.nra"});
-    for (const auto& arguments : std::vector<Arguments>{{"pressure", "3000"}, {"kernels", "3000"}, {"uneven", "3000"}, {"five", "3000"}}) {
+    for (const auto& arguments : std::vector<Arguments>{{"pressure", "3000"}, {"kernels", "3000"}, {"helpers", "700"},
+                                                        {"uneven", "3000"}, {"five", "3000"}}) {
         Pair pair(image);
         for (int i = 0; i < 3; ++i) pair.compare(named(arguments), arguments);
         const auto watched = [&](std::uint8_t tier, nvm::TierCache* cache, auto... rest) {
@@ -756,7 +757,7 @@ NEURA_TEST(tier3, native_code_reads_a_requests_clock_where_the_interpreter_does)
             check(pair.counts().clock_reads > 0, label + ": native code reads the clock");
         }
         // The interval is met but for the steps of one kernel call.
-        const std::uint64_t kernel = arguments[0] == "kernels" ? 4 : 0;
+        const std::uint64_t kernel = arguments[0] == "kernels" || arguments[0] == "helpers" ? 4 : 0;
         for (std::size_t i = 1; i < native.reads.size(); ++i) {
             check(native.reads[i] <= native.reads[i - 1] + interval + kernel, label + ": reading " + std::to_string(i) + " is late");
         }

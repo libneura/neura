@@ -1,9 +1,9 @@
 // Loops that run long enough for a request's clock to be read in them
 // (State::tier3_native_renew_room): one with more running integers and floats
-// than the machine has registers and no call, one with inline kernels, which
-// make steps of their own, one with turns of different lengths and one with
-// turns of five steps. The first
-// argument picks the loop, the second its turns.
+// than the machine has registers and no call, two with kernels (inline and
+// by a helper) which make steps of their own, one with turns of different
+// lengths and one with turns of five steps. The first argument picks the
+// loop, the second its turns.
 // tests/backend/tier3_return_tests.cpp runs it.
 import Std.Core.Int32 as int32s;
 import Std.Core.Result as result;
@@ -110,6 +110,17 @@ let Tier3ClockReads = module:program.Entry (
         return total.to_string();
     };
 
+    // Parsing the 48 bytes charges four steps in a helper. Each call is
+    // short, but together they consume a part of each clock interval.
+    let helpers = func(turns: int32) -> string {
+        let text = "000000000000000000000000000000000000000000000123";
+        let total: int32 = 0;
+        for (let i = 0; i < turns; i++) {
+            total += result.value_or<int32>(int32s.parse(text), 0);
+        }
+        return total.to_string();
+    };
+
     let uneven = func(turns: int32) -> string {
         let total: int64 = 1;
         for (let i = 0; i < turns; i++) {
@@ -147,6 +158,8 @@ let Tier3ClockReads = module:program.Entry (
             console.print_line(kernels(turns));
         } else if (args[0] == "five") {
             console.print_line(five(turns));
+        } else if (args[0] == "helpers") {
+            console.print_line(helpers(turns));
         } else {
             console.print_line(uneven(turns));
         }

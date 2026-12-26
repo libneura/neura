@@ -179,7 +179,18 @@
     // without inline kernels, where K does not change, compares C + P with it;
     // one of a function with them, C + (K - context.K) + P.
     void tier3_room(tier3::Context& context) {
-        const auto left = limits_.max_steps - std::min(steps_, limits_.max_steps);
+        // The allowance counts blocks. A kernel run by a state helper
+        // advances steps_ without advancing C or K. Deduct those steps
+        // from the time until a request's next clock reading too.
+        auto end = limits_.max_steps;
+        if (limits_.request_cancelled) {
+            auto due = request_check_at_;
+            if (tier3_tasks_ && request_read_ahead_) {
+                due = request_ahead_at_ + std::min<std::uint64_t>(tier3::clock_interval, UINT64_MAX - request_ahead_at_);
+            }
+            end = std::min(end, due);
+        }
+        const auto left = end - std::min(steps_, end);
         const auto base = context.flushed - std::min(context.K, context.flushed);
         if (tier3_tasks_) {
             namespace packed = tier3::packed;

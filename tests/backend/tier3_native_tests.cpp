@@ -231,6 +231,18 @@ NEURA_TEST(tier3, a_count_kept_on_one_path_of_a_loop_matches_tier_0) {
     sweep(image, "counts", {"4"});
 }
 
+NEURA_TEST(tier3, machine_code_of_programs_whose_paths_decide_later_branches_matches_tier_0) {
+    // Joined ranges and split tests in machine code: a branch on flags and
+    // the blocks of a split test, with every value and at the step limits.
+    const auto image = build_program({backend_dir(environment) / "tier3" / "branch-threading.nra"});
+    for (const auto* mode : {"both", "either", "order", "digits", "ends", "ranges", "range-steps", "fail"}) {
+        nvm::TierCache cache(image, machine_options());
+        compare(image, cache, std::string("branch-threading ") + mode, {mode, "9"});
+        if (machine_code_runs()) check(cache.statistics().native.steps > 0, std::string(mode) + " ran as machine code");
+        if (std::string_view(mode) != "ranges") sweep(image, std::string("branch-threading ") + mode, {mode, "9"});
+    }
+}
+
 NEURA_TEST(tier3, an_entry_loads_every_slot_before_another_value_is_spilled_there) {
     // Two variables change places after the loop. The unit that enters at
     // the loop head loads both from the frame, under register pressure.

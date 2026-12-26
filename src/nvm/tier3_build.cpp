@@ -365,6 +365,8 @@ std::optional<TextKernelKind> inline_text_kernel(const nvr::Image& image, const 
 // Most (assigned slot, flag) entries all frame states of a function may hold.
 constexpr std::uint64_t max_state_entries = std::uint64_t{1} << 23;
 constexpr std::size_t max_instructions = std::size_t{1} << 21;
+// At most one MiB per builder for indexed block-entry values.
+constexpr std::size_t max_dense_entries = std::size_t{1} << 18;
 
 class Builder {
 public:
@@ -736,6 +738,13 @@ private:
         }
         def_.resize(f_->blocks.size());
         start_.resize(f_->blocks.size());
+        // Frame states read values and flags for every assigned slot,
+        // plus the counters. Keep temporaries and large graphs sparse.
+        const auto width = static_cast<std::uint64_t>(slots_) * 2 + 2;
+        if (f_->blocks.size() <= max_dense_entries / width) {
+            start_stride_ = static_cast<std::uint32_t>(width);
+            dense_start_.assign(start_stride_ * f_->blocks.size(), none);
+        }
         incomplete_.resize(f_->blocks.size());
         phis_.resize(f_->blocks.size());
         entry_insts_.resize(f_->blocks.size());
@@ -793,7 +802,11 @@ private:
     // The value of `var` at the start of `block`.
     std::uint32_t read_start(std::uint32_t var, std::uint32_t block) {
         if (!error_.empty()) return 0;
-        if (const auto it = start_[block].find(var); it != start_[block].end()) return it->second;
+        // Neither fixed storage nor map references move when a recursive
+        // read publishes another phi before visiting its predecessors.
+        auto& cached = var < start_stride_ ? dense_start_[start_stride_ * block + var]
+                                           : start_[block].try_emplace(var, none).first->second;
+        if (cached != none) return cached;
         std::uint32_t value = 0;
         const auto& b = f_->blocks[block];
         if (b.entry != none) {
@@ -805,10 +818,10 @@ private:
             value = read(var, b.preds[0]);
         } else {
             value = new_phi(var, block);
-            start_[block][var] = value;
+            cached = value;
             add_phi_operands(var, value, block);
         }
-        start_[block][var] = value;
+        cached = value;
         return value;
     }
 
@@ -828,7 +841,7 @@ private:
     }
 
     void add_phi_operands(std::uint32_t var, std::uint32_t phi, std::uint32_t block) {
-        const auto preds = f_->blocks[block].preds;
+        const auto& preds = f_->blocks[block].preds;
         for (std::size_t i = 0; i < preds.size(); ++i) {
             const auto value = read(var, preds[i]);
             f_->extras[f_->insts[phi].extra + i] = value;
@@ -2948,6 +2961,8 @@ private:
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> tests_;
     std::vector<std::map<std::uint32_t, std::uint32_t>> def_;
     std::vector<std::map<std::uint32_t, std::uint32_t>> start_;
+    std::uint32_t start_stride_ = 0;
+    std::vector<std::uint32_t> dense_start_;
     std::vector<std::vector<std::pair<std::uint32_t, std::uint32_t>>> incomplete_;
     std::vector<std::vector<std::uint32_t>> phis_;
     std::vector<std::vector<std::uint32_t>> entry_insts_;

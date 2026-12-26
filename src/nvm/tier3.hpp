@@ -293,7 +293,7 @@ enum class FastOpKind : std::uint8_t {
     TextSlice = 1,
     IntText = 2,
     ConcatText = 3,
-    AllocEmptyCollection = 4,
+    AllocCollection = 4,
     ConstructText = 5,
     TextFromUtf8 = 6,
 };

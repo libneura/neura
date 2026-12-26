@@ -1949,6 +1949,31 @@ void test_large_batches(Fixture& f) {
         check_equal(answer.outcome(), "error 4 invalid data value (SQLSTATE 22012)", "an error while a batch is sent");
         check_equal(answer.failed, 0, "an error while a batch is sent: the index");
     }
+    // The time runs out, or the request is cancelled, while the last statement
+    // is still being sent: COMMIT was not, so the outcome is known.
+    const std::string last = "INSERT INTO lease_log VALUES ('last') /* " + std::string(12 << 20, 'x') + " */";
+    for (const bool cancelled : {false, true}) {
+        const auto what = std::string("a batch that is ") + (cancelled ? "cancelled" : "out of time") + " in its last statement";
+        f.next_lease_is_clean("before " + what);
+        f.relay.arm(Fault::Stall, "BEGIN ISOLATION LEVEL READ COMMITTED");
+        {
+            Client client(f.engine, false, cancelled ? 60s : 500ms);
+            const auto lease = client.acquire(for_transaction);
+            check(client.begin_with(lease, sql::Isolation::ReadCommitted, false).ok, what + ": begin");
+            std::thread waker([&] {
+                std::this_thread::sleep_for(300ms);
+                if (cancelled) client.session.cancel();
+            });
+            const auto answer = client.batch(lease, {last}, true);
+            waker.join();
+            check(answer.code == (cancelled ? host_error::cancelled : host_error::timed_out), what + ": " + answer.outcome());
+            check_equal(answer.failed, -1, what + ": the index");
+        }
+        check(f.relay.fired(), what + ": the fault was used");
+        f.relay.disarm();
+        f.next_lease_is_clean(what);
+        check_equal(f.observe("SELECT count(*)::text FROM lease_log WHERE v = 'last'"), "ok 0", what + ": the rows");
+    }
     // A row above the bound, before and behind the end of what is sent.
     for (const bool commit : {false, true}) {
         Client client(f.direct, false);

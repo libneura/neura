@@ -6633,7 +6633,15 @@ private:
             fault(TrapKind::HandleLimit);
         }
         const auto cells = Heap::text_cells(bytes.size());
-        ensure_heap_cells(cells, "allocation of ", temporary_roots);
+        if (allocates_quietly(cells)) {
+            unsigned char* data = nullptr;
+            if (const auto handle = heap_.try_fast_create_text(kind, type_index, bytes.size(), data)) {
+                if (!bytes.empty()) std::memcpy(data, bytes.data(), bytes.size());
+                return insert_allocation(handle, cells);
+            }
+        } else {
+            ensure_heap_cells(cells, "allocation of ", temporary_roots);
+        }
         return insert_allocation(heap_.create_text(kind, type_index, bytes), cells);
     }
 

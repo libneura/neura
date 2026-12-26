@@ -2347,6 +2347,20 @@ def test_record_replay(args, image):
                                 capture_output=True, text=True, timeout=60)
         check(result.returncode == 0, f"replay without a host: {result.returncode} {result.stderr}")
 
+    # The client has the whole answer to a HEAD before the program has written
+    # its stream, and closes: the program still runs to its end.
+    shutil.rmtree(directory, ignore_errors=True)
+    directory.mkdir()
+    host = Host(args, image, "--record-dir", str(directory), "--no-startup-check", "--ready-workers", "0")
+    try:
+        status, _, _ = request(host.port, "HEAD", "/stream?3")
+        check(status == 200, f"a recorded HEAD: {status}")
+    finally:
+        host.stop()
+    traces = list(directory.glob("*.trace"))
+    check(len(traces) == 1, f"one trace of a HEAD: {traces}")
+    check("ended abnormally" not in host.stderr(), f"the worker of a HEAD: {host.stderr()}")
+
     # A request without a body does not ask the host for one: over HTTP/2 its
     # head has ended the stream, and its length is known as well.
     for method, path, body, reads in (("GET", "/hello", None, False), ("POST", "/echo", None, False),

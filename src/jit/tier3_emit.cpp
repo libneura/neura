@@ -4594,14 +4594,14 @@ private:
                step.arguments <= 4 && inline_text(ia);
     }
 
-    // AllocEmptyCollection (FastOpKind) of a list inline: the fast op's
+    // AllocCollection (FastOpKind) of a list inline: the fast op's
     // work, done as an inline AllocObject does it (one cell, within the
     // small-object allowance) and writing what
-    // Heap::try_fast_create_empty_collection writes. Otherwise `miss`
+    // Heap::try_fast_create_collection writes. Otherwise `miss`
     // before anything is written, and the call decides. A concurrent
     // variant's allocations need the dirty flag: those keep the call.
     bool inline_empty_list(const mir::InstAllocation& ia, const Step& step) const {
-        return (step.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::AllocEmptyCollection) &&
+        return (step.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::AllocCollection) &&
                step.arguments == 0 && ((step.imm >> 40) & 1U) != 0 && ia.temps_gpr.size() >= 4 &&
                !t3::concurrent_variant(f_.variant) && H::list_entry_bytes() <= H::allocator_largest();
     }

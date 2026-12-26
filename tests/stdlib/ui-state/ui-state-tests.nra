@@ -847,4 +847,51 @@ let UiStateTests = module (
             + "  {\"op\":\"setText\",\"id\":10,\"value\":\"7\"}", join(host.log));
         root.close();
     };
+
+    // A keyed component can move without expanding its enclosing fragment.
+    // Mixing a plain child into the next render needs the whole view again.
+    export let test_keyed_component_then_plain_child = func() -> void {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last first = new ui.State<int32>(0);
+        last left = ui.component<int32>(first, new func(value: int32) -> ui.View => moved_row_view("a", value));
+        last right = ui.component<int32>(new ui.State<int32>(1), new func(value: int32) -> ui.View =>
+            moved_row_view("b", value));
+        last keys: List<string> = new;
+        keys.append("a");
+        keys.append("b");
+        keys.append("c");
+        last order = new ui.State<frozen.FrozenList<int32>>(frozen.of<int32>(0, 1));
+        last top = ui.component<frozen.FrozenList<int32>>(order, new func(ids: frozen.FrozenList<int32>) -> ui.View {
+            last views: List<ui.View> = new;
+            views.append(ui.slot(left));
+            views.append(ui.slot(right));
+            views.append(moved_row_view("c", 2));
+            return moved_rows_view(ids, keys, views);
+        });
+        last root = mounted(host, "#app", top);
+        host.clear_log();
+        root.post(1, top, false, new func() {
+            order.set(frozen.of<int32>(1, 0));
+        });
+        root.run();
+        root.post(2, top, false, new func() {
+            order.set(frozen.of<int32>(1, 2, 0));
+        });
+        root.run();
+        root.post(3, top, false, new func() {
+            first.set(9);
+        });
+        root.run();
+        test.assert_equal_string("commit 2 on root 1: 1 render, 1 operations; "
+            + "  {\"op\":\"move\",\"id\":5,\"parent\":1,\"before\":2}; "
+            + "commit 3 on root 1: 1 render, 4 operations; "
+            + "  {\"op\":\"element\",\"id\":8,\"parent\":1,\"before\":2,\"name\":\"li\",\"svg\":false}; "
+            + "  {\"op\":\"element\",\"id\":9,\"parent\":8,\"before\":null,\"name\":\"span\",\"svg\":false}; "
+            + "  {\"op\":\"text\",\"id\":10,\"parent\":9,\"before\":null,\"value\":\"2\"}; "
+            + "  {\"op\":\"attribute\",\"id\":9,\"name\":\"data-key\",\"value\":\"c\"}; "
+            + "commit 4 on root 1: 1 render, 1 operations; "
+            + "  {\"op\":\"setText\",\"id\":4,\"value\":\"9\"}", join(host.log));
+        root.close();
+    };
 );

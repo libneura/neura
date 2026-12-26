@@ -944,7 +944,7 @@ export let Reconcile = module (
                     if (items.base != nil && position != items.changed as int64) {
                         state.fresh = false;
                     }
-                    expand_view(item.view, key + "k" + item.key.byte_length.to_string() + ":" + item.key, pass, state,
+                    expand_view(item.full_view(), key + "k" + item.key.byte_length.to_string() + ":" + item.key, pass, state,
                         out);
                     state.fresh = fresh;
                     position += 1;
@@ -1033,7 +1033,7 @@ export let Reconcile = module (
             if (original == nil || original.ordered.length != count || old.children.length != count) {
                 return nil;
             }
-            last shape = original.ordered[0].view;
+            last shape = original.ordered[0].full_view();
             last fragment = template(shape.descriptor).fragments[shape.fragment as int];
             if (fragment.nodes.length != 1 || fragment.nodes[0].kind != 1 ||
                 fragment.slots.length != 1 || fragment.slots[0].kind != "child") {
@@ -1056,11 +1056,11 @@ export let Reconcile = module (
                     return nil;
                 }
                 last at = child.position;
-                if (at < 0 || at >= count || item.view.fragment != fragment_id || (item.slot as ui.View).owner != nil) {
+                if (at < 0 || at >= count || item.fragment != fragment_id || (item.slot as ui.View).owner != nil) {
                     return nil;
                 }
                 last prior = before[at];
-                if (prior.direct !== child || prior.key != item.key || prior.view.fragment != fragment_id) {
+                if (prior.direct !== child || prior.key != item.key || prior.fragment != fragment_id) {
                     return nil;
                 }
                 order.append(children[at]);
@@ -1191,7 +1191,7 @@ export let Reconcile = module (
             passes += 1;
             last plan = new Plan();
             plan.pass = passes;
-            expand_view(next.view, key.slice(0, key.byte_length - 2), passes, state, plan.tree);
+            expand_view(next.full_view(), key.slice(0, key.byte_length - 2), passes, state, plan.tree);
             if (state.refusal != nil) {
                 plan.diagnostic = state.refusal;
                 return plan;

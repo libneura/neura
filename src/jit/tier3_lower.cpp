@@ -2146,6 +2146,7 @@ private:
         }
         case Op::StoreField: {
             step.kind = Kind::StoreField;
+            step.initialized = (in.flags & t3::FieldInitialized) != 0;
             step.index = in.aux;
             step.ref_write = (in.flags & t3::RefWrite) != 0;
             auto& inst = emit(std::move(step));

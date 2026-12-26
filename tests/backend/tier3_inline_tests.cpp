@@ -134,6 +134,28 @@ std::uint64_t deoptimizations(const nvm::NativeCounts& n) {
 
 // --- Against tier 0 ----------------------------------------------------------------
 
+NEURA_TEST(tier3, shared_caller_inlines_a_late_callee_with_a_cold_sibling) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "warming-calls.nra"}, {}, false);
+    const auto caller = function_named(image, "accumulate");
+    const auto step = function_named(image, "step");
+    const auto negative = function_named(image, "negative");
+    nvm::TierCache cache(image, inline_options(1));
+    compare_with_tier_0(image, cache, "first run", {});
+    const auto* first = native_ir(cache, caller);
+    check(first && !inlines(*first, step), "the first build precedes the late call");
+    // Such a build waits until it is small against the steps already taken.
+    cache.note_run_steps(std::uint64_t{1} << 32);
+    compare_with_tier_0(image, cache, "shared run", {});
+    const auto* next = native_ir(cache, caller);
+    check(next && next != first && inlines(*next, step), "a shared caller picked up the late callee");
+    check(!inlines(*next, negative), "the cold sibling stayed a call");
+    compare_with_tier_0(image, cache, "overflow in the inlined callee", {"overflow"});
+    compare_with_tier_0(image, cache, "first use of the cold sibling", {"negative"});
+    check(native_ir(cache, caller) == next, "settling the cold sibling did not trigger a second rebuild");
+    check(!inlines(*first, step), "the original code remains valid");
+}
+
 NEURA_TEST(tier3, traps_inside_inlined_callees_match_tier_0_at_every_step_limit) {
     if (!programs_run()) return;
     const auto image = inline_image(environment);

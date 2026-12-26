@@ -944,8 +944,9 @@ struct Program {
 
     // Calls the first inlining pass left because the callee's Tier 2 program
     // was not settled: the callee, and the function whose body has the call.
-    // Only the cache's publication path reads or writes this metadata,
-    // under its mutex. The IR and machine code of both versions stay live.
+    // The list is immutable after publication. The IR and machine code of
+    // both versions stay live. The attempt flag is set under the
+    // cache's mutex, and read without it to skip a revisit.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> pending_callees;
     // The graph as the inliner left it, before any pass. A second build whose
     // graph is of the same shape has inlined nothing more and is not finished.
@@ -954,7 +955,7 @@ struct Program {
         std::size_t values = 0, blocks = 0, states = 0;
         bool operator==(const InlinedShape&) const = default;
     } inlined_shape;
-    mutable bool rebuild_attempted = false;
+    mutable std::atomic<bool> rebuild_attempted = false;
     // Whether a call left out of this code runs often after all
     // (TierCache::retire_call_exits), and a rebuild without such exits was
     // tried. Under the cache's mutex.

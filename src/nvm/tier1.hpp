@@ -393,6 +393,18 @@ public:
     const nvr::Image& image() const { return image_; }
     // A number for a run that uses the cache, from 1.
     std::uint64_t next_run() { return runs_.fetch_add(1, std::memory_order_relaxed) + 1; }
+    // The steps of a run that ended. Used only for native compilation policy.
+    void note_run_steps(std::uint64_t steps) { ended_run_steps_.fetch_add(steps, std::memory_order_relaxed); }
+    // Whether a caller of `operations` operations can be compiled again before
+    // all calls that it waits for have settled. How often a run makes those
+    // calls is not counted. So such builds wait until all of them together
+    // are small against the steps that the runs have already taken: about a
+    // tenth of their time, whatever the program does afterwards.
+    static constexpr std::uint64_t steps_per_rebuilt_operation = 65536;
+    bool pays_for_early_rebuild(std::uint64_t operations) const {
+        return early_rebuilt_operations_.load(std::memory_order_relaxed) + operations <=
+               ended_run_steps_.load(std::memory_order_relaxed) / steps_per_rebuilt_operation;
+    }
     const nvr::TypeSystem& type_system() const { return types_; }
     const std::vector<char>& proven_transfers() const { return proven_transfers_; }
     bool has_aggregates() const { return has_aggregates_; }
@@ -794,6 +806,9 @@ private:
     std::vector<NativeWaiting> native_waiting_;
     // An approximate sum used only for native compilation policy. Under the mutex.
     std::uint64_t entry_activity(std::uint32_t function) const;
+    // Whether a caller that kept calls of `pending` can be compiled again though
+    // some of them have not settled. Under the mutex.
+    bool settled_in_part(const std::vector<std::pair<std::uint32_t, std::uint32_t>>& pending, std::uint32_t root);
     std::vector<std::unique_ptr<tier3::Program>> native_owned_;
     // Under mutex_: by function, the loops whose preflights failed too often
     // in some run, in the order they did, and by program and variant the code
@@ -835,6 +850,9 @@ private:
     std::chrono::steady_clock::duration hint_spent_{};
     TierStatistics statistics_;
     std::atomic<std::uint64_t> runs_ = 0;
+    std::atomic<std::uint64_t> ended_run_steps_ = 0;
+    // The operations of all callers compiled again early. Written under the mutex.
+    std::atomic<std::uint64_t> early_rebuilt_operations_ = 0;
     void note_passes(const std::map<std::string, std::uint64_t>& pass_counts);
 };
 

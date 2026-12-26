@@ -2946,6 +2946,32 @@ NEURA_TEST(tier3, heap_checks_are_numbered_removed_and_hoisted) {
     in_each_mode([&] { heap_checks_are_numbered_removed_and_hoisted(environment); });
 }
 
+NEURA_TEST(tier3, an_append_to_an_alias_rechecks_the_source_length_and_version) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "append-alias.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        const auto distinct = same_as_tier_0(image, cache, "distinct lists", {});
+        check_equal(distinct.output, std::string("3840\n"), "copied into growing lists");
+        std::size_t guards = 0;
+        for (const auto* ir : native_functions(image, cache)) {
+            for (const auto& [name, count] : ir->pass_counts) {
+                if (name == "licm.list_disjoint") guards += count;
+            }
+        }
+        check(guards >= 2, "both list loops guard distinct handles");
+        const auto extended = same_as_tier_0(image, cache, "growing source", {"extend"});
+        check_equal(extended.output, std::string("3840\n128\n"), "the indexed loop sees each append");
+        const auto after_extend = cache.statistics().native;
+        check_equal(after_extend.loop_preflight_backoffs, std::uint64_t{1}, "the repeated alias backs off once");
+        const auto copied = same_as_tier_0(image, cache, "changed iterator", {"copy"});
+        check(!copied.result.completed && copied.result.trap.kind == nvm::TrapKind::Program &&
+                  copied.result.trap.reason == 5,
+              "the iterator detects the append to its own list");
+        check(cache.statistics().native.guards > after_extend.guards, "the iterator fails its guard before trapping");
+        same_as_tier_0(image, cache, "distinct lists after backoff", {});
+    });
+}
+
 // --- The verifier on heap operations --------------------------------------------------------
 
 NEURA_TEST(tier3, the_verifier_rejects_pointers_where_they_must_not_be) {

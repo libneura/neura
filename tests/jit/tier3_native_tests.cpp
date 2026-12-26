@@ -2371,6 +2371,54 @@ NEURA_TEST(jit, tier_3_a_complement_and_a_mask_are_one_operation_when_nothing_el
     }
 }
 
+NEURA_TEST(jit, tier_3_each_check_keeps_every_recovery_name_and_one_use_per_register) {
+    if (!native_runs()) return;
+    Builder b(6);
+    const auto x = b.value(0, t3::Op::EntryLoad, 64, 0);
+    const auto y = b.value(0, t3::Op::EntryLoad, 64, 1);
+    const auto c = b.value(0, t3::Op::EntryCounter, 64);
+    t3::Inst jump;
+    jump.op = t3::Op::Jump;
+    b.add(0, jump);
+    const auto alias = b.value(1, t3::Op::Mask, 64, 64, x);
+    const auto constant = b.value(1, t3::Op::Const, 64, 37);
+    // The mask and x share a register. Name the mask first and change
+    // the first register at the next check so use indices must be local.
+    for (std::uint32_t i = 0; i < 2; ++i) {
+        t3::Inst budget;
+        budget.op = t3::Op::Budget;
+        budget.operands[0] = c;
+        budget.imm = i + 1;
+        budget.flags = t3::Checked;
+        budget.state = b.state(c, i);
+        const std::uint32_t names[] = {i ? y : alias, x, alias, y, constant, constant};
+        auto& slots = b.f.states[budget.state].slots;
+        for (std::size_t j = 0; j < slots.size(); ++j) slots[j] = {t3::StateSlot::Kind::Value, names[j]};
+        b.add(1, budget);
+    }
+    t3::Inst leave;
+    leave.op = t3::Op::Leave;
+    leave.operands[0] = c;
+    leave.imm = 2;
+    b.add(1, leave);
+    const auto lowered = jit::native::lower(b.f, {0});
+    for (const auto& inst : lowered.function.blocks[1].insts) {
+        const auto& step = lowered.steps[inst.opcode];
+        if (step.kind != jit::native::Kind::Budget) continue;
+        check(inst.state_uses.size() == 2 && step.state_values.size() == 3 && step.state_constants.size() == 1,
+              "record each register, name and constant once per check");
+    }
+    const auto compiled = compile(std::move(b.f));
+    check(compiled.program != nullptr, "the two checks compile: " + compiled.failure);
+    for (std::uint32_t room = 0; room < 2; ++room) {
+        const auto fake = run(*compiled.program, {101, 203, 0, 0, 0, 0}, room);
+        check_equal(fake.deopt_state, room, "the first check without room deoptimizes");
+        check(fake.deopt_values.at(x) == 101 && fake.deopt_values.at(alias) == 101 &&
+                  fake.deopt_values.at(y) == 203 && fake.deopt_values.at(constant) == 37,
+              "both checks recover the two names for x, y and the constant");
+    }
+}
+
 NEURA_TEST(jit, tier_3_recovery_only_entry_loads_stay_in_the_frame_until_a_loop_deoptimizes) {
     if (!native_runs()) return;
     for (const bool data_use : {false, true}) {

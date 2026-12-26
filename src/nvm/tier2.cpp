@@ -168,8 +168,8 @@ public:
         fold_completes();
         hoist_constants();
         // The entry check that every slot register fits its type. A
-        // function program checks every initialized slot of the frame at
-        // each dispatcher entry instead (Region::slot_widths).
+        // function program checks the slots that the entry reads at each
+        // dispatcher entry instead (entry_reads_hold).
         for (std::uint32_t r = 0; r < region_.slots.size() && !region_.program; ++r) {
             if (slot_widths_[r] < 64) region_.entry_canonical.emplace_back(r, slot_widths_[r]);
         }

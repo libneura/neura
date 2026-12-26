@@ -1441,7 +1441,7 @@
         // in the default floating-point environment.
         bool refuse = (entered.uses_float || code.ir.uses_float) && !float_default;
         refuse = refuse || (tier3_native_ && code.machine && selected.address == nullptr);
-        refuse = refuse || !entry_reads_hold(entered, entry, frame.slots, frame.initialized);
+        refuse = refuse || !tier2::entry_reads_hold(entered, entry, frame.slots, frame.initialized);
         // The machine code of a function program's entry 0 takes the
         // initialized flag of every slot but a parameter as 0, as a call
         // leaves the callee's frame (jit/tier3_lower.cpp, simplify_phis).

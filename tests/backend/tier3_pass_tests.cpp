@@ -749,6 +749,53 @@ NEURA_TEST(tier3, an_op_whose_constant_only_resembles_one_that_changes_nothing_s
     }
 }
 
+NEURA_TEST(tier3, comparing_one_integer_value_to_itself_folds_but_floats_keep_their_nan_test) {
+    for (const bool sign : {false, true}) {
+        Straight s(2, 32);
+        auto& ir = s.ir;
+        const auto x = s.entry.slot[0];
+        const auto y = s.entry.slot[1];
+        std::vector<std::pair<std::uint32_t, std::uint64_t>> folded;
+        for (const auto op : {Opcode::Equal, Opcode::LessEqual, Opcode::GreaterEqual}) {
+            folded.emplace_back(ir.lift(s.body, op, sign, x, x), 1);
+        }
+        for (const auto op : {Opcode::NotEqual, Opcode::Less, Opcode::Greater, Opcode::BitXor, Opcode::SubtractWrapping}) {
+            folded.emplace_back(ir.lift(s.body, op, sign, x, x), 0);
+        }
+        folded.emplace_back(ir.lift(s.body, Opcode::Subtract, sign, x, x, true, s.state), 0);
+        const auto other = ir.lift(s.body, Opcode::Equal, sign, x, y);
+        const auto divide = ir.lift(s.body, Opcode::Divide, sign, x, x, true, s.state);
+        end_straight(s);
+        ir.expect_valid("integer inputs");
+        d3::simplify(ir.f, ir.counts);
+        ir.expect_valid("same operands");
+        for (const auto& [id, value] : folded) {
+            check(ir.f.insts[id].op == t3::Op::Const && ir.f.insts[id].imm == value && !ir.checked(id),
+                  "the result is fixed for every input");
+        }
+        check(ir.f.insts[other].op == t3::Op::Lift, "two different operands still compare");
+        check(ir.f.insts[divide].op == t3::Op::Lift && ir.checked(divide), "zero divided by itself still fails");
+    }
+    for (const bool wide : {false, true}) {
+        lift::Instruction li;
+        li.width = wide ? 64 : 32;
+        li.format = wide ? lift::FloatType::Binary64 : lift::FloatType::Binary32;
+        Straight s(1, li.width);
+        auto& ir = s.ir;
+        const auto x = s.entry.slot[0];
+        ir.f.slot_types[0] = {wide ? t3::Type::F64 : t3::Type::F32, li.width};
+        ir.f.insts[x].type = ir.f.slot_types[0];
+        li.op = Opcode::FloatNotEqual;
+        const auto nan = ir.lifted(s.body, li, x, x, 1);
+        li.op = Opcode::FloatEqual;
+        const auto equal = ir.lifted(s.body, li, x, x, 1);
+        end_straight(s);
+        d3::simplify(ir.f, ir.counts);
+        check(ir.f.insts[nan].op == t3::Op::Lift && ir.f.insts[equal].op == t3::Op::Lift,
+              "whether the value is NaN is still observed");
+    }
+}
+
 NEURA_TEST(tier3, a_float_op_on_constants_folds_in_the_default_environment_and_not_in_another) {
     const auto build = [](std::unique_ptr<Straight>& s, std::uint32_t& add_id) {
         s = std::make_unique<Straight>(2, 32);

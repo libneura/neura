@@ -505,6 +505,28 @@ bool commute(Inst& in) {
     return true;
 }
 
+// Only integer operations whose result is fixed and which cannot
+// fail for equal operands. Division can still see zero. A comparison
+// carrying an induction guard must keep the operand that names it.
+bool fold_same_operands(Inst& in) {
+    if (in.op != Op::Lift || in.operands[0] == none || in.operands[0] != in.operands[1] ||
+        in.guard != none) return false;
+    using lift::Opcode;
+    switch (in.lifted.op) {
+    case Opcode::Equal:
+    case Opcode::LessEqual:
+    case Opcode::GreaterEqual: make_constant(in, 1); break;
+    case Opcode::Subtract:
+    case Opcode::SubtractWrapping:
+    case Opcode::BitXor:
+    case Opcode::NotEqual:
+    case Opcode::Less:
+    case Opcode::Greater: make_constant(in, 0); break;
+    default: return false;
+    }
+    return true;
+}
+
 // Folds the instructions whose operands are constants, in place. A Lift whose
 // evaluation fails stays.
 bool fold_values(Function& f, const Cfg& cfg, Counts& counts) {
@@ -515,6 +537,11 @@ bool fold_values(Function& f, const Cfg& cfg, Counts& counts) {
             auto& in = f.insts[id];
             switch (in.op) {
             case Op::Lift: {
+                if (fold_same_operands(in)) {
+                    ++counts["fold.same"];
+                    changed = true;
+                    break;
+                }
                 const auto arity_a = in.operands[0];
                 const auto arity_b = in.operands[1];
                 if (arity_a != none && arity_b != none && is_const(f, arity_a) && !is_const(f, arity_b) && commute(in)) {
@@ -1988,7 +2015,21 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
     run("check elimination", [&] { eliminate_checks(image, f, counts, checked_loops); });
     run("fold and propagate", [&] { simplify(f, counts); });
     run("loop-invariant code motion", [&] { hoist_invariants(image, f, counts, checked_loops); });
-    run("value numbering", [&] { number_values(f, counts, has_soft_cells); });
+    run("value numbering", [&] {
+        // Hoisting can expose two reads of the same collection version.
+        // Once they merge, fold the iterator test and remove the dead
+        // edge before looking for loop bounds. Avoid another fixed point
+        // when no such identity was exposed.
+        if (!number_values(f, counts, has_soft_cells)) return;
+        std::uint64_t folded = 0;
+        for (const auto& block : f.blocks) {
+            for (const auto id : block.insts) folded += fold_same_operands(f.insts[id]);
+        }
+        if (folded) {
+            counts["fold.same"] += folded;
+            simplify(f, counts);
+        }
+    });
     // A check that the loop has made before stood between a value and its test.
     if (merge_blocks(f, counts)) run("block merging", [] {});
     if (thread_branches(f, counts)) {

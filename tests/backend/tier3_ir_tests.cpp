@@ -594,8 +594,8 @@ NEURA_TEST(tier3, every_function_program_builds_verified_ir) {
     check(!refused.program && !refused.reason.empty(), "a region that is not a program is refused with a reason");
 }
 
-NEURA_TEST(tier3, the_builder_makes_exact_ssa_for_a_hand_built_loop_with_a_swap) {
-    const auto image = swap_loop_image();
+namespace {
+void check_swap_ssa(const nvr::Image& image) {
     const auto region = hand_program(image, 0);
     check_equal(region->entries.size(), std::size_t{2}, "the function entry and the loop head are entries");
     const auto built = t3::build(image, *region, true);
@@ -659,6 +659,23 @@ NEURA_TEST(tier3, the_builder_makes_exact_ssa_for_a_hand_built_loop_with_a_swap)
               state.slots[2].kind == t3::StateSlot::Kind::Value && state.slots[2].value == loads.at(2),
           "the state names the slots' values at the head, before the swap");
     check(state.slots[0].kind == t3::StateSlot::Kind::Unchanged, "the parameter, never assigned, is the frame's own");
+    check_equal(state.slots.size(), image.functions[0].frame_types.size(), "the state covers the whole frame");
+    if (state.slots.size() > 3) {
+        check(state.slots.back().kind == t3::StateSlot::Kind::Unchanged, "extra slots retain their entry values");
+    }
+}
+} // namespace
+
+NEURA_TEST(tier3, the_builder_makes_exact_ssa_for_a_hand_built_loop_with_a_swap) {
+    check_swap_ssa(swap_loop_image());
+}
+
+NEURA_TEST(tier3, sparse_block_entry_values_keep_the_same_phis_and_recovery_state) {
+    auto image = swap_loop_image();
+    // At least five IR blocks and 65,538 frame variables exceed the
+    // indexed cache bound. Only the original two slots are assigned.
+    image.functions[0].frame_types.resize(32768, 1);
+    check_swap_ssa(image);
 }
 
 NEURA_TEST(tier3, a_call_in_hand_built_ir_has_its_commit_state_write_back_and_counter_reload) {

@@ -878,7 +878,8 @@ NEURA_TEST(tier3_tasks, tasks_in_a_fleet_stay_out_of_native_code) {
 // without, and deadlines, one of which ends its scope during the work. The
 // clock goes on by the same time at each reading, so one reading more or less,
 // which a wrong bound of the polls makes, shows in the output of `expired`.
-NEURA_TEST(tier3_tasks, scheduler_operations_made_in_native_code_match_tier_0) {
+// `budgets`: the scopes of the image have step budgets, which can end a run.
+void compare_scheduler_operations(const nvr::Image& image, bool budgets) {
     struct ReadingClock final : nvm::TaskClock {
         std::int64_t time = 0;
         std::uint64_t readings = 0;
@@ -906,7 +907,6 @@ NEURA_TEST(tier3_tasks, scheduler_operations_made_in_native_code_match_tier_0) {
             return nvm::HostCompletion::ok(now);
         }
     };
-    const auto image = build_program({backend_dir(environment) / "tier" / "native-scopes.nra"});
     struct Ending {
         nvm::RunResult result;
         std::string output;
@@ -931,7 +931,7 @@ NEURA_TEST(tier3_tasks, scheduler_operations_made_in_native_code_match_tier_0) {
         ending.readings = clock.readings;
         return ending;
     };
-    for (const std::string mode : {"objects", "replaced", "unjoined", "rearmed", "expired"}) {
+    for (const std::string mode : {"objects", "replaced", "unjoined", "rearmed", "cancelled", "expired"}) {
         nvm::TierCache machine(image, native_options(Tier3::Native));
         nvm::TierCache interpreter(image, native_options(Tier3::Interp));
         const auto compare = [&](const std::string& what, const Adjust& adjust) {
@@ -951,8 +951,8 @@ NEURA_TEST(tier3_tasks, scheduler_operations_made_in_native_code_match_tier_0) {
         for (const std::uint64_t quantum : {1ULL, 2ULL, 3ULL, 5ULL, 7ULL, 13ULL, 40ULL, 1'024ULL, ~0ULL}) {
             const auto name = "with quantum " + std::to_string(quantum);
             const auto whole = compare(name, quantum_of(quantum));
-            check(whole.result.completed, mode + ' ' + name + " completes: " + describe_trap(whole.result, image));
-            if (mode == "expired" && quantum <= 13) {
+            check(budgets || whole.result.completed, mode + ' ' + name + " completes: " + describe_trap(whole.result, image));
+            if (!budgets && mode == "expired" && quantum <= 13) {
                 check(whole.output != "expired 606060\n", "the deadline of `expired` ends its scope " + name);
             }
             for (const auto steps : sample(1, whole.result.steps + 1, 150)) {
@@ -978,7 +978,7 @@ NEURA_TEST(tier3_tasks, scheduler_operations_made_in_native_code_match_tier_0) {
         // What the collections found, for the modes that ask for no clock:
         // every limit below the first collection of a run without one, since
         // a scope's one cell passes only the limit the run is at.
-        if (mode != "rearmed" && mode != "expired") {
+        if (!budgets && mode != "rearmed" && mode != "cancelled" && mode != "expired") {
             Subject subject{image, {mode}, mode};
             for (const std::uint64_t quantum : {1ULL, 1'024ULL}) {
                 for (std::uint64_t cells = 200; cells <= 520; ++cells) {
@@ -999,6 +999,43 @@ NEURA_TEST(tier3_tasks, scheduler_operations_made_in_native_code_match_tier_0) {
             run(cache, mode, quantum_of(7), &events);
             check_equal(cache->statistics().native.scheduler_steps, made, mode + ": an observed run leaves them to tier 1");
         }
+    }
+}
+
+NEURA_TEST(tier3_tasks, scheduler_operations_made_in_native_code_match_tier_0) {
+    compare_scheduler_operations(build_program({backend_dir(environment) / "tier" / "native-scopes.nra"}), false);
+}
+
+// Only an endpoint's adapter compiles to a scope with a step budget, so the
+// scopes of the program are given one here: native code leaves the entry to
+// tier 1 and makes the other operations inside such a scope, whose limit is
+// the run's step limit while it is open.
+NEURA_TEST(tier3_tasks, scheduler_operations_in_a_scope_with_a_step_budget_match_tier_0) {
+    auto image = build_program({backend_dir(environment) / "tier" / "native-scopes.nra"});
+    const auto word = std::ranges::find_if(image.types, [](const nvr::Type& type) {
+        return type.kind == nvr::TypeKind::Unsigned && type.width == 64;
+    });
+    check(word != image.types.end(), "the image has uint64");
+    const auto type = static_cast<std::uint32_t>(word - image.types.begin());
+    const auto constant = static_cast<std::uint32_t>(image.constants.size());
+    image.constants.push_back({type, {}});
+    std::size_t entered = 0;
+    for (auto& function : image.functions) {
+        for (auto& block : function.blocks) {
+            for (auto& exit : block.exits) {
+                if (exit.kind != nvr::ExitKind::Scheduler || exit.scheduler != nvr::SchedulerOp::ScopeEnter) continue;
+                exit.arguments = {{nvr::ValueKind::Constant, type, constant}};
+                ++entered;
+            }
+        }
+    }
+    check(entered > 0, "the program enters scopes");
+    image.minor_version = std::max(image.minor_version, nvr::scope_budget_minor_version);
+    for (const std::uint64_t steps : {90ULL, 700ULL, 1'000'000ULL}) {
+        auto& payload = image.constants[constant].payload;
+        payload.assign(8, 0);
+        for (std::size_t i = 0; i < 8; ++i) payload[i] = static_cast<std::uint8_t>(steps >> (8 * i));
+        compare_scheduler_operations(nvr::load(nvr::encode(image)), true);
     }
 }
 

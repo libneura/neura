@@ -109,6 +109,28 @@ const rearmed = func(rounds: int) -> int {
     return answer;
 };
 
+// Two scopes with deadlines, one in the other, and the inner one cancelled by
+// its own body between questions whether it is.
+const cancelled = func(rounds: int) -> int {
+    let answer = 0;
+    scope (outer) {
+        if (!armed(outer, 1000000000)) { return -1; }
+        for (let i: int = 0; i < rounds; i++) {
+            scope (inner) {
+                spawn until_cancelled(5 + i);
+                if (armed(inner, 900000000)) { answer = answer + 1; }
+                for (let k: int = 0; k < 6; k++) {
+                    if (inner.is_cancelled()) { answer = answer + 100; }
+                    else { answer = answer + k * i; }
+                    if (k == 3) { inner.cancel(); }
+                }
+            }
+            if (outer.is_cancelled()) { answer = -1; }
+        }
+    }
+    return answer;
+};
+
 const expired = func(rounds: int) -> int {
     let answer = 0;
     scope (limit) {
@@ -130,6 +152,7 @@ const run_mode = func(mode: string) -> int {
     if (mode == "replaced") { return replaced(12); }
     if (mode == "unjoined") { return unjoined(9); }
     if (mode == "rearmed") { return rearmed(6); }
+    if (mode == "cancelled") { return cancelled(5); }
     return expired(60);
 };
 

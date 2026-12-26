@@ -6782,6 +6782,8 @@ private:
         pending_started_ = false;
         sequence_ = 0;
         request_check_at_ = 0;
+        request_read_ahead_ = false;
+        request_ahead_at_ = UINT64_MAX;
         call_limit_trap_ = false;
         tier_steps_ = {};
         region_counts_ = {};
@@ -10472,7 +10474,13 @@ private:
         if (limits_.interrupted()) throw std::runtime_error("request cancelled");
         if (before_host || steps_ >= request_check_at_) {
             if (request_now() >= limits_.request_deadline) throw std::runtime_error("request deadline passed");
-            request_check_at_ = steps_ + std::min<std::uint64_t>(tier3::clock_interval, UINT64_MAX - steps_);
+            auto from = steps_;
+            // Native code of a run with tasks went past the step of this
+            // reading on one of its own (tier3_read_ahead): the next one is
+            // due where it would be had this one been made at its step.
+            if (request_read_ahead_ && !before_host) from -= (steps_ - request_check_at_) % tier3::clock_interval;
+            request_check_at_ = from + std::min<std::uint64_t>(tier3::clock_interval, UINT64_MAX - from);
+            request_read_ahead_ = false;
         }
     }
 
@@ -22925,6 +22933,10 @@ private:
     bool pending_started_ = false;
     std::uint64_t sequence_ = 0;
     std::uint64_t request_check_at_ = 0;
+    // Whether native code has read the clock since the last reading at
+    // request_check_at_, and the step of its latest one (tier3_read_ahead).
+    bool request_read_ahead_ = false;
+    std::uint64_t request_ahead_at_ = UINT64_MAX;
     std::uint64_t steps_ = 0;
 #ifdef NEURA_WASM_RUNTIME
     std::uint64_t append_slice_end_ = 0;

@@ -1294,6 +1294,7 @@
     // dispatcher reads it after such a deoptimization (clock_read_early), and
     // the code goes on with every frame and activation as it is. Another
     // nearer limit, a deadline that has passed and a cancellation deoptimize.
+    // A run with tasks reads ahead of the dispatcher (tier3_read_ahead).
     // Only the counters of the context are read: native frames may not be in
     // the frame stack yet.
     static std::uint64_t tier3_native_renew_room(tier3::Context* context) noexcept {
@@ -1301,9 +1302,10 @@
         if (context->allowance_limit == 0 || !self.limits_.request_cancelled || !self.frames_.budgets.empty()) return 0;
         context->region = context->program->ir.region;
         self.tier3_flush(*context);
-        if (!self.clock_read_early()) return 0;
-        const auto left = self.request_check_at_ - self.steps_;
-        const auto blocks = context->C;
+        const bool tasks = self.tier3_tasks_;
+        if (!(tasks ? self.tier3_read_ahead() : self.clock_read_early())) return 0;
+        const auto left = tasks ? std::uint64_t{tier3::clock_interval} : self.request_check_at_ - self.steps_;
+        const auto blocks = self.tier3_blocks(*context);
         const auto next = left > std::numeric_limits<std::uint64_t>::max() - blocks
                               ? std::numeric_limits<std::uint64_t>::max()
                               : blocks + left;
@@ -1537,7 +1539,7 @@
         context.K = 0;
         context.flushed = 0;
         context.allowance = allowance;
-        context.allowance_limit = tier3_tasks_ ? 0 : limit;
+        context.allowance_limit = limit;
         context.native_depth = 0;
         context.region = &entered;
         context.next_block = 0;
@@ -1576,6 +1578,10 @@
         } else {
             result = tier3::interpret(context, code, selected.index, false);
         }
+        // Tier 0's next reading of the clock is due from where native code went
+        // past the last one. A block at tier 1 that goes past one makes it where
+        // tier 0 does.
+        if (steps_ <= request_check_at_) request_read_ahead_ = false;
         tier3_count_fast(context);
         const auto blocks = tier3_blocks(context);
         bool deoptimized = false;

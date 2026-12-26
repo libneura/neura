@@ -92,7 +92,10 @@ enum class Code : std::uint8_t {
     // The state operation of exits[index] on arguments operands[other,
     // other + width), its result into dst (none when dst is `absent`);
     // deoptimize to `block` when it traps. The operation is one of
-    // inline_state_operation's.
+    // inline_state_operation's. In portable function programs a and b cache
+    // the first two input registers (b repeats a for unary operations).
+    // defines initializes dst's slot, and completes charges a step and
+    // branches to target on success.
     State,
     // One poll of a continue exit (counted toward the scheduler's quantum);
     // the exit resumes at the image's block `index`, which a task dump names.

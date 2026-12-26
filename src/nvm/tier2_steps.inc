@@ -22,9 +22,9 @@
 // - Uninitialized slots. A slot read before any write on some path must be
 //   initialized at entry, or the region is not entered; every other read
 //   follows a write, and a slot never becomes uninitialized in a frame.
-// - State operations inside a region call the reference state() with the
-//   same arguments, checks, and traps; they read and write existing
-//   storage only.
+// - State operations inside a region use state()'s arguments, checks, and
+//   traps. They read and write existing storage only. Portable function
+//   programs can perform common checked accesses directly (program_state).
 // - Native code. A region the cache has compiled (src/jit) runs as machine
 //   code instead of interpret_region: the same program, op for op, with the
 //   same entry checks, write-back, and counts around it, which are this
@@ -597,6 +597,45 @@
         return {done, deoptimized};
     }
 
+#ifdef NEURA_WASM_RUNTIME
+    // Common non-allocating operations can consume registers directly. Misses
+    // have made no writes: state() still handles defaults, instrumentation,
+    // multi-word stores and every exceptional case.
+    bool program_state(const nvr::Exit& exit, std::uint64_t handle, std::uint64_t arg, std::uint64_t& result) {
+        const auto item = heap_.find(handle);
+        const auto receiver = exit.arguments.front().type;
+        if (!item || !compatible(item, receiver)) return false;
+        switch (exit.operation) {
+        case nvr::StateOp::ReadField:
+            if (reference_field_ || limits_.reference_pair_reservation || !heap_.initialized(item, exit.immediate))
+                return false;
+            result = heap_.field(item, exit.immediate);
+            return true;
+        case nvr::StateOp::WriteField:
+            if (reference_field_ || limits_.reference_pair_reservation || heap_log_ || gc_journal_active()) return false;
+            heap_.set_field(item, exit.immediate, arg);
+            result = 0;
+            return true;
+        case nvr::StateOp::ReadElement:
+            if (arg >= length(item)) return false;
+            result = heap_.element(item, static_cast<std::size_t>(arg));
+            return true;
+        case nvr::StateOp::ReadLength:
+            result = length(item);
+            if (const auto* fields = components_of(receiver)) result /= fields->size();
+            return true;
+        case nvr::StateOp::ReadTag:
+            result = heap_.type(item);
+            return true;
+        case nvr::StateOp::ReadVersion:
+            result = heap_.version(item);
+            return true;
+        default:
+            return false;
+        }
+    }
+#endif
+
     // A function program (tier2.hpp, Region::program) on the interpreter,
     // entered at entries[entry_index]. Slot registers are the running
     // frame's slots; every other register is in the program's register
@@ -768,15 +807,30 @@
                 break;
             }
             case tier2::Code::State: {
-                auto& arguments = region_arguments_;
-                arguments.clear();
-                for (unsigned i = 0; i < op.width; ++i) arguments.push_back(reg(program->operands[op.other + i]));
-                try {
-                    const auto result = state(*program->exits[op.index], arguments);
-                    if (op.dst != nvr::absent) reg(op.dst) = result;
-                } catch (const Fault&) {
-                    return end(op.block, true, region_counts_.state_traps);
+                const auto& exit = *program->exits[op.index];
+                std::uint64_t result;
+#ifdef NEURA_WASM_RUNTIME
+                if (op.width == 0 || op.width > 2 || !program_state(exit, reg(op.a), reg(op.b), result))
+#endif
+                {
+                    auto& arguments = region_arguments_;
+                    arguments.clear();
+                    for (unsigned i = 0; i < op.width; ++i) arguments.push_back(reg(program->operands[op.other + i]));
+                    try {
+                        result = state(exit, arguments);
+                    } catch (const Fault&) {
+                        return end(op.block, true, region_counts_.state_traps);
+                    }
                 }
+                if (op.dst != nvr::absent) reg(op.dst) = result;
+#ifdef NEURA_WASM_RUNTIME
+                if (op.flags & tier2::defines) init[op.dst] = 1;
+                if (op.flags & tier2::completes) {
+                    ++done;
+                    ++blocks;
+                    pc = op.target;
+                }
+#endif
                 break;
             }
             case tier2::Code::Poll:

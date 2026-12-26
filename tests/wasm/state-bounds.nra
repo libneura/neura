@@ -1,0 +1,31 @@
+// Warm a field update and an indexed read, then use the first invalid
+// index. The write before the trap must commit exactly once.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let Main = module:program.Entry (
+    let Cursor = class (
+        export let position: int = 0;
+        export let sum: int = 0;
+
+        export let advance = func(values: List<int>) {
+            last index = position;
+            position = index + 1;
+            sum = sum + values[index];
+        };
+    );
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last cursor: Cursor = new;
+        last values: List<int> = new;
+        for (let i = 0; i < 2048; i = i + 1) {
+            values.append(i);
+        }
+        while (cursor.position < values.length) {
+            cursor.advance(values);
+        }
+        console.println("{} {}", cursor.position, cursor.sum);
+        cursor.advance(values);
+        return program.ExitCode.Ok;
+    };
+);

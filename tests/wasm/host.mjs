@@ -158,6 +158,7 @@ async function main() {
         ['hello', hello, {}], ['overflow', trap, {}], ['clock', clock, { args: ['héllo'] }],
         ['regions', regions, {}], ['stepLimit', regions, { maxSteps: 11n }],
         ['guardedSlot', await read('guardedSlot.nvr'), { checkSlot: true }],
+        ['stateBounds', await read('stateBounds.nvr'), {}],
         ['appendRuns', appends, { checkAppends: true }],
         ['appendLimit', appends, { checkAppends: true, maxSteps: 119n }],
         ['sha256', sha256, { args: ['6000'] }], ['sorting', sorting, { args: ['600'] }], ['kernelState', state, {}],

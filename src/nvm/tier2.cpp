@@ -629,7 +629,8 @@ private:
     // `t = lift ...; ...; store slot = t` becomes `slot = lift ...` when t
     // has no other reader and nothing in between can deoptimize (a
     // deoptimization needs the slot's old value), reads or writes the
-    // slot, or is a branch target.
+    // slot, or is a branch target. The portable program interpreter can
+    // also deliver a successful state operation's result directly.
     void write_directly() {
         std::set<std::uint32_t> targets;
         for (std::uint32_t pc = 0; pc < size(); ++pc) {
@@ -648,7 +649,13 @@ private:
             auto& store = region_.code[pc];
             if (store.code != Code::Store || deleted_.contains(pc) || is_slot(store.a) || uses[store.a] != 1) continue;
             const auto def = defined_at.find(store.a);
-            if (def == defined_at.end() || region_.code[def->second].code != Code::Lift) continue;
+            if (def == defined_at.end()) continue;
+            auto& producer = region_.code[def->second];
+#ifdef NEURA_WASM_RUNTIME
+            if (producer.code != Code::Lift && !(region_.program && producer.code == Code::State)) continue;
+#else
+            if (producer.code != Code::Lift) continue;
+#endif
             const auto slot = store.dst;
             bool clear = true;
             for (auto between = def->second + 1; between <= pc && clear; ++between) {
@@ -662,9 +669,8 @@ private:
                 each_definition(op, [&](std::uint32_t reg) { clear = clear && reg != slot; });
             }
             if (!clear) continue;
-            auto& lift = region_.code[def->second];
-            lift.dst = slot;
-            lift.flags |= defines;
+            producer.dst = slot;
+            producer.flags |= defines;
             deleted_.insert(pc);
         }
     }
@@ -704,6 +710,25 @@ private:
         region_.code = std::move(kept);
         for (auto& entry : region_.entries) entry.label = moved[entry.label];
         for (auto& label : region_.block_labels) label = moved[label];
+#ifdef NEURA_WASM_RUNTIME
+        if (region_.program) {
+            // Cache the first two input registers for narrow state operations.
+            // On success we can also take an immediately following completing
+            // Jump here. Keep the Jump itself valid for any other predecessor.
+            for (std::size_t pc = 0; pc < size(); ++pc) {
+                auto& op = region_.code[pc];
+                if (op.code != Code::State) continue;
+                if (op.width >= 1) op.a = region_.operands[op.other];
+                op.b = op.width >= 2 ? region_.operands[op.other + 1] : op.a;
+                if (pc + 1 == size()) continue;
+                const auto& next = region_.code[pc + 1];
+                if (next.code == Code::Jump && (next.flags & completes)) {
+                    op.flags |= completes;
+                    op.target = next.target;
+                }
+            }
+        }
+#endif
     }
 
     Region& region_;
@@ -2025,6 +2050,8 @@ std::string describe(const Region& region) {
         case Code::State:
             out << " op" << static_cast<int>(region.exits[op.index]->operation) << " -> "
                 << (op.dst == none ? std::string("none") : "r" + std::to_string(op.dst)) << " block " << op.block;
+            if (op.flags & defines) out << " (defines its slot)";
+            if (op.flags & completes) out << " jump " << op.target << completed(op);
             break;
         case Code::Poll:
         case Code::Complete: out << " block " << op.block; break;

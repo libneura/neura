@@ -1263,12 +1263,14 @@ bool PendingRequests::wait_on_event_loop(std::optional<std::int64_t> clock_deadl
     if (entries_.size() > most) return false;
     std::size_t count = 0;
     auto earliest = clock_deadline.value_or(none);
-    for (const auto& [sequence, entry] : entries_) {
+    for (auto& [sequence, entry] : entries_) {
         const auto* posix = std::get_if<PosixWait>(&entry.operation.wait_source);
         if (entry.answer || entry.operation.wake_at || !posix || !posix->exclusive) return false;
         const auto current = posix->current();
         if (current.descriptor < 0) return false;
-        waits[count++] = {static_cast<int>(current.descriptor), poll_events(current.events)};
+        const auto descriptor = static_cast<int>(current.descriptor);
+        const bool fresh = posix->opens_descriptors && std::exchange(entry.loop_descriptor, descriptor) != descriptor;
+        waits[count++] = {descriptor, poll_events(current.events), fresh};
         earliest = std::min(earliest, entry.operation.deadline);
     }
     if (count == 0 && earliest == none) return false;

@@ -1,0 +1,36 @@
+// Configuration lookups (neura.app.config) whose answers the program still
+// holds while it asks again: long, short, empty, absent, refused, invalid and
+// changing values in turn. Every text goes back to the host. The number of
+// arguments is the number of rounds; none is five.
+// tests/backend/tier3_host_tests.cpp serves the services of probe/ and runs it
+// at every tier.
+import Std.Probe.AppConfig as settings;
+import Std.Probe.NativeHost as native;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    let shown = func(outcome: settings.ConfigOutcome) -> string => match (outcome) {
+        settings.ConfigOutcome.Ok(found) => (if (found[0]) "found " else "absent ") + found[1],
+        settings.ConfigOutcome.Error(code) => "error " + code.to_string(),
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last keys = ["long", "short", "missing", "long", "sql.main.url", "empty", "long", "latin", "changing", "short",
+                     "changing", "missing"];
+        last rounds = if (args.length == 0) 5 else args.length;
+        let failures = 0;
+        for (let round = 0; round < rounds; round = round + 1) {
+            for (let i = 0; i < keys.length; i = i + 1) {
+                last first = settings.config(keys[i]);
+                last second = settings.config(keys[(i + 1 + round) % keys.length]);
+                match (native.write(shown(first) + "|" + shown(second) + "|" + shown(first), true)) {
+                    native.DoneOutcome.Ok => {},
+                    native.DoneOutcome.Error(_) => {
+                        failures = failures + 1;
+                    },
+                }
+            }
+        }
+        return if (failures % 2 == 0) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

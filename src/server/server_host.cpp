@@ -2194,11 +2194,17 @@ private:
         }
 
         std::optional<std::string> config(std::string_view key) override {
+            std::string value;
+            if (!config_into(key, value)) return std::nullopt;
+            return value;
+        }
+
+        bool config_into(std::string_view key, std::string& value) override {
             if (key.starts_with("sql.") || key.starts_with("auth.") || key.starts_with("sessions.") ||
                 key.find('\0') != key.npos) {
-                return std::nullopt;
+                return false;
             }
-            return host_.lookup_config(key);
+            return host_.lookup_config_into(key, value);
         }
 
         std::uint32_t session(neura::nvm::SessionOperation op, std::string_view policy, std::string_view identity,
@@ -2538,23 +2544,33 @@ private:
     }
 
     std::optional<std::string> lookup_config(std::string_view key) const {
-        std::optional<std::string> value;
+        std::string value;
+        if (!lookup_config_into(key, value)) return std::nullopt;
+        return value;
+    }
+
+    // Writes the value of `key` over `value`. Whether there is one.
+    bool lookup_config_into(std::string_view key, std::string& value) const {
         if (options_.env_prefix) {
             const std::string env_key = *options_.env_prefix + std::string(key);
 #ifdef _WIN32
             // GetEnvironmentVariableW (W18): names match without case,
             // and a value that is not text is left out.
             std::error_code error;
-            value = neura::platform::get_env(env_key, error);
+            const auto held = neura::platform::get_env(env_key, error);
+            const char* text = held ? held->c_str() : nullptr;
 #else
-            if (const char* text = std::getenv(env_key.c_str())) value = text;
+            const char* text = std::getenv(env_key.c_str());
 #endif
-            if (secret_variable(env_key)) value.reset();
+            if (text && !secret_variable(env_key)) {
+                value = text;
+                return true;
+            }
         }
-        if (!value) {
-            if (const auto found = options_.config.find(key); found != options_.config.end()) value = found->second;
-        }
-        return value;
+        const auto found = options_.config.find(key);
+        if (found == options_.config.end()) return false;
+        value = found->second;
+        return true;
     }
 
     // A call of the worker that is not SQL (worker_calls.hpp): a

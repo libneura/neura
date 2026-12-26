@@ -1,0 +1,7 @@
+// The configuration lookup of Std.App (neura.app.config) for
+// tests/backend/tier3_host_tests.cpp, in a trusted library tree.
+export let AppConfig = module (
+    export const ConfigOutcome = enum (Ok((bool, string)), Error(uint32));
+
+    export let config = func(key: string) -> ConfigOutcome host("neura.app.config", 1);
+);

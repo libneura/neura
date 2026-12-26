@@ -2381,6 +2381,62 @@ def test_record_replay(args, image):
         check(asked == reads, f"a {method} with the body {body!r} asked the host for it: {asked}")
 
 
+    # Configuration lookups of every outcome replay from their traces, which
+    # hold the answer the host gave then.
+    for key, status, answer in (("greeting", 200, b"hi"), ("from_env", 200, b"first"), ("missing", 404, None)):
+        shutil.rmtree(directory, ignore_errors=True)
+        directory.mkdir()
+        host = Host(args, image, "--record-dir", str(directory), "--no-startup-check", "--isolation=in-process",
+                    "--config", "greeting=hi", "--config-env-prefix", "NEURA_TEST_",
+                    env={**os.environ, "NEURA_TEST_from_env": "first"})
+        try:
+            actual, _, body = request(host.port, "GET", f"/config?{key}")
+            check(actual == status and answer in (None, body), f"a recorded lookup of {key}: {actual} {body!r}")
+        finally:
+            host.stop()
+        traces = list(directory.glob("*.trace"))
+        check(len(traces) == 1, f"one trace of a lookup: {traces}")
+        for trace in traces:
+            result = subprocess.run([args.neura, "run", "--replay", str(trace), str(image)],
+                                    capture_output=True, text=True, timeout=60)
+            check(result.returncode == 0, f"replay of a lookup of {key}: {result.returncode} {result.stderr}")
+
+
+def test_in_process_config(args, image):
+    # A slot writes each configuration value over the last one. Long, short,
+    # absent, refused and invalid values in turn answer as a worker of its own.
+    options = ["--config", "long=" + "l" * 5000, "--config", "short=s", "--config", "empty=",
+               "--config", "both=file", "--config", "sql_like=visible", "--config-env-prefix", "NEURA_TEST_",
+               "--no-startup-check"]
+    env = os.environb | {b"NEURA_TEST_from_env": b"e" * 300, b"NEURA_TEST_both": b"environment",
+                         b"NEURA_TEST_latin": b"caf\xe9 secret", b"NEURA_TEST_auth.staff.token": b"test-only-environment-value"}
+    keys = ["long", "short", "missing", "long", "auth.staff.token", "from_env", "empty", "long", "latin", "both",
+            "sessions.origin", "sql_like"]
+
+    def ask(host, key):
+        status, _, body = request(host.port, "GET", "/config?" + key)
+        return status, body
+
+    alone = Host(args, image, *options, env=env)
+    try:
+        expected = {key: ask(alone, key) for key in keys}
+    finally:
+        alone.stop()
+    check(expected["long"] == (200, b"l" * 5000) and expected["both"] == (200, b"environment"), f"values: {expected}")
+    check(all(expected[key][0] == 404 for key in ("missing", "auth.staff.token", "sessions.origin")), "absent values")
+    host = Host(args, image, "--isolation=in-process", "--max-workers", "1", "--max-client-workers", "1", *options,
+                env=env)
+    try:
+        for n in range(1200):
+            key = keys[(n + n // len(keys)) % len(keys)]
+            actual = ask(host, key)
+            if actual != expected[key]:
+                check(False, f"lookup {n} of {key}: {actual[0]} {actual[1][:60]!r}, not {expected[key][0]}")
+                return
+    finally:
+        host.stop()
+
+
 def test_without_host(args, image):
     result = subprocess.run([args.neura, "run", str(image)], capture_output=True, text=True, timeout=60)
     check(result.returncode == 1 and "run this image with neura-server-host" in result.stderr,
@@ -2736,7 +2792,8 @@ def main():
              test_in_process_connections_end, test_in_process_slots, test_in_process_storage, test_in_process_trap_then_close,
              test_in_process_late_answer,
              test_in_process_admission, test_in_process_executors,
-             test_in_process_waits_in_native_code, test_parallel_isolation, test_record_replay, test_without_host, test_tls,
+             test_in_process_waits_in_native_code, test_parallel_isolation, test_record_replay,
+             test_in_process_config, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
              test_slow_bodies, test_out_of_descriptors, test_hostile_worker, test_worker_answers,
              test_confinement, test_worker_arena]

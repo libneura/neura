@@ -3885,6 +3885,24 @@ NEURA_TEST(host, application_services_check_order_and_limits) {
     const auto found = call("neura.app.config", {text("k")});
     check(found.success && found.value.elements.at(0).bits == 1 && found.value.elements.at(1).bytes == "v", "config");
     check(call("neura.app.config", {text("none")}).value.elements.at(0).bits == 0, "config missing");
+    // An answer written over an earlier one, of whatever shape, is the answer
+    // written into a new one.
+    for (const auto* key : {"k", "none"}) {
+        const nvm::HostRequest lookup{0, 0, {text(key)}};
+        HostValue filled;
+        filled.bits = 7;
+        filled.bytes = "an earlier answer";
+        filled.elements = {text("one"), text(std::string(100, 'x')), flat({"a", "b"})};
+        filled.elements[1].bits = 9;
+        filled.elements[1].elements = {text("nested")};
+        for (auto kept : {nvm::HostCompletion::ok(filled), nvm::HostCompletion::failed(filled),
+                          nvm::HostCompletion::terminate(3)}) {
+            registry.find("neura.app.config", 1)->answer(lookup, kept);
+            const auto fresh = call("neura.app.config", {text(key)});
+            check(kept.success == fresh.success && kept.exit_status == fresh.exit_status && kept.value == fresh.value,
+                  std::string("config over an earlier answer: ") + key);
+        }
+    }
     expect_ok(call("neura.app.log", {i32(2), text("note"), flat({"a", "b"})}), "log");
     check_equal(exchange.logged, std::string("note"), "logged message");
     expect_error(call("neura.app.log", {i32(9), text("x"), flat({})}), host_error::invalid_input, "log level");

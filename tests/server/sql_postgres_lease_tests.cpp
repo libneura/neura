@@ -25,10 +25,12 @@
 #include <poll.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <climits>
 #include <condition_variable>
@@ -45,13 +47,21 @@
 #include <utility>
 #include <vector>
 
-namespace {
-
-#if defined(__has_feature)
+#if defined(__SANITIZE_ADDRESS__)
+#define NEURA_LEASE_TESTS_ASAN 1
+#elif defined(__has_feature)
 #if __has_feature(address_sanitizer)
 #define NEURA_LEASE_TESTS_ASAN 1
 #endif
 #endif
+
+#ifdef NEURA_LEASE_TESTS_ASAN
+extern "C" void __sanitizer_purge_allocator(); // <sanitizer/allocator_interface.h>
+#elif defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
+namespace {
 
 using namespace std::chrono_literals;
 namespace sql = neura::sql;
@@ -1818,48 +1828,72 @@ long memory_taken(const std::function<void()>& run) {
 #endif
 }
 
+// Gives back what the process has freed, so that what one measurement leaves
+// behind neither counts in the next one nor hides anything in it.
+void give_back_freed_memory() {
+#ifdef NEURA_LEASE_TESTS_ASAN
+    __sanitizer_purge_allocator();
+#elif defined(__GLIBC__)
+    ::malloc_trim(0);
+#endif
+}
+
 // The rows of a batch are not collected, whatever is still to be sent when
-// they come.
+// they come. Each case runs with one row and with many: the statements take
+// the same memory both times, so the difference is what the rows take. That
+// rows are taken as they come is checked by the round trips.
 void test_memory_of_batches(Fixture& f) {
     const auto rows = [](int count) { return "SELECT repeat('x', 100000) FROM generate_series(1, " + std::to_string(count) + ")"; };
     const auto padded = [](const std::string& statement, std::size_t bytes) {
         return statement + " /* " + std::string(bytes, 'x') + " */";
     };
-    // The limits, in MiB, are for what malloc hands out again at once, which
-    // the address sanitizer's does not.
-#if defined(__SANITIZE_ADDRESS__) || defined(NEURA_LEASE_TESTS_ASAN)
-    constexpr long few = 100, some = 100;
+    // In MiB, for the whole batch above what it takes, with room for a busy
+    // machine. The address sanitizer's malloc needs more for the same blocks.
+#ifdef NEURA_LEASE_TESTS_ASAN
+    constexpr long large = 70, small = 100, added = 10;
 #else
-    constexpr long few = 16, some = 35;
+    constexpr long large = 44, small = 60, added = 5;
 #endif
     struct Batch {
         std::string name;
-        long limit;
-        std::vector<std::string> statements;
+        long most; // MiB for the whole batch
+        int rows;
+        std::function<std::vector<std::string>(int)> statements;
     };
-    std::vector<Batch> batches{{"large statements behind many rows", 100, {rows(5000)}},
-                               {"large statements with many rows each", few, {}},
-                               {"small statements behind many rows", some, {rows(5000)}}};
-    auto& large = batches[0].statements;
-    for (int i = 0; i < 10; ++i) large.push_back(padded("SELECT 1", 900000));
-    auto& each = batches[1].statements;
-    for (int i = 0; i < 10; ++i) each.push_back(padded(rows(500), 900000));
-    auto& small = batches[2].statements;
-    for (int i = 0; i < 2000; ++i) small.push_back(padded("SELECT 1", 6000));
-    for (const auto& [name, limit, statements] : batches) {
+    const std::vector<Batch> batches{
+        {"large statements behind many rows", large, 5000, [&](int count) {
+             std::vector<std::string> statements(10, padded("SELECT 1", 900000));
+             statements.insert(statements.begin(), rows(count));
+             return statements;
+         }},
+        {"large statements with many rows each", large, 500, [&](int count) {
+             return std::vector<std::string>(10, padded(rows(count), 900000));
+         }},
+        {"small statements behind many rows", small, 5000, [&](int count) {
+             std::vector<std::string> statements(2000, padded("SELECT 1", 6000));
+             statements.insert(statements.begin(), rows(count));
+             return statements;
+         }}};
+    const auto measure = [&](const std::string& name, const std::vector<std::string>& statements, bool commit) {
         std::string counts = "ok 0";
         for (std::size_t i = 1; i < statements.size(); ++i) counts += ",0";
+        give_back_freed_memory();
+        return memory_taken([&] {
+            Client client(f.direct, false);
+            const auto lease = client.acquire(for_transaction);
+            check(client.begin(lease).ok, "begin");
+            const auto answer = client.batch(lease, statements, commit);
+            check(answer.outcome() == counts, name + ": " + answer.outcome().substr(0, 200));
+            client.release(lease);
+        });
+    };
+    for (const auto& [name, most, count, statements] : batches) {
+        const auto few = statements(1), many = statements(count);
         for (const bool commit : {false, true}) {
-            const auto taken = memory_taken([&] {
-                Client client(f.direct, false);
-                const auto lease = client.acquire(for_transaction);
-                check(client.begin(lease).ok, "begin");
-                const auto answer = client.batch(lease, statements, commit);
-                check(answer.outcome() == counts, name + ": " + answer.outcome().substr(0, 200));
-                client.release(lease);
-            });
-            std::cout << "   " << name << ": " << taken << " MiB" << std::endl;
-            check(taken < limit, name + " take " + std::to_string(taken) + " MiB");
+            const auto one = measure(name, few, commit), all = measure(name, many, commit);
+            std::cout << "   " << name << ": " << all << " MiB, with one row each " << one << " MiB" << std::endl;
+            check(all < most, name + " take " + std::to_string(all) + " MiB");
+            check(all - one < added, name + ": the rows take " + std::to_string(all - one) + " MiB");
         }
     }
 }
@@ -2312,6 +2346,29 @@ void print_parity(Fixture& f) {
 
 } // namespace
 
+#ifdef NEURA_LEASE_TESTS_ASAN
+// test_memory_of_batches measures what the process holds, so little of what is
+// freed may stay in the quarantine. It gets a process of its own for that; the
+// other tests keep the whole quarantine, which finds more uses after a free.
+int run_with_a_small_quarantine(const char* test, char** argv) {
+    std::cout << std::flush;
+    const auto child = ::fork();
+    if (child == 0) {
+        const char* given = std::getenv("ASAN_OPTIONS");
+        const auto options = (given ? std::string(given) + ":" : std::string()) +
+                             "quarantine_size_mb=1:thread_local_quarantine_size_kb=64";
+        ::setenv("ASAN_OPTIONS", options.c_str(), 1);
+        ::setenv("ONLY", test, 1);
+        ::setenv("NEURA_LEASE_TESTS_CHILD", "1", 1);
+        ::execvp(argv[0], argv);
+        ::_exit(127);
+    }
+    int status = 0;
+    while (::waitpid(child, &status, 0) < 0 && errno == EINTR) {}
+    return child > 0 && WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+}
+#endif
+
 int main(int argc, char** argv) try {
     const std::string_view option = argc == 3 ? argv[1] : "";
     const bool parity = option == "--parity";
@@ -2320,6 +2377,14 @@ int main(int argc, char** argv) try {
         std::cerr << "usage: neura_sql_postgres_lease_tests [--parity | --pooler] <url>\n";
         return 2;
     }
+    const char* only = std::getenv("ONLY");
+#ifdef NEURA_LEASE_TESTS_ASAN
+    constexpr const char* apart = "memory of batches";
+    const bool child = std::getenv("NEURA_LEASE_TESTS_CHILD") != nullptr;
+    if (!parity && !child && (!only || std::string_view(only) == apart)) {
+        check(run_with_a_small_quarantine(apart, argv) == 0, std::string(apart) + ", in a process of its own");
+    }
+#endif
     Fixture fixture(argv[argc - 1], pooler);
     if (parity) {
         print_parity(fixture);
@@ -2354,11 +2419,13 @@ int main(int argc, char** argv) try {
         {"concurrent leases", test_concurrent_leases},
         {"a connection outlasts the request that began it", test_a_connection_outlasts_the_request_that_began_it},
     };
-    const char* only = std::getenv("ONLY");
     check(!only || std::ranges::any_of(tests, [&](const auto& test) { return std::string_view(test.first) == only; }),
           std::string("no test is called ") + (only ? only : ""));
     for (const auto& [name, test] : tests) {
         if (only && std::string_view(name) != only) continue;
+#ifdef NEURA_LEASE_TESTS_ASAN
+        if (!child && std::string_view(name) == apart) continue;
+#endif
         std::cout << "-- " << name << std::endl;
         test(fixture);
         fixture.relay.disarm();

@@ -2020,6 +2020,44 @@ NEURA_TEST(overflow, advice_finds_proofs_and_never_makes_a_false_one) {
               << " edited graphs (" << unsafe_graphs << " not all bits) tried with 6 kinds of advice, none falsely accepted\n";
 }
 
+NEURA_TEST(overflow, eight_bit_cuts_preserve_the_checked_range_and_work) {
+    // a is the conjunction of every bit, b that of the last two. The
+    // range of sum(bits) - 8a - 3b is [-3, 7]. The minimum needs all
+    // eight bits set and the maximum needs exactly one of the last two.
+    nvr::Graph graph;
+    graph.input_lanes = 8;
+    nvr::Node all{nvr::Activation::Relu, -7, {}};
+    for (std::uint32_t i = 0; i < 8; ++i) all.edges.push_back({i, 1});
+    graph.nodes.push_back(all);
+    graph.nodes.push_back({nvr::Activation::Relu, -1, {{6, 1}, {7, 1}}});
+    graph.nodes.push_back({nvr::Activation::Identity, 0, {}});
+    lift::ProofAdvice advice;
+    advice.instance = {0, 0, 0};
+    advice.inputs = {{{0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}}};
+    // The final sum and a change with bit 0. Only four assignments
+    // change b, including its initial evaluation. Test the column path,
+    // a partial sum too wide for a column, and weights too wide for one.
+    constexpr std::uint64_t cost = 256 + 256 + 4;
+    for (const std::int64_t scale : {1LL, 4096LL, 1LL << 50}) {
+        auto& terms = graph.nodes.back().edges;
+        terms.clear();
+        for (std::uint32_t i = 0; i < 8; ++i) terms.push_back({i, scale});
+        terms.push_back({8, -8 * scale});
+        terms.push_back({9, -3 * scale});
+        for (const auto allowance : {cost - 1, cost, cost * 2}) {
+            auto work = allowance;
+            const auto proof = lift::prove_no_overflow(graph, true, &work, nullptr, &advice, lift::AdviceUse::decisive);
+            if (allowance < cost) {
+                check(!proof.safe && proof.exhausted && work == 0, "a short allowance stops the proof");
+                continue;
+            }
+            check(proof.safe && !proof.exhausted && work == allowance - cost, "the odometer charges exactly 516 units");
+            check(proof.safe && proof.wires.back().lo == -3 * scale && proof.wires.back().hi == 7 * scale,
+                  "checked sums and column sums give the same extrema at every scale");
+        }
+    }
+}
+
 NEURA_TEST(overflow, enumerations_are_shared_only_between_identical_computations) {
     // The case analysis keeps each enumeration's range under a key in which
     // wires are renamed, so that isomorphic gadgets share one result. Four

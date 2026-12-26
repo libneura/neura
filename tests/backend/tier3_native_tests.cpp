@@ -1236,4 +1236,47 @@ NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_ther
     check(live != 0, "a step names a slot that only its continuation needs");
 }
 
+// A caller suspended at an inlined call is in the frame the host is shown when
+// the callee deoptimizes and goes on to a request: its state names every slot,
+// also one that the call's own step assigns and nothing reads again.
+NEURA_TEST(tier3, a_caller_that_its_inlined_callee_can_show_omits_nothing) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "shown-caller.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    nvm::TierCache cache(image, machine_options());
+    for (int i = 0; i < 3; ++i) compare(image, cache, "shown caller", {}, serial);
+    if (!machine_code_runs() || !t3::passes_enabled() || t3::verify_enabled() || nvm::tier_check_enabled() ||
+        nvm::tier_shadow_enabled() || std::getenv("NEURA_TIER3_TEST_FULL_FRAMES") != nullptr) {
+        return;
+    }
+    std::size_t shown = 0;
+    for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+        const auto resolved = cache.program(function, std::uint64_t{1} << 40);
+        if (!resolved.region) continue;
+        for (const auto variant : {t3::Variant::SparseFrames, t3::Variant::ConcurrentSparse}) {
+            const auto* code = cache.native_code(*resolved.region, variant);
+            if (!code || !code->function_entry) continue;
+            const auto& ir = code->function_entry->ir;
+            for (const auto& state : ir.states) {
+                if (state.caller == t3::none) continue;
+                const auto& caller = ir.states[state.caller];
+                const t3::detail::FrameLiveness liveness(image, caller.function);
+                if (!liveness.observed_in(state.function)) continue;
+                for (std::uint32_t slot = 0; slot < caller.slots.size(); ++slot) {
+                    const auto label = "slot " + std::to_string(slot) + " of function " + std::to_string(caller.function);
+                    check(caller.slots[slot].kind != t3::StateSlot::Kind::Dead, label + " is named");
+                    if (!liveness.dead_scalar(caller.block, slot) || !liveness.dead_scalar(state.return_block, slot)) continue;
+                    ++shown;
+                    auto without = ir;
+                    without.states[state.caller].slots[slot] = {t3::StateSlot::Kind::Dead, 0};
+                    without.states[state.caller].flags[slot] = {};
+                    check(std::ranges::any_of(t3::verify(image, without), [](const std::string& violation) {
+                              return violation.ends_with("omits a caller's scalar that its callee can show");
+                          }), label + " can be shown");
+                }
+            }
+        }
+    }
+    check(shown != 0, "an inlined call's own step assigns a slot that nothing reads again");
+}
+
 } // namespace neura::testing

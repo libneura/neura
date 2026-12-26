@@ -176,6 +176,34 @@ public:
         return exit.kind != nvr::ExitKind::Call || callee_observes(exit.target);
     }
 
+    // Whether `function` or anything it calls can stop where a frame is read.
+    bool callee_observes(std::uint32_t function) {
+        if (function >= image_.functions.size()) return true;
+        auto& known = observes_[function];
+        if (known != Known::Unknown) return known == Known::Observes;
+        std::vector<std::uint8_t> seen(image_.functions.size(), 0);
+        std::vector<std::uint32_t> work{function};
+        known = Known::Quiet;
+        while (!work.empty() && known == Known::Quiet) {
+            const auto callee = work.back();
+            work.pop_back();
+            if (callee >= image_.functions.size()) {
+                known = Known::Observes;
+                break;
+            }
+            if (std::exchange(seen[callee], std::uint8_t{1}) != 0) continue;
+            for (const auto& block : image_.functions[callee].blocks) {
+                for (const auto& exit : block.exits) {
+                    if (exit.poll || exit.kind == nvr::ExitKind::Host || exit.kind == nvr::ExitKind::Scheduler) {
+                        known = Known::Observes;
+                    }
+                    if (exit.kind == nvr::ExitKind::Call) work.push_back(exit.target);
+                }
+            }
+        }
+        return known == Known::Observes;
+    }
+
 private:
     enum class Known : std::uint8_t { Unknown, Quiet, Observes };
 
@@ -222,33 +250,6 @@ private:
             }
         }
         return false;
-    }
-
-    bool callee_observes(std::uint32_t function) {
-        if (function >= image_.functions.size()) return true;
-        auto& known = observes_[function];
-        if (known != Known::Unknown) return known == Known::Observes;
-        std::vector<std::uint8_t> seen(image_.functions.size(), 0);
-        std::vector<std::uint32_t> work{function};
-        known = Known::Quiet;
-        while (!work.empty() && known == Known::Quiet) {
-            const auto callee = work.back();
-            work.pop_back();
-            if (callee >= image_.functions.size()) {
-                known = Known::Observes;
-                break;
-            }
-            if (std::exchange(seen[callee], std::uint8_t{1}) != 0) continue;
-            for (const auto& block : image_.functions[callee].blocks) {
-                for (const auto& exit : block.exits) {
-                    if (exit.poll || exit.kind == nvr::ExitKind::Host || exit.kind == nvr::ExitKind::Scheduler) {
-                        known = Known::Observes;
-                    }
-                    if (exit.kind == nvr::ExitKind::Call) work.push_back(exit.target);
-                }
-            }
-        }
-        return known == Known::Observes;
     }
 
     const nvr::Image& image_;
@@ -1249,6 +1250,10 @@ private:
                         const auto words = 1 + image_.functions[callee->function].more_results.size();
                         const bool result = callee->return_slot != none && r >= callee->return_slot &&
                                             r - callee->return_slot < words;
+                        if (frame_reads_.callee_observes(callee->function)) {
+                            fail("V3", at(id) + " omits a caller's scalar that its callee can show");
+                            good = false;
+                        }
                         if (!result && frame_reads_.needs(state.function, callee->return_block, r)) {
                             fail("V3", at(id) + " omits a caller's scalar that is needed where its callee returns");
                             good = false;

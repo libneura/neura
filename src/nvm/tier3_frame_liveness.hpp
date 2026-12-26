@@ -144,8 +144,11 @@ public:
     bool observed(const nvr::Exit& exit) const {
         if (exit.poll) return true;
         if (exit.kind == nvr::ExitKind::State) return false;
-        return exit.kind != nvr::ExitKind::Call || exit.target >= observers_.size() || observers_[exit.target] != 0;
+        return exit.kind != nvr::ExitKind::Call || observed_in(exit.target);
     }
+
+    // Whether a run in `callee`, called from this function, can show this frame.
+    bool observed_in(std::uint32_t callee) const { return callee >= observers_.size() || observers_[callee] != 0; }
 
     // Whether scalar `slot` is written before it is read once an unobserved
     // step through `exit` is done: by the result, or after the resume block.
@@ -328,11 +331,12 @@ inline std::size_t prune_dead_frame_slots(const nvr::Image& image, Function& fun
             // For a caller frame suspended at an inlined call, execution resumes
             // at each child's return_block (with its return_slot written on return),
             // NOT at frame.block's pre-call assignments. Require the slot to also
-            // be dead at every child's return continuation.
+            // be dead at every child's return continuation. A callee that can
+            // show the frame shows the slots the call's own step assigned.
             bool dead_at_returns = true;
             for (const auto child_id : children[i]) {
                 const auto& child = function.states[child_id];
-                if (child.function >= image.functions.size()) {
+                if (live.observed_in(child.function)) {
                     dead_at_returns = false;
                     break;
                 }

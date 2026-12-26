@@ -1,0 +1,40 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// `report` has a step budget of its own, so native code never calls it: the
+// call leaves from `show`, inlined into the loop, and the console sees the
+// loop's frame while it is suspended at its call.
+let ShownCaller = module:program.Entry (
+    .MaxSteps(steps: 100000)
+    let report = func(value: uint32) {
+        console.println("{}", value);
+    };
+
+    let show = func(value: uint32) -> uint32 {
+        if (value % 61 == 1) {
+            report(value);
+            return 3;
+        }
+        return value % 7;
+    };
+
+    let shown = func(rounds: int32) -> uint32 {
+        let total: uint32 = 0;
+        for (let i = 0; i < rounds; i++) {
+            last step = (i % 97) as uint32;
+            last text = step * 3 + total % 11;
+            last wide = text * 5 + 7;
+            total = (total + show(text ^ wide)) % 1000003;
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let sum: uint32 = 0;
+        for (let k = 0; k < 8; k++) {
+            sum += shown(3000);
+        }
+        console.println("{}", sum);
+        return program.ExitCode.Ok;
+    };
+);

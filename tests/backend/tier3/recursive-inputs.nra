@@ -1,0 +1,26 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let Recursion = module:program.Entry (
+    // All seven terms remain live across a recursive call. Change their
+    // order from one activation to the next and reuse the original terms
+    // on return, including when a failed check restarts an ordinary call.
+    let rotate = func(n: int, a: int64, b: int64, c: int64, d: int64, e: int64, f: int64, g: int64) -> int64 {
+        if (n == 0) {
+            return g;
+        }
+        last value = rotate(n - 1, b, c, d, e, f, g, a);
+        return value + a - b + c - d + e - f + g;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let sum: int64 = 0;
+        for (let i = 0; i < 400; i += 1) {
+            sum += rotate(23, i as int64, 3, 5, 7, 11, 13, 17);
+        }
+        console.println("{}", sum);
+        last term: int64 = if (args.length > 0 && args[0] == "overflow") 9223372036854775807 else 2;
+        console.println("{}", rotate(32, term, 3, 5, 7, 11, 13, 17));
+        return program.ExitCode.Ok;
+    };
+);

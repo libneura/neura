@@ -751,9 +751,12 @@ bool join_ranges(Function& f, Counts& counts) {
         const bool left = is_const(in.operands[0]);
         if (left == is_const(in.operands[1])) return std::nullopt;
         const auto value = in.operands[left ? 1 : 0];
-        const auto& type = f.insts[value].type;
         // An unsigned comparison reads the whole word, the difference only the width.
-        if (in.lifted.width == 0 || in.lifted.width > 64 || type.type != Type::Int || type.width > in.lifted.width) return std::nullopt;
+        if (in.lifted.width == 0 || in.lifted.width > 64) return std::nullopt;
+        for (const auto operand : {in.operands[0], in.operands[1]}) {
+            const auto& type = f.insts[operand].type;
+            if (type.type != Type::Int || type.width > in.lifted.width) return std::nullopt;
+        }
         return Bound{value, in.operands[left ? 0 : 1], left ? *turned : in.lifted.op};
     };
     std::vector<std::uint32_t> uses;

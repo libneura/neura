@@ -1,0 +1,14 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let ByteReduction = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last text = args[0];
+        let code: int64 = if (args.length > 1) 9223372036854775807 else 925;
+        for (let i = 0; i < text.byte_length; i = i + 1) {
+            code = (code * 257 + (text.byte_at(i) as int64)) & 4194303;
+        }
+        console.println("{}", code);
+        return program.ExitCode.Ok;
+    };
+);

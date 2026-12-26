@@ -329,6 +329,64 @@ NEURA_TEST(tier3, a_result_of_several_words_returns_in_native_code) {
     }
 }
 
+NEURA_TEST(tier3, a_result_returned_through_a_written_frame_is_the_callers_values) {
+    // The frames of these calls are on the runtime's stack when they return to
+    // native code, which leaves the caller's result slots as they were
+    // (inline_pop). The caller then allocates, and by the third argument goes
+    // on, makes a host request, traps, or takes a branch no run took before:
+    // that ends the native code, and forms the function's program again while
+    // later rounds call it.
+    const auto image = build_program({backend_dir(environment) / "tier3" / "popped-returns.nra"});
+    const auto concurrent = [](nvm::RunLimits& limits) { limits.gc = nvm::GCMode::Concurrent; };
+    const std::vector<std::string> widths{"1", "3", "10"};
+    for (const auto& words : widths) {
+        for (const auto& [then, rare] : std::vector<std::pair<std::string, std::string>>{
+                 {"0", "0"}, {"1", "0"}, {"2", "3904"}, {"3", "104"}, {"3", "2004"}}) {
+            const Arguments arguments{words, "20", then, "40", rare};
+            const auto label = named(arguments);
+            Pair pair(image);
+            pair.compare(label + " cold", arguments);
+            for (int i = 0; i < 2; ++i) pair.compare(label, arguments);
+            const auto returns = [&] {
+                const auto statistics = pair.native.statistics();
+                return statistics.region_counts.returns - statistics.native.helper_returns;
+            };
+            const auto before = returns();
+            const auto reference = pair.compare(label + " once more", arguments);
+            const auto popped = returns() - before;
+            if (goes_on()) check(popped > 400, label + ": frames popped in place: " + std::to_string(popped) + " of 800");
+            Pair::same(run_captured(image, limits_at(1, &pair.native), std::nullopt, arguments), reference, label + " at tier 1");
+            pair.compare(label + " with concurrent collections", arguments, concurrent);
+            // Beside a shadow at tier 1, which looks at the slots and flags of
+            // every frame wherever native code ends.
+            nvm::TierShadowHooks hooks;
+            std::string report;
+            hooks.report = [&](const std::string& text) { report += text; };
+            hooks.every_heap = true;
+            auto limits = limits_at(2, &pair.native);
+            limits.tier_shadow = &hooks;
+            Pair::same(run_captured(image, limits, std::nullopt, arguments), reference, label + " beside a shadow");
+            check(report.empty(), label + ": no difference: " + report);
+            if (nvm::tier_ceiling() >= 2) check(hooks.syncs > 0, label + ": the shadow was compared");
+        }
+        // A limit at every step and cell: native code ends at each checkpoint,
+        // the ones right after a return included.
+        const Arguments arguments{words, "4", "0", "3", "0"};
+        const auto label = named(arguments);
+        Pair pair(image);
+        for (int i = 0; i < 3; ++i) pair.compare(label, arguments);
+        const auto whole = pair.compare(label, arguments).result;
+        for (std::uint64_t steps = 1; steps <= whole.steps + 1; ++steps) {
+            pair.compare(label + " with " + std::to_string(steps) + " steps", arguments,
+                         [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+        for (std::uint64_t cells = 1; cells <= whole.peak_heap_cells + 1; ++cells) {
+            pair.compare(label + " with " + std::to_string(cells) + " cells", arguments,
+                         [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
+        }
+    }
+}
+
 NEURA_TEST(tier3, native_code_that_goes_on_ends_where_a_limit_does) {
     const auto image = returns_image(environment);
     struct Case {

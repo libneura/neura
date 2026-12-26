@@ -13,7 +13,8 @@
 // these differences in where things are kept:
 //
 // - Slots live in SSA values, and the frame is written at WriteBack (before a
-//   helper and a call), by a Return into the caller's result slot, and by
+//   helper and a call), by the return helper in the caller's result slots
+//   (machine code that pops a frame itself leaves them), and by
 //   deoptimization, which materializes every frame its FrameState describes
 //   (tier3_deoptimize, the code the IR interpreter and the native stubs of
 //   a later stage share).

@@ -4074,10 +4074,13 @@ NEURA_TEST(tier3, programs_whose_paths_decide_later_branches_match_tier_0_at_eve
         check(total[name] > 0, std::string("the passes did `") + name + "`");
     }
     for (const auto after : {1U, 7U}) {
-        for (const auto* mode : {"both", "either", "order", "digits", "ends", "ranges", "fail"}) {
+        for (const auto* mode : {"both", "either", "order", "digits", "ends", "ranges", "range-steps", "fail"}) {
             nvm::TierCache cache(image, native_options(after, true));
             const auto label = std::string(mode) + " after " + std::to_string(after);
             compare_with_tier_0(image, cache, label, {mode, "9"});
+            // "ranges" has every value. The limits are for "range-steps", which
+            // goes through the same code in fewer rounds.
+            if (std::string_view(mode) == "ranges") continue;
             const auto steps = run_captured(image, limits_at(0), std::nullopt, {mode, "9"}).result.steps;
             for (const auto limit : limit_points(steps)) {
                 compare_with_tier_0(image, cache, label + " with " + std::to_string(limit) + " steps", {mode, "9"},

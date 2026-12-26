@@ -1,6 +1,7 @@
 #include "http_fetch_provider.hpp"
 #include "client_socket.hpp"
 #include "platform/blocking_hook.hpp"
+#include "platform/self.hpp"
 #include "platform/socket.hpp"
 #include "sigpipe_guard.hpp"
 
@@ -1434,17 +1435,10 @@ struct FetchState {
     }
 #endif
 };
-std::uint64_t process_id() {
-#ifdef _WIN32
-    return ::GetCurrentProcessId();
-#else
-    return static_cast<std::uint64_t>(::getpid());
-#endif
-}
 // Every FetchJobs of this process, for the exit handler alone. It holds no
 // limit, and no run sees another's entry in it.
 struct FetchRegistry {
-    const std::uint64_t owner = process_id();
+    const platform::process_id owner = platform::remembered_process_id();
     std::mutex mutex;
     std::set<FetchJobs*> live;
 };
@@ -1460,7 +1454,7 @@ struct FetchJobs {
         std::thread thread;
     };
     using Slots = std::array<Job, 16>;
-    const std::uint64_t owner = process_id();
+    const platform::process_id owner = platform::remembered_process_id();
     // Taken by the run's driver and by the exit handler.
     std::mutex mutex;
     Slots slots;
@@ -1472,7 +1466,7 @@ struct FetchJobs {
 
     // A fork child inherits the slots but not their threads or a usable
     // mutex. It leaves them alone and starts with a FetchJobs of its own.
-    bool inherited() const { return owner != process_id(); }
+    bool inherited() const { return owner != platform::remembered_process_id(); }
 
     void cancel() {
         std::lock_guard lock(mutex);
@@ -1521,7 +1515,7 @@ namespace {
 void stop_all_fetches() {
     stopping_fetches.store(true);
     auto* all = registry.load();
-    if (!all || all->owner != process_id()) return;
+    if (!all || all->owner != platform::remembered_process_id()) return;
     std::lock_guard lock(all->mutex);
     // All first, so that many runs end in about the time of one.
     for (auto* jobs : all->live) jobs->cancel();
@@ -1543,7 +1537,7 @@ FetchRegistry& fetch_registry() {
     auto* all = registry.load();
     // A fork child must leave its parent's mutex alone. Never destroyed: a
     // service state may outlive the exit handler.
-    if (!all || all->owner != process_id()) {
+    if (!all || all->owner != platform::remembered_process_id()) {
         auto replacement = std::make_unique<FetchRegistry>();
         if (registry.compare_exchange_strong(all, replacement.get())) all = replacement.release();
     }

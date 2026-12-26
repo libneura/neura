@@ -17,6 +17,13 @@ using process_id = int; // pid_t
 
 process_id current_process_id() noexcept;
 
+// The same without a system call after the first one, for checks whether this
+// is a fork child of the process that made something. On Linux the kernel
+// forgets the remembered value in every child that gets a copy of the memory,
+// also in one that a raw clone() makes, for which libc runs no pthread_atfork
+// handler. Where it cannot, this is current_process_id(). Takes no lock.
+process_id remembered_process_id() noexcept;
+
 // The real path of the running executable, with links resolved: on Windows
 // GetModuleFileNameW, then GetFinalPathNameByHandleW so junctions, symbolic
 // links and 8.3 names do not leak into the result (the \\?\ prefix is

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/self.hpp"
 #include "provider_internal.hpp"
 #include <atomic>
 #include <chrono>
@@ -39,7 +40,7 @@ class Cancellation {
 
   private:
     std::atomic<bool> requested_{false};
-    const std::uint64_t owner_;
+    const platform::process_id owner_;
     std::mutex mutex_;
     std::function<void()> wake_;
 };

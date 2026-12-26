@@ -520,7 +520,7 @@ public:
     void add_native_events(const NativeCounts& counts,
                            const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts);
     std::uint64_t count_region(std::uint32_t function, std::uint32_t block) {
-        return region_counts_[first_entry_[function] + block].fetch_add(1, std::memory_order_relaxed) + 1;
+        return region_count_of(first_entry_[function] + block).fetch_add(1, std::memory_order_relaxed) + 1;
     }
     std::uint64_t region_threshold(std::uint32_t function, std::uint32_t block) const;
     // One block's region steps, deoptimizations and leaves since the last
@@ -589,16 +589,20 @@ private:
     std::atomic<bool> prepared_plans_taken_{false};
     std::vector<Entry> entries_;
     std::unique_ptr<std::atomic<const lift::LoweredBlock*>[]> fast_lowered_;
-    // How often each block ran, by its entry (count_of). A worker forked from
-    // the server's zygote copies every page it counts in, so the counters
-    // start at a page and lie in as few as they can.
+    // Counters by a block's entry: how often each block ran (count_of) and
+    // how often its region was reached (region_count_of). A worker forked
+    // from the server's zygote copies every page it counts in, so each table
+    // starts at a page and lies in as few as it can.
     struct alignas(4096) CountPage {
         static constexpr std::size_t size = 4096 / sizeof(std::atomic<std::uint64_t>);
         std::atomic<std::uint64_t> counts[size];
     };
-    std::unique_ptr<CountPage[]> counts_;
+    std::unique_ptr<CountPage[]> counts_, region_counts_;
     std::atomic<std::uint64_t>& count_of(std::size_t entry) const {
         return counts_[entry / CountPage::size].counts[entry % CountPage::size];
+    }
+    std::atomic<std::uint64_t>& region_count_of(std::size_t entry) const {
+        return region_counts_[entry / CountPage::size].counts[entry % CountPage::size];
     }
     mutable std::mutex mutex_;
     struct QueuedProof {
@@ -697,7 +701,6 @@ private:
     std::uint64_t native_lazy_entries_ = 0;
     bool machine_code_ = false;
     std::string machine_code_off_;
-    std::unique_ptr<std::atomic<std::uint64_t>[]> region_counts_;
     std::chrono::steady_clock::duration search_spent_{};
     std::chrono::steady_clock::duration hint_spent_{};
     TierStatistics statistics_;

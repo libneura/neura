@@ -4587,6 +4587,15 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME backend-tier3-osr-preheader COMMAND neura_backend_tests tier3_osr
             "${CMAKE_CURRENT_SOURCE_DIR}" specialised_heap_preheaders_replay_and_back_off)
         set_tests_properties(backend-tier3-osr-preheader PROPERTIES TIMEOUT 120)
+        # Without native frames a return to native code pops its frame in
+        # place. Native frames hide some errors of that pop, so two of the
+        # return tests run again without them.
+        add_test(NAME backend-tier3-return-frame-stack COMMAND neura_backend_tests tier3
+            "${CMAKE_CURRENT_SOURCE_DIR}" a_result_returned_through_a_written_frame_is_the_callers_values)
+        add_test(NAME backend-tier3-return-frame-stack-words COMMAND neura_backend_tests tier3
+            "${CMAKE_CURRENT_SOURCE_DIR}" a_result_of_several_words_returns_in_native_code)
+        set_tests_properties(backend-tier3-return-frame-stack backend-tier3-return-frame-stack-words PROPERTIES
+            TIMEOUT 300 ENVIRONMENT NEURA_TIER3_NATIVE_FRAMES=0)
         add_test(NAME backend-tier3-guarded-preheader COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/guarded-preheader.py" "$<TARGET_FILE:neura>")
         set_tests_properties(backend-tier3-guarded-preheader PROPERTIES TIMEOUT 300)

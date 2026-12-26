@@ -255,6 +255,7 @@ private:
     // By IR block and successor index: the machine block the edge enters.
     std::vector<std::vector<std::uint32_t>> edge_target_;
     std::vector<std::uint8_t> loop_head_;
+    std::vector<std::vector<std::uint8_t>> loops_;  // by loop: which IR blocks are in it
     std::vector<std::uint8_t> in_loop_;
 
     // IR value -> the value it is in this unit: a phi whose inputs from the
@@ -541,6 +542,7 @@ private:
         in_loop_.assign(nb, 0);
         for (const auto& [header, body] : cfg.loops) {
             loop_head_[header] = 1;
+            loops_.push_back(body);
             for (std::uint32_t b = 0; b < nb; ++b) in_loop_[b] |= body[b];
         }
         std::vector<std::uint8_t> placed(nb, 0);
@@ -1109,8 +1111,11 @@ private:
         // Machine blocks in layout order: each IR block, then the blocks of
         // its edges that need one.
         std::vector<std::pair<std::uint32_t, std::uint32_t>> split_of;  // per machine block: (IR block, succ) or none
-        for (const auto b : order_) {
+        std::vector<std::uint32_t> aside;  // edges whose code comes last (Lowered::code_order)
+        for (std::size_t i = 0; i < order_.size(); ++i) {
+            const auto b = order_[i];
             mir_of_[b] = static_cast<std::uint32_t>(blocks.size());
+            out_.code_order.push_back(mir_of_[b]);
             blocks.emplace_back();
             out_.loop_head.push_back(loop_head_[b] != 0);
             split_of.emplace_back(t3::none, 0);
@@ -1122,11 +1127,16 @@ private:
                 const bool critical = succs.size() > 1 && unit_preds_[s].size() > 1;
                 if (!repeated && !critical) continue;
                 edge_target_[b][k] = static_cast<std::uint32_t>(blocks.size());
+                const bool in_the_way = i + 1 < order_.size() && std::ranges::any_of(loops_, [&](const auto& loop) {
+                    return loop[b] && loop[order_[i + 1]] && !loop[s];
+                });
+                (in_the_way ? aside : out_.code_order).push_back(edge_target_[b][k]);
                 blocks.emplace_back();
                 out_.loop_head.push_back(false);
                 split_of.emplace_back(b, k);
             }
         }
+        out_.code_order.insert(out_.code_order.end(), aside.begin(), aside.end());
         for (const auto b : order_) {
             const auto& succs = f_.blocks[b].succs;
             for (std::uint32_t k = 0; k < succs.size(); ++k) {

@@ -2,7 +2,8 @@
 // x86-64 code.
 //
 // - Layout: the machine blocks in the lowering's order (entries first, loops
-//   together, loop heads aligned to 16 bytes), then the cold code: the
+//   together, loop heads aligned to 16 bytes, edges out of the middle of a
+//   loop behind them all: Lowered::code_order), then the cold code: the
 //   deoptimization stubs, the slow paths of helper statuses, the shared
 //   endings, and the trampoline. Jumps are relaxed by the encoder
 //   (rel8 where the displacement fits, else rel32).
@@ -252,7 +253,9 @@ public:
             if (empty_[b] && !flushes_[blocks[b].preds[0]] && pending_in[b] != 0) empty_[b] = false;
         }
         next_block_.assign(blocks.size(), 0);
-        for (auto b = static_cast<std::uint32_t>(blocks.size()), next = b; b-- > 0;) {
+        auto next = static_cast<std::uint32_t>(blocks.size());
+        for (auto i = l_.code_order.size(); i-- > 0;) {
+            const auto b = l_.code_order[i];
             next_block_[b] = next;
             if (empty_[b]) block_labels_[b] = block_labels_[blocks[b].succs[0]];
             else next = b;
@@ -260,7 +263,7 @@ public:
 
         find_append_runs(entry);
 
-        for (std::uint32_t b = 0; b < blocks.size(); ++b) {
+        for (const auto b : l_.code_order) {
             const auto& block = blocks[b];
             const auto& allocated = alloc_.blocks[b];
             if (empty_[b]) continue;

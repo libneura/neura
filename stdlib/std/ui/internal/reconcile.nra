@@ -447,12 +447,26 @@ export let Reconcile = module (
         export override let to_string = func -> string => "LeafEdits(" + texts.length.to_string() + " texts)";
     );
 
+    // A fresh tree assigns consecutive handler IDs in document order.
+    // allocate visits the elements and their listeners in the same order
+    // as changes. Publish the index and child positions only on acceptance.
+    .NotThreadSafe
+    let Mount = class (export first: uint64) (
+        export last listeners: List<Listener?> = new;
+        export last groups: List<build.Items> = new;
+
+        /// @brief Names a pending mount.
+        export override let to_string = func -> string => "Mount";
+    );
+
     /// @brief The result of `prepare`: a refusal, or the operations of a valid commit.
     .[NotThreadSafe]
     export const Plan = class (
         /// @brief Why the view was refused, or nil.
         export let diagnostic: ui.Diagnostic? = nil;
         export let operations: List<Operation> = new();
+        .Internal
+        export let mount: Mount? = nil;
         .Internal
         export let tree: List<VNode> = new();
         .Internal
@@ -593,6 +607,11 @@ export let Reconcile = module (
         let templates: StringMap<Template> = string_maps.create<Template>();
         let mounted: List<VNode> = new();
         let handlers: StringMap<Listener> = string_maps.create<Listener>();
+        // Direct slots cover just the initial run. Later IDs and complete
+        // reconciliations can be sparse and use the ordinary map.
+        let first_handler: uint64 = 0;
+        let initial_handlers: List<Listener?> = new;
+        let initial_count = 0;
         // Every template descriptor parsed, in the order first seen; a host registers them in this order.
         let descriptors: List<string> = new();
         let next_id: uint32 = 1;
@@ -1389,6 +1408,19 @@ export let Reconcile = module (
                 plan.tree = new();
                 return plan;
             }
+            // With no previous siblings every node is created in document
+            // order and every anchor is zero. Emit each creation when it
+            // gets its id, then append contents, listeners and properties.
+            if (mounted.length == 0) {
+                plan.mount = new Mount(next_handler);
+                allocate(0, plan.tree, state, plan);
+                if (state.reuse_failed) {
+                    plan.reuse_failed = true;
+                    return plan;
+                }
+                collect_changes(plan);
+                return plan;
+            }
             last removals: List<Operation> = new();
             last creations: List<Operation> = new();
             last contents: List<Operation> = new();
@@ -1413,6 +1445,10 @@ export let Reconcile = module (
         // Match each new child to the old child with its key and origin, recursively, and decide which matched
         // children keep their place: the longest run of matched children whose old order is increasing.
         const match_children = func(old: List<VNode>, fresh: List<VNode>, state: Expansion) {
+            if (old.length == 0) {
+                allocate(0, fresh, state, nil);
+                return;
+            }
             // Siblings whose keys are those of the old siblings in the same order, the common case, are matched by
             // position without a map.
             let in_order = old.length == fresh.length;
@@ -1470,7 +1506,7 @@ export let Reconcile = module (
                     node.id = next_id;
                     next_id += 1;
                     node.state = 0;
-                    allocate(node.children, state);
+                    allocate(node.id, node.children, state, nil);
                     if (state.reuse_failed) {
                         return;
                     }
@@ -1524,7 +1560,7 @@ export let Reconcile = module (
             }
         };
 
-        const allocate = func(nodes: List<VNode>, state: Expansion) {
+        const allocate = func(parent: uint32, nodes: List<VNode>, state: Expansion, out: Plan?) {
             for (let node in nodes) {
                 if (node.reused == state.claimed_pass) {
                     state.reuse_failed = true;
@@ -1533,7 +1569,26 @@ export let Reconcile = module (
                 node.id = next_id;
                 next_id += 1;
                 node.state = 0;
-                allocate(node.children, state);
+                if (out != nil) {
+                    last operation = new Operation(if (node.element) OpKind.Element else OpKind.Text, node.id);
+                    operation.parent = parent;
+                    operation.name = node.name;
+                    operation.svg = node.svg;
+                    operation.value = node.text;
+                    out.operations.append(operation);
+                    if (node.element) {
+                        last initial = out.mount as Mount;
+                        for (let listener in node.listeners) {
+                            initial.listeners.append(listener);
+                        }
+                        if (let group = node.group; group != nil) {
+                            initial.groups.append(group);
+                        }
+                    }
+                }
+                if (node.children.length != 0) {
+                    allocate(node.id, node.children, state, out);
+                }
             }
         };
 
@@ -1744,22 +1799,44 @@ export let Reconcile = module (
             }
         };
 
-        const register = func(nodes: List<VNode>) {
+        const record_positions = func(group: build.Items) {
+            for (let i = 0; i < group.ordered.length; i++) {
+                if (let child = group.ordered[i].direct; child != nil) {
+                    child.position = i;
+                }
+            }
+        };
+
+        const initial_index = func(id: uint64) -> int {
+            if (id < first_handler) {
+                return -1;
+            }
+            last offset = id - first_handler;
+            return if (offset < initial_handlers.length as uint64) offset as int else -1;
+        };
+
+        const register = func(nodes: List<VNode>, positioned: build.Items?) {
             for (let node in nodes) {
                 node.old = nil;
                 for (let listener in node.listeners) {
                     if (!listener.delivered) {
-                        handlers.set(listener.id.to_string(), listener);
-                    }
-                }
-                if (let group = node.group; group != nil) {
-                    for (let i = 0; i < group.ordered.length; i++) {
-                        if (let child = group.ordered[i].direct; child != nil) {
-                            child.position = i;
+                        last at = initial_index(listener.id);
+                        if (at >= 0) {
+                            if (initial_handlers[at] == nil) {
+                                initial_count += 1;
+                            }
+                            initial_handlers[at] = listener;
+                        } else {
+                            handlers.set(listener.id.to_string(), listener);
                         }
                     }
                 }
-                register(node.children);
+                if (let group = node.group; group != nil && group !== positioned) {
+                    record_positions(group);
+                }
+                if (node.children.length != 0) {
+                    register(node.children, positioned);
+                }
             }
         };
 
@@ -1782,12 +1859,16 @@ export let Reconcile = module (
                     last prior = old.ordered[i].slot as ui.View;
                     prior.owner = nil;
                     prior.pass = 0;
-                    last slot = group.ordered[i].slot as ui.View;
+                    last item = group.ordered[i];
+                    last slot = item.slot as ui.View;
+                    // prepare_order proved that every item directly holds
+                    // a different child. Save its position in this pass.
+                    (item.direct as ui.Component).position = i;
                     slot.owner = instance;
                     slot.pass = mounted_pass;
                 }
                 mounted = plan.tree;
-                register(mounted);
+                register(mounted, group);
                 holder.children = plan.children;
                 return;
             }
@@ -1805,7 +1886,7 @@ export let Reconcile = module (
                 }
                 mounted[0].group = (view.last_slot as storage.Payload<build.Items>).value;
                 mounted[0].children[plan.row] = plan.tree[0];
-                register(plan.tree);
+                register(plan.tree, nil);
                 return;
             }
             if (let memo = plan.leaf; memo != nil) {
@@ -1850,7 +1931,7 @@ export let Reconcile = module (
                     target.children = source.children;
                     target.fresh = source.fresh;
                 }
-                register(memo.nodes);
+                register(memo.nodes, nil);
                 return;
             }
             for (let claimed in plan.claims) {
@@ -1866,7 +1947,18 @@ export let Reconcile = module (
             mounted = plan.tree;
             mounted_pass = plan.pass;
             handlers = string_maps.create<Listener>();
-            register(mounted);
+            if (let initial = plan.mount; initial != nil) {
+                first_handler = initial.first;
+                initial_handlers = initial.listeners;
+                initial_count = initial_handlers.length;
+                for (let group in initial.groups) {
+                    record_positions(group);
+                }
+            } else {
+                initial_handlers = new;
+                initial_count = 0;
+                register(mounted, nil);
+            }
         };
 
         /// @brief Forgets the mounted tree and its handlers, as after the host emptied the root.
@@ -1874,6 +1966,8 @@ export let Reconcile = module (
             root_view = nil;
             mounted = new();
             handlers = string_maps.create<Listener>();
+            initial_handlers = new;
+            initial_count = 0;
             mounted_pass = 0;
             passes += 1;
         };
@@ -1881,16 +1975,21 @@ export let Reconcile = module (
         /// @brief Calls the handler that a listener of the mounted tree holds; false when the handler is unknown or
         /// takes another record type.
         export const deliver = func<E>(handler: uint64, event: E) -> bool {
-            last found = handlers.get(handler.to_string());
-            if (optional.is_none<Listener>(found)) {
+            last listener = handler_at(handler);
+            if (listener == nil) {
                 return false;
             }
-            last listener = optional.expect<Listener>(found, "handler");
             last slot = listener.callable;
             if (slot is storage.Payload<func(E) -> void>) {
                 if (listener.once) {
                     listener.delivered = true;
-                    handlers.remove(handler.to_string());
+                    last at = initial_index(handler);
+                    if (at >= 0) {
+                        initial_handlers[at] = nil;
+                        initial_count -= 1;
+                    } else {
+                        handlers.remove(handler.to_string());
+                    }
                 }
                 last callback = (slot as storage.Payload<func(E) -> void>).value;
                 callback(event);
@@ -1903,15 +2002,21 @@ export let Reconcile = module (
         export const holds = func(pass: uint64) -> bool => pass != 0 && pass == mounted_pass;
 
         /// @brief The number of handlers of the mounted tree.
-        export const handler_count = func -> int => handlers.size();
+        export const handler_count = func -> int => initial_count + handlers.size();
+
+        const handler_at = func(handler: uint64) -> Listener? {
+            last at = initial_index(handler);
+            if (at >= 0) {
+                return initial_handlers[at];
+            }
+            last found = handlers.get(handler.to_string());
+            return if (optional.is_none<Listener>(found)) nil else optional.expect<Listener>(found, "handler");
+        };
 
         /// @brief The component whose view holds the listener `handler`, or nil.
         export const target_of = func(handler: uint64) -> ui.Component? {
-            last found = handlers.get(handler.to_string());
-            if (optional.is_none<Listener>(found)) {
-                return nil;
-            }
-            return optional.expect<Listener>(found, "target").component;
+            last listener = handler_at(handler);
+            return if (listener == nil) nil else listener.component;
         };
 
         /// @brief The number of template descriptors parsed so far.

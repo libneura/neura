@@ -3439,8 +3439,9 @@ private:
                     a_.mov(S8, Mem::at(scratch, H::old_elements_offset()), Imm32{1});
                 }
             }
+            if (step.from_entry) a_.mov(S64, scratch, Mem::at(p, static_cast<std::int32_t>(H::data_offset())));
             const auto access = [&](std::uint64_t bytes) {
-                const auto at = Mem::at(p, i, static_cast<unsigned>(bytes), 0);
+                const auto at = Mem::at(step.from_entry ? scratch : p, i, static_cast<unsigned>(bytes), 0);
                 if (load) load_heap_payload(inst.defs[0].vreg.cls, ia.defs[0], at, bytes);
                 else store_heap_payload(inst.uses[val_use].vreg.cls, ia.uses[val_use], at, bytes);
             };
@@ -3451,7 +3452,9 @@ private:
             // The storage is the declared width, or eight bytes once widened.
             const auto wide = a_.label();
             const auto done = a_.label();
-            if (in_register(ia.uses[2])) a_.alu(Alu::cmp, S64, gpr(ia.uses[2]), imm32(step.imm));
+            if (step.from_entry) {
+                a_.alu(Alu::cmp, S8, Mem::at(p, static_cast<std::int32_t>(H::storage_width_offset())), imm32(step.imm));
+            } else if (in_register(ia.uses[2])) a_.alu(Alu::cmp, S64, gpr(ia.uses[2]), imm32(step.imm));
             else a_.alu(Alu::cmp, S64, memory(ia.uses[2]), imm32(step.imm));
             a_.jcc(Cond::ne, wide);
             access(step.imm);

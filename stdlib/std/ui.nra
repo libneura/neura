@@ -2836,15 +2836,12 @@ export let Ui = module (
                 if (found.length == 0 && node.children.length == 0) {
                     return;
                 }
-                // Compare by component identity in linear time, including a complete reversal.
-                for (let child in found) {
-                    if (child.pending_mount) {
-                        trap_with_message("a component is mounted twice");
-                    }
-                    child.pending_mount = true;
-                }
+                // The slot walk marked each child exactly once.
                 let retained = 0;
-                for (let old in node.children) {
+                last original = node.children;
+                last count = original.length;
+                for (let i = 0; i < count; i++) {
+                    last old = original[i];
                     if (old.pending_mount) {
                         old.pending_mount = false;
                         retained += 1;
@@ -2908,6 +2905,17 @@ export let Ui = module (
         };
     );
 
+    // No component code runs during the slot walk. Marking children as
+    // we find them saves a second traversal before comparing with the
+    // previous children. The caller clears the marks before setup.
+    let mark_child = func(child: Component, found: List<Component>) {
+        if (child.pending_mount) {
+            trap_with_message("a component is mounted twice");
+        }
+        child.pending_mount = true;
+        found.append(child);
+    };
+
     // The components embedded by slots in `view`, in document order.
     let children_of = func(view: View?, found: List<Component>) {
         if (view == nil) {
@@ -2918,7 +2926,7 @@ export let Ui = module (
             return;
         }
         if (only.next == nil && only is storage.Payload<Component>) {
-            found.append((only as storage.Payload<Component>).value);
+            mark_child((only as storage.Payload<Component>).value, found);
             return;
         }
         if (only.next == nil && only is storage.Payload<View>) {
@@ -2937,7 +2945,7 @@ export let Ui = module (
         }
         for (let slot in build.slots_in_order(view)) {
             if (slot is storage.Payload<Component>) {
-                found.append((slot as storage.Payload<Component>).value);
+                mark_child((slot as storage.Payload<Component>).value, found);
             } else if (slot is storage.Payload<View>) {
                 children_of((slot as storage.Payload<View>).value, found);
             } else if (slot is storage.Payload<build.Items>) {
@@ -2945,9 +2953,12 @@ export let Ui = module (
                 if (items.revision != nil) {
                     continue;
                 }
-                for (let item in build.items_in_order(items)) {
+                last ordered = build.items_in_order(items);
+                last count = ordered.length;
+                for (let i = 0; i < count; i++) {
+                    last item = ordered[i];
                     if (let direct = item.direct; direct != nil) {
-                        found.append(direct);
+                        mark_child(direct, found);
                     } else {
                         children_of(item.full_view(), found);
                     }

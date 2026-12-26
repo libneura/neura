@@ -11,6 +11,7 @@
 
 #include "jit/tier3_native.hpp"
 #include "nvm/fleet.hpp"
+#include "nvm/heap.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
 #include "nvm/tier3_passes.hpp"
@@ -540,6 +541,32 @@ NEURA_TEST(tier3_tasks, tasks_in_native_code_read_the_request_clock_without_leav
         }
     }
     check(stopped > 50, "deadlines stop runs: " + std::to_string(stopped));
+}
+
+// A task that begins, or that another task or an answer has woken, goes on in
+// native code at its block (State::select_task): once the programs have their
+// code, only the block that ends each entry of native code, and the run's
+// first, run outside it.
+NEURA_TEST(tier3_tasks, a_task_that_the_scheduler_chooses_goes_on_in_native_code) {
+    const auto image = native_tasks(environment);
+    for (const std::string mode : modes) {
+        nvm::TierCache machine(image, native_options(Tier3::Native));
+        for (const std::uint64_t quantum : {std::uint64_t{1'024}, ~std::uint64_t{0}}) {
+            for (int warm = 0; warm < 4; ++warm) run_tasks(image, &machine, {mode}, quantum_of(quantum));
+            const auto before = machine.statistics().native;
+            const auto run = run_tasks(image, &machine, {mode}, quantum_of(quantum));
+            const auto after = machine.statistics().native;
+            if (!jit::native::supported() || nvm::tier_ceiling() < 2 || nvm::tier_check_enabled() ||
+                nvm::tier_shadow_enabled() || !nvm::Heap::native_allocation()) {
+                continue;
+            }
+            const auto entered = after.entered - before.entered;
+            const auto outside = run.captured.result.steps - (after.steps - before.steps);
+            check(entered > 1, mode + ": native code runs");
+            check(outside <= entered + 1, mode + " with quantum " + std::to_string(quantum) + ": " + std::to_string(outside) +
+                                              " blocks outside native code, entered " + std::to_string(entered) + " times");
+        }
+    }
 }
 
 // The steps of a text operation are added to a counter that holds the polls

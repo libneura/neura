@@ -154,6 +154,12 @@
             // A difference reported to the test hooks ends the shadow, and the
             // run goes on without sync points.
             if (tier2_) {
+                if (auto event = select_task()) {
+                    const bool ended = event->kind == Event::Kind::Completed || event->kind == Event::Kind::Trapped;
+                    time_as(ended ? TierTimes::Category::Other : TierTimes::Category::Host);
+                    if (shadow_) shadow_event(*event);
+                    return std::move(*event);
+                }
                 if (shadow_) shadow_entering();
                 // A program that trapped in place (a call's frame limit, a
                 // helper's fault) has finished the run: the next step's event

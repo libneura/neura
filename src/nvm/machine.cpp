@@ -2248,7 +2248,14 @@ public:
         for (;;) {
             // Regions run while the current block has one; the block where
             // the last one stopped, and any block without one, runs at tier 1.
-            if (tier2_) run_regions(std::numeric_limits<std::uint64_t>::max());
+            if (tier2_) {
+                if (auto event = select_task()) {
+                    const bool ended = event->kind == Event::Kind::Completed || event->kind == Event::Kind::Trapped;
+                    time_as(ended ? TierTimes::Category::Other : TierTimes::Category::Host);
+                    return std::move(*event);
+                }
+                run_regions(std::numeric_limits<std::uint64_t>::max());
+            }
             if (auto event = step(tier0_workspace_.wires)) {
                 // A request, poll, or wait leaves for the host until the
                 // next step; after the last event the time is the runner's.
@@ -2466,6 +2473,11 @@ public:
 #endif
         while (steps_ - initial_steps < budget) {
             if (tier2_) {
+                if (auto event = select_task()) {
+                    const bool ended = event->kind == Event::Kind::Completed || event->kind == Event::Kind::Trapped;
+                    time_as(ended ? TierTimes::Category::Other : TierTimes::Category::Host);
+                    return event;
+                }
                 run_regions(budget - (steps_ - initial_steps));
                 if (finished_) {
                     time_as(TierTimes::Category::Other);
@@ -10382,6 +10394,16 @@ private:
     template <bool Prepared>
     std::optional<Event> select_active_step() {
         return select_active_step<Prepared>(authority_frame_turn());
+    }
+
+    // The scheduler's decision, when one is due, before the regions are asked
+    // for the block at which the task goes on: a task that a request or
+    // another task has woken goes on in native code there, and does not run
+    // block by block to its next entry. The step that follows finds the task
+    // chosen.
+    std::optional<Event> select_task() {
+        if (!scheduler_ || !scheduler_->deciding) return std::nullopt;
+        return select_active_step<false>();
     }
 
     // Begin one selected block: keep all existing charge, observer,

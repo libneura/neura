@@ -214,6 +214,10 @@
         limits.observable_stream = nullptr;
         limits.block_observer = nullptr;
         limits.task_dump = nullptr;
+        // The run alone answers for its request. The shadow, which catches up
+        // later, would stop at a deadline that the run met.
+        limits.request_cancelled = nullptr;
+        limits.request_clock = nullptr;
         limits.schedule = nullptr;
         limits.chooser = nullptr;
         limits.tier_shadow = nullptr;

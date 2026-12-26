@@ -1655,10 +1655,6 @@ private:
         a_.alu(Alu::sub, S64, x64::rsp, Imm32{static_cast<std::int32_t>(frame_bytes_)});
         if (probe_) {
             if (counting()) a_.alu(Alu::add, S64, Mem::at(context, off::cell_entries), Imm32{1});
-            for (std::uint32_t i = 0; i < f_.parameter_count; ++i) {
-                a_.mov(S64, scratch, Mem::at(x64::rsp, displacement(frame_bytes_ + 8 + 8ULL * i)));
-                a_.mov(S64, slot(i), scratch);
-            }
             return;
         }
         // Whoever enters the code passes its program in the scratch register.
@@ -2547,13 +2543,18 @@ private:
             return;
         }
         case Kind::EntryLoad: {
+            // In read-only recursion the caller's argument array remains
+            // intact until return. Load it directly and initialize a private
+            // spill home only if the allocator put this value in memory.
+            const auto from = probe_ ? Mem::at(x64::rsp, displacement(frame_bytes_ + 8 + 8ULL * step.index))
+                                     : slot(step.index);
             const auto& to = ia.defs[0];
             if (in_register(to) && inst.defs[0].vreg.cls == mir::RegClass::Xmm) {
-                a_.movs(Prec::dbl, xmm(to), slot(step.index));
+                a_.movs(Prec::dbl, xmm(to), from);
             } else if (in_register(to)) {
-                a_.mov(S64, gpr(to), slot(step.index));
-            } else if (!(to.kind == mir::LocKind::FrameSlot && to.index == step.index)) {
-                a_.mov(S64, scratch, slot(step.index));
+                a_.mov(S64, gpr(to), from);
+            } else if (probe_ || !(to.kind == mir::LocKind::FrameSlot && to.index == step.index)) {
+                a_.mov(S64, scratch, from);
                 a_.mov(S64, memory(to), scratch);
             }
             return;

@@ -51,3 +51,17 @@ Rust covers the first five; Go, C#, Java and Neura cover all eight. Go stores in
 - **Resources:** all threads inherit a single logical CPU. GOMAXPROCS=1; Neura GPU off, ordinary tier policy, 10¹² steps and 2²⁶ heap cells. No remote service, daemon or SDK launcher is used. Each process has a 60-second alarm. Observed peak RSS above 512 MiB disqualifies that comparison; this is not a hard memory partition. Linux wait4 records CPU time and peak RSS for the **whole** child process, including warmup, not just a single iteration. A small launcher avoids charging Python's inherited high-water mark to the child.
 - **Validity:** every implementation must produce identical stdout bytes. Warm wrappers additionally check every repetition against their first result. The harness retains failed forks and withholds the entire case/track summary on a failure. A truncated report, nonzero exit, missing case or output mismatch is not a complete pass.
 - **Reading JSONL:** the first record describes the machine, toolchain and artifact hashes. The remaining 16 records include expected output, fork-level SHA-256, wall samples, process CPU, peak RSS and summaries. Elapsed time is the median of fork medians. A ratio is reference time divided by Neura time; below 1 means Neura was slower. Paired speedups additionally preserve the old/new ratio of each corresponding fork. The observed fork range is not a confidence interval. Use more repetitions on controlled hardware before making performance claims.
+
+## Extended comparison
+
+Pass `--extended` to `compare.py` for all 17 Neura, Java and C# fixtures. Use the same flag for the smoke run. Go and Rust retain their original coverage. A missing implementation contributes no timing. The nine additional workloads use their declared full sizes.
+
+| Workload | Size | Workload | Size |
+| --- | ---: | --- | ---: |
+| Closures | 400 | Dispatch | 600 |
+| Fannkuch | 9 | Matrix multiply | 90 |
+| N-body | 2,500 | SHA-256 | 500,000 |
+| Sieve | 3,000,000 | Sort | 250,000 |
+| Spectral norm | 64 | | |
+
+The extended run uses five fresh processes per implementation on each track. Each warm process runs 12 untimed iterations followed by seven samples. Some Neura workloads still compile during the first few repetitions, so use the same longer warmup across all implementations and examine the individual samples. Keep the default eight-workload results separate. The extended report has 34 case records plus the header, including failures. The smoke inputs stay at 11 except for factorial-time Fannkuch, which uses 5.

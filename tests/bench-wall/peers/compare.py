@@ -18,6 +18,10 @@ SIZES = {
     "collatz": 100000, "mandelbrot": 80, "string-building": 400000, "text-split": 15000,
     "parse-results": 500, "hash-map": 200000, "object-churn": 1000, "binary-trees": 16,
 }
+EXTRA_SIZES = {
+    "closures": 400, "dispatch": 600, "fannkuch": 9, "matrix-multiply": 90, "nbody": 2500,
+    "sha256": 500000, "sieve": 3000000, "sort": 250000, "spectral-norm": 64,
+}
 RUST_CASES = {"collatz", "mandelbrot", "string-building", "text-split", "parse-results"}
 WARMUPS = {"neura": 2, "go": 2, "rust": 2, "csharp": 10, "java": 10}
 FORKS = {"cold": 5, "warm": 3}
@@ -55,7 +59,8 @@ def invocation(args, name, size, language, warmups, samples):
         if warmups:
             cmd.extend(["-Xbatch", "Warm", *base, *extra])
         else:
-            cmd.extend(["".join(part.capitalize() for part in name.split("-")), str(size)])
+            main = "NBody" if name == "nbody" else "".join(part.capitalize() for part in name.split("-"))
+            cmd.extend([main, str(size)])
     elif language == "csharp":
         if warmups:
             env["DOTNET_TieredCompilation"] = "0"  # optimizing JIT on first compilation
@@ -106,20 +111,21 @@ def summarize(rows):
 
 def run_case(args, name, size, track, expected):
     warm = track == "warm"
-    samples = (1 if args.smoke else SAMPLES) if warm else 0
-    languages = [k for k in WARMUPS if k != "rust" or name in RUST_CASES]
+    samples = args.samples if warm else 0
+    languages = [k for k in WARMUPS if (k != "rust" or name in RUST_CASES) and (k != "go" or name in SIZES)]
     rows = {k: [] for k in languages}
     if args.previous:
         rows["previous"] = []
     passed = True
-    for fork in range(1 if args.smoke else FORKS[track]):
+    for fork in range(args.forks[track]):
         # Rotate which implementation runs first in each independent fork.
-        order = languages[fork:] + languages[:fork]
+        start = fork % len(languages)
+        order = languages[start:] + languages[:start]
         if args.previous:
             # Keep paired Neura runs adjacent; alternate old/new and new/old.
             order.insert(order.index("neura") + fork % 2, "previous")
         for lang in order:
-            warmups = (1 if args.smoke else WARMUPS.get(lang, WARMUPS["neura"])) if warm else 0
+            warmups = args.warmups.get(lang, args.warmups["neura"]) if warm else 0
             cmd, env = invocation(args, name, size, lang, warmups, samples)
             try:
                 out, row = measure(cmd, env, samples)
@@ -161,13 +167,24 @@ def main():
     parser.add_argument("--revision", required=True, help="source revision of the supplied runtime")
     parser.add_argument("--cpu", type=int, required=True)
     parser.add_argument("--smoke", action="store_true", help="small odd sizes, one fork, no scores")
+    parser.add_argument("--extended", action="store_true",
+                        help="all 17 full sizes with Java and C#, extra warmups and samples for all peers")
     parser.add_argument("--previous", nargs=3, metavar=("RUNTIME", "WARM_EXE", "REVISION"),
                         help="interleave a second runtime on identical images")
     args = parser.parse_args()
+    sizes = SIZES | EXTRA_SIZES if args.extended else SIZES
+    args.warmups = dict.fromkeys(WARMUPS, 12) if args.extended else WARMUPS
+    args.samples = 7 if args.extended else SAMPLES
+    args.forks = {"cold": 5, "warm": 5} if args.extended else FORKS
+    if args.smoke:
+        sizes = {name: 5 if name == "fannkuch" else 11 for name in sizes}
+        args.warmups = dict.fromkeys(WARMUPS, 1)
+        args.samples = 1
+        args.forks = dict.fromkeys(FORKS, 1)
     args.out = args.out.resolve()
     args.runtime = args.runtime.resolve()
     os.sched_setaffinity(0, {args.cpu})
-    images = {name: digest(args.out / "images" / (name + ".nvr")) for name in SIZES}
+    images = {name: digest(args.out / "images" / (name + ".nvr")) for name in sizes}
     if args.previous:
         old, warm, revision = args.previous
         args.previous = Path(old).resolve(), Path(warm).resolve(), revision
@@ -175,7 +192,7 @@ def main():
              *sorted((args.out / "java").glob("*.class")),
              *sorted((args.out / "csharp/bin/Peers/release").glob("*"))]
     header = {
-        "format": "bench-wall-peers-v1", "smoke": args.smoke,
+        "format": "bench-wall-peers-v1", "smoke": args.smoke, "extended": args.extended,
         "peers": {str(path.relative_to(args.out)): digest(path) for path in peers if path.is_file()},
         "revision": args.revision, "started": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "platform": platform.system() + " " + platform.release() + " " + platform.machine(),
@@ -187,9 +204,9 @@ def main():
         "images": images, "runner": digest(args.runtime / "neura-run"),
         "core": digest(next((args.runtime / "lib/neura").glob("libneura-core-*.so"))),
         "warm_neura": digest(args.out / "warm-neura"),
-        "warmups": WARMUPS if not args.smoke else 1,
-        "warm_samples": SAMPLES if not args.smoke else 1,
-        "fork_counts": FORKS if not args.smoke else 1,
+        "warmups": args.warmups if not args.smoke else 1,
+        "warm_samples": args.samples,
+        "fork_counts": args.forks if not args.smoke else 1,
     }
     if args.previous:
         old, warm, revision = args.previous
@@ -201,10 +218,10 @@ def main():
     ok = True
     with args.report.open("x") as report:
         print(json.dumps(header), file=report, flush=True)
-        for name, size in SIZES.items():
+        for name, size in sizes.items():
             expected = None
             for track in FORKS:
-                row, expected = run_case(args, name, 11 if args.smoke else size, track, expected)
+                row, expected = run_case(args, name, size, track, expected)
                 print(json.dumps(row), file=report, flush=True)
                 ok &= row["eligible"]
     return 0 if ok else 1

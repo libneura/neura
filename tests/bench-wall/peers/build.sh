@@ -33,7 +33,8 @@ rustc --edition=2024 -C opt-level=3 -C lto=fat -C codegen-units=1 -C target-cpu=
     workloads.rs -o "$out/rust-peer"
 dotnet build Peers.csproj -c Release --artifacts-path "$out/csharp" --source "$out" --disable-build-servers
 java -m jdk.compiler/com.sun.tools.javac.Main -d "$out/java" Warm.java ../java/*.java
-for name in collatz mandelbrot string-building text-split parse-results hash-map object-churn binary-trees; do
+for name in collatz mandelbrot string-building text-split parse-results hash-map object-churn binary-trees \
+    closures dispatch fannkuch matrix-multiply nbody sha256 sieve sort spectral-norm; do
     "$compiler" build "../neura/$name.nra" -o "$out/images/$name.nvr"
 done
 bash build-warm.sh "$out" "$runtime"

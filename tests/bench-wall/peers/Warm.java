@@ -5,11 +5,20 @@ public final class Warm {
     public static void main(String[] args) {
         IntFunction<String> run = switch (args[0]) {
             case "binary-trees" -> BinaryTrees::workload;
+            case "closures" -> Closures::workload;
             case "collatz" -> Collatz::workload;
+            case "dispatch" -> Dispatch::workload;
+            case "fannkuch" -> Fannkuch::workload;
             case "hash-map" -> HashMap::workload;
             case "mandelbrot" -> Mandelbrot::workload;
+            case "matrix-multiply" -> MatrixMultiply::workload;
+            case "nbody" -> NBody::workload;
             case "object-churn" -> ObjectChurn::workload;
             case "parse-results" -> ParseResults::workload;
+            case "sha256" -> Sha256::workload;
+            case "sieve" -> Sieve::workload;
+            case "sort" -> Sort::workload;
+            case "spectral-norm" -> SpectralNorm::workload;
             case "string-building" -> StringBuilding::workload;
             case "text-split" -> TextSplit::workload;
             default -> throw new IllegalArgumentException("Unknown workload");

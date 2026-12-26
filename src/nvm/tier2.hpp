@@ -256,13 +256,10 @@ struct Region {
     std::vector<Entry> entries;
     // The label of every block (by image block).
     std::vector<std::uint32_t> block_labels;
-    // Lanes of each slot's type, at most 64: an initialized slot must fit
-    // them when the program is entered from the dispatcher.
+    // Lanes of each slot's type, at most 64: a slot that an entry reads must
+    // fit them when the program is entered there from the dispatcher
+    // (Entry::reads; every path writes another slot before it reads it).
     std::vector<std::uint8_t> slot_widths;
-    // The slots of slot_widths narrower than 64 lanes, ascending, with their
-    // widths: the only slots the dispatcher entry checks against their
-    // widths, made once with slot_widths rather than at every entry.
-    std::vector<std::pair<std::uint32_t, std::uint8_t>> narrow_slots;
     struct DispatchTable {
         std::vector<std::pair<std::uint64_t, std::uint32_t>> exits;
         std::uint32_t fallback = 0;

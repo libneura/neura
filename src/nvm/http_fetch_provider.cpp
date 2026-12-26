@@ -443,13 +443,15 @@ std::string redirected(const Url& base, std::string_view location) {
 }
 using Headers = std::vector<std::pair<std::string, std::string>>;
 struct Request {
-    std::string method, url, body;
+    std::string method;
+    Url url;
+    std::string body;
     Headers headers;
     std::int64_t timeout = 0;
 };
 Request parse_request(const HostRequest& host) {
     const auto& args = host.arguments;
-    Request result{args.at(0).bytes, args.at(1).bytes, args.at(3).bytes, {}, as_int64(args.at(4))};
+    Request result{args.at(0).bytes, {}, args.at(3).bytes, {}, as_int64(args.at(4))};
     if (!token(result.method) || result.timeout < 0 || args.at(5).bits > 2) reject(host_error::invalid_input);
     const auto method = lower(result.method);
     if (method == "connect" || method == "trace" || method == "track") reject(host_error::invalid_input);
@@ -474,7 +476,7 @@ Request parse_request(const HostRequest& host) {
         if (total > head_limit) reject(too_large);
         result.headers.emplace_back(name, header_bytes(value));
     }
-    (void)parse_url(result.url);
+    result.url = parse_url(args.at(1).bytes);
     return result;
 }
 struct Response {
@@ -1086,14 +1088,16 @@ struct Hops {
     Request request;
     Url url{};
     std::string origin{}; // Of `url`.
-    std::set<std::pair<std::string, std::string>> visited{};
-    int redirects = 0;
+    // The method and address of each request that was redirected.
+    std::vector<std::pair<std::string, std::string>> visited{};
 
-    // Reads the address of the next request.
+    // Takes the address of the next request.
     void begin() {
-        url = parse_url(request.url);
+        url = std::move(request.url);
         origin = url.origin();
-        if (redirects > 10 || !visited.emplace(request.method, origin + url.target).second) reject(unknown);
+        if (visited.empty()) return;
+        if (visited.size() > 10 || std::ranges::find(visited, std::pair(request.method, origin + url.target)) != visited.end())
+            reject(unknown);
     }
 
     // The answer, or nothing when the response redirects to another request.
@@ -1114,7 +1118,7 @@ struct Hops {
             // and never resend a body (307, 308, or 301 and 302 other than
             // POST would). The next hop is checked against the origin list.
             const auto next = redirected(url, *location);
-            const auto next_url = parse_url(next);
+            auto next_url = parse_url(next);
             const bool to_get = (response.status == 303 && request.method != "HEAD") ||
                                 ((response.status == 301 || response.status == 302) && request.method == "POST");
             if (url.secure && !next_url.secure) reject(redirect_downgrade);
@@ -1125,6 +1129,7 @@ struct Hops {
                            field.first != "content-language";
                 });
             }
+            visited.emplace_back(request.method, origin + url.target);
             if (to_get) {
                 request.method = "GET";
                 request.body.clear();
@@ -1132,8 +1137,7 @@ struct Hops {
                     return field.first == "content-type" || field.first == "content-encoding";
                 });
             }
-            request.url = next;
-            ++redirects;
+            request.url = std::move(next_url);
             return std::nullopt;
         }
         HostValue headers;

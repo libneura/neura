@@ -594,6 +594,16 @@
         return {done, deoptimized};
     }
 
+    // Whether every slot that `entry` reads is initialized and fits its width
+    // (Region::slot_widths).
+    static bool entry_reads_hold(const tier2::Region& program, const tier2::Region::Entry& entry,
+                                 const std::uint64_t* slots, const std::uint8_t* initialized) {
+        return std::ranges::all_of(entry.reads, [&](const std::uint32_t slot) {
+            const auto width = program.slot_widths[slot];
+            return initialized[slot] != 0 && (width >= 64 || (slots[slot] >> width) == 0);
+        });
+    }
+
     // A function program (tier2.hpp, Region::program) on the interpreter,
     // entered at entries[entry_index]. Slot registers are the running
     // frame's slots; every other register is in the program's register
@@ -609,11 +619,7 @@
             auto frame = frames_.back();
             const auto& entry = entered.entries[entry_index];
             bool refuse = entered.uses_float && !lift::float_environment_is_default();
-            for (const auto slot : entry.reads) refuse = refuse || !frame.initialized[slot];
-            for (const auto& [slot, width] : entered.narrow_slots) {
-                if (refuse) break;
-                refuse = frame.initialized[slot] && (frame.slots[slot] >> width) != 0;
-            }
+            refuse = refuse || !entry_reads_hold(entered, entry, frame.slots, frame.initialized);
             if (refuse) {
                 ++region_counts_.refused;
                 return {0, true};

@@ -1951,12 +1951,15 @@ NEURA_TEST(tier3, an_append_to_an_alias_rechecks_the_source_length_and_version) 
         const auto distinct = same_as_tier_0(image, cache, "distinct lists", {});
         check_equal(distinct.output, std::string("3840\n"), "copied into growing lists");
         std::size_t guards = 0;
+        std::size_t folded = 0;
         for (const auto* ir : native_functions(image, cache)) {
             for (const auto& [name, count] : ir->pass_counts) {
                 if (name == "licm.list_disjoint") guards += count;
+                if (name == "fold.same") folded += count;
             }
         }
         check(guards >= 2, "both list loops guard distinct handles");
+        check(folded > 0, "the iterator sees the same version on every turn of the guarded loop");
         const auto extended = same_as_tier_0(image, cache, "growing source", {"extend"});
         check_equal(extended.output, std::string("3840\n128\n"), "the indexed loop sees each append");
         const auto after_extend = cache.statistics().native;

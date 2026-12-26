@@ -716,7 +716,7 @@ private:
         const auto& blocks = l_.function.blocks;
         const auto step_at = [&](std::uint32_t b, std::uint32_t j) -> const Step& { return l_.steps[blocks[b].insts[j].opcode]; };
         const auto fits = [&](const Step& step) {
-            return step.kind == Kind::Append && step.arguments == 2 && !step.checked && !step.ref_write;
+            return step.kind == Kind::Append && step.arguments <= 2 && !step.checked && !step.ref_write;
         };
         const auto pure = [](const Step& step) {
             switch (step.kind) {
@@ -4475,7 +4475,7 @@ private:
         const auto slow = a_.label();
         const auto done = a_.label();
         slow_path(inst, ia, step, 2, slow, done, nullptr, live);
-        const auto words = step.arguments - 1;
+        const auto words = step.arguments > 2 ? step.arguments - 1 : 1U;
         const bool keep_live_ptr = words == 1 && !step.checked && declared == 8;
         a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
         a_.jcc(Cond::e, slow);

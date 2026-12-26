@@ -2103,7 +2103,9 @@ private:
             step.state = in.state;
             step.ref_write = (in.flags & t3::RefWrite) != 0;
             if (in.op == Op::Append) {
-                if (in.count < 2 || (in.count > 2 && in.imm != 8)) refuse("invalid append word count or width");
+                // A scalar Append already carries the value in operands[2].
+                // Standalone IR may omit the duplicate slow-path arguments.
+                if (in.count == 1 || (in.count > 2 && in.imm != 8)) refuse("invalid append word count or width");
                 // The value may not fit the storage unless its type fits the
                 // declared width (imm bytes), which the storage never is below.
                 const auto& type = f_.insts[in.operands[2]].type;

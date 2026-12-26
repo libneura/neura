@@ -3047,6 +3047,27 @@ bool TierCache::native_ready(const tier2::Region& program, std::uint64_t arrival
     return arrivals >= after * 16 || waiting.idle >= 2;
 }
 
+bool TierCache::ready_to_rebuild(const std::vector<std::uint32_t>& pending) const {
+    // A cold error path may never form a program. Don't let it block a
+    // successor forever. Save the one rebuild for callees warming up
+    // together and require at least one newly available inline candidate.
+    // As in native_ready(), the counters only guide compilation timing.
+    const auto cold = std::max(1U, options_.native_after / 16);
+    bool available = false;
+    for (const auto callee : pending) {
+        const auto& found = programs_[callee];
+        if (found.state == RegionEntry::State::Settled) {
+            if (found.region) available = true;
+            continue;
+        }
+        if (found.state == RegionEntry::State::Forming) return false;
+        const auto first = first_entry_[callee];
+        if (count_of(first).load(std::memory_order_relaxed) +
+            region_count_of(first).load(std::memory_order_relaxed) >= cold) return false;
+    }
+    return available;
+}
+
 const tier3::Program* TierCache::native_code(const tier2::Region& program, tier3::Variant variant) const {
     if (program.program_id >= native_capacity_) return nullptr;
     const auto* found =
@@ -3079,15 +3100,8 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
         previous = native_code(program, variant);
         if (!previous || !tier3::fast_calls(variant)) return previous;
         const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
-        const auto& pending = previous->pending_callees;
-        if (previous->rebuild_attempted || pending.empty() ||
-            !std::all_of(pending.begin(), pending.end(), [&](std::uint32_t callee) {
-                return programs_[callee].state == RegionEntry::State::Settled;
-            })) return previous;
+        if (previous->rebuild_attempted || !ready_to_rebuild(previous->pending_callees)) return previous;
         previous->rebuild_attempted = true;
-        if (std::none_of(pending.begin(), pending.end(), [&](std::uint32_t callee) {
-                return programs_[callee].region != nullptr;
-            })) return previous;
     }
     CompileScope work(compile_observer_, program, variant,
                       replacement ? "backoff_rebuild" : previous ? "settlement_rebuild" : "initial");

@@ -147,6 +147,17 @@
         // A native call of the function enters the program the cell holds
         // only while it is the run's program.
         if (function_programs_[function] != &program && function < tier3_cells_.size()) tier3_cells_[function] = {};
+        // Revisit a partially settled caller only on its first binding in
+        // another run. Large callers can cost more to rebuild than the
+        // inlining saves. Leave those to the ordinary settlement path.
+        if (tier3_ && !function_programs_[function]) {
+            const auto variant = tier3_variant();
+            const auto* published = tier_->native_code(program, variant);
+            if (published && !published->pending_callees.empty() && published->ir.blocks.size() <= 128) {
+                const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
+                tier_->compile_native(program, variant);
+            }
+        }
 #endif
         function_programs_[function] = &program;
     }

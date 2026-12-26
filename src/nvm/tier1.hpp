@@ -686,6 +686,8 @@ private:
         std::uint32_t idle = 0;
     };
     std::vector<NativeWaiting> native_waiting_;
+    // Checks the pending list under mutex_ before trying a successor.
+    bool ready_to_rebuild(const std::vector<std::uint32_t>& pending) const;
     std::vector<std::unique_ptr<tier3::Program>> native_owned_;
     const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant,
                                          std::span<const tier3::LoopSite> checked_loops,

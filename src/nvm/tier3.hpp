@@ -772,8 +772,9 @@ struct Program {
     mutable std::vector<std::unique_ptr<Program>> osr_programs;
 
     // Unsettled Tier 2 callee programs seen by the first inlining pass.
-    // Only the cache's publication path reads or writes this metadata,
-    // under its mutex. The IR and machine code of both versions stay live.
+    // The list is immutable after publication. The IR and machine code of
+    // both versions stay live. Only the cache reads or writes the attempt
+    // flag, under its mutex.
     std::vector<std::uint32_t> pending_callees;
     mutable bool rebuild_attempted = false;
 };

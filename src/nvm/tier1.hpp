@@ -574,6 +574,7 @@ private:
 
     Entry& entry(std::uint32_t function, std::uint32_t block);
     const Entry& entry(std::uint32_t function, std::uint32_t block) const;
+    const lift::LoweredBlock* reuse_proof(std::uint32_t function, std::uint32_t block, Entry& found, const Key& key);
     Resolution resolve_now(std::uint32_t function, std::uint32_t block, std::uint64_t runs);
 
     const nvr::Image& image_;

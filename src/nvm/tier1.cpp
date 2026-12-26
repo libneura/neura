@@ -552,6 +552,21 @@ TierCache::Resolution TierCache::lookup(std::uint32_t function, std::uint32_t bl
     return {found.lowered.get(), true};
 }
 
+// Called with mutex_ held. A graph can occur in several blocks, with
+// different input types, aliases or output lanes. Only the full key permits
+// sharing the immutable result of a successful proof.
+const lift::LoweredBlock* TierCache::reuse_proof(std::uint32_t function, std::uint32_t block, Entry& found,
+                                                 const Key& key) {
+    const auto it = accepted_.find(key);
+    if (it == accepted_.end()) return nullptr;
+    found.lowered = it->second;
+    found.state = Entry::State::Settled;
+    fast_lowered_[first_entry_[function] + block].store(found.lowered.get(), std::memory_order_release);
+    statistics_.block_reasons.erase({function, block});
+    proof_settled_.notify_all();
+    return found.lowered.get();
+}
+
 TierCache::Resolution TierCache::resolve(std::uint32_t function, std::uint32_t block, std::uint64_t runs) {
     if (const auto* fast = fast_lowered_[first_entry_[function] + block].load(std::memory_order_acquire); fast != nullptr) {
         const auto* settled_null = reinterpret_cast<const lift::LoweredBlock*>(std::uintptr_t{1});
@@ -563,6 +578,25 @@ TierCache::Resolution TierCache::resolve(std::uint32_t function, std::uint32_t b
     if (found.state == Entry::State::Settled) return {found.lowered.get(), true};
     if (runs < found.next_attempt) return {nullptr, false, found.next_attempt};
     if (!found.queued && found.state != Entry::State::Lifting) {
+        // With deferred proofs a queue entry can cost many slices of
+        // interpretation. Reuse a settled proof now, bounding the work to
+        // build the key (in particular the pairwise input comparisons).
+        // Larger blocks and actual proof work still wait for idle time.
+        if (options_.defer_proofs && !accepted_.empty()) {
+            const auto& decoded = image_.functions[function].blocks[block];
+            if (decoded.inputs.size() <= 8 && decoded.exits.size() <= 4 &&
+                std::all_of(decoded.exits.begin(), decoded.exits.end(), [](const auto& exit) {
+                    return exit.assignments.size() <= 8 && exit.arguments.size() <= 8;
+                })) {
+                const Key key{decoded.graph, lift::lift_key(image_, decoded)};
+                if (const auto* lowered = reuse_proof(function, block, found, key)) {
+                    // Let a program containing a stub refresh as it would
+                    // after prove_queued settled this block.
+                    ++settled_proofs_[function];
+                    return {lowered, true};
+                }
+            }
+        }
         proof_queue_.push_back({function, block, runs});
         found.queued = true;
         ++pending_proofs_[function];
@@ -652,14 +686,7 @@ TierCache::Resolution TierCache::resolve_now(std::uint32_t function, std::uint32
         if (runs < found.next_attempt) return {nullptr, false, found.next_attempt};
         key = {decoded.graph, lift::lift_key(image_, decoded)};
         for (;;) {
-            if (const auto it = accepted_.find(key); it != accepted_.end()) {
-                found.lowered = it->second;
-                found.state = Entry::State::Settled;
-                fast_lowered_[first_entry_[function] + block].store(found.lowered.get(), std::memory_order_release);
-                statistics_.block_reasons.erase({function, block});
-                proof_settled_.notify_all();
-                return {found.lowered.get(), true};
-            }
+            if (const auto* lowered = reuse_proof(function, block, found, key)) return {lowered, true};
             // Another thread is lifting a block with this graph and key: its
             // result is this block's too. A helper waits for it, with the
             // block marked as being lifted; a thread that runs the image

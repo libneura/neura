@@ -191,6 +191,38 @@ NEURA_TEST(tier, blocks_proved_by_helpers_beside_the_run_leave_the_run_as_it_is)
     check(lifted > 0, "runs with helpers ran lifted blocks");
 }
 
+NEURA_TEST(tier, a_deferred_block_can_reuse_a_proof_only_with_the_same_inputs) {
+    auto image = computation(environment);
+    for (const auto& [key, hint] : lift::decode_hints(image)) {
+        const auto [function, block] = key;
+        auto& blocks = image.functions[function].blocks;
+        auto copy = blocks[block];
+        if (copy.inputs.size() != 2 || copy.inputs[0].kind != nvr::ValueKind::Slot ||
+            copy.inputs[1].kind != nvr::ValueKind::Slot || copy.inputs[0].type != copy.inputs[1].type ||
+            copy.inputs[0].index == copy.inputs[1].index) continue;
+        // The unreachable copies exercise the cache directly. Renaming the
+        // two inputs leaves their alias pattern intact. Reading one slot
+        // twice instead changes the proof key, even for the same graph.
+        const auto renamed = static_cast<std::uint32_t>(blocks.size());
+        std::swap(copy.inputs[0], copy.inputs[1]);
+        blocks.push_back(copy);
+        copy.inputs[1] = copy.inputs[0];
+        blocks.push_back(copy);
+        const auto validated = nvr::load(nvr::encode(image));
+        nvm::TierCache cache(validated, nvm::TierOptions::browser());
+        check(!cache.resolve(function, block, 32).settled && cache.proofs_pending(), "fresh proof waits for idle");
+        while (cache.proofs_pending()) cache.prove_one_idle();
+        const auto proven = cache.lookup(function, block);
+        check(proven.settled && proven.block, "the original hint proved");
+        const auto reused = cache.resolve(function, renamed, 32);
+        check(reused.settled && reused.block == proven.block && !cache.proofs_pending(), "reuse without queueing");
+        check(cache.lookup(function, renamed).block == proven.block, "the next lookup sees the same proof");
+        check(!cache.resolve(function, renamed + 1, 32).settled && cache.proofs_pending(), "alias needs its own proof");
+        return;
+    }
+    check(false, "the fixture needs two distinct slots of the same type");
+}
+
 // A cache whose hinted blocks were proved ahead (as the server's zygote
 // proves them for the workers it forks) gives the run of tier 0, and that
 // run finds its hinted blocks lifted without proving one itself.

@@ -82,6 +82,7 @@ with tempfile.TemporaryDirectory() as directory:
         ("recurrence", ["0"], b"scalar suffix table"),
         ("recurrence-dependent", ["0"], None),
         ("recursive-read", ["300"], b"read-only recursion"),
+        ("recursive-inputs", [], b"read-only recursion"),
         ("recursive-write", [], None),
         ("zero-fields", [], b"zero constructor"),
     )
@@ -137,6 +138,9 @@ with tempfile.TemporaryDirectory() as directory:
             compare(image, ["-1"], trap=b"arithmetic")
             for frames in (25, 255, 256, 257):
                 compare(image, args, ["--max-frames", str(frames)])
+        if name == "recursive-inputs":
+            compare(image, ["overflow"], trap=b"arithmetic")
+            compare(image, args, ["--max-frames", "30"])
 
     if PART == "--byte-loops":
         # The same loops as functions called often, whose code is inlined.

@@ -297,8 +297,9 @@ private:
         if (in_module(target, "std/ui/internal/build.nra", "Build")) {
             if (node.op == IrOp::Reference && symbol(target).kind == SymbolKind::Module) return true;
             static constexpr std::string_view functions[]{"begin", "put", "finish", "stylesheet", "style_module",
-                                                          "begin_order", "append_item", "finish_items", "watch", "mount_component",
-                                                          "mount_keyed", "argument_key", "no_sources", "source_key",
+                                                          "begin_order", "append_item", "append_child", "finish_items",
+                                                          "watch", "mount_component", "mount_keyed", "argument_key",
+                                                          "no_sources", "source_key",
                                                           "read_value",
                                                           "read_checked", "bind_value", "bind_checked"};
             return (node.op == IrOp::Call || node.op == IrOp::VirtualCall) &&

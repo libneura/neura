@@ -22,18 +22,50 @@ export let Build = module (
     .NotThreadSafe
     export let Item = class (
         export last key: string;
-        export last view: ui.View;
-        export let slot: ui.View? = nil;
-        export let direct: ui.Component? = nil;
+        export last fragment: uint32;
+        last descriptor: string;
+        let expanded: ui.View?;
+        export let slot: ui.View?;
+        export let direct: ui.Component?;
 
         export let init = func(key: string, view: ui.View) {
             instance.key = key;
-            instance.view = view;
+            fragment = view.fragment;
+            descriptor = view.descriptor;
+            expanded = view;
             if (view.last_slot is value: storage.Payload<ui.View> && value.next == nil &&
                 value.value.last_slot is child: storage.Payload<ui.Component>) {
                 slot = value.value;
                 direct = child.value;
+            } else {
+                slot = nil;
+                direct = nil;
             }
+        } or func(key: string, descriptor: string, fragment: uint32, child: ui.View) {
+            instance.key = key;
+            instance.fragment = fragment;
+            instance.descriptor = descriptor;
+            if (child.last_slot is value: storage.Payload<ui.Component>) {
+                expanded = nil;
+                slot = child;
+                direct = value.value;
+            } else {
+                expanded = new ui.View(descriptor, fragment, new storage.Payload<ui.View>(0, child));
+                slot = nil;
+                direct = nil;
+            }
+        };
+
+        // The single child of a keyed fragment is already a view. A
+        // permutation needs just the child and the fragment number.
+        // Materialize the wrapper once when a full expansion needs it.
+        export let full_view = func -> ui.View {
+            if (let view = expanded; view != nil) {
+                return view;
+            }
+            last view = new ui.View(descriptor, fragment, new storage.Payload<ui.View>(0, slot as ui.View));
+            expanded = view;
+            return view;
         };
 
         /// @brief Names the item and its key.
@@ -141,7 +173,7 @@ export let Build = module (
                         if (index >= 0) {
                             last prior = earlier.ordered[index];
                             keyed.set(item.key, -1);
-                            retain_view(prior.view, item.view);
+                            retain_view(prior.full_view(), item.full_view());
                             if (let slot = item.slot; slot != nil) {
                                 item.direct = (slot.last_slot as storage.Payload<ui.Component>).value;
                             }
@@ -185,6 +217,10 @@ export let Build = module (
 
     export let append_item = func(items: List<Item>, key: string, view: ui.View) {
         items.append(new Item(key, view));
+    };
+
+    export let append_child = func(items: List<Item>, key: string, descriptor: string, fragment: uint32, child: ui.View) {
+        items.append(new Item(key, descriptor, fragment, child));
     };
 
     export let finish_items = func(items: List<Item>) -> Items {

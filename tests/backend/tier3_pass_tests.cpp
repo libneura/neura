@@ -1324,6 +1324,49 @@ NEURA_TEST(tier3, a_bounds_check_on_an_invariant_length_is_repeated_after_a_poss
     }
 }
 
+NEURA_TEST(tier3, a_field_store_reuses_only_the_initialized_bits_of_the_same_live_entry) {
+    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
+        Straight s(3, 64);
+        auto& ir = s.ir;
+        make_reference(ir, 0, {s.entry.slot[0]});
+        make_reference(ir, 1, {s.entry.slot[1]});
+        const auto entry = lookup_of(ir, s.body, s.entry.slot[0], s.state);
+        t3::Inst prior;
+        prior.op = t3::Op::CheckInit;
+        prior.flags = t3::Checked;
+        prior.state = s.state;
+        prior.operands[0] = entry;
+        prior.imm = 65;
+        ir.add(s.body, prior);
+        ir.effect(s.body, op, s.state, op == t3::Op::StateCall ? t3::none : s.entry.counter);
+        const auto next = ir.block(2);
+        ir.jump(s.body, next);
+        const auto store = [&](std::uint32_t object, std::uint64_t field) {
+            t3::Inst write;
+            write.op = t3::Op::StoreField;
+            write.flags = t3::Effect;
+            write.operands[0] = object;
+            write.operands[1] = s.entry.slot[2];
+            write.imm = field;
+            return ir.add(next, write);
+        };
+        const auto same = lookup_of(ir, next, s.entry.slot[0], s.state);
+        const auto other = lookup_of(ir, next, s.entry.slot[1], s.state);
+        const auto checked = store(same, 65);
+        const auto first = store(same, 1);
+        const auto again = store(same, 1);
+        const auto separate = store(other, 65);
+        ir.deopt(next, s.entry.counter, s.state);
+        ir.finish();
+        d3::number_values(ir.f, ir.counts);
+        const auto known = [&](std::uint32_t id) { return (ir.f.insts[id].flags & t3::FieldInitialized) != 0; };
+        check_equal(known(checked), keeps_entries(op), std::string("the prior check across ") + effect_name(op));
+        check(!known(first), "another field needs its own initialized bit");
+        check(known(again), "a repeated store keeps the first store's initialized bit");
+        check(!known(separate), "another entry needs its own initialized bit");
+    }
+}
+
 // An entry never moves and its kind and type are written once, and an
 // inline allocation, append or fast op frees no entry a frame names: a
 // lookup, a kind check and a tag read made before one hold after it. Its

@@ -227,8 +227,13 @@ let Tier3Heap = module:program.Entry (
     let Initial = class (
         export let owner: Base? = nil;
         export let first: int64 = 0;
-        export let second: int64 = 0;
+        export let second: int64 = 17;
         export let stride: int64 = 1;
+
+        export let init = func {
+            // A later zero really clears an earlier nonzero initializer.
+            second = 0;
+        };
     );
 
     let initial = func -> Initial => new Initial();

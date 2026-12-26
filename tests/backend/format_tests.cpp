@@ -70,6 +70,46 @@ NEURA_TEST(format, utf8_across_ascii_words) {
     }
 }
 
+NEURA_TEST(format, utf8_finds_every_bad_byte_at_every_length) {
+    // One byte at a time, by the table of well-formed sequences.
+    const auto expected = [](std::string_view text) {
+        const auto at = [&](std::size_t i) { return i < text.size() ? static_cast<unsigned char>(text[i]) : 0U; };
+        const auto in = [](unsigned byte, unsigned low, unsigned high) { return byte >= low && byte <= high; };
+        for (std::size_t i = 0; i < text.size();) {
+            const auto a = at(i), b = at(i + 1);
+            const bool c = in(at(i + 2), 0x80, 0xbf), d = in(at(i + 3), 0x80, 0xbf);
+            if (a < 0x80) i += 1;
+            else if (in(a, 0xc2, 0xdf) && in(b, 0x80, 0xbf)) i += 2;
+            else if (in(a, 0xe0, 0xef) && in(b, a == 0xe0 ? 0xa0 : 0x80, a == 0xed ? 0x9f : 0xbf) && c) i += 3;
+            else if (in(a, 0xf0, 0xf4) && in(b, a == 0xf0 ? 0x90 : 0x80, a == 0xf4 ? 0x8f : 0xbf) && c && d) i += 4;
+            else return false;
+        }
+        return true;
+    };
+    const std::vector<std::string> sequences = {"\xc3\xa9", "\xe2\x82\xac", "\xf0\x9f\x98\x80", "\xe2\x82", "\xed\xa0\x80"};
+    for (std::size_t length = 0; length <= 34; ++length) {
+        // The bytes around the text are not part of it.
+        std::string buffer(length + 32, '\xff');
+        const std::string_view text(buffer.data() + 16, length);
+        std::fill_n(buffer.begin() + 16, length, 'x');
+        check(nvr::valid_utf8(text), "ASCII of length " + std::to_string(length));
+        for (std::size_t place = 0; place < length; ++place) {
+            const auto where = " at " + std::to_string(place) + " of " + std::to_string(length);
+            for (unsigned byte = 0; byte < 256; ++byte) {
+                buffer[16 + place] = static_cast<char>(byte);
+                check_equal(nvr::valid_utf8(text), byte < 0x80, "byte " + std::to_string(byte) + where);
+            }
+            buffer[16 + place] = 'x';
+            for (const auto& sequence : sequences) {
+                const auto kept = buffer;
+                std::copy_n(sequence.begin(), std::min(sequence.size(), length - place), buffer.begin() + 16 + place);
+                check_equal(nvr::valid_utf8(text), expected(text), "sequence" + where);
+                buffer = kept;
+            }
+        }
+    }
+}
+
 NEURA_TEST(format, function_step_limits) {
     auto model = logic_model();
     model.functions.front().max_steps = 1;

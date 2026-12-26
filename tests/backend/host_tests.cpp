@@ -34,14 +34,17 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <functional>
 #include <iterator>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <thread>
+#include <vector>
 
 #ifndef _WIN32
 #ifdef NEURA_NVM_TLS
@@ -5608,6 +5611,24 @@ NEURA_TEST(host, credential_headers_remember_only_credentials) {
     for (int i = 0; i < 100; ++i) check(slow.redact(text) == text, "no occurrence");
     check(slow.redact(text, true) == "[redacted]", "the cut text is the start of the value");
     check(std::chrono::steady_clock::now() - started < std::chrono::seconds(2), "the search is linear");
+}
+
+// A forked worker copies the pages it writes, so the state of a service is in one.
+NEURA_TEST(host, the_state_of_a_service_never_lies_across_two_pages) {
+    struct State {
+        std::array<char, 48> bytes;
+    };
+    std::vector<std::shared_ptr<State>> states;
+    std::vector<std::unique_ptr<char[]>> between;
+    for (std::size_t i = 0; i < 1024; ++i) {
+        states.push_back(nvm::provider::make_service_state<State>());
+        between.push_back(std::make_unique<char[]>(1 + i * 7 % 96));
+    }
+    for (const auto& state : states) {
+        // Its reference counts lie before it in the same block.
+        const auto at = reinterpret_cast<std::uintptr_t>(state.get());
+        check((at - 1) / 4096 == (at + sizeof(State) - 1) / 4096, "the state and its counts are in one page");
+    }
 }
 
 } // namespace

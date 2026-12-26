@@ -30,7 +30,7 @@ struct SqlServices::State {
     std::string detail;
 };
 
-SqlServices::SqlServices(SqlExchange* exchange, bool granted) : state_(std::make_shared<State>()) {
+SqlServices::SqlServices(SqlExchange* exchange, bool granted) : state_(provider::make_service_state<State>()) {
     state_->exchange = exchange;
     state_->granted = granted && exchange;
     const auto state = state_;

@@ -526,6 +526,9 @@ struct Node {
     // The nearest fact above this one that a guard states, or would.
     std::uint32_t guard_above = none;
     bool guards = false;
+    // One bit per operand id modulo 64 on this path. A collision
+    // merely keeps a redundant check in the walk up the chain.
+    std::uint64_t operands = 0;
 };
 
 // Values that would be at most their limit, as unsigned words, wherever the
@@ -593,11 +596,7 @@ public:
 
     // The range of `v` where the facts of `node` hold.
     Range refined(std::uint32_t v, std::uint32_t node) const {
-        const auto& in = f_.insts[v];
-        if (!tracked(in)) return top(64);
-        Range r = base_[v];
-        if (r.bottom) return top(in.type.width);
-        for (auto n = node; n != none && !r.bottom; n = nodes_[n].parent) apply(nodes_[n], v, r);
+        const auto r = operand(v, node);
         // A fact that empties the range says the point is never reached; the
         // caller then learns nothing.
         return r.bottom ? base(v) : r;
@@ -691,9 +690,15 @@ public:
     }
 
 private:
+    static std::uint64_t bit(std::uint32_t v) { return std::uint64_t{1} << (v % 64); }
+
     std::uint32_t push(std::uint32_t parent, std::uint32_t cmp, bool sense, bool guard = false) {
         Node node{parent, cmp, sense};
-        if (parent != none) node.guard_above = nodes_[parent].guards ? parent : nodes_[parent].guard_above;
+        if (parent != none) {
+            node.guard_above = nodes_[parent].guards ? parent : nodes_[parent].guard_above;
+            node.operands = nodes_[parent].operands;
+        }
+        if (cmp != none) node.operands |= bit(f_.insts[cmp].operands[0]) | bit(f_.insts[cmp].operands[1]);
         node.guards = guard;
         nodes_.push_back(node);
         return static_cast<std::uint32_t>(nodes_.size() - 1);
@@ -741,6 +746,7 @@ private:
     std::uint32_t assume(std::uint32_t parent, std::uint32_t assumed) {
         const auto node = push(parent, none, true, true);
         nodes_[node].assumed = assumed;
+        for (const auto& [value, limit] : assumed_[assumed].at_most) nodes_[node].operands |= bit(value);
         return node;
     }
 
@@ -816,7 +822,7 @@ private:
                 if (!tracked(in)) continue;
                 Range next = transfer(id, in, node, b);
                 const auto w = in.type.width;
-                if (next.bottom) next = base_[id];
+                if (next.bottom || next == base_[id]) continue;
                 Range joined = join(base_[id], next);
                 if (in.op == Op::Phi && !base_[id].bottom && joined != base_[id]) {
                     if (grown_[id] >= 2) joined = widen(base_[id], joined, w);
@@ -836,7 +842,9 @@ private:
         if (!tracked(in)) return top(64);
         Range r = base_[v];
         if (r.bottom) return r;
-        for (auto n = node; n != none && !r.bottom; n = nodes_[n].parent) apply(nodes_[n], v, r);
+        for (auto n = node; n != none && !r.bottom && (nodes_[n].operands & bit(v)); n = nodes_[n].parent) {
+            apply(nodes_[n], v, r);
+        }
         return r;
     }
 

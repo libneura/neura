@@ -699,6 +699,66 @@ void http2_field_not_utf8() {
         break;
     }
 }
+
+// What finish() says of a response without a body, whose END_STREAM leaves
+// with its head, once the connection has ended: Ready if the transport took
+// the head before the client left, Failed if it did not.
+StreamStatus h2_finish_after_close(bool taken) {
+    class Peer final : public ConnectionStream {
+    public:
+        explicit Peer(bool taken) : taken_(taken) {}
+        StreamRead read(std::span<char> output, ConnectionClock::time_point) override {
+            if (!input_.empty()) {
+                const auto size = std::min(input_.size(), output.size());
+                std::copy_n(input_.begin(), size, output.begin());
+                input_.erase(0, size);
+                return {StreamStatus::Ready, size};
+            }
+            // The client closes as soon as it has the head.
+            if (answered_) return {StreamStatus::End};
+            std::this_thread::sleep_for(1ms);
+            return {StreamStatus::Woken};
+        }
+        StreamRead read(std::span<char> output, ConnectionClock::time_point deadline, WakeDescriptor) override {
+            return read(output, deadline);
+        }
+        StreamStatus write_all(string_view bytes, ConnectionClock::time_point) override {
+            // Whole frames: is one of them the HEADERS of the response?
+            for (std::size_t at = 0; bytes.size() - at >= 9;) {
+                const auto byte = [&](std::size_t i) { return static_cast<std::uint8_t>(bytes[at + i]); };
+                if (byte(3) == 1) {
+                    if (!taken_) return StreamStatus::Failed;
+                    answered_ = true;
+                }
+                at += 9 + ((std::size_t{byte(0)} << 16) | (std::size_t{byte(1)} << 8) | byte(2));
+                if (at > bytes.size()) break;
+            }
+            return StreamStatus::Ready;
+        }
+        void close_after_response() override {}
+
+    private:
+        // The request's body stays open, so that its read ends with the connection.
+        string input_ = h2_start() + h2_frame(1, end_headers, 1, post_block);
+        bool taken_;
+        bool answered_ = false;
+    } peer(taken);
+    std::optional<StreamStatus> finished;
+    const Responder respond = [&](const RequestHead&, RequestBody& body, ResponseWriter& writer,
+                                  ConnectionClock::time_point) {
+        if (writer.start(200, {}, 0) != StreamStatus::Ready) return;
+        if (body.read().status != RequestBody::Status::Failed) return;
+        finished = writer.finish();
+    };
+    (void)serve_http2_connection(peer, respond, h2_limits());
+    check(finished.has_value(), "the responder did not see the connection end");
+    return *finished;
+}
+
+void http2_finish_after_close() {
+    check(h2_finish_after_close(true) == StreamStatus::Ready, "a response the client has whole did not finish");
+    check(h2_finish_after_close(false) == StreamStatus::Failed, "a response that never left finished");
+}
 #endif
 
 // A session driven as an event loop drives it: the caller reads, the session
@@ -863,6 +923,7 @@ int main(int argc, char** argv) {
         {"HTTP/2 field with NUL", http2_field_with_nul},
         {"HTTP/2 field with leading space", http2_field_with_leading_space},
         {"HTTP/2 field not UTF-8", http2_field_not_utf8},
+        {"HTTP/2 finish after close", http2_finish_after_close},
 #endif
     };
     const string_view only = argc > 1 ? argv[1] : "";

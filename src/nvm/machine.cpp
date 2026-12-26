@@ -6835,10 +6835,12 @@ private:
         }
         const auto arguments = allocate(std::move(array));
         initialize_globals();
-        initial_handles_ = heap_.last_handle();
+        initial_heap_ = heap_.watermark();
+#ifndef NEURA_WASM_RUNTIME
         initial_arguments_handle_ = arguments;
         initial_live_cells_ = live_cells_;
         initial_stack_cells_ = live_stack_cells_;
+#endif
         push_frame(entry, std::vector<std::uint64_t>{arguments}, nvr::absent, 0);
     }
 
@@ -6851,7 +6853,7 @@ private:
     bool regions_fit_reuse() const noexcept {
         return region_serial_ == 0 ||
                (frames_.regions.empty() && peak_stack_cells_ <= soft_window_floor_ &&
-                heap_.last_handle() - initial_handles_ <= soft_window_floor_);
+                heap_.last_handle() - initial_heap_.last <= soft_window_floor_);
     }
 
     // Whether a finished run with tasks left only its root behind: no other
@@ -6870,15 +6872,15 @@ private:
                finished_->kind == Event::Kind::Completed && collections_ == 0 && !used_reuse_blocker_ &&
                regions_fit_reuse() && !heap_.has_storage_aliases() && heap_.last_identity() == 0 &&
                soft_cells_.empty() && frames_.empty() &&
-               (!concurrent_gc_ || auto_waiting_) && initial_handles_ != 0 && heap_.last_handle() >= initial_handles_;
+               (!concurrent_gc_ || auto_waiting_) && initial_heap_.last != 0 && heap_.last_handle() >= initial_heap_.last;
     }
 
     void reset_for_reuse(const RunLimits& limits) {
-        heap_.reset_above(initial_handles_, text_baseline_);
+        heap_.reset_above(initial_heap_, text_baseline_);
         // Static initializers of the last run added their arrays to the static
         // region. Only the image's own objects stay: a handle left here would
         // name whatever the next run creates under it.
-        static_handles_.erase(std::ranges::upper_bound(static_handles_, initial_handles_), static_handles_.end());
+        static_handles_.erase(std::ranges::upper_bound(static_handles_, initial_heap_.last), static_handles_.end());
         frames_.clear();
         frames_.regions.clear();
 #ifndef NEURA_WASM_RUNTIME
@@ -21616,8 +21618,12 @@ private:
         return event;
     }
 
+    [[noreturn]] NEURA_HEAP_OUT_OF_LINE void host_cell_failure() {
+        fault(TrapKind::HeapLimit, "host value exceeds the copy budget");
+    }
+
     void consume_host_cells(std::size_t cells, std::uint64_t& remaining) {
-        if (cells > remaining) fault(TrapKind::HeapLimit, "host value exceeds the copy budget");
+        if (cells > remaining) host_cell_failure();
         remaining -= cells;
     }
 
@@ -22859,11 +22865,11 @@ private:
     std::unique_ptr<PersistentHostFrames> persistent_host_frames_;
     std::unique_ptr<RendezvousRoots> verify_root_world_;
     std::optional<detail::GcJournal> gc_journal_;
-#endif
-    std::uint64_t initial_handles_ = 0;
     std::uint64_t initial_arguments_handle_ = 0;
     std::uint64_t initial_live_cells_ = 0;
     std::uint64_t initial_stack_cells_ = 0;
+#endif
+    Heap::Watermark initial_heap_;
     bool used_reuse_blocker_ = false;
     bool reusable_mode_ = false;
     // Build scanning plans only when a layout or frame participates in GC.

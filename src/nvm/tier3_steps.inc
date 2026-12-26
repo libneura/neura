@@ -410,7 +410,8 @@
         else if (flag.kind == tier3::StateFlag::Kind::Value) initialized[i] = static_cast<std::uint8_t>(values[flag.value] & 1U);
         // A frame that native code pushed has what the stack held before in
         // the word of a slot never written. Marked initialized, such a word
-        // could be wider than its slot, and tier3_admit would refuse the frame.
+        // could be a NaN that is not canonical, which tier3_clean_entry would
+        // take for the slot's value.
         if (slot.kind == tier3::StateSlot::Kind::Dead && before == 0) slots[i] = 0;
     }
 
@@ -1371,9 +1372,11 @@
     }
 
     // Writes 0 into such a slot. Native code that left it out can leave the
-    // word the stack held before, which a later entry marks initialized: too
-    // wide for the slot, it would keep the frame out of native code until the
-    // slot is written.
+    // word the stack held before, which a later entry marks initialized: a NaN
+    // that is not canonical would keep the frame out of code that takes the
+    // slot as clean until the slot is written. A word too wide for the slot
+    // may stay: an entry checks the width of the slots it reads, and it reads
+    // no dead one.
     bool tier3_clear_dead(std::uint32_t block, std::uint32_t slot) {
         if (!tier3_dead_slot(block, slot)) return false;
         frames_.back().slots[slot] = 0;
@@ -1438,18 +1441,12 @@
         // in the default floating-point environment.
         bool refuse = (entered.uses_float || code.ir.uses_float) && !float_default;
         refuse = refuse || (tier3_native_ && code.machine && selected.address == nullptr);
-        for (const auto slot : entry.reads) refuse = refuse || !frame.initialized[slot];
+        refuse = refuse || !entry_reads_hold(entered, entry, frame.slots, frame.initialized);
         // The machine code of a function program's entry 0 takes the
         // initialized flag of every slot but a parameter as 0, as a call
         // leaves the callee's frame (jit/tier3_lower.cpp, simplify_phis).
         if (tier3_native_ && code.machine && entered.program && entry.block == 0 && !refuse) {
             refuse = tier3_any_initialized(frame.initialized, entered.parameter_count, entered.slot_widths.size());
-        }
-        // Every initialized slot narrower than 64 lanes fits its width
-        // (Region::narrow_slots); a 64-lane slot always does.
-        for (const auto& [slot, width] : entered.narrow_slots) {
-            if (refuse) break;
-            refuse = frame.initialized[slot] && (frame.slots[slot] >> width) != 0 && !tier3_clear_dead(entry.block, slot);
         }
         // NEURA_TIER3_VERIFY=1 or =code: the flags the image proves at this block
         // (Region::Entry::flags) are the frame's.

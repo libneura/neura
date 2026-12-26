@@ -30,6 +30,25 @@ std::string_view describe(LoadError::Kind kind) {
 }
 
 bool valid_utf8(std::string_view bytes) {
+    // Cover short strings with two in-bounds words, which may overlap.
+    // A non-ASCII byte anywhere still needs the full Unicode checks.
+    const auto ascii = [&]<typename Word>(Word high) {
+        Word first, last;
+        std::memcpy(&first, bytes.data(), sizeof(Word));
+        std::memcpy(&last, bytes.data() + (bytes.size() - sizeof(Word)), sizeof(Word));
+        return ((first | last) & high) == 0;
+    };
+    if (bytes.size() < 8) {
+        if (bytes.size() >= 4) {
+            if (ascii(std::uint32_t{0x80808080})) return true;
+        } else if (bytes.size() >= 2) {
+            if (ascii(std::uint16_t{0x8080})) return true;
+        } else {
+            return bytes.empty() || static_cast<unsigned char>(bytes.front()) < 0x80;
+        }
+    } else if (bytes.size() <= 16 && ascii(std::uint64_t{0x8080808080808080ULL})) {
+        return true;
+    }
     std::size_t i = 0;
     while (i < bytes.size()) {
         const auto lead = static_cast<unsigned char>(bytes[i]);

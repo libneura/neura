@@ -1340,6 +1340,37 @@ NEURA_TEST(tier3, an_old_word_in_an_omitted_slot_does_not_keep_a_frame_out_of_na
     check_equal(statistics.native.refused, std::uint64_t{0}, "refused entries");
 }
 
+// An entry checks the words of the slots it reads and no other. That is enough
+// in a sparse frame, where a dead slot can hold a word too wide for it: no entry
+// reads a slot that a write-back may omit at its block.
+NEURA_TEST(tier3, no_program_entry_reads_a_slot_that_a_sparse_frame_may_omit) {
+    std::size_t reads = 0, narrow = 0;
+    for (const auto* name : {"call-chains", "copy-loops", "shown-caller", "stale-words", "nan-slots", "resumed-slots"}) {
+        const auto image = build_program({backend_dir(environment) / "tier3" / (std::string(name) + ".nra")});
+        nvm::TierCache cache(image, machine_options());
+        compare(image, cache, name, {}, [](nvm::RunLimits& limits) { limits.profile = false; });
+        for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+            const auto resolved = cache.program(function, std::uint64_t{1} << 40);
+            if (!resolved.region) continue;
+            const auto& program = *resolved.region;
+            const t3::detail::FrameLiveness liveness(image, function);
+            for (const auto& entry : program.entries) {
+                for (const auto slot : entry.reads) {
+                    check(!liveness.dead_scalar(entry.block, slot),
+                          std::string(name) + ": function " + std::to_string(function) + " reads the dead slot " +
+                              std::to_string(slot) + " at block " + std::to_string(entry.block));
+                    ++reads;
+                }
+                for (std::uint32_t slot = 0; slot < program.slot_widths.size(); ++slot) {
+                    narrow += program.slot_widths[slot] < 64 && liveness.dead_scalar(entry.block, slot);
+                }
+            }
+        }
+    }
+    if (!machine_code_runs()) return;
+    check(reads > 0 && narrow > 0, "entries read slots, and others there are dead and narrow");
+}
+
 // A slot that holds a NaN of another form at an entry keeps it where frames are
 // not sparse, also when it is dead there: the tier checks compare it at the
 // division that ends the run. A slot that is read behind the entry keeps it in

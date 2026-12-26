@@ -286,6 +286,10 @@ public:
             if (memo_ && b == memo_->head) memo_head(*memo_);
             if (memo_ && b == memo_->exit) memo_exit(*memo_);
             pending_ = pending_in[b];
+#if defined(__linux__) && defined(__x86_64__) && !defined(NEURA_TEST_FRAME_HOOKS)
+            if (block.preds.size() == 2 && pending_ == 0 && !probe_ && !memo_ && t3::inline_overwrites(f_.variant) &&
+                !t3::task_variant(f_.variant)) byte_reduction(b);
+#endif
             // The moves of an edge from a block with several successors.
             if (block.preds.size() == 1 && blocks[block.preds[0]].succs.size() > 1) {
                 const auto p = block.preds[0];
@@ -771,6 +775,158 @@ private:
             a_.alu(Alu::add, S64, counter, scratch);
         }
         pending_ = 0;
+    }
+
+    // An affine reduction x = (x * a + bytes[i]) & (2^k - 1).
+    // Recognize only a straight line with a single invariant bound, one
+    // budget and one byte read whose index and width were already proved.
+    // No condition or side exit besides that budget and the counted test
+    // can observe the intermediate values once the arithmetic fits.
+    void byte_reduction(std::uint32_t h) {
+        const auto& bs = l_.function.blocks;
+        const auto& head = bs[h];
+        if (head.preds.size() != 2 || head.phis.size() < 2 || head.phis.size() > 64) return;
+        const auto back = std::max(head.preds[0], head.preds[1]);
+        const auto prev = head.preds[0] == back ? 0 : 1;
+        if (head.preds[1 - prev] >= h || back <= h || back - h > 16) return;
+        auto index = t3::none, limit = t3::none, next = t3::none, data = t3::none, byte = t3::none;
+        auto value = t3::none, product = t3::none, sum = t3::none, result = t3::none;
+        auto tested = t3::none, kernel = t3::none;
+        std::uint32_t factor = 0, mask = 0, cost = 0, budget = 0, prefix = 0;
+        // The single back edge traverses every block once in order. The
+        // comparison's false edge is the only way out. Record the actual
+        // step total and the position of the budget in that traversal.
+        for (auto b = h; b <= back; ++b) {
+            const auto& block = bs[b];
+            if (b != h && (block.preds.size() != 1 || block.preds.front() != b - 1 || !block.phis.empty())) return;
+            if (block.succs.empty() || block.succs.front() != (b == back ? h : b + 1)) return;
+            if (block.succs.size() != 1 &&
+                (block.succs.size() != 2 || block.succs[1] <= back || block.insts.empty() ||
+                 l_.steps[block.insts.back().opcode].kind != Kind::CompareBranch)) return;
+            for (const auto& i : block.insts) {
+                const auto& step = l_.steps[i.opcode];
+                if (i.is_call) return;
+                if (step.kind == Kind::Budget && !budget && i.uses.size() <= 1 && step.imm > 0 && step.imm <= 65535) {
+                    if (!i.uses.empty()) kernel = i.uses[0].vreg.id;
+                    prefix = cost;
+                    budget = static_cast<std::uint32_t>(step.imm);
+                    continue;
+                }
+                if (step.kind == Kind::Const) continue;
+                if (step.kind == Kind::CounterAdd && step.imm <= 64 && cost <= 65535) {
+                    cost += static_cast<std::uint32_t>(step.imm);
+                    continue;
+                }
+                if (i.uses.empty()) return;
+                const auto a = i.uses[0].vreg.id;
+                if (step.kind == Kind::CompareBranch && block.succs.size() == 2 && tested == t3::none &&
+                    i.uses.size() == 2 && !step.b_constant) {
+                    const auto& op = f_.insts[step.inst].lifted;
+                    if (op.op != Opcode::Less || op.width != 32 || !op.is_signed ||
+                        step.a_width > 32 || step.b_width > 32) return;
+                    tested = a;
+                    limit = i.uses[1].vreg.id;
+                    continue;
+                }
+                if (i.defs.size() != 1) return;
+                const auto d = i.defs[0].vreg.id;
+                if (step.kind == Kind::LoadElement && byte == t3::none && step.imm == 1 && step.b_constant &&
+                    i.uses.size() == 2) {
+                    index = i.uses[1].vreg.id;
+                    data = a;
+                    byte = d;
+                    continue;
+                }
+                if (step.kind != Kind::Lift) return;
+                const auto& op = f_.insts[step.inst].lifted;
+                if (op.op == Opcode::AddWrapping && op.width == 32 && a == index && next == t3::none &&
+                    step.b_constant && step.b_value == 1 && i.uses.size() == 1) {
+                    next = d;
+                } else if (op.op == Opcode::Multiply && op.width == 64 && product == t3::none &&
+                           step.b_constant && step.b_value <= 0x7fffffff && i.uses.size() == 1) {
+                    value = a;
+                    factor = static_cast<std::uint32_t>(step.b_value);
+                    product = d;
+                } else if (op.op == Opcode::Add && op.width == 64 && sum == t3::none && i.uses.size() == 2 &&
+                           ((a == product && i.uses[1].vreg.id == byte) ||
+                            (a == byte && i.uses[1].vreg.id == product))) {
+                    sum = d;
+                } else if (op.op == Opcode::BitAnd && op.width == 64 && a == sum && result == t3::none &&
+                           step.b_constant && step.b_value <= 0x7fffffff && i.uses.size() == 1) {
+                    mask = static_cast<std::uint32_t>(step.b_value);
+                    result = d;
+                } else return;
+            }
+        }
+        if (!cost || cost > budget || !factor || !mask || (mask & (mask + 1)) || value == index) return;
+        // Either a while test on entry or a rotated loop testing i+1.
+        if (tested == t3::none || next == t3::none || (tested != index && tested != next)) return;
+        bool carried_index = false, carried_value = false;
+        for (const auto& p : head.phis) {
+            if (p.def.id == limit || p.def.id == data || p.def.id == kernel) return;
+            if (p.def.id == index) carried_index = p.inputs[prev].id == next;
+            if (p.def.id == value) carried_value = p.inputs[prev].id == result;
+            // All other phis are overwritten by one complete scalar turn,
+            // never carried from another temporary at the previous header.
+            for (const auto& q : head.phis)
+                if (p.inputs[prev].id == q.def.id) return;
+        }
+        if (!carried_index || !carried_value) return;
+        auto location = [&](std::uint32_t id) -> Gpr {
+            for (const auto& [v, loc] : alloc_.blocks[h].entry)
+                if (v == id && in_register(loc)) return gpr(loc);
+            return scratch;
+        };
+        const auto i = location(index), n = location(limit), x = location(value), p = location(data);
+        if (i == scratch || n == scratch || x == scratch || p == scratch) return;
+        const auto k = location(kernel);
+        if (kernel != t3::none && k == scratch) return;
+        if (std::getenv("NEURA_TIER_DUMP"))
+            std::fprintf(stderr, "byte reduction f%u head %u step %u\n", f_.function, h, cost);
+        // With both constants and the starting x below 2^31, every checked
+        // product plus an unsigned byte fits even signed int64. Modulo a
+        // power of two the low bits of the expanded polynomial are exact.
+        constexpr unsigned lanes = 8;
+        std::array<std::uint32_t, lanes + 1> powers{1};
+        for (unsigned j = 1; j <= lanes; ++j) powers[j] = powers[j - 1] * factor;
+        const auto again = a_.label(), scalar = a_.label();
+        a_.alu(Alu::cmp, S64, x, imm32(mask));
+        a_.jcc(Cond::a, scalar);
+        a_.test(S32, n, n);
+        a_.jcc(Cond::s, scalar);
+        a_.test(S32, i, i);
+        a_.jcc(Cond::s, scalar);
+        a_.bind(again);
+        // Leave at least one scalar turn, including room for its Budget.
+        // A rotated loop charges prefix steps before that check. As in
+        // Budget, include the kernel steps since entry when present.
+        // That turn restores the exact phis for exits and deoptimization.
+        a_.lea(S64, scratch, Mem::at(i, lanes));
+        a_.alu(Alu::cmp, S64, scratch, n);
+        a_.jcc(Cond::ae, scalar);
+        if (kernel == t3::none) {
+            a_.mov(S64, scratch, counter);
+        } else {
+            a_.mov(S64, scratch, k);
+            a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::K));
+            a_.jcc(Cond::b, scalar);
+            a_.alu(Alu::add, S64, scratch, counter);
+            a_.jcc(Cond::b, scalar);
+        }
+        a_.alu(Alu::add, S64, scratch, imm32(lanes * cost + prefix + budget));
+        a_.jcc(Cond::b, scalar);
+        check_room(scalar);
+        a_.imul(S32, x, x, imm32(powers[lanes]));
+        for (unsigned j = 0; j < lanes; ++j) {
+            a_.movzx(S32, scratch, S8, Mem::at(p, i, 1, static_cast<std::int32_t>(j)));
+            if (powers[lanes - 1 - j] != 1) a_.imul(S32, scratch, scratch, imm32(powers[lanes - 1 - j]));
+            a_.alu(Alu::add, S32, x, scratch);
+        }
+        a_.alu(Alu::and_, S32, x, imm32(mask));
+        a_.alu(Alu::add, S32, i, imm32(lanes));
+        a_.alu(Alu::add, S64, counter, imm32(lanes * cost));
+        a_.jmp(again);
+        a_.bind(scalar);
     }
 
     // Recognize a closed integer recurrence in allocated MIR. At its header

@@ -30,6 +30,15 @@ let Tier3BranchThreading = module:program.Entry (
             if (odd && total % 5 != 0) {
                 total = total + 1;
             }
+            // A branch can leave its own test as a value at the join.
+            // The edge that skips the assignment implies that it is false.
+            let later = turns > 2;
+            if (later) {
+                later = x % 3 == 0;
+            }
+            if (later) {
+                total = total - 1;
+            }
         }
         return total;
     };

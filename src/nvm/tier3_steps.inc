@@ -1010,19 +1010,12 @@
             }
             return finish(h, cells);
         }
-        case tier3::FastOpKind::AllocEmptyCollection: {
-            if (count != 0 || room < 1) return 0;
-            const auto entry_kind = (extra & 1U) != 0 ? EntryKind::List : EntryKind::Array;
-            const auto width = static_cast<ElementWidth>((extra >> 1) & 0xFU);
-            const auto h = self.heap_.try_fast_create_empty_collection(entry_kind, result_type, width);
-            return finish(h, 1);
-        }
         case tier3::FastOpKind::AllocCollection: {
-            const std::uint64_t cells = std::uint64_t{count} + 1;
-            if (count == 0 || count > tier3::max_fast_elements || cells > room) return 0;
+            if (room < 1ULL + count) return 0;
             const auto entry_kind = (extra & 1U) != 0 ? EntryKind::List : EntryKind::Array;
             const auto width = static_cast<ElementWidth>((extra >> 1) & 0xFU);
-            return finish(self.heap_.try_fast_create_collection(entry_kind, result_type, width, {arguments, count}), cells);
+            const auto h = self.heap_.try_fast_create_collection(entry_kind, result_type, width, {arguments, count});
+            return finish(h, 1ULL + count);
         }
         case tier3::FastOpKind::TextFromUtf8: {
             if (count != 1 || context->max_handles - self.heap_.last_handle() < 2) return 0;

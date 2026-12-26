@@ -130,7 +130,9 @@ x64::Label trampoline(Assembler& a) {
 // New objects already have zero data words. A straight-line run that
 // initializes fields to zero needs only the corresponding initialized bits.
 // Do this before register allocation. Keep every CounterAdd, and reject a
-// check, branch, alias, merge or helper anywhere in the run.
+// check, branch, alias, merge or helper anywhere in the run. An allocation
+// in an inlined frame is eligible too: its slow path ends the activation
+// at the allocation's resume block, before the original field stores.
 void fold_zero_fields(const t3::Function& f, Lowered& l) {
 #ifdef NEURA_TEST_FRAME_HOOKS
     return;
@@ -156,7 +158,7 @@ void fold_zero_fields(const t3::Function& f, Lowered& l) {
         for (std::size_t n = 0; n < block.insts.size(); ++n) {
             const auto& alloc = block.insts[n];
             auto& made = l.steps[alloc.opcode];
-            if (made.kind != Kind::AllocObject || made.imm == 0 || made.imm > 31 || made.inlined ||
+            if (made.kind != Kind::AllocObject || made.imm == 0 || made.imm > 31 ||
                 alloc.defs.size() != 1) continue;
             const auto handle = alloc.defs[0].vreg.id;
             std::uint32_t ptr = t3::none, lookup_op = t3::none, mask = 0;
@@ -347,8 +349,8 @@ public:
             a_.align(16);
             for (const auto& [bits, label] : pool_) {
                 a_.bind(label);
-                a_.data64(bits);
-                a_.data64(0);
+                a_.data64(bits.first);
+                a_.data64(bits.second);
             }
         }
 
@@ -421,10 +423,11 @@ private:
     }
     std::map<std::pair<std::uint32_t, std::uint32_t>, Label> tails_;
     std::map<std::vector<std::uint64_t>, Label> stubs_;
-    // The constant pool, by the low 8 bytes of an entry (the high 8 are 0).
-    std::map<std::uint64_t, Label> pool_;
+    // Constant pool entries are 16 bytes, with a zero high lane for scalars.
+    std::map<std::pair<std::uint64_t, std::uint64_t>, Label> pool_;
 
-    Mem constant(std::uint64_t bits) {
+    Mem constant(std::uint64_t low, std::uint64_t high = 0) {
+        const auto bits = std::pair{low, high};
         auto found = pool_.find(bits);
         if (found == pool_.end()) found = pool_.emplace(bits, a_.label()).first;
         return Mem::rip_relative(found->second);
@@ -4047,24 +4050,30 @@ private:
             check_allocation(h, page, t, slow, fields, false);
         }
         take_block(words, c, t, slow);
-        // The object: header, identity 0, no field initialized, every field 0.
+        // The object: header, identity 0, the folded stores' mask, every field 0.
         const std::uint64_t dirty_flag =
             (t3::concurrent_variant(f_.variant) && step.b_value != 0)
                 ? (static_cast<std::uint64_t>(H::gc_dirty_flag_mask()) << 8)
                 : 0;
-        a_.mov_constant(t, std::uint64_t{0x08080000} | dirty_flag | (layout << 32));
-        a_.mov(S64, Mem::at(scratch, 0), t);
-        if (simm32(fields)) {
-            a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::count_offset())), imm32(fields));
+        // Pairs of words up to the exact end of the object. It need only
+        // have eight-byte alignment. Nothing can see it until publication.
+        const auto header = std::uint64_t{0x08080000} | dirty_flag | (layout << 32);
+        const auto x = x64::xmm15;
+        a_.movups(x, constant(header, fields));
+        a_.movups(Mem::at(scratch, 0), x);
+        if (fields == 0) {
+            a_.mov(S64, Mem::at(scratch, displacement(H::identity_offset())), Imm32{0});
         } else {
-            a_.mov_constant(t, fields);
-            a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::count_offset())), t);
-        }
-        a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::identity_offset())), Imm32{0});
-        const auto zeroed = (fields + 63) / 64 + fields;
-        for (std::uint64_t k = 0; k < zeroed; ++k) {
-            a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset() + 8 * k)),
-                   imm32(k == 0 ? step.b_value : 0));
+            if (step.b_value) a_.movups(x, constant(0, step.b_value));
+            else a_.xorpd(x, x);
+            a_.movups(Mem::at(scratch, displacement(H::identity_offset())), x);
+            const auto words = (fields + 63) / 64 + fields;
+            if (step.b_value && words >= 3) a_.xorpd(x, x);
+            std::uint64_t k = 1;
+            for (; k + 1 < words; k += 2)
+                a_.movups(Mem::at(scratch, displacement(H::initialized_offset() + 8 * k)), x);
+            if (k < words)
+                a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset() + 8 * k)), Imm32{0});
         }
         // Its handle: the page's slot, its counts, the last handle. A
         // small object's allowance is below the flat table's limit.

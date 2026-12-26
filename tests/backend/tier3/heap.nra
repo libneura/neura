@@ -210,6 +210,18 @@ let Tier3Heap = module:program.Entry (
         return item;
     };
 
+    // A run of zero initializers, including a nil reference, followed by a
+    // nonzero field. An inlined allocation can fold the zero stores into its
+    // header. A slow allocation resumes before those stores instead.
+    let Initial = class (
+        export let owner: Base? = nil;
+        export let first: int64 = 0;
+        export let second: int64 = 0;
+        export let stride: int64 = 1;
+    );
+
+    let initial = func -> Initial => new Initial();
+
     let inlined = func(n: int32) -> int64 {
         let values: List<int64> = new;
         let total: int64 = 0;
@@ -217,8 +229,12 @@ let Tier3Heap = module:program.Entry (
         for (let i = 0; i < n; i = i + 1) {
             push(values, (i as int64) * 3);
             let item = fresh(i as int64);
+            last added = initial();
+            if (added.owner != nil) {
+                trap_with_message("expected an empty owner");
+            }
             total = (total + item.a + item.b + step + (values.length as int64)) & Mask;
-            step = step + 1;
+            step = step + added.stride + added.first + added.second;
         }
         return total + step;
     };

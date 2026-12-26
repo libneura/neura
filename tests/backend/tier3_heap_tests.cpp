@@ -3293,6 +3293,45 @@ NEURA_TEST(tier3, heap_checks_are_numbered_removed_and_hoisted) {
     in_each_mode([&] { heap_checks_are_numbered_removed_and_hoisted(environment); });
 }
 
+NEURA_TEST(tier3, a_conditional_append_can_skip_a_missing_destination_or_trap_at_the_original_use) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "conditional-append.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        // Let the caller see the method after its program settles.
+        same_as_tier_0(image, cache, "first conditional append", {});
+        const auto ready = same_as_tier_0(image, cache, "conditional append", {});
+        check_equal(ready.output, std::string("31200\n400\n"), "the appends reached the destination");
+        bool guarded = false;
+        for (const auto* ir : native_functions(image, cache)) {
+            if (count_ops(*ir, t3::Op::Append) == 0) continue;
+            for (const auto& block : ir->blocks) {
+                if (!block.preheader) continue;
+                for (const auto id : block.insts) {
+                    const auto& in = ir->insts[id];
+                    guarded |= in.op == t3::Op::Lookup && in.state < ir->states.size() &&
+                               ir->states[in.state].loop_preflight;
+                }
+            }
+        }
+        if (!nvm::tier_eager()) check(guarded, "checked the destination before the loop");
+        const auto replaced = same_as_tier_0(image, cache, "replace destination field", {"replace"});
+        check_equal(replaced.output, std::string("31200\n400\n404\n6\n"), "a store changes which list receives an append");
+        const auto skipped = same_as_tier_0(image, cache, "skipped nil destination", {"skip"});
+        check_equal(skipped.output, std::string("31200\n400\n780\n"), "the skipped append succeeds");
+        const auto trap = same_as_tier_0(image, cache, "late nil destination", {"late"});
+        check(!trap.result.completed, "nil at a taken append fails");
+        check_equal(trap.output, skipped.output, "the earlier output survives the trap");
+        for (std::uint64_t limit = 48; limit <= ready.result.peak_heap_cells + 5; limit += 17) {
+            same_as_tier_0(image, cache, "growing the list at " + std::to_string(limit), {},
+                           [&](nvm::RunLimits& limits) { limits.max_heap_cells = limit; });
+        }
+        for (std::uint64_t steps = 1; steps <= trap.result.steps + 1; steps += 1 + steps / 48) {
+            same_as_tier_0(image, cache, "late append step " + std::to_string(steps), {"late"},
+                           [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+    });
+}
+
 NEURA_TEST(tier3, an_append_to_an_alias_rechecks_the_source_length_and_version) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "append-alias.nra"});
     in_each_mode([&] {

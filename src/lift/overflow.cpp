@@ -153,7 +153,12 @@ public:
                     }
                     const auto inner = instance_of(wire);
                     if (signal.size() == 1 || group || inner == nvr::absent || depth >= advice_depth) {
-                        if (std::find(cut.begin(), cut.end(), wire) == cut.end()) cut.push_back(wire);
+                        // range() borrows the same marks to read the cut.
+                        // Clear them before returning, even on invalid advice.
+                        if (!start_marks_[wire]) {
+                            start_marks_[wire] = 1;
+                            cut.push_back(wire);
+                        }
                     } else {
                         self(self, inner, depth + 1);
                     }
@@ -166,12 +171,16 @@ public:
         };
         for (const auto wire : wires) {
             const auto instance = instance_of(wire);
-            if (instance == nvr::absent) return nullptr;
+            if (instance == nvr::absent) {
+                valid = false;
+                break;
+            }
             add(add, instance, 0);
-            if (!valid) return nullptr;
+            if (!valid) break;
         }
+        for (const auto wire : cut) start_marks_[wire] = 0;
+        if (!valid) return nullptr;
         std::sort(cut.begin(), cut.end());
-        cut.erase(std::unique(cut.begin(), cut.end()), cut.end());
         return &cut;
     }
 

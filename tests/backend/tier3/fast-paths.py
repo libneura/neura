@@ -64,6 +64,8 @@ with tempfile.TemporaryDirectory() as directory:
         ("byte-reduction", [text], b"byte reduction"),
         ("byte-reduction-dependent", [text], None),
         ("byte-reduction-history", [text], None),
+        ("byte-search", [text + ":end"], b"byte search"),
+        ("byte-search-dependent", [text + "xy:end"], None),
         ("strided-fill", stride, b"strided fill"),
         ("strided-dependent", stride, None),
         ("recurrence", ["0"], b"scalar suffix table"),
@@ -78,7 +80,8 @@ with tempfile.TemporaryDirectory() as directory:
             compare(image, args, ["--max-steps", str(limit)])
         if "--check-paths" in sys.argv:
             dump = run(image, args, 2, NEURA_TIER_DUMP="1")[2]
-            for marker in (b"scalar suffix table", b"read-only recursion", b"zero constructor", b"byte reduction", b"strided fill"):
+            for marker in (b"scalar suffix table", b"read-only recursion", b"zero constructor", b"byte reduction", b"byte search",
+                           b"strided fill"):
                 if (marker in dump) != (feature == marker):
                     raise AssertionError((name, marker, feature))
         if name == "byte-reduction":
@@ -91,6 +94,12 @@ with tempfile.TemporaryDirectory() as directory:
         if name in ("byte-reduction-dependent", "byte-reduction-history"):
             for length in (9, 10, 17, 25):
                 compare(image, [(ALPHABET * 2)[:length]])
+        if name == "byte-search":
+            for length in (0, 1, 15, 16, 30, 31, 32, 33, 45, 63, 1024):
+                compare(image, ["x" * length])
+                compare(image, ["x" * length + ":y:" + "z" * 40])
+            for offset in (-1, 1):
+                compare(image, args, ["--max-steps", str(steps // 2 + offset)])
         if name == "strided-fill":
             # Consecutive budgets stop at the test, write and increment.
             for limit in (84001, 84002, 84003):

@@ -318,7 +318,8 @@ public:
                     a_.mov(S64, book(2), memo_->key);
                     a_.mov(S64, book(3), memo_->tally);
                 }
-                if (landing(block.succs[0]) != next_block_[b]) a_.jmp(block_labels_[block.succs[0]]);
+                if (const auto tail = scalar_tails_.find(b); tail != scalar_tails_.end()) a_.jmp(tail->second);
+                else if (landing(block.succs[0]) != next_block_[b]) a_.jmp(block_labels_[block.succs[0]]);
             }
         }
 
@@ -934,14 +935,21 @@ private:
         pending_ = 0;
     }
 
+    // Once a scan reaches a match or a short suffix, its original
+    // back edge loops in the scalar code, bypassing the vector check.
+    std::map<std::uint32_t, Label> scalar_tails_;
+
     // A short, straight-line loop with one back edge, one Budget and
-    // one counted test. Record the original position of the Budget: a
-    // rotated loop can charge part of its turn before reaching it.
+    // one counted test, optionally exiting on a byte match. Record the
+    // original position of the Budget since a rotated loop can charge
+    // part of its turn before reaching it.
     struct CountedLoop {
         std::uint32_t head, back = t3::none, edge = t3::none;
         std::uint32_t tested = t3::none, limit = t3::none, kernel = t3::none;
         std::uint32_t cost = 0, budget = 0, prefix = 0;
         const lift::Instruction* compare = nullptr;
+        const mir::Inst* match = nullptr;
+        std::uint32_t hit = t3::none, bound = t3::none;
         std::array<const mir::Inst*, 16> body{};
         unsigned size = 0;
         bool stores = false, loads_entry = false;
@@ -957,6 +965,7 @@ private:
             const auto& block = bs[b];
             if (b != h && (block.preds.size() != 1 || block.preds[0] != b - 1 || !block.phis.empty())) return;
             if (block.succs.empty() || block.succs.size() > 2) return;
+            unsigned continuation = 0;
             if (block.succs.size() == 2 && (block.insts.empty() ||
                 l_.steps[block.insts.back().opcode].kind != Kind::CompareBranch)) return;
             for (const auto& i : block.insts) {
@@ -971,8 +980,18 @@ private:
                     if (s.imm > 64 || loop.cost > 65535) return;
                     loop.cost += static_cast<std::uint32_t>(s.imm);
                 } else if (s.kind == Kind::CompareBranch) {
-                    if (loop.compare || block.succs.size() != 2 || i.uses.size() != 2 || s.b_constant) return;
+                    if (block.succs.size() != 2) return;
                     const auto& op = f_.insts[s.inst].lifted;
+                    if (loop.compare) {
+                        if (loop.match || i.uses.size() != 1 || !s.b_constant || s.b_value > 255 ||
+                            op.width < 8 || (op.op != Opcode::Equal && op.op != Opcode::NotEqual)) return;
+                        loop.match = &i;
+                        continuation = op.op == Opcode::Equal ? 1 : 0;
+                        loop.hit = block.succs[1 - continuation];
+                        continue;
+                    }
+                    if (i.uses.size() != 2 || s.b_constant) return;
+                    loop.bound = f_.insts[s.inst].operands[1];
                     if ((op.op != Opcode::Less && op.op != Opcode::LessEqual) || !op.is_signed ||
                         (op.width != 32 && op.width != 64) || s.a_width > op.width || s.b_width > op.width) return;
                     loop.compare = &op;
@@ -989,18 +1008,20 @@ private:
                     if (s.kind == Kind::StoreElement) loop.stores = true;
                 }
             }
-            if (block.succs[0] == h) {
+            const auto successor = block.succs[continuation];
+            if (successor == h) {
                 loop.back = b;
                 break;
             }
-            if (block.succs[0] != b + 1) return;
+            if (successor != b + 1) return;
         }
         if (loop.back == t3::none || !loop.compare || exit <= loop.back || !loop.cost || loop.cost > loop.budget)
             return;
         const auto pred = std::find(head.preds.begin(), head.preds.end(), loop.back);
         if (pred == head.preds.end()) return;
         loop.edge = static_cast<std::uint32_t>(pred - head.preds.begin());
-        if (loop.stores) strided_fill(loop);
+        if (loop.match) byte_search(loop);
+        else if (loop.stores) strided_fill(loop);
         else if (!loop.loads_entry) byte_reduction(loop);
     }
 
@@ -1014,7 +1035,7 @@ private:
 
     // Preflight every original Budget, also leaving room for the first
     // scalar turn. Include any kernel steps since entry as Budget does.
-    void group_room(const CountedLoop& loop, Label scalar) {
+    void group_room(const CountedLoop& loop, Label scalar, unsigned count = group_turns) {
         if (loop.kernel == t3::none) {
             a_.mov(S64, scratch, counter);
         } else {
@@ -1024,7 +1045,7 @@ private:
             a_.alu(Alu::add, S64, scratch, counter);
             a_.jcc(Cond::b, scalar);
         }
-        a_.alu(Alu::add, S64, scratch, imm32(group_turns * loop.cost + loop.prefix + loop.budget));
+        a_.alu(Alu::add, S64, scratch, imm32(count * loop.cost + loop.prefix + loop.budget));
         a_.jcc(Cond::b, scalar);
         check_room(scalar);
     }
@@ -1121,6 +1142,88 @@ private:
         a_.alu(Alu::add, S64, counter, imm32(group_turns * loop.cost));
         a_.jmp(again);
         a_.bind(scalar);
+    }
+
+    // A counted scan for a byte. The length and data must come from
+    // the same entry. Staying on the back edge changes only the index
+    // and temporaries replaced by one complete scalar turn.
+    void byte_search(const CountedLoop& loop) {
+        const auto& head = l_.function.blocks[loop.head];
+        if (loop.loads_entry || loop.stores || head.preds.size() != 2 || loop.hit <= loop.back ||
+            l_.function.blocks[loop.back].succs.size() != 1 ||
+            loop.compare->op != Opcode::Less || loop.compare->width != 32 || loop.kernel != t3::none) return;
+        const auto index = loop.tested;
+        std::uint32_t data = t3::none, next = t3::none, byte = t3::none;
+        const auto& bound = f_.insts[loop.bound];
+        if (bound.op != t3::Op::Lift || bound.lifted.op != Opcode::ConvertInteger ||
+            bound.lifted.to_width != 32) return;
+        const auto& length = f_.insts[bound.operands[0]];
+        if (length.op != t3::Op::LoadLength) return;
+        for (unsigned j = 0; j < loop.size; ++j) {
+            const auto& i = *loop.body[j];
+            const auto& s = l_.steps[i.opcode];
+            if (s.kind == Kind::Const) continue;
+            if (i.defs.size() != 1) return;
+            if (s.kind == Kind::LoadElement && s.imm == 1 && s.b_constant &&
+                byte == t3::none && i.uses.size() == 2 && i.uses[1].vreg.id == index) {
+                const auto& load = f_.insts[s.inst];
+                const auto& pointer = f_.insts[load.operands[0]];
+                if (pointer.op != t3::Op::LoadData || pointer.operands[0] != length.operands[0]) return;
+                data = i.uses[0].vreg.id;
+                byte = i.defs[0].vreg.id;
+            } else if (s.kind == Kind::Lift && s.b_constant && s.b_value == 1 && next == t3::none &&
+                       i.uses.size() == 1 && i.uses[0].vreg.id == index) {
+                const auto& add = f_.insts[s.inst].lifted;
+                if (add.op != Opcode::AddWrapping || add.width != 32) return;
+                next = i.defs[0].vreg.id;
+            } else return;
+        }
+        if (next == t3::none || byte == t3::none || loop.match->uses[0].vreg.id != byte) return;
+        bool carried = false;
+        for (const auto& phi : head.phis) {
+            if (phi.def.id == loop.limit || phi.def.id == data) return;
+            if (phi.def.id == index) carried = phi.inputs[loop.edge].id == next;
+            for (const auto& other : head.phis)
+                if (phi.inputs[loop.edge].id == other.def.id) return;
+        }
+        if (!carried) return;
+        const auto i = loop_register(loop, index), n = loop_register(loop, loop.limit), p = loop_register(loop, data);
+        if (i == scratch || n == scratch || p == scratch || i == n || i == p) return;
+        const auto needle = l_.steps[loop.match->opcode].b_value;
+        const auto word = needle * 0x0101010101010101ULL;
+        if (std::getenv("NEURA_TIER_DUMP"))
+            std::fprintf(stderr, "byte search f%u head %u step %u value %u\n",
+                         f_.function, loop.head, loop.cost, unsigned(needle));
+        // Skip the vector path entirely on short inputs. Enter it once
+        // per scan. Leave one known miss for the scalar loop to restore
+        // every phi before the next possible match or deoptimization.
+        constexpr unsigned lanes = 16;
+        const auto vector = a_.label(), scalar = a_.label();
+        a_.alu(Alu::cmp, S32, n, imm32(2 * lanes));
+        a_.jcc(Cond::ge, vector);
+        a_.bind(scalar);
+        cold_.push_back([this, i, n, p, vector, scalar, loop, word] {
+            const auto again = a_.label();
+            a_.bind(vector);
+            a_.alu(Alu::cmp, S64, n, imm32(0x7fffffff));
+            a_.jcc(Cond::a, scalar);
+            a_.alu(Alu::cmp, S64, i, n);
+            a_.jcc(Cond::ae, scalar);
+            a_.bind(again);
+            a_.lea(S64, scratch, Mem::at(i, lanes));
+            a_.alu(Alu::cmp, S64, scratch, n);
+            a_.jcc(Cond::a, scalar);
+            group_room(loop, scalar, lanes);
+            a_.movups(x64::xmm15, Mem::at(p, i, 1));
+            a_.pcmpeqb(x64::xmm15, constant(word, word));
+            a_.pmovmskb(scratch, x64::xmm15);
+            a_.test(S32, scratch, scratch);
+            a_.jcc(Cond::ne, scalar);
+            a_.alu(Alu::add, S32, i, imm32(lanes - 1));
+            a_.alu(Alu::add, S64, counter, imm32((lanes - 1) * loop.cost));
+            a_.jmp(again);
+        });
+        scalar_tails_.emplace(loop.back, scalar);
     }
 
     // Whether one scalar turn after a group leaves every value as the group's

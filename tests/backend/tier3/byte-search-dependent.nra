@@ -1,0 +1,21 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let SearchHistory = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last text = args[0];
+        let previous: uint8 = 0;
+        let older: uint8 = 0;
+        for (let i = 0; i < text.byte_length; i += 1) {
+            last current = text.byte_at(i);
+            if (current == 58) {
+                break;
+            }
+            older = previous;
+            previous = current;
+        }
+        // The last non-match alone cannot restore both values.
+        console.println("{} {}", older, previous);
+        return program.ExitCode.Ok;
+    };
+);

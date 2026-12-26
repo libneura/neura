@@ -7,3 +7,10 @@ evaluated right of &&
 skipped operands did not trap
 comparisons combine in one graph
 four operands evaluated
+evaluated loop
+evaluated fallback
+evaluated loop
+evaluated select
+evaluated other arm
+evaluated saved
+nested conditions chose the right edges

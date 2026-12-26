@@ -1472,7 +1472,8 @@ private:
     // comes from memory and goes to memory on every side, only costs the
     // load at its start (a frame state names a value in memory as well): it
     // stays in memory. Such parts next to each other are judged together.
-    // The memory holds the value, since a part before is there already.
+    // A part before it is in memory already, or a phi's incoming moves
+    // define its value in memory.
     void drop_unread_loads() {
         std::vector<std::uint8_t> unread(intervals_.size(), 0);
         std::vector<std::uint8_t> watched(f_.vreg_count, 0);
@@ -1484,8 +1485,13 @@ private:
             std::sort(parts.begin(), parts.end(), [&](std::uint32_t a, std::uint32_t b) {
                 return intervals_[a].start() < intervals_[b].start();
             });
-            // The first part holds the definition.
-            for (std::size_t i = 1; i < parts.size(); ++i) {
+            // The first part holds the definition. A phi at the head of
+            // a loop can go straight into its slot when it spills in the
+            // loop anyway. Keep a register that spans the whole loop.
+            const auto first = parts.front();
+            const bool spill_phi = def_inst_[v] < 0 && innermost_loop(intervals_[first].start()) &&
+                                   other_part_in_memory(first);
+            for (std::size_t i = spill_phi ? 0 : 1; i < parts.size(); ++i) {
                 const auto& it = intervals_[parts[i]];
                 if (it.reg >= 0 && next_want(it, it.start()) == kNever) unread[parts[i]] = watched[v] = 1;
             }

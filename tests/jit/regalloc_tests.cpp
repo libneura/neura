@@ -473,6 +473,35 @@ void spilled_at_the_head_test() {
     expect(loads == 1, "spilled at the head: the loop loads the value " + std::to_string(loads) + " times and reads it once");
 }
 
+// The back edge already has the next value in the phi's slot. Before the
+// first call only a frame state needs it. Reloading it there would require
+// spilling it to the same slot again before the call.
+void phi_before_call_test(RegClass cls) {
+    Builder b;
+    const auto entry = b.block(), header = b.block(1), body = b.block(1), exit = b.block();
+    b.edge(entry, header);
+    b.edge(header, body);
+    b.edge(header, exit);
+    b.edge(body, header);
+    const auto init = b.value(cls, 0), phi = b.value(cls, 0), next = b.value(cls, 0);
+    b.inst(entry, {reg(init)}, {});
+    b.phi(header, phi, {init, next});
+    b.inst(header, {}, {}, {any(phi)});
+    const auto call = [&](std::uint32_t block) {
+        auto& inst = b.inst(block, {}, {});
+        inst.clobbers_gpr = inst.clobbers_xmm = kEveryRegister;
+    };
+    call(header);
+    b.inst(body, {reg(next)}, {reg(phi)});
+    call(body);
+    b.inst(exit, {}, {any(phi)});
+    const auto a = verified(b.f, "phi before call");
+    if (a.blocks.size() != 4) return;
+    expect(a.blocks[body].edges[0].empty(), "phi before call: the back edge reloads a spilled value");
+    expect(a.blocks[header].insts[0].state_uses[0] == in_frame(0),
+           "phi before call: the state does not read the spill slot");
+}
+
 // Values that only a frame state and the code after a loop read must not take
 // registers that the values the loop computes with need: eight state-only phis
 // and one phi the body reads through a memory operand (so it has no register
@@ -2428,6 +2457,8 @@ int main(int argc, char** argv) {
     loop_carried_test();
     stored_once_test();
     spilled_at_the_head_test();
+    phi_before_call_test(RegClass::Gpr);
+    phi_before_call_test(RegClass::Xmm);
     state_only_phis_leave_the_loop_registers_test();
     phis_in_memory_share_a_slot_test(RegClass::Gpr);
     phis_in_memory_share_a_slot_test(RegClass::Xmm);

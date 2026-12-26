@@ -463,12 +463,13 @@ NEURA_TEST(heap, a_reset_forgets_the_pages_freed_before_it) {
     Heap heap;
     const auto baseline = heap.text_counters();
     const auto kept = heap.create_object(0, 1);
+    const auto watermark = heap.watermark();
     const auto fill = [&] {
         while (heap.last_handle() < 1279) heap.create_object(0, 1);
     };
     fill();
     for (std::uint64_t handle = 256; handle < 512; ++handle) heap.free(handle);
-    heap.reset_above(kept, baseline);
+    heap.reset_above(watermark, baseline);
     check_equal(heap.last_handle(), kept, "the last handle after the reset");
     check_equal(heap.next_live(kept), std::uint64_t{0}, "nothing above the baseline");
     fill();
@@ -478,6 +479,43 @@ NEURA_TEST(heap, a_reset_forgets_the_pages_freed_before_it) {
     check_equal(visited.size(), expected.size(), "entries visited");
     check(visited == expected, "each entry once, in handle order");
     check_equal(heap.check(), std::string(), "the heap is consistent");
+}
+
+NEURA_TEST(heap, a_reset_restores_partial_pages_with_mixed_entries) {
+    const std::array<std::uint64_t, 3> values{1, 2, 3};
+    for (const bool tracked : {false, true}) {
+        for (const std::uint64_t keep : {0, 1, 254, 255, 256, 257, 511}) {
+            Heap heap;
+            if (tracked) heap.track_gc_writes();
+            while (heap.last_handle() < keep) heap.create_text(EntryKind::Text, 3, "kept");
+            const auto counters = heap.text_counters();
+            const auto watermark = heap.watermark();
+            for (int run = 0; run < 4; ++run) {
+                for (int i = 0; i < 180; ++i) {
+                    const auto list = heap.create_collection(EntryKind::List, 7, ElementWidth::W1, values);
+                    heap.append(live(heap, list), 1024);
+                    heap.create_text(EntryKind::Text, 3, "temporary");
+                    heap.create_object(0, i % 5);
+                    const auto array = heap.create_collection(EntryKind::Array, 9, ElementWidth::W1, values);
+                    if (run == 3) heap.set_element(live(heap, array), 1, 256);
+                    if (i % 7 == 0) heap.free(list);
+                }
+                heap.reset_above(watermark, counters);
+                check_equal(heap.last_handle(), keep, "the original watermark");
+                check_equal(heap.next_live(keep), std::uint64_t{0}, "no live temporaries");
+                check_equal(heap.text_counters().allocations, keep, "the original text count");
+                check_equal(heap.text_counters().bytes_copied, 4 * keep, "the original byte count");
+                if (keep) check(heap.text(live(heap, keep)) == "kept", "the last permanent entry");
+                check_equal(heap.check(), std::string(), "page counts after resetting across a boundary");
+            }
+            for (std::uint64_t h = 1; h <= keep; ++h) heap.mark_in_page(h, live(heap, h));
+            for (int i = 0; i < 500; ++i) heap.create_object(1, 2);
+            std::uint64_t dead = 0;
+            heap.sweep_marked_pages(0, 0, [&](std::uint64_t cells) { dead += cells; });
+            check_equal(dead, std::uint64_t{1500}, "only the new objects are dead");
+            check_equal(heap.check(), std::string(), "page counts after collecting the next run");
+        }
+    }
 }
 
 NEURA_TEST(heap, a_reset_keeps_no_page_above_one_that_is_gone) {
@@ -493,7 +531,8 @@ NEURA_TEST(heap, a_reset_keeps_no_page_above_one_that_is_gone) {
                 Heap heap;
                 if (ahead) heap.prefetch_handle_pages(std::uint64_t{1} << 20);
                 const auto baseline = heap.text_counters();
-                const auto kept = heap.create_object(0, 1);
+                heap.create_object(0, 1);
+                const auto watermark = heap.watermark();
                 const auto last = pages * page - 1;
                 for (int run = 0; run < 3; ++run) {
                     while (heap.last_handle() < last) heap.create_object(0, 1);
@@ -505,7 +544,7 @@ NEURA_TEST(heap, a_reset_keeps_no_page_above_one_that_is_gone) {
                     });
                     check_equal(visited, last, what + ": entries visited");
                     for (std::uint64_t handle = page; handle < (freed + 1) * page; ++handle) heap.free(handle);
-                    heap.reset_above(kept, baseline);
+                    heap.reset_above(watermark, baseline);
                     check_equal(heap.check(), std::string(), what + ": consistent after the reset");
                     // The first page and up to 16 empty ones stay, or the
                     // first alone when the run released a page itself.
@@ -1990,12 +2029,13 @@ NEURA_TEST(heap, marks_end_with_the_run) {
     Heap heap;
     for (int i = 0; i < 300; ++i) heap.create_object(1, 2);
     const auto counters = heap.text_counters();
+    const auto watermark = heap.watermark();
     for (int run = 0; run < 3; ++run) {
         for (int i = 0; i < 700; ++i) heap.create_object(1, 2);
         // The baseline has no marks: a run that began a collection is not
         // reused (Machine::can_reuse_after_run()).
         for (std::uint64_t h = 301; h <= 900; ++h) heap.mark_in_page(h, live(heap, h));
-        heap.reset_above(300, counters);
+        heap.reset_above(watermark, counters);
         check(heap.last_handle() == 300 && heap.find(300) && !heap.find(301), "the baseline is left");
         check_equal(heap.check(), std::string(), "consistent after a reset");
     }
@@ -2062,14 +2102,15 @@ NEURA_TEST(heap, a_native_result_needs_both_its_blocks) {
 NEURA_TEST(heap, a_reset_reuses_a_contiguous_tail_in_place) {
     if (!Heap::native_allocation()) return;
     Heap heap;
-    const auto kept = heap.create_object(1, 2);
+    heap.create_object(1, 2);
+    const auto watermark = heap.watermark();
     const auto c = Heap::allocator_class_of(Heap::object_block_bytes(2));
     const auto* pool = heap.native_allocator();
     const auto start = pool->next[c];
     const auto baseline = heap.text_counters();
     for (unsigned round = 0; round < 4; ++round) {
         for (unsigned i = 0; i < 20; ++i) heap.create_object(1, 2);
-        heap.reset_above(kept, baseline);
+        heap.reset_above(watermark, baseline);
         check(pool->next[c] == start && !pool->free[c], "the range starts at the first freed block");
         check_equal(heap.check(), std::string(), "consistent after resetting the range");
     }

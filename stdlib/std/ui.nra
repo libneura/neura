@@ -1767,6 +1767,10 @@ export let Ui = module (
         export let parent: Component? = nil;
         .Internal
         export let descendants_dirty: bool = false;
+        // A single dirty branch whose keyed position is also its index in children.
+        // Multiple branches and edits to the child list require a scan in document order.
+        .Internal
+        export let dirty_index: int = -1;
         .Internal
         export let position: int = -1;
         .Internal
@@ -1819,9 +1823,21 @@ export let Ui = module (
         export const invalidate = func {
             if (let root = owner; root) {
                 dirty = true;
+                let child = instance;
                 let ancestor = parent;
-                while (ancestor != nil && !ancestor.descendants_dirty) {
+                while (ancestor != nil) {
+                    if (ancestor.descendants_dirty) {
+                        ancestor.dirty_index = -1;
+                        break;
+                    }
                     ancestor.descendants_dirty = true;
+                    // position is relative to a keyed group. There may be other groups
+                    // or slots before it. Only the child itself can establish the index.
+                    last at = child.position;
+                    if (at >= 0 && at < ancestor.children.length && ancestor.children[at] === child) {
+                        ancestor.dirty_index = at;
+                    }
+                    child = ancestor;
                     ancestor = ancestor.parent;
                 }
                 root.invalidated();
@@ -1930,6 +1946,7 @@ export let Ui = module (
             rendered_by = nil;
             parent = nil;
             descendants_dirty = false;
+            dirty_index = -1;
             position = -1;
             generation_count += 1;
         };
@@ -2169,6 +2186,7 @@ export let Ui = module (
                     nodes[i].discard_setup();
                 }
                 nodes[i].children = old_children[i];
+                nodes[i].dirty_index = -1;
                 nodes[i].view = old_views[i];
                 for (let child in old_children[i]) {
                     child.parent = nodes[i];
@@ -2704,6 +2722,7 @@ export let Ui = module (
         const invalidate_all = func(node: Component) {
             node.dirty = true;
             node.descendants_dirty = true;
+            node.dirty_index = -1;
             for (let i = 0; i < node.children.length; i++) {
                 invalidate_all(node.children[i]);
             }
@@ -2803,7 +2822,10 @@ export let Ui = module (
                 return;
             }
             let descend = node.descendants_dirty;
+            last only = node.dirty_index;
             node.descendants_dirty = false;
+            node.dirty_index = -1;
+            let start = 0;
             if (node.dirty) {
                 journal.rendering(node);
                 last view = node.render_now(journal);
@@ -2856,11 +2878,20 @@ export let Ui = module (
                     }
                 }
                 node.children = found;
+                node.dirty_index = -1;
+            } else if (only >= 0) {
+                render_tree(node.children[only], out, journal);
+                // Rendering may itself notify a sibling. As in the full walk, visit
+                // later siblings now and leave earlier ones for the next pass.
+                if (!node.descendants_dirty) {
+                    return;
+                }
+                start = only + 1;
             }
             if (!descend && !node.descendants_dirty) {
                 return;
             }
-            for (let i = 0; i < node.children.length; i++) {
+            for (let i = start; i < node.children.length; i++) {
                 last child = node.children[i];
                 if (child.dirty || child.descendants_dirty) {
                     render_tree(child, out, journal);

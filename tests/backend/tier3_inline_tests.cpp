@@ -317,6 +317,63 @@ NEURA_TEST(tier3, a_second_dispatch_on_the_same_tag_keeps_the_checks_between_cal
     }
 }
 
+NEURA_TEST(tier3, a_rare_inlined_call_resumes_before_the_call_and_backs_off_if_it_gets_hot) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "cold-call.nra"}, {}, false);
+    const auto caller = function_named(image, "accumulate");
+    const auto update = function_named(image, "update");
+    const auto bonus = function_named(image, "bonus");
+    auto options = inline_options(256);
+    // Keep the hot run shorter than settlement. It must exercise
+    // execution-local back-off before a shared rebuild can help it.
+    options.region_after = 128;
+    nvm::TierCache cache(image, options);
+    compare_with_tier_0(image, cache, "one early call and one late call", {});
+    const auto* ir = native_ir(cache, caller);
+    std::uint32_t off = nvr::absent;
+    if (thresholds_kept() && cache.machine_code()) {
+        check(ir && inlines(*ir, update), "the ordinary update is inline");
+        if (!ir) return;
+        for (const auto& in : ir->insts) {
+            if (in.op != t3::Op::Deopt || in.state >= ir->states.size()) continue;
+            const auto& state = ir->states[in.state];
+            if (!state.outlined_call || state.function != update || state.caller >= ir->states.size() ||
+                ir->states[state.caller].function != caller) continue;
+            const auto& block = image.functions[update].blocks[state.block];
+            if (block.exits.size() == 1 && block.exits[0].kind == nvr::ExitKind::Call &&
+                block.exits[0].target == bonus) off = state.block;
+        }
+        check(off != nvr::absent, "the cold edge resumes at the bonus call");
+    }
+    const auto exits = [&] {
+        const auto stats = cache.statistics();
+        const auto found = stats.native_deopts.find({update, off});
+        return found == stats.native_deopts.end() ? std::uint64_t{0} : found->second;
+    };
+    const auto before = exits();
+    compare_with_tier_0(image, cache, "the rare call becomes hot", {"hot"});
+    if (off != nvr::absent) {
+        const auto hits = exits() - before;
+        check(hits != 0 && hits < 64, "the run stopped repeatedly deoptimizing at the hot edge");
+        check(native_ir(cache, caller) == ir, "the private rebuild left shared code intact");
+    }
+    compare_with_tier_0(image, cache, "overflow in the resumed call", {"overflow"});
+    compare_with_tier_0(image, cache, "settlement during a later run", {"hot"});
+    if (off != nvr::absent) {
+        const auto* next = native_ir(cache, caller);
+        check(next && next != ir && inlines(*next, update), "the warm callee can use the shared rebuild");
+        check(inlines(*ir, update), "the original code is still valid");
+    }
+    for (const unsigned limit : {4U, 8U, 16U, 24U, 32U, 64U, 144U, 1024U}) {
+        compare_with_tier_0(image, cache, "step limit through the cold call", {"hot"},
+                            [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+    }
+    for (unsigned frames = 1; frames <= 7; ++frames) {
+        compare_with_tier_0(image, cache, "stack limit through the cold call", {"hot"},
+                            [&](nvm::RunLimits& limits) { limits.max_frames = frames; });
+    }
+}
+
 NEURA_TEST(tier3, property_dispatch_through_adapters_accessors_and_overrides_is_inlined_like_a_method) {
     // docs/design/Records030.md, Lowering and artifacts: an interface property
     // read is a dispatch site of the hidden getter, a generated field adapter

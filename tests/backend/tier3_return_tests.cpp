@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <exception>
 #include <functional>
 #include <limits>
 #include <map>
@@ -384,6 +385,73 @@ NEURA_TEST(tier3, a_result_returned_through_a_written_frame_is_the_callers_value
             pair.compare(label + " with " + std::to_string(cells) + " cells", arguments,
                          [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
         }
+    }
+}
+
+NEURA_TEST(tier3, a_callers_program_formed_again_while_its_callee_runs_still_takes_the_result) {
+    // The clock is read by native code, with callers of the function that
+    // reads it on the machine stack. There another run of the image takes a
+    // branch that none took before, and the function's program is formed again
+    // and compiled: the callers then return into code that a call would no
+    // longer enter.
+    if (!goes_on()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "popped-returns.nra"});
+    const auto names = nvr::decode_names(image);
+    for (const auto& [words, name] : std::vector<std::pair<std::string, std::string>>{{"1", "one"}, {"3", "three"}, {"10", "ten"}}) {
+        std::uint32_t function = 0;
+        while (!names->functions.at(function).ends_with("." + name)) ++function;
+        const Arguments arguments{words, "200", "0", "3", "0"};
+        const auto reference = run_captured(image, limits_at(0), std::nullopt, arguments);
+        const std::uint64_t readings = reference.result.steps / interval;
+        std::uint64_t replaced = 0;
+        std::uint64_t native = 0;
+        std::uint64_t popped = 0;
+        for (std::uint64_t at = 1; at <= readings; ++at) {
+            const auto label = named(arguments) + " formed again at reading " + std::to_string(at);
+            auto options = options_for(Tier3::Native);
+            options.program_proofs = 0;
+            nvm::TierCache cache(image, options);
+            run_captured(image, limits_at(2, &cache), std::nullopt, {words, "2", "0", "1", "0"});
+            std::uint64_t reads = 0;
+            const auto earlier = cache.statistics();
+            const std::atomic<bool> cancelled{false};
+            // Native code lets no exception through: a failure in the clock is
+            // thrown after the run.
+            std::exception_ptr failure;
+            const std::function<std::int64_t()> clock = [&] {
+                if (++reads != at) return std::int64_t{0};
+                try {
+                    const auto before = cache.statistics().refreshed;
+                    const Arguments rare{words, "3", "3", "2", "102"};
+                    Pair::same(run_captured(image, limits_at(2, &cache), std::nullopt, rare),
+                               run_captured(image, limits_at(0), std::nullopt, rare), label + ", the other run");
+                    auto next = cache.program(function, 1).retry_after;
+                    while (next != 0) next = cache.program(function, next).retry_after;
+                    run_captured(image, limits_at(2, &cache), std::nullopt, rare);
+                    replaced += cache.statistics().refreshed > before ? 1 : 0;
+                } catch (...) {
+                    failure = std::current_exception();
+                }
+                return std::int64_t{0};
+            };
+            auto limits = limits_at(2, &cache);
+            limits.request_cancelled = &cancelled;
+            limits.request_deadline = std::numeric_limits<std::int64_t>::max();
+            limits.request_clock = &clock;
+            const auto run = run_captured(image, limits, std::nullopt, arguments);
+            if (failure) std::rethrow_exception(failure);
+            Pair::same(run, reference, label);
+            const auto later = cache.statistics();
+            native += later.native.clock_reads - earlier.native.clock_reads;
+            popped += later.region_counts.returns - later.native.helper_returns - earlier.region_counts.returns +
+                      earlier.native.helper_returns;
+        }
+        // Native code read the clock for most of these; the dispatcher made the
+        // other readings, between two activations.
+        check(replaced > 0 && replaced == readings, name + ": formed again " + std::to_string(replaced) + " times in " +
+                                                        std::to_string(readings) + " runs");
+        check(native > readings * readings / 2, name + ": readings in native code: " + std::to_string(native));
+        check(popped > 100 * readings, name + ": frames popped in place: " + std::to_string(popped));
     }
 }
 

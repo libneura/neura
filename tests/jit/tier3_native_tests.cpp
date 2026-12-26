@@ -2581,6 +2581,121 @@ NEURA_TEST(jit, tier_3_the_baseline_setting_leaves_the_processors_features_out) 
 #endif
 }
 
+// for (i = 0, a = 0;; ++i, a += 3) with a way out in each of its three
+// blocks: at i == slot 0 with i, at a == slot 1 with a, and at the end, where
+// i == 9, with 77. The edges out of the first two blocks carry a move, and
+// the loop goes on behind them: their code comes behind every other block's.
+// The last block's edge out stays, as nothing of the loop is behind it.
+NEURA_TEST(jit, tier_3_lays_the_ways_out_of_a_loops_middle_behind_its_code) {
+    if (!native_runs()) return;
+    Builder b(3);
+    b.f.blocks.resize(5);
+    b.f.blocks[1].preds = {0, 3};
+    b.f.blocks[1].succs = {4, 2};
+    b.f.blocks[2].preds = {1};
+    b.f.blocks[2].succs = {4, 3};
+    b.f.blocks[3].preds = {2};
+    b.f.blocks[3].succs = {1, 4};
+    b.f.blocks[4].preds = {1, 2, 3};
+    const auto first = b.value(0, t3::Op::EntryLoad, 64, 0);
+    const auto second = b.value(0, t3::Op::EntryLoad, 64, 1);
+    const auto c = b.value(0, t3::Op::EntryCounter, 64, 0);
+    const auto zero = b.value(0, t3::Op::Const, 64, 0);
+    t3::Inst jump;
+    jump.op = t3::Op::Jump;
+    b.add(0, jump);
+    const auto phi = [&](std::uint32_t block, std::initializer_list<std::uint32_t> inputs) {
+        t3::Inst in;
+        in.op = t3::Op::Phi;
+        in.type = {t3::Type::Int, 64};
+        in.extra = static_cast<std::uint32_t>(b.f.extras.size());
+        in.count = static_cast<std::uint32_t>(inputs.size());
+        b.f.extras.insert(b.f.extras.end(), inputs);
+        return b.add(block, in);
+    };
+    const auto lift = [&](std::uint32_t block, Opcode op, unsigned width, std::uint32_t x, std::uint32_t y) {
+        t3::Inst in;
+        in.op = t3::Op::Lift;
+        in.type = {t3::Type::Int, static_cast<std::uint8_t>(width)};
+        in.lifted.op = op;
+        in.lifted.width = static_cast<decltype(in.lifted.width)>(width);
+        in.operands[0] = x;
+        in.operands[1] = y;
+        return b.add(block, in);
+    };
+    const auto branch = [&](std::uint32_t block, std::uint32_t condition) {
+        t3::Inst in;
+        in.op = t3::Op::Branch;
+        in.operands[0] = condition;
+        b.add(block, in);
+    };
+    const auto i = phi(1, {zero, t3::none});
+    const auto a = phi(1, {zero, t3::none});
+    branch(1, lift(1, Opcode::Equal, 1, i, first));
+    branch(2, lift(2, Opcode::Equal, 1, a, second));
+    const auto one = b.value(3, t3::Op::Const, 64, 1);
+    const auto three = b.value(3, t3::Op::Const, 64, 3);
+    const auto nine = b.value(3, t3::Op::Const, 64, 9);
+    const auto last = b.value(3, t3::Op::Const, 64, 77);
+    b.f.extras[b.f.insts[i].extra + 1] = lift(3, Opcode::AddWrapping, 64, i, one);
+    b.f.extras[b.f.insts[a].extra + 1] = lift(3, Opcode::AddWrapping, 64, a, three);
+    branch(3, lift(3, Opcode::NotEqual, 1, i, nine));
+    const auto out = phi(4, {i, a, last});
+    const auto c1 = b.value(4, t3::Op::CounterAdd, 64, 1, c);
+    const auto commit = b.state(c1, 3);
+    b.f.states[commit].slots[2] = {t3::StateSlot::Kind::Value, out};
+    b.f.states[commit].flags[2] = {t3::StateFlag::Kind::One, 0};
+    t3::Inst back;
+    back.op = t3::Op::WriteBack;
+    back.flags = t3::Effect;
+    back.state = commit;
+    b.add(4, back);
+    t3::Inst leave;
+    leave.op = t3::Op::Leave;
+    leave.operands[0] = c1;
+    leave.imm = 9;
+    b.add(4, leave);
+
+    const auto lowered = jit::native::lower(b.f, {0});
+    const auto& blocks = lowered.function.blocks;
+    check_equal(blocks.size(), std::size_t{9}, "five blocks and four edges of their own");
+    auto sorted = lowered.code_order;
+    std::ranges::sort(sorted);
+    for (std::uint32_t k = 0; k < 9; ++k) check_equal(sorted.at(k), k, "every block has its place once");
+    // The heads of the loop's blocks, by their steps: 1, 3 and 5 in the
+    // order of `blocks`, each with the edges that need code behind it.
+    const auto place = [&](std::uint32_t block) {
+        return std::ranges::find(lowered.code_order, block) - lowered.code_order.begin();
+    };
+    const auto exit = blocks[2].succs.at(0);
+    check_equal(blocks[1].succs.at(0), 2U, "the first way out is an edge of its own");
+    check_equal(blocks[3].succs.at(0), 4U, "the second way out is an edge of its own");
+    check_equal(blocks[4].succs.at(0), exit, "both lead to one block");
+    check_equal(place(3), place(1) + 1, "the second test follows the first");
+    check_equal(place(5), place(3) + 1, "the loop's end follows the second test");
+    check_equal(place(2), std::ptrdiff_t{7}, "the first way out comes behind the code");
+    check_equal(place(4), std::ptrdiff_t{8}, "the second way out comes last");
+    check_equal(place(7), place(6) + 1, "the edges of the loop's end stay behind it");
+    check_equal(place(6), place(5) + 1, "the edges of the loop's end stay behind it");
+
+    const auto compiled = compile(std::move(b.f));
+    check(compiled.program != nullptr, "the loop compiles: " + compiled.failure);
+    for (std::uint64_t x = 0; x < 12; ++x) {
+        for (std::uint64_t y = 0; y < 34; ++y) {
+            std::uint64_t expected = 77;
+            for (std::uint64_t n = 0; n < 10; ++n) {
+                if (n == x) expected = n;
+                else if (3 * n == y) expected = y;
+                else continue;
+                break;
+            }
+            const auto fake = run(*compiled.program, {x, y, 0x55});
+            check_equal(fake.left_at, 9U, "the loop ends");
+            check_equal(fake.slots[2], expected, "with the value of the way out it took");
+        }
+    }
+}
+
 NEURA_TEST(jit, tier_3_code_is_the_same_for_the_same_ir) {
     if (!native_runs()) return;
     lift::Instruction in;

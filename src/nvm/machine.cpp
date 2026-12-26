@@ -347,7 +347,7 @@ void validate_utf8_arguments(std::span<const std::string> arguments) {
 // the sum unchanged, so skipping it changes nothing but the time taken.
 // `zeros`, when given, counts the edges whose wire is zero.
 //
-// Nearly all of tier 0's time is spent in this short loop. It starts on a cache
+// Tier 0 spends most of its time in this short loop. It starts on a cache
 // line of its own, or its speed would depend on the size of the code before it.
 template <bool Sparse, bool Count, bool FirstNodeCheckpoint = false>
 #if defined(__GNUC__)

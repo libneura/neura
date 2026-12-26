@@ -117,6 +117,17 @@ public:
         return slots_.size() - 1;
     }
 
+    // Forgets every interest.
+    void clear() {
+        sockets_.clear();
+        socket_slots_.clear();
+        socket_ready_.clear();
+        handles_.clear();
+        handle_slots_.clear();
+        handle_ready_.clear();
+        slots_.clear();
+    }
+
     void wait(int timeout_ms, IoBackend) {
         socket_ready_.assign(sockets_.size(), 0);
         handle_ready_.assign(handles_.size(), false);
@@ -680,7 +691,16 @@ public:
         const short events = poll_events(source.events);
         auto found = entry_of_.find(fd);
         if (found == entry_of_.end()) {
-            found = entry_of_.emplace(fd, DescriptorSlot{descriptors_.size(), provider}).first;
+            const DescriptorSlot slot{descriptors_.size(), provider};
+            if (spare_.empty()) {
+                found = entry_of_.emplace(fd, slot).first;
+            } else {
+                auto node = std::move(spare_.back());
+                spare_.pop_back();
+                node.key() = fd;
+                node.mapped() = slot;
+                found = entry_of_.insert(std::move(node)).position;
+            }
             descriptors_.push_back({fd, 0, 0});
         } else {
             // Mixed ownership: validate the binding at each check.
@@ -694,6 +714,13 @@ public:
 
     std::size_t add(WindowsWait) {
         throw std::logic_error("a Windows handle wait needs Win32");
+    }
+
+    // Forgets every interest and keeps the storage for the next check.
+    void clear() {
+        while (!entry_of_.empty()) spare_.push_back(entry_of_.extract(entry_of_.begin()));
+        descriptors_.clear();
+        slots_.clear();
     }
 
     // Not inlined: see wait_without_thread.
@@ -738,12 +765,26 @@ private:
     };
     std::vector<pollfd> descriptors_;
     std::map<int, DescriptorSlot> entry_of_;
+    std::vector<std::map<int, DescriptorSlot>::node_type> spare_; // The nodes of earlier checks.
     std::vector<Slot> slots_;
 };
 
 #endif
 
 } // namespace
+
+// What one check of the sources collects. The queue of a run keeps it, emptied,
+// for the run's next check; it goes with the queue, so no other run sees it.
+struct PendingRequests::SourceCheck {
+    struct Check {
+        Entry* entry;
+        std::optional<std::size_t> native_index{};
+        ExternalSignal* external = nullptr;
+        bool ready = false;
+    };
+    NativeWaits native;
+    std::vector<Check> checks;
+};
 
 #ifdef __linux__
 // Per execution, never shared across two runs on the same native thread.
@@ -775,16 +816,24 @@ struct PendingRequests::PersistentLinuxWait {
         if (fd >= 0) ::close(fd);
     }
 
+    // Whether the set can hold a request of this form. One that cannot be held
+    // rules the set out for the whole queue.
+    static bool admits(const Entry& entry) {
+        if (entry.answer) return true;
+        const auto& op = entry.operation;
+        const auto* posix = std::get_if<PosixWait>(&op.wait_source);
+        return !entry.reactor_generation && posix && !posix->current_interest && !op.wake_at && !op.attempt_phase &&
+               posix->interest.descriptor >= 0 && posix->interest.descriptor <= INT_MAX;
+    }
+
     bool insert(std::uint64_t sequence, const Entry& entry) {
         if (entry.answer) {
             answers.insert(sequence);
             return true;
         }
+        if (!admits(entry) || watches.size() == maximum || last_token == UINT64_MAX) return false;
         const auto& op = entry.operation;
         const auto* posix = std::get_if<PosixWait>(&op.wait_source);
-        if (entry.reactor_generation || !posix || posix->current_interest || op.wake_at || op.attempt_phase ||
-            posix->interest.descriptor < 0 || posix->interest.descriptor > INT_MAX ||
-            watches.size() == maximum || last_token == UINT64_MAX) return false;
         auto owner = posix->descriptor_lease.lock();
         if (!owner) return false;
         const auto socket = static_cast<int>(posix->interest.descriptor);
@@ -1045,6 +1094,8 @@ bool PendingRequests::check_persistent_linux(int timeout_ms) {
     if (!persistent_) {
         if (!persistent_retry_ || entries_.empty()) return false;
         persistent_retry_ = false;
+        for (const auto& [sequence, entry] : entries_)
+            if (!PersistentLinuxWait::admits(entry)) return false;
         auto trial = std::make_unique<PersistentLinuxWait>();
         for (const auto& [sequence, entry] : entries_)
             if (!trial->insert(sequence, entry)) return false;
@@ -1110,18 +1161,13 @@ void PendingRequests::check(int timeout_ms, std::optional<std::uint64_t> only) {
 }
 
 void PendingRequests::check_sources(int timeout_ms, std::optional<std::uint64_t> only, IoBackend backend) {
-    struct Check {
-        Entry* entry;
-        std::optional<std::size_t> native_index{};
-        ExternalSignal* external = nullptr;
-        bool ready = false;
-    };
-
-    NativeWaits native;
-    std::vector<Check> checks;
+    // Taken for the time of the check: one that ends in an exception leaves
+    // nothing behind.
+    auto buffers = source_check_ ? std::move(source_check_) : std::make_unique<SourceCheck>();
+    auto& [native, checks] = *buffers;
     const auto add_check = [&](Entry& entry) {
         if (entry.answer) return;
-        auto& check = checks.emplace_back(Check{&entry});
+        auto& check = checks.emplace_back(SourceCheck::Check{&entry});
         const auto& source = entry.operation.wait_source;
         if (const auto* posix = std::get_if<PosixWait>(&source)) {
             const auto current = posix->current();
@@ -1158,6 +1204,9 @@ void PendingRequests::check_sources(int timeout_ms, std::optional<std::uint64_t>
 
     std::optional<std::int64_t> now;
     for (const auto& check : checks) advance_ready(*check.entry, check.ready, now, only.has_value());
+    native.clear();
+    checks.clear();
+    source_check_ = std::move(buffers);
 }
 
 void PendingRequests::advance_ready(Entry& entry, bool ready, std::optional<std::int64_t>& now,

@@ -1372,9 +1372,8 @@ private:
     }
 
     // Whether a Budget asks for more room before it deoptimizes: the code of
-    // an ordinary run. A probe writes no counter, and the polls of a task
-    // are the scheduler's.
-    bool renews_room() const { return !probe_ && t3::fast_calls(f_.variant) && !t3::task_variant(f_.variant); }
+    // an ordinary run. A probe writes no counter.
+    bool renews_room() const { return !probe_ && t3::fast_calls(f_.variant); }
 
     // Where a Budget that does not fit goes (cold): C, and K when `kernel`
     // holds it, into the context, then t3::Context::HeapFunctions::renew_room.
@@ -4403,8 +4402,9 @@ private:
         a_.imul(S64, t, t, imm32(charge));
         // A request's clock read that falls into the turns is made here, if
         // they fit what it gives. Otherwise it would be made again at every
-        // turn of the loop's own code.
-        const auto fail = renews_room() && step.index <= t3::clock_interval
+        // turn of the loop's own code. (The charge of a run with tasks holds
+        // polls too: there the loop's own Budget makes the reading.)
+        const auto fail = renews_room() && !t3::task_variant(f_.variant) && step.index <= t3::clock_interval
                               ? renew_room(ia.uses.size() > 4 ? &ia.uses[4] : nullptr, none, t, step.index)
                               : none;
         const auto after = static_cast<std::uint64_t>(step.index) + pending_;

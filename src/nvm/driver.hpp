@@ -115,6 +115,7 @@ private:
         std::optional<HostCompletion> answer;
         bool cancellable = false;
         bool cancelled = false;
+        int loop_descriptor = -1; // The last one that wait_on_event_loop() waited for.
         std::uint64_t reactor_generation = 0; // 0 when no stepped watch is attached.
         // The no-spin guard of wake_at: attempts in a row that a wake-up alone
         // caused and that did not finish, and the real (steady) time before

@@ -948,8 +948,9 @@ private:
 
     // Where to split between `lo` (exclusive) and `hi` (inclusive): the
     // latest split position, unless a block entry in between lies in a
-    // shallower loop, so that spill and reload code leaves loops. kNever when
-    // there is no split position in between.
+    // shallower loop, or the block of `lo` does, whose last gap serves then:
+    // spill and reload code leaves loops. kNever when there is no split
+    // position in between.
     Pos split_position(Pos lo, Pos hi) const {
         const Pos latest = gap_at_or_before(hi);
         if (latest <= lo) return kNever;
@@ -960,6 +961,8 @@ private:
         if (first_block <= last_block) {
             const auto c = shallowest(first_block, last_block);
             if (depth_[c] < depth_[last_block]) best = start_[c];
+            const Pos before = start_[first_block] - kStride;
+            if (before > lo && depth_[first_block - 1] < std::min(depth_[c], depth_[last_block])) best = before;
         }
         return best;
     }
@@ -1068,9 +1071,9 @@ private:
         return loop == nullptr ? kNever : start_[loop->body.back() + 1];
     }
 
-    // How many times the instructions of `loop` read or write the vreg of
-    // `it`, on one pass through each: what a register for it saves there. A
-    // temp counts as more than any vreg.
+    // How often the instructions of `loop` read or write the vreg of `it` on
+    // one turn, where a loop inside it is taken to turn eight times: what a
+    // register for it saves there. A temp counts as more than any vreg.
     std::uint32_t weight_in(const Loop& loop, const Interval& it) {
         if (it.vreg == kNone) return std::numeric_limits<std::uint32_t>::max();
         const auto key = (static_cast<std::uint64_t>(&loop - loops_.data()) << 32) | it.vreg;
@@ -1078,9 +1081,13 @@ private:
         if (!fresh) return known->second;
         const auto& wants = wants_[it.vreg];
         std::uint32_t n = 0;
+        const auto outer = depth_[loop.header];
         auto w = std::lower_bound(wants.begin(), wants.end(), start_[loop.body.front()]);
         for (const Pos end = start_[loop.body.back() + 1]; w != wants.end() && *w < end; ++w) {
-            if (std::binary_search(loop.body.begin(), loop.body.end(), block_containing(*w))) ++n;
+            const auto b = block_containing(*w);
+            if (!std::binary_search(loop.body.begin(), loop.body.end(), b)) continue;
+            // Far below a temp's weight, and without wrapping.
+            n = std::min(n + (1U << (3 * std::min(depth_[b] - outer, 6U))), 1U << 30);
         }
         known->second = n;
         return n;

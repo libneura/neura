@@ -155,6 +155,10 @@ struct Lowered {
     std::vector<Step> steps;
     // By machine block: whether a loop starts there (its code is aligned).
     std::vector<bool> loop_head;
+    // The machine blocks in the order of their code: that of `function`, but
+    // an edge that leaves a loop comes behind them all where the loop goes on
+    // behind the edge, so that staying in the loop takes no jump over it.
+    std::vector<std::uint32_t> code_order;
     // By IR entry (Function::entries): its machine block.
     std::vector<std::uint32_t> entry_blocks;
     // The largest argument array of a helper call, in words.

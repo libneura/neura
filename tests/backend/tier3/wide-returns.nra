@@ -1,0 +1,101 @@
+// Results of several words returned from native code to native code
+// (docs/runtime/NVM.md, "Execution tiers"). `climb` returns through frames that
+// only native code knows; `gather` appends to a new list after its call, which
+// goes to the runtime and writes the frames to the stack first; `texts` returns
+// words that are references, across collections; `drop` discards such words; `fall` traps in a caller on
+// the way back. The first argument picks the case, the second the depth, the
+// third the rounds.
+// tests/backend/tier3_return_tests.cpp runs it at every tier.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tier3WideReturns = module:program.Entry (
+    let climb = func(depth: int32, seed: int64) -> result.Result<int64> {
+        if (depth == 0) {
+            return result.Result<int64>.Ok(seed);
+        }
+        return match (climb(depth - 1, seed + 1)) {
+            result.Result.Ok(value) => result.Result<int64>.Ok(value * 3 % 1000003),
+            result.Result.Err(failure) => result.Result<int64>.Err(failure),
+        };
+    };
+
+    let gather = func(depth: int32, seed: int64) -> result.Result<int64> {
+        if (depth == 0) {
+            return result.Result<int64>.Ok(seed);
+        }
+        let inner = result.value_or<int64>(gather(depth - 1, seed + 1), 5);
+        let items: List<int64> = new;
+        items.append(inner);
+        items.append(seed);
+        return result.Result<int64>.Ok((items[0] * 7 + items[1]) % 1000003);
+    };
+
+    let texts = func(depth: int32, seed: int32) -> result.Result<string> {
+        if (depth == 0) {
+            return match (int32s.parse("x" + seed.to_string())) {
+                result.Result.Ok(value) => result.Result<string>.Ok(value.to_string()),
+                result.Result.Err(failure) => result.Result<string>.Err(failure),
+            };
+        }
+        let inner = texts(depth - 1, seed);
+        let mine = "t" + (seed + depth).to_string();
+        if (depth % 7 == 3) {
+            return result.Result<string>.Ok(mine);
+        }
+        if (mine.byte_length > 1000) {
+            return result.Result<string>.Ok("");
+        }
+        return inner;
+    };
+
+    // Words that nothing reads are still in the frame, where a reference keeps
+    // its text alive while the lists after the call need cells.
+    let drop = func(depth: int32, seed: int32) -> result.Result<string> {
+        if (depth == 0) {
+            return result.Result<string>.Ok("a long enough text number " + seed.to_string());
+        }
+        drop(depth - 1, seed);
+        let total: int64 = 0;
+        for (let i = 0; i < 6; i = i + 1) {
+            let items: List<int64> = new;
+            items.append(i as int64);
+            total = total + items[0];
+        }
+        return result.Result<string>.Ok("a text of its own for depth " + (depth as int64 + total).to_string());
+    };
+
+    let fall = func(items: int32[], depth: int32) -> result.Result<int64> {
+        if (depth == 0) {
+            return result.Result<int64>.Ok(1);
+        }
+        let inner = result.value_or<int64>(fall(items, depth - 1), 0);
+        return result.Result<int64>.Ok(inner + (items[depth] as int64));
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last kind = args[0];
+        last depth = result.value_or<int32>(int32s.parse(args[1]), 1);
+        last rounds = result.value_or<int32>(int32s.parse(args[2]), 1);
+        let total: int64 = 0;
+        console.print_line("before");
+        for (let i = 0; i < rounds; i = i + 1) {
+            if (kind == "climb") {
+                total = total + result.value_or<int64>(climb(depth, i as int64), -1);
+            } else if (kind == "gather") {
+                total = total + result.value_or<int64>(gather(depth, i as int64), -1);
+            } else if (kind == "texts") {
+                total = total + (result.value_or<string>(texts(depth, i), "none").byte_length as int64);
+            } else if (kind == "drop") {
+                total = total + (result.value_or<string>(drop(depth, i), "none").byte_length as int64);
+            } else {
+                let items: int32[] = [1, 2, 3, 4, 5, 6];
+                total = total + result.value_or<int64>(fall(items, depth), -1);
+            }
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -83,29 +83,36 @@ int main() {
     assert(::getsockname(listener, reinterpret_cast<sockaddr*>(&bind_address), &length) == 0);
     const auto port = std::to_string(ntohs(bind_address.sin_port));
     const auto origin = [&](std::string_view host) { return "http://" + std::string(host) + ":" + port; };
-    const auto fetch = [](const std::string& url, std::optional<std::vector<std::string>> origins,
-                          unsigned version = 2) {
-        Capabilities grant;
-        grant.http_client = true;
-        grant.http_client_origins = std::move(origins);
-        FunctionService::Handler call;
+    // One service of a run, which can serve many requests.
+    struct Service {
         StandardServices::Tables tables;
-        add_http_fetch_services(
-            [&](HostSignature signature, FunctionService::Handler invoke, FunctionService::Begin) {
-                if (signature.version == version) call = std::move(invoke);
-            },
-            tables, grant);
-        assert(call);
-        return call(HostRequest{0, 0,
-                                {
-                                    bytes_value("GET"),
-                                    bytes_value(url),
-                                    {},
-                                    bytes_value(""),
-                                    int64_value(2000000000),
-                                    scalar(0),
-                                }});
+        FunctionService::Handler call;
+
+        explicit Service(std::optional<std::vector<std::string>> origins, unsigned version = 2) {
+            Capabilities grant;
+            grant.http_client = true;
+            grant.http_client_origins = std::move(origins);
+            add_http_fetch_services(
+                [&](HostSignature signature, FunctionService::Handler invoke, FunctionService::Begin) {
+                    if (signature.version == version) call = std::move(invoke);
+                },
+                tables, grant);
+            assert(call);
+        }
+        HostCompletion fetch(const std::string& url) {
+            return call(HostRequest{0, 0,
+                                    {
+                                        bytes_value("GET"),
+                                        bytes_value(url),
+                                        {},
+                                        bytes_value(""),
+                                        int64_value(2000000000),
+                                        scalar(0),
+                                    }});
+        }
     };
+    const auto fetch = [](const std::string& url, std::optional<std::vector<std::string>> origins,
+                          unsigned version = 2) { return Service(std::move(origins), version).fetch(url); };
     // Serves one response per accepted connection, `count` connections.
     const auto serve = [&](std::vector<std::string> responses) {
         return std::jthread([listener, responses = std::move(responses)] {
@@ -192,6 +199,36 @@ int main() {
     }
     permit("127.0.0.1.", std::vector{origin("127.0.0.1")});
     permit("127.0.0.1", std::vector{origin("127.0.0.1.")});
+    // An origin that names no port has the one of its scheme.
+    {
+        const auto previous_connects = connects.load();
+        const auto done = fetch("http://127.0.0.1", std::vector{origin("127.0.0.1")});
+        assert(done.success && done.value.elements[0].bits == 0);
+        assert(done.value.elements[3].bytes == "http://127.0.0.1:80" && connects == previous_connects);
+    }
+    // Every request of a service is checked against that service's list, and
+    // two services of a process have a list each.
+    {
+        Service first(std::vector{origin("public.test"), origin("127.0.0.2")});
+        Service second(std::vector{origin("127.0.0.1")});
+        const auto allowed = [&](Service& service, const std::string& host) {
+            const auto server = serve({ok});
+            const auto done = service.fetch(origin(host));
+            assert(done.success && done.value.elements[0].bits == 200);
+        };
+        const auto refused = [&](Service& service, const std::string& host) {
+            const auto previous_connects = connects.load();
+            const auto done = service.fetch(origin(host));
+            assert(done.success && done.value.elements[0].bits == 0);
+            assert(done.value.elements[3].bytes == origin(host) && connects == previous_connects);
+        };
+        for (int round = 0; round < 3; ++round) {
+            allowed(first, "public.test");
+            refused(second, "public.test");
+            allowed(second, "127.0.0.1");
+            refused(first, "127.0.0.1");
+        }
+    }
     // `localhost` is a name: its loopback addresses need numeric origins.
     deny("localhost", {origin("localhost")});
     // No list keeps the unscoped grant; an empty list allows nothing.

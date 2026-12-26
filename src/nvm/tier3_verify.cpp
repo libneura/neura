@@ -290,6 +290,7 @@ public:
         ssa();
         types();
         states();
+        entry_flags();
         order();
         commit_rule();
         pointers();
@@ -881,7 +882,11 @@ private:
                 if (kind == StateSlot::Kind::Value || kind == StateSlot::Kind::Const) set_bit(written, r);
                 if (kind == StateSlot::Kind::Unchanged) set_bit(unchanged, r);
                 if (r >= state.flags.size()) continue;
-                set_bit(state.flags[r].kind == StateFlag::Kind::Unchanged ? unchanged : written, count + r);
+                const bool kept = state.flags[r].kind == StateFlag::Kind::Unchanged;
+                // V3 proves a Dead slot is written before it is read: that
+                // write sets its flag, and nothing reads the old one.
+                if (kept && kind == StateSlot::Kind::Dead) continue;
+                set_bit(kept ? unchanged : written, count + r);
             }
         }
         const std::span<std::uint64_t> row(frame_words_.data() + std::size_t{frame_row_[s]} * 2 * frame_width_, 2 * frame_width_);
@@ -1074,6 +1079,7 @@ private:
         // The chain, innermost first.
         std::uint32_t depth = 0;
         std::uint32_t s = in.state;
+        const FrameState* callee = nullptr;
         bool good = true;
         while (s != none) {
             if (s >= f_.states.size() || ++depth > 64) {
@@ -1108,6 +1114,18 @@ private:
                         fail("V3", at(id) + " omits a scalar needed at its frame continuation");
                         good = false;
                     }
+                    // A caller goes on where its callee returns, after the
+                    // assignments of the call's own step, which its block's
+                    // liveness counts as made (prune_dead_frame_slots).
+                    if (callee != nullptr) {
+                        const auto words = 1 + image_.functions[callee->function].more_results.size();
+                        const bool result = callee->return_slot != none && r >= callee->return_slot &&
+                                            r - callee->return_slot < words;
+                        if (!result && !it->second.dead_scalar(callee->return_block, r)) {
+                            fail("V3", at(id) + " omits a caller's scalar that is needed where its callee returns");
+                            good = false;
+                        }
+                    }
                 }
                 if (slot.kind != StateSlot::Kind::Value) continue;
                 const auto v = static_cast<std::uint32_t>(slot.value);
@@ -1139,6 +1157,7 @@ private:
                                     "return slot and block");
                 good = false;
             }
+            callee = &state;
             s = state.caller;
         }
         if (good && depth > f_.max_inline_depth + 1) {
@@ -1156,6 +1175,30 @@ private:
         };
         if (!counter(leaf.blocks, "block count")) fail("V3", at(id) + " has a frame state without a block count");
         counter(leaf.kernel_steps, "kernel step count");
+    }
+
+    // Slots that share an entry flag (Region::Entry::flags) are one value in
+    // the generated code. A deoptimization can leave the flag of a dead slot
+    // behind the reference's, so such a slot shares none with a live one.
+    void entry_flags() {
+        if (f_.region == nullptr || !f_.region->program || f_.region->function >= image_.functions.size()) return;
+        const auto function = f_.region->function;
+        for (const auto& entry : f_.region->entries) {
+            std::map<std::uint32_t, bool> classes;
+            for (std::uint32_t slot = 0; slot < entry.flags.size(); ++slot) {
+                const auto fact = entry.flags[slot];
+                if (fact <= 1 || fact == tier2::Region::flag_unknown) continue;
+                auto it = frame_liveness_.find(function);
+                if (it == frame_liveness_.end()) {
+                    it = frame_liveness_.emplace(function, detail::FrameLiveness(image_, function)).first;
+                }
+                const bool dead = it->second.dead_scalar(entry.block, slot);
+                if (classes.try_emplace(fact, dead).first->second != dead) {
+                    fail("V3", "the entry at block " + std::to_string(entry.block) + " gives slot " + std::to_string(slot) +
+                                   " one initialized flag with a slot that is " + (dead ? "live" : "dead") + " there");
+                }
+            }
+        }
     }
 
     // An inlined frame's caller level stands at its call block: a block of

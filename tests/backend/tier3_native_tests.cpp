@@ -15,6 +15,7 @@
 #include "jit/tier3_native.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
+#include "nvm/tier3_frame_liveness.hpp"
 
 #include <cfenv>
 #include <cstdlib>
@@ -470,6 +471,13 @@ NEURA_TEST(tier3, natural_checks_recover_sparse_frames_at_the_original_loop_trap
                        ir.states[in.state].slots[previous_index_slot].kind == t3::StateSlot::Kind::Dead;
             };
             check(std::ranges::any_of(ir.insts, checked_sparse_state), label + ": the failed check omitted the dead scalar");
+            check(std::ranges::none_of(ir.states, [](const auto& state) {
+                for (std::size_t slot = 0; slot < state.slots.size(); ++slot) {
+                    if (state.slots[slot].kind == t3::StateSlot::Kind::Dead &&
+                        state.flags[slot].kind != t3::StateFlag::Kind::Unchanged) return true;
+                }
+                return false;
+            }), label + ": no state keeps the flag of an omitted scalar");
         }
         // A concurrent execution reusing the same TierCache must enter its
         // own write-tracked program and preserve the original deopt trap.
@@ -873,6 +881,150 @@ NEURA_TEST(tier3, entry_zero_is_refused_where_a_slot_but_a_parameter_is_initiali
     if (std::getenv("NEURA_TIER_EAGER") == nullptr) {
         check(statistics.native.refused > 0, "entry 0 was refused in a frame with an initialized temporary");
     }
+}
+
+// Two temporaries of a loop have equal flags at its head on every path. One
+// is dead there, and a compact deoptimization can leave its flag clear after
+// the loop wrote it; the other is visible to the host call before its next
+// write. Their entry flags must not be one value.
+NEURA_TEST(tier3, dead_and_live_slots_share_no_entry_flag) {
+    const auto image = build_program({tier_program(environment, "dead-flags")});
+    const std::vector<std::string> arguments{"60"};
+    nvm::TierCache cache(image, machine_options());
+    compare(image, cache, "a dead and a visible temporary", arguments);
+    std::size_t separated = 0;
+    for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+        const auto resolved = cache.program(function, std::uint64_t{1} << 40);
+        if (!resolved.region) continue;
+        const t3::detail::FrameLiveness liveness(image, function);
+        for (const auto& entry : resolved.region->entries) {
+            bool dead_class = false;
+            bool live_class = false;
+            std::map<std::uint32_t, bool> classes;
+            for (std::uint32_t slot = 0; slot < entry.flags.size(); ++slot) {
+                const auto fact = entry.flags[slot];
+                if (fact <= 1 || fact == nvm::tier2::Region::flag_unknown) continue;
+                const bool dead = liveness.dead_scalar(entry.block, slot);
+                (dead ? dead_class : live_class) = true;
+                check_equal(classes.try_emplace(fact, dead).first->second, dead,
+                            "slots that share a flag at function " + std::to_string(function) + " block " +
+                                std::to_string(entry.block) + " are all dead or all live");
+            }
+            if (!dead_class || !live_class) continue;
+            ++separated;
+            // The verifier takes the facts as they are, and refuses one class.
+            const auto built = t3::build(image, *resolved.region, true);
+            check(built.program != nullptr, "the program builds and verifies: " + built.reason);
+            auto merged = *resolved.region;
+            for (auto& flag : merged.entries.at(static_cast<std::size_t>(&entry - resolved.region->entries.data())).flags) {
+                if (flag > 1 && flag != nvm::tier2::Region::flag_unknown) flag = 2;
+            }
+            auto broken = built.program->ir;
+            broken.region = &merged;
+            const auto violations = t3::verify(image, broken);
+            check(std::ranges::any_of(violations, [](const auto& text) {
+                return text.starts_with("V3") && text.find("one initialized flag") != std::string::npos;
+            }), "V3 refuses a flag that a dead and a live slot share");
+        }
+    }
+    check(separated != 0, "the loop has a dead and a live class of flags at one entry");
+}
+
+NEURA_TEST(tier3, remainders_by_1_and_shifts_by_the_width_match_tier_0_with_an_operand_an_inlined_call_makes_constant) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "constant-operands.nra"});
+    for (const auto* operation : {"remainder", "left", "right", "wide-left", "wide-right"}) {
+        const std::vector<std::string> arguments{operation, "40"};
+        const bool traps = std::string_view(operation) != "remainder";
+        for (const bool profile : {true, false}) {
+            nvm::TierCache cache(image, machine_options());
+            const auto adjust = [&](nvm::RunLimits& limits) { limits.profile = profile; };
+            const auto reference = run_at(image, 0, nullptr, arguments, adjust);
+            check_equal(reference.result.completed, !traps, std::string(operation) + " at tier 0");
+            for (int i = 0; i < 3; ++i) {
+                check_same(run_at(image, 2, &cache, arguments, adjust), reference,
+                           std::string(operation) + (profile ? " with" : " without") + " a profile, run " + std::to_string(i));
+            }
+            if (machine_code_runs()) check(cache.statistics().native.steps > 0, std::string(operation) + ": steps ran in machine code");
+        }
+    }
+}
+
+// A slot can be dead at a call's block and live after the call: the call's
+// own step writes it. The frame of a caller goes on after the call, so a
+// deoptimization in the inlined callee may not omit it (the children of a
+// state in prune_dead_frame_slots). A step limit deoptimizes at each
+// checkpoint, and most of these runs return to the caller afterwards.
+NEURA_TEST(tier3, a_slot_the_step_of_an_inlined_call_writes_is_kept_for_the_caller) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "call-assignments.nra"});
+    const std::vector<std::string> arguments{"12"};
+    for (const auto gc : {nvm::GCMode::Serial, nvm::GCMode::Concurrent}) {
+        const auto label = std::string(gc == nvm::GCMode::Concurrent ? "concurrent" : "serial");
+        const auto adjust = [&](nvm::RunLimits& limits) {
+            limits.profile = false;
+            limits.gc = gc;
+        };
+        nvm::TierCache cache(image, machine_options());
+        for (int i = 0; i < 3; ++i) compare(image, cache, label, arguments, adjust);
+        const auto whole = run_at(image, 0, nullptr, arguments, adjust).result;
+        check(whole.completed, label + ": the program completes");
+        for (std::uint64_t steps = 1; steps <= whole.steps + 1; ++steps) {
+            compare(image, cache, label + " with " + std::to_string(steps) + " steps", arguments,
+                    [&](nvm::RunLimits& limits) {
+                        adjust(limits);
+                        limits.max_steps = steps;
+                    });
+        }
+    }
+
+    // The states themselves: some caller has such a slot, and each one names it.
+    // Runs under the verifier keep full frames (Execution::allow_sparse_frames),
+    // so the verifier sees states without the dead slots only here. It rejects
+    // a state that omits such a slot.
+    std::size_t written = 0;
+    std::size_t rejected = 0;
+    nvm::TierCache cache(image, machine_options());
+    compare(image, cache, "formed", arguments, [](nvm::RunLimits& limits) { limits.profile = false; });
+    if (!machine_code_runs() || !t3::passes_enabled() || t3::verify_enabled() || nvm::tier_check_enabled() ||
+        nvm::tier_shadow_enabled() || std::getenv("NEURA_TIER3_TEST_FULL_FRAMES") != nullptr) {
+        return;
+    }
+    for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+        const auto resolved = cache.program(function, std::uint64_t{1} << 40);
+        if (!resolved.region) continue;
+        for (const auto variant : {t3::Variant::SparseFrames, t3::Variant::ConcurrentSparse}) {
+            const auto* code = cache.native_code(*resolved.region, variant);
+            if (!code || !code->function_entry) continue;
+            const auto& ir = code->function_entry->ir;
+            const auto violations = t3::verify(image, ir);
+            check(violations.empty(), "function " + std::to_string(function) + ": " + (violations.empty() ? "" : violations.front()));
+            for (const auto& child : ir.states) {
+                if (child.caller == t3::none) continue;
+                const auto& caller = ir.states[child.caller];
+                const t3::detail::FrameLiveness liveness(image, caller.function);
+                const auto width = 1 + image.functions[child.function].more_results.size();
+                for (std::uint32_t slot = 0; slot < caller.slots.size(); ++slot) {
+                    const bool result = child.return_slot != nvr::absent && slot >= child.return_slot &&
+                                        slot - child.return_slot < width;
+                    if (result || !liveness.dead_scalar(caller.block, slot) || liveness.dead_scalar(child.return_block, slot)) {
+                        continue;
+                    }
+                    ++written;
+                    check(caller.slots[slot].kind != t3::StateSlot::Kind::Dead,
+                          "function " + std::to_string(caller.function) + " keeps slot " + std::to_string(slot) +
+                              " over the call in block " + std::to_string(caller.block));
+                    if (rejected != 0) continue;
+                    auto broken = ir;
+                    broken.states[child.caller].slots[slot] = {t3::StateSlot::Kind::Dead, 0};
+                    broken.states[child.caller].flags[slot] = {};
+                    for (const auto& violation : t3::verify(image, broken)) {
+                        if (violation.ends_with("omits a caller's scalar that is needed where its callee returns")) ++rejected;
+                    }
+                }
+            }
+        }
+    }
+    check(written != 0, "a caller has a slot that is dead at the call and live after it");
+    check(rejected != 0, "the verifier rejects a state without such a slot");
 }
 
 } // namespace neura::testing

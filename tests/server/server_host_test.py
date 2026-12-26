@@ -480,6 +480,8 @@ def test_worker_arena(args, image):
     # A worker leaves the zygote's heap as it was, but for a few pages: what
     # it writes there it must first copy. It takes its region before its first
     # allocation, and the zygote has sorted its free chunks (worker_zygote.cpp).
+    # A program that counts in more than 1,536 blocks copies one page more, the
+    # fourth of a table of counters (CountPage in tier1.hpp).
     if args.fault_preload:
         host = Host(args, image, "--ready-workers", "0", "--request-timeout", "30")
         try:

@@ -1252,6 +1252,7 @@
                                              std::uint32_t words) {
         try {
             context->region = context->program->ir.region;
+            ++tier3_self(context).native_counts_.helper_returns;
             tier3_native_status(context, tier3_native_of(tier3_return(context, value, true, blocks, words)));
         } catch (...) {
             tier3_native_exception(context);

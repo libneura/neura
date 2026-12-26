@@ -271,6 +271,64 @@ NEURA_TEST(tier3, a_functions_first_call_in_a_run_stays_in_native_code) {
     check(continued < 10, "calls did not leave native code: " + std::to_string(continued));
 }
 
+NEURA_TEST(tier3, a_result_of_several_words_returns_in_native_code) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "wide-returns.nra"});
+    // Each call returns from native code to native code, whether its frame is
+    // native code's own or a helper had it written to the stack.
+    for (const auto& arguments : std::vector<Arguments>{{"climb", "60", "40"}, {"gather", "60", "40"}, {"texts", "60", "40"},
+                                                        {"drop", "60", "40"}}) {
+        Pair pair(image);
+        const auto label = named(arguments);
+        for (int i = 0; i < 3; ++i) pair.compare(label, arguments);
+        const auto before = pair.counts();
+        pair.compare(label + " once more", arguments);
+        const auto helped = pair.counts().helper_returns - before.helper_returns;
+        if (goes_on()) check(helped < 240, label + ": returns through the helper: " + std::to_string(helped) + " of 2400");
+        pair.compare(label + " profiled", arguments, [](nvm::RunLimits& limits) { limits.profile = true; });
+        pair.compare(label + " with concurrent collections", arguments,
+                     [](nvm::RunLimits& limits) { limits.gc = nvm::GCMode::Concurrent; });
+    }
+    // Beside a shadow at tier 1, which has the same slots, flags and cells
+    // wherever native code ends.
+    for (const auto& arguments : std::vector<Arguments>{{"climb", "20", "20"}, {"gather", "20", "20"}, {"texts", "20", "20"},
+                                                        {"drop", "20", "20"}, {"fall", "7", "1"}}) {
+        nvm::TierCache cache(image, options_for(Tier3::Native));
+        const auto label = named(arguments) + " beside a shadow";
+        const auto reference = run_captured(image, limits_at(0), std::nullopt, arguments);
+        for (int i = 0; i < 3; ++i) {
+            nvm::TierShadowHooks hooks;
+            std::string report;
+            hooks.report = [&](const std::string& text) { report += text; };
+            hooks.every_heap = true;
+            auto limits = limits_at(2, &cache);
+            limits.tier_shadow = &hooks;
+            Pair::same(run_captured(image, limits, std::nullopt, arguments), reference, label);
+            check(report.empty(), label + ": no difference: " + report);
+            if (nvm::tier_ceiling() >= 2) check(hooks.syncs > 0, label + ": the shadow was compared");
+        }
+    }
+    // Every limit: a run stops where tier 0 stops, with its frames and counts.
+    for (const auto& arguments : std::vector<Arguments>{{"climb", "5", "2"}, {"gather", "4", "2"}, {"texts", "9", "2"}, {"drop", "4", "3"},
+                                                        {"fall", "5", "2"}, {"fall", "7", "1"}}) {
+        Pair pair(image);
+        const auto label = named(arguments);
+        for (int i = 0; i < 3; ++i) pair.compare(label, arguments);
+        const auto whole = pair.compare(label, arguments).result;
+        for (std::uint64_t steps = 1; steps <= whole.steps + 1; ++steps) {
+            pair.compare(label + " with " + std::to_string(steps) + " steps", arguments,
+                         [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+        for (std::uint64_t cells = 1; cells <= whole.peak_heap_cells + 1; ++cells) {
+            pair.compare(label + " with " + std::to_string(cells) + " cells", arguments,
+                         [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
+        }
+        for (std::size_t frames = 1; frames <= 12; ++frames) {
+            pair.compare(label + " with " + std::to_string(frames) + " frames", arguments,
+                         [&](nvm::RunLimits& limits) { limits.max_frames = frames; });
+        }
+    }
+}
+
 NEURA_TEST(tier3, native_code_that_goes_on_ends_where_a_limit_does) {
     const auto image = returns_image(environment);
     struct Case {

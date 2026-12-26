@@ -92,7 +92,7 @@ public:
     }
     platform::Waited wait_descriptor(int number, short wanted, Clock::time_point until) noexcept override {
         if (stack == nullptr || stays_) return platform::Waited::NotHere;
-        single = {number, wanted};
+        single = {number, wanted, false};
         descriptors = {&single, 1};
         return suspend(Wait::Descriptor, until);
     }
@@ -1001,8 +1001,9 @@ private:
                 epoll_event event{};
                 event.events = static_cast<std::uint32_t>(wait.events) | EPOLLONESHOT; // EPOLLIN is POLLIN, and so on.
                 event.data.u64 = id;
-                if (::epoll_ctl(epoll, EPOLL_CTL_MOD, wait.descriptor, &event) == 0 ||
-                    (errno == ENOENT && ::epoll_ctl(epoll, EPOLL_CTL_ADD, wait.descriptor, &event) == 0)) {
+                const auto set = [&](int how) { return ::epoll_ctl(epoll, how, wait.descriptor, &event) == 0; };
+                if (wait.fresh ? set(EPOLL_CTL_ADD) || (errno == EEXIST && set(EPOLL_CTL_MOD))
+                               : set(EPOLL_CTL_MOD) || (errno == ENOENT && set(EPOLL_CTL_ADD))) {
                     continue;
                 }
                 forget(loop, run.descriptors.first(i));

@@ -1,4 +1,5 @@
 #include "client_socket.hpp"
+#include "platform/self.hpp"
 #include "platform/socket.hpp"
 #include "util/detached_thread.hpp"
 #include <algorithm>
@@ -31,13 +32,6 @@ std::uint32_t error_code(int error) {
 }
 
 namespace {
-std::uint64_t process_id() {
-#ifdef _WIN32
-    return ::GetCurrentProcessId();
-#else
-    return static_cast<std::uint64_t>(::getpid());
-#endif
-}
 // Cancellations end a wait themselves. This is for a system on which a
 // connection that is still being opened cannot be shut down.
 constexpr int cancellation_interval = 50;
@@ -49,13 +43,13 @@ constexpr int family_unsupported = EAFNOSUPPORT;
 #endif
 } // namespace
 
-Cancellation::Cancellation() : owner_(process_id()) {}
+Cancellation::Cancellation() : owner_(platform::remembered_process_id()) {}
 
 void Cancellation::request() {
     requested_.store(true);
     // A fork child has none of its parent's waits. It would end the parent's,
     // whose socket it shares, or find the mutex locked for good.
-    if (owner_ != process_id()) return;
+    if (owner_ != platform::remembered_process_id()) return;
     std::lock_guard lock(mutex_);
     if (wake_) wake_();
 }

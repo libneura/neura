@@ -245,6 +245,7 @@ struct NativeCounts {
     // Calls native code made into native callees: entered by the enter
     // helper, and from the callee's cell (tier3::CalleeCell).
     std::uint64_t helper_entries = 0;
+    std::uint64_t helper_returns = 0;
     std::uint64_t cell_entries = 0;
     // Of the calls from cells, those made with native frames
     // (on unless NEURA_TIER3_NATIVE_FRAMES=0).

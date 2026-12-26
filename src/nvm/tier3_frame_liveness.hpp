@@ -229,7 +229,12 @@ inline bool precommit_deopt(const Inst& inst) {
 // A state shared with commit or a possible observer still has its full payload.
 // Deopt-only states (including inlined callee frames and their deopt-only
 // callers) omit scalar slots proven overwritten before read on the reference
-// continuation. Keep initialized flags unchanged.
+// continuation. The slot's initialized flag is as dead as its word: the
+// write that ends the slot's old value sets it. It becomes Unchanged, so a
+// loop carries no value for it. The frame's own flag is then 1 only where
+// the reference's is; where the reference already wrote the slot it can
+// still be 0. analyse_flags (tier2.cpp) shares no flag between such a slot
+// and one whose flag is exact.
 inline std::size_t prune_dead_frame_slots(const nvr::Image& image, Function& function) {
     if (!sparse_frames(function.variant) || function.entries.size() != 1 ||
         function.function >= image.functions.size()) {
@@ -299,6 +304,7 @@ inline std::size_t prune_dead_frame_slots(const nvr::Image& image, Function& fun
             }
             if (!dead_at_returns) continue;
             value = {StateSlot::Kind::Dead, 0};
+            frame.flags[slot] = {};
             ++pruned;
         }
     }

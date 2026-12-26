@@ -2,7 +2,8 @@
 // x86-64 code.
 //
 // - Layout: the machine blocks in the lowering's order (entries first, loops
-//   together, loop heads aligned to 16 bytes), then the cold code: the
+//   together, loop heads aligned to 16 bytes, edges out of the middle of a
+//   loop behind them all: Lowered::code_order), then the cold code: the
 //   deoptimization stubs, the slow paths of helper statuses, the shared
 //   endings, and the trampoline. Jumps are relaxed by the encoder
 //   (rel8 where the displacement fits, else rel32).
@@ -252,7 +253,9 @@ public:
             if (empty_[b] && !flushes_[blocks[b].preds[0]] && pending_in[b] != 0) empty_[b] = false;
         }
         next_block_.assign(blocks.size(), 0);
-        for (auto b = static_cast<std::uint32_t>(blocks.size()), next = b; b-- > 0;) {
+        auto next = static_cast<std::uint32_t>(blocks.size());
+        for (auto i = l_.code_order.size(); i-- > 0;) {
+            const auto b = l_.code_order[i];
             next_block_[b] = next;
             if (empty_[b]) block_labels_[b] = block_labels_[blocks[b].succs[0]];
             else next = b;
@@ -260,7 +263,7 @@ public:
 
         find_append_runs(entry);
 
-        for (std::uint32_t b = 0; b < blocks.size(); ++b) {
+        for (const auto b : l_.code_order) {
             const auto& block = blocks[b];
             const auto& allocated = alloc_.blocks[b];
             if (empty_[b]) continue;
@@ -1990,11 +1993,11 @@ private:
                 }
             }
             store_kernel_steps(ia, first_word + step.index);
-            // A function with several result words returns through the
-            // helper: popping the frame in place writes one result slot. So
-            // does a function that enters a storage region (NVR 1.7): the
-            // helper releases the regions its frame left open.
-            if (t3::fast_calls(f_.variant) && step.index == 0 && !f_.enters_region) inline_pop();
+            // The words after the first are in the context, from where the pop
+            // copies them to the caller's frame. A function that enters a
+            // storage region (NVR 1.7) returns through the helper, which
+            // releases the regions its frame left open.
+            if (t3::fast_calls(f_.variant) && !f_.enters_region) inline_pop(step.index);
             a_.mov(S64, x64::rdx, counter);
             a_.mov(S64, x64::rdi, context);
             a_.mov(S32, x64::rcx, imm32(step.index));
@@ -2292,6 +2295,12 @@ private:
         if (counting()) a_.alu(Alu::add, S64, Mem::at(context, off::inline_calls), Imm32{1});
     }
 
+    // Word `word` of a result of several, counted from 0; from 1 on they are
+    // in the context.
+    static Mem result_word(std::uint32_t word) {
+        return Mem::at(context, off::result_words + static_cast<std::int32_t>(8 * (word - 1)));
+    }
+
     // A return to a native caller with the innermost frame popped in place,
     // exactly as commit_exit's Return does: when the frame is not the last
     // nor a callback's (else the return helper, which deoptimizes), the
@@ -2299,15 +2308,17 @@ private:
     // the value (in rsi) and its flag, and its block is the return block.
     // The return block's step is C's; the value comes back in rax. An
     // activation the dispatcher entered returns through the helper, which
-    // ends it as a Leave.
-    void inline_pop() {
+    // ends it as a Leave. `words` more result words, which the Return left in
+    // the context, go to the caller's slots after the first, with their flags.
+    void inline_pop(std::uint32_t words) {
         const auto slow = a_.label();
         const auto record = x64::rax, size = x64::rcx, t = x64::rdx, header = x64::rdi, caller = x64::r8,
                    at = x64::r9, arena = x64::r10;
         if (native_frames_) {
             // A native frame (past the stack's innermost one) returns to its
-            // caller's code, which writes the result: the frame register
-            // goes back to the caller's slots from the link.
+            // caller's code, which takes the first word of the result from rax
+            // and the others from the context (native_call): the frame
+            // register goes back to the caller's slots from the link.
             const auto stacked = a_.label();
             a_.alu(Alu::cmp, S64, frame, Mem::at(context, off::slots));
             a_.jcc(Cond::e, stacked);
@@ -2352,8 +2363,13 @@ private:
         a_.alu(Alu::add, S64, at, t);
         a_.mov(S64, arena, Mem::at(record, frame_off::slots));
         a_.mov(S64, Mem::at(arena, at, 8), x64::rsi);
+        for (std::uint32_t word = 1; word <= words; ++word) {
+            a_.mov(S64, t, result_word(word));
+            a_.mov(S64, Mem::at(arena, at, 8, displacement(8ULL * word)), t);
+        }
         a_.mov(S64, arena, Mem::at(record, frame_off::initialized));
-        a_.mov(S8, Mem::at(arena, at, 1), Imm32{1});
+        a_.lea(S64, arena, Mem::at(arena, at, 1));
+        store_bytes(arena, 0, std::vector<std::uint8_t>(1 + std::size_t{words}, 1), t);
         a_.bind(no_result);
         a_.mov(S32, t, Mem::at(header, frame_off::return_block));
         a_.mov(S32, Mem::at(caller, frame_off::block), t);
@@ -5225,7 +5241,8 @@ private:
     }
 
     // A Lift whose operands or result are floats in XMM registers (design
-    // 7.1), each the scalar SSE2 form of lift::evaluate_float.
+    // 7.1), each the scalar SSE2 form of lift::evaluate_float, or its AVX form with
+    // a separate result.
     template <typename Fail>
     void float_xmm(const t3::Inst& ir, const Step& step, const LiftShape& shape, const mir::InstAllocation& ia,
                    const Fail& fail) {
@@ -5247,7 +5264,11 @@ private:
                             : in.op == Opcode::FloatSubtract ? x64::Fp::sub
                             : in.op == Opcode::FloatMultiply ? x64::Fp::mul
                                                              : x64::Fp::div;
-            a_.arith(op, prec, d, b());
+            // Without AVX the allocation gives `a` the result's register. The
+            // operands keep their order: it decides the payload of a NaN.
+            const auto a = xmm(ia.uses.at(0));
+            if (a == d) a_.arith(op, prec, d, b());
+            else a_.arith(op, prec, d, a, b());
             // ADDSS and its peers preserve the high lanes of their left
             // input. A binary32 arithmetic result is a zero-extended word.
             if (!dbl && step.a_width > 32) a_.andpd(d, constant(0xFFFFFFFFULL));
@@ -5257,7 +5278,13 @@ private:
         }
         case Opcode::FloatNegate:
             // The sign bit flipped, of a NaN too.
-            a_.xorpd(xmm(ia.defs.at(0)), constant(dbl ? 0x8000000000000000ULL : 0x80000000ULL));
+            {
+                const auto sign = constant(dbl ? 0x8000000000000000ULL : 0x80000000ULL);
+                const auto a = xmm(ia.uses.at(0));
+                const auto d = xmm(ia.defs.at(0));
+                if (a == d) a_.xorpd(d, sign);
+                else a_.vxorpd(d, a, sign);
+            }
             return;
         case Opcode::FloatEqual:
         case Opcode::FloatNotEqual:
@@ -5406,6 +5433,8 @@ const Features& features() {
         if (text != nullptr && std::string_view(text) == "baseline") return f;
         __builtin_cpu_init();
         f.bmi = __builtin_cpu_supports("bmi") && __builtin_cpu_supports("bmi2");
+        // Also asks the system (XGETBV) whether it saves the registers.
+        f.avx = __builtin_cpu_supports("avx");
 #endif
         return f;
     }();

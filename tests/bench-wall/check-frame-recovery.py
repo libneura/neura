@@ -218,11 +218,25 @@ def comparable(rows):
     return [{key: value for key, value in row.items() if key not in {"variant", "omitted"}} for row in rows]
 
 
+def settle_dead_flags(row, reference):
+    """The flag of a dead slot may be clear where the reference has it set, and never the other way round."""
+    if [(f["function"], f["dead"], len(f["initialized"])) for f in row["frames"]] != \
+            [(f["function"], f["dead"], len(f["initialized"])) for f in reference["frames"]]:
+        return row
+    frames = []
+    for frame, expected in zip(row["frames"], reference["frames"]):
+        flags = list(frame["initialized"])
+        for slot in frame["dead"]:
+            flags[slot] = flags[slot] or expected["initialized"][slot]
+        frames.append({**frame, "initialized": flags})
+    return {**row, "frames": frames}
+
+
 def require_equal_frames(case, seed, sparse, full):
     actual, expected = comparable(sparse), comparable(full)
     require(len(actual) == len(expected), f"{case.name}, seed {seed}: different frame capture counts")
     for index, (row, reference) in enumerate(zip(actual, expected), 1):
-        require(row == reference, f"{case.name}, seed {seed}: first frame mismatch at event {index}")
+        require(settle_dead_flags(row, reference) == reference, f"{case.name}, seed {seed}: first frame mismatch at event {index}")
 
 
 def pair(args, case, seed):

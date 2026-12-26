@@ -1,0 +1,36 @@
+// A loop that writes a scalar in the step that calls an inlined loop, for the
+// tier 3 tests of omitted slots (tests/backend/tier3_native_tests.cpp).
+// `kept` is not read before that step writes it, so its slot is dead at the
+// call's block, and it is read after the call. A deoptimization in the
+// inlined loop must leave its value in the caller's frame. The first argument
+// is the number of rounds.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+let CallAssignments = module:program.Entry (
+    let folded = func(from: int32, turns: int32) -> int32 {
+        let value = from;
+        for (let i = 0; i < turns; i = i + 1) {
+            value = (value * 5 + i) % 1009;
+        }
+        return value;
+    };
+
+    let summed = func(rounds: int32) -> int32 {
+        let total = 0;
+        for (let round = 0; round < rounds; round = round + 1) {
+            let kept = round * 7 + 3;
+            let value = folded(round, 6);
+            total = (total + value * kept) % 10007;
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let rounds = result.value_or<int32>(int32s.parse(args[0]), 0);
+        console.println("call-assignments {}", summed(rounds));
+        return program.ExitCode.Ok;
+    };
+);

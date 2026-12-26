@@ -520,6 +520,9 @@ struct Node {
     std::uint32_t parent = none;
     std::uint32_t cmp = none;
     bool sense = true;
+    // One bit per operand id modulo 64 on this path. A collision
+    // merely keeps a redundant check in the walk up the chain.
+    std::uint64_t operands = 0;
 };
 
 struct UpperBound {
@@ -561,11 +564,7 @@ public:
 
     // The range of `v` where the facts of `node` hold.
     Range refined(std::uint32_t v, std::uint32_t node) const {
-        const auto& in = f_.insts[v];
-        if (!tracked(in)) return top(64);
-        Range r = base_[v];
-        if (r.bottom) return top(in.type.width);
-        for (auto n = node; n != none && !r.bottom; n = nodes_[n].parent) apply(nodes_[n], v, r);
+        const auto r = operand(v, node);
         // A fact that empties the range says the point is never reached; the
         // caller then learns nothing.
         return r.bottom ? base(v) : r;
@@ -659,8 +658,12 @@ public:
     }
 
 private:
+    static std::uint64_t bit(std::uint32_t v) { return std::uint64_t{1} << (v % 64); }
+
     std::uint32_t push(std::uint32_t parent, std::uint32_t cmp, bool sense) {
-        nodes_.push_back({parent, cmp, sense});
+        const auto& c = f_.insts[cmp];
+        const auto mask = bit(c.operands[0]) | bit(c.operands[1]) | (parent == none ? 0 : nodes_[parent].operands);
+        nodes_.push_back({parent, cmp, sense, mask});
         return static_cast<std::uint32_t>(nodes_.size() - 1);
     }
 
@@ -695,14 +698,14 @@ private:
     }
 
     void apply(const Node& fact, std::uint32_t v, Range& r) const {
-        Rel rel{};
-        bool is_signed = false;
-        unsigned w = 0;
-        if (!relation_of(f_, fact.cmp, fact.sense, rel, is_signed, w)) return;
         const auto& c = f_.insts[fact.cmp];
         const auto x = c.operands[0];
         const auto y = c.operands[1];
         if (x == y || (v != x && v != y)) return;
+        Rel rel{};
+        bool is_signed = false;
+        unsigned w = 0;
+        if (!relation_of(f_, fact.cmp, fact.sense, rel, is_signed, w)) return;
         const auto other = v == x ? y : x;
         if (!tracked(f_.insts[other]) || !tracked(f_.insts[v])) return;
         if (v == y) rel = flip(rel);
@@ -725,7 +728,7 @@ private:
                 if (!tracked(in)) continue;
                 Range next = transfer(id, in, node, b);
                 const auto w = in.type.width;
-                if (next.bottom) next = base_[id];
+                if (next.bottom || next == base_[id]) continue;
                 Range joined = join(base_[id], next);
                 if (in.op == Op::Phi && !base_[id].bottom && joined != base_[id]) {
                     if (grown_[id] >= 2) joined = widen(base_[id], joined, w);
@@ -745,7 +748,9 @@ private:
         if (!tracked(in)) return top(64);
         Range r = base_[v];
         if (r.bottom) return r;
-        for (auto n = node; n != none && !r.bottom; n = nodes_[n].parent) apply(nodes_[n], v, r);
+        for (auto n = node; n != none && !r.bottom && (nodes_[n].operands & bit(v)); n = nodes_[n].parent) {
+            apply(nodes_[n], v, r);
+        }
         return r;
     }
 

@@ -1470,18 +1470,12 @@
         // in the default floating-point environment.
         bool refuse = (entered.uses_float || code.ir.uses_float) && !float_default;
         refuse = refuse || (tier3_native_ && code.machine && selected.address == nullptr);
-        for (const auto slot : entry.reads) refuse = refuse || !frame.initialized[slot];
+        refuse = refuse || !entry_reads_hold(entered, entry, frame.slots, frame.initialized);
         // The machine code of a function program's entry 0 takes the
         // initialized flag of every slot but a parameter as 0, as a call
         // leaves the callee's frame (jit/tier3_lower.cpp, simplify_phis).
         if (tier3_native_ && code.machine && entered.program && entry.block == 0 && !refuse) {
             refuse = tier3_any_initialized(frame.initialized, entered.parameter_count, entered.slot_widths.size());
-        }
-        // Every initialized slot narrower than 64 lanes fits its width
-        // (Region::narrow_slots); a 64-lane slot always does.
-        for (const auto& [slot, width] : entered.narrow_slots) {
-            if (refuse) break;
-            refuse = frame.initialized[slot] && (frame.slots[slot] >> width) != 0;
         }
         // NEURA_TIER3_VERIFY=1 or =code: the flags the image proves at this block
         // (Region::Entry::flags) are the frame's.

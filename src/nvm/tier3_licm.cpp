@@ -403,6 +403,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
     bool one_destination = has_state && stable_for_preflight;
     std::uint32_t destination = none;
     bool may_resize = false;
+    bool has_append = false;
     std::vector<std::uint64_t> fields;
     std::vector<std::uint64_t> globals;
     std::vector<std::uint32_t> safepoint_states;
@@ -411,6 +412,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
             const auto& in = f.insts[id];
             if (changes_lengths(in)) {
                 may_resize = true;
+                if (in.op == Op::Append) has_append = true;
                 if (one_destination) {
                     const auto handle = in.op == Op::Append ? invariant_handle(in.operands[1]) : none;
                     if (handle == none || !in.count || f.extras[in.extra] != handle ||
@@ -528,8 +530,13 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
         // checks can fail only by resuming at the original header, before
         // any of the loop's steps or effects. A zero-trip loop then skips
         // its original checks, as does any path that never reaches a use.
+        // A conditional append can reuse the destination's identity checks
+        // even when the list grows. Speculate on conditional paths only in
+        // these loops. A failed check resumes before the first iteration,
+        // which may skip the append entirely. The root and field checks
+        // below still apply to each value we move.
         const bool preflight_identity =
-            !frees && on_every_path && !loop_preflight_disabled(f, loop, checked_loops) &&
+            !frees && (on_every_path || has_append) && !loop_preflight_disabled(f, loop, checked_loops) &&
             (in.op == Op::CheckNotNil || in.op == Op::Lookup || in.op == Op::CheckKind || lasting_init(in));
         const bool preflight = (stable_for_preflight && has_list_bounds && !safepoint && !widens &&
                                 (in.op == Op::CheckNotNil || in.op == Op::Lookup || in.op == Op::CheckKind ||

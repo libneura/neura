@@ -346,7 +346,14 @@ void validate_utf8_arguments(std::span<const std::string> arguments) {
 // A zero wire contributes a zero product, which never overflows and leaves
 // the sum unchanged, so skipping it changes nothing but the time taken.
 // `zeros`, when given, counts the edges whose wire is zero.
+//
+// Tier 0 spends most of its time in these short loops. Each starts on a cache
+// line of its own, or its speed would depend on the size of the code before it.
+// A kernel that is inlined has no start to align, so none is.
 template <bool Sparse, bool Count, bool FirstNodeCheckpoint = false>
+#if defined(__GNUC__)
+[[gnu::aligned(64), gnu::noinline]]
+#endif
 std::optional<std::size_t> evaluate_kernel(const nvr::Graph& graph, std::span<std::int64_t> wires,
                                            std::uint64_t* zeros = nullptr,
                                            void (*checkpoint)(void*) noexcept = nullptr, void* context = nullptr) {

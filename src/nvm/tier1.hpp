@@ -252,6 +252,8 @@ struct NativeCounts {
     std::uint64_t native_calls = 0;
     // Host requests served from inside native code.
     std::uint64_t host_calls = 0;
+    // Scheduler operations made from inside native code (State::tier3_scheduler).
+    std::uint64_t scheduler_steps = 0;
     // Activations that went on in native code where one before them left,
     // without the dispatcher (State::tier3_go_on). `entered` and `left` do
     // not count them.

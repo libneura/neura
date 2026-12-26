@@ -1346,6 +1346,44 @@ NEURA_TEST(tier3, the_verifier_ties_a_host_request_to_its_test_and_its_answer) {
     });
 }
 
+// A scheduler operation made in place has the test of its own index, which an
+// IR without one cannot name, and the frame it collects from and parks written
+// before it.
+NEURA_TEST(tier3, the_verifier_ties_a_scheduler_operation_to_its_test_and_its_frame) {
+    const auto corpus = corpus_of(environment, "tier", "native-tasks", {{"spawns"}, {"scopes"}}, t3::Variant::Tasks);
+    const auto operation = [](const t3::Function& ir) {
+        return locate(ir, [&](const t3::Inst& in) {
+            return in.op == t3::Op::Helper && ir.exits.at(in.aux)->kind == nvr::ExitKind::Scheduler;
+        });
+    };
+    const auto built = std::ranges::find_if(corpus.built, [&](const Built& one) {
+        return one.result.program && operation(one.result.program->ir).found();
+    });
+    check(built != corpus.built.end(), "an IR with a scheduler operation");
+    const auto& ir = built->result.program->ir;
+    check(t3::verify(corpus.image, ir).empty(), "the unmodified IR verifies");
+    const auto test = locate(ir, [&](const t3::Inst& in) {
+        return in.op == t3::Op::HostReady && in.imm == nvm::tier2::scheduler_ready(corpus.image);
+    });
+    check(test.found(), "the operation has its run-time test");
+    const auto& tested = ir.blocks[test.block];
+    check(ir.insts[tested.insts.back()].op == t3::Op::Branch && ir.insts[tested.insts.back()].operands[0] == test.id,
+          "the test decides the block's branch");
+    check(ir.insts[ir.blocks[tested.succs.at(1)].insts.back()].op == t3::Op::Deopt, "a run that may not make it deoptimizes");
+    expect_rejected(corpus.image, ir, "V2", "an index past the scheduler's", [&](t3::Function& broken) {
+        ++broken.insts[test.id].imm;
+    });
+    expect_rejected(corpus.image, ir, "V3", "no write-back before the operation", [&](t3::Function& broken) {
+        const auto at = operation(broken);
+        auto& insts = broken.blocks[at.block].insts;
+        for (auto k = static_cast<std::size_t>(at.index); k-- > 0;) {
+            if (broken.insts[insts[k]].op != t3::Op::WriteBack) continue;
+            insts.erase(insts.begin() + static_cast<std::ptrdiff_t>(k));
+            break;
+        }
+    });
+}
+
 // A request served in place can wait for its client, and the collection its
 // answer can cause takes the run's references from the frames (V7): the
 // request's state has to be in the frame.

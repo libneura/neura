@@ -510,7 +510,7 @@ private:
             if (slot >= program->parameter_count) return reject("callee entry reads non-parameters");
         }
         if (uses_storage_regions(image_.functions.at(function))) return reject("callee uses storage regions");
-        if (makes_requests(image_.functions.at(function))) return reject("callee makes a host request");
+        if (makes_requests(image_, image_.functions.at(function))) return reject("callee makes a host request");
         const auto base = size_of(*program);
         if (base.blocks > max_blocks) return reject("callee block limit");
         if (base.ops > max_callee_ops) return reject("callee operation limit");
@@ -613,7 +613,7 @@ private:
         if (!region.program || region.entries.empty() || region.entries.front().block != 0) return std::nullopt;
         if (std::ranges::any_of(region.entries.front().reads,
                                 [&](auto slot) { return slot >= region.parameter_count; })) return std::nullopt;
-        if (uses_storage_regions(image_.functions.at(function)) || makes_requests(image_.functions.at(function))) {
+        if (uses_storage_regions(image_.functions.at(function)) || makes_requests(image_, image_.functions.at(function))) {
             return std::nullopt;
         }
         const auto base = size_of(region);
@@ -684,14 +684,16 @@ private:
         });
     }
 
-    // Whether the function makes a host request in any block. Such a request
-    // needs a frame of its own to be served in place (Op::HostReady); inlined,
+    // Whether the function makes a host request, or a scheduler operation that
+    // native code makes itself, in any block. Such a one needs a frame of its own to be served in place (Op::HostReady); inlined,
     // it would deoptimize every time. In practice these are the standard
     // library's wrappers of one import, also those that return early for an
     // empty argument: their callers stay out by the call that is left.
-    static bool makes_requests(const nvr::Function& function) {
-        return std::ranges::any_of(function.blocks, [](const nvr::Block& block) {
-            return std::ranges::any_of(block.exits, [](const nvr::Exit& exit) { return exit.kind == nvr::ExitKind::Host; });
+    static bool makes_requests(const nvr::Image& image, const nvr::Function& function) {
+        return std::ranges::any_of(function.blocks, [&](const nvr::Block& block) {
+            return std::ranges::any_of(block.exits, [&](const nvr::Exit& exit) {
+                return exit.kind == nvr::ExitKind::Host || tier2::scheduler_step(image, function, exit);
+            });
         });
     }
 

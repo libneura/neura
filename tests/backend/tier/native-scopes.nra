@@ -1,0 +1,141 @@
+// Scopes whose operations native code makes itself (docs/runtime/NVM.md,
+// "Tier 3 with tasks"): spawns that carry objects and fill the heap, scopes
+// left with children running and without, deadlines armed again and again, and
+// one that ends its scope in the middle of the work. The argument chooses
+// one. tests/backend/tier3_task_tests.cpp compares each with tier 0.
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Concurrent.Scope as scopes;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Time.Duration as durations;
+import * from Std.Core.Result;
+
+// Immutable, so that a task can be given one.
+.Immutable
+let Box = class (
+    export last n: int;
+    export last next: Box?;
+
+    export const init = func(value: int, rest: Box?) {
+        n = value;
+        next = rest;
+    };
+);
+
+const sum = func(first: Box) -> int {
+    let total = first.n;
+    let at = first.next;
+    while (at != nil) {
+        total = total + at.n;
+        at = at.next;
+    }
+    return total;
+};
+
+const burn = func(rounds: int) -> int {
+    let total = 0;
+    for (let i: int = 0; i < rounds; i++) {
+        total = (total * 31 + i) % 1009;
+    }
+    return total;
+};
+
+const until_cancelled = func(rounds: int) -> int {
+    for (let i: int = 0; i < rounds; i++) {
+        if (cancellation.requested()) { return i; }
+        let ignored = burn(3);
+    }
+    return rounds;
+};
+
+const armed = func(limit: scopes.Scope, nanos: int64) -> bool => match (limit.cancel_after(durations.of_nanos(nanos))) {
+    Result.Ok(_) => true,
+    Result.Err(_) => false,
+};
+
+const objects = func(rounds: int) -> int {
+    let answer = 0;
+    let kept = new Box(1, nil);
+    for (let i: int = 0; i < rounds; i++) {
+        scope {
+            kept = new Box(i, if (i % 5 == 0) nil else kept);
+            let a = spawn sum(kept);
+            let b = spawn sum(new Box(i * 2, kept));
+            answer = answer + a.join() + b.join();
+        }
+    }
+    return answer;
+};
+
+// The assignment before each scope is made by the block that enters it, and
+// drops the last reference to a text: what a collection at the entry finds.
+// The text is built without a call, whose frame would need more cells than
+// the entry does and collect first.
+const replaced = func(rounds: int) -> int {
+    let held = "";
+    let answer = 0;
+    for (let i: int = 0; i < rounds; i++) {
+        let made = "a text that is long enough to be worth the cells of the heap it takes, round " + i.to_string();
+        held = made;
+        scope { answer = answer + i; }
+    }
+    return if (held == "") -1 else answer;
+};
+
+const unjoined = func(rounds: int) -> int {
+    let answer = 0;
+    for (let i: int = 0; i < rounds; i++) {
+        scope {
+            spawn burn(i);
+            if (i % 2 == 0) { spawn burn(20); }
+        }
+        scope { answer = answer + burn(i); }
+    }
+    return answer;
+};
+
+// The deadline is never reached: a task that has it polls the clock, and one
+// that has left its scope is alone again.
+const rearmed = func(rounds: int) -> int {
+    let answer = 0;
+    for (let i: int = 0; i < rounds; i++) {
+        scope (limit) {
+            if (armed(limit, 1000000000)) { answer = answer + burn(9); }
+            if (armed(limit, 2000000000)) { answer = answer + burn(4); }
+            if (limit.is_cancelled()) { answer = -1; }
+        }
+        answer = answer + burn(12);
+    }
+    return answer;
+};
+
+const expired = func(rounds: int) -> int {
+    let answer = 0;
+    scope (limit) {
+        if (!armed(limit, 1500)) { return -1; }
+        let a = spawn until_cancelled(rounds);
+        let b = spawn until_cancelled(rounds);
+        let own = 0;
+        while (!limit.is_cancelled() && own < rounds) {
+            own = own + 1;
+            let ignored = burn(2);
+        }
+        answer = own * 10000 + a.join() * 100 + b.join();
+    }
+    return answer;
+};
+
+const run_mode = func(mode: string) -> int {
+    if (mode == "objects") { return objects(12); }
+    if (mode == "replaced") { return replaced(12); }
+    if (mode == "unjoined") { return unjoined(9); }
+    if (mode == "rearmed") { return rearmed(6); }
+    return expired(60);
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(args[0] + " " + run_mode(args[0]).to_string());
+        return program.ExitCode.Ok;
+    };
+);

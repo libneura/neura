@@ -582,6 +582,15 @@ private:
         return in.op == Op::Helper && in.aux < f_.exits.size() && f_.exits[in.aux]->kind == nvr::ExitKind::Host;
     }
 
+    // The Helper of a scheduler operation made in place.
+    bool scheduler_operation(const Inst& in) const {
+        return in.op == Op::Helper && in.aux < f_.exits.size() && f_.exits[in.aux]->kind == nvr::ExitKind::Scheduler;
+    }
+
+    bool makes_scheduler_operations() const {
+        return std::ranges::any_of(f_.insts, [&](const Inst& in) { return scheduler_operation(in); });
+    }
+
     // The first op with an effect between two ops of one block, or none; `to`
     // itself when it does not follow `from`.
     std::uint32_t effect_between(std::uint32_t from, std::uint32_t to) const {
@@ -664,7 +673,9 @@ private:
                 break;
             case Op::HostReady:
                 if (in.type != ValueType{Type::Int, 1}) fail("V2", at(id) + " is not one bit");
-                if (in.imm >= image_.imports.size()) fail("V2", at(id) + " names import " + std::to_string(in.imm));
+                if (in.imm >= image_.imports.size() && (in.imm != tier2::scheduler_ready(image_) || !makes_scheduler_operations())) {
+                    fail("V2", at(id) + " names import " + std::to_string(in.imm));
+                }
                 break;
             case Op::Branch:
             case Op::Switch:
@@ -1000,8 +1011,9 @@ private:
                 }
             }
         }
-        // A host request served in place can wait, and its answer can collect:
-        // what the run needs then is what the frame holds. V7 checks that the
+        // A host request served in place can wait, and its answer can collect,
+        // as a scheduler operation can, which can also park the frame: what
+        // the run needs then is what the frame holds. V7 checks that the
         // request's state names every live reference; this, that the state is
         // in the frame: nothing between its write-back and the request writes
         // the frame or the heap, and both are in one block.
@@ -1010,8 +1022,8 @@ private:
             std::uint32_t written = none;  // the state in the frame since the block's last effect
             for (const auto id : f_.blocks[b].insts) {
                 const auto& in = f_.insts[id];
-                if (host_request(in) && (written == none || written != in.state)) {
-                    fail("V3", at(id) + " is a host request without the write-back of its state before it");
+                if ((host_request(in) || scheduler_operation(in)) && (written == none || written != in.state)) {
+                    fail("V3", at(id) + (host_request(in) ? " is a host request" : " is a scheduler operation") + " without the write-back of its state before it");
                 }
                 if (effect(in)) written = in.op == Op::WriteBack ? in.state : none;
             }

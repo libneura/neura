@@ -377,7 +377,13 @@ Url parse_url(std::string_view text) {
     return url;
 }
 
-using Origins = std::optional<std::vector<Url>>;
+// The origins that a service's capability lists. They are fixed when the
+// service is made, so each is formatted once.
+struct AllowedOrigin {
+    Url url;
+    std::string origin;
+};
+using Origins = std::optional<std::vector<AllowedOrigin>>;
 
 Url parse_origin(std::string_view text) {
     auto url = parse_url(text);
@@ -389,7 +395,11 @@ Url parse_origin(std::string_view text) {
 Origins parse_origins(const std::optional<std::vector<std::string>>& configured) {
     if (!configured) return std::nullopt;
     Origins origins(std::in_place);
-    for (const auto& text : *configured) origins->push_back(parse_origin(text));
+    for (const auto& text : *configured) {
+        auto url = parse_origin(text);
+        auto origin = url.origin();
+        origins->push_back({std::move(url), std::move(origin)});
+    }
     return origins;
 }
 
@@ -397,10 +407,10 @@ Origins parse_origins(const std::optional<std::vector<std::string>>& configured)
     throw Failure{host_error::capability_denied, url.origin()};
 }
 
-client_socket::AddressFilter origin_filter(const Url& url, const Origins& origins) {
+// `origin` is that of `url`.
+client_socket::AddressFilter origin_filter(const Url& url, const std::string& origin, const Origins& origins) {
     if (!origins) return {};
-    const auto origin = url.origin();
-    if (std::ranges::none_of(*origins, [&](const auto& allowed) { return allowed.origin() == origin; }))
+    if (std::ranges::none_of(*origins, [&](const auto& allowed) { return allowed.origin == origin; }))
         deny_origin(url);
     // docs/runtime/NVM.md, "HTTP client origins": a listed numeric origin
     // allows exactly its address. A listed name allows its global addresses,
@@ -413,8 +423,8 @@ client_socket::AddressFilter origin_filter(const Url& url, const Origins& origin
         if (literal.family != AF_UNSPEC) return candidate == literal;
         if (global_address(candidate)) return true;
         return std::ranges::any_of(*origins, [&](const auto& allowed) {
-            const auto listed = Address(bare_host(allowed.host).c_str()).unmapped();
-            return allowed.secure == url.secure && allowed.port == url.port && listed.family != AF_UNSPEC &&
+            const auto listed = Address(bare_host(allowed.url.host).c_str()).unmapped();
+            return allowed.url.secure == url.secure && allowed.url.port == url.port && listed.family != AF_UNSPEC &&
                    candidate == listed;
         });
     };
@@ -489,8 +499,8 @@ class Connection {
 
   public:
     bool h2 = false;
-    Connection(const Url& url, Clock::time_point deadline, client_socket::Cancellation& cancellation,
-               const Origins& origins)
+    Connection(const Url& url, const std::string& origin, Clock::time_point deadline,
+               client_socket::Cancellation& cancellation, const Origins& origins)
         : deadline_(deadline), cancellation_(cancellation) {
         if (url.secure) {
 #ifndef NEURA_NVM_TLS
@@ -498,7 +508,7 @@ class Connection {
 #endif
         }
         std::uint32_t error = 0;
-        auto filter = origin_filter(url, origins);
+        auto filter = origin_filter(url, origin, origins);
         bool permitted_address = false;
         const client_socket::AddressFilter observe = !filter ? client_socket::AddressFilter{} :
             client_socket::AddressFilter([&](std::string_view numeric) {
@@ -1074,13 +1084,15 @@ class H2 {
 struct Hops {
     Request request;
     Url url{};
+    std::string origin{}; // Of `url`.
     std::set<std::pair<std::string, std::string>> visited{};
     int redirects = 0;
 
     // Reads the address of the next request.
     void begin() {
         url = parse_url(request.url);
-        if (redirects > 10 || !visited.emplace(request.method, url.origin() + url.target).second) reject(unknown);
+        origin = url.origin();
+        if (redirects > 10 || !visited.emplace(request.method, origin + url.target).second) reject(unknown);
     }
 
     // The answer, or nothing when the response redirects to another request.
@@ -1105,7 +1117,7 @@ struct Hops {
             const bool to_get = (response.status == 303 && request.method != "HEAD") ||
                                 ((response.status == 301 || response.status == 302) && request.method == "POST");
             if (url.secure && !next_url.secure) reject(redirect_downgrade);
-            if (next_url.origin() != url.origin()) {
+            if (next_url.origin() != origin) {
                 if (!to_get && !request.body.empty()) reject(redirect_body);
                 std::erase_if(request.headers, [](const auto& field) {
                     return field.first != "accept" && field.first != "accept-language" &&
@@ -1139,7 +1151,7 @@ HostCompletion exchange(Hops hops, Clock::time_point deadline, client_socket::Ca
     for (;; hops.begin()) {
         Response response;
         {
-            Connection connection(hops.url, deadline, cancellation, origins);
+            Connection connection(hops.url, hops.origin, deadline, cancellation, origins);
 #ifdef NEURA_NVM_HTTP2
             if (connection.h2)
                 response = H2(hops.request).run(connection, hops.url);
@@ -1172,7 +1184,7 @@ class DirectExchange {
     void connect() {
         head_.clear();
         written_ = 0;
-        auto filter = origin_filter(hops_.url, *origins_);
+        auto filter = origin_filter(hops_.url, hops_.origin, *origins_);
         filtered_ = static_cast<bool>(filter);
         permitted_address_ = false;
         if (filter)

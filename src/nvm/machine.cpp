@@ -1326,6 +1326,7 @@ public:
         // A shadow's tier steps are not the run's (NEURA_TIER_CHECK=2).
         if (tier_ && !shadow_role_) {
             tier_->add_steps(tier_steps_);
+            tier_->note_run_steps(steps_);
             flush_reference_steps();
             flush_region_events();
         }
@@ -7101,6 +7102,7 @@ private:
         initialize_globals();
         region_serial_ = 0;
         released_handles_.clear();
+        if (tier_ && !shadow_role_) tier_->note_run_steps(steps_);
         steps_ = 0;
         live_cells_ = initial_live_cells_;
         peak_cells_ = initial_live_cells_;

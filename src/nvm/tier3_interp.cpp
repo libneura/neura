@@ -607,7 +607,9 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                     }
                 } else {
                     bool failed = false;
-                    fast = append_inline(context, operand(1), operand(2), &failed);
+                    // The interpreter's inline append stores a single word.
+                    // Replay aggregates through the complete helper below.
+                    fast = in.count == 2 && append_inline(context, operand(1), operand(2), &failed);
                     if (failed) return {Outcome::Exception, 0};
                     if (fast) {
                         dirty_row(operand(1));

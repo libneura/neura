@@ -715,7 +715,9 @@ private:
         constexpr std::size_t most = 16;
         const auto& blocks = l_.function.blocks;
         const auto step_at = [&](std::uint32_t b, std::uint32_t j) -> const Step& { return l_.steps[blocks[b].insts[j].opcode]; };
-        const auto fits = [&](const Step& step) { return step.kind == Kind::Append && !step.checked && !step.ref_write; };
+        const auto fits = [&](const Step& step) {
+            return step.kind == Kind::Append && step.arguments == 2 && !step.checked && !step.ref_write;
+        };
         const auto pure = [](const Step& step) {
             switch (step.kind) {
             case Kind::Const:
@@ -1937,18 +1939,21 @@ private:
         if (!frameless) a_.mov(S64, frame, Mem::at(context, off::slots));
     }
 
+    void store_argument(const mir::Inst& inst, const mir::InstAllocation& ia, std::size_t index, Mem to, Gpr temp) {
+        const auto& location = ia.uses[index];
+        if (in_register(location) && inst.uses[index].vreg.cls == mir::RegClass::Xmm) {
+            a_.movs(Prec::dbl, to, xmm(location));
+        } else if (in_register(location)) {
+            a_.mov(S64, to, gpr(location));
+        } else {
+            a_.mov(S64, temp, memory(location));
+            a_.mov(S64, to, temp);
+        }
+    }
+
     void store_arguments(const mir::Inst& inst, const mir::InstAllocation& ia, std::size_t first, std::size_t count) {
         for (std::size_t i = 0; i < count; ++i) {
-            const auto& location = ia.uses[first + i];
-            const auto to = Mem::at(x64::rsp, static_cast<std::int32_t>(8 * i));
-            if (in_register(location) && inst.uses[first + i].vreg.cls == mir::RegClass::Xmm) {
-                a_.movs(Prec::dbl, to, xmm(location));
-            } else if (in_register(location)) {
-                a_.mov(S64, to, gpr(location));
-            } else {
-                a_.mov(S64, scratch, memory(location));
-                a_.mov(S64, to, scratch);
-            }
+            store_argument(inst, ia, first + i, Mem::at(x64::rsp, static_cast<std::int32_t>(8 * i)), scratch);
         }
     }
 
@@ -4467,14 +4472,15 @@ private:
         const auto slow = a_.label();
         const auto done = a_.label();
         slow_path(inst, ia, step, 2, slow, done, nullptr, live);
-        const bool keep_live_ptr = !step.checked && declared == 8;
+        const auto words = step.arguments - 1;
+        const bool keep_live_ptr = words == 1 && !step.checked && declared == 8;
         a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
         a_.jcc(Cond::e, slow);
-        cells_fit(1, live, slow, keep_live_ptr ? storage : scratch);
+        cells_fit(words, live, slow, keep_live_ptr ? storage : scratch);
         // A region list (NVR 1.7) counts stack cells: the reference path appends.
         a_.test(S8, Mem::at(e, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::region_entry_flag()});
         a_.jcc(Cond::ne, slow);
-        if (!keep_live_ptr) {
+        if (declared != 8) {
             a_.movzx(S32, storage, S8, Mem::at(e, static_cast<std::int32_t>(H::storage_width_offset())));
         }
         if (step.checked) {
@@ -4513,12 +4519,23 @@ private:
             a_.jcc(Cond::e, retry);
             a_.jmp(exception_exit_);
         });
+        if (words > 1) {
+            // A partly filled run that cannot take the entire element
+            // must grow at the same word as in Heap::append_words.
+            a_.lea(S64, scratch, Mem::at(count, static_cast<std::int32_t>(words)));
+            a_.alu(Alu::cmp, S64, scratch, Mem::at(e, static_cast<std::int32_t>(H::list_capacity_offset())));
+            a_.jcc(Cond::a, slow);
+        }
         a_.mov(S64, scratch, Mem::at(e, static_cast<std::int32_t>(H::data_offset())));
         const auto store = [&](std::uint64_t bytes) {
             a_.mov(width_size(bytes), Mem::at(scratch, count, static_cast<unsigned>(bytes), 0), v);
         };
         if (declared == 8) {
             store(8);
+            for (std::uint32_t i = 1; i < words; ++i) {
+                // Two inline operands precede the helper's handle and words.
+                store_argument(inst, ia, 3 + i, Mem::at(scratch, count, 8, static_cast<std::int32_t>(8 * i)), storage);
+            }
         } else {
             const auto wide = a_.label();
             const auto stored = a_.label();
@@ -4530,12 +4547,12 @@ private:
             store(8);
             a_.bind(stored);
         }
-        a_.alu(Alu::add, S64, count, Imm32{1});
+        a_.alu(Alu::add, S64, count, imm32(words));
         a_.mov(S64, Mem::at(e, static_cast<std::int32_t>(H::count_offset())), count);
         a_.alu(Alu::add, S64, Mem::at(e, static_cast<std::int32_t>(H::list_version_offset())), Imm32{1});
         dirty_row(e);
         if (step.ref_write) mark_old_dirty(e);
-        count_cells(1, live, keep_live_ptr ? storage : scratch);
+        count_cells(words, live, keep_live_ptr ? storage : scratch);
         if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), Imm32{1});
         check_heap();
         a_.bind(done);

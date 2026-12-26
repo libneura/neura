@@ -1767,7 +1767,15 @@ private:
         if (!inline_insertions(variant_)) return false;
         const bool allocates = exit.operation == nvr::StateOp::AllocateObject && arguments.empty() &&
                                exit.immediate < image_.layouts.size();
-        const bool appends = arguments.size() == 2 && scalar_append(image_, exit);
+        // One handle followed by the words of a single aggregate. Limit
+        // the number of inline stores and keep larger appends as helpers.
+        const std::vector<std::uint32_t>* fields = nullptr;
+        if (exit.operation == nvr::StateOp::AppendElement && arguments.size() >= 3 && arguments.size() <= 9 &&
+            exit.arguments.size() == arguments.size() && image_.types[exit.arguments[0].type].kind == nvr::TypeKind::List) {
+            fields = nvr::collection_components(image_, exit.arguments[0].type);
+            if (!fields || fields->size() + 1 != arguments.size()) return false;
+        }
+        const bool appends = fields || (arguments.size() == 2 && scalar_append(image_, exit));
         std::uint64_t fast_spec = 0;
         if (!allocates && !appends) {
             const auto pack = [](FastOpKind kind, std::uint32_t result_type, std::uint64_t extra = 0) {
@@ -1834,9 +1842,8 @@ private:
         in.flags = Effect;
         if (appends) {
             const auto& col_type = image_.types[exit.arguments[0].type];
-            if (col_type.kind == nvr::TypeKind::List && nvr::is_reference(image_.types[col_type.reference].kind)) {
-                in.flags |= RefWrite;
-            }
+            const auto reference = [&](std::uint32_t field) { return nvr::is_reference(image_.types[field].kind); };
+            if (fields ? std::ranges::any_of(*fields, reference) : reference(col_type.reference)) in.flags |= RefWrite;
         }
         in.state = commit_state(op.block, charged);
         in.type = (allocates || fast_spec != 0) ? slot_type_or(exit.result_slot, ValueType{Type::Ref, 64}) : ValueType{};

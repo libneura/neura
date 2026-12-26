@@ -181,8 +181,8 @@ enum class Op : std::uint8_t {
     // under R3 (Helper), after writing back the frame of `state` (the state
     // after the block's commit). operands[0] = C with the block's step.
     AllocObject,      // a new object of exits[aux] (layout: the exit's immediate; imm: its field count)
-    Append,           // the list entry operands[1] (checked) gets operands[2]; extras: the helper's arguments; imm:
-                      // the list's declared element width in bytes
+    Append,           // operands[1] is the checked list, operands[2] the first word. Extras hold the handle and
+                      // all words of one element. imm is the declared width per word (eight for aggregates).
     // Floats (design 7). Canon: operands[0] with a NaN of the value's format
     // (F32 or F64) replaced by the format's canonical quiet NaN; no other
     // value changes. Sqrt: the square root of the binary64 operands[0]

@@ -1535,8 +1535,8 @@ NEURA_TEST(tier3, multi_word_returns_run_through_inlined_and_native_calls_like_t
 NEURA_TEST(tier3, aggregate_components_are_inline_heap_accesses_in_native_programs) {
     // tests/backend/tier/aggregates.nvra: component reads and writes, lengths
     // and versions of collections of aggregates run as heap accesses in the IR
-    // (checked against the length in elements), the allocations, appends and
-    // removals as helpers; traps are tier 0's.
+    // (checked against the length in elements). Short appends can run
+    // inline. Removals and repeating allocations still need helpers.
     if (!programs_run()) return;
     const auto image = aggregate_image(environment);
     const auto reference = run_captured(image, limits_at(0));
@@ -1551,6 +1551,8 @@ NEURA_TEST(tier3, aggregate_components_are_inline_heap_accesses_in_native_progra
         std::uint64_t stores = 0;
         std::uint64_t helpers = 0;
         std::uint64_t state_calls = 0;
+        bool pair_append = false;
+        bool reference_append = false;
         for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
             const auto* ir = native_ir(cache, function);
             if (ir == nullptr) continue;
@@ -1558,6 +1560,11 @@ NEURA_TEST(tier3, aggregate_components_are_inline_heap_accesses_in_native_progra
                 // A component access names its component in `aux`.
                 loads += in.op == t3::Op::LoadElement && in.aux != t3::none;
                 stores += in.op == t3::Op::StoreElement && in.aux != t3::none;
+                if (in.op == t3::Op::Append && in.count > 2) {
+                    check_equal(in.imm, std::uint64_t{8}, "the aggregate uses full-width words");
+                    pair_append |= in.count == 3;
+                    reference_append |= in.count == 4 && (in.flags & t3::RefWrite) != 0;
+                }
                 helpers += in.op == t3::Op::Helper && in.aux < ir->exits.size() &&
                            (ir->exits[in.aux]->operation == nvr::StateOp::AppendElement ||
                             ir->exits[in.aux]->operation == nvr::StateOp::RemoveElement ||
@@ -1570,7 +1577,9 @@ NEURA_TEST(tier3, aggregate_components_are_inline_heap_accesses_in_native_progra
         }
         check(loads > 0 && stores > 0, "components are loaded and stored inline: " + std::to_string(loads) + " loads, " +
                                            std::to_string(stores) + " stores");
-        check(helpers > 0, "collections of aggregates are built and changed by helpers");
+        check(helpers > 0, "some aggregate operations remain on the helper path");
+        check(pair_append, "the two-word append has an inline path");
+        check(reference_append, "a reference in the middle of a three-word append requires the write barrier");
         check_equal(state_calls, std::uint64_t{0}, "no component access is a reference state call");
     }
     {

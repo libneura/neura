@@ -441,6 +441,37 @@ NEURA_TEST(tier3, a_value_wider_than_a_narrow_collection_widens_it_and_the_widen
     in_each_mode([&] { a_value_wider_than_a_narrow_collection_widens_it_and_the_widened_storage_is_read_inline(environment); });
 }
 
+NEURA_TEST(tier3, a_single_element_load_can_read_its_storage_width_from_the_owner) {
+    if (!jit::native::supported()) return;
+    for (const bool array : {false, true}) {
+        for (const bool widen : {false, true}) {
+            auto image = widening_image(array);
+            // A narrow store shares both reads with the subsequent load.
+            // A widening store invalidates them, leaving the load as the
+            // only user of the new data pointer and physical width.
+            auto& work = image.functions[1];
+            work.blocks.erase(work.blocks.begin() + 3);
+            if (!widen) image.constants[4].payload = {44, 0};
+            auto options = heap_options();
+            options.tier3 = nvm::TierOptions::Tier3::Native;
+            nvm::TierCache cache(image, options);
+            const auto reference = same_as_tier_0(image, cache, "single element", {});
+            check_equal(reference.result.status, widen ? 300 : 44, "stored word");
+            bool combined = false;
+            for (const auto* ir : native_functions(image, cache)) {
+                if (ir->function != 1) continue;
+                for (const auto& unit : jit::native::entry_units(*ir)) {
+                    const auto lowered = jit::native::lower(*ir, unit);
+                    for (const auto& step : lowered.steps) {
+                        combined |= step.kind == jit::native::Kind::LoadElement && step.from_entry;
+                    }
+                }
+            }
+            check_equal(combined, widen, "only the unshared reads are combined with the load");
+        }
+    }
+}
+
 // An object is fresh, and a store into it needs no write barrier, only until
 // the next safepoint (tier3_passes.cpp, elide_fresh_ref_writes): there a
 // collection can make it old. The compiler follows each new object with its

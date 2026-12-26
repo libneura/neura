@@ -1128,4 +1128,112 @@ NEURA_TEST(tier3, a_caller_in_a_chain_omits_only_what_its_own_callees_return_lea
     check(past != 0, "a caller has a needed slot after a result");
 }
 
+// An append, an allocation, a helper and a call write the frame from their
+// state and go on after their exit. Such a state omits a scalar that is dead
+// there too, unless something can read the frame before (a host request in a
+// callee). The limits stop the runs behind those steps, where tier 1 reads
+// the frame.
+NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_there) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "resumed-slots.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    nvm::TierCache cache(image, machine_options());
+    for (int i = 0; i < 3; ++i) compare(image, cache, "resumed", {}, serial);
+    const auto whole = run_at(image, 0, nullptr, {}, serial).result;
+    check(whole.completed, "the program completes");
+    for (const auto steps : limits_from(1, whole.steps + 1, 800)) {
+        compare(image, cache, "resumed with " + std::to_string(steps) + " steps", {}, [&](nvm::RunLimits& limits) {
+            serial(limits);
+            limits.max_steps = steps;
+        });
+    }
+    for (const auto cells : limits_from(1, whole.peak_heap_cells + 2, 400)) {
+        compare(image, cache, "resumed with " + std::to_string(cells) + " heap cells", {}, [&](nvm::RunLimits& limits) {
+            serial(limits);
+            limits.max_heap_cells = cells;
+        });
+    }
+    compare(image, cache, "resumed, concurrent", {}, [&](nvm::RunLimits& limits) {
+        serial(limits);
+        limits.gc = nvm::GCMode::Concurrent;
+    });
+    // A host request can end at its error block too, and shows the frame: at
+    // its block only a slot that its own step assigns is dead.
+    std::size_t shown = 0;
+    for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+        const t3::detail::FrameLiveness liveness(image, function);
+        const auto& blocks = image.functions[function].blocks;
+        for (std::uint32_t block = 0; block < blocks.size(); ++block) {
+            for (const auto& exit : blocks[block].exits) {
+                if (exit.kind != nvr::ExitKind::Host) continue;
+                check(liveness.observed(exit), "a host request shows the frame");
+                for (std::uint32_t slot = 0; slot < image.functions[function].frame_types.size(); ++slot) {
+                    if (std::ranges::any_of(exit.assignments, [&](const auto& a) { return a.slot == slot; })) continue;
+                    ++shown;
+                    check(!liveness.dead_scalar(block, slot), "slot " + std::to_string(slot) + " of function " +
+                                                                  std::to_string(function) + " is shown to the host");
+                }
+            }
+        }
+    }
+    check(shown != 0, "the program has host requests");
+    if (!machine_code_runs() || !t3::passes_enabled() || t3::verify_enabled() || nvm::tier_check_enabled() ||
+        nvm::tier_shadow_enabled() || std::getenv("NEURA_TIER3_TEST_FULL_FRAMES") != nullptr) {
+        return;
+    }
+    const auto refused = [&](const t3::Function& ir, std::string_view reason) {
+        return std::ranges::any_of(t3::verify(image, ir),
+                                   [&](const std::string& violation) { return violation.ends_with(reason); });
+    };
+    std::map<t3::Op, std::size_t> omitted;
+    std::size_t observed = 0;  // slots an observed call names although they are dead at its block and after it
+    std::size_t live = 0;      // slots dead at the block and live after the exit
+    for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+        const auto resolved = cache.program(function, std::uint64_t{1} << 40);
+        if (!resolved.region) continue;
+        for (const auto variant : {t3::Variant::SparseFrames, t3::Variant::ConcurrentSparse}) {
+            const auto* code = cache.native_code(*resolved.region, variant);
+            if (!code || !code->function_entry) continue;
+            const auto& ir = code->function_entry->ir;
+            const auto violations = t3::verify(image, ir);
+            check(violations.empty(), "function " + std::to_string(function) + ": " + (violations.empty() ? "" : violations.front()));
+            for (const auto& block : ir.blocks) {
+                for (const auto id : block.insts) {
+                    const auto& in = ir.insts[id];
+                    if (!t3::detail::resumes_after_exit(in)) continue;
+                    const auto& exit = *ir.exits[in.aux];
+                    const auto& state = ir.states[in.state];
+                    const t3::detail::FrameLiveness liveness(image, state.function);
+                    for (std::uint32_t slot = 0; slot < state.slots.size(); ++slot) {
+                        const auto label = "slot " + std::to_string(slot) + " of function " + std::to_string(state.function) +
+                                           " at block " + std::to_string(state.block);
+                        if (state.slots[slot].kind == t3::StateSlot::Kind::Dead) {
+                            check(!liveness.observed(exit) && liveness.dead_after(exit, slot), label + " is not needed");
+                            ++omitted[in.op];
+                            continue;
+                        }
+                        if (!liveness.dead_scalar(state.block, slot)) continue;
+                        const bool needed = !liveness.dead_after(exit, slot);
+                        if (!liveness.observed(exit) && !needed) continue;
+                        auto without = ir;
+                        without.states[in.state].slots[slot] = {t3::StateSlot::Kind::Dead, 0};
+                        without.states[in.state].flags[slot] = {};
+                        if (liveness.observed(exit)) {
+                            ++observed;
+                            check(refused(without, "omits a scalar needed at its frame continuation"), label + " can be observed");
+                        } else {
+                            ++live;
+                            check(refused(without, "omits a scalar needed after its exit"), label + " is live after the exit");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (const auto op : {t3::Op::Append, t3::Op::AllocObject, t3::Op::Call}) {
+        check(omitted[op] != 0, "an op " + std::to_string(static_cast<int>(op)) + " omits a slot");
+    }
+    check(observed != 0, "an observed call names a slot that is dead at its block");
+    check(live != 0, "a step names a slot that only its continuation needs");
+}
+
 } // namespace neura::testing

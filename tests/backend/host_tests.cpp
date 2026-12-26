@@ -264,7 +264,12 @@ NEURA_TEST(host, application_answers_replace_the_answer_before) {
         std::uint32_t respond(std::uint32_t, const nvm::HeaderPairs&, std::string_view, bool) override { return 0; }
         std::uint32_t write_body(std::string_view) override { return 0; }
         std::uint32_t close_body() override { return 0; }
-        std::optional<std::string> config(std::string_view) override { return std::nullopt; }
+        std::optional<std::string> config(std::string_view key) override {
+            if (key == "long") return std::string(100, 'x');
+            if (key == "empty") return std::string();
+            if (key == "invalid") return std::string("\xff");
+            return std::nullopt;
+        }
         std::uint32_t session(nvm::SessionOperation, std::string_view, std::string_view, std::string&) override { return 0; }
         void log(std::uint32_t, std::string_view, const nvm::HeaderPairs&) override {}
         std::uint32_t metric(std::string_view, std::uint32_t, std::int64_t) override { return 0; }
@@ -292,6 +297,15 @@ NEURA_TEST(host, application_answers_replace_the_answer_before) {
     // From an answer in which everything is set, as no service gives it.
     HostCompletion dirty = HostCompletion::terminate(3);
     dirty.value = {9, "old", {bytes("older"), i32(4)}};
+    auto config = dirty;
+    for (const std::string key : {"long", "missing", "empty", "invalid", "long", "empty"}) {
+        answered("neura.app.config", text(key), config, key != "invalid", "config " + key);
+        if (config.success) {
+            check_equal(config.value.elements.at(0).bits, std::uint64_t{key != "missing"}, "config present");
+            check_equal(config.value.elements.at(1).bytes, key == "long" ? std::string(100, 'x') : std::string(),
+                        "config contents");
+        }
+    }
     nvm::ServerRequest assigned;
     assigned.headers = {{"a", "1"}, {"b", ""}};
     auto kept = dirty;

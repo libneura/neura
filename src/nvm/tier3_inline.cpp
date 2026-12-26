@@ -12,8 +12,9 @@
 //   after it; the caller goes on at the call's resume block.
 // - The Budget at the callee's entry block disappears unless a loop comes
 //   back to it. The Budget at the caller's resume block disappears as well
-//   unless a loop comes back to it or a call that is not inlined returns
-//   there: an entry of the program at that block checks it on its own edge,
+//   unless a loop comes back to it, an uninlined call returns there or
+//   the callee contains a TextRun. Otherwise an entry of the program at
+//   that block checks it on its own edge,
 //   with the state the block's entry had on that edge. The Budgets before
 //   them cover the inlined blocks once the lengths are recomputed, and C
 //   counts every inlined block as the reference does.
@@ -1186,7 +1187,11 @@ private:
                     return f.blocks[q].succs.size() == 1 && call_site(f, q).has_value();
                 });
             });
-        if (!after_call && starts_with_budget(f, resume) && !on_open_cycle(f, resume)) {
+        // A TextRun has to fit its turns plus the rest of its run into
+        // one request clock interval. Keep the caller's work after the
+        // copy out of that test, even when the callee is inlined.
+        const bool copies = std::ranges::any_of(g.insts, [](const Inst& in) { return in.op == Op::TextRun; });
+        if (!after_call && !copies && starts_with_budget(f, resume) && !on_open_cycle(f, resume)) {
             const auto budget = first_non_phi(f, resume);
             for (std::uint32_t k = 0; k < f.blocks[resume].preds.size(); ++k) {
                 const auto p = f.blocks[resume].preds[k];

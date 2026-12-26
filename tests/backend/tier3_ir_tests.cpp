@@ -746,6 +746,23 @@ NEURA_TEST(tier3, a_slot_assigned_its_entry_value_after_a_write_back_is_written_
     expect_rejected(image, compact, "V3", "a live slot's flag unchanged after a write", [&](t3::Function& broken) {
         broken.states[broken.insts[deopt.id].state].slots[1] = ir.states[ir.insts[deopt.id].state].slots[1];
     });
+    // Only a dead slot may leave its written flag. Here the write-back sets the
+    // flag alone, so the word may stay unchanged, and the flag may not.
+    auto flag_alone = ir;
+    const auto back = locate(flag_alone, [](const t3::Inst& in) { return in.op == t3::Op::WriteBack; });
+    check(back.found(), "the program writes the frame back");
+    auto& stored = flag_alone.states[flag_alone.insts[back.id].state];
+    auto& last = flag_alone.states[flag_alone.insts[deopt.id].state];
+    check(stored.flags[1].kind != t3::StateFlag::Kind::Unchanged && last.flags[1].kind != t3::StateFlag::Kind::Unchanged,
+          "both states name the flag");
+    stored.slots[1] = {};
+    last.slots[1] = {};
+    const auto accepted = t3::verify(image, flag_alone);
+    check(accepted.empty(), "a named flag of an unchanged slot: " + (accepted.empty() ? "" : accepted.front()));
+    last.flags[1] = {};
+    const auto violations = t3::verify(image, flag_alone);
+    check(violations.size() == 1 && violations.front().ends_with("leaves the flag of slot 1 unchanged after it was written"),
+          "an unchanged slot's flag unchanged after a write: " + (violations.empty() ? "accepted" : violations.front()));
 }
 
 NEURA_TEST(tier3, a_leave_is_preceded_by_a_write_back_of_the_frame_it_leaves) {

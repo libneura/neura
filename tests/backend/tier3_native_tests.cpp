@@ -978,8 +978,10 @@ NEURA_TEST(tier3, a_slot_the_step_of_an_inlined_call_writes_is_kept_for_the_call
 
     // The states themselves: some caller has such a slot, and each one names it.
     // Runs under the verifier keep full frames (Execution::allow_sparse_frames),
-    // so the verifier sees states without the dead slots only here.
+    // so the verifier sees states without the dead slots only here. It rejects
+    // a state that omits such a slot.
     std::size_t written = 0;
+    std::size_t rejected = 0;
     nvm::TierCache cache(image, machine_options());
     compare(image, cache, "formed", arguments, [](nvm::RunLimits& limits) { limits.profile = false; });
     if (!machine_code_runs() || !t3::passes_enabled() || t3::verify_enabled() || nvm::tier_check_enabled() ||
@@ -1010,11 +1012,19 @@ NEURA_TEST(tier3, a_slot_the_step_of_an_inlined_call_writes_is_kept_for_the_call
                     check(caller.slots[slot].kind != t3::StateSlot::Kind::Dead,
                           "function " + std::to_string(caller.function) + " keeps slot " + std::to_string(slot) +
                               " over the call in block " + std::to_string(caller.block));
+                    if (rejected != 0) continue;
+                    auto broken = ir;
+                    broken.states[child.caller].slots[slot] = {t3::StateSlot::Kind::Dead, 0};
+                    broken.states[child.caller].flags[slot] = {};
+                    for (const auto& violation : t3::verify(image, broken)) {
+                        if (violation.ends_with("omits a caller's scalar that is needed where its callee returns")) ++rejected;
+                    }
                 }
             }
         }
     }
     check(written != 0, "a caller has a slot that is dead at the call and live after it");
+    check(rejected != 0, "the verifier rejects a state without such a slot");
 }
 
 } // namespace neura::testing

@@ -1079,6 +1079,7 @@ private:
         // The chain, innermost first.
         std::uint32_t depth = 0;
         std::uint32_t s = in.state;
+        const FrameState* callee = nullptr;
         bool good = true;
         while (s != none) {
             if (s >= f_.states.size() || ++depth > 64) {
@@ -1113,6 +1114,18 @@ private:
                         fail("V3", at(id) + " omits a scalar needed at its frame continuation");
                         good = false;
                     }
+                    // A caller goes on where its callee returns, after the
+                    // assignments of the call's own step, which its block's
+                    // liveness counts as made (prune_dead_frame_slots).
+                    if (callee != nullptr) {
+                        const auto words = 1 + image_.functions[callee->function].more_results.size();
+                        const bool result = callee->return_slot != none && r >= callee->return_slot &&
+                                            r - callee->return_slot < words;
+                        if (!result && !it->second.dead_scalar(callee->return_block, r)) {
+                            fail("V3", at(id) + " omits a caller's scalar that is needed where its callee returns");
+                            good = false;
+                        }
+                    }
                 }
                 if (slot.kind != StateSlot::Kind::Value) continue;
                 const auto v = static_cast<std::uint32_t>(slot.value);
@@ -1144,6 +1157,7 @@ private:
                                     "return slot and block");
                 good = false;
             }
+            callee = &state;
             s = state.caller;
         }
         if (good && depth > f_.max_inline_depth + 1) {

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cstdlib>
 #include <limits>
 #include <numeric>
 #include <optional>
@@ -1243,14 +1244,13 @@ private:
                                          [&](std::size_t v) { return !fixed[v]; });
             s.keyed.emplace_back(it == term_variables[k].end() ? variables.size() : root(*it), k);
         }
-        std::stable_sort(s.keyed.begin(), s.keyed.end(),
-                         [](const auto& x, const auto& y) { return x.first < y.first; });
+        // At depth zero the term indices are consecutive. Sorting by
+        // (root, index) preserves their order within each recursive group.
+        std::sort(s.keyed.begin(), s.keyed.end());
         // The free variables by root, ascending within a root.
         s.members.clear();
-        std::sort(s.touched.begin(), s.touched.end());
         for (const auto v : s.touched) s.members.emplace_back(root(v), v);
-        std::stable_sort(s.members.begin(), s.members.end(),
-                         [](const auto& x, const auto& y) { return x.first < y.first; });
+        std::sort(s.members.begin(), s.members.end());
         Interval total{0, 0};
         std::size_t member = 0;
         for (std::size_t begin = 0; begin < s.keyed.size();) {
@@ -1311,18 +1311,95 @@ private:
         return total;
     }
 
+    // A full advice cut of eight bits has 256 assignments. Evaluate
+    // them in parallel, one column per wire, in the same order as the
+    // scalar odometer. Bound every product and partial sum before the
+    // narrow arithmetic. On any miss nothing has been charged or written
+    // to values_, so the checked evaluator can take the original cut.
+    using Column = std::array<std::int16_t, 256>;
+    std::optional<Interval> bit_range(const nvr::Node& top, const std::vector<std::size_t>& terms,
+                                      const std::vector<std::size_t>& free, const std::vector<Variable>& variables) {
+        // Bound the extra scratch to 64 node columns and the final sum.
+        std::array<std::int32_t, 64> bounds;
+        if (needed_.size() > bounds.size()) return std::nullopt;
+        for (const auto v : free) {
+            if (variables[v].lo != 0 || variables[v].hi != 1) return std::nullopt;
+        }
+        static constexpr auto bits = [] {
+            std::array<Column, 8> result{};
+            for (std::size_t i = 0; i < result.size(); ++i) {
+                for (std::size_t j = 0; j < 256; ++j) result[i][j] = (j >> i) & 1;
+            }
+            return result;
+        }();
+        const auto count = needed_.size();
+        if (columns_.size() <= count) columns_.resize(count + 1);
+        // Absolute values of a source, weight and preceding sum are at
+        // most 32767, so the next bound itself fits in signed 32 bits.
+        constexpr auto max = std::numeric_limits<std::int16_t>::max();
+        for (std::size_t i = 0; i <= count; ++i) {
+            auto& sums = columns_[i];
+            const auto bias = i == count ? 0 : node(needed_[i]).bias;
+            if (bias < -max || bias > max) return std::nullopt;
+            auto bound = std::abs(static_cast<std::int32_t>(bias));
+            sums.fill(static_cast<std::int16_t>(bias));
+            const auto add = [&](const nvr::Edge& edge) {
+                if (edge.weight < -max || edge.weight > max) return false;
+                const auto w = static_cast<std::int32_t>(edge.weight);
+                const auto p = needed_position_[edge.source];
+                const auto f = free_index_[edge.source];
+                if (p < 0 && f < 0) {
+                    const auto value = values_[edge.source];
+                    if (value < -max || value > max) return false;
+                    const auto term = static_cast<std::int32_t>(value) * w;
+                    bound += std::abs(term);
+                    if (bound > max) return false;
+                    for (auto& sum : sums) sum = static_cast<std::int16_t>(sum + term);
+                } else {
+                    // Graph order puts a needed source before its user.
+                    const auto index = static_cast<std::size_t>(p < 0 ? f : p);
+                    bound += std::abs(w) * (p < 0 ? 1 : bounds[index]);
+                    if (bound > max) return false;
+                    const auto& input = p < 0 ? bits[index] : columns_[index];
+                    for (std::size_t j = 0; j < 256; ++j) {
+                        sums[j] = static_cast<std::int16_t>(sums[j] + input[j] * w);
+                    }
+                }
+                return true;
+            };
+            if (i == count) {
+                for (const auto k : terms) {
+                    if (!add(top.edges[k])) return std::nullopt;
+                }
+                const auto lo = *std::min_element(sums.begin(), sums.end());
+                const auto hi = *std::max_element(sums.begin(), sums.end());
+                return Interval{lo, hi};
+            }
+            const auto& n = node(needed_[i]);
+            for (const auto& edge : n.edges) {
+                if (!add(edge)) return std::nullopt;
+            }
+            if (n.activation == nvr::Activation::Relu) {
+                for (auto& sum : sums) sum = std::max<std::int16_t>(sum, 0);
+            }
+            bounds[i] = bound;
+        }
+        return std::nullopt;
+    }
+
     // The range of the sum of `terms` over every assignment of `free`, with
     // other variables at their current values. The nodes between are those
     // of range()'s cone (cone_marks_ 2) that the terms read.
     //
     // Each assignment costs the work of evaluating every such node, as
     // charged to work_, which bounds this range() call and so decides what
-    // it finds. The evaluation itself is incremental: the free variables
+    // it finds. The scalar evaluation is incremental: the free variables
     // advance as an odometer, the first fastest, and after the first
     // assignment only the nodes that depend on a variable that changed are
     // evaluated again; every other node keeps the value it had, which is
     // the value evaluating it again would give, without overflow. The
-    // caller's work (budget_) is charged for the nodes evaluated.
+    // caller's work (budget_) is charged for these scalar evaluations,
+    // even when bit_range evaluates a column of assignments at once.
     //
     // Results are kept by a key that states the whole computation with the
     // wires renamed, so that isomorphic gadget instances (the cells of a
@@ -1445,6 +1522,19 @@ private:
                 } else if (const auto f = free_index_[edge.source]; f >= 0) {
                     level[i] = std::min(level[i], static_cast<std::size_t>(f));
                 }
+            }
+        }
+        // The scalar odometer visits a node of level i once per
+        // 2^i assignments, including the first. Retain both work accounts.
+        if (assignments == 256 && variables_free == 8 && work_ >= assignments * per_assignment &&
+            (!budget_ || *budget_ >= assignments * per_assignment)) {
+            if (const auto result = bit_range(top, terms, free, variables)) {
+                work_ -= assignments * per_assignment;
+                if (budget_) {
+                    *budget_ -= assignments;
+                    for (const auto i : level) *budget_ -= assignments >> i;
+                }
+                return keep(result);
             }
         }
         if (changed_.size() < variables_free) changed_.resize(variables_free);
@@ -1585,6 +1675,7 @@ private:
     std::vector<std::int32_t> needed_position_;
     std::vector<std::int64_t> key_;
     std::vector<std::size_t> level_;
+    std::vector<Column> columns_;
     std::vector<std::vector<std::uint32_t>> changed_;
     std::vector<std::uint32_t> all_;
     std::vector<std::int32_t> other_index_;

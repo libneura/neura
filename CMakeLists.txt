@@ -4533,6 +4533,10 @@ if(BUILD_TESTING AND NEURA_SDK)
     set_tests_properties(backend-tier2-portable-fallback PROPERTIES TIMEOUT 120)
     # These fixtures require x86-64 native Tier 3.
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND neura_host_arch STREQUAL "x86_64")
+        # The poll count at a frame limit shows only beside the shadow of NEURA_TIER_CHECK=2.
+        add_test(NAME backend-tier3-tasks-shadow COMMAND neura_backend_tests tier3_tasks "${CMAKE_CURRENT_SOURCE_DIR}"
+            tasks_in_native_code_charge_every_frame_at_every_heap_and_frame_limit)
+        set_tests_properties(backend-tier3-tasks-shadow PROPERTIES TIMEOUT 300 ENVIRONMENT NEURA_TIER_CHECK=2)
         add_test(NAME backend-tier3-native-profile COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/native-profile.py"
             "$<TARGET_FILE:neura>" "$<TARGET_FILE:neura-run>")

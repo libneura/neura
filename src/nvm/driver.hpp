@@ -141,6 +141,8 @@ private:
     IoBackend backend_;
     std::map<std::uint64_t, Entry> entries_;
     std::vector<BackgroundWork*> background_;
+    struct SourceCheck;
+    std::unique_ptr<SourceCheck> source_check_;
     // The real time before which service() runs only work whose wake-up has come.
     std::chrono::steady_clock::time_point service_floor_{};
 #ifdef __linux__

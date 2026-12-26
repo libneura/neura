@@ -11,6 +11,11 @@
 #include <cstdint>
 #include <cstring>
 #include <unistd.h>
+#ifdef __linux__
+#include <atomic>
+#include <new>
+#include <sys/mman.h>
+#endif
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
@@ -27,6 +32,43 @@ process_id current_process_id() noexcept {
     return static_cast<process_id>(::getpid());
 #endif
 }
+
+#ifdef __linux__
+namespace {
+
+using Remembered = std::atomic<process_id>;
+Remembered cannot_remember{0}; // Stands for the page where there is none.
+
+// A page that is all zeros in a fork child (MADV_WIPEONFORK, Linux 4.14).
+Remembered& remembered_page() noexcept {
+    static std::atomic<Remembered*> page{nullptr};
+    if (auto* made = page.load(std::memory_order_acquire)) return *made;
+    const auto size = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+    auto* made = &cannot_remember;
+    void* memory = ::mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (memory != MAP_FAILED) {
+        if (::madvise(memory, size, MADV_WIPEONFORK) == 0) made = new (memory) Remembered(0);
+        else ::munmap(memory, size);
+    }
+    Remembered* other = nullptr;
+    if (page.compare_exchange_strong(other, made, std::memory_order_acq_rel)) return *made;
+    if (made != &cannot_remember) ::munmap(memory, size);
+    return *other;
+}
+
+} // namespace
+
+process_id remembered_process_id() noexcept {
+    auto& page = remembered_page();
+    if (&page == &cannot_remember) return current_process_id();
+    if (const auto known = page.load(std::memory_order_relaxed)) return known;
+    const auto now = current_process_id();
+    page.store(now, std::memory_order_relaxed);
+    return now;
+}
+#else
+process_id remembered_process_id() noexcept { return current_process_id(); }
+#endif
 
 std::string_view executable_suffix() noexcept {
 #ifdef _WIN32

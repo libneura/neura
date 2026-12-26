@@ -320,7 +320,8 @@ private:
     // Inlines what the rules allow into `f`, at `level` below the root, with
     // the functions of `chain` (f's included) above it. Returns f's size
     // after its own inlining, starting from `own`.
-    Size inline_into(Function& f, std::vector<std::uint32_t>& chain, std::uint32_t level, Size own) {
+    Size inline_into(Function& f, std::vector<std::uint32_t>& chain, std::uint32_t level, Size own,
+                     std::span<const std::uint32_t> cold_blocks = {}) {
         // The blocks that are exits of a Dispatch, and the Dispatch blocks.
         std::vector<std::uint8_t> dispatch_exit(f.blocks.size(), 0);
         std::vector<std::uint32_t> dispatches;
@@ -485,7 +486,7 @@ private:
             // It threads K from every entry through phis, budgets, frame
             // states, calls and their reloads. The underlying CFG is identical.
             auto rebuilt = level == 0 ? build(image_, *f.region, false, f.variant, true)
-                                      : build_inline_callee(image_, *f.region, variant_, true);
+                                      : build_inline_callee(image_, *f.region, variant_, true, cold_blocks);
             if (!rebuilt.program) {
                 refuse("caller kernel counter could not be lowered");
                 total_ = initial_total;
@@ -688,7 +689,25 @@ private:
         const auto [found, inserted] = prepared_.try_emplace(std::move(key));
         auto& prepared = found->second;
         if (inserted) {
-            auto built = build_inline_callee(image_, *program, variant_);
+            // Outline only direct calls on a side path of a loop-free
+            // callee. Preserve that choice if the kernel counter forces
+            // a second SSA build. The checkpoint precedes the call's
+            // assignments, counter update and poll.
+            std::vector<std::uint32_t> cold_blocks;
+            if (level == 1 && std::ranges::none_of(program->entries, [](const auto& e) { return e.loop_header; })) {
+                for (const auto& op : program->code) {
+                    if (op.code != tier2::Code::Call || op.a == function || op.a >= image_.functions.size() ||
+                        op.block >= image_.functions[function].blocks.size()) continue;
+                    const auto& exits = image_.functions[function].blocks[op.block].exits;
+                    if (std::ranges::all_of(exits, [&](const auto& exit) {
+                            return exit.kind == nvr::ExitKind::Trap ||
+                                   (exit.kind == nvr::ExitKind::Call && exit.target == op.a);
+                        }) && source_.program(op.a, function).cold) {
+                        cold_blocks.push_back(op.block);
+                    }
+                }
+            }
+            auto built = build_inline_callee(image_, *program, variant_, false, cold_blocks);
             if (!built.program) {
                 prepared.refusal = "callee could not be lowered";
             } else {
@@ -696,7 +715,7 @@ private:
                 restrict_to_function_entry(ir);
                 const bool outlines_helper = ir.outlined_helper_exits != 0;
                 chain.push_back(function);
-                auto own = inline_into(ir, chain, level, base);
+                auto own = inline_into(ir, chain, level, base, cold_blocks);
                 chain.pop_back();
                 if (!found_program.settled) own.open = own.ops;
                 prepared.refusal = inlining_refusal(ir, own);
@@ -707,7 +726,13 @@ private:
                 if (!prepared.refusal) {
                     detail::remove_unreachable(ir);
                     detail::compact(ir);
-                    prepared.callee = Callee{std::make_shared<const Function>(std::move(ir)), own, outlines_helper};
+                    if (!cold_blocks.empty() && std::ranges::none_of(ir.insts, [](const Inst& in) {
+                            return in.op == Op::Return;
+                        })) {
+                        prepared.refusal = "no return without an outlined call";
+                    } else {
+                        prepared.callee = Callee{std::make_shared<const Function>(std::move(ir)), own, outlines_helper};
+                    }
                 }
             }
         }

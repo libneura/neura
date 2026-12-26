@@ -1847,12 +1847,12 @@ void test_memory_of_batches(Fixture& f) {
     const auto padded = [](const std::string& statement, std::size_t bytes) {
         return statement + " /* " + std::string(bytes, 'x') + " */";
     };
-    // In MiB, for the whole batch above what it takes, with room for a busy
-    // machine. The address sanitizer's malloc needs more for the same blocks.
+    // In MiB, for the whole batch a little above what it takes, so that an answer
+    // left unread is seen. The address sanitizer's malloc needs more.
 #ifdef NEURA_LEASE_TESTS_ASAN
     constexpr long large = 70, small = 100, added = 10;
 #else
-    constexpr long large = 44, small = 60, added = 5;
+    constexpr long large = 32, small = 60, added = 5;
 #endif
     struct Batch {
         std::string name;

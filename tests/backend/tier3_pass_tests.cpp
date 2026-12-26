@@ -3903,6 +3903,108 @@ NEURA_TEST(tier3, a_test_of_the_other_kind_or_with_another_reader_or_a_check_sta
     }
 }
 
+NEURA_TEST(tier3, two_tests_of_a_range_become_one_for_every_value_and_bound) {
+    // 8-bit values, each comparison with the constant on either side, bounds at and next to the ends of the type and
+    // of each other. A range that holds nothing or has no end stays two tests.
+    constexpr Opcode orders[] = {Opcode::Less, Opcode::LessEqual, Opcode::Greater, Opcode::GreaterEqual};
+    constexpr std::uint64_t bounds[] = {0, 1, 48, 57, 58, 126, 127, 128, 129, 254, 255};
+    std::size_t joined = 0;
+    std::size_t kept = 0;
+    for (const bool is_signed : {false, true}) {
+        for (const auto kind : {Opcode::Or, Opcode::And}) {
+            for (unsigned shape = 0; shape < 64; ++shape) {
+                for (const auto low : bounds) {
+                    for (const auto high : bounds) {
+                        Ir ir(1, 8);
+                        const auto head = ir.block(1);
+                        const auto yes = ir.block(2);
+                        const auto no = ir.block(3);
+                        const auto entry = ir.entry(1, head);
+                        const auto value = entry.slot[0];
+                        const auto compare = [&](unsigned form, std::uint64_t with) {
+                            const auto c = ir.konst(head, with);
+                            const auto op = orders[form & 3U];
+                            return form >= 4 ? ir.lift(head, op, is_signed, c, value) : ir.lift(head, op, is_signed, value, c);
+                        };
+                        const auto x = compare(shape & 7U, low);
+                        const auto y = compare(shape >> 3U, high);
+                        const auto test = ir.lift(head, kind, false, x, y, false, t3::none, 0, 1);
+                        ir.branch(head, test, yes, no);
+                        ir.deopt(yes, entry.counter, ir.state(2, entry.counter));
+                        ir.deopt(no, entry.counter, ir.state(3, entry.counter));
+                        ir.finish();
+                        const auto outcomes = [&] {
+                            std::vector<bool> result;
+                            for (std::uint64_t v = 0; v < 256; ++v) {
+                                const std::function<std::uint64_t(std::uint32_t)> read = [&](std::uint32_t id) {
+                                    if (id == value) return v;
+                                    const auto& in = ir.f.insts[id];
+                                    if (in.op == t3::Op::Const) return in.imm;
+                                    check(in.op == t3::Op::Lift, "only lifted operations make a test");
+                                    bool failed = false;
+                                    const auto r = lift::evaluate(in.lifted, read(in.operands[0]), read(in.operands[1]), failed);
+                                    check(!failed, "nothing in a test fails");
+                                    return r;
+                                };
+                                result.push_back((read(ir.f.insts[ir.f.blocks[head].insts.back()].operands[0]) & 1U) != 0);
+                            }
+                            return result;
+                        };
+                        const auto before = outcomes();
+                        const bool changed = d3::join_ranges(ir.f, ir.counts);
+                        const auto label = "kind " + std::to_string(static_cast<int>(kind)) + " shape " + std::to_string(shape) +
+                                           " bounds " + std::to_string(low) + ", " + std::to_string(high);
+                        check_equal(changed, ir.count_of("join.range") == 1, label + ": counted");
+                        if (!changed) {
+                            ++kept;
+                            continue;
+                        }
+                        ++joined;
+                        ir.finish();
+                        ir.expect_valid(label);
+                        check(ir.block_of(x) == t3::none && ir.block_of(y) == t3::none, label + ": the two tests are gone");
+                        check(outcomes() == before, label + ": the same outcome for every value");
+                    }
+                }
+            }
+        }
+    }
+    check(joined > 4000, "ranges are found: " + std::to_string(joined));
+    check(kept > 4000, "and what is none stays: " + std::to_string(kept));
+}
+
+NEURA_TEST(tier3, tests_of_two_values_or_with_another_reader_or_order_are_no_range) {
+    // 0: another value; 1: a signed and an unsigned order; 2: a part has another reader; 3: a frame state names one;
+    // 4: an exclusive or; 5: a comparison of a word wider than the width it compares; 6: comparisons of two widths;
+    // 7: 64-bit values, all of them outside; 8: a range.
+    for (const int kind : {0, 1, 2, 3, 4, 5, 6, 7, 8}) {
+        Ir ir(2, kind == 7 ? 64 : 32);
+        const auto head = ir.block(1);
+        const auto yes = ir.block(2);
+        const auto no = ir.block(3);
+        const auto entry = ir.entry(1, head);
+        const unsigned width = kind == 5 ? 16 : kind == 7 ? 64 : 32;
+        const unsigned second = kind == 6 ? 64 : width;
+        const auto x = kind == 7 ? ir.lift(head, Opcode::LessEqual, false, entry.slot[0], ir.konst(head, ~std::uint64_t{0}))
+                                 : ir.lift(head, Opcode::Less, true, entry.slot[0], ir.konst(head, 48, width), false, t3::none, width);
+        const auto y = ir.lift(head, Opcode::Greater, kind != 1 && kind != 7, entry.slot[kind == 0 ? 1 : 0],
+                               ir.konst(head, 57, second), false, t3::none, second);
+        const auto test = ir.lift(head, kind == 4 ? Opcode::BitXor : Opcode::Or, false, x, y, false, t3::none, 1);
+        ir.branch(head, test, yes, no);
+        if (kind == 2) ir.branch(yes, ir.lift(yes, Opcode::Not, false, y, t3::none, false, t3::none, 1), no, no);
+        else ir.jump(yes, no);
+        const auto state = ir.state(3, entry.counter);
+        if (kind == 3) ir.f.states[state].flags[0] = {t3::StateFlag::Kind::Value, y};
+        ir.deopt(no, entry.counter, state);
+        ir.finish();
+        const auto label = "case " + std::to_string(kind);
+        ir.expect_valid(label + " before");
+        check_equal(d3::join_ranges(ir.f, ir.counts), kind == 8, label);
+        ir.finish();
+        ir.expect_valid(label + " after");
+    }
+}
+
 NEURA_TEST(tier3, programs_whose_paths_decide_later_branches_match_tier_0_at_every_step_limit) {
     if (!programs_run() || !t3::passes_enabled()) return;
     const auto image = build_program({backend_dir(environment) / "tier3" / "branch-threading.nra"});
@@ -3913,6 +4015,7 @@ NEURA_TEST(tier3, programs_whose_paths_decide_later_branches_match_tier_0_at_eve
         run_captured(image, limits_at(2, &cache), std::nullopt, {"both", "9"});
         run_captured(image, limits_at(2, &cache), std::nullopt, {"digits", "9"});
         run_captured(image, limits_at(2, &cache), std::nullopt, {"ends", "9"});
+        run_captured(image, limits_at(2, &cache), std::nullopt, {"ranges", "9"});
         for (auto& built : build_all(image, cache)) {
             if (!built.result.program) continue;
             auto& ir = built.result.program->ir;
@@ -3920,11 +4023,11 @@ NEURA_TEST(tier3, programs_whose_paths_decide_later_branches_match_tier_0_at_eve
             for (const auto& [name, count] : ir.pass_counts) total[name] += count;
         }
     }
-    for (const auto* name : {"thread.branch", "imply.test", "merge.block", "split.test"}) {
+    for (const auto* name : {"thread.branch", "imply.test", "merge.block", "join.range", "split.test"}) {
         check(total[name] > 0, std::string("the passes did `") + name + "`");
     }
     for (const auto after : {1U, 7U}) {
-        for (const auto* mode : {"both", "either", "order", "digits", "ends", "fail"}) {
+        for (const auto* mode : {"both", "either", "order", "digits", "ends", "ranges", "fail"}) {
             nvm::TierCache cache(image, native_options(after, true));
             const auto label = std::string(mode) + " after " + std::to_string(after);
             compare_with_tier_0(image, cache, label, {mode, "9"});

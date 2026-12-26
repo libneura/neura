@@ -161,6 +161,7 @@ bool invert_loops(Function& f, Counts& counts);
 // A branch on `x || y` or `x && y` made a branch on x and one on y
 // (tier3_rotate.cpp): after every pass that wants a loop's test in one block.
 bool split_tests(Function& f, Counts& counts);
+bool join_ranges(Function& f, Counts& counts);
 // The shift of a LoopBound whose loop runs at most `turn` blocks between two
 // arrivals at its head: the least s of at least 1 with 2^s >= turn.
 inline std::uint32_t chunk_shift(std::uint64_t turn) {

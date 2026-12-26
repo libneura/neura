@@ -1563,6 +1563,7 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
         copy_phis(f, counts);
         remove_dead(f, counts);
     }
+    if (join_ranges(f, counts)) run("range tests", [] {});
     if (split_tests(f, counts)) run("split tests", [] {});
     run("checkpoint lengths", [&] { compute_budgets(f); });
     f.pass_counts = std::move(counts);

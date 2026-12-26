@@ -885,11 +885,22 @@ NEURA_TEST(tier3, a_guarded_append_run_inlines_its_short_arm_and_replays_its_lon
         const auto* ir = native_ir(cache, caller);
         check(ir != nullptr, "the dispatch caller has a native program");
         if (ir != nullptr) {
-            const bool keeps_dispatch = std::any_of(ir->insts.begin(), ir->insts.end(), [&](const t3::Inst& inst) {
-                return inst.op == t3::Op::Dispatch && inst.origin_function == caller &&
-                       inst.imm < ir->dispatch_tables.size() && ir->dispatch_tables[inst.imm].exits.size() == 1;
-            });
-            check(keeps_dispatch, "the widened clone stays behind a monomorphic dispatch");
+            // Only the StringBuilder layout passes the receiver check in
+            // this image. That check also guards the inlined clone.
+            const auto layout = image.types[image.functions[caller].frame_types.front()].reference;
+            const auto guards_layout = [&](const t3::Inst& inst) {
+                if (inst.op != t3::Op::CheckKind || inst.origin_function != caller) return false;
+                const auto& test = ir->type_tests.at(inst.imm);
+                return !test.any_type && test.types.size() == 1 && test.types.front() == layout;
+            };
+            check(std::any_of(ir->insts.begin(), ir->insts.end(), guards_layout), "the caller guards the builder layout");
+            const auto& tables = ir->programs.front()->dispatch_tables;
+            check(std::any_of(tables.begin(), tables.end(), [&](const auto& table) {
+                return table.exits.size() == 1 && table.exits.front().first == layout;
+            }), "the original program dispatches on the builder layout");
+            check(std::none_of(ir->insts.begin(), ir->insts.end(), [&](const t3::Inst& inst) {
+                return inst.origin_function == caller && (inst.op == t3::Op::LoadTag || inst.op == t3::Op::Dispatch);
+            }), "the caller does not reload and dispatch on the same tag");
             check(ir->outlined_helper_exits > 0, "the caller contains an outlined helper");
             const auto has_arm = [&](t3::Op op, bool resumes_in_append) {
                 return std::any_of(ir->insts.begin(), ir->insts.end(), [&](const t3::Inst& inst) {

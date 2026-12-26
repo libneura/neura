@@ -59,10 +59,13 @@ with tempfile.TemporaryDirectory() as directory:
             raise AssertionError(f"{name} did not execute outside the call budget in native code")
 
     text = "abcà♢éФζ" * 1000
+    stride = ["24577", "0", "3", "24576"]
     for name, args, feature in (
         ("byte-reduction", [text], b"byte reduction"),
         ("byte-reduction-dependent", [text], None),
         ("byte-reduction-history", [text], None),
+        ("strided-fill", stride, b"strided fill"),
+        ("strided-dependent", stride, None),
         ("recurrence", ["0"], b"scalar suffix table"),
         ("recurrence-dependent", ["0"], None),
         ("recursive-read", ["300"], b"read-only recursion"),
@@ -75,7 +78,7 @@ with tempfile.TemporaryDirectory() as directory:
             compare(image, args, ["--max-steps", str(limit)])
         if "--check-paths" in sys.argv:
             dump = run(image, args, 2, NEURA_TIER_DUMP="1")[2]
-            for marker in (b"scalar suffix table", b"read-only recursion", b"zero constructor", b"byte reduction"):
+            for marker in (b"scalar suffix table", b"read-only recursion", b"zero constructor", b"byte reduction", b"strided fill"):
                 if (marker in dump) != (feature == marker):
                     raise AssertionError((name, marker, feature))
         if name == "byte-reduction":
@@ -88,6 +91,16 @@ with tempfile.TemporaryDirectory() as directory:
         if name in ("byte-reduction-dependent", "byte-reduction-history"):
             for length in (9, 10, 17, 25):
                 compare(image, [(ALPHABET * 2)[:length]])
+        if name == "strided-fill":
+            # Consecutive budgets stop at the test, write and increment.
+            for limit in (84001, 84002, 84003):
+                compare(image, args, ["--max-steps", str(limit)], trap=b"step limit")
+            for count in (0, 1, 8, 9, 17):
+                compare(image, ["128", "2", "5", str(5 * count)])
+            compare(image, ["8192", "0", "0", "8191"], ["--max-steps", "41000"], trap=b"step limit")
+            compare(image, ["8192", "8191", "-1", "8191"], trap=b"bounds")
+            compare(image, ["8192", "0", "1", "8192"], trap=b"bounds")
+            compare(image, ["8192", "1", "2147483647", "8191"])
         if name == "recurrence":
             compare(image, ["1"], trap=b"arithmetic")
         if name == "recursive-read":

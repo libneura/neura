@@ -288,8 +288,8 @@ public:
             if (memo_ && b == memo_->exit) memo_exit(*memo_);
             pending_ = pending_in[b];
 #if defined(__linux__) && defined(__x86_64__) && !defined(NEURA_TEST_FRAME_HOOKS)
-            if (block.preds.size() == 2 && pending_ == 0 && !probe_ && !memo_ && t3::inline_overwrites(f_.variant) &&
-                !t3::task_variant(f_.variant)) byte_reduction(b);
+            if (pending_ == 0 && !probe_ && !memo_ && t3::inline_overwrites(f_.variant) &&
+                !t3::task_variant(f_.variant)) grouped_loop(b);
 #endif
             // The moves of an edge from a block with several successors.
             if (block.preds.size() == 1 && blocks[block.preds[0]].succs.size() > 1) {
@@ -933,6 +933,195 @@ private:
         pending_ = 0;
     }
 
+    // A short, straight-line loop with one back edge, one Budget and
+    // one counted test. Record the original position of the Budget: a
+    // rotated loop can charge part of its turn before reaching it.
+    struct CountedLoop {
+        std::uint32_t head, back = t3::none, edge = t3::none;
+        std::uint32_t tested = t3::none, limit = t3::none, kernel = t3::none;
+        std::uint32_t cost = 0, budget = 0, prefix = 0;
+        const lift::Instruction* compare = nullptr;
+        std::array<const mir::Inst*, 16> body{};
+        unsigned size = 0;
+        bool stores = false, loads_entry = false;
+    };
+
+    void grouped_loop(std::uint32_t h) {
+        const auto& bs = l_.function.blocks;
+        const auto& head = bs[h];
+        if (head.preds.size() < 2 || head.phis.empty() || head.phis.size() > 64) return;
+        CountedLoop loop{h};
+        auto exit = t3::none;
+        for (auto b = h; b < bs.size() && b - h <= 16; ++b) {
+            const auto& block = bs[b];
+            if (b != h && (block.preds.size() != 1 || block.preds[0] != b - 1 || !block.phis.empty())) return;
+            if (block.succs.empty() || block.succs.size() > 2) return;
+            if (block.succs.size() == 2 && (block.insts.empty() ||
+                l_.steps[block.insts.back().opcode].kind != Kind::CompareBranch)) return;
+            for (const auto& i : block.insts) {
+                const auto& s = l_.steps[i.opcode];
+                if (i.is_call) return;
+                if (s.kind == Kind::Budget) {
+                    if (loop.budget || i.uses.size() > 1 || !s.imm || s.imm > 65535) return;
+                    if (!i.uses.empty()) loop.kernel = i.uses[0].vreg.id;
+                    loop.prefix = loop.cost;
+                    loop.budget = static_cast<std::uint32_t>(s.imm);
+                } else if (s.kind == Kind::CounterAdd) {
+                    if (s.imm > 64 || loop.cost > 65535) return;
+                    loop.cost += static_cast<std::uint32_t>(s.imm);
+                } else if (s.kind == Kind::CompareBranch) {
+                    if (loop.compare || block.succs.size() != 2 || i.uses.size() != 2 || s.b_constant) return;
+                    const auto& op = f_.insts[s.inst].lifted;
+                    if ((op.op != Opcode::Less && op.op != Opcode::LessEqual) || !op.is_signed ||
+                        (op.width != 32 && op.width != 64) || s.a_width > op.width || s.b_width > op.width) return;
+                    loop.compare = &op;
+                    exit = block.succs[1];
+                    loop.tested = i.uses[0].vreg.id;
+                    loop.limit = i.uses[1].vreg.id;
+                } else if (s.kind == Kind::EntryLoad || s.kind == Kind::EntryFlag) {
+                    // Lazy frame loads cannot contribute to the store,
+                    // test or stride. Those inputs must all be live at h.
+                    loop.loads_entry = true;
+                } else {
+                    if (loop.size == loop.body.size()) return;
+                    loop.body[loop.size++] = &i;
+                    if (s.kind == Kind::StoreElement) loop.stores = true;
+                }
+            }
+            if (block.succs[0] == h) {
+                loop.back = b;
+                break;
+            }
+            if (block.succs[0] != b + 1) return;
+        }
+        if (loop.back == t3::none || !loop.compare || exit <= loop.back || !loop.cost || loop.cost > loop.budget)
+            return;
+        const auto pred = std::find(head.preds.begin(), head.preds.end(), loop.back);
+        if (pred == head.preds.end()) return;
+        loop.edge = static_cast<std::uint32_t>(pred - head.preds.begin());
+        if (loop.stores) strided_fill(loop);
+        else if (!loop.loads_entry) byte_reduction(loop);
+    }
+
+    Gpr loop_register(const CountedLoop& loop, std::uint32_t id) const {
+        for (const auto& [v, loc] : alloc_.blocks[loop.head].entry)
+            if (v == id && in_register(loc)) return gpr(loc);
+        return scratch;
+    }
+
+    static constexpr unsigned group_turns = 8;
+
+    // Preflight every original Budget, also leaving room for the first
+    // scalar turn. Include any kernel steps since entry as Budget does.
+    void group_room(const CountedLoop& loop, Label scalar) {
+        if (loop.kernel == t3::none) {
+            a_.mov(S64, scratch, counter);
+        } else {
+            a_.mov(S64, scratch, loop_register(loop, loop.kernel));
+            a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::K));
+            a_.jcc(Cond::b, scalar);
+            a_.alu(Alu::add, S64, scratch, counter);
+            a_.jcc(Cond::b, scalar);
+        }
+        a_.alu(Alu::add, S64, scratch, imm32(group_turns * loop.cost + loop.prefix + loop.budget));
+        a_.jcc(Cond::b, scalar);
+        check_room(scalar);
+    }
+
+    // Write the same primitive value at a positive stride. Only the
+    // induction variable may change at the loop header. No read, helper,
+    // mutable bound, reference barrier or change of storage is allowed.
+    void strided_fill(const CountedLoop& loop) {
+        auto index = t3::none, next = t3::none;
+        for (const auto& phi : l_.function.blocks[loop.head].phis) {
+            if (phi.inputs[loop.edge].id == phi.def.id) continue;
+            if (index != t3::none) return;
+            index = phi.def.id;
+            next = phi.inputs[loop.edge].id;
+        }
+        if (index == t3::none || (loop.tested != index && loop.tested != next) ||
+            loop.limit == index || loop.kernel != t3::none) return;
+        auto cursor = index, length = t3::none, data = t3::none, value = t3::none;
+        auto stride = t3::none, widened = t3::none, source = t3::none;
+        std::uint32_t scale = 0, fixed = 0;
+        const Step* constant = nullptr;
+        for (unsigned j = 0; j < loop.size; ++j) {
+            const auto& i = *loop.body[j];
+            const auto& s = l_.steps[i.opcode];
+            if (s.kind == Kind::Const && !constant && i.defs.size() == 1 &&
+                i.defs[0].vreg.cls == mir::RegClass::Gpr) {
+                constant = &s;
+                value = i.defs[0].vreg.id;
+            } else if (s.kind == Kind::CheckIndex && i.uses.size() == 2 && length == t3::none &&
+                       i.uses[0].vreg.id == cursor) {
+                length = i.uses[1].vreg.id;
+            } else if (s.kind == Kind::StoreElement && s.b_constant && !s.ref_write && !scale &&
+                       i.uses.size() == 3 && i.uses[1].vreg.id == cursor && i.uses[2].vreg.id == value) {
+                scale = static_cast<std::uint32_t>(s.imm);
+                data = i.uses[0].vreg.id;
+            } else if (s.kind == Kind::Lift && i.defs.size() == 1 && !i.uses.empty()) {
+                const auto& op = f_.insts[s.inst].lifted;
+                const auto a = i.uses[0].vreg.id, d = i.defs[0].vreg.id;
+                if (op.width < 32) return;
+                if (op.op == Opcode::Index || (op.op == Opcode::ConvertInteger && op.to_width >= 32)) {
+                    if (a == cursor) cursor = d;
+                    else if (widened == t3::none) {
+                        widened = d;
+                        source = a;
+                    } else return;
+                } else if ((op.op == Opcode::Add || op.op == Opcode::AddWrapping) && a == index && d == next) {
+                    if (s.b_constant && s.b_value && s.b_value <= 0x7fffffff / (8 * group_turns)) {
+                        fixed = static_cast<std::uint32_t>(s.b_value);
+                    } else if (!s.b_constant && i.uses.size() == 2) stride = i.uses[1].vreg.id;
+                    else return;
+                } else return;
+            } else return;
+        }
+        if (!constant || !scale || length == t3::none ||
+            (scale == 1 && constant->imm > 0xff) || (scale == 2 && constant->imm > 0xffff) ||
+            (scale == 8 && !simm32(constant->imm))) return;
+        if (widened != t3::none) {
+            if (stride != widened) return;
+            stride = source;
+        }
+        if (stride == index || length == index || data == index) return;
+        const auto i = loop_register(loop, index), n = loop_register(loop, loop.limit);
+        const auto len = loop_register(loop, length), p = loop_register(loop, data), step = loop_register(loop, stride);
+        if (i == scratch || n == scratch || len == scratch || p == scratch || (!fixed && step == scratch)) return;
+        if (i == step || i == n || i == len || i == p) return;
+        if (std::getenv("NEURA_TIER_DUMP"))
+            std::fprintf(stderr, "strided fill f%u head %u step %u\n", f_.function, loop.head, loop.cost);
+        const auto again = a_.label(), scalar = a_.label();
+        // In these bounds every cast, index check and checked increment
+        // succeeds, even for int32. Test the next group in uint64.
+        a_.alu(Alu::cmp, S64, n, Imm32{0x7fffffff});
+        a_.jcc(Cond::a, scalar);
+        a_.alu(Alu::cmp, S64, i, n);
+        a_.jcc(Cond::a, scalar);
+        a_.alu(Alu::cmp, S64, n, len);
+        a_.jcc(loop.compare->op == Opcode::Less ? Cond::a : Cond::ae, scalar);
+        if (!fixed) {
+            a_.lea(S64, scratch, Mem::at(step, -1));
+            a_.alu(Alu::cmp, S64, scratch, Imm32{0x7ffffffe});
+            a_.jcc(Cond::a, scalar);
+        }
+        a_.bind(again);
+        if (fixed) a_.lea(S64, scratch, Mem::at(i, static_cast<std::int32_t>(group_turns * fixed)));
+        else a_.lea(S64, scratch, Mem::at(i, step, group_turns, 0));
+        a_.alu(Alu::cmp, S64, scratch, n);
+        a_.jcc(Cond::ae, scalar);
+        group_room(loop, scalar);
+        const auto width = scale == 1 ? S8 : scale == 2 ? S16 : scale == 4 ? S32 : S64;
+        for (unsigned j = 0; j < group_turns; ++j) {
+            a_.mov(width, Mem::at(p, i, scale, static_cast<std::int32_t>(j * fixed * scale)), imm32(constant->imm));
+            if (!fixed) a_.alu(Alu::add, S64, i, step);
+        }
+        if (fixed) a_.alu(Alu::add, S64, i, imm32(group_turns * fixed));
+        a_.alu(Alu::add, S64, counter, imm32(group_turns * loop.cost));
+        a_.jmp(again);
+        a_.bind(scalar);
+    }
+
     // Whether one scalar turn after a group leaves every value as the group's
     // own turns would have. A group keeps the index and the value `exact`;
     // any other phi has to come from that turn alone: from what it computes,
@@ -980,83 +1169,51 @@ private:
     // budget and one byte read whose index and width were already proved.
     // No condition or side exit besides that budget and the counted test
     // can observe the intermediate values once the arithmetic fits.
-    void byte_reduction(std::uint32_t h) {
-        const auto& bs = l_.function.blocks;
-        const auto& head = bs[h];
-        if (head.preds.size() != 2 || head.phis.size() < 2 || head.phis.size() > 64) return;
-        const auto back = std::max(head.preds[0], head.preds[1]);
-        const auto prev = head.preds[0] == back ? 0 : 1;
-        if (head.preds[1 - prev] >= h || back <= h || back - h > 16) return;
-        auto index = t3::none, limit = t3::none, next = t3::none, data = t3::none, byte = t3::none;
+    void byte_reduction(const CountedLoop& loop) {
+        const auto h = loop.head, prev = loop.edge, tested = loop.tested, limit = loop.limit;
+        const auto kernel = loop.kernel, cost = loop.cost;
+        const auto& head = l_.function.blocks[h];
+        if (head.preds.size() != 2 || head.phis.size() < 2 || head.preds[1 - prev] >= h ||
+            loop.back <= h || loop.compare->width != 32 || loop.compare->op != Opcode::Less) return;
+        auto index = t3::none, next = t3::none, data = t3::none, byte = t3::none;
         auto value = t3::none, product = t3::none, sum = t3::none, result = t3::none;
-        auto tested = t3::none, kernel = t3::none;
-        std::uint32_t factor = 0, mask = 0, cost = 0, budget = 0, prefix = 0;
-        // The single back edge traverses every block once in order. The
-        // comparison's false edge is the only way out. Record the actual
-        // step total and the position of the budget in that traversal.
-        for (auto b = h; b <= back; ++b) {
-            const auto& block = bs[b];
-            if (b != h && (block.preds.size() != 1 || block.preds.front() != b - 1 || !block.phis.empty())) return;
-            if (block.succs.empty() || block.succs.front() != (b == back ? h : b + 1)) return;
-            if (block.succs.size() != 1 &&
-                (block.succs.size() != 2 || block.succs[1] <= back || block.insts.empty() ||
-                 l_.steps[block.insts.back().opcode].kind != Kind::CompareBranch)) return;
-            for (const auto& i : block.insts) {
-                const auto& step = l_.steps[i.opcode];
-                if (i.is_call) return;
-                if (step.kind == Kind::Budget && !budget && i.uses.size() <= 1 && step.imm > 0 && step.imm <= 65535) {
-                    if (!i.uses.empty()) kernel = i.uses[0].vreg.id;
-                    prefix = cost;
-                    budget = static_cast<std::uint32_t>(step.imm);
-                    continue;
-                }
-                if (step.kind == Kind::Const) continue;
-                if (step.kind == Kind::CounterAdd && step.imm <= 64 && cost <= 65535) {
-                    cost += static_cast<std::uint32_t>(step.imm);
-                    continue;
-                }
-                if (i.uses.empty()) return;
-                const auto a = i.uses[0].vreg.id;
-                if (step.kind == Kind::CompareBranch && block.succs.size() == 2 && tested == t3::none &&
-                    i.uses.size() == 2 && !step.b_constant) {
-                    const auto& op = f_.insts[step.inst].lifted;
-                    if (op.op != Opcode::Less || op.width != 32 || !op.is_signed ||
-                        step.a_width > 32 || step.b_width > 32) return;
-                    tested = a;
-                    limit = i.uses[1].vreg.id;
-                    continue;
-                }
-                if (i.defs.size() != 1) return;
-                const auto d = i.defs[0].vreg.id;
-                if (step.kind == Kind::LoadElement && byte == t3::none && step.imm == 1 && step.b_constant &&
-                    i.uses.size() == 2) {
-                    index = i.uses[1].vreg.id;
-                    data = a;
-                    byte = d;
-                    continue;
-                }
-                if (step.kind != Kind::Lift) return;
-                const auto& op = f_.insts[step.inst].lifted;
-                if (op.op == Opcode::AddWrapping && op.width == 32 && a == index && next == t3::none &&
-                    step.b_constant && step.b_value == 1 && i.uses.size() == 1) {
-                    next = d;
-                } else if (op.op == Opcode::Multiply && op.width == 64 && product == t3::none &&
-                           step.b_constant && step.b_value <= 0x7fffffff && i.uses.size() == 1) {
-                    value = a;
-                    factor = static_cast<std::uint32_t>(step.b_value);
-                    product = d;
-                } else if (op.op == Opcode::Add && op.width == 64 && sum == t3::none && i.uses.size() == 2 &&
-                           ((a == product && i.uses[1].vreg.id == byte) ||
-                            (a == byte && i.uses[1].vreg.id == product))) {
-                    sum = d;
-                } else if (op.op == Opcode::BitAnd && op.width == 64 && a == sum && result == t3::none &&
-                           step.b_constant && step.b_value <= 0x7fffffff && i.uses.size() == 1) {
-                    mask = static_cast<std::uint32_t>(step.b_value);
-                    result = d;
-                } else return;
+        std::uint32_t factor = 0, mask = 0;
+        for (unsigned j = 0; j < loop.size; ++j) {
+            const auto& i = *loop.body[j];
+            const auto& step = l_.steps[i.opcode];
+            if (step.kind == Kind::Const) continue;
+            if (i.uses.empty()) return;
+            const auto a = i.uses[0].vreg.id;
+            if (i.defs.size() != 1) return;
+            const auto d = i.defs[0].vreg.id;
+            if (step.kind == Kind::LoadElement && byte == t3::none && step.imm == 1 && step.b_constant &&
+                i.uses.size() == 2) {
+                index = i.uses[1].vreg.id;
+                data = a;
+                byte = d;
+                continue;
             }
+            if (step.kind != Kind::Lift) return;
+            const auto& op = f_.insts[step.inst].lifted;
+            if (op.op == Opcode::AddWrapping && op.width == 32 && a == index && next == t3::none &&
+                step.b_constant && step.b_value == 1 && i.uses.size() == 1) {
+                next = d;
+            } else if (op.op == Opcode::Multiply && op.width == 64 && product == t3::none &&
+                       step.b_constant && step.b_value <= 0x7fffffff && i.uses.size() == 1) {
+                value = a;
+                factor = static_cast<std::uint32_t>(step.b_value);
+                product = d;
+            } else if (op.op == Opcode::Add && op.width == 64 && sum == t3::none && i.uses.size() == 2 &&
+                       ((a == product && i.uses[1].vreg.id == byte) ||
+                        (a == byte && i.uses[1].vreg.id == product))) {
+                sum = d;
+            } else if (op.op == Opcode::BitAnd && op.width == 64 && a == sum && result == t3::none &&
+                       step.b_constant && step.b_value <= 0x7fffffff && i.uses.size() == 1) {
+                mask = static_cast<std::uint32_t>(step.b_value);
+                result = d;
+            } else return;
         }
-        if (!cost || cost > budget || !factor || !mask || (mask & (mask + 1)) || value == index) return;
+        if (!factor || !mask || (mask & (mask + 1)) || value == index) return;
         // Either a while test on entry or a rotated loop testing i+1.
         if (tested == t3::none || next == t3::none || (tested != index && tested != next)) return;
         bool carried_index = false, carried_value = false;
@@ -1065,24 +1222,20 @@ private:
             if (p.def.id == index) carried_index = p.inputs[prev].id == next;
             if (p.def.id == value) carried_value = p.inputs[prev].id == result;
         }
-        if (!carried_index || !carried_value || !restored_by_a_turn(h, back, prev, tested, index, value)) return;
-        auto location = [&](std::uint32_t id) -> Gpr {
-            for (const auto& [v, loc] : alloc_.blocks[h].entry)
-                if (v == id && in_register(loc)) return gpr(loc);
-            return scratch;
-        };
-        const auto i = location(index), n = location(limit), x = location(value), p = location(data);
+        if (!carried_index || !carried_value ||
+            !restored_by_a_turn(loop.head, loop.back, loop.edge, loop.tested, index, value)) return;
+        const auto i = loop_register(loop, index), n = loop_register(loop, limit);
+        const auto x = loop_register(loop, value), p = loop_register(loop, data);
         if (i == scratch || n == scratch || x == scratch || p == scratch) return;
-        const auto k = location(kernel);
+        const auto k = loop_register(loop, kernel);
         if (kernel != t3::none && k == scratch) return;
         if (std::getenv("NEURA_TIER_DUMP"))
             std::fprintf(stderr, "byte reduction f%u head %u step %u\n", f_.function, h, cost);
         // With both constants and the starting x below 2^31, every checked
         // product plus an unsigned byte fits even signed int64. Modulo a
         // power of two the low bits of the expanded polynomial are exact.
-        constexpr unsigned lanes = 8;
-        std::array<std::uint32_t, lanes + 1> powers{1};
-        for (unsigned j = 1; j <= lanes; ++j) powers[j] = powers[j - 1] * factor;
+        std::array<std::uint32_t, group_turns + 1> powers{1};
+        for (unsigned j = 1; j <= group_turns; ++j) powers[j] = powers[j - 1] * factor;
         const auto again = a_.label(), scalar = a_.label();
         a_.alu(Alu::cmp, S64, x, imm32(mask));
         a_.jcc(Cond::a, scalar);
@@ -1095,30 +1248,19 @@ private:
         // A rotated loop charges prefix steps before that check. As in
         // Budget, include the kernel steps since entry when present.
         // That turn restores the exact phis for exits and deoptimization.
-        a_.lea(S64, scratch, Mem::at(i, lanes));
+        a_.lea(S64, scratch, Mem::at(i, group_turns));
         a_.alu(Alu::cmp, S64, scratch, n);
         a_.jcc(Cond::ae, scalar);
-        if (kernel == t3::none) {
-            a_.mov(S64, scratch, counter);
-        } else {
-            a_.mov(S64, scratch, k);
-            a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::K));
-            a_.jcc(Cond::b, scalar);
-            a_.alu(Alu::add, S64, scratch, counter);
-            a_.jcc(Cond::b, scalar);
-        }
-        a_.alu(Alu::add, S64, scratch, imm32(lanes * cost + prefix + budget));
-        a_.jcc(Cond::b, scalar);
-        check_room(scalar);
-        a_.imul(S32, x, x, imm32(powers[lanes]));
-        for (unsigned j = 0; j < lanes; ++j) {
+        group_room(loop, scalar);
+        a_.imul(S32, x, x, imm32(powers[group_turns]));
+        for (unsigned j = 0; j < group_turns; ++j) {
             a_.movzx(S32, scratch, S8, Mem::at(p, i, 1, static_cast<std::int32_t>(j)));
-            if (powers[lanes - 1 - j] != 1) a_.imul(S32, scratch, scratch, imm32(powers[lanes - 1 - j]));
+            if (powers[group_turns - 1 - j] != 1) a_.imul(S32, scratch, scratch, imm32(powers[group_turns - 1 - j]));
             a_.alu(Alu::add, S32, x, scratch);
         }
         a_.alu(Alu::and_, S32, x, imm32(mask));
-        a_.alu(Alu::add, S32, i, imm32(lanes));
-        a_.alu(Alu::add, S64, counter, imm32(lanes * cost));
+        a_.alu(Alu::add, S32, i, imm32(group_turns));
+        a_.alu(Alu::add, S64, counter, imm32(group_turns * cost));
         a_.jmp(again);
         a_.bind(scalar);
     }

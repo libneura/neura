@@ -263,4 +263,74 @@ let SqlTests = module (
         test.assert_equal_string("héllo ✓", test.assert_ok<string>(row.text("t")));
         test.assert_equal<int>(0, test.assert_ok<List<uint8>>(row.bytes("b")).length);
     };
+
+    /// @brief A batch of three inserts whose second value is `second`.
+    let three = func(second: int64) -> sql.Batch {
+        last batch = new sql.Batch();
+        test.assert_ok<Unit>(batch.add("INSERT INTO batched VALUES ($1, $2)", 1, "a"));
+        test.assert_ok<Unit>(batch.add("INSERT INTO batched VALUES ($1, 'b')", second));
+        test.assert_ok<Unit>(batch.add_values("INSERT INTO batched VALUES (3, 'c'), (4, 'd')", new));
+        test.assert_equal<int>(3, batch.length());
+        return batch;
+    };
+
+    /// @brief The rows of the table of the batch tests.
+    let batched = func(pool: sql.Pool) -> int64 => test.assert_ok<int64>(
+        test.assert_ok<sql.Row>(pool.query_one("SELECT count(*) AS n FROM batched")).int64("n"));
+
+    export let test_batches = func() -> void {
+        last pool = main();
+        test.assert_ok<int64>(pool.execute("DROP TABLE IF EXISTS batched"));
+        test.assert_ok<int64>(pool.execute("CREATE TABLE batched (id INTEGER PRIMARY KEY, name TEXT)"));
+        last options = new sql.TransactionOptions(sql.Isolation.Serializable, true);
+        last first = test.assert_ok<sql.Transaction>(pool.begin_with(options));
+        last counts = test.assert_ok<List<int64>>(first.execute_batch(three(2)));
+        test.assert_equal<int>(3, counts.length);
+        test.assert_equal<int64>(1, counts[0]);
+        test.assert_equal<int64>(2, counts[2]);
+        test.assert(first.is_active());
+        test.assert_ok<Unit>(first.close());
+        test.assert_equal<int64>(0, batched(pool));
+        last failing = test.assert_ok<sql.Transaction>(pool.begin());
+        last problem = test.assert_err<List<int64>>(failing.commit_batch(three(1)));
+        test.assert(kind(problem) == sql.ErrorKind.ConstraintViolation);
+        test.assert_equal<int>(1, test.assert_some<int>(sql.failed_statement(problem)));
+        test.assert(!failing.is_active());
+        test.assert(kind(test.assert_err<List<int64>>(failing.execute_batch(three(2)))) == sql.ErrorKind.InvalidInput);
+        test.assert_ok<Unit>(failing.close());
+        test.assert_equal<int64>(0, batched(pool));
+        last connection = test.assert_ok<sql.Connection>(pool.acquire());
+        last kept = test.assert_ok<sql.Transaction>(connection.begin_with(options));
+        test.assert_ok<List<int64>>(kept.commit_batch(three(2)));
+        test.assert_ok<Unit>(kept.close());
+        test.assert_ok<Unit>(connection.close());
+        test.assert_equal<int64>(4, batched(pool));
+        test.assert_ok<int64>(pool.execute("DROP TABLE batched"));
+    };
+
+    export let test_batch_that_commits_ends_its_transaction = func() -> void {
+        last pool = main();
+        test.assert_ok<int64>(pool.execute("DROP TABLE IF EXISTS batched"));
+        test.assert_ok<int64>(pool.execute("CREATE TABLE batched (id INTEGER PRIMARY KEY, name TEXT)"));
+        last connection = test.assert_ok<sql.Connection>(pool.acquire());
+        last empty = test.assert_ok<sql.Transaction>(connection.begin());
+        test.assert_ok<int64>(empty.execute("INSERT INTO batched VALUES (10, 'x')"));
+        test.assert_equal<int>(0, test.assert_ok<List<int64>>(empty.commit_batch(new sql.Batch())).length);
+        last failing = test.assert_ok<sql.Transaction>(connection.begin());
+        test.assert_err<List<int64>>(failing.commit_batch(three(1)));
+        // Rolled back at the database too: another transaction can begin.
+        last beside = test.assert_ok<sql.Transaction>(connection.begin());
+        test.assert_ok<int64>(beside.execute("INSERT INTO batched VALUES (11, 'y')"));
+        last cursor = test.assert_ok<sql.Cursor>(beside.open_cursor("SELECT id FROM batched"));
+        last refused = test.assert_err<List<int64>>(beside.commit_batch(three(2)));
+        test.assert(kind(refused) == sql.ErrorKind.InvalidInput);
+        test.assert_none<int>(sql.failed_statement(refused));
+        test.assert(beside.is_active());
+        test.assert_ok<Unit>(cursor.close());
+        test.assert_ok<List<int64>>(beside.commit_batch(three(2)));
+        test.assert(!beside.is_active());
+        test.assert_ok<Unit>(connection.close());
+        test.assert_equal<int64>(6, batched(pool));
+        test.assert_ok<int64>(pool.execute("DROP TABLE batched"));
+    };
 );

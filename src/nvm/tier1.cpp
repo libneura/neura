@@ -462,7 +462,7 @@ TierCache::TierCache(const nvr::Image& image, TierOptions options, lift::HintTab
     }
     entries_ = std::vector<Entry>(total);
     fast_lowered_ = std::make_unique<std::atomic<const lift::LoweredBlock*>[]>(total);
-    counts_ = std::make_unique<std::atomic<std::uint64_t>[]>(total);
+    counts_ = std::make_unique<CountPage[]>((total + CountPage::size - 1) / CountPage::size);
     regions_ = std::vector<RegionEntry>(total);
     fast_regions_ = std::make_unique<std::atomic<const tier2::Region*>[]>(total);
     programs_ = std::vector<RegionEntry>(image.functions.size());
@@ -603,7 +603,7 @@ std::optional<std::chrono::steady_clock::duration> TierCache::prove_queued(std::
         entry(proof.function, proof.block).queued = false;
         last_idle_proof_ = {proof.function, proof.block};
     }
-    const auto runs = counts_[first_entry_[proof.function] + proof.block].load(std::memory_order_relaxed);
+    const auto runs = count_of(first_entry_[proof.function] + proof.block).load(std::memory_order_relaxed);
     const auto start = std::chrono::steady_clock::now();
     const auto settled = resolve_now(proof.function, proof.block, std::max(runs, proof.runs)).settled;
     const auto elapsed = std::chrono::steady_clock::now() - start;

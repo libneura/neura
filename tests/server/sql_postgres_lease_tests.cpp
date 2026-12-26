@@ -7,7 +7,7 @@
 // with the password in NEURA_SQL_TEST_PASSWORD. The sessions run in this
 // process and reach the server through a relay that reads the frontend
 // messages: it counts round trips, replaces the text of a statement by one
-// that fails, holds a message back, cuts the connection at it, or hands a
+// that fails or its answer by another, holds a message back, cuts the connection at it, or hands a
 // cancel request to the server late. With --pooler before the url, which then
 // names a connection pooler, a dropped connection is known by the host's new
 // connection alone: the pooler may give that one the same server process.
@@ -74,6 +74,8 @@ enum class Fault {
     Stall,   // The message and what follows wait until release().
     Cut,     // Both sides are closed instead of forwarding the message.
     Lose,    // The message and what was sent with it are forwarded; the answer is not, and both sides are closed.
+    Answer,  // The answer with the command tag `at` ("error" for an error) becomes `text`, a whole message, if not empty.
+    LastAnswer, // As Answer, and both sides are closed after it.
 };
 
 class Relay {
@@ -149,6 +151,13 @@ public:
         return reset_completed_;
     }
 
+    static std::string message(char type, std::string_view body) {
+        std::string whole(1, type);
+        const auto size = static_cast<std::uint32_t>(body.size() + 4);
+        for (int shift = 24; shift >= 0; shift -= 8) whole.push_back(static_cast<char>(size >> shift & 0xff));
+        return whole.append(body);
+    }
+
 private:
     static bool send_all(int socket, std::string_view bytes) {
         while (!bytes.empty()) {
@@ -165,11 +174,23 @@ private:
         return value;
     }
 
-    static std::string message(char type, std::string_view body) {
-        std::string whole(1, type);
-        const auto size = static_cast<std::uint32_t>(body.size() + 4);
-        for (int shift = 24; shift >= 0; shift -= 8) whole.push_back(static_cast<char>(size >> shift & 0xff));
-        return whole.append(body);
+    // Moves the whole messages of `held` to `out`, with the armed fault on
+    // an answer. False when the connection ends there.
+    bool edit(std::string& held, std::string& out) {
+        while (held.size() >= 5) {
+            const std::size_t size = 1 + number(std::string_view(held).substr(1));
+            if (held.size() < size) break;
+            std::string whole = held.substr(0, size);
+            held.erase(0, size);
+            const std::string tag = whole[0] == 'C' ? whole.c_str() + 5 : whole[0] == 'E' ? "error" : "";
+            std::lock_guard lock(mutex_);
+            const bool here = (fault_ == Fault::Answer || fault_ == Fault::LastAnswer) && !tag.empty() && tag == at_;
+            out += here && !text_.empty() ? text_ : whole;
+            if (!here) continue;
+            fired_ = true;
+            if (std::exchange(fault_, Fault::None) == Fault::LastAnswer) return false;
+        }
+        return true;
     }
 
     void accept_all() {
@@ -220,6 +241,8 @@ private:
         bool raw = false;
         bool answered = false;
         bool holding = false;
+        bool editing = false; // From the first fault on an answer on, whole messages are forwarded.
+        std::string held;
         char bytes[65536];
         while (!stopping_) {
             if (holding) {
@@ -235,7 +258,17 @@ private:
                     answers.append(bytes, static_cast<std::size_t>(count));
                     follow(answers, tag, mine);
                 }
-                if (!send_all(client, {bytes, static_cast<std::size_t>(count)})) return;
+                if (!editing) {
+                    std::lock_guard lock(mutex_);
+                    editing = !raw && (fault_ == Fault::Answer || fault_ == Fault::LastAnswer);
+                }
+                std::string out(bytes, static_cast<std::size_t>(count));
+                bool open = true;
+                if (editing) {
+                    held += std::exchange(out, {});
+                    open = edit(held, out);
+                }
+                if (!send_all(client, out) || !open) return;
                 answered = true;
             }
             if (holding && (entries[0].revents & (POLLHUP | POLLERR))) return;
@@ -320,7 +353,7 @@ private:
         if (statement == "Sync") ++syncs_;
         std::lock_guard lock(mutex_);
         if (statement != "Sync" && mine == sessions_) reset_completed_ = false;
-        if (fault_ == Fault::None || statement != at_ || skip_-- > 0) return Fault::None;
+        if (fault_ == Fault::None || fault_ == Fault::Answer || fault_ == Fault::LastAnswer || statement != at_ || skip_-- > 0) return Fault::None;
         fired_ = true;
         const auto fault = std::exchange(fault_, Fault::None);
         if (fault == Fault::Replace) {
@@ -369,6 +402,7 @@ struct Answer {
     std::uint64_t code = 0;
     std::string detail;
     std::string value; // The first value of the first row, a text; or the number.
+    std::int64_t failed = -1; // The statement of a batch that failed.
 
     std::string outcome() const { return ok ? "ok " + value : "error " + std::to_string(code) + " " + detail; }
 };
@@ -386,6 +420,15 @@ struct Client {
         else if (operation == SqlOperation::Query) {
             const auto& texts = answer.completion.value.elements.at(3).elements;
             if (!texts.empty()) result.value = texts[0].bytes;
+        } else if (operation == SqlOperation::ExecuteBatch) {
+            // The affected rows of what ran, and the failure of what did not.
+            const auto& fields = answer.completion.value.elements;
+            for (const auto& count : fields.at(0).elements)
+                result.value += (result.value.empty() ? "" : ",") + std::to_string(count.bits);
+            result.code = fields.at(1).bits;
+            result.detail = fields.at(2).bytes;
+            result.failed = static_cast<std::int64_t>(fields.at(3).bits);
+            result.ok = result.code == 0;
         } else if (operation == SqlOperation::OpenCursor) {
             result.value = std::to_string(answer.completion.value.elements.at(0).bits);
         } else {
@@ -405,6 +448,17 @@ struct Client {
         return call(SqlOperation::Execute, {bits(lease), text(statement), {}, {}, {}, {}});
     }
     Answer begin(std::int64_t lease) { return call(SqlOperation::Begin, {bits(lease)}); }
+    Answer begin_with(std::int64_t lease, sql::Isolation isolation, bool durable) {
+        return call(SqlOperation::BeginWith, {bits(lease), bits(static_cast<int>(isolation)), bits(durable)});
+    }
+    Answer batch(std::int64_t lease, const std::vector<std::string>& statements, bool commit) {
+        HostValue texts, counts;
+        for (const auto& statement : statements) {
+            texts.elements.push_back(text(statement));
+            counts.elements.push_back(bits(0));
+        }
+        return call(SqlOperation::ExecuteBatch, {bits(lease), texts, counts, {}, {}, {}, {}, bits(commit)});
+    }
     Answer commit(std::int64_t lease) { return call(SqlOperation::Commit, {bits(lease)}); }
     Answer rollback(std::int64_t lease) { return call(SqlOperation::Rollback, {bits(lease)}); }
     Answer release(std::int64_t lease) { return call(SqlOperation::Release, {bits(lease)}); }
@@ -1267,6 +1321,441 @@ void test_lost_connections_at_every_step(Fixture& f) {
     f.next_lease_is_clean("COMMIT at the deadline");
 }
 
+// The options of a transaction, and its statements in one call.
+void test_batches(Fixture& f) {
+    using sql::Isolation;
+    const std::string first = "INSERT INTO lease_log VALUES ('b1')", second = "INSERT INTO lease_log VALUES ('b2')";
+    const std::string fails = "SELECT (1 / 0)::text";
+    const auto stored = [&] { return f.observe("SELECT count(*)::text FROM lease_log WHERE v IN ('b1', 'b2')"); };
+    const auto clear = [&] {
+        Client client(f.direct, false);
+        check(client.execute(client.acquire(), "DELETE FROM lease_log").ok, "clear the table");
+    };
+    const auto settings = "SELECT concat_ws('|', current_setting('transaction_isolation'), "
+                          "current_setting('synchronous_commit'), current_setting('transaction_read_only'))";
+    f.next_lease_is_clean("before the options");
+    for (const bool read_only : {false, true}) {
+        for (const auto& [isolation, name] :
+             {std::pair{Isolation::Default, "read committed"}, std::pair{Isolation::ReadCommitted, "read committed"},
+              std::pair{Isolation::RepeatableRead, "repeatable read"}, std::pair{Isolation::Serializable, "serializable"}}) {
+            for (const bool durable : {false, true}) {
+                Client client(f.engine, read_only);
+                const auto lease = client.acquire();
+                if (!read_only) check(client.execute(lease, "SET synchronous_commit = off").ok, "synchronous_commit off");
+                check(client.begin_with(lease, isolation, durable).ok, "begin with options");
+                const auto expected = std::string("ok ") + name + (durable || read_only ? "|on|" : "|off|") + (read_only ? "on" : "off");
+                check_equal(client.query(lease, settings).outcome(), expected, "the options of a transaction");
+                check(client.commit(lease).ok, "commit");
+                check(client.begin(lease).ok, "begin without options");
+                check_equal(client.query(lease, settings).outcome(),
+                            std::string("ok read committed|") + (read_only ? "on|on" : "off|off"), "options end with their transaction");
+                check(client.rollback(lease).ok, "rollback");
+                check(client.begin_with(lease, isolation, durable).ok, "begin with options, without a statement");
+                check(client.commit(lease).ok, "its commit");
+            }
+        }
+    }
+    {
+        Client client(f.engine, false);
+        const auto lease = client.acquire();
+        check(client.call(SqlOperation::BeginWith, {bits(lease), bits(4), bits(0)}).code == host_error::invalid_input, "an unknown level");
+        check(client.batch(lease, {first}, false).code == host_error::invalid_input, "a batch without a transaction");
+        check(client.begin(lease).ok, "begin");
+        HostValue texts, counts;
+        texts.elements.push_back(text(first));
+        counts.elements.push_back(bits(1));
+        check(client.call(SqlOperation::ExecuteBatch, {bits(lease), texts, counts, {}, {}, {}, {}, bits(1)}).code ==
+                  host_error::invalid_input, "a batch that lacks a parameter");
+        check(client.call(SqlOperation::ExecuteBatch, {bits(lease), texts, {}, {}, {}, {}, {}, bits(1)}).code ==
+                  host_error::invalid_input, "a batch without counts");
+        check_equal(client.batch(lease, {}, false).outcome(), "ok ", "an empty batch");
+        check_equal(client.batch(lease, {}, true).outcome(), "ok ", "an empty batch that commits");
+        check(client.commit(lease).code == host_error::invalid_input, "the transaction has ended");
+    }
+    f.next_lease_is_clean("the options");
+
+    for (const auto wait : {open_lease, for_transaction}) {
+        const auto label = " (wait " + std::to_string(wait) + ")";
+        for (const bool commit : {false, true}) {
+            const auto end = std::string(commit ? ", committing" : "") + label;
+            // One trip for all of it; the reset of an open lease has its own.
+            clear();
+            f.next_lease_is_clean("before a batch" + end);
+            f.relay.take_trips();
+            {
+                Client client(f.engine, false);
+                const auto lease = client.acquire(wait);
+                check(client.begin_with(lease, Isolation::ReadCommitted, true).ok, "begin");
+                check_equal(client.batch(lease, {first, "SELECT 1", second, "UPDATE lease_log SET v = v WHERE v LIKE 'b%'"}, commit).outcome(),
+                            "ok 1,0,1,2", "a batch" + end);
+                check(client.commit(lease).ok == !commit, "a commit after a batch" + end);
+                check(client.release(lease).ok, "release");
+            }
+            check_equal(f.relay.take_trips(), 1 + !commit + (wait == open_lease), "round trips of a batch" + end);
+            check_equal(stored(), "ok 2", "the rows of a batch" + end);
+            f.next_lease_is_clean("a batch" + end);
+
+            // The statement that fails, first, between and last; begun with
+            // the batch or before it.
+            for (const std::size_t at : {0, 1, 2}) {
+                for (const bool begun : {false, true}) {
+                    const auto what = "statement " + std::to_string(at) + " of a batch fails" + (begun ? ", begun before" : "") + end;
+                    clear();
+                    const auto before = f.next_lease_is_clean("before " + what);
+                    std::vector<std::string> statements{first, second};
+                    statements.insert(statements.begin() + static_cast<std::ptrdiff_t>(at), fails);
+                    {
+                        Client client(f.engine, false);
+                        const auto lease = client.acquire(wait);
+                        check(client.begin(lease).ok, "begin");
+                        if (begun) check(client.execute(lease, "SELECT 1").ok, "a statement before the batch");
+                        const auto answer = client.batch(lease, statements, commit);
+                        check_equal(answer.outcome(), "error 4 invalid data value (SQLSTATE 22012)", what);
+                        check_equal(answer.value, at == 0 ? "" : at == 1 ? "1" : "1,1", what + ": what ran");
+                        check_equal(answer.failed, static_cast<std::int64_t>(at), what + ": the index");
+                        const auto next = client.execute(lease, first);
+                        if (commit) check(next.ok, what + ": the transaction has ended: " + next.outcome());
+                        else check_equal(next.outcome(), "error 4 a statement of the transaction failed; roll it back", what + ": next");
+                        check(client.rollback(lease).ok == !commit, what + ": rollback");
+                        check(client.release(lease).ok, what + ": release");
+                    }
+                    check_equal(stored(), commit ? "ok 1" : "ok 0", what + ": the rows");
+                    check_equal(f.next_lease_is_clean(what), before, what + ": the connection stays");
+                }
+            }
+        }
+        // A constraint that is checked at the COMMIT.
+        clear();
+        f.next_lease_is_clean("before a batch whose COMMIT fails");
+        {
+            Client client(f.engine, false);
+            const auto lease = client.acquire(wait);
+            check(client.begin(lease).ok, "begin");
+            const auto answer = client.batch(lease, {first, first}, true);
+            check(answer.code == host_error::constraint_violation && answer.value == "1,1", "a batch whose COMMIT fails: " + answer.outcome());
+            check_equal(answer.failed, -1, "a batch whose COMMIT fails: no statement did");
+        }
+        check_equal(stored(), "ok 0", "the rows of a batch whose COMMIT fails");
+        f.next_lease_is_clean("a batch whose COMMIT fails");
+    }
+
+    // What cannot be sent stops the batch where it stands.
+    for (const bool commit : {false, true}) {
+        clear();
+        {
+            Client client(f.engine, false);
+            const auto lease = client.acquire(for_transaction);
+            check(client.begin(lease).ok, "begin");
+            const auto answer = client.batch(lease, {first, "SELECT '" + std::string(sql::default_max_value_bytes, 'x') + "'", second}, commit);
+            check(answer.code == host_error::too_large && answer.value == "1", "a statement above the bound: " + answer.outcome().substr(0, 200));
+            check_equal(answer.failed, 1, "a statement above the bound: the index");
+        }
+        check_equal(stored(), "ok 0", "the rows of a batch that cannot be sent");
+        // COPY has no data here; with a COMMIT behind it, whether that ran is not known.
+        for (const auto* copy : {"COPY lease_log TO STDOUT", "COPY lease_log FROM STDIN"}) {
+            clear();
+            Client client(f.engine, false);
+            const auto lease = client.acquire(for_transaction);
+            check(client.begin(lease).ok, "begin");
+            const auto answer = client.batch(lease, {first, copy, second}, commit);
+            check(answer.code == (commit ? host_error::outcome_unknown : host_error::unsupported),
+                  std::string(copy) + " in a batch: " + answer.outcome());
+        }
+        f.next_lease_is_clean("COPY in a batch");
+    }
+    // A read-only lease: queries only, also in a batch.
+    for (const bool commit : {false, true}) {
+        clear();
+        {
+            Client client(f.engine, true);
+            const auto lease = client.acquire();
+            check(client.begin(lease).ok, "begin");
+            check_equal(client.batch(lease, {"SELECT 1", "SELECT 2"}, false).outcome(), "ok 0,0", "a batch of reads");
+            const auto refused = client.batch(lease, {"SELECT 1", first}, commit);
+            check(refused.code == host_error::permission_denied && refused.value == "0", "a write in a batch of reads: " + refused.outcome());
+            if (!commit) check(client.rollback(lease).ok, "rollback");
+            check(client.begin(lease).ok, "begin again");
+            const auto written = client.batch(lease, {"SELECT lease_write('b1')"}, commit);
+            check(!written.ok, "a function that writes: " + written.outcome());
+        }
+        check_equal(stored(), "ok 0", "a read-only lease wrote nothing");
+        f.next_lease_is_clean("a batch of reads");
+    }
+
+    // A fault at every step. Whatever it is, both rows are stored or none,
+    // and an answer that says which is right.
+    for (const auto wait : {open_lease, for_transaction}) {
+        for (const bool commit : {false, true}) {
+            for (const auto fault : {Fault::Replace, Fault::Cut, Fault::Lose, Fault::Stall}) {
+                for (const std::string at : {"BEGIN ISOLATION LEVEL READ COMMITTED", "SET LOCAL synchronous_commit = on", "INSERT INTO lease_log VALUES ('b1')",
+                                             "INSERT INTO lease_log VALUES ('b2')", "COMMIT", "DISCARD ALL"}) {
+                    if (!commit && (at == "COMMIT" || at == "DISCARD ALL")) continue;
+                    if (at == "DISCARD ALL" && wait == open_lease) continue;
+                    const auto what = "a batch with fault " + std::to_string(static_cast<int>(fault)) + " at " + at +
+                                      (commit ? ", committing" : "") + " (wait " + std::to_string(wait) + ")";
+                    clear();
+                    f.next_lease_is_clean("before " + what);
+                    f.relay.arm(fault, at, fails);
+                    Answer answer;
+                    {
+                        Client client(f.engine, false, fault == Fault::Stall ? 300ms : 60s);
+                        const auto lease = client.acquire(wait);
+                        check(client.begin_with(lease, Isolation::ReadCommitted, true).ok, what + ": begin");
+                        answer = client.batch(lease, {first, second}, commit);
+                        if (!commit) check(!answer.ok, what + ": " + answer.outcome());
+                        check(client.release(lease).ok, what + ": release");
+                    }
+                    check(f.relay.fired(), what + ": the fault was used");
+                    f.next_lease_is_clean(what);
+                    std::this_thread::sleep_for(fault == Fault::Lose || fault == Fault::Stall ? 50ms : 0ms);
+                    const auto rows = stored();
+                    if (answer.ok) check_equal(rows, "ok 2", what + ": committed");
+                    else if (answer.code != host_error::outcome_unknown) check_equal(rows, "ok 0", what + ": failed with " + answer.outcome());
+                    else check(rows == "ok 0" || rows == "ok 2", what + ": unknown, rows " + rows);
+                    if (commit && (fault == Fault::Cut || fault == Fault::Lose || fault == Fault::Stall) && at != "DISCARD ALL")
+                        check(answer.code == host_error::outcome_unknown, what + ": the outcome is unknown: " + answer.outcome());
+                    if (fault == Fault::Replace && at != "DISCARD ALL")
+                        check(answer.code == host_error::invalid_input, what + ": the error: " + answer.outcome());
+                    const int statement = at.ends_with("('b1')") ? 0 : at.ends_with("('b2')") ? 1 : -1;
+                    check_equal(answer.failed, fault == Fault::Replace ? statement : -1, what + ": the index");
+                }
+            }
+        }
+    }
+    // The request is cancelled while the batch waits at one of its steps.
+    for (const auto wait : {open_lease, for_transaction}) {
+        for (const bool commit : {false, true}) {
+            for (const std::string at : {"BEGIN ISOLATION LEVEL READ COMMITTED", "INSERT INTO lease_log VALUES ('b1')",
+                                         "INSERT INTO lease_log VALUES ('b2')", "COMMIT"}) {
+                if (!commit && at == "COMMIT") continue;
+                const auto what = "a batch cancelled at " + at + (commit ? ", committing" : "") + " (wait " + std::to_string(wait) + ")";
+                clear();
+                const auto before = f.next_lease_is_clean("before " + what);
+                f.relay.arm(Fault::Stall, at);
+                {
+                    Client client(f.engine, false);
+                    const auto lease = client.acquire(wait);
+                    check(client.begin_with(lease, Isolation::ReadCommitted, true).ok, what + ": begin");
+                    std::thread waker([&] {
+                        std::this_thread::sleep_for(100ms);
+                        client.session.cancel();
+                    });
+                    const auto answer = client.batch(lease, {first, second}, commit);
+                    waker.join();
+                    check(answer.code == (commit ? host_error::outcome_unknown : host_error::cancelled), what + ": " + answer.outcome());
+                }
+                check(f.relay.fired(), what + ": the fault was used");
+                f.relay.disarm();
+                check(f.next_lease_is_clean(what) != before, what + ": the connection was dropped");
+                std::this_thread::sleep_for(50ms);
+                const auto rows = stored();
+                if (commit) check(rows == "ok 0" || rows == "ok 2", what + ": unknown, rows " + rows);
+                else check_equal(rows, "ok 0", what + ": the rows");
+            }
+        }
+    }
+    clear();
+}
+
+// How a batch that commits ends its transaction when little or nothing of it
+// ran.
+void test_batches_that_do_not_run(Fixture& f) {
+    const std::string first = "INSERT INTO lease_log VALUES ('b1')", second = "INSERT INTO lease_log VALUES ('b2')";
+    const auto stored = [&] { return f.observe("SELECT coalesce(string_agg(v, ',' ORDER BY v), '') FROM lease_log WHERE v IN ('b1', 'b2')"); };
+    const auto clear = [&] {
+        Client client(f.direct, false);
+        check(client.execute(client.acquire(), "DELETE FROM lease_log").ok, "clear the table");
+    };
+    f.next_lease_is_clean("before the batches that do not run");
+    for (const auto wait : {open_lease, for_transaction}) {
+        const auto label = " (wait " + std::to_string(wait) + ")";
+        clear();
+        {
+            Client client(f.engine, false);
+            const auto lease = client.acquire(wait);
+            check(client.begin(lease).ok, "begin");
+            check(client.execute(lease, first).ok, "a statement before an empty batch");
+            check_equal(client.batch(lease, {}, true).outcome(), "ok ", "an empty batch commits" + label);
+        }
+        check_equal(stored(), "ok b1", "an empty batch that commits keeps what ran before" + label);
+
+        // Refused as a whole: what follows on the lease is not in the old transaction.
+        clear();
+        {
+            Client client(f.engine, false);
+            const auto lease = client.acquire(wait);
+            check(client.begin(lease).ok, "begin");
+            check(client.execute(lease, first).ok, "a statement before a refused batch");
+            const auto answer = client.batch(lease, {"SELECT '" + std::string(sql::default_max_value_bytes, 'x') + "'"}, true);
+            check(answer.code == host_error::too_large && answer.failed == 0, "a refused batch: " + answer.outcome().substr(0, 200));
+            check(client.execute(lease, second).ok, "a statement after a refused batch" + label);
+        }
+        check_equal(stored(), "ok b2", "a refused batch that commits rolls back" + label);
+
+        // An open cursor: neither runs, and the transaction goes on.
+        clear();
+        {
+            Client client(f.engine, false);
+            const auto lease = client.acquire(wait);
+            check(client.begin(lease).ok, "begin");
+            check(client.execute(lease, first).ok, "a statement before the cursor");
+            const auto cursor = client.call(SqlOperation::OpenCursor, {bits(lease), text("SELECT generate_series(1, 3)"), {}, {}, {}, {}});
+            check(cursor.ok, "open a cursor: " + cursor.outcome());
+            for (const bool commit : {false, true}) {
+                const auto answer = client.batch(lease, {second}, commit);
+                check(answer.code == host_error::invalid_input && answer.detail.find("cursor") != std::string::npos,
+                      "a batch beside a cursor: " + answer.outcome());
+            }
+            check(client.call(SqlOperation::CloseCursor, {bits(std::stoll(cursor.value))}).ok, "close the cursor");
+            check(client.commit(lease).ok, "the transaction beside the cursor is still open" + label);
+        }
+        check_equal(stored(), "ok b1", "the rows beside a cursor" + label);
+
+        // The deadline has passed before anything of the batch was sent.
+        for (const bool begun : {false, true}) {
+            for (const bool commit : {false, true}) {
+                clear();
+                Client client(f.engine, false, 300ms);
+                const auto lease = client.acquire(wait);
+                check(client.begin(lease).ok, "begin");
+                if (begun) check(client.execute(lease, first).ok, "a statement before the deadline");
+                std::this_thread::sleep_for(320ms);
+                const auto answer = client.batch(lease, {second}, commit);
+                check(answer.code == host_error::timed_out && answer.failed == -1, "a batch after the deadline: " + answer.outcome());
+                client.release(lease);
+                check_equal(stored(), "ok ", "the rows of a batch after the deadline" + label);
+            }
+        }
+    }
+    {
+        Client client(f.engine, true);
+        const auto lease = client.acquire();
+        check(client.begin(lease).ok, "begin");
+        check(!client.query(lease, "SELECT 1 / 0").ok, "a failing read");
+        const auto answer = client.batch(lease, {"SELECT 1"}, false);
+        check_equal(answer.outcome(), "error " + std::to_string(host_error::invalid_input) + " read transaction is not active; roll it back",
+                    "a batch in a failed read transaction");
+        check_equal(answer.failed, -1, "a batch in a failed read transaction: the index");
+    }
+    f.next_lease_is_clean("the batches that do not run");
+    clear();
+}
+
+// An answer that is not the server's own word on the transaction: the server
+// runs everything, and what arrives is something else.
+void test_answers_to_a_commit(Fixture& f) {
+    const std::string first = "INSERT INTO lease_log VALUES ('b1')", second = "INSERT INTO lease_log VALUES ('b2')";
+    const auto stored = [&] { return f.observe("SELECT count(*)::text FROM lease_log WHERE v IN ('b1', 'b2')"); };
+    const auto clear = [&] {
+        Client client(f.direct, false);
+        check(client.execute(client.acquire(), "DELETE FROM lease_log").ok, "clear the table");
+    };
+    const auto error = [](const std::string& severity, const std::string& state) {
+        std::string body;
+        for (const auto& field : {"S" + severity, "V" + severity, "C" + state, std::string("Mended")}) body += field + '\0';
+        return Relay::message('E', body + '\0');
+    };
+    const auto tag = [](const std::string& name) { return Relay::message('C', name + '\0'); };
+    struct Case {
+        Fault fault;
+        std::string at, text, what;
+        std::uint64_t code;
+        std::string rows;
+    };
+    const auto unknown = host_error::outcome_unknown;
+    std::vector<Case> cases;
+    for (const std::string at : {"INSERT 0 1", "COMMIT"}) {
+        cases.push_back({Fault::LastAnswer, at, error("FATAL", "08P01"), "FATAL 08P01", unknown, "ok 2"});
+        cases.push_back({Fault::LastAnswer, at, error("FATAL", "57P01"), "FATAL 57P01", unknown, "ok 2"});
+        cases.push_back({Fault::LastAnswer, at, error("PANIC", "XX000"), "PANIC", unknown, "ok 2"});
+        cases.push_back({Fault::Answer, at, error("ERROR", "08P01"), "ERROR 08P01", unknown, "ok 2"});
+        cases.push_back({Fault::Answer, at, error("ERROR", "57P05"), "ERROR 57P05", unknown, "ok 2"});
+    }
+    cases.push_back({Fault::Answer, "COMMIT", tag("SELECT 1"), "another tag", unknown, "ok 2"});
+    cases.push_back({Fault::Answer, "COMMIT", tag("ROLLBACK"), "ROLLBACK", host_error::invalid_input, "ok 2"});
+    f.next_lease_is_clean("before the answers to a COMMIT");
+    for (const auto wait : {open_lease, for_transaction}) {
+        for (const bool batch : {true, false}) {
+            for (const auto& item : cases) {
+                if (!batch && item.at != "COMMIT") continue;
+                const auto what = item.what + " in place of " + item.at + (batch ? " of a batch" : "") + " (wait " + std::to_string(wait) + ")";
+                clear();
+                f.next_lease_is_clean("before " + what);
+                Answer answer;
+                {
+                    Client client(f.engine, false);
+                    const auto lease = client.acquire(wait);
+                    check(client.begin(lease).ok, what + ": begin");
+                    if (!batch) check_equal(client.batch(lease, {first, second}, false).outcome(), "ok 1,1", what + ": the statements");
+                    f.relay.arm(item.fault, item.at, item.text);
+                    answer = batch ? client.batch(lease, {first, second}, true) : client.commit(lease);
+                    check(f.relay.disarm(), what + ": the fault was used");
+                }
+                check_equal(answer.code, item.code, what + ": " + answer.outcome());
+                check_equal(answer.failed, -1, what + ": the index");
+                check_equal(stored(), item.rows, what + ": the rows");
+                f.next_lease_is_clean(what);
+            }
+        }
+        // The server's own error is its word, also when the connection ends right behind it.
+        clear();
+        f.next_lease_is_clean("before an error and the end of the connection");
+        {
+            Client client(f.engine, false);
+            const auto lease = client.acquire(wait);
+            check(client.begin(lease).ok, "begin");
+            f.relay.arm(Fault::LastAnswer, "error");
+            const auto answer = client.batch(lease, {first, "SELECT (1 / 0)::text", second}, true);
+            check(f.relay.disarm(), "the connection ended behind the error");
+            check_equal(answer.outcome(), "error 4 invalid data value (SQLSTATE 22012)", "an error and the end of the connection");
+            check_equal(answer.failed, 1, "an error and the end of the connection: the index");
+        }
+        check_equal(stored(), "ok 0", "the rows after an error and the end of the connection");
+        f.next_lease_is_clean("an error and the end of the connection");
+    }
+    clear();
+}
+
+// Statements that take long to send, behind one that answers at length or
+// does not answer.
+void test_large_batches(Fixture& f) {
+    std::vector<std::string> statements{"SELECT repeat('x', 100000) FROM generate_series(1, 5000)"};
+    std::string counts = "0";
+    for (int i = 0; i < 10; ++i) {
+        statements.push_back("SELECT 1 /* " + std::string(900000, 'x') + " */");
+        counts += ",0";
+    }
+    for (const bool commit : {false, true}) {
+        Client client(f.direct, false);
+        const auto lease = client.acquire(for_transaction);
+        check(client.begin(lease).ok, "begin");
+        check_equal(client.batch(lease, statements, commit).outcome(), "ok " + counts, "a large batch");
+    }
+    statements[0] = "SELECT pg_sleep(20)";
+    for (const bool cancelled : {false, true}) {
+        Client client(f.direct, false, cancelled ? 60s : 500ms);
+        const auto lease = client.acquire(for_transaction);
+        check(client.begin(lease).ok, "begin");
+        std::thread waker([&] {
+            std::this_thread::sleep_for(300ms);
+            if (cancelled) client.session.cancel();
+        });
+        const auto answer = client.batch(lease, statements, false);
+        waker.join();
+        check(answer.code == (cancelled ? host_error::cancelled : host_error::timed_out), "a large batch that waits: " + answer.outcome());
+        check_equal(answer.failed, -1, "a large batch that waits: the index");
+    }
+    // A row above the bound, before and behind the end of what is sent.
+    for (const bool commit : {false, true}) {
+        Client client(f.direct, false);
+        const auto lease = client.acquire(for_transaction);
+        check(client.begin(lease).ok, "begin");
+        const auto answer = client.batch(lease, {"SELECT 1", "SELECT repeat('x', " + std::to_string(sql::default_max_value_bytes + 1) + ")"}, commit);
+        check(answer.code == (commit ? host_error::outcome_unknown : host_error::too_large), "a row above the bound: " + answer.outcome());
+        check_equal(answer.failed, commit ? -1 : 1, "a row above the bound: the index");
+    }
+}
+
 // A statement of `repeat_statements` and how its lease is taken.
 struct Repeated {
     std::int64_t wait;
@@ -1676,6 +2165,10 @@ int main(int argc, char** argv) try {
     const std::pair<const char*, void (*)(Fixture&)> tests[] = {
         {"round trips", test_round_trips},
         {"the first statement brings its transaction", test_the_first_statement_brings_its_transaction},
+        {"batches", test_batches},
+        {"batches that do not run", test_batches_that_do_not_run},
+        {"answers to a COMMIT", test_answers_to_a_commit},
+        {"large batches", test_large_batches},
         {"nothing reaches the next lease", test_nothing_reaches_the_next_lease},
         {"a lock ends with its lease", test_a_lock_ends_with_its_lease},
         {"reads cannot write", test_reads_cannot_write},

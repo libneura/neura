@@ -64,6 +64,8 @@ struct Code {
     // the allocator's moves, each loop counted as eight turns. It depends
     // only on the IR and compares two codes of the same entry.
     std::uint64_t cost = 0;
+    // The runs of appends whose checks and counts are made once.
+    std::uint32_t append_runs = 0;
 };
 
 // Optional Linux perf map and jitdump for a successfully loaded unit.

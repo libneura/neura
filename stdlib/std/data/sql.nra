@@ -57,6 +57,9 @@ export let Sql = module (
     const CursorOutcome = enum (Ok((int64, List<string>)), Error(uint32));
     /// @brief Fetched rows as the four value lists, and whether more rows exist.
     const RowsOutcome = enum (Ok((List<uint8>, List<uint64>, List<string>, List<List<uint8>>, bool)), Error(uint32));
+    /// @brief A batch: the affected rows of the statements that ran, a host error code or 0, its detail, and the
+    /// index of the statement that failed or -1.
+    const BatchOutcome = enum (Ok((List<uint64>, uint32, string, int64)), Error(uint32));
     /// @brief The detail text of the last failed SQL call.
     const TextOutcome = enum (Ok(string), Error(uint32));
 
@@ -68,6 +71,10 @@ export let Sql = module (
     let host_release = func(connection: int64) -> DoneOutcome host("neura.sql.release", 1);
     /// @brief Begins a transaction on the connection.
     let host_begin = func(connection: int64) -> DoneOutcome host("neura.sql.begin", 1);
+    /// @brief Begins a transaction with options: the `Isolation` as a number, and whether it is durable.
+    let host_begin_with = func(connection: int64, isolation: int, durable: bool) -> DoneOutcome
+        host("neura.sql.begin_with", 1);
+
     /// @brief Commits the connection's transaction.
     let host_commit = func(connection: int64) -> DoneOutcome host("neura.sql.commit", 1);
     /// @brief Rolls back the connection's transaction.
@@ -76,6 +83,11 @@ export let Sql = module (
     let host_execute = func(connection: int64, text: string, kinds: List<uint8>, bits: List<uint64>,
         texts: List<string>, blobs: List<List<uint8>>) -> NumberOutcome
         host("neura.sql.execute", 1);
+
+    /// @brief Runs statements in order in the open transaction, and commits it when `commit` is set.
+    let host_execute_batch = func(connection: int64, texts: List<string>, counts: List<uint64>, kinds: List<uint8>,
+        bits: List<uint64>, strings: List<string>, blobs: List<List<uint8>>, commit: bool) -> BatchOutcome
+        host("neura.sql.execute_batch", 1);
 
     /// @brief Runs one statement and answers at most `limit` rows.
     let host_query = func(connection: int64, text: string, kinds: List<uint8>, bits: List<uint64>,
@@ -117,6 +129,8 @@ export let Sql = module (
         export last action: string;
         /// @brief The database's or the host's detail; may be empty.
         export last detail: string;
+        /// @brief The index of the statement of a batch that failed, or -1.
+        let statement: int = -1;
 
         /// @brief Builds an error; the library makes these.
         export const init = func(error_kind: ErrorKind, action_text: string, detail_text: string) {
@@ -125,6 +139,17 @@ export let Sql = module (
             action = action_text;
             detail = detail_text;
         };
+
+        /// @brief Notes which statement of a batch failed.
+        .Internal
+        export const set_batch_statement = func(index: int) {
+            statement = index;
+        };
+
+        /// @brief The index of the statement of a batch that failed; `failed_statement` reads it.
+        .[Internal, Pure]
+        export const batch_statement = func -> int? =>
+            if (statement < 0) Optional<int>.None else Optional<int>.Some(statement);
 
         /// @brief "sql." and the kind in lower case with underscores, such as sql.constraint_violation.
         .Pure
@@ -140,13 +165,13 @@ export let Sql = module (
             return kind.to_string() + ": " + action + ": " + detail;
         };
 
-        /// @brief Equal when kind, action and detail are.
+        /// @brief Equal when kind, action, detail and the statement of a batch are.
         .Pure
         export override const equals = func(other: class) -> bool {
             if (other !is that: SqlError) {
                 return false;
             }
-            return kind == that.kind && action == that.action && detail == that.detail;
+            return kind == that.kind && action == that.action && detail == that.detail && statement == that.statement;
         };
 
         /// @brief Combines the hashes of the kind, action and detail.
@@ -166,6 +191,18 @@ export let Sql = module (
             errors.Error.Custom(detail) => if (detail is SqlError)
                 Optional<ErrorKind>.Some((detail as SqlError).kind) else Optional<ErrorKind>.None,
             _ => Optional<ErrorKind>.None,
+        };
+    };
+
+    /// @brief The index, from 0, of the statement of a `Batch` that failed; None when the error is not one of a
+    /// statement: nothing ran, no answer came, the transaction did not begin, its commit failed, or its outcome
+    /// is unknown.
+    .[NoDiscard, Since("0.3.1")]
+    export let failed_statement = func(problem: errors.Error) -> int? {
+        return match (errors.root_cause(problem)) {
+            errors.Error.Custom(detail) => if (detail is SqlError) (detail as SqlError).batch_statement()
+                else Optional<int>.None,
+            _ => Optional<int>.None,
         };
     };
 
@@ -906,6 +943,111 @@ export let Sql = module (
         };
     };
 
+    /// @brief Statements to run in order in one call, with their parameters. On PostgreSQL they travel in one
+    /// round trip.
+    .[NotThreadSafe, Since("0.3.1")]
+    export const Batch = class (
+        /// @brief The statements' texts.
+        last texts: List<string>;
+        /// @brief How many parameters each statement takes.
+        last counts: List<uint64>;
+        /// @brief The parameters of all statements, in order.
+        last parameters: List<Value>;
+
+        /// @brief An empty batch.
+        export const init = func {
+            texts = new;
+            counts = new;
+            parameters = new;
+        };
+
+        /// @brief Adds a statement. Nothing runs before `Transaction.execute_batch` or `commit_batch`.
+        .NoDiscard
+        export const add = func(text: string, values: ...) -> Result<Unit> {
+            return match (values_of(values)) {
+                Result.Err(problem) => Result<Unit>.Err(problem),
+                Result.Ok(list) => add_values(text, list),
+            };
+        };
+
+        /// @brief Adds a statement whose parameters are a list.
+        .NoDiscard
+        export const add_values = func(text: string, values: List<Value>) -> Result<Unit> {
+            texts.append(text);
+            counts.append(values.length as uint64);
+            for (let value in values) {
+                parameters.append(value);
+            }
+            return done();
+        };
+
+        /// @brief The number of statements.
+        .Pure
+        export const length = func -> int => texts.length;
+
+        /// @brief Sends the batch on a lease: the affected row count of each statement, and whether the host
+        /// took the batch. One that it did not take, such as one above the channel's bound, has changed nothing.
+        .Internal
+        export const run = func(lease: int64, commit: bool) -> (Result<List<int64>>, bool) {
+            last action = if (commit) "commit_batch" else "execute_batch";
+            last wire = new Wire(parameters);
+            return match (host_execute_batch(lease, texts, counts, wire.kinds, wire.bits, wire.texts, wire.blobs,
+                commit)) {
+                BatchOutcome.Error(code) => (Result<List<int64>>.Err(host_failure(code, action)), false),
+                BatchOutcome.Ok(ran) => if (ran[1] == 0) (Result<List<int64>>.Ok(counts_of(ran[0])), true)
+                    else (Result<List<int64>>.Err(problem_of(ran[3] as int, kind_of_code(ran[1]), ran[2], action)),
+                    true),
+            };
+        };
+
+        /// @brief The error of a batch; `failed` is the statement that it belongs to, or -1.
+        const problem_of = func(failed: int, kind: ErrorKind, detail: string, action: string) -> errors.Error {
+            last problem = new SqlError(kind, action, detail);
+            problem.set_batch_statement(failed);
+            return errors.Error.Custom(problem);
+        };
+    );
+
+    /// @brief Affected row counts as the host sends them.
+    let counts_of = func(rows: List<uint64>) -> List<int64> {
+        last counts: List<int64> = new;
+        for (let row in rows) {
+            counts.append(row as int64);
+        }
+        return counts;
+    };
+
+    /// @brief How strictly a transaction is separated from others that run at the same time. Default is the
+    /// database's own level. SQLite transactions are always serializable.
+    .Since("0.3.1")
+    export const Isolation = enum (Default, ReadCommitted, RepeatableRead, Serializable);
+
+    /// @brief How a transaction runs; `durable` means that a commit which returned Ok is on the server's disk,
+    /// also where the server or the role has `synchronous_commit` off. On PostgreSQL it sets
+    /// `synchronous_commit` to `on` for the transaction, also where it was `remote_apply`.
+    .[Since("0.3.1")]
+    export const TransactionOptions = class (
+        /// @brief The isolation level.
+        export last isolation: Isolation;
+        /// @brief Whether a commit waits for the disk whatever the server's setting is.
+        export last durable: bool;
+
+        /// @brief Options for `Pool.begin_with` and `Connection.begin_with`.
+        export const init = func(level: Isolation, wait_for_disk: bool) {
+            isolation = level;
+            durable = wait_for_disk;
+        };
+
+        /// @brief The level's number in the host call.
+        .Internal
+        export const level = func -> int => match (isolation) {
+            Isolation.Default => 0,
+            Isolation.ReadCommitted => 1,
+            Isolation.RepeatableRead => 2,
+            Isolation.Serializable => 3,
+        };
+    );
+
     /// @brief The statement of `query_one`: at most one row is read.
     let one = 1;
 
@@ -947,7 +1089,18 @@ export let Sql = module (
         export const begin = func -> Result<Transaction> {
             return match (lease_of(name, for_transaction)) {
                 Result.Err(problem) => Result<Transaction>.Err(problem),
-                Result.Ok(connection) => start_transaction(connection.handle(), name, true),
+                Result.Ok(connection) => start_transaction(host_begin(connection.handle()), connection.handle(),
+                    name, true),
+            };
+        };
+
+        /// @brief As `begin`, with an isolation level and durability.
+        .[NoDiscard, Since("0.3.1")]
+        export const begin_with = func(options: TransactionOptions) -> Result<Transaction> {
+            return match (lease_of(name, for_transaction)) {
+                Result.Err(problem) => Result<Transaction>.Err(problem),
+                Result.Ok(connection) => start_transaction(host_begin_with(connection.handle(), options.level(),
+                    options.durable), connection.handle(), name, true),
             };
         };
 
@@ -1019,10 +1172,11 @@ export let Sql = module (
         };
     };
 
-    /// @brief Begins a transaction on `connection`; when it fails and the transaction would own the
-    /// connection, the connection is returned.
-    let start_transaction = func(lease: int64, pool_name: string, owns: bool) -> Result<Transaction> {
-        match (host_begin(lease)) {
+    /// @brief The transaction the host has `begun` on a lease; when that failed and the transaction would own
+    /// the connection, the connection is returned.
+    let start_transaction = func(begun: DoneOutcome, lease: int64, pool_name: string, owns: bool)
+        -> Result<Transaction> {
+        match (begun) {
             DoneOutcome.Ok => {
                 return Result<Transaction>.Ok(new Transaction(lease, pool_name, owns));
             },
@@ -1141,7 +1295,15 @@ export let Sql = module (
         .NoDiscard
         export const begin = func -> Result<Transaction> {
             return unless (open_now) Result<Transaction>.Err(closed("connection", "begin"));
-            return start_transaction(lease, pool_name, false);
+            return start_transaction(host_begin(lease), lease, pool_name, false);
+        };
+
+        /// @brief As `begin`, with an isolation level and durability.
+        .[NoDiscard, Since("0.3.1")]
+        export const begin_with = func(options: TransactionOptions) -> Result<Transaction> {
+            return unless (open_now) Result<Transaction>.Err(closed("connection", "begin"));
+            return start_transaction(host_begin_with(lease, options.level(), options.durable), lease, pool_name,
+                false);
         };
 
         /// @brief Returns the connection to its pool. Closing again does nothing and returns Ok.
@@ -1228,6 +1390,36 @@ export let Sql = module (
                 Result.Err(problem) => Result<Cursor>.Err(problem),
                 Result.Ok(values) => run_open_cursor(lease, text, values),
             };
+        };
+
+        /// @brief Runs a batch and returns the affected row count of each statement. At the first statement
+        /// that fails the batch stops, and `failed_statement` tells which one it is; the transaction stays
+        /// open, as after a failed `execute`.
+        .[NoDiscard, Since("0.3.1")]
+        export const execute_batch = func(batch: Batch) -> Result<List<int64>> {
+            return unless (active) Result<List<int64>>.Err(closed("transaction", "execute_batch"));
+            return batch.run(lease, false)[0];
+        };
+
+        /// @brief Runs a batch and commits, in the same round trip on PostgreSQL. When a statement or the
+        /// commit fails, the transaction has rolled back; OutcomeUnknown is as for `commit`. It has ended
+        /// either way, unless a cursor is open on the connection: the call is then refused, and the
+        /// transaction stays open and active. The affected counts arrive after the commit: a program that must
+        /// check them first uses `execute_batch`.
+        .[NoDiscard, Since("0.3.1")]
+        export const commit_batch = func(batch: Batch) -> Result<List<int64>> {
+            return unless (active) Result<List<int64>>.Err(closed("transaction", "commit_batch"));
+            active = false;
+            last ran = batch.run(lease, true);
+            if (!ran[1]) {
+                // The transaction is still open at the host. It refuses to roll it back only while a cursor is
+                // open, and then the program can still end it.
+                active = match (host_rollback(lease)) {
+                    DoneOutcome.Ok => false,
+                    DoneOutcome.Error(code) => kind_of_code(code) == ErrorKind.InvalidInput,
+                };
+            }
+            return ran[0];
         };
 
         /// @brief Commits. Err means the transaction rolled back, or for OutcomeUnknown that its outcome is

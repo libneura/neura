@@ -1,0 +1,79 @@
+// Lists that a function takes from its caller and appends to in loops inside
+// loops. Inlined into its caller, such a list goes round all of them, and in
+// `either` through the block where two loops join. The callers replace their
+// lists on some turns, so a list is a value of the caller's own loop too
+// (tests/backend/tier3_heap_tests.cpp).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Carried = module:program.Entry (
+    let each = func(out: List<int32>, rows: int32, columns: int32) -> int32 {
+        let written: int32 = 0;
+        for (let row: int32 = 0; row < rows; row = row + 1) {
+            for (let column: int32 = 0; column < columns; column = column + 1) {
+                out.append(row * columns + column);
+                written = written + 1;
+            }
+        }
+        return written;
+    };
+
+    let either = func(out: List<int32>, rows: int32, columns: int32) -> int32 {
+        let written: int32 = 0;
+        for (let row: int32 = 0; row < rows; row = row + 1) {
+            if (row % 2 == 0) {
+                for (let column: int32 = 0; column < columns; column = column + 1) {
+                    out.append(row * columns + column);
+                    written = written + 1;
+                }
+            } else {
+                for (let column: int32 = columns; column > 0; column = column - 1) {
+                    out.append(column - row);
+                    written = written + 2;
+                }
+            }
+        }
+        return written;
+    };
+
+    let rounds = func(turns: int32) -> int64 {
+        let total: int64 = 0;
+        let out: List<int32> = new;
+        for (let turn: int32 = 0; turn < turns; turn = turn + 1) {
+            total = total + (each(out, 2 + turn % 4, 3) as int64);
+            if (turn % 3 == 1) {
+                out = new;
+            }
+        }
+        return total + (out.length as int64);
+    };
+
+    let nested = func(turns: int32) -> int64 {
+        let total: int64 = 0;
+        let out: List<int32> = new;
+        for (let turn: int32 = 0; turn < turns; turn = turn + 1) {
+            for (let again: int32 = 0; again < 2; again = again + 1) {
+                total = total + (each(out, 2 + turn % 2, 3) as int64);
+            }
+            if (turn % 3 == 1) {
+                out = new;
+            }
+            total = total + (either(out, 2, 2) as int64);
+        }
+        return total + (out.length as int64);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let total: int64 = 0;
+        for (let turn: int32 = 0; turn < 24; turn = turn + 1) {
+            let out: List<int32> = new;
+            let written = either(out, 2 + turn % 3, 3);
+            total = total + (written as int64) + (out.length as int64) + (out[out.length - 1] as int64);
+        }
+        for (let turn: int32 = 0; turn < 9; turn = turn + 1) {
+            total = total + rounds(6) + nested(4);
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

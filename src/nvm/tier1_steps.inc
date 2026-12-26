@@ -13,11 +13,6 @@
     // Where a tier commit reads Lanes values: the reference output lanes, a
     // lowered block's values, or a wired block's input lanes.
     enum class TierLanes : std::uint8_t { None, Lifted, Wired };
-    // The input lane a wired output lane is.
-    struct WireSource {
-        std::uint32_t input;
-        std::uint32_t bit;
-    };
 
     // Decides how tier 1 evaluates a block the first time this run enters it.
     void plan_tier(std::uint32_t function, std::uint32_t block, const nvr::Block& decoded, BlockPlan& plan) {
@@ -139,7 +134,8 @@
 
     // The bit a wired block's output lane holds.
     std::uint64_t wired_lane(const BlockPlan& plan, std::uint32_t lane) const {
-        const auto source = wire_sources_[plan.first_wire + lane];
+        const auto& wires = prepared_plans_ ? prepared_plans_->wire_sources : wire_sources_;
+        const auto source = wires[plan.first_wire + lane];
         return (tier_inputs_[source.input] >> source.bit) & 1U;
     }
 

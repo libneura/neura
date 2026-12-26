@@ -344,6 +344,7 @@ struct TierStatistics {
 };
 
 class CompileObserver;
+struct PreparedPlans;
 
 struct CompileActivity {
     std::uint64_t lifted_attempts;
@@ -407,6 +408,26 @@ public:
     // which changes which blocks a later run finds lifted and never what
     // the run does. Returns the number of blocks it settled.
     std::size_t prove_hints(std::chrono::steady_clock::time_point deadline);
+    // Decodes every block's plan ahead, for the same kind of process as
+    // prove_hints and after it: one that hands the cache on by forking and
+    // runs nothing itself. Call it before any run uses the cache, which must
+    // not record statistics (those are taken from the plans a run decodes).
+    // The plans depend on the image and the cache's options and settled
+    // proofs alone. How fast a run is may change, never what it does. Once
+    // per cache; a call that fails leaves the cache as it was.
+    void prepare_plans();
+    // The prepared plans, for the first caller in this process only, or
+    // null. A run writes what it learns into its plans, so they serve one
+    // run: every later one decodes its own, as without prepared plans. In a
+    // forked child the writes stay in the child's copy-on-write pages. A
+    // cache seeded from this one has none.
+    PreparedPlans* take_prepared_plans() {
+        return prepared_plans_ && !prepared_plans_taken_.exchange(true, std::memory_order_acq_rel)
+                   ? prepared_plans_.get()
+                   : nullptr;
+    }
+    // The same plans without taking them, for tests.
+    const PreparedPlans* prepared_plans() const { return prepared_plans_.get(); }
     // Takes one queued attempt, if any, and returns its wall duration. The
     // embedder calls this between slices when no host work is waiting.
     std::optional<std::chrono::steady_clock::duration> prove_one_idle();
@@ -419,7 +440,7 @@ public:
 
     // Counts one more execution of a block that is not settled yet.
     std::uint64_t count(std::uint32_t function, std::uint32_t block) {
-        return counts_[first_entry_[function] + block].fetch_add(1, std::memory_order_relaxed) + 1;
+        return count_of(first_entry_[function] + block).fetch_add(1, std::memory_order_relaxed) + 1;
     }
 
     // Tier 2. The region entered at a block, formed from the lowered blocks
@@ -564,9 +585,21 @@ private:
     bool programs_apart_from_tier3_ = false;
     lift::HintTable hints_;
     std::vector<std::size_t> first_entry_;
+    std::shared_ptr<PreparedPlans> prepared_plans_;
+    std::atomic<bool> prepared_plans_taken_{false};
     std::vector<Entry> entries_;
     std::unique_ptr<std::atomic<const lift::LoweredBlock*>[]> fast_lowered_;
-    std::unique_ptr<std::atomic<std::uint64_t>[]> counts_;
+    // How often each block ran, by its entry (count_of). A worker forked from
+    // the server's zygote copies every page it counts in, so the counters
+    // start at a page and lie in as few as they can.
+    struct alignas(4096) CountPage {
+        static constexpr std::size_t size = 4096 / sizeof(std::atomic<std::uint64_t>);
+        std::atomic<std::uint64_t> counts[size];
+    };
+    std::unique_ptr<CountPage[]> counts_;
+    std::atomic<std::uint64_t>& count_of(std::size_t entry) const {
+        return counts_[entry / CountPage::size].counts[entry % CountPage::size];
+    }
     mutable std::mutex mutex_;
     struct QueuedProof {
         std::uint32_t function;

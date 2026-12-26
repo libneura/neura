@@ -149,6 +149,7 @@ std::vector<std::uint64_t> sample(std::uint64_t first, std::uint64_t last, std::
 
 NEURA_TEST(tier3_tasks, tasks_in_native_code_match_tier_0_under_every_quantum) {
     const auto image = native_tasks(environment);
+    std::uint64_t continued = 0;
     for (const auto* mode : modes) {
         Subject subject{image, {mode}, mode};
         for (std::uint64_t quantum = 1; quantum <= 40; ++quantum) {
@@ -167,7 +168,13 @@ NEURA_TEST(tier3_tasks, tasks_in_native_code_match_tier_0_under_every_quantum) {
         }
         if (jit::native::supported()) {
             check(subject.machine.statistics().native.steps > 0, std::string(mode) + ": blocks ran in machine code");
+            continued += subject.machine.statistics().native.continued;
         }
+    }
+    // A return into a caller without an activation goes on in the caller's
+    // machine code, as it does in a run without tasks (tier3_go_on).
+    if (nvm::tier_ceiling() >= 2 && jit::native::supported()) {
+        check(continued > 0, "activations go on after a return without the dispatcher");
     }
 }
 
@@ -430,6 +437,109 @@ NEURA_TEST(tier3_tasks, tasks_in_native_code_read_the_request_clock_at_the_steps
     }
     check(stopped > 10 && longest > 256, "the clock stops runs in their middle: " + std::to_string(stopped) + " runs, " +
                                              std::to_string(longest) + " steps after the event");
+}
+
+// Native code of tasks reads a request's clock where it stands and goes on
+// (State::tier3_read_ahead): it does not stop for it. Tier 0's readings stay at
+// their steps, so a deadline that passes at any scheduler event stops the run
+// where tier 0 stops, and no two readings are more than an interval apart.
+NEURA_TEST(tier3_tasks, tasks_in_native_code_read_the_request_clock_without_leaving_it) {
+    constexpr std::uint64_t interval = nvm::tier3::clock_interval;
+    const auto image = native_tasks(environment);
+    const std::atomic<bool> cancelled{false};
+    // A run on a clock that shows its steps, or, with `event`, one that passes
+    // the deadline at that scheduler event.
+    struct Request final : nvm::TaskObserver {
+        const nvm::Execution* running = nullptr;
+        std::optional<std::uint64_t> passes_at;
+        std::uint64_t seen = 0;
+        std::vector<std::uint64_t> reads;
+        std::uint64_t steps = 0;
+        std::string text;
+        void event(const nvm::TaskEvent&) override { ++seen; }
+        void run(const nvr::Image& image, const std::string& mode, nvm::TierCache* cache, std::uint64_t quantum,
+                 const std::atomic<bool>& cancelled, std::int64_t deadline) {
+            const std::function<std::int64_t()> clock = [&] {
+                const auto now = running ? running->steps() : 0;
+                reads.push_back(now);
+                if (passes_at) return seen > *passes_at ? deadline : std::int64_t{0};
+                return static_cast<std::int64_t>(now);
+            };
+            nvm::RunLimits limits;
+            limits.tier = cache ? 2 : 0;
+            limits.tier_cache = cache;
+            limits.task_quantum = quantum;
+            limits.observer = this;
+            limits.request_cancelled = &cancelled;
+            limits.request_clock = &clock;
+            limits.request_deadline = deadline;
+            nvm::Execution execution(image, std::vector<std::string>{mode}, limits);
+            running = &execution;
+            try {
+                const auto event = execution.advance();
+                text = event.kind == nvm::Event::Kind::HostRequest ? "answered" : "ended";
+            } catch (const std::exception& error) {
+                text = error.what();
+            }
+            steps = execution.steps();
+        }
+    };
+    constexpr auto never = std::numeric_limits<std::int64_t>::max();
+    unsigned stopped = 0;
+    for (const std::string mode : {"long", "loops", "alone", "recursion", "heap", "channels", "guards"}) {
+        nvm::TierCache machine(image, native_options(Tier3::Native));
+        nvm::TierCache interpreter(image, native_options(Tier3::Interp));
+        for (const std::uint64_t quantum : {7ULL, 100ULL, 1'024ULL, ~0ULL}) {
+            const auto name = mode + " with quantum " + std::to_string(quantum);
+            Request reference;
+            reference.run(image, mode, nullptr, quantum, cancelled, never);
+            for (auto* cache : {&machine, &interpreter}) {
+                for (int warm = 0; warm < 3; ++warm) run_tasks(image, cache, {mode}, quantum_of(quantum));
+                const auto start = cache->statistics().native;
+                run_tasks(image, cache, {mode}, quantum_of(quantum));
+                const auto plain = cache->statistics().native;
+                Request whole;
+                whole.run(image, mode, cache, quantum, cancelled, never);
+                const auto timed = cache->statistics().native;
+                check_equal(whole.text, reference.text, name + ": the ending");
+                check_equal(whole.steps, reference.steps, name + ": steps");
+                for (std::size_t i = 1; i < whole.reads.size(); ++i) {
+                    check(whole.reads[i] <= whole.reads[i - 1] + interval, name + ": reading " + std::to_string(i) + " is late");
+                }
+                check(whole.steps <= whole.reads.back() + interval, name + ": the clock is read to the end");
+                if (cache == &machine && mode == "long" && quantum == ~0ULL && jit::native::supported() &&
+                    nvm::tier_ceiling() >= 2 && !nvm::tier_check_enabled() && !nvm::tier_shadow_enabled()) {
+                    check(timed.clock_reads > plain.clock_reads, name + ": native code reads the clock");
+                    const auto more = (timed.budget - plain.budget) - (plain.budget - start.budget);
+                    check(more <= 2, name + ": native code does not stop for a clock reading: " + std::to_string(more) + " times");
+                }
+                // A deadline in the middle ends the run at the next reading.
+                const auto middle = static_cast<std::int64_t>(reference.steps / 2);
+                Request late;
+                late.run(image, mode, cache, quantum, cancelled, middle);
+                if (late.text == "request deadline passed") {
+                    check(late.steps >= static_cast<std::uint64_t>(middle) && late.steps <= middle + interval, name + ": it ends at its deadline");
+                } else {
+                    check(reference.steps <= middle + interval, name + ": it passes its deadline");
+                }
+            }
+            for (std::uint64_t event = 0; event < reference.seen; event += 1 + reference.seen / 40) {
+                Request expected;
+                expected.passes_at = event;
+                expected.run(image, mode, nullptr, quantum, cancelled, 1);
+                stopped += expected.text == "request deadline passed";
+                for (auto* cache : {&machine, &interpreter}) {
+                    Request actual;
+                    actual.passes_at = event;
+                    actual.run(image, mode, cache, quantum, cancelled, 1);
+                    const auto at = name + " past its deadline at event " + std::to_string(event);
+                    check_equal(actual.text, expected.text, at + ": the ending");
+                    check_equal(actual.steps, expected.steps, at + ": the step");
+                }
+            }
+        }
+    }
+    check(stopped > 50, "deadlines stop runs: " + std::to_string(stopped));
 }
 
 // The steps of a text operation are added to a counter that holds the polls

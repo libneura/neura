@@ -82,6 +82,30 @@ public:
 // it; what follows on the lease anyway then runs on the reset connection.
 enum class LeaseUse { Open, Statement, Transaction };
 
+// How a transaction runs. Default is the database's own isolation level. A
+// durable transaction is on disk when its commit returns, whatever the
+// server's or the role's setting is.
+enum class Isolation : std::uint8_t { Default, ReadCommitted, RepeatableRead, Serializable };
+
+struct TransactionOptions {
+    Isolation isolation = Isolation::Default;
+    bool durable = false;
+};
+
+struct Statement {
+    std::string_view sql;
+    std::vector<Value> parameters;
+};
+
+// What a batch of statements did: the affected rows of each that succeeded,
+// and the index of the one that failed, or -1 when the failure is not one of
+// a statement: nothing was sent, no answer came, the transaction did not
+// begin, its commit failed, or its outcome is unknown.
+struct BatchResult {
+    std::vector<std::int64_t> affected;
+    std::int64_t failed = -1;
+};
+
 class Connection {
 public:
     virtual ~Connection() = default;
@@ -91,7 +115,7 @@ public:
     // at most one open cursor; it must be destroyed before the next call.
     virtual Status open(std::string_view sql, const std::vector<Value>& parameters, const Wait& wait,
                         std::unique_ptr<Cursor>& cursor) = 0;
-    virtual Status begin(const Wait& wait) = 0;
+    virtual Status begin(const TransactionOptions& options, const Wait& wait) = 0;
     // Makes every later statement and transaction of this lease read-only
     // at the database (a GET or HEAD request's lease); reset() undoes it.
     virtual Status set_read_only(const Wait& wait) = 0;
@@ -101,6 +125,12 @@ public:
     // OutcomeUnknown when the connection failed after COMMIT was sent.
     virtual Status commit(const Wait& wait) = 0;
     virtual Status rollback(const Wait& wait) = 0;
+    // Runs the statements in order inside the open transaction, up to the
+    // first that fails; none after it runs. With `commit` the transaction then ends: committed
+    // when every statement succeeded, otherwise rolled back. OutcomeUnknown
+    // as for commit().
+    virtual Status execute_batch(const std::vector<Statement>& statements, bool commit, const Wait& wait,
+                                 BatchResult& result);
     // Statements separated by semicolons, without parameters: a migration.
     virtual Status execute_script(std::string_view sql, const Wait& wait) = 0;
     // Back to a clean state for the next lease: no transaction, no open

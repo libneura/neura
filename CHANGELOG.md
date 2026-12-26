@@ -19,6 +19,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Added
 
+- `Std.Data.Sql` runs several statements of a transaction in one call: `Batch`, `Transaction.execute_batch` and `Transaction.commit_batch`, one round trip on PostgreSQL. `Pool.begin_with` and `Connection.begin_with` take a `TransactionOptions` with an isolation level and durability. [SQL](docs/runtime/Sql.md#batches)
 - `neura build` updates a monochrome waveform in place and keeps one line per compilation stage. Use `--verbose` to see every reported action, including standard library work, `--progress=plain` to capture a log, or `--progress=never` to hide progress.
 - [Module interfaces](docs/lang/ModuleInterfaces.md) with sealed bases, associated types, opaque aliases, required values, finite tables, module parameters, run-time handles and `.nmod` providers via `Std.Modules`. A newer host supplies portable defaults to older archives. `inject` returns typed handles after the runner checks static bounds, every finite circuit result and the host contract laws. NeuraIR 1.25 preserves the new contracts.
 - [Laws](docs/lang/Laws.md) now support class invariants, generic proofs, decreasing measures and loop induction. `neura prove --verdict` and `neura build --verdict` add independent verification for supported proofs.
@@ -348,6 +349,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Fixed
 
+- `Transaction.commit` of `Std.Data.Sql` on PostgreSQL reports `OutcomeUnknown` when the answer to `COMMIT` ends the session or is an error of the connection, which a pooler or proxy can send although the server has committed. It could report such an answer as a failed commit. [SQL](docs/runtime/Sql.md#connections-transactions-and-cursors)
 - The timeout of an HTTP client exchange counts from its request. A run that waited in a task lost the time that the start of the exchange took, so a request could time out just before its own deadline.
 - `neura runtime shutdown` waits until the supervisor process has exited. It could report that the service has shut down some milliseconds earlier.
 - On a machine without IPv6, a connection to `localhost` that fails reports why `127.0.0.1` failed, such as `ConnectionRefused`. It reported `InvalidInput`, the error of the IPv6 address that could not be tried. HTTP client fetches do the same.

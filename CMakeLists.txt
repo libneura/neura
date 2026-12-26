@@ -230,6 +230,7 @@ if(NEURA_WASM_RUNTIME)
         src/nvm/scalar_text.cpp
         src/nvm/scheduler_config.cpp
         src/nvm/tier1.cpp
+        src/nvm/block_plan.cpp
         src/nvm/tier2.cpp)
     target_compile_definitions(neura_nvm PUBLIC NEURA_WASM_RUNTIME)
     target_link_libraries(neura_nvm PUBLIC neura_nvr neura_lift)
@@ -345,6 +346,7 @@ set(neura_nvm_common_sources
     src/nvm/schedule.cpp
     src/nvm/scheduler_config.cpp
     src/nvm/tier1.cpp
+    src/nvm/block_plan.cpp
     src/nvm/tier2.cpp
     src/nvm/tier3_build.cpp
     src/nvm/tier3_float.cpp
@@ -1093,6 +1095,21 @@ if(WIN32)
     list(APPEND neura_core_archives neura_app neura_project)
 endif()
 neura_add_shared(neura_core_library neura-core core none ${neura_core_archives})
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$" AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    # Code and constants at multiples of 2 MiB, for the worker zygote's huge
+    # pages. Only speed depends on it, so another linker keeps its layout:
+    # gold cannot add to its own script, and lld orders the segments its way.
+    separate_arguments(neura_linker_flags UNIX_COMMAND "${CMAKE_CXX_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS}")
+    execute_process(COMMAND "${CMAKE_CXX_COMPILER}" ${neura_linker_flags} -Wl,--version
+        OUTPUT_VARIABLE neura_linker_version ERROR_QUIET)
+    if(neura_linker_version MATCHES "(^|\n)GNU ld ")
+        set(NEURA_HUGE_SEGMENTS ON)
+        set(neura_segments_script "${CMAKE_CURRENT_SOURCE_DIR}/cmake/huge-segments.ld")
+        target_sources(neura_core_library PRIVATE src/platform/segment_gaps.cpp)
+        target_link_options(neura_core_library PRIVATE "-Wl,-T,${neura_segments_script}")
+        set_property(TARGET neura_core_library APPEND PROPERTY LINK_DEPENDS "${neura_segments_script}")
+    endif()
+endif()
 if(NEURA_ENABLE_SERVER_TLS AND NOT APPLE AND NOT WIN32)
     # The static OpenSSL of the TLS streams stays private to the library, so
     # the server host's own copy (src/server/http_tls.cpp) cannot interpose.
@@ -1498,7 +1515,7 @@ endif()
 if(UNIX AND NOT EMSCRIPTEN)
     find_package(Threads REQUIRED)
     add_library(neura_server_worker STATIC src/server/worker_messages.cpp src/server/request_worker.cpp
-        src/server/worker_zygote.cpp src/server/sql_channel.cpp src/server/sql_host.cpp src/server/worker_calls.cpp)
+        src/server/worker_zygote.cpp src/server/huge_segments.cpp src/server/sql_channel.cpp src/server/sql_host.cpp src/server/worker_calls.cpp)
     target_include_directories(neura_server_worker PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_link_libraries(neura_server_worker PUBLIC neura_server_worker_wire)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -2399,6 +2416,17 @@ if(BUILD_TESTING AND NEURA_SDK)
             neura_target_defaults(neura_worker_arena_tests)
             add_test(NAME server-worker-arena COMMAND neura_worker_arena_tests)
             set_tests_properties(server-worker-arena PROPERTIES TIMEOUT 60)
+
+            # Loads the runtime library as it ships and moves its segments. The
+            # flag says whether the library has the layout made for that.
+            add_executable(neura_huge_segments_tests tests/server/huge_segments_tests.cpp src/server/huge_segments.cpp)
+            target_include_directories(neura_huge_segments_tests PRIVATE src)
+            target_link_libraries(neura_huge_segments_tests PRIVATE ${CMAKE_DL_LIBS})
+            add_dependencies(neura_huge_segments_tests neura_core_library)
+            neura_target_defaults(neura_huge_segments_tests)
+            add_test(NAME server-huge-segments COMMAND neura_huge_segments_tests
+                "$<TARGET_FILE:neura_core_library>" "$<BOOL:${NEURA_HUGE_SEGMENTS}>")
+            set_tests_properties(server-huge-segments PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
         endif()
 
         add_executable(neura_request_dispatcher_tests tests/server/request_dispatcher_tests.cpp)
@@ -3903,6 +3931,9 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/equality" --every-mode)
     set_tests_properties(equality-equivalence PROPERTIES TIMEOUT 300)
+    # equivalence.py runs up to four commands at a time (JOBS).
+    set_tests_properties(tags-step-limits parameters-equivalence records-equivalence expressions-equivalence
+        collections-equivalence equality-equivalence PROPERTIES PROCESSORS 4)
     # Building, lookup, iteration and removal grow linearly, by step counts.
     add_test(NAME collections-scale COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/scale.py" "$<TARGET_FILE:neura>")
@@ -4624,7 +4655,8 @@ if(BUILD_TESTING AND NEURA_SDK)
         # The original suite's scheduling weight was 2640 seconds.
         set_tests_properties(backend-reference-library-${shard} PROPERTIES
             ENVIRONMENT "NEURA_REFERENCE_SHARD=${shard}/${reference_shards}"
-            TIMEOUT "${NEURA_REFERENCE_TEST_TIMEOUT}" COST 528)
+            TIMEOUT "${NEURA_REFERENCE_TEST_TIMEOUT}" COST 528
+            PROCESSORS 4) # It compares up to four files at a time.
     endforeach()
 
     foreach(suite IN ITEMS lossless lift)

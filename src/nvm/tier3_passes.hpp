@@ -283,6 +283,10 @@ unsigned nan_format(NanClass c);
 // Whether the class is the reference's bits (a clean or exact class).
 bool exact(NanClass c);
 
+// For each value, the value it carries: itself, or for a phi the one value
+// that all of its ways in from outside the phis pass through (rule V7).
+std::vector<std::uint32_t> carried_values(const Function& f);
+
 // How an op reads one of its operands' bits (design 7.2).
 enum class BitsUse : std::uint8_t {
     // Not at all (an integer counter), or only as a NaN-insensitive float

@@ -423,7 +423,9 @@ public:
     // In-process requests apply the same environment filter as worker creation.
     void set_request_deadline(std::int64_t ns) { request_deadline_ = ns; }
     void hide_environment(std::function<bool(std::string_view)> hidden) { hidden_env_ = std::move(hidden); }
-    void set_clock(TaskClock* clock) { clock_ = clock; }
+    void set_clock(TaskClock* clock) {
+        if (clock_ != clock) clock_ = clock; // A worker keeps sharing an unchanged page.
+    }
     // The shared object from the image's NATV section, which
     // neura.ffi.library.embedded loads on first use. The services keep a
     // copy.
@@ -433,6 +435,9 @@ public:
 
 private:
     void add(HostSignature signature, FunctionService::Handler handler);
+    // A service that reads a value and calls nothing of the run
+    // (HostService::in_place).
+    void add_in_place(HostSignature signature, FunctionService::Handler handler);
     // Adds version 1 of an overlapping service, then version 2, the
     // cancellable form of the same service.
     void add_overlapping(HostSignature signature, FunctionService::Handler handler, FunctionService::Begin begin);

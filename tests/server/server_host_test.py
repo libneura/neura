@@ -10,8 +10,10 @@ concurrent load of 1,000 requests, and the drain (docs/design/Backend030.md).
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import http.client
+import http.server
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -1539,6 +1541,151 @@ def test_drain_completes_responses(args, image):
         host.stop()
 
 
+def silent_origin():
+    """A listener that accepts, reads and never answers; `closed` is set when a peer ends its connection."""
+    listener = socket.create_server(("127.0.0.1", 0))
+    accepted, closed = threading.Event(), threading.Event()
+
+    def serve():
+        try:
+            peer, _ = listener.accept()
+        except OSError:
+            return
+        with peer:
+            peer.settimeout(30)
+            try:
+                while peer.recv(65536):
+                    accepted.set()
+            except ConnectionError:
+                pass
+            except OSError:
+                return
+            closed.set()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return listener, accepted, closed
+
+
+def test_services(args, _image):
+    # The zygote makes the services of its one-shot workers before it forks
+    # them, and other workers make their own: programs see no difference, and
+    # each of two workers has services that work and share nothing.
+    image = Path(args.work) / "services-server.nvr"
+    subprocess.run([args.neura, "build", Path(args.source) / "tests/server/fixtures/services-server.nra", "-o", image],
+                   check=True, timeout=60)
+    directory = Path(args.work).resolve() / "services"
+    directory.mkdir(exist_ok=True)
+    (directory / "file").write_text("from the file")
+
+    class Origin(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", "11")
+            self.end_headers()
+            self.wfile.write(b"from origin")
+
+        def log_message(self, *_):
+            pass
+
+    origin = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Origin)
+    threading.Thread(target=origin.serve_forever, daemon=True).start()
+    secure = None
+    if args.tls:
+        certificate, key = directory / "cert.pem", directory / "key.pem"
+        subprocess.run([args.openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(key), "-out",
+                        str(certificate), "-days", "2", "-subj", "/CN=localhost", "-addext",
+                        "subjectAltName=DNS:localhost"], check=True, capture_output=True)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(certificate, key)
+        secure = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Origin)
+        secure.socket = context.wrap_socket(secure.socket, server_side=True)
+        threading.Thread(target=secure.serve_forever, daemon=True).start()
+    try:
+        for start in ("zygote", "exec") if LINUX else ("exec",):
+            host = Host(args, image, "--worker-start", start, "--allow-fs", "--allow-net", "--allow-http-client")
+            try:
+                expected = {"/listen": b"listened", f"/file?{directory / 'file'}": b"from the file",
+                            f"/fetch?http://127.0.0.1:{origin.server_port}/": b"from origin"}
+                for path, want in expected.items():
+                    for _ in range(2):
+                        status, _, body = request(host.port, "GET", path)
+                        check((status, body) == (200, want), f"{start} {path}: {status} {body!r}")
+                if secure:
+                    for _ in range(2):
+                        status, _, body = request(host.port, "GET", f"/tls?127.0.0.1:{secure.server_port}",
+                                                  headers={"X-Ca": str(certificate)})
+                        check((status, body) == (200, b"shook hands"), f"{start} TLS connect: {status} {body!r}")
+                drawn = [request(host.port, "GET", "/entropy") for _ in range(3)]
+                check(all(status == 200 for status, _, _ in drawn) and len({body for _, _, body in drawn}) == 3,
+                      f"{start} entropy of three workers: {drawn}")
+                listener, accepted, closed = silent_origin()
+                with listener:
+                    status, _, _ = request(host.port, "GET",
+                                           f"/abandon?http://127.0.0.1:{listener.getsockname()[1]}/")
+                    check(status == 500 and accepted.is_set() and closed.wait(10),
+                          f"{start} a fetch at a worker's end: {status}, {accepted.is_set()}, {closed.is_set()}")
+                status, _, body = request(host.port, "GET", "/listen")
+                check((status, body) == (200, b"listened"), f"{start} after an abandoned fetch: {status} {body!r}")
+            finally:
+                host.stop()
+    finally:
+        origin.shutdown()
+        if secure:
+            secure.shutdown()
+
+
+def test_changed_prefix(args, _image):
+    # A file system prefix is resolved when a worker starts: a link that
+    # changes while the host runs grants its new target to later workers.
+    image = Path(args.work) / "changed-prefix.nvr"
+    subprocess.run([args.neura, "build", Path(args.source) / "tests/server/fixtures/services-server.nra", "-o", image],
+                   check=True, timeout=60)
+    directory = Path(args.work).resolve() / "prefix"
+    shutil.rmtree(directory, ignore_errors=True)
+    for name in ("first", "second"):
+        (directory / name).mkdir(parents=True)
+        (directory / name / "file").write_text(name)
+    link = directory / "link"
+    link.symlink_to("first")
+    host = Host(args, image, f"--allow-fs={link}", "--ready-workers", "0")
+    try:
+        for name, other in (("first", "second"), ("second", "first")):
+            if name == "second":
+                link.unlink()
+                link.symlink_to("second")
+            status, _, body = request(host.port, "GET", f"/file?{link / 'file'}")
+            check((status, body) == (200, name.encode()), f"prefix to {name}: {status} {body!r}")
+            status, _, body = request(host.port, "GET", f"/file?{directory / other / 'file'}")
+            check(status == 500, f"{other} while the prefix leads to {name}: {status} {body!r}")
+    finally:
+        host.stop()
+
+
+def test_unknown_service(args, image):
+    # A worker reports an import it cannot bind, whoever would have made its
+    # services: the same status and message at the startup check with each
+    # start, and an error for a request. (The host may end that request's
+    # worker before it has written its message, so only the check is asked.)
+    listing = subprocess.run([args.neura, "disassemble", str(image)], capture_output=True, text=True, check=True).stdout
+    check(listing.count('"neura.env.get"') == 1, "the image imports neura.env.get")
+    source = Path(args.work) / "unknown-service.nvra"
+    source.write_text(listing.replace('"neura.env.get"', '"neura.env.gex"'))
+    changed = Path(args.work) / "unknown-service.nvr"
+    subprocess.run([args.neura, "assemble", str(source), "-o", str(changed)], check=True, capture_output=True)
+    for start in ("zygote", "exec") if LINUX else ("exec",):
+        host = Host(args, changed, "--worker-start", start, "--no-startup-check", "--ready-workers", "0")
+        try:
+            status = request(host.port, "GET", "/hello")[0]
+            check(status == 500, f"{start}, a request with an unknown service: {status}")
+        finally:
+            host.stop()
+        host = Host(args, changed, "--worker-start", start, expect_ready=False)
+        code = host.process.wait(30)
+        host.stop()
+        check(code == 1 and re.search(r"import \d+ \(neura\.env\.gex version 1\) is not available", host.stderr()),
+              f"{start}, the startup check with an unknown service: {code}, {host.stderr()[-400:]!r}")
+
+
 def test_startup_check(args, image):
     host = Host(args, image, "--config", "refuse_startup=yes", expect_ready=False)
     code = host.process.wait(30)
@@ -2437,7 +2584,8 @@ def test_http2_reload(args, image):
             # ends, which is not UTF-8.
             result = subprocess.run([args.openssl, "s_client", "-connect", f"127.0.0.1:{port}", "-alpn", "h2,http/1.1"],
                                     input="", capture_output=True, text=True, errors="replace", timeout=30)
-            return result.stdout
+            # OpenSSL 3.0 writes "CN = first", later versions "CN=first".
+            return result.stdout.replace("CN = ", "CN=")
 
         before = handshake()
         check("ALPN protocol: h2" in before and "CN=first" in before, "h2 with the first certificate")
@@ -2496,7 +2644,8 @@ def main():
         return 1
     tests = [test_basic, test_worker_reset, test_limits, test_step_limit, test_streaming, test_streamed_request_body,
              test_stream_before_body, test_http_body_adapters, test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_cut_assignment, test_stopped_worker, test_zygote_restart,
-             test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check, test_host_memory_failure,
+             test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check,
+             test_services, test_changed_prefix, test_unknown_service, test_host_memory_failure,
              test_in_process_resolver, test_in_process_deadline, test_in_process_static_arrays,
              test_in_process_connections_end, test_in_process_slots, test_in_process_storage, test_in_process_trap_then_close,
              test_in_process_late_answer,

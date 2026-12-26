@@ -335,12 +335,37 @@
             const bool success = completion.success;
             self.release_host_scratch();
             if (self.finished_) return tier3::Status::Trapped;  // a process exit: the event is ready
+            // Ends native code: the frame goes on where the answer sends it,
+            // and the dispatcher looks again.
+            const auto leave = [&] {
+                auto frame = self.frames_.back();
+                if (word) {
+                    const auto slot = success ? exit.result_slot : exit.error_slot;
+                    frame.slots[slot] = *word;
+                    frame.initialized[slot] = 1;
+                }
+                tier3_leave(context, success ? exit.resume : exit.error_resume);
+                return tier3::Status::Left;
+            };
             // advance(), up to the first block after the request.
-            self.serve_dump_request();
+            if (self.scheduler_) {
+                // A dump of tasks names the block of every frame, which this
+                // frame has once native code is left.
+                if (self.limits_.task_dump && self.limits_.task_dump->waiting()) {
+                    const auto left = leave();
+                    self.serve_dump_request();
+                    self.check_request();
+                    return left;
+                }
+            } else {
+                self.serve_dump_request();
+            }
             self.check_request();
             if (self.limits_.request_cancelled) {
-                // The allowance counts C, which is what was flushed less K.
-                const auto blocks = context->flushed - std::min(context->K, context->flushed);
+                // The allowance counts the blocks of C, which is what was
+                // flushed less K.
+                const auto counted = context->flushed - std::min(context->K, context->flushed);
+                const auto blocks = self.tier3_tasks_ ? tier3::packed::steps(counted) : counted;
                 const auto left = self.request_check_at_ - self.steps_;
                 context->allowance = left > std::numeric_limits<std::uint64_t>::max() - blocks
                                          ? std::numeric_limits<std::uint64_t>::max()
@@ -352,16 +377,8 @@
             context->result_words[1] = success ? 0 : word.value_or(0);
             if (lift::float_environment_is_default() == context->float_default) return tier3::Status::Ok;
             // The service changed the floating-point environment, which
-            // decides what native code may run: the frame goes on where the
-            // answer sends it, and the dispatcher looks again.
-            auto frame = self.frames_.back();
-            if (word) {
-                const auto slot = success ? exit.result_slot : exit.error_slot;
-                frame.slots[slot] = *word;
-                frame.initialized[slot] = 1;
-            }
-            tier3_leave(context, success ? exit.resume : exit.error_resume);
-            return tier3::Status::Left;
+            // decides what native code may run.
+            return leave();
         } catch (const Fault& failure) {
             self.trap(failure);
             ++self.region_counts_.traps;
@@ -1271,6 +1288,7 @@
     // dispatcher reads it after such a deoptimization (clock_read_early), and
     // the code goes on with every frame and activation as it is. Another
     // nearer limit, a deadline that has passed and a cancellation deoptimize.
+    // A run with tasks reads ahead of the dispatcher (tier3_read_ahead).
     // Only the counters of the context are read: native frames may not be in
     // the frame stack yet.
     static std::uint64_t tier3_native_renew_room(tier3::Context* context) noexcept {
@@ -1278,9 +1296,10 @@
         if (context->allowance_limit == 0 || !self.limits_.request_cancelled || !self.frames_.budgets.empty()) return 0;
         context->region = context->program->ir.region;
         self.tier3_flush(*context);
-        if (!self.clock_read_early()) return 0;
-        const auto left = self.request_check_at_ - self.steps_;
-        const auto blocks = context->C;
+        const bool tasks = self.tier3_tasks_;
+        if (!(tasks ? self.tier3_read_ahead() : self.clock_read_early())) return 0;
+        const auto left = tasks ? std::uint64_t{tier3::clock_interval} : self.request_check_at_ - self.steps_;
+        const auto blocks = self.tier3_blocks(*context);
         const auto next = left > std::numeric_limits<std::uint64_t>::max() - blocks
                               ? std::numeric_limits<std::uint64_t>::max()
                               : blocks + left;
@@ -1403,7 +1422,7 @@
             if (refuse) break;
             refuse = frame.initialized[slot] && (frame.slots[slot] >> width) != 0;
         }
-        // NEURA_TIER3_VERIFY=1: the flags the image proves at this block
+        // NEURA_TIER3_VERIFY=1 or =code: the flags the image proves at this block
         // (Region::Entry::flags) are the frame's.
         if (code.verify && tier3_native_ && code.machine) tier3_check_flag_facts(entered, entry, frame.initialized);
         refuse = refuse || frames_.size() + code.ir.max_inline_depth > limits_.max_frames;
@@ -1450,9 +1469,13 @@
     // entry's checks. The step limit is the entry's own checkpoint's, as it
     // is there.
     bool tier3_go_on(tier3::Context& context, tier3::Program::EntryCode& selected) {
-        if (context.C >= context.allowance || !tier3_shared_lookup() || finished_ || pending_ || tier0_workspace_.block) {
+        if (tier3_blocks(context) >= context.allowance || !tier3_shared_lookup() || finished_ || pending_ ||
+            tier0_workspace_.block) {
             return false;
         }
+        // The counts of a chain beside a scheduler share a word: a new chain
+        // starts before the steps reach the end of their field.
+        if (tier3_tasks_ && tier3_blocks(context) >= tier3::packed::chain_steps) return false;
         // A host request can have changed the floating-point environment;
         // the dispatcher publishes the new one (tier3_publish).
         if (lift::float_environment_is_default() != context.float_default) return false;
@@ -1464,10 +1487,18 @@
 
     // Whether native code may be entered by tier3_final_code: function
     // programs run, whole chains of them (region_for's single-frame regions
-    // serve call budgets and fleets), and no check or scheduler looks at
-    // each activation.
+    // serve call budgets and fleets), and no check looks at each activation.
+    // A scheduler does not either where native code runs beside it
+    // (tier3_tasks_allowed): what it decides, it decides at scheduler exits
+    // and polls, which end native code.
     bool tier3_shared_lookup() const {
-        return tier3_ && programs_ && !tier_check_ && !scheduler_ && frames_.budgets.empty();
+        return tier3_ && programs_ && !tier_check_ && frames_.budgets.empty() &&
+               (!scheduler_ || (tier3_tasks_ && !scheduler_->deciding));
+    }
+
+    // The blocks run since the dispatcher entered native code.
+    std::uint64_t tier3_blocks(const tier3::Context& context) const {
+        return tier3_tasks_ ? tier3::packed::steps(context.C) : context.C;
     }
 
     // A native program entered at entries[entry_index] by the dispatcher: the
@@ -1502,7 +1533,7 @@
         context.K = 0;
         context.flushed = 0;
         context.allowance = allowance;
-        context.allowance_limit = tier3_tasks_ ? 0 : limit;
+        context.allowance_limit = limit;
         context.native_depth = 0;
         context.region = &entered;
         context.next_block = 0;
@@ -1542,7 +1573,7 @@
             result = tier3::interpret(context, code, selected.index, false);
         }
         tier3_count_fast(context);
-        std::uint64_t blocks = tier3_tasks_ ? tier3::packed::steps(context.C) : context.C;
+        const auto blocks = tier3_blocks(context);
         bool deoptimized = false;
         switch (result.outcome) {
         case tier3::Outcome::Leave:

@@ -4,6 +4,7 @@ import Std.Data.Sql as sql;
 import Std.Text.Strings as strings;
 import Std.Test as test;
 import * from Std.Core.Optional;
+import Std.Core.Optional as optional;
 import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
@@ -93,6 +94,49 @@ let SqlPostgresTests = module (
         last count = test.assert_ok<sql.Row>(pool.query_one("SELECT count(*) AS n FROM pg_probe"));
         test.assert_equal<int64>(1, test.assert_ok<int64>(count.int64("n")));
         test.assert_ok<int64>(pool.execute("DROP TABLE pg_probe"));
+    };
+
+    export let test_batches = func() -> void {
+        last pool = main();
+        test.assert_ok<int64>(pool.execute("DROP TABLE IF EXISTS pg_batch"));
+        test.assert_ok<int64>(pool.execute("CREATE TABLE pg_batch (v TEXT NOT NULL UNIQUE)"));
+        last options = new sql.TransactionOptions(sql.Isolation.Serializable, true);
+        last good = new sql.Batch();
+        test.assert_ok<Unit>(good.add("INSERT INTO pg_batch SELECT current_setting('transaction_isolation')"));
+        test.assert_ok<Unit>(good.add("INSERT INTO pg_batch VALUES ($1), ($2)", "a", "b"));
+        last transaction = test.assert_ok<sql.Transaction>(pool.begin_with(options));
+        test.assert_equal_string("[1, 2]", test.assert_ok<List<int64>>(transaction.commit_batch(good)).to_string());
+        test.assert_err<Unit>(transaction.commit());
+        test.assert_ok<Unit>(transaction.close());
+        test.assert_ok<sql.Row>(pool.query_one("SELECT v FROM pg_batch WHERE v = 'serializable'"));
+
+        last bad = new sql.Batch();
+        test.assert_ok<Unit>(bad.add("INSERT INTO pg_batch VALUES ($1)", "c"));
+        test.assert_ok<Unit>(bad.add("INSERT INTO pg_batch VALUES ($1)", "a"));
+        test.assert_ok<Unit>(bad.add("INSERT INTO pg_batch VALUES ($1)", "d"));
+        for (let commit in [false, true]) {
+            last failing = test.assert_ok<sql.Transaction>(pool.begin());
+            last problem = test.assert_err<List<int64>>(
+                if (commit) failing.commit_batch(bad) else failing.execute_batch(bad));
+            test.assert(kind(problem) == sql.ErrorKind.ConstraintViolation);
+            test.assert_equal<int>(1, optional.value_or<int>(sql.failed_statement(problem), -1));
+            test.assert_ok<Unit>(failing.close());
+            last count = test.assert_ok<sql.Row>(pool.query_one("SELECT count(*) AS n FROM pg_batch"));
+            test.assert_equal<int64>(3, test.assert_ok<int64>(count.int64("n")));
+        }
+
+        // Every statement runs, and the commit fails: no statement is the one that failed.
+        test.assert_ok<int64>(pool.execute("DROP TABLE pg_batch"));
+        test.assert_ok<int64>(pool.execute("CREATE TABLE pg_batch (v TEXT UNIQUE DEFERRABLE INITIALLY DEFERRED)"));
+        last late = new sql.Batch();
+        test.assert_ok<Unit>(late.add("INSERT INTO pg_batch VALUES ('x')"));
+        test.assert_ok<Unit>(late.add("INSERT INTO pg_batch VALUES ('x')"));
+        last deferred = test.assert_ok<sql.Transaction>(pool.begin());
+        last refused = test.assert_err<List<int64>>(deferred.commit_batch(late));
+        test.assert(kind(refused) == sql.ErrorKind.ConstraintViolation);
+        test.assert_equal<int>(-1, optional.value_or<int>(sql.failed_statement(refused), -1));
+        test.assert_ok<Unit>(deferred.close());
+        test.assert_ok<int64>(pool.execute("DROP TABLE pg_batch"));
     };
 
     export let test_cursor_and_pages = func() -> void {

@@ -287,7 +287,10 @@ public:
         return Status::success();
     }
 
-    Status begin(const Wait& wait) override {
+    // Every SQLite transaction is serializable, and every commit is synced
+    // to disk (the bundled library's default for WAL), so the options ask
+    // for nothing more.
+    Status begin(const TransactionOptions&, const Wait& wait) override {
         // IMMEDIATE takes the write lock at once, so a transaction never
         // fails later on upgrading a read lock (docs/runtime/Sql.md). A
         // read-only lease never writes, and query_only refuses IMMEDIATE.

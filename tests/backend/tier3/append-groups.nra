@@ -1,0 +1,237 @@
+// Appends to one list that follow each other (docs/runtime/NVM.md, "Runs of
+// appends"): machine code asks for the room of all of them at once. The lists
+// start at every length, so that each append of a run is the one that finds
+// the list full; they are kept, for tests/backend/tier3_heap_tests.cpp to
+// compare the heaps. Arguments: the case and a size.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tier3AppendGroups = module:program.Entry (
+    let bytes: List<List<uint8>> = new;
+    let shorts: List<List<uint16>> = new;
+    let words: List<List<int32>> = new;
+    let longs: List<List<int64>> = new;
+    let texts: List<List<string>> = new;
+
+    let Three = class (
+        export let a: int64 = 0;
+        export let b: int64 = 0;
+        export let c: int64 = 0;
+    );
+
+    let two = func(out: List<uint8>, value: int32) {
+        out.append((value & 255) as uint8);
+        out.append(((value >> 8) & 255) as uint8);
+    };
+
+    let four = func(out: List<uint8>, value: uint32) {
+        out.append((value >> 24) as uint8);
+        out.append(((value >> 16) & 255) as uint8);
+        out.append(((value >> 8) & 255) as uint8);
+        out.append((value & 255) as uint8);
+    };
+
+    // More than one run holds.
+    let many = func(out: List<uint8>, value: int32) {
+        out.append((value & 1) as uint8);
+        out.append((value & 2) as uint8);
+        out.append((value & 3) as uint8);
+        out.append((value & 4) as uint8);
+        out.append((value & 5) as uint8);
+        out.append((value & 6) as uint8);
+        out.append((value & 7) as uint8);
+        out.append((value & 8) as uint8);
+        out.append((value & 9) as uint8);
+        out.append((value & 10) as uint8);
+        out.append((value & 11) as uint8);
+        out.append((value & 12) as uint8);
+        out.append((value & 13) as uint8);
+        out.append((value & 14) as uint8);
+        out.append((value & 15) as uint8);
+        out.append((value & 16) as uint8);
+        out.append((value & 17) as uint8);
+        out.append((value & 18) as uint8);
+        out.append((value & 19) as uint8);
+    };
+
+    let pair16 = func(out: List<uint16>, value: int32) {
+        out.append((value & 65535) as uint16);
+        out.append(((value >> 3) & 65535) as uint16);
+        out.append(((value ^ 21845) & 65535) as uint16);
+    };
+
+    let pair32 = func(out: List<int32>, value: int32) {
+        out.append(value);
+        out.append(value ^ -1);
+        out.append(value & 4095);
+    };
+
+    let pair64 = func(out: List<int64>, value: int64) {
+        out.append(value);
+        out.append(value ^ -1);
+    };
+
+    // References: the old generation has to hear of each.
+    let names = func(out: List<string>, a: string, b: string) {
+        out.append(a);
+        out.append(b);
+    };
+
+    // Two lists in turn, which can be one list.
+    let turns = func(a: List<uint8>, b: List<uint8>, value: int32) {
+        a.append((value & 255) as uint8);
+        b.append(((value >> 1) & 255) as uint8);
+        a.append(((value >> 2) & 255) as uint8);
+        a.append(((value >> 3) & 255) as uint8);
+        b.append(((value >> 4) & 255) as uint8);
+    };
+
+    // The length is read between two appends.
+    let counted = func(out: List<uint8>, value: int32) {
+        out.append((value & 255) as uint8);
+        out.append((out.length & 255) as uint8);
+        out.append(((value >> 1) & 255) as uint8);
+        out.append((out.length & 255) as uint8);
+    };
+
+    // A check that fails between two appends: the first stays.
+    let failing = func(out: List<uint8>, value: int32) {
+        out.append((value & 15) as uint8);
+        out.append((value & 31) as uint8);
+        out.append((250 + value) as uint8);
+        out.append((value & 7) as uint8);
+    };
+
+    let sum8 = func(list: List<uint8>) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < list.length; i = i + 1) {
+            total = (total * 31 + (list[i] as int64)) % 1000003;
+        }
+        return total;
+    };
+
+    // A list that has `length` elements when the runs begin.
+    let started = func(length: int32) -> List<uint8> {
+        let out: List<uint8> = new;
+        for (let i = 0; i < length; i = i + 1) {
+            out.append(9);
+        }
+        bytes.append(out);
+        return out;
+    };
+
+    let widths = func(size: int32) -> int64 {
+        let total: int64 = 0;
+        for (let start = 0; start < 18; start = start + 1) {
+            let a = started(start);
+            let b: List<uint16> = new;
+            let c: List<int32> = new;
+            let d: List<int64> = new;
+            let e: List<string> = new;
+            shorts.append(b);
+            words.append(c);
+            longs.append(d);
+            texts.append(e);
+            for (let i = 0; i < start; i = i + 1) {
+                b.append(1);
+                c.append(-2);
+                d.append(3);
+                e.append("x");
+            }
+            for (let i = 0; i < size; i = i + 1) {
+                two(a, i * 77);
+                four(a, (i * 123457) as uint32);
+                pair16(b, i * 331);
+                pair32(c, 0 - i * 77777);
+                pair64(d, (i as int64) * -1234567890123);
+                names(e, i.to_string(), "y");
+            }
+            total = total * 7 + sum8(a) + (b[b.length - 1] as int64) + (c[c.length - 2] as int64) + d[d.length - 1];
+            total = (total + (e[e.length - 2].byte_length as int64)) % 1000000007;
+        }
+        return total;
+    };
+
+    let long = func(size: int32) -> int64 {
+        let total: int64 = 0;
+        for (let start = 0; start < 20; start = start + 1) {
+            let a = started(start);
+            for (let i = 0; i < size; i = i + 1) {
+                many(a, i * 13);
+            }
+            total = (total * 7 + sum8(a)) % 1000000007;
+        }
+        return total;
+    };
+
+    let lists = func(size: int32) -> int64 {
+        let total: int64 = 0;
+        for (let start = 0; start < 9; start = start + 1) {
+            let a = started(start);
+            let b = started(9 - start);
+            for (let i = 0; i < size; i = i + 1) {
+                turns(a, b, i * 7);
+                turns(a, a, i * 5);
+                counted(b, i);
+            }
+            total = (total * 7 + sum8(a) * 3 + sum8(b)) % 1000000007;
+        }
+        return total;
+    };
+
+    // Small objects before and after the runs: they share an allowance of
+    // cells below the collection threshold, which a run takes from.
+    let objects = func(rounds: int32) -> int64 {
+        let total: int64 = 0;
+        for (let round = 0; round < rounds; round = round + 1) {
+            last out: List<uint8> = new;
+            for (let part = 0; part < 12; part = part + 1) {
+                last before = new Three();
+                before.a = round as int64;
+                for (let i = 0; i < 10 + (round * 7 + part) % 13; i = i + 1) {
+                    four(out, (i * 9091) as uint32);
+                }
+                for (let k = 0; k < 70; k = k + 1) {
+                    last after = new Three();
+                    after.c = k as int64;
+                    total = total + after.c + before.a;
+                }
+            }
+            total = total + sum8(out);
+        }
+        return total;
+    };
+
+    let trapping = func(size: int32) -> int64 {
+        let a = started(3);
+        for (let i = 0; i < size; i = i + 1) {
+            failing(a, i % 6);
+        }
+        failing(a, 6);
+        return sum8(a);
+    };
+
+    let run = func(kind: string, size: int32) -> int64 {
+        if (kind == "widths") {
+            return widths(size);
+        }
+        if (kind == "long") {
+            return long(size);
+        }
+        if (kind == "lists") {
+            return lists(size);
+        }
+        if (kind == "objects") {
+            return objects(size);
+        }
+        return trapping(size);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last size = result.value_or<int32>(int32s.parse(args[1]), 0);
+        console.print_line(run(args[0], size).to_string());
+        return program.ExitCode.Ok;
+    };
+);

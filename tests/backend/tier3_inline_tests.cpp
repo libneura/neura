@@ -617,12 +617,13 @@ NEURA_TEST(tier3, a_guarded_append_run_inlines_its_short_arm_and_replays_its_lon
         }
         check_equal(after_short, before, "15-byte appends do not take the outlined arm");
         // The loop's turns are made at its head (Op::TextRun), so neither arm
-        // runs; a limit inside them, below, takes the outlined arm. So does
-        // an append without native allocation (AddressSanitizer).
+        // runs; a limit inside them, below, takes the outlined arm.
+        // Without the size-class pool (AddressSanitizer builds) no append is
+        // made in machine code, and the outlined arm takes them.
         if (nvm::Heap::native_allocation()) {
             check_equal(append_deopts(), after_short, "16-byte appends that fit every limit stay in machine code");
         } else {
-            check(append_deopts() > after_short, "16-byte appends without native allocation take the outlined arm");
+            check(append_deopts() > after_short, "16-byte appends take the outlined arm");
         }
     }
 

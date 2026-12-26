@@ -16,6 +16,7 @@
 #include "run_support.hpp"
 #include "scalar_text.hpp"
 #include "scoped_request_escrow.hpp"
+#include "block_plan.hpp"
 #include "tier1.hpp"
 #include "tier2.hpp"
 #include "tier3.hpp"
@@ -890,7 +891,9 @@ private:
                 ready_.wait(lock, [&] {
                     return stopping_ || ((!hold_ || overlap_probe_) && (!slot.force_late || slot.revoked));
                 });
-                if (!stopping_ && (!slot.revoked || slot.force_late)) job = slot.job.get();
+                // The forced late job runs once it is revoked, also when the
+                // pool stopped before this worker woke: it is late either way.
+                if (slot.revoked ? slot.force_late : !stopping_) job = slot.job.get();
             }
             const auto already_evaluated = job ? job->evaluated : 0;
             if (job) {
@@ -1780,13 +1783,14 @@ public:
 #ifndef NEURA_WASM_RUNTIME
     // From here until stop_serving_in_place, native code has `callbacks`
     // answer the requests of the imports whose services are in_place() now.
-    // Only for a plain run (plain_run), before it starts or between its events.
+    // Only for a plain run (plain_run, plain_task_run), before it starts or
+    // between its events. A request that parks its task still leaves.
     void serve_in_place(const Bindings& bindings, detail::ServiceCallbacks<Execution>& callbacks) {
         host_ready_.assign(image_.imports.size(), 0);
         if (!tier3_ready() || gc_journal_) return;
         for (std::size_t i = 0; i < host_ready_.size() && i < bindings.services.size(); ++i) {
             const auto* service = bindings.services[i];
-            host_ready_[i] = service && service->in_place() ? 1 : 0;
+            host_ready_[i] = service && service->in_place() && host_mode(static_cast<std::uint32_t>(i)) == 0 ? 1 : 0;
         }
         in_place_ = &callbacks;
     }
@@ -2674,7 +2678,7 @@ public:
     // `peak_cells_` (tier3::Context::peak_cells), so the live cells may be
     // above it.
     std::uint64_t settled_peak_cells() const { return std::max(peak_cells_, live_cells_); }
-    // NEURA_TIER3_VERIFY=1: no fall of the live cells lost a peak that machine
+    // NEURA_TIER3_VERIFY=1 or =code: no fall of the live cells lost a peak that machine
     // code reached (tier3::Context::most_cells, zero without the verifier).
     void check_peak() const {
         if (settled_peak_cells() >= most_cells_) return;
@@ -6768,6 +6772,8 @@ private:
         pending_started_ = false;
         sequence_ = 0;
         request_check_at_ = 0;
+        request_read_ahead_ = false;
+        request_ahead_at_ = UINT64_MAX;
         call_limit_trap_ = false;
         tier_steps_ = {};
         region_counts_ = {};
@@ -10169,46 +10175,6 @@ private:
         }
     }
 
-    // What a step needs from a block beyond the image's own fields, decoded
-    // the first time the block runs: the selector width and each graph
-    // input's lane count, which starts at `first_input` in input_lanes_.
-    struct BlockPlan {
-        bool decoded = false;
-        std::uint32_t selector_lanes = 0;
-        std::size_t first_input = 0;
-        // How tier 1 evaluates the block (src/nvm/tier1.hpp). Empty and
-        // Wired graphs have no neurons: no outputs, or outputs that are
-        // input lanes, starting at `first_wire` in wire_sources_. Lifted
-        // runs `lifted`. Counting blocks run by reference until the image's
-        // count of their executions (TierCache::count) reaches `threshold`;
-        // Reference blocks stay there.
-        enum class Tier : std::uint8_t { Reference, Counting, Lifted, Wired, Empty };
-        Tier tier = Tier::Reference;
-        // Tier 2: the region entered here (tier2_steps.inc), once settled;
-        // until then, arrivals are counted toward `region_threshold`.
-        enum class RegionState : std::uint8_t { Unknown, Counting, Settled };
-        RegionState region_state = RegionState::Unknown;
-        bool single_frame = false;
-        std::uint64_t region_threshold = 0;
-        const tier2::Region* region = nullptr;
-        // For a function program (region->program): the entry at this block.
-        std::uint32_t program_entry = 0;
-#ifndef NEURA_WASM_RUNTIME
-        // Its native code (src/jit), or null, for `native_region`.
-        const tier2::Region* native_region = nullptr;
-        const jit::Program* native = nullptr;
-#endif
-        // --tier-stats: steps of the region entered here, and regions that
-        // deoptimized at or left to this block.
-        std::uint64_t region_steps = 0;
-        std::uint64_t region_deopts = 0;
-        std::uint64_t region_leaves = 0;
-        std::uint64_t threshold = 0;
-        std::size_t first_wire = 0;
-        const lift::LoweredBlock* lifted = nullptr;
-        std::uint64_t reference_steps = 0;
-    };
-
     // Reusable owning scratch for one interpreter turn. Storage grows only
     // to the largest decoded graph/exit reached by this workspace, as before;
     // it contains no heap view, scheduler owner, or physical worker.
@@ -10226,9 +10192,20 @@ private:
         // Each function's plans are made the first time one of its blocks
         // runs: an image's library functions mostly never run, and a run
         // that cleared every block's plan up front spent its start on it.
-        if (function_plans_.empty()) function_plans_.resize(image_.functions.size());
+        // A run that got prepared plans uses those: they are all decoded.
+        if (function_plans_.empty()) {
+            function_plans_.resize(image_.functions.size());
+            use_prepared_plans();
+        }
         auto& plans = function_plans_[function];
-        if (!plans) plans = std::make_unique<BlockPlan[]>(image_.functions[function].blocks.size());
+        if (!plans) {
+            if (prepared_plans_) {
+                plans = prepared_plans_->plans.data() + prepared_plans_->first[function];
+            } else {
+                own_plans_.push_back(std::make_unique<BlockPlan[]>(image_.functions[function].blocks.size()));
+                plans = own_plans_.back().get();
+            }
+        }
         auto& plan = plans[block];
         if (!plan.decoded) {
             decoded_plans_.push_back({function, block});
@@ -10250,6 +10227,20 @@ private:
 
     BlockPlan& block_plan(std::uint32_t function, std::uint32_t block) {
         return block_plan(function, block, tier0_workspace_);
+    }
+
+    // Takes the cache's prepared plans, if it still has them, before the
+    // run's first block, and reserves the scratch that decoding each block
+    // would have. They are this run's alone from here on.
+    void use_prepared_plans() {
+        prepared_plans_ = tier_ ? tier_->take_prepared_plans() : nullptr;
+        if (!prepared_plans_) return;
+        const auto& prepared = *prepared_plans_;
+        tier0_workspace_.assignments.reserve(prepared.assignments);
+        tier0_workspace_.arguments.reserve(prepared.arguments);
+        if (tier_inputs_.size() < prepared.inputs) tier_inputs_.resize(prepared.inputs);
+        if (tier_outputs_.size() < prepared.outputs) tier_outputs_.resize(prepared.outputs);
+        if (tier_registers_.size() < prepared.registers) tier_registers_.resize(prepared.registers);
     }
 
     static void reserve_exit_workspace(const nvr::Block& block, Tier0Workspace& work) {
@@ -10427,7 +10418,8 @@ private:
     void write_inputs(const nvr::Block& block, const BlockPlan& plan, const Frame& frame,
                       std::span<std::int64_t> inputs) {
         std::size_t lane = 0;
-        const auto* counts = input_lanes_.data() + plan.first_input;
+        const auto& lanes = prepared_plans_ ? prepared_plans_->input_lanes : input_lanes_;
+        const auto* counts = lanes.data() + plan.first_input;
         for (const auto& input : block.inputs) {
             std::uint64_t value;
             if constexpr (Prepared) {
@@ -10458,7 +10450,13 @@ private:
         if (limits_.interrupted()) throw std::runtime_error("request cancelled");
         if (before_host || steps_ >= request_check_at_) {
             if (request_now() >= limits_.request_deadline) throw std::runtime_error("request deadline passed");
-            request_check_at_ = steps_ + std::min<std::uint64_t>(tier3::clock_interval, UINT64_MAX - steps_);
+            auto from = steps_;
+            // Native code of a run with tasks went past the step of this
+            // reading on one of its own (tier3_read_ahead): the next one is
+            // due where it would be had this one been made at its step.
+            if (request_read_ahead_ && !before_host) from -= (steps_ - request_check_at_) % tier3::clock_interval;
+            request_check_at_ = from + std::min<std::uint64_t>(tier3::clock_interval, UINT64_MAX - from);
+            request_read_ahead_ = false;
         }
     }
 
@@ -22786,8 +22784,13 @@ private:
         std::uint32_t function;
         std::uint32_t block;
     };
-    std::vector<std::unique_ptr<BlockPlan[]>> function_plans_;
+    std::vector<BlockPlan*> function_plans_;
+    std::vector<std::unique_ptr<BlockPlan[]>> own_plans_;
     std::vector<DecodedPlan> decoded_plans_;
+    // The plans made ahead, when this run got them (own_plans_,
+    // decoded_plans_, input_lanes_ and wire_sources_ then stay empty), or
+    // null. The cache owns them and outlives the run.
+    PreparedPlans* prepared_plans_ = nullptr;
     std::vector<TierCache::RegionEvents> region_events_;
     std::vector<std::uint8_t> input_lanes_;
     struct GraphKernel {
@@ -22906,6 +22909,10 @@ private:
     bool pending_started_ = false;
     std::uint64_t sequence_ = 0;
     std::uint64_t request_check_at_ = 0;
+    // Whether native code has read the clock since the last reading at
+    // request_check_at_, and the step of its latest one (tier3_read_ahead).
+    bool request_read_ahead_ = false;
+    std::uint64_t request_ahead_at_ = UINT64_MAX;
     std::uint64_t steps_ = 0;
 #ifdef NEURA_WASM_RUNTIME
     std::uint64_t append_slice_end_ = 0;
@@ -24016,11 +24023,14 @@ private:
     Execution::State& state_;
 };
 
-// Drives a run with tasks from its start.
-static RunResult drive_to_end(Execution& execution, const Bindings& bindings, TaskClock* clock) {
+// Drives a run with tasks from its start. `plain`: nothing watches it
+// (plain_task_run), so that native code may have requests served in place.
+static RunResult drive_to_end(Execution& execution, const Bindings& bindings, TaskClock* clock, bool plain) {
     SteadyTaskClock steady;
     std::uint64_t requests = 0;
     detail::ServiceCallbacks callbacks(execution, bindings, requests);
+    std::optional<InPlaceRequests> in_place;
+    if (plain) in_place.emplace(execution, bindings, callbacks);
     DriveHooks hooks;
     hooks.serve = [&](const Event& event) { return callbacks.serve(event.request); };
     hooks.issued = [&](const Event&, bool) { ++requests; };
@@ -24074,10 +24084,11 @@ RunResult run(const nvr::Image& image, const Bindings& bindings, std::span<const
             }
         }
     }
+    const bool plain = plain_task_run(image, bindings, limits);
     const auto modes = host_modes_for(image, bindings);
     if (!limits.host_modes) limits.host_modes = &modes;
     Execution execution(image, arguments, limits);
-    return drive_to_end(execution, bindings, clock);
+    return drive_to_end(execution, bindings, clock, plain);
 }
 
 struct ReusableRunner::Cached {
@@ -24172,7 +24183,7 @@ RunResult ReusableRunner::run(const nvr::Image& image, const Bindings& bindings,
     detail::ServiceCallbacks callbacks(execution, bindings, requests);
     try {
         if (tasks) {
-            auto result = drive_to_end(execution, bindings, clock);
+            auto result = drive_to_end(execution, bindings, clock, true);
             if (!result.completed || !execution.state_->can_reuse_after_run()) cached_.reset();
             return result;
         }

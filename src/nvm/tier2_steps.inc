@@ -191,6 +191,22 @@
     }
 #endif
 
+#ifndef NEURA_WASM_RUNTIME
+    // The same for native code of a run with tasks, which stays in it. A
+    // request that passes its deadline between two turns stops at the step
+    // where tier 0 reads the clock, so those steps (request_check_at_) stay as
+    // they are and this reading comes on top. It gives the code a whole
+    // interval. When the code ends past request_check_at_, the step after it
+    // makes that reading first (check_request).
+    bool tier3_read_ahead() {
+        if (limits_.interrupted() || request_ahead_at_ == steps_) return false;
+        if (request_now() >= limits_.request_deadline) return false;
+        request_read_ahead_ = true;
+        request_ahead_at_ = steps_;
+        return true;
+    }
+#endif
+
     // Runs regions from the current block while there are any, at most
     // `allowance` blocks in all. Returns the blocks run. When it returns,
     // the current block has no region, or a region deoptimized there, or
@@ -229,7 +245,9 @@
                         allowance = std::min(limit, total + (request_check_at_ - std::min(steps_, request_check_at_)));
                     }
                     if (outcome.deoptimized) {
-                        if (tier3_context_.reason != tier3::Reason::Budget || !clock_read_early()) break;
+                        // Beside a scheduler a Budget mostly ends at the
+                        // quantum, and the clock is read at tier 0's steps.
+                        if (tier3_tasks_ || tier3_context_.reason != tier3::Reason::Budget || !clock_read_early()) break;
                         allowance = std::min(limit, total + (request_check_at_ - steps_));
                     }
                     continue;

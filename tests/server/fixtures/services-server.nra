@@ -1,0 +1,73 @@
+// Each path uses one group of host services and answers what came of it
+// (test_services and test_changed_prefix in tests/server/server_host_test.py).
+import Std.App as app;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Encoding.Hex as hex;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as fspath;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Http.Fetch as http;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.Tls.TlsConfig as tls_config;
+import Std.Net.Tls.TlsConnector as tls_connector;
+import Std.Program as program;
+import Std.Time.SystemClock as system_clock;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Time.Duration;
+
+let ServicesServer = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode => app.run(serve);
+
+    let serve = func(context: app.Context) -> Result<Unit> =>
+        context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> => respond(request)));
+
+    let respond = func(request: app.Request) -> Result<app.Response> {
+        last text = answer(request)?;
+        return Result<app.Response>.Ok(app.text(200, text));
+    };
+
+    let answer = func(request: app.Request) -> Result<string> {
+        if (request.path == "/file") {
+            return fs.read_text(fspath.of(request.query));
+        }
+        if (request.path == "/listen") {
+            last listener = tcp_listener.bind("127.0.0.1", 0)?;
+            listener.close()?;
+            return Result<string>.Ok("listened");
+        }
+        if (request.path == "/entropy") {
+            return Result<string>.Ok(hex.encode(entropy.os_bytes(16)?));
+        }
+        if (request.path == "/fetch") {
+            return (http.get(request.query)?).text();
+        }
+        if (request.path == "/abandon") {
+            abandon(request.query);
+        }
+        if (request.path == "/tls") {
+            last builder = tls_config.builder();
+            builder.set_ca_file(request.header("X-Ca") ?? "");
+            builder.set_server_name("localhost");
+            last target = socket_addr.parse(request.query)?;
+            last stream = new tls_connector.TlsConnector(target, builder.build_client()?).connect()?;
+            stream.close()?;
+            return Result<string>.Ok("shook hands");
+        }
+        return Result<string>.Ok("unknown path");
+    };
+
+    /// @brief Traps while another task waits for an origin that does not answer.
+    let abandon = func(url: string) {
+        scope {
+            last _ = spawn fetch_status(url);
+            last _ = new system_clock.SystemClock().sleep(of_millis(500));
+            trap_with_message("left a fetch behind");
+        }
+    };
+
+    let fetch_status = func(url: string) -> int => match (http.get(url)) {
+        Result.Ok(_) => 1,
+        Result.Err(_) => 0,
+    };
+);

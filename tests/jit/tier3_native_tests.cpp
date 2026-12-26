@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <map>
@@ -31,6 +32,11 @@
 #include <set>
 #include <string>
 #include <vector>
+
+#ifndef _WIN32
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace neura::testing {
 namespace {
@@ -966,6 +972,199 @@ NEURA_TEST(jit, tier_3_frames_that_leave_settle_the_peak_of_the_live_cells) {
         check_equal(peak, std::max<std::uint64_t>(before, 11), "the peak holds the frame's cells");
         check_equal(result.slots[0], std::uint64_t{0x77}, "nothing else changed");
     }
+}
+
+// NEURA_TIER3_VERIFY=1 or =code (Function::check_peak): where a frame's cells
+// leave, machine code compares the peak it took with the most cells there
+// were, and asks the executor to stop when it is below them. Without the flag
+// it reads neither.
+NEURA_TEST(jit, tier_3_a_peak_that_was_not_taken_is_reported_where_a_frame_leaves) {
+    if (!native_runs()) return;
+#ifndef _WIN32
+    constexpr int reported = 42;
+    for (const bool checked : {false, true}) {
+        Builder b(1);
+        b.f.variant = t3::Variant::Tasks;
+        b.f.check_peak = checked;
+        const auto counter = b.value(0, t3::Op::EntryCounter, 64);
+        t3::Inst jump;
+        jump.op = t3::Op::Jump;
+        b.add(0, jump);
+        t3::Inst enter;
+        enter.op = t3::Op::FrameEnter;
+        enter.flags = t3::Effect | t3::Checked | t3::Charged;
+        enter.imm = 7;
+        enter.state = b.state(counter, 0);
+        b.add(1, enter);
+        t3::Inst gone;
+        gone.op = t3::Op::FrameLeave;
+        gone.flags = t3::Effect;
+        gone.imm = 7;
+        b.add(1, gone);
+        t3::Inst leave;
+        leave.op = t3::Op::Leave;
+        leave.operands[0] = counter;
+        leave.imm = 9;
+        b.add(1, leave);
+        const auto compiled = compile(std::move(b.f));
+        check(compiled.program != nullptr, "the frame's cells compile: " + compiled.failure);
+        // 4 cells and the frame's 7 are 11: with 12 before, some fall lost a
+        // peak. The report does not return, so each run has its own process.
+        for (const std::uint64_t before : {0, 11, 12}) {
+            const auto child = ::fork();
+            check(child >= 0, "fork");
+            if (child == 0) {
+                std::uint64_t live = 4, peak = 4, next = 100, most = before;
+                t3::Context context;
+                context.fast_allocation = 1;
+                context.live_cells = &live;
+                context.peak_cells = &peak;
+                context.most_cells = &most;
+                context.next_collection = &next;
+                context.heap_functions.check_peak = [](t3::Context*) { ::_exit(reported); };
+                const auto result = run_with_context(context, *compiled.program, {0x77});
+                const auto kept = checked ? std::max<std::uint64_t>(before, 11) : before;
+                ::_exit(result.left_at == 9 && live == 4 && peak == 11 && most == kept ? 0 : 1);
+            }
+            int status = 0;
+            check(::waitpid(child, &status, 0) == child && WIFEXITED(status), "the run ended by itself");
+            check_equal(WEXITSTATUS(status), checked && before == 12 ? reported : 0,
+                        std::string(checked ? "checked" : "unchecked") + ", " + std::to_string(before) + " cells before");
+        }
+    }
+#endif
+}
+
+// The visit of the whole heap after an append (Function::check_heap) and the
+// count of the most live cells (Function::check_peak) are separate.
+NEURA_TEST(jit, tier_3_an_append_counts_the_most_cells_without_a_visit_of_the_heap) {
+    if (!native_runs()) return;
+    using H = nvm::Heap;
+    static unsigned visits;
+    for (const bool check_heap : {false, true}) {
+        for (const bool check_peak : {false, true}) {
+            Builder b(2);
+            b.f.check_heap = check_heap;
+            b.f.check_peak = check_peak;
+            const auto list = b.value(0, t3::Op::EntryLoad, 64, 0);
+            b.f.insts[list].type = b.f.slot_types[0] = {t3::Type::Ptr, 0};
+            const auto value = b.value(0, t3::Op::EntryLoad, 64, 1);
+            const auto counter = b.value(0, t3::Op::EntryCounter, 64);
+            t3::Inst jump;
+            jump.op = t3::Op::Jump;
+            b.add(0, jump);
+            nvr::Exit exit;
+            exit.operation = nvr::StateOp::AppendElement;
+            b.f.exits.push_back(&exit);
+            t3::Inst append;
+            append.op = t3::Op::Append;
+            append.flags = t3::Effect;
+            append.imm = 8;
+            append.aux = 0;
+            append.state = b.state(counter, 0);
+            append.operands[0] = counter;
+            append.operands[1] = list;
+            append.operands[2] = value;
+            b.add(1, append);
+            t3::Inst leave;
+            leave.op = t3::Op::Leave;
+            leave.operands[0] = counter;
+            leave.imm = 9;
+            b.add(1, leave);
+            const auto compiled = compile(std::move(b.f));
+            check(compiled.program != nullptr, "the append compiles: " + compiled.failure);
+
+            H heap;
+            const auto bag = heap.create_collection(nvm::EntryKind::List, 0, nvm::ElementWidth::W8, {});
+            heap.append(heap.find(bag), 0);
+            heap.remove(heap.find(bag), 0);
+            const auto* page = reinterpret_cast<const unsigned char*>(heap.handle_table()->pages[0]);
+            std::uintptr_t entry;
+            std::memcpy(&entry, page + H::page_entries_offset(), sizeof(entry));
+            std::memcpy(&entry, reinterpret_cast<const unsigned char*>(entry) + bag * sizeof(entry), sizeof(entry));
+            std::uint64_t live = 4, peak = 4, next = 5, most = 0;
+            t3::Context context;
+            context.old_gen_dirty = heap.old_gen_dirty_ptr();
+            context.fast_allocation = 1;
+            context.live_cells = &live;
+            context.peak_cells = &peak;
+            context.most_cells = &most;
+            context.next_collection = &next;
+            context.heap_functions.check_heap = [](t3::Context* c) {
+                ++visits;
+                c->status = 0;
+            };
+            visits = 0;
+            const auto result = run_with_context(context, *compiled.program, {entry, 5});
+            const auto label = std::string(check_heap ? "heap" : "no heap") + (check_peak ? " and peak" : " and no peak");
+            check(result.left_at == 9 && context.fast_appends == 1 && live == 5, label + ": the append ran inline");
+            check_equal(visits, check_heap ? 1U : 0U, label + ": visits of the heap");
+            check_equal(most, std::uint64_t{check_peak ? 5U : 0U}, label + ": the most live cells");
+        }
+    }
+}
+
+// What each setting of NEURA_TIER3_VERIFY puts in the code a cache makes. The
+// setting is read once in a process, so this test runs itself again for each.
+NEURA_TEST(jit, tier_3_each_verifier_setting_makes_its_checks) {
+#if defined(__linux__)
+    if (!native_runs()) return;
+    constexpr const char* name = "tier_3_each_verifier_setting_makes_its_checks";
+    constexpr const char* marker = "NEURA_TEST_VERIFY_SETTING";
+    if (const char* expected = std::getenv(marker)) {
+        const bool heap = expected[0] == '1', peak = expected[1] == '1';
+        check_equal(t3::verify_heap_enabled(), heap, "the heap's checks");
+        check_equal(t3::verify_enabled(), peak, "the code's checks");
+        const auto image = build_program({environment.source_dir / "tests" / "backend" / "tier3" / "peak-tasks.nra"});
+        nvm::TierOptions options;
+        options.hint_after = options.search_after = options.region_after = options.native_after = 1;
+        options.minimum_proof_work = std::uint64_t{1} << 30;
+        options.programs = nvm::TierOptions::Programs::On;
+        options.tier3 = nvm::TierOptions::Tier3::Native;
+        nvm::TierCache cache(image, options);
+        nvm::RunLimits limits;
+        limits.tier = 2;
+        limits.tier_cache = &cache;
+        check(run_captured(image, limits, std::nullopt, {"chain", "50", "12"}).result.completed, "the program completed");
+        unsigned programs = 0;
+        for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+            const auto* region = cache.program(f, 0).region;
+            if (!region) continue;
+            for (unsigned v = 0; v < t3::variant_count; ++v) {
+                const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+                if (!code) continue;
+                ++programs;
+                check_equal(code->ir.check_heap, heap, "native code that visits the heap");
+                check_equal(code->ir.check_peak, peak, "native code that checks the peak");
+                if (!code->function_entry) continue;
+                check_equal(code->function_entry->ir.check_heap, heap, "an entry's code that visits the heap");
+                check_equal(code->function_entry->ir.check_peak, peak, "an entry's code that checks the peak");
+            }
+        }
+        check(programs > 0, "native programs were made");
+        return;
+    }
+#ifndef NDEBUG
+    constexpr const char* unset = "11";
+#else
+    constexpr const char* unset = "00";
+#endif
+    const auto source = environment.source_dir.string();
+    for (const auto& [setting, expected] : {std::pair<const char*, const char*>{nullptr, unset}, {"1", "11"}, {"code", "01"}}) {
+        const auto child = ::fork();
+        check(child >= 0, "fork");
+        if (child == 0) {
+            if (setting) ::setenv("NEURA_TIER3_VERIFY", setting, 1);
+            else ::unsetenv("NEURA_TIER3_VERIFY");
+            ::setenv(marker, expected, 1);
+            ::execl("/proc/self/exe", "neura_backend_tests", "jit", source.c_str(), name, static_cast<char*>(nullptr));
+            ::_exit(127);
+        }
+        int status = 0;
+        check(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+              std::string("NEURA_TIER3_VERIFY ") + (setting ? setting : "unset"));
+    }
+#endif
 }
 
 // A type test accepts the entries of its kind that have one of its types, and

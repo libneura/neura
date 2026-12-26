@@ -86,7 +86,53 @@ private:
     std::uint32_t total_ = 0;
 };
 
+// What the lifted form of a block depends on besides its image's tables. The
+// search and the replay (lift/recognize.cpp, lift/proof.cpp) read the graph,
+// the kinds and types of the inputs, which of them are one input, the kinds
+// of the exits, and the lanes the exits read. An exit's other fields the
+// replay copies, so they match whatever they are, with two exceptions: the
+// replay builds a trap exit from its reason alone, and gives an exit that
+// ends the function no assignments.
+std::vector<std::uint32_t> lifting_key(const nvr::Block& block) {
+    std::vector<std::uint32_t> key{block.graph, block.selector_start, static_cast<std::uint32_t>(block.inputs.size())};
+    for (const auto& value : block.inputs) {
+        const auto first = std::ranges::find_if(block.inputs, [&](const nvr::Value& other) {
+            return other.kind == value.kind && other.index == value.index;
+        });
+        key.insert(key.end(), {static_cast<std::uint32_t>(value.kind), value.type,
+                               static_cast<std::uint32_t>(first - block.inputs.begin())});
+    }
+    const auto add = [&](const nvr::Value& value) {
+        const bool lanes = value.kind == nvr::ValueKind::Lanes;
+        key.insert(key.end(),
+                   {static_cast<std::uint32_t>(value.kind), lanes ? value.type : 0, lanes ? value.index : 0});
+    };
+    for (const auto& exit : block.exits) {
+        key.insert(key.end(),
+                   {static_cast<std::uint32_t>(exit.kind), static_cast<std::uint32_t>(exit.assignments.size()),
+                    static_cast<std::uint32_t>(exit.arguments.size())});
+        for (const auto& assignment : exit.assignments) {
+            add(assignment.value);
+        }
+        for (const auto& argument : exit.arguments) {
+            add(argument);
+        }
+        if (exit.kind == nvr::ExitKind::Trap) {
+            key.insert(key.end(), {exit.reason, exit.poll, static_cast<std::uint32_t>(exit.scheduler), exit.target,
+                                   static_cast<std::uint32_t>(exit.operation), exit.immediate, exit.result_slot,
+                                   exit.resume, exit.error_slot, exit.error_resume, exit.receiver_non_nil});
+        }
+    }
+    return key;
+}
+
 } // namespace
+
+const LiftedBlock& BlockLifter::lift(std::uint32_t function, std::uint32_t block) {
+    const auto [found, added] = known_.try_emplace(lifting_key(image_.functions.at(function).blocks.at(block)));
+    if (added) found->second = lift_block(image_, function, block, options_);
+    return found->second;
+}
 
 LiftedBlock lift_block(const nvr::Image& image, std::uint32_t function_index, std::uint32_t block_index,
                        const LiftOptions& options) {

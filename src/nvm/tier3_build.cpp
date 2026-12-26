@@ -2977,18 +2977,29 @@ bool native_frames_enabled() {
     return enabled;
 }
 
-bool verify_enabled() {
-    static const bool enabled = [] {
-#ifndef NDEBUG
-        return true;
-#else
+namespace {
+
+// NEURA_TIER3_VERIFY: "1" for every check, "code" for all but the heap's.
+const char* verify_setting() {
+    static const char* const setting = [] {
         require_bound_environment("NEURA_TIER3_VERIFY");
         const char* text = std::getenv("NEURA_TIER3_VERIFY");
-        return text && std::strcmp(text, "1") == 0;
+        if (text && std::strcmp(text, "code") == 0) return "code";
+        if (text && std::strcmp(text, "1") == 0) return "1";
+#ifndef NDEBUG
+        return "1";
+#else
+        return "";
 #endif
     }();
-    return enabled;
+    return setting;
 }
+
+} // namespace
+
+bool verify_enabled() { return *verify_setting() != '\0'; }
+
+bool verify_heap_enabled() { return std::strcmp(verify_setting(), "1") == 0; }
 
 } // namespace neura::nvm::tier3
 
@@ -3024,7 +3035,7 @@ bool TierCache::native_ready(const tier2::Region& program, std::uint64_t arrival
         const auto first = first_entry_[op.a];
         const auto blocks = image_.functions[op.a].blocks.size();
         for (std::size_t b = 0; b < blocks; ++b) {
-            activity += counts_[first + b].load(std::memory_order_relaxed) +
+            activity += count_of(first + b).load(std::memory_order_relaxed) +
                         region_counts_[first + b].load(std::memory_order_relaxed);
         }
     }
@@ -3120,7 +3131,8 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
         if (built.program) {
             auto& original = built.program->ir;
             const bool verify = tier3::verify_enabled();
-            original.check_heap = verify;
+            original.check_heap = tier3::verify_heap_enabled();
+            original.check_peak = verify;
             tier3::detail::drop_call_cells(original);
             // A bound counts turns against a room of steps alone.
             original.loop_bounds = !tier3::task_variant(variant) && (options_.loop_bounds || tier3::loop_bounds_enabled());

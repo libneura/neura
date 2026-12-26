@@ -1421,7 +1421,7 @@ StandardServices::StandardServices(ConsoleSink& output, ConsoleSink& error, Cons
         return HostCompletion::ok(tuple_value({scalar(1), bytes_value(std::move(text))}));
     });
 
-    add(signature("neura.clock.wall", {}, tuple({int64(), int32()})), [this](const HostRequest&) {
+    add_in_place(signature("neura.clock.wall", {}, tuple({int64(), int32()})), [this](const HostRequest&) {
         if (!capabilities_.clock) return denied();
         // Under virtual time the wall clock starts at 2000-01-01T00:00:00Z.
         constexpr std::int64_t virtual_epoch = 946'684'800LL * 1'000'000'000LL;
@@ -1438,7 +1438,7 @@ StandardServices::StandardServices(ConsoleSink& output, ConsoleSink& error, Cons
         return HostCompletion::ok(
             tuple_value({int64_value(seconds), int32_value(static_cast<std::int32_t>(nanos))}));
     });
-    add(signature("neura.clock.monotonic", {}, int64()), [this](const HostRequest&) {
+    add_in_place(signature("neura.clock.monotonic", {}, int64()), [this](const HostRequest&) {
         if (!capabilities_.clock) return denied();
         const auto now = clock_ ? clock_->now()
                                 : std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -1601,6 +1601,11 @@ void StandardServices::add(HostSignature signature, FunctionService::Handler han
     services_.push_back(std::make_unique<FunctionService>(std::move(signature), std::move(handler)));
 }
 
+void StandardServices::add_in_place(HostSignature signature, FunctionService::Handler handler) {
+    add(std::move(signature), std::move(handler));
+    services_.back()->set_in_place(true);
+}
+
 void StandardServices::add_overlapping(HostSignature signature, FunctionService::Handler handler,
                                        FunctionService::Begin begin) {
     if (signature.version >= 2) {
@@ -1635,13 +1640,18 @@ void StandardServices::end_run() {
         close_native(t);
     }
     // Everything is closed. The next run may be another client's, and its
-    // handles must not tell how many this one opened and closed.
-    t.next_file = 1;
-    t.next_socket = 1;
-    t.next_tls = 1;
-    t.next_ebpf = 1;
-    t.native.next_arena = 1;
-    t.native.next_library = 1;
+    // handles must not tell how many this one opened and closed. A counter
+    // that never moved is only read: a forked worker shares its page with the
+    // process that made these services.
+    const auto restart = [](std::int64_t& next) {
+        if (next != 1) next = 1;
+    };
+    restart(t.next_file);
+    restart(t.next_socket);
+    restart(t.next_tls);
+    restart(t.next_ebpf);
+    restart(t.native.next_arena);
+    restart(t.native.next_library);
 }
 
 void StandardServices::leave_exchanges() { leave_fetches(*tables_); }

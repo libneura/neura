@@ -45,59 +45,59 @@ The following public declarations are taken from the module source; each links t
   Byte-wise lexicographic order; a proper prefix sorts first. This is also the order of the scalar values. Tagged `.Pure`, `.ThreadSafe`.
 - **Strings** · [`export let starts_with = func(s: string, prefix: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L119)
   Tests whether the string starts with the literal prefix. Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let ends_with = func(s: string, suffix: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L123)
+- **Strings** · [`export let ends_with = func(s: string, suffix: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L140)
   Tests whether the string ends with the literal suffix. Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let contains = func(s: string, needle: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L127)
+- **Strings** · [`export let contains = func(s: string, needle: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L163)
   Tests whether the literal needle occurs anywhere in the string. Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let index_of = func(s: string, needle: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L131)
+- **Strings** · [`export let index_of = func(s: string, needle: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L167)
   The offset of the first occurrence, or -1. An empty needle matches at 0. Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let index_of_from = func(s: string, needle: string, from: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L139)
+- **Strings** · [`export let index_of_from = func(s: string, needle: string, from: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L175)
   The offset of the first occurrence at or after `from`, or -1. An empty needle matches at `from`. `from` must be a boundary from 0 through the byte length. Linear in the distance searched: a loop that calls it with `from` after each occurrence is linear in the text. Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let last_index_of = func(s: string, needle: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L143)
+- **Strings** · [`export let last_index_of = func(s: string, needle: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L179)
   The offset of the last occurrence, or -1. An empty needle matches at the byte length. Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let split = func(s: string, separator: string) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L151)
+- **Strings** · [`export let split = func(s: string, separator: string) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L187)
   Every piece between non-overlapping occurrences of the separator, left to right. Empty pieces are kept; the empty string gives one piece. An empty separator traps with "invalid argument: empty separator". Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let split_limit = func(s: string, separator: string, limit: int) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L157)
+- **Strings** · [`export let split_limit = func(s: string, separator: string, limit: int) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L193)
   As split, with at most `limit` pieces; the last piece holds the rest. A limit below 1 traps with "invalid argument: limit below 1". Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let lines = func(s: string) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L167)
+- **Strings** · [`export let lines = func(s: string) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L203)
   Splits at LF. A CR immediately before an LF is removed, and the empty piece after a final LF is dropped. The empty string gives one empty line, as split does. Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let join = func(parts: List<string>, separator: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L194)
+- **Strings** · [`export let join = func(parts: List<string>, separator: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L230)
   The parts with the separator between each pair. When the accumulated bytes exceed 2,147,483,647, the join traps with "joined text exceeds the maximum text length". Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let repeat = func(s: string, count: int) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L220)
+- **Strings** · [`export let repeat = func(s: string, count: int) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L260)
   `count` copies of the string. A negative count traps with "invalid argument: negative count". Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let trim = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L241)
+- **Strings** · [`export let trim = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L281)
   Removes space, tab, LF, vertical tab, form feed, and CR from both ends. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let trim_start = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L252)
+- **Strings** · [`export let trim_start = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L324)
   Removes ASCII space and bytes 9 through 13 from the start. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let trim_end = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L257)
+- **Strings** · [`export let trim_end = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L329)
   Removes ASCII space and bytes 9 through 13 from the end. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let strip_prefix = func(s: string, prefix: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L261)
+- **Strings** · [`export let strip_prefix = func(s: string, prefix: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L333)
   The rest of the string when it starts with the prefix. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let strip_suffix = func(s: string, suffix: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L270)
+- **Strings** · [`export let strip_suffix = func(s: string, suffix: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L342)
   The start of the string when it ends with the suffix. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let replace = func(s: string, target: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L280)
+- **Strings** · [`export let replace = func(s: string, target: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L352)
   Replaces every non-overlapping occurrence, left to right. An empty target traps with "invalid argument: empty target". Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let replace_first = func(s: string, target: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L285)
+- **Strings** · [`export let replace_first = func(s: string, target: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L357)
   Replaces the first occurrence. An empty target traps as in replace. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let to_ascii_upper = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L290)
+- **Strings** · [`export let to_ascii_upper = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L362)
   a through z become A through Z; every other byte is unchanged. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let to_ascii_lower = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L294)
+- **Strings** · [`export let to_ascii_lower = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L366)
   A through Z become a through z; every other byte is unchanged. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let equals_ignore_ascii_case = func(a: string, b: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L298)
+- **Strings** · [`export let equals_ignore_ascii_case = func(a: string, b: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L370)
   Equal after mapping A through Z to a through z in both strings. Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let pad_start = func(s: string, width: int, pad: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L305)
+- **Strings** · [`export let pad_start = func(s: string, width: int, pad: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L377)
   Copies of `pad` before the string until it has `width` scalar values. `pad` must be exactly one scalar value; otherwise the call traps with "invalid argument: pad is not one scalar value". Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let pad_end = func(s: string, width: int, pad: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L318)
+- **Strings** · [`export let pad_end = func(s: string, width: int, pad: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L390)
   Copies of `pad` after the string, with the rules of pad_start. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let reverse = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L331)
+- **Strings** · [`export let reverse = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L403)
   The scalar values in reverse order. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let to_bytes = func(s: string) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L348)
+- **Strings** · [`export let to_bytes = func(s: string) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L420)
   A copy of the UTF-8 bytes. Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let from_bytes = func(bytes: List<uint8>) -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L359)
+- **Strings** · [`export let from_bytes = func(bytes: List<uint8>) -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L431)
   The text the bytes encode, or an Encoding error whose offset is the start of the first ill-formed sequence (the length of the longest valid prefix). Its message is "invalid start byte", "invalid continuation byte", or "unexpected end of data". Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let from_bytes_lossy = func(bytes: List<uint8>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L374)
+- **Strings** · [`export let from_bytes_lossy = func(bytes: List<uint8>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L446)
   The text the bytes encode, with each maximal ill-formed subsequence (Unicode's "maximal subpart" practice) replaced by one U+FFFD. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let from_scalars = func(values: List<uint32>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L403)
+- **Strings** · [`export let from_scalars = func(values: List<uint32>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L475)
   The text of the scalar values. A surrogate or a value above 0x10FFFF traps with "invalid argument: not a Unicode scalar value". Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

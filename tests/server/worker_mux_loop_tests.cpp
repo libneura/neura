@@ -724,6 +724,9 @@ void live_http_mailbox(const char* program, const char* image) {
     platform::close_socket(disconnected.take());
     wait_ready([&] { return relay.cancelled_held == 1 && relay.retired == 1; },
                "disconnect did not reach the isolated worker and retire its physical state");
+    // The worker's part of the slot is retired. The responder's part ends with
+    // its thread, and the next request needs the slot.
+    responders.front().join();
     {
         auto peer = HttpFixture::connect(address, listener.value, "/?healthy", mailbox, responders);
         check(HttpFixture::reply(peer.value) == std::pair<int, std::string>{200, "/healthy"},
@@ -734,6 +737,9 @@ void live_http_mailbox(const char* program, const char* image) {
     reactor.join();
     if (error) std::rethrow_exception(error);
     child.finish();
+    // A client has its reply before the responder that wrote it gives up its
+    // slot (serve_bodyless_mailbox), so the responders end before the check.
+    responders.clear();
     check(relay.assigned == 3 && relay.cancelled_held == 2 && relay.retired == 3 && !mailbox->active() &&
           budget.snapshot().retained == nvm::ResourceAmounts{}, "mailbox leaked worker state or capacity");
 }
@@ -1521,7 +1527,8 @@ void prepared_supervisor_stalled_child(const char* host_binary, const char* imag
     for (auto& responder : responders) responder.join();
     responders.clear();
     const auto cleaned_by = Clock::now() + 1s;
-    while (supervisor.status().lost == 0 && Clock::now() < cleaned_by) std::this_thread::sleep_for(1ms);
+    // The supervisor counts the loss before it gives back the slot.
+    while ((supervisor.status().lost == 0 || box->active()) && Clock::now() < cleaned_by) std::this_thread::sleep_for(1ms);
     check(supervisor.status().lost == 1 && supervisor.status().reaped == 1 && box->active() == 0,
           "stalled App worker was not killed and reaped after bounded cleanup grace");
     check(::waitpid(worker, nullptr, WNOHANG) == -1 && errno == ECHILD,

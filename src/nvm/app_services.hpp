@@ -65,6 +65,14 @@ public:
     virtual std::uint32_t close_body() = 0;
     // The configuration value of `key`, when the host exposes one.
     virtual std::optional<std::string> config(std::string_view key) = 0;
+    // The same, written into storage the caller keeps. Without a value it
+    // answers false, and what `value` holds then means nothing.
+    virtual bool config_into(std::string_view key, std::string& value) {
+        auto found = config(key);
+        if (!found) return false;
+        value = std::move(*found);
+        return true;
+    }
     // Validate uses this request's credentials. Mutations take effect only on
     // a successful response. The returned identity is never a session token.
     virtual std::uint32_t session(SessionOperation op, std::string_view policy, std::string_view identity,

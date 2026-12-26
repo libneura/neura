@@ -1243,6 +1243,21 @@ def test_postgres(args):
                 check(body == b"none", f"{label}: a password variable read as configuration: {body!r}")
             finally:
                 host.stop()
+            # The same in a run of the host's own, whose slot answers one lookup
+            # over the last; the file's value behind such a variable is read.
+            for mode in ("process", "in-process") if sys.platform.startswith("linux") else ("process",):
+                for behind, expected in (([], b"none"), (["--config", "PASSWORD=file"], b"file")):
+                    host = Host(args, probe, f"--isolation={mode}", "--config-env-prefix", "NEURA_SQL_TEST_", "--sql-pool",
+                                f"main={server.url('probe')}", "--config-file", str(settings), *behind,
+                                env={**planted, "NEURA_SQL_TEST_PLAIN": "plain"})
+                    try:
+                        for key, value in (("PLAIN", b"plain"), ("PASSWORD", expected)) * 3:
+                            status, body = call(args, host.port, "GET", f"/config?{key}")
+                            check(status == 200 and body == value, f"{label}, {mode}, configuration {key}: {status} {body!r}")
+                        status, body = call(args, host.port, "GET", "/config-nul?PASSWORD")
+                        check(body == b"none", f"{label}, {mode}, a password variable behind a zero byte: {body!r}")
+                    finally:
+                        host.stop()
 
             host = Host(args, probe, "--request-timeout", str(PROBE_DEADLINE), "--sql-pool", f"main={server.url('probe')}",
                         "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD",

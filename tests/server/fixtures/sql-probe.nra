@@ -1,6 +1,7 @@
 // A server image for tests/server/sql_host_test.py: probes of the SQL leases the host keeps for a request.
 //
 //   GET  /config?KEY  the host configuration value of KEY, or "none"
+//   GET  /config-nul?KEY  the same for KEY, a zero byte and "x": always "none"
 //   GET  /env?NAME    the environment variable NAME (with --allow-env), or 404
 //   POST /setup       creates the table probe (v TEXT NOT NULL UNIQUE)
 //   POST /insert?V    inserts V; a duplicate answers 409 with the error's code and detail
@@ -60,6 +61,9 @@ let SqlProbe = module:program.Entry (
         if (request.path == "/config") {
             last value = optional.value_or<string>(context.config(request.query), "none");
             return Result<app.Response>.Ok(app.text(200, value));
+        }
+        if (request.path == "/config-nul") {
+            return Result<app.Response>.Ok(app.text(200, optional.value_or<string>(context.config(request.query + "\0x"), "none")));
         }
         if (request.path == "/env") {
             return match (program.Environment.get(request.query)) {

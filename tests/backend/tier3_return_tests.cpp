@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <exception>
 #include <functional>
 #include <limits>
 #include <map>
@@ -326,6 +327,174 @@ NEURA_TEST(tier3, a_result_of_several_words_returns_in_native_code) {
             pair.compare(label + " with " + std::to_string(frames) + " frames", arguments,
                          [&](nvm::RunLimits& limits) { limits.max_frames = frames; });
         }
+    }
+}
+
+NEURA_TEST(tier3, a_result_returned_through_a_written_frame_is_the_callers_values) {
+    // The frames of these calls are on the runtime's stack when they return to
+    // native code, which leaves the caller's result slots as they were
+    // (inline_pop). The caller then allocates, and by the third argument goes
+    // on, makes a host request, traps, or takes a branch no run took before:
+    // that ends the native code, and forms the function's program again while
+    // later rounds call it.
+    const auto image = build_program({backend_dir(environment) / "tier3" / "popped-returns.nra"});
+    const auto concurrent = [](nvm::RunLimits& limits) { limits.gc = nvm::GCMode::Concurrent; };
+    const std::vector<std::string> widths{"1", "3", "10"};
+    for (const auto& words : widths) {
+        for (const auto& [then, rare] : std::vector<std::pair<std::string, std::string>>{
+                 {"0", "0"}, {"1", "0"}, {"2", "3904"}, {"3", "104"}, {"3", "2004"}}) {
+            const Arguments arguments{words, "20", then, "40", rare};
+            const auto label = named(arguments);
+            Pair pair(image);
+            pair.compare(label + " cold", arguments);
+            for (int i = 0; i < 2; ++i) pair.compare(label, arguments);
+            const auto returns = [&] {
+                const auto statistics = pair.native.statistics();
+                return statistics.region_counts.returns - statistics.native.helper_returns;
+            };
+            const auto before = returns();
+            const auto reference = pair.compare(label + " once more", arguments);
+            const auto popped = returns() - before;
+            if (goes_on()) check(popped > 400, label + ": frames popped in place: " + std::to_string(popped) + " of 800");
+            Pair::same(run_captured(image, limits_at(1, &pair.native), std::nullopt, arguments), reference, label + " at tier 1");
+            pair.compare(label + " with concurrent collections", arguments, concurrent);
+            // Beside a shadow at tier 1, which looks at the slots and flags of
+            // every frame wherever native code ends.
+            nvm::TierShadowHooks hooks;
+            std::string report;
+            hooks.report = [&](const std::string& text) { report += text; };
+            hooks.every_heap = true;
+            auto limits = limits_at(2, &pair.native);
+            limits.tier_shadow = &hooks;
+            Pair::same(run_captured(image, limits, std::nullopt, arguments), reference, label + " beside a shadow");
+            check(report.empty(), label + ": no difference: " + report);
+            if (nvm::tier_ceiling() >= 2) check(hooks.syncs > 0, label + ": the shadow was compared");
+        }
+        // A limit at every step and cell: native code ends at each checkpoint,
+        // the ones right after a return included.
+        const Arguments arguments{words, "4", "0", "3", "0"};
+        const auto label = named(arguments);
+        Pair pair(image);
+        for (int i = 0; i < 3; ++i) pair.compare(label, arguments);
+        const auto whole = pair.compare(label, arguments).result;
+        for (std::uint64_t steps = 1; steps <= whole.steps + 1; ++steps) {
+            pair.compare(label + " with " + std::to_string(steps) + " steps", arguments,
+                         [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+        for (std::uint64_t cells = 1; cells <= whole.peak_heap_cells + 1; ++cells) {
+            pair.compare(label + " with " + std::to_string(cells) + " cells", arguments,
+                         [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
+        }
+    }
+}
+
+NEURA_TEST(tier3, a_callers_program_formed_again_while_its_callee_runs_still_takes_the_result) {
+    // The clock is read by native code, with callers of the function that
+    // reads it on the machine stack. There another run of the image takes a
+    // branch that none took before, and the function's program is formed again
+    // and compiled: the callers then return into code that a call would no
+    // longer enter.
+    if (!goes_on()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "popped-returns.nra"});
+    const auto names = nvr::decode_names(image);
+    for (const auto& [words, name] : std::vector<std::pair<std::string, std::string>>{{"1", "one"}, {"3", "three"}, {"10", "ten"}}) {
+        std::uint32_t function = 0;
+        while (!names->functions.at(function).ends_with("." + name)) ++function;
+        const Arguments arguments{words, "200", "0", "3", "0"};
+        const auto reference = run_captured(image, limits_at(0), std::nullopt, arguments);
+        const std::uint64_t readings = reference.result.steps / interval;
+        std::uint64_t replaced = 0;
+        std::uint64_t native = 0;
+        std::uint64_t popped = 0;
+        for (std::uint64_t at = 1; at <= readings; ++at) {
+            const auto label = named(arguments) + " formed again at reading " + std::to_string(at);
+            auto options = options_for(Tier3::Native);
+            options.program_proofs = 0;
+            nvm::TierCache cache(image, options);
+            run_captured(image, limits_at(2, &cache), std::nullopt, {words, "2", "0", "1", "0"});
+            std::uint64_t reads = 0;
+            const auto earlier = cache.statistics();
+            const std::atomic<bool> cancelled{false};
+            // Native code lets no exception through: a failure in the clock is
+            // thrown after the run.
+            std::exception_ptr failure;
+            const std::function<std::int64_t()> clock = [&] {
+                if (++reads != at) return std::int64_t{0};
+                try {
+                    const auto before = cache.statistics().refreshed;
+                    const Arguments rare{words, "3", "3", "2", "102"};
+                    Pair::same(run_captured(image, limits_at(2, &cache), std::nullopt, rare),
+                               run_captured(image, limits_at(0), std::nullopt, rare), label + ", the other run");
+                    auto next = cache.program(function, 1).retry_after;
+                    while (next != 0) next = cache.program(function, next).retry_after;
+                    run_captured(image, limits_at(2, &cache), std::nullopt, rare);
+                    replaced += cache.statistics().refreshed > before ? 1 : 0;
+                } catch (...) {
+                    failure = std::current_exception();
+                }
+                return std::int64_t{0};
+            };
+            auto limits = limits_at(2, &cache);
+            limits.request_cancelled = &cancelled;
+            limits.request_deadline = std::numeric_limits<std::int64_t>::max();
+            limits.request_clock = &clock;
+            const auto run = run_captured(image, limits, std::nullopt, arguments);
+            if (failure) std::rethrow_exception(failure);
+            Pair::same(run, reference, label);
+            const auto later = cache.statistics();
+            native += later.native.clock_reads - earlier.native.clock_reads;
+            popped += later.region_counts.returns - later.native.helper_returns - earlier.region_counts.returns +
+                      earlier.native.helper_returns;
+        }
+        // Native code read the clock for most of these; the dispatcher made the
+        // other readings, between two activations.
+        check(replaced > 0 && replaced == readings, name + ": formed again " + std::to_string(replaced) + " times in " +
+                                                        std::to_string(readings) + " runs");
+        check(native > readings * readings / 2, name + ": readings in native code: " + std::to_string(native));
+        check(popped > 100 * readings, name + ": frames popped in place: " + std::to_string(popped));
+    }
+}
+
+NEURA_TEST(tier3, a_slot_with_its_entry_value_again_after_a_write_to_the_frame_is_restored) {
+    // A state leaves out a slot that has its entry value only while the frame
+    // still holds that value. These functions change their first parameter,
+    // take a step that may write the frame, and change it back. The frames
+    // where a run is stopped are tier 0's at the step where native code, or
+    // the interpreter of its IR, ended.
+    const auto image = build_program({backend_dir(environment) / "tier3" / "restored-slots.nra"});
+    const std::vector<std::string> functions{"appended", "written", "gathered", "removed"};
+    for (std::size_t step = 0; step < functions.size(); ++step) {
+        const auto& name = functions[step];
+        Pair pair(image);
+        const Arguments arguments{std::to_string(step), "30"};
+        const auto whole = pair.compare(name, arguments).result;
+        check(whole.completed, name + " completes");
+        const auto stopped_at = [&](std::uint64_t steps, std::uint64_t cells) {
+            for (auto* cache : {&pair.native, &pair.interpreted}) {
+                auto limits = limits_at(2, cache);
+                auto reference_limits = limits_at(0);
+                if (cells != 0) limits.max_heap_cells = reference_limits.max_heap_cells = cells;
+                Watched stopped;
+                Watched reference;
+                stopped.stop(image, limits, arguments, steps);
+                reference.stop(image, reference_limits, arguments, stopped.steps);
+                const auto at = name + (cache == &pair.native ? ", native," : ", interpreted,") + " stopped at step " +
+                                std::to_string(stopped.steps) + " with heap-cell limit " + std::to_string(cells);
+                check_equal(stopped.error, reference.error, at);
+                check_equal(stopped.steps, reference.steps, at + ": steps");
+                check_same_frames(stopped.frames, reference.frames, at);
+            }
+        };
+        for (std::uint64_t steps = 1; steps <= whole.steps; ++steps) stopped_at(steps, 0);
+        // An append writes the frame only when it goes to the runtime, as it
+        // does when a collection is due: the heap limits make that every
+        // append in turn.
+        if (name != "appended") continue;
+        const auto before = pair.counts().slow_appends;
+        for (std::uint64_t cells = 1; cells <= whole.peak_heap_cells + 2; ++cells) {
+            for (std::uint64_t part = 1; part < 8; ++part) stopped_at(whole.steps * part / 8, cells);
+        }
+        if (goes_on()) check(pair.counts().slow_appends > before, name + ": slow paths ran");
     }
 }
 

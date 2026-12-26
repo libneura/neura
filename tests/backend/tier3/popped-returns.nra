@@ -1,0 +1,107 @@
+// Results returned through a frame of the runtime's stack to native code
+// (docs/runtime/NVM.md, "Execution tiers"). Each function calls itself and
+// appends to a new list after the call, which goes to the runtime and writes
+// every frame to the stack, so its own return takes a frame off that stack.
+// The list is kept in `kept` and `tell` does the printing, because a function
+// with a storage region of its own returns through the runtime instead.
+// The caller then has one, three or ten result words that only the registers
+// and the run's result words hold. It allocates, so a collection can run, and
+// by the third argument `then` it goes on (0), makes a host request (1),
+// indexes past its list (2) or takes a branch for the first time (3), the
+// last two in the call whose round and depth `rare` names. The first argument
+// is the number of result words, the second the depth, the fourth the number
+// of rounds, the fifth `rare`.
+// tests/backend/tier3_return_tests.cpp runs it at every tier.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tier3PoppedReturns = module:program.Entry (
+    let tell = func(text: string) {
+        console.println("{}", text);
+    };
+
+    let one = func(depth: int32, seed: int64, then: int32, rare: int64, kept: List<List<int64>>) -> int64 {
+        if (depth == 0) {
+            return seed * 3 + 1;
+        }
+        let first = one(depth - 1, seed, then, rare, kept);
+        let items: List<int64> = new;
+        items.append(first);
+        kept[0] = items;
+        if (then == 1) {
+            tell("one " + first.to_string());
+        } else if (then != 0 && seed * 100 + (depth as int64) == rare) {
+            tell("rare " + first.to_string() + " " + items[if (then == 2) depth else 0].to_string());
+        }
+        return (first * 3 + items[0] + (depth as int64)) % 1000003;
+    };
+
+    let three = func(depth: int32, seed: int64, then: int32, rare: int64, kept: List<List<int64>>) -> (int64, string, int64) {
+        if (depth == 0) {
+            return (seed * 3 + 1, "s" + seed.to_string(), seed + 2);
+        }
+        let (first, second, third) = three(depth - 1, seed, then, rare, kept);
+        let items: List<int64> = new;
+        items.append(third);
+        kept[0] = items;
+        if (then == 1) {
+            tell("three " + first.to_string() + " " + second + " " + third.to_string());
+        } else if (then != 0 && seed * 100 + (depth as int64) == rare) {
+            tell("rare " + first.to_string() + " " + second + " " + third.to_string() + " " + items[if (then == 2) depth else 0].to_string());
+        }
+        let text = if (depth % 3 == 1) "t" + first.to_string() else second;
+        return ((first * 3 + (second.byte_length as int64)) % 1000003, text, (items[0] * 5 + (depth as int64)) % 1000003);
+    };
+
+    let ten = func(depth: int32, seed: int64, then: int32, rare: int64, kept: List<List<int64>>) -> (int64, string, int32, float64, int64, string, int8, int64, bool, int64) {
+        if (depth == 0) {
+            return (seed, "a" + seed.to_string(), 3, 2.5, seed + 4, "b", 6, seed + 7, true, seed + 9);
+        }
+        let (a, b, c, d, e, f, g, h, i, j) = ten(depth - 1, seed, then, rare, kept);
+        let items: List<int64> = new;
+        items.append(j);
+        kept[0] = items;
+        if (then == 1) {
+            tell("ten " + a.to_string() + " " + b + " " + c.to_string() + " " + d.to_string() + " " + e.to_string());
+            tell("and " + f + " " + g.to_string() + " " + h.to_string() + " " + i.to_string() + " " + j.to_string());
+        } else if (then != 0 && seed * 100 + (depth as int64) == rare) {
+            tell("rare " + a.to_string() + " " + f + " " + j.to_string() + " " + items[if (then == 2) depth else 0].to_string());
+        }
+        let text = if (depth % 3 == 1) "t" + a.to_string() else f;
+        return ((j * 3 + 1) % 1000003, text, (c * 5 + 1) % 1009, d * 0.75 + 1.0, (a + h) % 1000003, b, ((c + 1) % 100) as int8,
+            (e * 7 + (depth as int64)) % 1000003, !i, (items[0] + e + (g as int64)) % 1000003);
+    };
+
+    let number = func(text: string) -> int32 {
+        return result.value_or<int32>(int32s.parse(text), 0);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last words = number(args[0]);
+        last depth = number(args[1]);
+        last then = number(args[2]);
+        last rounds = number(args[3]);
+        last rare = number(args[4]) as int64;
+        let kept: List<List<int64>> = new;
+        kept.append(new List<int64>());
+        let total: int64 = 0;
+        for (let round = 0; round < rounds; round = round + 1) {
+            let seed = round as int64;
+            if (words == 1) {
+                total = (total * 7 + one(depth, seed, then, rare, kept)) % 1000003;
+            } else if (words == 3) {
+                let (first, second, third) = three(depth, seed, then, rare, kept);
+                total = (total * 7 + first + (second.byte_length as int64) + third) % 1000003;
+            } else {
+                let (a, b, c, d, e, f, g, h, i, j) = ten(depth, seed, then, rare, kept);
+                let texts = (b.byte_length + f.byte_length) as int64;
+                let small = (c as int64) + (g as int64) + ((d * 4.0) as int64) + (if (i) 1 else 0);
+                total = (total * 7 + a + texts + small + e + h + j) % 1000003;
+            }
+        }
+        console.println("total {}", total);
+        return program.ExitCode.Ok;
+    };
+);

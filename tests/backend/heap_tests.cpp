@@ -860,6 +860,37 @@ NEURA_TEST(heap, lists_grow_shrink_and_count_versions) {
     check(heap.length(one) == 0 && heap.version(one) == 2 && heap.leaf(one), "a list back to empty");
 }
 
+NEURA_TEST(heap, a_large_text_can_outlive_its_source_at_the_allocation_checkpoint) {
+    Heap heap;
+    std::string bytes(Heap::allocator_largest() + 1, 'x');
+    bytes.front() = 'a';
+    bytes.back() = 'z';
+    const auto source = heap.create_text(EntryKind::Text, 3, bytes);
+    const auto before = heap.text_counters();
+    struct Refused {};
+    try {
+        heap.create_large_text(4, heap.text(live(heap, source)), [] { throw Refused{}; });
+        check(false, "the checkpoint must be able to refuse the allocation");
+    } catch (const Refused&) {
+        check_equal(heap.last_handle(), source, "no handle consumed on failure");
+        check_equal(heap.text_counters().allocations, before.allocations, "no text charged on failure");
+        check_equal(heap.text_counters().bytes_copied, before.bytes_copied, "no bytes charged on failure");
+    }
+
+    const auto copy = heap.create_large_text(4, heap.text(live(heap, source)), [&] {
+        check_equal(heap.last_handle(), source, "the pending copy has no handle");
+        heap.sweep([](std::uint64_t, std::uint64_t) {});
+        check(!heap.find(source), "the copy did not keep its source alive");
+    });
+    const auto item = live(heap, copy);
+    check_equal(copy, source + 1, "one new handle");
+    check(heap.kind(item) == EntryKind::Text && heap.type(item) == 4, "result kind and type");
+    check_equal(heap.text(item), std::string_view(bytes), "all source bytes survived");
+    check_equal(heap.text_counters().allocations, before.allocations + 1, "one text");
+    check_equal(heap.text_counters().bytes_copied, before.bytes_copied + bytes.size(), "one copy");
+    check(heap.check().empty(), "the heap is consistent");
+}
+
 NEURA_TEST(heap, text_and_bytes_are_bytes) {
     Heap heap;
     const std::string bytes("a\0\xff\x80z", 5);

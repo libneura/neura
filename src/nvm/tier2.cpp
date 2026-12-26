@@ -1093,7 +1093,7 @@ private:
         }
         std::vector<std::vector<Vector>> reaching(n);
         std::vector<std::uint32_t> work;
-        std::vector<std::uint8_t> queued(n, 0);
+        std::vector<std::size_t> sent(n, 0);
         bool overflow = false;
         const auto add = [&](std::uint32_t target, const Vector& v) {
             if (target >= n) {
@@ -1110,26 +1110,29 @@ private:
                 overflow = true;
                 return;
             }
+            // A block is queued exactly while it has unsent vectors.
+            if (vectors.size() == sent[target]) work.push_back(target);
             vectors.push_back(v);
-            if (!queued[target]) {
-                queued[target] = 1;
-                work.push_back(target);
-            }
         };
-        Vector start(words, 0);
-        for (std::uint32_t slot = 0; slot < function_.parameter_count; ++slot) set(start, slot);
-        add(0, start);
+        Vector v(words, 0);
+        for (std::uint32_t slot = 0; slot < function_.parameter_count; ++slot) set(v, slot);
+        add(0, v);
         while (!work.empty() && !overflow) {
             const auto b = work.back();
             work.pop_back();
-            queued[b] = 0;
-            const auto vectors = reaching[b];
+            // Propagate each new vector once. An exit back to this block
+            // can grow reaching[b] and queue it again, so keep indices
+            // across add(), and leave those additions for the next visit.
+            const auto first = sent[b];
+            const auto end = reaching[b].size();
+            sent[b] = end;
             for (const auto& exit : function_.blocks[b].exits) {
                 if (exit.kind == nvr::ExitKind::Return || exit.kind == nvr::ExitKind::Trap ||
                     exit.kind == nvr::ExitKind::MessageTrap) {
                     continue;
                 }
-                for (auto v : vectors) {
+                for (auto i = first; i < end; ++i) {
+                    v = reaching[b][i];
                     for (const auto& assignment : exit.assignments) {
                         if (assignment.slot < count) set(v, assignment.slot);
                     }
@@ -1167,9 +1170,10 @@ private:
                 const bool dead = liveness->dead_scalar(entry.block, slot);
                 std::size_t k = 0;
                 for (; k < representatives.size(); ++k) {
-                    bool same = dead == representatives[k].second;
-                    for (const auto& v : vectors) same = same && has(v, slot) == has(v, representatives[k].first);
-                    if (same) break;
+                    if (dead != representatives[k].second) continue;
+                    if (std::all_of(vectors.begin(), vectors.end(), [&](const auto& flags) {
+                            return has(flags, slot) == has(flags, representatives[k].first);
+                        })) break;
                 }
                 if (k == representatives.size()) representatives.emplace_back(slot, dead);
                 entry.flags[slot] = static_cast<std::uint32_t>(k) + 2;

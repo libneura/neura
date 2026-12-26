@@ -45,8 +45,8 @@
 #include <future>
 #include <latch>
 #include "jit/tier3_native.hpp"
-#ifdef NEURA_TEST_FRAME_HOOKS
 #include "tier3_frame_liveness.hpp"
+#ifdef NEURA_TEST_FRAME_HOOKS
 #include <sstream>
 #endif
 #endif
@@ -1809,8 +1809,13 @@ public:
     // Only the serial driver owns the whole Execution. An externally
     // advanced Execution can be stopped and inspected between reference steps.
     void allow_sparse_frames() {
+        bool verify = tier3::verify_enabled();
+#ifdef NEURA_TEST_FRAME_HOOKS
+        // To run the verifier over sparse code (NEURA_TIER3_VERIFY=1 beside it).
+        verify = verify && std::getenv("NEURA_TIER3_TEST_SPARSE_FRAMES") == nullptr;
+#endif
         tier3_full_frames_ = !tier3_native_ || gc_journal_.has_value() || limits_.parallel_workers != 1 || limits_.keep_regions_at_end ||
-                             limits_.tier_shadow || tier_shadow_enabled() || tier3::verify_enabled();
+                             limits_.tier_shadow || tier_shadow_enabled() || verify;
 #ifdef NEURA_TEST_FRAME_HOOKS
         tier3_full_frames_ = tier3_full_frames_ || std::getenv("NEURA_TIER3_TEST_FULL_FRAMES") != nullptr;
 #endif
@@ -22958,6 +22963,8 @@ private:
     std::unique_ptr<Shadow> shadow_;
 #ifndef NEURA_WASM_RUNTIME
     bool tier3_full_frames_ = true;
+    // By function, made when an entry first asks (tier3_dead_slot).
+    std::map<std::uint32_t, tier3::detail::FrameLiveness> tier3_liveness_;
 #ifdef NEURA_TEST_FRAME_HOOKS
     bool frame_replay_ = false;
     unsigned frame_replay_reports_ = 0;

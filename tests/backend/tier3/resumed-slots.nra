@@ -60,6 +60,24 @@ let ResumedSlots = module:program.Entry (
         return total;
     };
 
+    // After the append one branch reads `older` only as an argument, and the
+    // other reads `previous` only as the value it stores.
+    let carried = func(rounds: int32, kept: List<uint8>) -> uint32 {
+        let total: uint32 = 0;
+        let previous: uint32 = 1;
+        let older: uint32 = 2;
+        for (let i = 0; i < rounds; i++) {
+            kept.append((i % 200) as uint8);
+            if (i % 3 == 0) {
+                older = previous;
+            } else if (i % 5 == 1) {
+                total = (total + mixed(older, 1)) % 100003;
+            }
+            previous = total % 7 + i as uint32;
+        }
+        return total;
+    };
+
     let shown = func(rounds: int32) -> uint32 {
         let total: uint32 = 0;
         for (let i = 0; i < rounds; i++) {
@@ -82,6 +100,7 @@ let ResumedSlots = module:program.Entry (
             last kept: List<Pair> = new;
             sum += digits(bytes, packed) as uint32;
             sum += pairs(60, kept);
+            sum += carried(40, packed);
             sum += shown(20);
             for (let i = 0; i < packed.length; i++) {
                 sum += packed[i] as uint32;

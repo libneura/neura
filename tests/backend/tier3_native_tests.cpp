@@ -55,6 +55,17 @@ nvm::RunLimits limits_at(std::uint8_t tier, nvm::TierCache* cache = nullptr) {
 
 bool machine_code_runs() { return nvm::tier_ceiling() >= 2 && jit::native::supported(); }
 
+// Whether a serial run without --profile keeps sparse frames here
+// (State::allow_sparse_frames).
+bool sparse_frames_run() {
+    bool full = t3::verify_enabled();
+#ifdef NEURA_TEST_FRAME_HOOKS
+    full = full && std::getenv("NEURA_TIER3_TEST_SPARSE_FRAMES") == nullptr;
+    full = full || std::getenv("NEURA_TIER3_TEST_FULL_FRAMES") != nullptr;
+#endif
+    return !full && !nvm::tier_check_enabled() && !nvm::tier_shadow_enabled();
+}
+
 void check_same(const Captured& actual, const Captured& expected, const std::string& label) {
     check_same_run(actual.result, expected.result, label);
     check_equal(actual.output, expected.output, label + " output");
@@ -441,12 +452,7 @@ NEURA_TEST(tier3, natural_checks_recover_sparse_frames_at_the_original_loop_trap
     auto options = machine_options();
     options.native_inlining = false;
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
-    bool full_frames = false;
-#ifdef NEURA_TEST_FRAME_HOOKS
-    full_frames = std::getenv("NEURA_TIER3_TEST_FULL_FRAMES") != nullptr;
-#endif
-    const bool sparse = machine_code_runs() && t3::passes_enabled() && !t3::verify_enabled() &&
-                        !nvm::tier_check_enabled() && !nvm::tier_shadow_enabled() && !full_frames;
+    const bool sparse = machine_code_runs() && t3::passes_enabled() && sparse_frames_run();
 
     for (const auto& scenario : cases) {
         auto model = prototype;
@@ -682,11 +688,7 @@ NEURA_TEST(tier3_osr, specialised_heap_preheaders_replay_and_back_off) {
     options.native_after = 7;
     options.native_inlining = false;
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
-    bool full_frames = false;
-#ifdef NEURA_TEST_FRAME_HOOKS
-    full_frames = std::getenv("NEURA_TIER3_TEST_FULL_FRAMES") != nullptr;
-#endif
-    const bool sparse = !t3::verify_enabled() && !nvm::tier_check_enabled() && !nvm::tier_shadow_enabled() && !full_frames;
+    const bool sparse = sparse_frames_run();
     const auto late = run_at(image, 0, nullptr, {"late"}, serial);
     const auto& trap = late.result.trap;
     check(!late.result.completed && trap.kind == nvm::TrapKind::IndexOutOfBounds, "tier 0 reaches the late read");
@@ -997,10 +999,7 @@ NEURA_TEST(tier3, a_slot_the_step_of_an_inlined_call_writes_is_kept_for_the_call
     std::size_t rejected = 0;
     nvm::TierCache cache(image, machine_options());
     compare(image, cache, "formed", arguments, [](nvm::RunLimits& limits) { limits.profile = false; });
-    if (!machine_code_runs() || !t3::passes_enabled() || t3::verify_enabled() || nvm::tier_check_enabled() ||
-        nvm::tier_shadow_enabled() || std::getenv("NEURA_TIER3_TEST_FULL_FRAMES") != nullptr) {
-        return;
-    }
+    if (!machine_code_runs() || !t3::passes_enabled() || !sparse_frames_run()) return;
     for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
         const auto resolved = cache.program(function, std::uint64_t{1} << 40);
         if (!resolved.region) continue;
@@ -1058,10 +1057,7 @@ NEURA_TEST(tier3, a_caller_in_a_chain_omits_only_what_its_own_callees_return_lea
             limits.max_steps = steps;
         });
     }
-    if (!machine_code_runs() || !t3::passes_enabled() || t3::verify_enabled() || nvm::tier_check_enabled() ||
-        nvm::tier_shadow_enabled() || std::getenv("NEURA_TIER3_TEST_FULL_FRAMES") != nullptr) {
-        return;
-    }
+    if (!machine_code_runs() || !t3::passes_enabled() || !sparse_frames_run()) return;
     const auto refuses = [&](const t3::Function& ir) {
         return std::ranges::any_of(t3::verify(image, ir), [](const std::string& violation) {
             return violation.ends_with("omits a caller's scalar that is needed where its callee returns");
@@ -1157,13 +1153,25 @@ NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_ther
         limits.gc = nvm::GCMode::Concurrent;
     });
     // A host request can end at its error block too, and shows the frame: at
-    // its block only a slot that its own step assigns is dead.
+    // its block only a slot that its own step assigns is dead. The slot after a
+    // result can be needed at the resume block.
     std::size_t shown = 0;
+    std::size_t beside = 0;
     for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
         const t3::detail::FrameLiveness liveness(image, function);
         const auto& blocks = image.functions[function].blocks;
         for (std::uint32_t block = 0; block < blocks.size(); ++block) {
             for (const auto& exit : blocks[block].exits) {
+                auto polled = exit;
+                polled.poll = true;
+                check(liveness.observed(polled), "a poll shows the frame");
+                const auto next = exit.result_slot + 1;
+                if (exit.result_slot != nvr::absent && exit.kind != nvr::ExitKind::Host &&
+                    next < image.functions[function].frame_types.size() && !liveness.dead_scalar(exit.resume, next)) {
+                    ++beside;
+                    check(!liveness.dead_after(exit, next), "slot " + std::to_string(next) + " of function " +
+                                                                std::to_string(function) + " is needed after the exit");
+                }
                 if (exit.kind != nvr::ExitKind::Host) continue;
                 check(liveness.observed(exit), "a host request shows the frame");
                 for (std::uint32_t slot = 0; slot < image.functions[function].frame_types.size(); ++slot) {
@@ -1176,17 +1184,20 @@ NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_ther
         }
     }
     check(shown != 0, "the program has host requests");
-    if (!machine_code_runs() || !t3::passes_enabled() || t3::verify_enabled() || nvm::tier_check_enabled() ||
-        nvm::tier_shadow_enabled() || std::getenv("NEURA_TIER3_TEST_FULL_FRAMES") != nullptr) {
-        return;
-    }
+    check(beside != 0, "the slot after a result is needed at a resume block");
+    if (!machine_code_runs() || !t3::passes_enabled() || !sparse_frames_run()) return;
     const auto refused = [&](const t3::Function& ir, std::string_view reason) {
         return std::ranges::any_of(t3::verify(image, ir),
                                    [&](const std::string& violation) { return violation.ends_with(reason); });
     };
+    const auto scalar = [&](std::uint32_t function, std::uint32_t slot) {
+        const auto kind = image.types[image.functions[function].frame_types[slot]].kind;
+        return kind == nvr::TypeKind::Bool || kind == nvr::TypeKind::Unsigned || kind == nvr::TypeKind::Signed;
+    };
     std::map<t3::Op, std::size_t> omitted;
-    std::size_t observed = 0;  // slots an observed call names although they are dead at its block and after it
-    std::size_t live = 0;      // slots dead at the block and live after the exit
+    std::size_t observed = 0;  // slots an observed call names
+    std::size_t live = 0;      // slots an unobserved step names that the run still reads
+    std::size_t written_back = 0;
     for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
         const auto resolved = cache.program(function, std::uint64_t{1} << 40);
         if (!resolved.region) continue;
@@ -1197,8 +1208,11 @@ NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_ther
             const auto violations = t3::verify(image, ir);
             check(violations.empty(), "function " + std::to_string(function) + ": " + (violations.empty() ? "" : violations.front()));
             for (const auto& block : ir.blocks) {
+                auto last = t3::none;
                 for (const auto id : block.insts) {
                     const auto& in = ir.insts[id];
+                    const auto before = last != t3::none && ir.insts[last].op == t3::Op::WriteBack ? last : t3::none;
+                    last = id;
                     if (!t3::detail::resumes_after_exit(in)) continue;
                     const auto& exit = *ir.exits[in.aux];
                     const auto& state = ir.states[in.state];
@@ -1211,7 +1225,7 @@ NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_ther
                             ++omitted[in.op];
                             continue;
                         }
-                        if (!liveness.dead_scalar(state.block, slot)) continue;
+                        if (!scalar(state.function, slot)) continue;
                         const bool needed = !liveness.dead_after(exit, slot);
                         if (!liveness.observed(exit) && !needed) continue;
                         auto without = ir;
@@ -1224,6 +1238,24 @@ NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_ther
                             ++live;
                             check(refused(without, "omits a scalar needed after its exit"), label + " is live after the exit");
                         }
+                        // The write-back before the step, with a state of its own.
+                        if (before == t3::none || !liveness.dead_scalar(state.block, slot)) continue;
+                        ++written_back;
+                        auto apart = ir;
+                        apart.states.push_back(without.states[in.state]);
+                        apart.insts[before].state = static_cast<std::uint32_t>(apart.states.size() - 1);
+                        check(refused(apart, "omits a scalar needed at its frame continuation"),
+                              label + " is in the write-back's own state");
+                        // The pruner keeps it there too, also when a deoptimization shares the state.
+                        apart.states.back() = state;
+                        t3::Inst leave;
+                        leave.op = t3::Op::Deopt;
+                        leave.state = apart.insts[before].state;
+                        apart.blocks[&block - ir.blocks.data()].insts.push_back(static_cast<std::uint32_t>(apart.insts.size()));
+                        apart.insts.push_back(leave);
+                        t3::detail::prune_dead_frame_slots(image, apart);
+                        check(apart.states.back().slots[slot].kind != t3::StateSlot::Kind::Dead,
+                              label + " stays in the write-back's own state");
                     }
                 }
             }
@@ -1234,6 +1266,7 @@ NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_ther
     }
     check(observed != 0, "an observed call names a slot that is dead at its block");
     check(live != 0, "a step names a slot that only its continuation needs");
+    check(written_back != 0, "a step has a write-back before it");
 }
 
 // A caller suspended at an inlined call is in the frame the host is shown when
@@ -1244,10 +1277,7 @@ NEURA_TEST(tier3, a_caller_that_its_inlined_callee_can_show_omits_nothing) {
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
     nvm::TierCache cache(image, machine_options());
     for (int i = 0; i < 3; ++i) compare(image, cache, "shown caller", {}, serial);
-    if (!machine_code_runs() || !t3::passes_enabled() || t3::verify_enabled() || nvm::tier_check_enabled() ||
-        nvm::tier_shadow_enabled() || std::getenv("NEURA_TIER3_TEST_FULL_FRAMES") != nullptr) {
-        return;
-    }
+    if (!machine_code_runs() || !t3::passes_enabled() || !sparse_frames_run()) return;
     std::size_t shown = 0;
     for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
         const auto resolved = cache.program(function, std::uint64_t{1} << 40);
@@ -1277,6 +1307,58 @@ NEURA_TEST(tier3, a_caller_that_its_inlined_callee_can_show_omits_nothing) {
         }
     }
     check(shown != 0, "an inlined call's own step assigns a slot that nothing reads again");
+}
+
+// A frame that native code pushed has old words in the slots it never wrote. A
+// write-back that omits a dead slot leaves such a word there, and an entry that
+// takes the slot as initialized keeps it. The frame must still enter native
+// code: the results alone would not show that it runs outside.
+NEURA_TEST(tier3, an_old_word_in_an_omitted_slot_does_not_keep_a_frame_out_of_native_code) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "stale-words.nra"});
+    nvm::TierCache cache(image, machine_options());
+    for (int i = 0; i < 2; ++i) {
+        compare(image, cache, "old words", {}, [](nvm::RunLimits& limits) { limits.profile = false; });
+    }
+    if (!machine_code_runs()) return;
+    const auto statistics = cache.statistics();
+    check(statistics.native.entered > 0, "the program runs in machine code");
+    check_equal(statistics.native.refused, std::uint64_t{0}, "refused entries");
+}
+
+// A slot that holds a NaN of another form at an entry keeps it where frames are
+// not sparse, also when it is dead there: the tier checks compare it at the
+// division that ends the run. A slot that is read behind the entry keeps it in
+// every run.
+void check_nan_slots(const std::filesystem::path& source, nvm::TierShadowHooks* hooks) {
+    const auto image = build_program({source});
+    nvm::TierCache cache(image, machine_options());
+    for (const auto* mode : {"read", "divide"}) {
+        const auto expected = run_at(image, 0, nullptr, {mode}, {});
+        check_equal(expected.result.completed, std::string_view(mode) == "read", std::string(mode) + " completes");
+        const auto adjust = [&](nvm::RunLimits& limits) {
+            limits.profile = false;
+            limits.tier_shadow = hooks;
+        };
+        const auto reference = run_at(image, 0, nullptr, {mode}, [](nvm::RunLimits& limits) { limits.profile = false; });
+        for (int i = 0; i < 2; ++i) check_same(run_at(image, 2, &cache, {mode}, adjust), reference, mode);
+    }
+    if (machine_code_runs()) check(cache.statistics().native.entered > 0, "the program runs in machine code");
+}
+
+NEURA_TEST(tier3, a_nan_in_a_dead_slot_is_kept_where_frames_are_not_sparse) {
+    const auto source = backend_dir(environment) / "tier3" / "nan-slots.nra";
+    check_nan_slots(source, nullptr);
+    std::vector<std::string> reports;
+    nvm::TierShadowHooks hooks;
+    hooks.report = [&](const std::string& text) { reports.push_back(text); };
+    hooks.notice = hooks.report;
+    check_nan_slots(source, &hooks);
+    check(reports.empty(), "the shadow saw no difference" + (reports.empty() ? "" : ": " + reports.front()));
+}
+
+NEURA_TEST(tier3_check, a_nan_in_a_dead_slot_is_kept_under_the_region_check) {
+    check(nvm::tier_check_enabled(), "the suite runs with NEURA_TIER_CHECK=1");
+    check_nan_slots(backend_dir(environment) / "tier3" / "nan-slots.nra", nullptr);
 }
 
 } // namespace neura::testing

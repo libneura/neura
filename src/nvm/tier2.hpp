@@ -245,7 +245,8 @@ struct Region {
         // the slots whose flags are equal on every path and that are all dead
         // or all live at the block (FrameLiveness), and `flag_unknown`
         // when no such fact is proven (including every slot when the
-        // analysis gives up). Empty for a region that is not a program.
+        // analysis gives up). A sparse frame can have 0 for a dead slot
+        // whatever the fact says. Empty for a region that is not a program.
         std::vector<std::uint32_t> flags;
         // A back edge in the function program reaches this entry.
         bool loop_header = false;

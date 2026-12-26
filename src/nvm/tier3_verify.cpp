@@ -260,6 +260,11 @@ private:
 // An allocation or append with a fast path: a helper on its slow path.
 bool fast_path(Op op) { return op == Op::AllocObject || op == Op::Append || op == Op::FastOp; }
 
+// An op that writes the frame of its state and goes on at the resume block of
+// its exit once the reference operation, or the callee, has run. The pass that
+// omits slots has its own list (resumes_after_exit).
+bool goes_on_after_exit(const Inst& in) { return fast_path(in.op) || in.op == Op::Call || in.op == Op::Helper; }
+
 // A check of the heap (each names a state and may deoptimize).
 bool heap_check(Op op) {
     switch (op) {
@@ -1188,12 +1193,12 @@ private:
             const auto& insts = f_.blocks[block_of_[id]].insts;
             for (auto k = static_cast<std::size_t>(position_[id]) + 1; k < insts.size(); ++k) {
                 const auto& next = f_.insts[insts[k]];
-                if (detail::resumes_after_exit(next)) return next.state == in.state && resumes_unobserved(insts[k]);
+                if (goes_on_after_exit(next)) return next.state == in.state && resumes_unobserved(insts[k]);
                 if (effect(next) || needs_state(next)) return false;
             }
             return false;
         }
-        if (!detail::resumes_after_exit(in) || in.aux >= f_.exits.size()) return false;
+        if (!goes_on_after_exit(in) || in.aux >= f_.exits.size()) return false;
         return !frame_reads_.observed(*f_.exits[in.aux]);
     }
 
@@ -1238,7 +1243,7 @@ private:
                         good = false;
                     }
                     // An op that resumes after its exit goes on there.
-                    if (callee == nullptr && detail::resumes_after_exit(in) && r != f_.exits[in.aux]->result_slot &&
+                    if (callee == nullptr && goes_on_after_exit(in) && r != f_.exits[in.aux]->result_slot &&
                         frame_reads_.needs(state.function, f_.exits[in.aux]->resume, r)) {
                         fail("V3", at(id) + " omits a scalar needed after its exit");
                         good = false;

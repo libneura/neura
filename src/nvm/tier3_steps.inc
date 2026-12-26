@@ -1360,17 +1360,38 @@
         return false;
     }
 
+    // Whether a step in native code may have left `slot` out of the innermost
+    // frame, which is at `block` (prune_dead_frame_slots): the run has sparse
+    // frames, and nothing reads the slot before it is written. In any other
+    // run the slot holds its value, which the tier checks compare.
+    bool tier3_dead_slot(std::uint32_t block, std::uint32_t slot) {
+        if (!tier3::sparse_frames(tier3_variant())) return false;
+        const auto function = frames_.back().function;
+        return tier3_liveness_.try_emplace(function, image_, function).first->second.dead_scalar(block, slot);
+    }
+
+    // Writes 0 into such a slot. Native code that left it out can leave the
+    // word the stack held before, which a later entry marks initialized: too
+    // wide for the slot, it would keep the frame out of native code until the
+    // slot is written.
+    bool tier3_clear_dead(std::uint32_t block, std::uint32_t slot) {
+        if (!tier3_dead_slot(block, slot)) return false;
+        frames_.back().slots[slot] = 0;
+        return true;
+    }
+
     // The initialized flags of a frame the dispatcher enters a program with
     // are what the image proves (tier2.cpp, analyse_flags): 0 or 1 where the
     // fact says so, and equal where two slots share a fact. A frame that
-    // differs aborts the process, for NEURA_TIER3_VERIFY.
+    // differs aborts the process, for NEURA_TIER3_VERIFY. The flag of a dead
+    // slot can differ in a sparse frame, and nothing reads it.
     template <typename Flags>
-    static void tier3_check_flag_facts(const tier2::Region& program, const tier2::Region::Entry& entry,
-                                       const Flags& initialized) {
+    void tier3_check_flag_facts(const tier2::Region& program, const tier2::Region::Entry& entry,
+                                const Flags& initialized) {
         std::map<std::uint32_t, std::uint32_t> seen;
         for (std::uint32_t slot = 0; slot < entry.flags.size() && slot < program.slot_widths.size(); ++slot) {
             const auto fact = entry.flags[slot];
-            if (fact == tier2::Region::flag_unknown) continue;
+            if (fact == tier2::Region::flag_unknown || tier3_dead_slot(entry.block, slot)) continue;
             const std::uint32_t flag = initialized[slot] ? 1 : 0;
             bool wrong = false;
             if (fact <= 1) {
@@ -1428,13 +1449,19 @@
         // (Region::narrow_slots); a 64-lane slot always does.
         for (const auto& [slot, width] : entered.narrow_slots) {
             if (refuse) break;
-            refuse = frame.initialized[slot] && (frame.slots[slot] >> width) != 0;
+            refuse = frame.initialized[slot] && (frame.slots[slot] >> width) != 0 && !tier3_clear_dead(entry.block, slot);
         }
         // NEURA_TIER3_VERIFY=1 or =code: the flags the image proves at this block
         // (Region::Entry::flags) are the frame's.
         if (code.verify && tier3_native_ && code.machine) tier3_check_flag_facts(entered, entry, frame.initialized);
         refuse = refuse || frames_.size() + code.ir.max_inline_depth > limits_.max_frames;
-        return !refuse && tier3_clean_entry(code.ir, selected.index, frame.slots, frame.initialized);
+        if (refuse || tier3_clean_entry(code.ir, selected.index, frame.slots, frame.initialized)) return !refuse;
+        for (const auto slot : code.ir.clean_slots[selected.index]) {
+            const auto word = frame.slots[slot];
+            if (!frame.initialized[slot] || tier3::canonical_nan(word, code.ir.slot_types[slot].width) == word) continue;
+            if (!tier3_clear_dead(entry.block, slot)) return false;
+        }
+        return true;
     }
 
     // The native code of `function`'s program and the entry it has at

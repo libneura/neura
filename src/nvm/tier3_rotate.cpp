@@ -865,8 +865,11 @@ bool join_ranges(Function& f, Counts& counts) {
 // nothing but y reads.
 //
 // An operand of the other kind, the `y && z` of `x || (y && z)`, stays one test. Its first half would often decide
-// nothing: y goes either way where `y && z` is always false, and the processor has one more branch to predict. Measured
-// on a parser's check of a digit, that made the loop 8% slower than no split, and leaving it joined 5% faster.
+// nothing: y goes either way where `y && z` is always false, and the processor has one more branch to predict, which
+// can cost more than the test saves.
+//
+// An edge that needs moves has more of them after the split. The machine code lays those that leave a loop behind it
+// (Lowered::code_order in src/jit/tier3_lower.hpp); in the loop's middle they would cost more than the split saves.
 bool split_tests(Function& f, Counts& counts) {
     const auto joined = [&](std::uint32_t b) -> std::uint32_t {
         const auto& block = f.blocks[b];

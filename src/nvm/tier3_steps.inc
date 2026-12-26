@@ -81,9 +81,9 @@
         // the program interpreter runs until it is served.
         if (tier3_tasks_ && limits_.task_dump && limits_.task_dump->waiting()) return nullptr;
         const auto variant = tier3_variant();
-        if (!tier3_checked_loops_.empty()) {
-            const auto found = tier3_checked_loops_.find(program.function);
-            if (found != tier3_checked_loops_.end()) {
+        if (!tier3_backoffs_.empty()) {
+            const auto found = tier3_backoffs_.find(program.function);
+            if (found != tier3_backoffs_.end()) {
                 auto& checked = found->second;
                 if (checked.compiled_sites != checked.sites.size()) {
                     // The failure that adds an exclusion clears the callee
@@ -117,9 +117,20 @@
         constexpr unsigned failure_limit = 3;
         auto& failures = tier3_preflight_failures_[{function, site}];
         if (failures >= failure_limit || ++failures != failure_limit) return;
-        tier3_checked_loops_[function].sites.push_back(site);
+        tier3_backoffs_[function].sites.push_back(site);
         if (function < tier3_cells_.size()) tier3_cells_[function] = {};
         ++native_counts_.loop_preflight_backoffs;
+    }
+
+    // An infrequent edge can turn hot. As for a failed loop preflight,
+    // clear only this execution's callee cell and rebuild on next entry.
+    // Replacement programs retain ordinary calls to unsettled targets.
+    void tier3_note_call_exit(std::uint32_t function) {
+        constexpr unsigned failure_limit = 32;
+        auto& exits = tier3_call_exits_[function];
+        if (exits >= failure_limit || ++exits != failure_limit) return;
+        tier3_backoffs_.try_emplace(function);
+        if (function < tier3_cells_.size()) tier3_cells_[function] = {};
     }
 
     // The speculation record of a Dispatch op (tier3::DispatchRecord): kept
@@ -566,6 +577,7 @@
             return;
         }
 #endif
+        if (leaf.outlined_call && reason == tier3::Reason::Exits) self.tier3_note_call_exit(fn->function);
         if (leaf.loop_preflight) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block});
     }
 

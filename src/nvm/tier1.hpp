@@ -687,6 +687,8 @@ private:
         std::uint32_t idle = 0;
     };
     std::vector<NativeWaiting> native_waiting_;
+    // An approximate sum used only for native compilation policy.
+    std::uint64_t entry_activity(std::uint32_t function) const;
     // Checks the pending list under mutex_ before trying a successor.
     bool ready_to_rebuild(const std::vector<std::uint32_t>& pending) const;
     std::vector<std::unique_ptr<tier3::Program>> native_owned_;

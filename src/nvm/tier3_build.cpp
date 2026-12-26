@@ -326,8 +326,9 @@ constexpr std::size_t max_instructions = std::size_t{1} << 21;
 
 class Builder {
 public:
-    Builder(const nvr::Image& image, const tier2::Region& region, Variant variant, bool inline_callee = false)
-        : image_(image), region_(region), variant_(variant), inline_callee_(inline_callee) {}
+    Builder(const nvr::Image& image, const tier2::Region& region, Variant variant, bool inline_callee = false,
+            std::span<const std::uint32_t> cold_blocks = {})
+        : image_(image), region_(region), variant_(variant), inline_callee_(inline_callee), cold_blocks_(cold_blocks) {}
 
     BuildResult run(bool check, bool carry_kernel_steps) {
         BuildResult result;
@@ -462,6 +463,10 @@ private:
         return nullptr;
     }
 
+    bool outline_call(const tier2::Op& op) const {
+        return std::ranges::find(cold_blocks_, op.block) != cold_blocks_.end();
+    }
+
     bool outline_append_run(const tier2::Op& op) const {
         if (!inline_callee_ || op.index >= region_.exits.size()) return false;
         const auto& run = *region_.exits[op.index];
@@ -537,8 +542,10 @@ private:
         case Code::Helper:
             if (outline_append_run(op)) return {};
             return {op.target};
-        case Code::Jump:
-        case Code::Call: return {op.target};
+        case Code::Call:
+            if (outline_call(op)) return {};
+            [[fallthrough]];
+        case Code::Jump: return {op.target};
         case Code::HostReady:
             // An inlined callee has no frame for the request to be made
             // from: its host exits stay deoptimizations.
@@ -2046,12 +2053,13 @@ private:
         case Code::Call:
         case Code::Helper: {
             const bool call = op.code == Code::Call;
-            if (!call && outline_append_run(op)) {
+            if (call ? outline_call(op) : outline_append_run(op)) {
                 Inst in;
                 in.op = Op::Deopt;
                 in.operands[0] = read(c_var(), cur_);
                 in.flags = Effect | Checked;
                 in.state = entry_state(op.block);
+                if (call && error_.empty()) f_->states[in.state].outlined_call = true;
                 emit(std::move(in));
                 ++f_->outlined_helper_exits;
                 return true;
@@ -2703,6 +2711,7 @@ private:
     const Variant variant_;
     std::vector<std::uint8_t> written_globals_;
     const bool inline_callee_;
+    const std::span<const std::uint32_t> cold_blocks_;
     nvr::TypeSystem types_{image_};
     Function* f_ = nullptr;
     std::string error_;
@@ -2742,8 +2751,8 @@ BuildResult build(const nvr::Image& image, const tier2::Region& program, bool ch
 }
 
 BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& program, Variant variant,
-                                bool carry_kernel_steps) {
-    return Builder(image, program, variant, true).run(false, carry_kernel_steps);
+                                bool carry_kernel_steps, std::span<const std::uint32_t> cold_blocks) {
+    return Builder(image, program, variant, true, cold_blocks).run(false, carry_kernel_steps);
 }
 
 namespace {
@@ -3060,6 +3069,11 @@ bool TierCache::native_ready(const tier2::Region& program, std::uint64_t arrival
     return arrivals >= after * 16 || waiting.idle >= 2;
 }
 
+std::uint64_t TierCache::entry_activity(std::uint32_t function) const {
+    const auto first = first_entry_[function];
+    return count_of(first).load(std::memory_order_relaxed) + region_count_of(first).load(std::memory_order_relaxed);
+}
+
 bool TierCache::ready_to_rebuild(const std::vector<std::uint32_t>& pending) const {
     // A cold error path may never form a program. Don't let it block a
     // successor forever. Save the one rebuild for callees warming up
@@ -3074,9 +3088,7 @@ bool TierCache::ready_to_rebuild(const std::vector<std::uint32_t>& pending) cons
             continue;
         }
         if (found.state == RegionEntry::State::Forming) return false;
-        const auto first = first_entry_[callee];
-        if (count_of(first).load(std::memory_order_relaxed) +
-            region_count_of(first).load(std::memory_order_relaxed) >= cold) return false;
+        if (entry_activity(callee) >= cold) return false;
     }
     return available;
 }
@@ -3133,7 +3145,11 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                     const auto& found = programs_[function];
                     if (found.state == RegionEntry::State::Settled) return {found.region.get(), true};
                     if (!previous && !replacement) pending.push_back(function);
-                    return {nullptr, false};
+                    // Counts guide speculation only. A target with no
+                    // sample may belong to a later phase of the program.
+                    if (replacement || found.state == RegionEntry::State::Forming) return {nullptr, false};
+                    const auto calls = entry_activity(function);
+                    return {nullptr, false, calls != 0 && calls < options_.native_after / 16};
                 },
                 [this](const tier2::Region& region, std::uint32_t table) { return dispatch_record(region, table); },
                 inline_refusals,
@@ -3246,8 +3262,11 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             }
         }
         const char* suffix = ":\n";
-        if (replacement) suffix = " (loop preflight back-off):\n";
-        else if (previous) suffix = " (callee settlement rebuild):\n";
+        if (replacement) {
+            suffix = checked_loops.empty() ? " (outlined call back-off):\n" : " (loop preflight back-off):\n";
+        } else if (previous) {
+            suffix = " (callee settlement rebuild):\n";
+        }
         std::fputs(("tier 3 program " + std::to_string(program.program_id) + " of function " +
                     std::to_string(program.function) + suffix + text).c_str(), stderr);
     }

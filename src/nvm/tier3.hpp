@@ -420,6 +420,9 @@ struct FrameState {
     // A speculative heap preflight can fail even when the original loop
     // succeeds. Its state names the original loop header for back-off.
     bool loop_preflight = false;
+    // A rarely taken call in an inlined callee resumes here before
+    // committing. Repeated hits retire the speculation for this run.
+    bool outlined_call = false;
     // The slots whose word or flag recovery writes (state_writes), in
     // ascending order: the only ones a write-back or a deoptimization visits,
     // so that it does not walk a large frame's unchanged slots. Filled by
@@ -605,7 +608,7 @@ struct Function {
     // sites given class tests from recorded tags.
     std::uint64_t inlined_calls = 0;
     std::uint64_t class_tested_dispatches = 0;
-    // AppendRun edges lowered to precommit exits for inlining.
+    // Helper and call edges lowered to precommit exits for inlining.
     std::uint64_t outlined_helper_exits = 0;
     // The variant it is built for. Machine code with fast_calls
     // pushes and pops the frames of its calls itself where there is room;
@@ -803,6 +806,8 @@ struct InlineSource {
     struct CalleeProgram {
         const tier2::Region* region = nullptr;
         bool settled = true;
+        // An observed call target still well below native warm-up.
+        bool cold = false;
     };
 
     std::function<CalleeProgram(std::uint32_t function)> program;
@@ -835,7 +840,7 @@ BuildResult build(const nvr::Image& image, const tier2::Region& program, bool ve
 // Builds a callee clone in its caller's variant. Its outlined helper edges
 // replay the original image block with the frame chain supplied by inlining.
 BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& program, Variant variant,
-                                bool carry_kernel_steps = false);
+                                bool carry_kernel_steps = false, std::span<const std::uint32_t> cold_blocks = {});
 
 // The violations of the verifier's rules (V1-V10) in `function`; empty when
 // it is well formed. Each message starts with the rule's name.

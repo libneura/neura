@@ -115,8 +115,8 @@ let Tier3BranchThreading = module:program.Entry (
     // Two tests of one value that are one range: open and closed ends, types
     // of three widths with and without a sign, a range that ends at the
     // type's own, one with nothing in it, and values at every end and on both
-    // sides of it. A stride of 13 leaves values out; it still has the ends 9
-    // and 133 of the ranges.
+    // sides of it. A stride of 13 leaves values out; it still has the ends
+    // -127, 3 and 133 of the ranges.
     let ranges = func(size: int32, stride: int32) -> int64 {
         let total: int64 = 0;
         for (let i: int32 = -140; i < 140 + size; i = i + stride) {
@@ -148,6 +148,9 @@ let Tier3BranchThreading = module:program.Entry (
             let long: int64 = (i as int64) * 4611686018427387;
             if (long > -9000000000 && long < 9223372036854775807) {
                 count = count + 32;
+            }
+            if (long < -9000000000 || long > 9000000000) {
+                count = count + 128;
             }
             total = (total * 67 + count) % 1000003;
         }

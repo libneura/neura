@@ -1,0 +1,92 @@
+// Loops that give a parameter a new value, run a step that writes the frame,
+// and give the parameter its first value back, for the tier 3 tests of omitted
+// slots (tests/backend/tier3_return_tests.cpp). The frame then holds the new
+// value where the slot has its entry value again. The first argument names the
+// step: an append (0), a new text (1), a new list (2) or a removal (3). The
+// second is the number of rounds. The lists dropped before the loop let a
+// collection at an append free cells, so the run goes on.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+let RestoredSlots = module:program.Entry (
+    let appended = func(value: int32, rounds: int32, items: List<int32>) -> int32 {
+        let total = 0;
+        for (let round = 0; round < rounds; round = round + 1) {
+            let kept = value;
+            value = (value * 3 + round) % 1009;
+            items.append(value);
+            total = (total + value) % 10007;
+            value = kept;
+        }
+        return total + value;
+    };
+
+    let written = func(value: int32, rounds: int32, texts: List<string>) -> int32 {
+        let total = 0;
+        for (let round = 0; round < rounds; round = round + 1) {
+            let kept = value;
+            value = (value * 3 + round) % 1009;
+            texts[0] = value.to_string();
+            total = (total + value) % 10007;
+            value = kept;
+        }
+        return total + value + (texts[0].byte_length as int32);
+    };
+
+    let gathered = func(value: int32, rounds: int32, lists: List<List<int32>>) -> int32 {
+        let total = 0;
+        for (let round = 0; round < rounds; round = round + 1) {
+            let kept = value;
+            value = (value * 3 + round) % 1009;
+            lists[0] = new List<int32>();
+            total = (total + value) % 10007;
+            value = kept;
+        }
+        return total + value;
+    };
+
+    let removed = func(value: int32, rounds: int32, items: List<int32>) -> int32 {
+        let total = 0;
+        for (let round = 0; round < rounds; round = round + 1) {
+            let kept = value;
+            value = (value * 3 + round) % 1009;
+            items.remove_at(0);
+            total = (total + value) % 10007;
+            value = kept;
+        }
+        return total + value;
+    };
+
+    let number = func(text: string) -> int32 {
+        return result.value_or<int32>(int32s.parse(text), 0);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let step = number(args[0]);
+        let rounds = number(args[1]);
+        for (let dropped = 0; dropped < 40; dropped = dropped + 1) {
+            new List<int32>();
+        }
+        if (step == 0) {
+            let items: List<int32> = new;
+            console.println("appended {} {}", appended(77, rounds, items), items[rounds - 1]);
+        } else if (step == 1) {
+            let texts: List<string> = new;
+            texts.append("");
+            console.println("written {}", written(77, rounds, texts));
+        } else if (step == 2) {
+            let lists: List<List<int32>> = new;
+            lists.append(new List<int32>());
+            console.println("gathered {}", gathered(77, rounds, lists));
+        } else {
+            let items: List<int32> = new;
+            for (let item = 0; item < rounds; item = item + 1) {
+                items.append(item);
+            }
+            console.println("removed {}", removed(77, rounds, items));
+        }
+        return program.ExitCode.Ok;
+    };
+);

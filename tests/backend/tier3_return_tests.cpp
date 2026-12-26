@@ -455,6 +455,49 @@ NEURA_TEST(tier3, a_callers_program_formed_again_while_its_callee_runs_still_tak
     }
 }
 
+NEURA_TEST(tier3, a_slot_with_its_entry_value_again_after_a_write_to_the_frame_is_restored) {
+    // A state leaves out a slot that has its entry value only while the frame
+    // still holds that value. These functions change their first parameter,
+    // take a step that may write the frame, and change it back. The frames
+    // where a run is stopped are tier 0's at the step where native code, or
+    // the interpreter of its IR, ended.
+    const auto image = build_program({backend_dir(environment) / "tier3" / "restored-slots.nra"});
+    const std::vector<std::string> functions{"appended", "written", "gathered", "removed"};
+    for (std::size_t step = 0; step < functions.size(); ++step) {
+        const auto& name = functions[step];
+        Pair pair(image);
+        const Arguments arguments{std::to_string(step), "30"};
+        const auto whole = pair.compare(name, arguments).result;
+        check(whole.completed, name + " completes");
+        const auto stopped_at = [&](std::uint64_t steps, std::uint64_t cells) {
+            for (auto* cache : {&pair.native, &pair.interpreted}) {
+                auto limits = limits_at(2, cache);
+                auto reference_limits = limits_at(0);
+                if (cells != 0) limits.max_heap_cells = reference_limits.max_heap_cells = cells;
+                Watched stopped;
+                Watched reference;
+                stopped.stop(image, limits, arguments, steps);
+                reference.stop(image, reference_limits, arguments, stopped.steps);
+                const auto at = name + (cache == &pair.native ? ", native," : ", interpreted,") + " stopped at step " +
+                                std::to_string(stopped.steps) + " with heap-cell limit " + std::to_string(cells);
+                check_equal(stopped.error, reference.error, at);
+                check_equal(stopped.steps, reference.steps, at + ": steps");
+                check_same_frames(stopped.frames, reference.frames, at);
+            }
+        };
+        for (std::uint64_t steps = 1; steps <= whole.steps; ++steps) stopped_at(steps, 0);
+        // An append writes the frame only when it goes to the runtime, as it
+        // does when a collection is due: the heap limits make that every
+        // append in turn.
+        if (name != "appended") continue;
+        const auto before = pair.counts().slow_appends;
+        for (std::uint64_t cells = 1; cells <= whole.peak_heap_cells + 2; ++cells) {
+            for (std::uint64_t part = 1; part < 8; ++part) stopped_at(whole.steps * part / 8, cells);
+        }
+        if (goes_on()) check(pair.counts().slow_appends > before, name + ": slow paths ran");
+    }
+}
+
 NEURA_TEST(tier3, native_code_that_goes_on_ends_where_a_limit_does) {
     const auto image = returns_image(environment);
     struct Case {

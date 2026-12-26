@@ -2675,13 +2675,20 @@ private:
             // Frees a block of a size class.
             void add(void* block) noexcept { add_in(block, chunk_class(block)); }
 
-            // Puts the runs in front of the free lists `free`.
-            void flush(std::array<void*, allocator_class_count>& free) noexcept {
+            // A single run immediately before its class's bump range can
+            // be reused in place. In particular, resetting a short run of
+            // a reusable VM then costs no writes to the freed blocks.
+            void flush(NativeAllocator& native) noexcept {
                 for (std::size_t c = 0; c < allocator_class_count; ++c) {
                     if (!starts_[c]) continue;
+                    if (!heads_[c] && ends_[c] == native.next[c]) {
+                        native.next[c] = starts_[c];
+                        starts_[c] = ends_[c] = nullptr;
+                        continue;
+                    }
                     finish(c);
-                    link(tails_[c], free[c]);
-                    free[c] = std::exchange(heads_[c], nullptr);
+                    link(tails_[c], native.free[c]);
+                    native.free[c] = std::exchange(heads_[c], nullptr);
                     starts_[c] = ends_[c] = tails_[c] = nullptr;
                 }
                 last_ = 0;
@@ -2738,7 +2745,7 @@ private:
                 if (!pooled || bytes > largest) blocks_.deallocate(block, bytes);
                 else runs_.add(block);
             }
-            void flush() noexcept { runs_.flush(blocks_.native.free); }
+            void flush() noexcept { runs_.flush(blocks_.native); }
 
         private:
             Blocks& blocks_;
@@ -3726,7 +3733,7 @@ public:
         count_ = handles_ = bytes_ = cells_ = 0;
     }
 
-    void merge(Heap& heap) noexcept { runs_.flush(heap.blocks_.native.free); }
+    void merge(Heap& heap) noexcept { runs_.flush(heap.blocks_.native); }
 
 private:
     friend class Heap;

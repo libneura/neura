@@ -3,7 +3,9 @@
 // directory with every program native from its first checkpoint, as machine
 // code and on the IR interpreter, against tier 0. A run must agree in its
 // result or trap with its text, steps, peak heap cells, peak tasks, output,
-// requests and every scheduler event with its tick, under many quanta, at
+// requests and every scheduler event with its tick (each also without an
+// observer, where native code makes some scheduler operations itself), under
+// many quanta, at
 // every step limit, every heap limit and every frame limit; under heap limits
 // also in the collections, the live cells and the ticks at the end.
 // The `tier3_tasks` suite (backend-tier3-tasks).
@@ -53,14 +55,14 @@ struct TaskRun {
 };
 
 TaskRun run_tasks(const nvr::Image& image, nvm::TierCache* cache, const std::vector<std::string>& arguments,
-                  const Adjust& adjust) {
+                  const Adjust& adjust, bool observed = true) {
     TaskRun run;
     Events events;
     nvm::RunLimits limits;
     limits.max_steps = 20'000'000;
     limits.tier = cache ? 2 : 0;
     limits.tier_cache = cache;
-    limits.observer = &events;
+    limits.observer = observed ? &events : nullptr;
     if (adjust) adjust(limits);
     run.captured = run_captured(image, limits, std::nullopt, arguments);
     run.events = std::move(events.text);
@@ -101,15 +103,18 @@ struct Subject {
     TaskRun compare(const std::string& what, const Adjust& adjust = {}) {
         const auto expected = run_tasks(image, nullptr, arguments, adjust);
         const auto want = describe_trap(expected.captured.result, image);
-        for (auto* cache : {&machine, &interpreter}) {
-            const auto name = label + ' ' + what + (cache == &machine ? ", machine code" : ", IR interpreter");
-            const auto actual = run_tasks(image, cache, arguments, adjust);
+        // Without an observer native code makes the scheduler operations of
+        // tier2::scheduler_step itself; with one it leaves them to tier 1.
+        for (const bool observed : {true, false}) for (auto* cache : {&machine, &interpreter}) {
+            const auto name = label + ' ' + what + (cache == &machine ? ", machine code" : ", IR interpreter") +
+                              (observed ? "" : ", unobserved");
+            const auto actual = run_tasks(image, cache, arguments, adjust, observed);
             check_same_run(actual.captured.result, expected.captured.result, name);
             check_equal(describe_trap(actual.captured.result, image), want, name + ": the ending");
             check_equal(actual.captured.result.peak_heap_cells, expected.captured.result.peak_heap_cells, name + ": peak cells");
             check_equal(actual.captured.result.peak_tasks, expected.captured.result.peak_tasks, name + ": peak tasks");
             check_equal(actual.captured.output, expected.captured.output, name + ": output");
-            check_equal(actual.events, expected.events, name + ": scheduler events");
+            if (observed) check_equal(actual.events, expected.events, name + ": scheduler events");
         }
         return expected;
     }
@@ -865,6 +870,135 @@ NEURA_TEST(tier3_tasks, tasks_in_a_fleet_stay_out_of_native_code) {
         nvm::TierCache cache(image, native_options(Tier3::Native));
         check_equal(outcome(&cache), outcome(nullptr), "a fleet of tasks with " + std::to_string(cells) + " cells");
         check_equal(cache.statistics().native.entered, std::uint64_t{0}, "native activations in a fleet");
+    }
+}
+
+// The scheduler operations native code makes itself (tier2::scheduler_step),
+// with children that carry objects, scopes left with children running and
+// without, and deadlines, one of which ends its scope during the work. The
+// clock goes on by the same time at each reading, so one reading more or less,
+// which a wrong bound of the polls makes, shows in the output of `expired`.
+NEURA_TEST(tier3_tasks, scheduler_operations_made_in_native_code_match_tier_0) {
+    struct ReadingClock final : nvm::TaskClock {
+        std::int64_t time = 0;
+        std::uint64_t readings = 0;
+        std::int64_t now() override {
+            ++readings;
+            return time += 100;
+        }
+        void wait_until(std::int64_t deadline) override { time = std::max(time, deadline); }
+        bool virtual_time() const override { return true; }
+    };
+    struct Monotonic final : nvm::HostService {
+        nvm::TaskClock& clock;
+        nvm::HostSignature name;
+        explicit Monotonic(nvm::TaskClock& source) : clock(source) {
+            name.name = "neura.clock.monotonic";
+            name.version = 1;
+            name.success = nvm::HostType(nvr::TypeKind::Signed, 64);
+            name.error = nvm::HostType(nvr::TypeKind::Unsigned, 32);
+        }
+        const nvm::HostSignature& signature() const override { return name; }
+        bool in_place() const override { return true; }
+        nvm::HostCompletion invoke(const nvm::HostRequest&) override {
+            nvm::HostValue now;
+            now.bits = static_cast<std::uint64_t>(clock.now());
+            return nvm::HostCompletion::ok(now);
+        }
+    };
+    const auto image = build_program({backend_dir(environment) / "tier" / "native-scopes.nra"});
+    struct Ending {
+        nvm::RunResult result;
+        std::string output;
+        std::uint64_t readings = 0;
+    };
+    const auto run = [&](nvm::TierCache* cache, const std::string& mode, const Adjust& adjust, nvm::TaskObserver* observer) {
+        ReadingClock clock;
+        CapturingConsole console;
+        Monotonic monotonic(clock);
+        nvm::HostRegistry registry;
+        registry.add(console);
+        registry.add(monotonic);
+        nvm::RunLimits limits;
+        limits.max_steps = 20'000'000;
+        limits.tier = cache ? 2 : 0;
+        limits.tier_cache = cache;
+        limits.observer = observer;
+        adjust(limits);
+        Ending ending;
+        ending.result = nvm::run(image, nvm::bind(image, registry), std::vector<std::string>{mode}, limits, &clock);
+        ending.output = console.output();
+        ending.readings = clock.readings;
+        return ending;
+    };
+    for (const std::string mode : {"objects", "replaced", "unjoined", "rearmed", "expired"}) {
+        nvm::TierCache machine(image, native_options(Tier3::Native));
+        nvm::TierCache interpreter(image, native_options(Tier3::Interp));
+        const auto compare = [&](const std::string& what, const Adjust& adjust) {
+            const auto expected = run(nullptr, mode, adjust, nullptr);
+            for (auto* cache : {&machine, &interpreter}) {
+                const auto name = mode + ' ' + what + (cache == &machine ? ", machine code" : ", IR interpreter");
+                const auto actual = run(cache, mode, adjust, nullptr);
+                check_same_run(actual.result, expected.result, name);
+                check_equal(describe_trap(actual.result, image), describe_trap(expected.result, image), name + ": the ending");
+                check_equal(actual.result.peak_heap_cells, expected.result.peak_heap_cells, name + ": peak cells");
+                check_equal(actual.result.peak_tasks, expected.result.peak_tasks, name + ": peak tasks");
+                check_equal(actual.output, expected.output, name + ": output");
+                check_equal(actual.readings, expected.readings, name + ": readings of the clock");
+            }
+            return expected;
+        };
+        for (const std::uint64_t quantum : {1ULL, 2ULL, 3ULL, 5ULL, 7ULL, 13ULL, 40ULL, 1'024ULL, ~0ULL}) {
+            const auto name = "with quantum " + std::to_string(quantum);
+            const auto whole = compare(name, quantum_of(quantum));
+            check(whole.result.completed, mode + ' ' + name + " completes: " + describe_trap(whole.result, image));
+            if (mode == "expired" && quantum <= 13) {
+                check(whole.output != "expired 606060\n", "the deadline of `expired` ends its scope " + name);
+            }
+            for (const auto steps : sample(1, whole.result.steps + 1, 150)) {
+                compare(name + " and " + std::to_string(steps) + " steps", [&](nvm::RunLimits& limits) {
+                    limits.task_quantum = quantum;
+                    limits.max_steps = steps;
+                });
+            }
+            const auto peak = whole.result.peak_heap_cells;
+            for (const auto cells : sample(peak > 300 ? peak - 300 : 1, peak + 2, 150)) {
+                compare(name + " and " + std::to_string(cells) + " heap cells", [&](nvm::RunLimits& limits) {
+                    limits.task_quantum = quantum;
+                    limits.max_heap_cells = cells;
+                });
+            }
+            for (std::uint32_t tasks = 1; tasks <= 4; ++tasks) {
+                compare(name + " and " + std::to_string(tasks) + " tasks", [&](nvm::RunLimits& limits) {
+                    limits.task_quantum = quantum;
+                    limits.max_tasks = tasks;
+                });
+            }
+        }
+        // What the collections found, for the modes that ask for no clock:
+        // every limit below the first collection of a run without one, since
+        // a scope's one cell passes only the limit the run is at.
+        if (mode != "rearmed" && mode != "expired") {
+            Subject subject{image, {mode}, mode};
+            for (const std::uint64_t quantum : {1ULL, 1'024ULL}) {
+                for (std::uint64_t cells = 200; cells <= 520; ++cells) {
+                    subject.compare_heap("with quantum " + std::to_string(quantum) + " and " + std::to_string(cells) + " heap cells",
+                                         [&](nvm::RunLimits& limits) {
+                                             limits.task_quantum = quantum;
+                                             limits.max_heap_cells = cells;
+                                         });
+                }
+            }
+        }
+        if (nvm::tier_ceiling() < 2 || nvm::tier_check_enabled() || nvm::tier_shadow_enabled()) continue;
+        for (auto* cache : {&machine, &interpreter}) {
+            if (cache == &machine && !jit::native::supported()) continue;
+            const auto made = cache->statistics().native.scheduler_steps;
+            check(made > 0, mode + ": native code made scheduler operations");
+            Events events;
+            run(cache, mode, quantum_of(7), &events);
+            check_equal(cache->statistics().native.scheduler_steps, made, mode + ": an observed run leaves them to tier 1");
+        }
     }
 }
 

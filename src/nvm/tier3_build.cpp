@@ -2108,7 +2108,7 @@ private:
                     return true;
                 }
             }
-            if (!call && fast_path(op, exit, arguments)) return true;
+            if (!call && exit.kind == nvr::ExitKind::State && fast_path(op, exit, arguments)) return true;
             if (call && task_variant(variant_)) {
                 // Kept only where the call is inlined (Op::FrameEnter).
                 Inst cells;
@@ -3333,6 +3333,7 @@ void TierCache::add_native_events(const NativeCounts& counts,
     total.cell_entries += counts.cell_entries;
     total.native_calls += counts.native_calls;
     total.host_calls += counts.host_calls;
+    total.scheduler_steps += counts.scheduler_steps;
     total.continued += counts.continued;
     total.clock_reads += counts.clock_reads;
     for (const auto& [key, value] : deopts) statistics_.native_deopts[key] += value;

@@ -1124,68 +1124,10 @@ NEURA_TEST(tier3, a_caller_in_a_chain_omits_only_what_its_own_callees_return_lea
     check(past != 0, "a caller has a needed slot after a result");
 }
 
-// An append, an allocation, a helper and a call write the frame from their
-// state and go on after their exit. Such a state omits a scalar that is dead
-// there too, unless something can read the frame before (a host request in a
-// callee). The limits stop the runs behind those steps, where tier 1 reads
-// the frame.
-NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_there) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "resumed-slots.nra"});
-    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
-    nvm::TierCache cache(image, machine_options());
-    for (int i = 0; i < 3; ++i) compare(image, cache, "resumed", {}, serial);
-    const auto whole = run_at(image, 0, nullptr, {}, serial).result;
-    check(whole.completed, "the program completes");
-    for (const auto steps : limits_from(1, whole.steps + 1, 800)) {
-        compare(image, cache, "resumed with " + std::to_string(steps) + " steps", {}, [&](nvm::RunLimits& limits) {
-            serial(limits);
-            limits.max_steps = steps;
-        });
-    }
-    for (const auto cells : limits_from(1, whole.peak_heap_cells + 2, 400)) {
-        compare(image, cache, "resumed with " + std::to_string(cells) + " heap cells", {}, [&](nvm::RunLimits& limits) {
-            serial(limits);
-            limits.max_heap_cells = cells;
-        });
-    }
-    compare(image, cache, "resumed, concurrent", {}, [&](nvm::RunLimits& limits) {
-        serial(limits);
-        limits.gc = nvm::GCMode::Concurrent;
-    });
-    // A host request can end at its error block too, and shows the frame: at
-    // its block only a slot that its own step assigns is dead. The slot after a
-    // result can be needed at the resume block.
-    std::size_t shown = 0;
-    std::size_t beside = 0;
-    for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
-        const t3::detail::FrameLiveness liveness(image, function);
-        const auto& blocks = image.functions[function].blocks;
-        for (std::uint32_t block = 0; block < blocks.size(); ++block) {
-            for (const auto& exit : blocks[block].exits) {
-                auto polled = exit;
-                polled.poll = true;
-                check(liveness.observed(polled), "a poll shows the frame");
-                const auto next = exit.result_slot + 1;
-                if (exit.result_slot != nvr::absent && exit.kind != nvr::ExitKind::Host &&
-                    next < image.functions[function].frame_types.size() && !liveness.dead_scalar(exit.resume, next)) {
-                    ++beside;
-                    check(!liveness.dead_after(exit, next), "slot " + std::to_string(next) + " of function " +
-                                                                std::to_string(function) + " is needed after the exit");
-                }
-                if (exit.kind != nvr::ExitKind::Host) continue;
-                check(liveness.observed(exit), "a host request shows the frame");
-                for (std::uint32_t slot = 0; slot < image.functions[function].frame_types.size(); ++slot) {
-                    if (std::ranges::any_of(exit.assignments, [&](const auto& a) { return a.slot == slot; })) continue;
-                    ++shown;
-                    check(!liveness.dead_scalar(block, slot), "slot " + std::to_string(slot) + " of function " +
-                                                                  std::to_string(function) + " is shown to the host");
-                }
-            }
-        }
-    }
-    check(shown != 0, "the program has host requests");
-    check(beside != 0, "the slot after a result is needed at a resume block");
-    if (!machine_code_runs() || !t3::passes_enabled() || !sparse_frames_run()) return;
+// The sparse code of a program that has run (resumed-slots.nra): a step that
+// goes on after its exit omits a slot only where it is dead, and the verifier
+// refuses the code when any other slot is left out.
+void check_omitted_slots(const nvr::Image& image, nvm::TierCache& cache) {
     const auto refused = [&](const t3::Function& ir, std::string_view reason) {
         return std::ranges::any_of(t3::verify(image, ir),
                                    [&](const std::string& violation) { return violation.ends_with(reason); });
@@ -1267,6 +1209,71 @@ NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_ther
     check(observed != 0, "an observed call names a slot that is dead at its block");
     check(live != 0, "a step names a slot that only its continuation needs");
     check(written_back != 0, "a step has a write-back before it");
+}
+
+// An append, an allocation, a helper and a call write the frame from their
+// state and go on after their exit. Such a state omits a scalar that is dead
+// there too, unless something can read the frame before (a host request in a
+// callee). The limits stop the runs behind those steps, where tier 1 reads
+// the frame.
+NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_there) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "resumed-slots.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    nvm::TierCache cache(image, machine_options());
+    for (int i = 0; i < 3; ++i) compare(image, cache, "resumed", {}, serial);
+    const auto whole = run_at(image, 0, nullptr, {}, serial).result;
+    check(whole.completed, "the program completes");
+    for (const auto steps : limits_from(1, whole.steps + 1, 800)) {
+        compare(image, cache, "resumed with " + std::to_string(steps) + " steps", {}, [&](nvm::RunLimits& limits) {
+            serial(limits);
+            limits.max_steps = steps;
+        });
+    }
+    for (const auto cells : limits_from(1, whole.peak_heap_cells + 2, 400)) {
+        compare(image, cache, "resumed with " + std::to_string(cells) + " heap cells", {}, [&](nvm::RunLimits& limits) {
+            serial(limits);
+            limits.max_heap_cells = cells;
+        });
+    }
+    compare(image, cache, "resumed, concurrent", {}, [&](nvm::RunLimits& limits) {
+        serial(limits);
+        limits.gc = nvm::GCMode::Concurrent;
+    });
+    // A host request can end at its error block too, and shows the frame: at
+    // its block only a slot that its own step assigns is dead. The slot after a
+    // result can be needed at the resume block.
+    std::size_t shown = 0;
+    std::size_t beside = 0;
+    for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+        const t3::detail::FrameLiveness liveness(image, function);
+        const auto& blocks = image.functions[function].blocks;
+        for (std::uint32_t block = 0; block < blocks.size(); ++block) {
+            for (const auto& exit : blocks[block].exits) {
+                auto polled = exit;
+                polled.poll = true;
+                check(liveness.observed(polled), "a poll shows the frame");
+                const auto next = exit.result_slot + 1;
+                if (exit.result_slot != nvr::absent && exit.kind != nvr::ExitKind::Host &&
+                    next < image.functions[function].frame_types.size() && !liveness.dead_scalar(exit.resume, next)) {
+                    ++beside;
+                    check(!liveness.dead_after(exit, next), "slot " + std::to_string(next) + " of function " +
+                                                                std::to_string(function) + " is needed after the exit");
+                }
+                if (exit.kind != nvr::ExitKind::Host) continue;
+                check(liveness.observed(exit), "a host request shows the frame");
+                for (std::uint32_t slot = 0; slot < image.functions[function].frame_types.size(); ++slot) {
+                    if (std::ranges::any_of(exit.assignments, [&](const auto& a) { return a.slot == slot; })) continue;
+                    ++shown;
+                    check(!liveness.dead_scalar(block, slot), "slot " + std::to_string(slot) + " of function " +
+                                                                  std::to_string(function) + " is shown to the host");
+                }
+            }
+        }
+    }
+    check(shown != 0, "the program has host requests");
+    check(beside != 0, "the slot after a result is needed at a resume block");
+    if (!machine_code_runs() || !t3::passes_enabled() || !sparse_frames_run()) return;
+    check_omitted_slots(image, cache);
 }
 
 // A caller suspended at an inlined call is in the frame the host is shown when
@@ -1359,6 +1366,21 @@ NEURA_TEST(tier3, a_nan_in_a_dead_slot_is_kept_where_frames_are_not_sparse) {
 NEURA_TEST(tier3_check, a_nan_in_a_dead_slot_is_kept_under_the_region_check) {
     check(nvm::tier_check_enabled(), "the suite runs with NEURA_TIER_CHECK=1");
     check_nan_slots(backend_dir(environment) / "tier3" / "nan-slots.nra", nullptr);
+}
+
+// The verifier over the sparse code a release build runs, which it otherwise
+// never sees: with NEURA_TIER3_VERIFY=1 alone a run has full frames. A
+// violation aborts the process. CTest entry backend-tier3-sparse-verify.
+NEURA_TEST(tier3_sparse, the_verifier_accepts_sparse_code_and_refuses_an_omitted_slot) {
+    check(t3::verify_enabled() && sparse_frames_run(),
+          "NEURA_TIER3_VERIFY and NEURA_TIER3_TEST_SPARSE_FRAMES are set in a build with frame test hooks");
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    for (const auto* name : {"call-chains", "copy-loops", "shown-caller", "stale-words", "resumed-slots"}) {
+        const auto image = build_program({backend_dir(environment) / "tier3" / (std::string(name) + ".nra")});
+        nvm::TierCache cache(image, machine_options());
+        for (int i = 0; i < 2; ++i) compare(image, cache, name, {}, serial);
+        if (std::string_view(name) == "resumed-slots") check_omitted_slots(image, cache);
+    }
 }
 
 } // namespace neura::testing

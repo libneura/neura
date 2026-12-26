@@ -21608,41 +21608,13 @@ private:
         if (depth > 128) fault(TrapKind::InvalidCompletion, "host value nesting exceeds 128");
         const auto& t = type(type_index);
         if (depth == 0) host_cells_.clear();
-        // Refuses the parts of the value that the type does not use.
-        const auto refuse = [&](bool bits, bool bytes, bool elements) {
-            if (!(bits && value.bits != 0) && !(bytes && !value.bytes.empty()) && !(elements && !value.elements.empty()))
-                return;
-            const char* held = bits && value.bits != 0             ? "a number"
-                               : bytes && !value.bytes.empty()       ? "text"
-                               : elements && !value.elements.empty() ? "a list"
-                                                                     : nullptr;
-            if (held)
-                fault(TrapKind::InvalidCompletion, "host completion for " + host_type_name(type_index) + " holds " + held);
+        const auto unexpected = [&](const char* part) {
+            fault(TrapKind::InvalidCompletion, "host completion for " + host_type_name(type_index) + " holds " + part);
         };
         switch (t.kind) {
         case nvr::TypeKind::Bool:
-        case nvr::TypeKind::Unsigned:
-        case nvr::TypeKind::Signed:
-        case nvr::TypeKind::Float:
-        case nvr::TypeKind::BFloat:
-            refuse(false, true, true);
-            break;
-        case nvr::TypeKind::Text:
-        case nvr::TypeKind::Bytes:
-            refuse(true, false, true);
-            break;
-        case nvr::TypeKind::Object:
-        case nvr::TypeKind::Array:
-        case nvr::TypeKind::List:
-            // The collection checks below refuse bytes where elements belong
-            // and elements where bytes belong.
-            refuse(true, false, false);
-            break;
-        default:
-            break;
-        }
-        switch (t.kind) {
-        case nvr::TypeKind::Bool:
+            if (!value.bytes.empty()) unexpected("text");
+            if (!value.elements.empty()) unexpected("a list");
             if (value.bits > 1) {
                 fault(TrapKind::InvalidCompletion, "Boolean completion is not zero or one");
             }
@@ -21651,12 +21623,16 @@ private:
         case nvr::TypeKind::Signed:
         case nvr::TypeKind::Float:
         case nvr::TypeKind::BFloat:
+            if (!value.bytes.empty()) unexpected("text");
+            if (!value.elements.empty()) unexpected("a list");
             if ((value.bits & ~mask(t.width)) != 0) {
                 fault(TrapKind::InvalidCompletion, "numeric completion exceeds its width");
             }
             return value.bits;
         case nvr::TypeKind::Text:
         case nvr::TypeKind::Bytes: {
+            if (value.bits != 0) unexpected("a number");
+            if (!value.elements.empty()) unexpected("a list");
             if (t.kind == nvr::TypeKind::Text && !nvr::valid_utf8(value.bytes)) {
                 fault(TrapKind::InvalidCompletion, "text completion is not valid UTF-8");
             }
@@ -21667,58 +21643,68 @@ private:
         }
         case nvr::TypeKind::Object:
         case nvr::TypeKind::Array:
-        case nvr::TypeKind::List: {
-            const bool tuple = t.kind == nvr::TypeKind::Object;
-            const bool bytes = !tuple && byte_element(t.reference);
-            const auto count = bytes ? value.bytes.size() : value.elements.size();
-            consume_host_cells(count, remaining);
-            host_passed_ += bytes ? count : count * sizeof(HostValue);
-            if (tuple && image_.layouts[t.reference].fields.size() != count)
-                fault(TrapKind::InvalidCompletion, "host tuple completion has the wrong number of elements");
-            if ((bytes && !value.elements.empty()) || (!bytes && !value.bytes.empty()))
-                fault(TrapKind::InvalidCompletion, "host completion uses the wrong collection representation");
-            if (bytes && collection_width(type_index) == ElementWidth::W1) {
-                return allocate_byte_collection(t.kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List,
-                                                type_index, value.bytes, temporary_roots);
-            }
-            // The cells of the entry, on the stack that host_cells_ is for the
-            // entries being built around it.
-            const auto kind = t.kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List;
-            const auto first = host_cells_.size();
-            const auto root_start = temporary_roots.size();
-            for (std::size_t i = 0; i < count; ++i) {
-                if (bytes) {
-                    host_cells_.push_back(static_cast<unsigned char>(value.bytes[i]));
-                    continue;
-                }
-                const auto element_type = tuple ? image_.layouts[t.reference].fields[i] : t.reference;
-                const auto cell = host_to_value(value.elements[i], element_type, temporary_roots, remaining, depth + 1);
-                host_cells_.push_back(cell);
-                if (nvr::is_reference(type(element_type).kind)) temporary_roots.push_back(cell);
-            }
-            const auto cells = std::span<const std::uint64_t>(host_cells_).subspan(first);
-            std::uint64_t result = 0;
-            if (allocates_quietly(1 + std::uint64_t{count})) {
-                result = insert_allocation(tuple ? heap_.create_object(t.reference, cells)
-                                                 : heap_.create_collection(kind, type_index, collection_width(type_index), cells),
-                                           1 + std::uint64_t{count});
-            } else {
-                auto item = tuple ? Heap::Builder::object(t.reference, count)
-                                  : Heap::Builder::collection(kind, type_index, collection_width(type_index));
-                if (!tuple) item.reserve(count);
-                for (std::size_t i = 0; i < count; ++i) {
-                    if (tuple) item.set_field(static_cast<std::uint32_t>(i), cells[i]);
-                    else item.push(cells[i]);
-                }
-                result = allocate(std::move(item), temporary_roots);
-            }
-            host_cells_.resize(first);
-            temporary_roots.resize(root_start);
-            return result;
-        }
+        case nvr::TypeKind::List:
+            // The collection checks below distinguish bytes from elements.
+            if (value.bits != 0) unexpected("a number");
+            return host_collection(value, type_index, temporary_roots, remaining, depth);
         default:
             fault(TrapKind::InvalidCompletion, "host results cannot have this type");
         }
+    }
+
+    // Only aggregates need stack space for nested cells and roots. A
+    // scalar or string field can be checked and converted directly.
+    std::uint64_t host_collection(const HostValue& value, std::uint32_t type_index,
+                                  std::vector<std::uint64_t>& temporary_roots, std::uint64_t& remaining,
+                                  unsigned depth) {
+        const auto& t = type(type_index);
+        const bool tuple = t.kind == nvr::TypeKind::Object;
+        const bool bytes = !tuple && byte_element(t.reference);
+        const auto count = bytes ? value.bytes.size() : value.elements.size();
+        consume_host_cells(count, remaining);
+        host_passed_ += bytes ? count : count * sizeof(HostValue);
+        if (tuple && image_.layouts[t.reference].fields.size() != count)
+            fault(TrapKind::InvalidCompletion, "host tuple completion has the wrong number of elements");
+        if ((bytes && !value.elements.empty()) || (!bytes && !value.bytes.empty()))
+            fault(TrapKind::InvalidCompletion, "host completion uses the wrong collection representation");
+        if (bytes && collection_width(type_index) == ElementWidth::W1) {
+            return allocate_byte_collection(t.kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List,
+                                            type_index, value.bytes, temporary_roots);
+        }
+        // The cells of the entry, on the stack that host_cells_ is for the
+        // entries being built around it.
+        const auto kind = t.kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List;
+        const auto first = host_cells_.size();
+        const auto root_start = temporary_roots.size();
+        for (std::size_t i = 0; i < count; ++i) {
+            if (bytes) {
+                host_cells_.push_back(static_cast<unsigned char>(value.bytes[i]));
+                continue;
+            }
+            const auto element_type = tuple ? image_.layouts[t.reference].fields[i] : t.reference;
+            const auto cell = host_to_value(value.elements[i], element_type, temporary_roots, remaining, depth + 1);
+            host_cells_.push_back(cell);
+            if (nvr::is_reference(type(element_type).kind)) temporary_roots.push_back(cell);
+        }
+        const auto cells = std::span<const std::uint64_t>(host_cells_).subspan(first);
+        std::uint64_t result = 0;
+        if (allocates_quietly(1 + std::uint64_t{count})) {
+            result = insert_allocation(tuple ? heap_.create_object(t.reference, cells)
+                                             : heap_.create_collection(kind, type_index, collection_width(type_index), cells),
+                                       1 + std::uint64_t{count});
+        } else {
+            auto item = tuple ? Heap::Builder::object(t.reference, count)
+                              : Heap::Builder::collection(kind, type_index, collection_width(type_index));
+            if (!tuple) item.reserve(count);
+            for (std::size_t i = 0; i < count; ++i) {
+                if (tuple) item.set_field(static_cast<std::uint32_t>(i), cells[i]);
+                else item.push(cells[i]);
+            }
+            result = allocate(std::move(item), temporary_roots);
+        }
+        host_cells_.resize(first);
+        temporary_roots.resize(root_start);
+        return result;
     }
 
     std::size_t length(Heap::Ref item) const {

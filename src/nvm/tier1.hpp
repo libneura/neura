@@ -785,6 +785,8 @@ private:
         std::uint32_t idle = 0;
     };
     std::vector<NativeWaiting> native_waiting_;
+    // An approximate sum used only for native compilation policy. Under the mutex.
+    std::uint64_t entry_activity(std::uint32_t function) const;
     std::vector<std::unique_ptr<tier3::Program>> native_owned_;
     // Under mutex_: by function, the loops whose preflights failed too often
     // in some run, in the order they did, and by program and variant the code

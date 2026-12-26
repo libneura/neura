@@ -23318,7 +23318,7 @@ private:
     // The native callee cells (tier3::CalleeCell), by function, sized when a
     // native activation starts (tier3_publish).
     std::vector<tier3::CalleeCell> tier3_cells_;
-    struct CheckedNativeLoops {
+    struct NativeBackoff {
         std::vector<tier3::LoopSite> sites;
         std::size_t compiled_sites = 0;
         // Tier 2 keeps retired regions alive for callers that resume them.
@@ -23329,7 +23329,8 @@ private:
         std::map<const tier2::Region*, const tier3::Program*> versions;
     };
     std::map<std::pair<std::uint32_t, tier3::LoopSite>, unsigned> tier3_preflight_failures_;
-    std::map<std::uint32_t, CheckedNativeLoops> tier3_checked_loops_;
+    std::map<std::uint32_t, unsigned> tier3_call_exits_;
+    std::map<std::uint32_t, NativeBackoff> tier3_backoffs_;
     const tier2::Region* tier3_plan_region_ = nullptr;
     BlockPlan* tier3_plan_ = nullptr;
     tier3::Context tier3_context_;

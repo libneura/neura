@@ -222,6 +222,9 @@ public:
     void push(Gpr value);
     void pop(Gpr value);
 
+    void pcmpeqb(Xmm to, const XmmRm& from);
+    void pmovmskb(Gpr to, Xmm from);
+
     // Floats. movq and movd move between a general and an XMM register.
     void movq(Xmm to, Gpr from);
     void movq(Gpr to, Xmm from);

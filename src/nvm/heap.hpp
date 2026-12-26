@@ -2671,10 +2671,10 @@ private:
             // A single run immediately before its class's bump range can
             // be reused in place. In particular, resetting a short run of
             // a reusable VM then costs no writes to the freed blocks.
-            void flush(NativeAllocator& native) noexcept {
+            void flush(NativeAllocator& native, bool may_rewind) noexcept {
                 for (std::size_t c = 0; c < allocator_class_count; ++c) {
                     if (!starts_[c]) continue;
-                    if (!heads_[c] && ends_[c] == native.next[c]) {
+                    if (may_rewind && !heads_[c] && ends_[c] == native.next[c]) {
                         native.next[c] = starts_[c];
                         starts_[c] = ends_[c] = nullptr;
                         continue;
@@ -2738,7 +2738,7 @@ private:
                 if (!pooled || bytes > largest) blocks_.deallocate(block, bytes);
                 else runs_.add(block);
             }
-            void flush() noexcept { runs_.flush(blocks_.native); }
+            void flush() noexcept { runs_.flush(blocks_.native, true); }
 
         private:
             Blocks& blocks_;
@@ -3697,7 +3697,9 @@ public:
         count_ = handles_ = bytes_ = cells_ = 0;
     }
 
-    void merge(Heap& heap) noexcept { runs_.flush(heap.blocks_.native); }
+    // A detached batch always publishes completed free chains to the
+    // owner. Leave its active bump range alone, including on fallback.
+    void merge(Heap& heap) noexcept { runs_.flush(heap.blocks_.native, false); }
 
 private:
     friend class Heap;

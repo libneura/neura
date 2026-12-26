@@ -157,8 +157,10 @@ async function journey(http, lines) {
     one('create').click();
     await until(() => list('/api/create').length === 1, 'zero-argument action');
     list('/api/create')[0].reply('1', { headers: { 'Neura-Session': 'changed' } });
-    await until(() => list('/api/total').length === 3 && list(items).length === 6, 'session invalidates all queries');
-    check(list(items)[5].revision.startsWith('1-'), 'session revision');
+    await until(() => list('/api/total').length === 3 && list(items).length === 6 && list(wrapped).length === 4,
+                'session invalidates all queries');
+    check([list(items)[5], list('/api/total')[2], list(wrapped)[3]].every(r => r.revision.startsWith('1-')),
+          'session revision');
     list('/api/total')[2].reply('', { status: 503, headers: { 'Retry-After': '5' } });
     list(wrapped)[3].reply('', { status: 503, headers: { 'Retry-After': '60' } });
     await until(() => text('wrapped') === 'failed', 'long retry delay requires manual refresh');

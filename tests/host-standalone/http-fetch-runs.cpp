@@ -6,7 +6,9 @@
 // An exchange over plain HTTP with a numeric address has no thread; one with a
 // name has. The cases for all exchanges run with each host in turn (`host`),
 // and those that hold threads use the name.
+#include "nvm/driver.hpp"
 #include "nvm/providers.hpp"
+#include "platform/blocking_hook.hpp"
 
 #include <arpa/inet.h>
 #include <netdb.h>
@@ -1145,6 +1147,41 @@ void same_answers() {
     }
 }
 
+#ifdef __linux__
+// The event loop is told that a socket is new at the first wait for it, and
+// at no other. Nothing but a system call more would show a wrong hint.
+void sockets_are_new_to_the_event_loop_once() {
+    struct Loop final : neura::platform::BlockingHook {
+        std::vector<neura::platform::DescriptorWait> seen{};
+        Loop() { neura::platform::blocking_hook = this; }
+        ~Loop() { neura::platform::blocking_hook = nullptr; }
+        void before_blocking() noexcept override {}
+        neura::platform::Waited wait_descriptors(std::span<const neura::platform::DescriptorWait> waits,
+                                                 neura::platform::WaitClock::time_point) noexcept override {
+            seen.assign(waits.begin(), waits.end());
+            return neura::platform::Waited::Ready;
+        }
+    };
+    host = direct;
+    Peer peer;
+    State state;
+    SteadyTaskClock clock;
+    PendingRequests pending(clock);
+    Loop loop;
+    std::set<int> known;
+    for (std::uint64_t sequence = 1; sequence <= 3; ++sequence) {
+        auto operation = state.fetch(peer.url("/held" + std::to_string(sequence)));
+        assert(operation);
+        pending.add(sequence, std::move(*operation), true);
+        for (int wait = 0; wait < 3; ++wait) {
+            assert(pending.wait(std::nullopt).empty() && loop.seen.size() == sequence);
+            for (const auto& each : loop.seen) assert(each.fresh == known.insert(each.descriptor).second);
+        }
+        assert(known.size() == sequence);
+    }
+}
+#endif
+
 // A redirect may lead from an exchange without a thread to one with, and back.
 void redirects() {
     State state;
@@ -1481,6 +1518,7 @@ int main() {
     without_threads();
 #ifdef __linux__
     closed_on_exec();
+    sockets_are_new_to_the_event_loop_once();
 #endif
     time_limits();
     answers_after_a_busy_run();

@@ -151,6 +151,15 @@
         }
         serve_dump_request();
         for (;;) {
+#ifndef NEURA_WASM_RUNTIME
+            // As advance(): a task goes on in native code where it is selected.
+            if (tier3_tasks_ && scheduler_ && scheduler_->deciding) {
+                if (auto event = select_for_native_code()) {
+                    if (shadow_) shadow_event(*event);
+                    return std::move(*event);
+                }
+            }
+#endif
             // A difference reported to the test hooks ends the shadow, and the
             // run goes on without sync points.
             if (tier2_) {
@@ -205,6 +214,10 @@
         limits.observable_stream = nullptr;
         limits.block_observer = nullptr;
         limits.task_dump = nullptr;
+        // The run alone answers for its request. The shadow, which catches up
+        // later, would stop at a deadline that the run met.
+        limits.request_cancelled = nullptr;
+        limits.request_clock = nullptr;
         limits.schedule = nullptr;
         limits.chooser = nullptr;
         limits.tier_shadow = nullptr;

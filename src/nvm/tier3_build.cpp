@@ -1748,9 +1748,16 @@ private:
         const auto result_type = slot_type_or(exit.result_slot, integer(64));
         std::uint32_t result = none;
         switch (exit.operation) {
-        case StateOp::ReadTag:
-            result = heap_op(Op::LoadTag, result_type, typed_entry(args[0], types[0].type, state, exit.receiver_non_nil));
+        case StateOp::ReadTag: {
+            const auto entry = typed_entry(args[0], types[0].type, state, exit.receiver_non_nil);
+            // Lookup and CheckKind still deoptimize on a bad receiver. If
+            // exactly one layout passes, its tag also resolves a subsequent
+            // dispatch, even when this is the first call at that site.
+            const auto& test = f_->type_tests[type_test(types[0].type)];
+            result = !test.any_type && test.types.size() == 1 ? constant(test.types.front(), result_type)
+                                                              : heap_op(Op::LoadTag, result_type, entry);
             break;
+        }
         case StateOp::ReadField: {
             const auto entry = typed_entry(args[0], types[0].type, state, exit.receiver_non_nil);
             heap_check(Op::CheckInit, entry, none, exit.immediate, state);

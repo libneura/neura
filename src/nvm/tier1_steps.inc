@@ -56,6 +56,33 @@
         if (tier_registers_.size() < registers) tier_registers_.resize(registers);
     }
 
+#ifdef NEURA_WASM_RUNTIME
+    // Tier::Empty has a single exit and no graph outputs. A missed
+    // argument or state check leaves the frame and heap untouched so
+    // that tier 1 performs all reads and reports the original failure.
+    bool try_empty_state(const Frame& frame, const nvr::Block& block) {
+        const auto& exit = block.exits.front();
+        if (!block.inputs.empty() || exit.kind != nvr::ExitKind::State || exit.poll ||
+            !exit.assignments.empty() || exit.arguments.empty() || exit.arguments.size() > 2 ||
+            nvr::extended_reference_state(exit) || limits_.reference_pair_reservation) return false;
+        std::uint64_t args[2]{};
+        for (std::size_t i = 0; i < exit.arguments.size(); ++i) {
+            const auto& arg = exit.arguments[i];
+            if (arg.kind == nvr::ValueKind::Slot && frame.initialized[arg.index]) args[i] = frame.slots[arg.index];
+            else if (arg.kind == nvr::ValueKind::Constant) args[i] = const_values_[arg.index];
+            else return false;
+        }
+        std::uint64_t result;
+        if (!program_state(exit, args[0], args[1], result)) return false;
+        if (exit.result_slot != nvr::absent) {
+            frame.slots[exit.result_slot] = result;
+            frame.initialized[exit.result_slot] = 1;
+        }
+        frame.block = exit.resume;
+        return true;
+    }
+#endif
+
     std::optional<Event> tier_step(std::vector<std::int64_t>& scratch) {
         // Charge the step and check the inputs, deferring their lanes.
         if (auto event = begin_active_step<false, true>()) return event;
@@ -68,6 +95,12 @@
         switch (plan.tier) {
         case BlockPlan::Tier::Empty:
             ++tier_steps_.empty;
+#ifdef NEURA_WASM_RUNTIME
+            if (try_empty_state(frames_.back(), *tier0_workspace_.block)) {
+                tier0_workspace_.block = nullptr;
+                return std::nullopt;
+            }
+#endif
             return finish_tier_step(TierLanes::None, 0);
         case BlockPlan::Tier::Wired:
             gather_inputs(*tier0_workspace_.block);
@@ -178,6 +211,13 @@
                                                          std::to_string(block.exits.size()) + " exits");
                 }
             }
+#ifdef NEURA_WASM_RUNTIME
+            const auto& selected = block.exits[exit];
+            if (selected.kind == nvr::ExitKind::Continue && selected.assignments.empty() && selected.arguments.empty()) {
+                publish_continue(frames_.back(), selected);
+                return std::nullopt;
+            }
+#endif
             auto event = commit_exit(block.exits[exit]);
             if (event && event->kind == Event::Kind::Completed && frames_.empty()) set_finished(*event);
             return event;

@@ -56,6 +56,7 @@ def make_fixtures(neura, wasm, work):
         'listObjects': HERE / 'list-objects.nra',
         'calls': ROOT / 'tests/backend/tier/program-calls.nra',
         'guardedSlot': HERE / 'guarded-slot.nvra',
+        'emptyState': HERE / 'empty-state.nvra',
         'stateBounds': HERE / 'state-bounds.nra',
         'regions': ROOT / 'tests/backend/programs/array-regions.nra',
         'appendRuns': ROOT / 'tests/fuzz/seeds/append-run-clamps.nra',

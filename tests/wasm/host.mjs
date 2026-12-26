@@ -162,6 +162,7 @@ async function main() {
         ['hello', hello, {}], ['overflow', trap, {}], ['clock', clock, { args: ['héllo'] }],
         ['regions', regions, {}], ['stepLimit', regions, { maxSteps: 11n }],
         ['guardedSlot', await read('guardedSlot.nvr'), { checkSlot: true }],
+        ['emptyState', await read('emptyState.nvr'), {}],
         ['calls', calls, { args: ['calls', '35'], checkCalls: true }],
         ['callLimit', calls, { args: ['calls', '35'], maxSteps: 17307n }],
         ['stateBounds', await read('stateBounds.nvr'), {}],

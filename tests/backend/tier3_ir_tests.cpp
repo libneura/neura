@@ -449,10 +449,10 @@ nvr::Image swap_loop_image() {
 
 // A slot written back and then assigned its entry value again: function 0 has
 //   0: r = 9
-//   1: s = r, r = 7, allocate a list into t (a helper: its write-back stores r)
+//   1: s = r, r = 7, allocate a list into t (the helper path writes r back)
 //   2: r = s
 //   3: a trap exit (a deoptimization), where tier 1 must find r as it was.
-nvr::Image overwritten_slot_image() {
+nvr::Image overwritten_slot_image(std::uint8_t elements) {
     using Kind = nvr::TypeKind;
     using nvr::ValueKind;
     nvr::Image image;
@@ -473,7 +473,7 @@ nvr::Image overwritten_slot_image() {
     allocate.kind = nvr::ExitKind::State;
     allocate.operation = nvr::StateOp::AllocateCollection;
     allocate.immediate = 5;
-    allocate.arguments = {{ValueKind::Constant, 4, 1}};
+    allocate.arguments.assign(elements, {ValueKind::Constant, 4, 1});
     allocate.assignments = {{2, {ValueKind::Slot, 1, 1}}, {1, {ValueKind::Constant, 1, 2}}};
     allocate.result_slot = 3;
     allocate.resume = 2;
@@ -510,7 +510,7 @@ nvm::tier2::Region overwritten_slot_program(const nvr::Image& image) {
     region.block_labels = {100, 0, 4, 7};
     region.checkpoints = {{1, 3, 0}};
     region.exits = {&image.functions[0].blocks[1].exits[0]};
-    region.operands = {5};
+    region.operands.assign(region.exits.front()->arguments.size(), 5);
     const auto op = [](Code code) {
         nvm::tier2::Op o;
         o.code = code;
@@ -526,7 +526,7 @@ nvm::tier2::Region overwritten_slot_program(const nvr::Image& image) {
     auto helper = op(Code::Helper);
     helper.index = 0;
     helper.other = 0;
-    helper.width = 1;
+    helper.width = static_cast<std::uint8_t>(region.operands.size());
     helper.dst = 3;
     helper.target = 4;
     auto restore = op(Code::Store);
@@ -559,6 +559,19 @@ Stopped stop_after(const nvr::Image& image, std::uint64_t steps) {
     stopped.execution = std::make_unique<nvm::Execution>(image, std::vector<std::string>{}, limits);
     stopped.event = stopped.execution->advance();
     return stopped;
+}
+
+void check_restored_slot(const nvr::Image& image, const t3::Program& program) {
+    // From the frame tier 0 has after one block, the IR interpreter leaves
+    // the frame tier 0 leaves at the trap.
+    nvm::RunLimits limits;
+    limits.tier = 0;
+    nvm::Execution reference(image, std::vector<std::string>{}, limits);
+    check(reference.advance().kind == nvm::Event::Kind::Trapped, "tier 0 traps at the trap exit");
+    auto actual = stop_after(image, 1);
+    const auto ending = actual.execution->tier3_run(program, 0);
+    check_equal(ending.outcome, static_cast<unsigned>(t3::Outcome::Deopt), "the activation deoptimized");
+    check_same_frames(actual.execution->tier3_frames(), reference.tier3_frames(), "after the deoptimization");
 }
 
 } // namespace
@@ -708,8 +721,20 @@ NEURA_TEST(tier3, a_call_in_hand_built_ir_has_its_commit_state_write_back_and_co
     check(from_entry.op == t3::Op::EntryLoad && from_entry.imm == 2, "the entry edge carries slot 2's load");
 }
 
+NEURA_TEST(tier3, a_slot_restored_after_a_small_literal_survives_deoptimization) {
+    const auto image = overwritten_slot_image(1);
+    const auto region = overwritten_slot_program(image);
+    const auto built = t3::build(image, region, true);
+    check(built.program != nullptr, "the function builds and verifies: " + built.reason);
+    const auto& ir = built.program->ir;
+    check(locate(ir, [](const t3::Inst& in) { return in.op == t3::Op::FastOp; }).found(),
+          "the small list has an inline allocation");
+    check_restored_slot(image, *built.program);
+}
+
 NEURA_TEST(tier3, a_slot_assigned_its_entry_value_after_a_write_back_is_written_again_at_a_deoptimization) {
-    const auto image = overwritten_slot_image();
+    // The first literal beyond the inline limit still needs a helper.
+    const auto image = overwritten_slot_image(17);
     const auto region = overwritten_slot_program(image);
     const auto built = t3::build(image, region, true);
     check(built.program != nullptr, "the function builds and verifies: " + built.reason);
@@ -720,16 +745,7 @@ NEURA_TEST(tier3, a_slot_assigned_its_entry_value_after_a_write_back_is_written_
     check(deopt.found(), "the trap exit is a deoptimization");
     check(ir.states[ir.insts[deopt.id].state].slots[1].kind == t3::StateSlot::Kind::Value,
           "r is not left to the frame after it was written");
-    // From the frame tier 0 has after one block, the IR interpreter leaves
-    // the frame tier 0 leaves at the trap.
-    nvm::RunLimits limits;
-    limits.tier = 0;
-    nvm::Execution reference(image, std::vector<std::string>{}, limits);
-    check(reference.advance().kind == nvm::Event::Kind::Trapped, "tier 0 traps at the trap exit");
-    auto actual = stop_after(image, 1);
-    const auto ending = actual.execution->tier3_run(*built.program, 0);
-    check_equal(ending.outcome, static_cast<unsigned>(t3::Outcome::Deopt), "the activation deoptimized");
-    check_same_frames(actual.execution->tier3_frames(), reference.tier3_frames(), "after the deoptimization");
+    check_restored_slot(image, *built.program);
     // A state that says unchanged after the write is rejected.
     expect_rejected(image, ir, "V3", "unchanged after a write", [&](t3::Function& broken) {
         const auto at = locate(broken, [](const t3::Inst& in) { return in.op == t3::Op::Deopt; });

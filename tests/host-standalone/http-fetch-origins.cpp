@@ -1,10 +1,11 @@
 // The origin list of an http_client grant (docs/runtime/NVM.md, "HTTP client
-// origins"). The resolver and connect of this executable are wrapped: names
+// origins"). The resolver, socket and connect of this executable are wrapped: names
 // resolve to fixed answers, and the one simulated public address connects to
 // this process's loopback listener. No test reaches the public network.
 #include "nvm/http_fetch_provider.hpp"
 
 #include <arpa/inet.h>
+#include <net/if.h>
 #include <netdb.h>
 #include <poll.h>
 #include <unistd.h>
@@ -13,6 +14,7 @@
 #undef NDEBUG
 #endif
 #include <cassert>
+#include <cerrno>
 #include <cstring>
 #include <thread>
 
@@ -22,6 +24,8 @@ using namespace neura::nvm::provider;
 namespace {
 std::atomic<int> changing_answers{0};
 std::atomic<int> connects{0};
+// The last IPv6 address attempted. The attempt is refused here.
+sockaddr_in6 attempted_v6{};
 constexpr std::uint32_t public_address = 0x5db8d822; // 93.184.216.34
 }
 
@@ -33,6 +37,10 @@ extern "C" int __wrap_getaddrinfo(const char* host, const char* port, const addr
     if (name == "public.test") numeric = "93.184.216.34";
     if (name == "local.test") numeric = "127.0.0.1";
     if (name == "mapped.test") numeric = "::ffff:127.0.0.1";
+    if (name == "mapped-public.test") numeric = "::ffff:93.184.216.34";
+    if (name == "mapped-private.test") numeric = "::ffff:10.8.0.1";
+    if (name == "compatible.test") numeric = "::127.0.0.1";
+    if (name == "zoned.test") numeric = "fe80::1%lo";
     if (name == "metadata.test") numeric = "169.254.169.254";
     if (name == "cgnat.test") numeric = "100.64.0.1";
     if (name == "unique-local.test") numeric = "fc00::1";
@@ -52,9 +60,23 @@ extern "C" int __wrap_getaddrinfo(const char* host, const char* port, const addr
     return __real_getaddrinfo(numeric, port, &numeric_hints, output);
 }
 
+// An IPv6 attempt ends in __wrap_connect, so any socket serves for it, also on a
+// machine without IPv6.
+extern "C" int __real_socket(int, int, int);
+extern "C" int __wrap_socket(int family, int type, int protocol) {
+    return __real_socket(family == AF_INET6 ? AF_INET : family, type, protocol);
+}
+
 extern "C" int __real_connect(int, const sockaddr*, socklen_t);
 extern "C" int __wrap_connect(int fd, const sockaddr* address, socklen_t length) {
-    // Only the public address and IPv4 loopback may ever be attempted.
+    if (address->sa_family == AF_INET6) {
+        assert(length == sizeof(sockaddr_in6));
+        attempted_v6 = *reinterpret_cast<const sockaddr_in6*>(address);
+        ++connects;
+        errno = ECONNREFUSED;
+        return -1;
+    }
+    // Of IPv4, only the public address and loopback may ever be attempted.
     assert(address->sa_family == AF_INET && length == sizeof(sockaddr_in));
     auto local = *reinterpret_cast<const sockaddr_in*>(address);
     const auto ip = ntohl(local.sin_addr.s_addr);
@@ -239,6 +261,34 @@ int main() {
     deny("public.test", {origin("other.test")});
     // IPv4-mapped loopback is loopback.
     deny("mapped.test", {origin("mapped.test")});
+    // An IPv6 candidate that the rule allows is attempted as it was resolved,
+    // its zone included.
+    const auto attempts = [&](const std::string& host, std::vector<std::string> allowed, const char* address,
+                              unsigned scope = 0) {
+        const auto previous_connects = connects.load();
+        attempted_v6 = {};
+        const auto done = fetch(origin(host), std::move(allowed));
+        assert(!done.success && done.value.bits == host_error::connection_refused);
+        in6_addr expected{};
+        assert(::inet_pton(AF_INET6, address, &expected) == 1);
+        assert(connects == previous_connects + 1 && std::memcmp(&attempted_v6.sin6_addr, &expected, 16) == 0);
+        assert(attempted_v6.sin6_scope_id == scope && attempted_v6.sin6_port == bind_address.sin_port);
+    };
+    // The IPv4 address and its mapped form are one address to the rule,
+    // whichever of them is listed, asked for or answered.
+    attempts("mapped.test", {origin("mapped.test"), origin("127.0.0.1")}, "::ffff:127.0.0.1");
+    attempts("mapped.test", {origin("mapped.test"), origin("[::ffff:127.0.0.1]")}, "::ffff:127.0.0.1");
+    attempts("mapped-public.test", {origin("mapped-public.test")}, "::ffff:93.184.216.34");
+    permit("local.test", std::vector{origin("local.test"), origin("[::ffff:127.0.0.1]")});
+    attempts("[::ffff:127.0.0.1]", {origin("[::ffff:127.0.0.1]")}, "::ffff:127.0.0.1");
+    deny("mapped.test", {origin("mapped.test"), origin("127.0.0.2")});
+    deny("mapped-private.test", {origin("mapped-private.test"), origin("127.0.0.1")});
+    // An IPv4-compatible address is not the IPv4 address in its last bytes.
+    deny("compatible.test", {origin("compatible.test"), origin("127.0.0.1")});
+    // A zone index takes no part in the rule.
+    deny("zoned.test", {origin("zoned.test")});
+    deny("zoned.test", {origin("zoned.test"), origin("[fe80::2]"), origin("127.0.0.1")});
+    attempts("zoned.test", {origin("zoned.test"), origin("[fe80::1]")}, "fe80::1", ::if_nametoindex("lo"));
     // Every non-global range named by the rule, metadata addresses included.
     for (const auto* host : {"metadata.test", "cgnat.test", "unique-local.test", "link-local.test",
                              "unspecified.test", "private.test"})

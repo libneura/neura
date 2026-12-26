@@ -4021,19 +4021,21 @@ NEURA_TEST(tier3, two_tests_of_a_range_become_one_for_every_value_and_bound) {
 NEURA_TEST(tier3, tests_of_two_values_or_with_another_reader_or_order_are_no_range) {
     // 0: another value; 1: a signed and an unsigned order; 2: a part has another reader; 3: a frame state names one;
     // 4: an exclusive or; 5: a comparison of a word wider than the width it compares; 6: comparisons of two widths;
-    // 7: 64-bit values, all of them outside; 8: a range.
-    for (const int kind : {0, 1, 2, 3, 4, 5, 6, 7, 8}) {
-        Ir ir(2, kind == 7 ? 64 : 32);
+    // 7: 64-bit values, all of them outside; 8: a range; 9: x < 5 || x > -3 of 64 signed bits, true for every value;
+    // 10: a constant wider than the comparison.
+    for (const int kind : {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}) {
+        Ir ir(2, kind == 7 || kind == 9 ? 64 : 32);
         const auto head = ir.block(1);
         const auto yes = ir.block(2);
         const auto no = ir.block(3);
         const auto entry = ir.entry(1, head);
-        const unsigned width = kind == 5 ? 16 : kind == 7 ? 64 : 32;
+        const unsigned width = kind == 5 ? 16 : kind == 7 || kind == 9 ? 64 : 32;
         const unsigned second = kind == 6 ? 64 : width;
         const auto x = kind == 7 ? ir.lift(head, Opcode::LessEqual, false, entry.slot[0], ir.konst(head, ~std::uint64_t{0}))
-                                 : ir.lift(head, Opcode::Less, true, entry.slot[0], ir.konst(head, 48, width), false, t3::none, width);
+                                 : ir.lift(head, Opcode::Less, true, entry.slot[0],
+                                           ir.konst(head, kind == 9 ? 5 : 48, kind == 10 ? 64 : width), false, t3::none, width);
         const auto y = ir.lift(head, Opcode::Greater, kind != 1 && kind != 7, entry.slot[kind == 0 ? 1 : 0],
-                               ir.konst(head, 57, second), false, t3::none, second);
+                               ir.konst(head, kind == 9 ? ~std::uint64_t{2} : 57, second), false, t3::none, second);
         const auto test = ir.lift(head, kind == 4 ? Opcode::BitXor : Opcode::Or, false, x, y, false, t3::none, 1);
         ir.branch(head, test, yes, no);
         if (kind == 2) ir.branch(yes, ir.lift(yes, Opcode::Not, false, y, t3::none, false, t3::none, 1), no, no);

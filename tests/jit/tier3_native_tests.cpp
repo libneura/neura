@@ -2581,6 +2581,65 @@ NEURA_TEST(jit, tier_3_the_baseline_setting_leaves_the_processors_features_out) 
 #endif
 }
 
+// What the tests of a loop's code add to Builder.
+struct LoopBuilder : Builder {
+    using Builder::Builder;
+
+    std::uint32_t phi(std::uint32_t block, std::initializer_list<std::uint32_t> inputs) {
+        t3::Inst in;
+        in.op = t3::Op::Phi;
+        in.type = {t3::Type::Int, 64};
+        in.extra = static_cast<std::uint32_t>(f.extras.size());
+        in.count = static_cast<std::uint32_t>(inputs.size());
+        f.extras.insert(f.extras.end(), inputs);
+        return add(block, in);
+    }
+
+    void set_input(std::uint32_t phi, std::uint32_t at, std::uint32_t value) { f.extras[f.insts[phi].extra + at] = value; }
+
+    std::uint32_t lift(std::uint32_t block, Opcode op, unsigned width, std::uint32_t x, std::uint32_t y) {
+        t3::Inst in;
+        in.op = t3::Op::Lift;
+        in.type = {t3::Type::Int, static_cast<std::uint8_t>(width)};
+        in.lifted.op = op;
+        in.lifted.width = static_cast<std::uint8_t>(width);
+        in.operands[0] = x;
+        in.operands[1] = y;
+        return add(block, in);
+    }
+
+    void branch(std::uint32_t block, std::uint32_t condition) {
+        t3::Inst in;
+        in.op = t3::Op::Branch;
+        in.operands[0] = condition;
+        add(block, in);
+    }
+
+    void jump(std::uint32_t block) {
+        t3::Inst in;
+        in.op = t3::Op::Jump;
+        add(block, in);
+    }
+
+    // Writes `value` to slot 2 and leaves at block 9.
+    void leave_with(std::uint32_t block, std::uint32_t value, std::uint32_t counter) {
+        const auto next = this->value(block, t3::Op::CounterAdd, 64, 1, counter);
+        const auto commit = state(next, 3);
+        f.states[commit].slots[2] = {t3::StateSlot::Kind::Value, value};
+        f.states[commit].flags[2] = {t3::StateFlag::Kind::One, 0};
+        t3::Inst back;
+        back.op = t3::Op::WriteBack;
+        back.flags = t3::Effect;
+        back.state = commit;
+        add(block, back);
+        t3::Inst leave;
+        leave.op = t3::Op::Leave;
+        leave.operands[0] = next;
+        leave.imm = 9;
+        add(block, leave);
+    }
+};
+
 // for (i = 0, a = 0;; ++i, a += 3) with a way out in each of its three
 // blocks: at i == slot 0 with i, at a == slot 1 with a, and at the end, where
 // i == 9, with 77. The edges out of the first two blocks carry a move, and
@@ -2588,7 +2647,7 @@ NEURA_TEST(jit, tier_3_the_baseline_setting_leaves_the_processors_features_out) 
 // The last block's edge out stays, as nothing of the loop is behind it.
 NEURA_TEST(jit, tier_3_lays_the_ways_out_of_a_loops_middle_behind_its_code) {
     if (!native_runs()) return;
-    Builder b(3);
+    LoopBuilder b(3);
     b.f.blocks.resize(5);
     b.f.blocks[1].preds = {0, 3};
     b.f.blocks[1].succs = {4, 2};
@@ -2604,57 +2663,19 @@ NEURA_TEST(jit, tier_3_lays_the_ways_out_of_a_loops_middle_behind_its_code) {
     t3::Inst jump;
     jump.op = t3::Op::Jump;
     b.add(0, jump);
-    const auto phi = [&](std::uint32_t block, std::initializer_list<std::uint32_t> inputs) {
-        t3::Inst in;
-        in.op = t3::Op::Phi;
-        in.type = {t3::Type::Int, 64};
-        in.extra = static_cast<std::uint32_t>(b.f.extras.size());
-        in.count = static_cast<std::uint32_t>(inputs.size());
-        b.f.extras.insert(b.f.extras.end(), inputs);
-        return b.add(block, in);
-    };
-    const auto lift = [&](std::uint32_t block, Opcode op, unsigned width, std::uint32_t x, std::uint32_t y) {
-        t3::Inst in;
-        in.op = t3::Op::Lift;
-        in.type = {t3::Type::Int, static_cast<std::uint8_t>(width)};
-        in.lifted.op = op;
-        in.lifted.width = static_cast<decltype(in.lifted.width)>(width);
-        in.operands[0] = x;
-        in.operands[1] = y;
-        return b.add(block, in);
-    };
-    const auto branch = [&](std::uint32_t block, std::uint32_t condition) {
-        t3::Inst in;
-        in.op = t3::Op::Branch;
-        in.operands[0] = condition;
-        b.add(block, in);
-    };
-    const auto i = phi(1, {zero, t3::none});
-    const auto a = phi(1, {zero, t3::none});
-    branch(1, lift(1, Opcode::Equal, 1, i, first));
-    branch(2, lift(2, Opcode::Equal, 1, a, second));
+    const auto i = b.phi(1, {zero, t3::none});
+    const auto a = b.phi(1, {zero, t3::none});
+    b.branch(1, b.lift(1, Opcode::Equal, 1, i, first));
+    b.branch(2, b.lift(2, Opcode::Equal, 1, a, second));
     const auto one = b.value(3, t3::Op::Const, 64, 1);
     const auto three = b.value(3, t3::Op::Const, 64, 3);
     const auto nine = b.value(3, t3::Op::Const, 64, 9);
     const auto last = b.value(3, t3::Op::Const, 64, 77);
-    b.f.extras[b.f.insts[i].extra + 1] = lift(3, Opcode::AddWrapping, 64, i, one);
-    b.f.extras[b.f.insts[a].extra + 1] = lift(3, Opcode::AddWrapping, 64, a, three);
-    branch(3, lift(3, Opcode::NotEqual, 1, i, nine));
-    const auto out = phi(4, {i, a, last});
-    const auto c1 = b.value(4, t3::Op::CounterAdd, 64, 1, c);
-    const auto commit = b.state(c1, 3);
-    b.f.states[commit].slots[2] = {t3::StateSlot::Kind::Value, out};
-    b.f.states[commit].flags[2] = {t3::StateFlag::Kind::One, 0};
-    t3::Inst back;
-    back.op = t3::Op::WriteBack;
-    back.flags = t3::Effect;
-    back.state = commit;
-    b.add(4, back);
-    t3::Inst leave;
-    leave.op = t3::Op::Leave;
-    leave.operands[0] = c1;
-    leave.imm = 9;
-    b.add(4, leave);
+    b.f.extras[b.f.insts[i].extra + 1] = b.lift(3, Opcode::AddWrapping, 64, i, one);
+    b.f.extras[b.f.insts[a].extra + 1] = b.lift(3, Opcode::AddWrapping, 64, a, three);
+    b.branch(3, b.lift(3, Opcode::NotEqual, 1, i, nine));
+    const auto out = b.phi(4, {i, a, last});
+    b.leave_with(4, out, c);
 
     const auto lowered = jit::native::lower(b.f, {0});
     const auto& blocks = lowered.function.blocks;
@@ -2692,6 +2713,92 @@ NEURA_TEST(jit, tier_3_lays_the_ways_out_of_a_loops_middle_behind_its_code) {
             const auto fake = run(*compiled.program, {x, y, 0x55});
             check_equal(fake.left_at, 9U, "the loop ends");
             check_equal(fake.slots[2], expected, "with the value of the way out it took");
+        }
+    }
+}
+
+// A loop in a loop, with n = slot 0 and m = slot 1:
+//
+//     1: if (n == 0) -> 8 (100)
+//     2: for (o = 0, s = 0;; ++o) { if (o == n) -> 8 (s)
+//     3:     for (i = 0;;) { if (i == m) -> 5 (i)
+//     4:         if (++i == 7) -> 5 (50) }
+//     5:     t = s + (5's value); if (t is even) -> 7 (t)
+//     6:     t += 3
+//     7:     s = t }
+//     8: slot 2 = 8's value
+//
+// Only 2 -> 8 and 3 -> 5 leave a loop that goes on behind them. 1 -> 8 leaves
+// none, 4 -> 5 is at its loop's end, and 5 -> 7 stays in the outer loop.
+NEURA_TEST(jit, tier_3_keeps_every_other_edge_of_nested_loops_in_its_place) {
+    if (!native_runs()) return;
+    LoopBuilder b(3);
+    b.f.blocks.resize(9);
+    const auto edges = [&](std::uint32_t block, std::vector<std::uint32_t> preds, std::vector<std::uint32_t> succs) {
+        b.f.blocks[block].preds.assign(preds.begin(), preds.end());
+        b.f.blocks[block].succs.assign(succs.begin(), succs.end());
+    };
+    edges(1, {0}, {8, 2});
+    edges(2, {1, 7}, {8, 3});
+    edges(3, {2, 4}, {5, 4});
+    edges(4, {3}, {5, 3});
+    edges(5, {3, 4}, {7, 6});
+    edges(6, {5}, {7});
+    edges(7, {5, 6}, {2});
+    edges(8, {1, 2}, {});
+    const auto n = b.value(0, t3::Op::EntryLoad, 64, 0);
+    const auto m = b.value(0, t3::Op::EntryLoad, 64, 1);
+    const auto c = b.value(0, t3::Op::EntryCounter, 64, 0);
+    const auto zero = b.value(0, t3::Op::Const, 64, 0);
+    const auto one = b.value(0, t3::Op::Const, 64, 1);
+    const auto fifty = b.value(0, t3::Op::Const, 64, 50);
+    const auto hundred = b.value(0, t3::Op::Const, 64, 100);
+    b.jump(0);
+    b.branch(1, b.lift(1, Opcode::Equal, 1, n, zero));
+    const auto o = b.phi(2, {zero, t3::none});
+    const auto s = b.phi(2, {zero, t3::none});
+    b.branch(2, b.lift(2, Opcode::Equal, 1, o, n));
+    const auto i = b.phi(3, {zero, t3::none});
+    b.branch(3, b.lift(3, Opcode::Equal, 1, i, m));
+    const auto i2 = b.lift(4, Opcode::AddWrapping, 64, i, one);
+    b.set_input(i, 1, i2);
+    b.branch(4, b.lift(4, Opcode::Equal, 1, i2, b.value(4, t3::Op::Const, 64, 7)));
+    const auto k = b.phi(5, {i, fifty});
+    const auto t = b.lift(5, Opcode::AddWrapping, 64, s, k);
+    b.branch(5, b.lift(5, Opcode::Equal, 1, b.lift(5, Opcode::BitAnd, 64, t, one), zero));
+    const auto u = b.lift(6, Opcode::AddWrapping, 64, t, b.value(6, t3::Op::Const, 64, 3));
+    b.jump(6);
+    b.set_input(s, 1, b.phi(7, {t, u}));
+    b.set_input(o, 1, b.lift(7, Opcode::AddWrapping, 64, o, one));
+    b.jump(7);
+    b.leave_with(8, b.phi(8, {hundred, s}), c);
+
+    const auto lowered = jit::native::lower(b.f, {0});
+    const auto& blocks = lowered.function.blocks;
+    // Each edge between 1, 2 and 3 has a block of its own.
+    const auto first = blocks[0].succs.at(0);
+    const auto outer = blocks[blocks[first].succs.at(1)].succs.at(0);
+    const auto inner = blocks[blocks[outer].succs.at(1)].succs.at(0);
+    std::vector<std::uint32_t> expected;
+    for (std::uint32_t block = 0; block < blocks.size(); ++block) {
+        if (block != blocks[outer].succs.at(0) && block != blocks[inner].succs.at(0)) expected.push_back(block);
+    }
+    expected.push_back(blocks[outer].succs.at(0));
+    expected.push_back(blocks[inner].succs.at(0));
+    check(lowered.code_order == expected, "two edges come last, the other blocks keep their order");
+
+    const auto compiled = compile(std::move(b.f));
+    check(compiled.program != nullptr, "the loops compile: " + compiled.failure);
+    for (std::uint64_t x = 0; x < 6; ++x) {
+        for (std::uint64_t y = 0; y < 10; ++y) {
+            std::uint64_t sum = 0;
+            for (std::uint64_t turn = 0; turn < x; ++turn) {
+                sum += y < 7 ? y : 50;
+                if ((sum & 1U) != 0) sum += 3;
+            }
+            const auto fake = run(*compiled.program, {x, y, 0x55});
+            check_equal(fake.left_at, 9U, "the loops end");
+            check_equal(fake.slots[2], x == 0 ? 100 : sum, "with the sum");
         }
     }
 }

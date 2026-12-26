@@ -81,6 +81,11 @@ function collect(module, image, oracle, options, budget, doIdle, kernelBoundarie
             equal(event.peakStackCells, BigInt(oracle.stack), 'peak stack');
             equal(event.diagnostic ?? '', oracle.diagnostic, 'diagnostic');
             equal(received.map(([sequence, value]) => `${sequence}:${value}`).join(''), oracle.requests, 'requests');
+            if (options.checkSlot && options.tier === 2 && budget === 4096) {
+                // The callee must have returned in a program before its final bad read.
+                // Refusing every call would give the same trap and step count.
+                equal(/returns [1-9]/.test(run.tierStatistics), true, 'guarded call returned in tier 2');
+            }
             return { proofCount: pauses.length, maxProofMs: Math.max(0, ...pauses), queued };
         }
     } finally {
@@ -152,6 +157,7 @@ async function main() {
     for (const [name, image, options] of [
         ['hello', hello, {}], ['overflow', trap, {}], ['clock', clock, { args: ['héllo'] }],
         ['regions', regions, {}], ['stepLimit', regions, { maxSteps: 11n }],
+        ['guardedSlot', await read('guardedSlot.nvr'), { checkSlot: true }],
         ['appendRuns', appends, { checkAppends: true }],
         ['appendLimit', appends, { checkAppends: true, maxSteps: 119n }],
         ['sha256', sha256, { args: ['6000'] }], ['sorting', sorting, { args: ['600'] }], ['kernelState', state, {}],

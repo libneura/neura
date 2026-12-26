@@ -516,6 +516,9 @@
                 running = false;
                 break;
             case tier2::Code::Deopt:
+#ifdef NEURA_WASM_RUNTIME
+            case tier2::Code::CheckSlot:
+#endif
             case tier2::Code::Call:
             case tier2::Code::Return:
             case tier2::Code::Dispatch:
@@ -749,6 +752,11 @@
                 blocks += op.flags & tier2::completes;
                 pc = op.target;
                 break;
+#ifdef NEURA_WASM_RUNTIME
+            case tier2::Code::CheckSlot:
+                if (!init[op.a]) return end(op.block, true, region_counts_.refused);
+                break;
+#endif
             case tier2::Code::CheckRef: {
                 const auto bits = reg(op.a);
                 if (type(op.index).kind == nvr::TypeKind::Object && bits == 0 && image_.minor_version >= 2) break;

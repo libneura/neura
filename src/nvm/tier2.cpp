@@ -199,6 +199,9 @@ private:
     bool can_fail(const Op& op) const {
         switch (op.code) {
         case Code::Budget:
+#ifdef NEURA_WASM_RUNTIME
+        case Code::CheckSlot:
+#endif
         case Code::CheckRef:
         case Code::State:
         case Code::Switch:
@@ -922,6 +925,20 @@ private:
         }
     }
 
+    // Sources read before any of this block's writes. A stub or a
+    // declined exit leaves these reads to the reference interpreter.
+    template <typename Read, typename Edge>
+    void program_reads(std::uint32_t local, Read read, Edge visit_exit) const {
+        if (stub(local)) return;
+        for (const auto& input : block(local).inputs) read(input);
+        for (const auto& exit : block(local).exits) {
+            if (!takes(local, exit)) continue;
+            for (const auto& assignment : exit.assignments) read(assignment.value);
+            for (const auto& argument : exit.arguments) read(argument);
+            visit_exit(exit);
+        }
+    }
+
     // A slot is needed on entry iff some path reads it before a write.
     // Compute that fact backwards once for all entries. Each edge passes
     // its target's reads through except the slots that edge assigns. Inputs
@@ -946,20 +963,15 @@ private:
             queued[local] = true;
         };
         for (std::uint32_t local = 0; local < n; ++local) {
-            if (stub(local)) continue;
             const auto read = [&](const nvr::Value& value) {
                 if (value.kind != nvr::ValueKind::Slot) return;
                 reads[local][value.index / 64] |= bit(value.index);
                 enqueue(local);
             };
-            for (const auto& input : block(local).inputs) read(input);
-            for (const auto& exit : block(local).exits) {
-                if (!takes(local, exit)) continue;
-                for (const auto& assignment : exit.assignments) read(assignment.value);
-                for (const auto& argument : exit.arguments) read(argument);
+            program_reads(local, read, [&](const nvr::Exit& exit) {
                 if (edge(local, exit)) incoming[local_.at(exit.resume)].push_back({local, &exit});
                 if (exit.kind == nvr::ExitKind::Host) incoming[local_.at(exit.error_resume)].push_back({local, &exit});
-            }
+            });
         }
         Bits carried(words);
         while (!work.empty()) {
@@ -999,7 +1011,19 @@ private:
         for (auto& entry : region_.entries) {
             const auto& early = reads[local_.at(entry.block)];
             for (std::uint32_t slot = 0; slot < count; ++slot) {
-                if (early[slot / 64] & bit(slot)) entry.reads.push_back(slot);
+                if (!(early[slot / 64] & bit(slot))) continue;
+#ifdef NEURA_WASM_RUNTIME
+                // A local is never initialized on a call. A conservative
+                // read on an infeasible path (e.g. a pattern binding used
+                // only on a successful match) would disable the entire
+                // program. Check these slots at their reading blocks.
+                if (entry.block == 0 && slot >= function_.parameter_count) {
+                    if (guarded_slots_.empty()) guarded_slots_.resize(count);
+                    guarded_slots_[slot] = true;
+                    continue;
+                }
+#endif
+                entry.reads.push_back(slot);
             }
         }
     }
@@ -1359,6 +1383,21 @@ private:
             ++region_.stubs;
             return;
         }
+#ifdef NEURA_WASM_RUNTIME
+        if (!guarded_slots_.empty()) {
+            // Check before any block effects, even if only one exit
+            // reads the slot. Tier 1 decides whether it actually traps.
+            const auto guard = [&](const nvr::Value& value) {
+                if (value.kind != nvr::ValueKind::Slot || !guarded_slots_[value.index]) return;
+                Op op;
+                op.code = Code::CheckSlot;
+                op.block = image_block;
+                op.a = value.index;
+                emit(op);
+            };
+            program_reads(local, guard, [](const nvr::Exit&) {});
+        }
+#endif
         // Lane values: the register of the value at each first lane.
         std::map<std::uint32_t, std::uint32_t> lanes;
         std::optional<std::uint32_t> fixed_exit;
@@ -1791,6 +1830,9 @@ private:
     std::vector<std::vector<std::uint8_t>> assigned_in_;
     std::vector<std::uint32_t> checkpoint_of_;
     std::vector<std::uint32_t> labels_;
+#ifdef NEURA_WASM_RUNTIME
+    std::vector<bool> guarded_slots_;
+#endif
 };
 
 } // namespace
@@ -1954,7 +1996,11 @@ std::string describe(const Region& region) {
     };
     static const char* names[] = {"budget", "lift", "mask", "move", "gather", "store", "branch", "switch",
                                   "jump", "checkref", "state", "poll", "complete", "leave", "deopt",
-                                  "call", "return", "dispatch", "helper", "hostready", "host"};
+                                  "call", "return", "dispatch", "helper",
+#ifdef NEURA_WASM_RUNTIME
+                                  "checkslot",
+#endif
+                                  "hostready", "host"};
     static_assert(std::size(names) == static_cast<std::size_t>(Code::Host) + 1);
     for (std::size_t pc = 0; pc < region.code.size(); ++pc) {
         const auto& op = region.code[pc];
@@ -1973,6 +2019,9 @@ std::string describe(const Region& region) {
         case Code::Switch: out << " r" << op.a << " of " << int(op.width) << " block " << op.block; break;
         case Code::Jump: out << " " << op.target << completed(op); break;
         case Code::CheckRef: out << " r" << op.a << " type " << op.index; break;
+#ifdef NEURA_WASM_RUNTIME
+        case Code::CheckSlot: out << " slot " << op.a << " block " << op.block; break;
+#endif
         case Code::State:
             out << " op" << static_cast<int>(region.exits[op.index]->operation) << " -> "
                 << (op.dst == none ? std::string("none") : "r" + std::to_string(op.dst)) << " block " << op.block;

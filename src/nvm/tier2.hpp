@@ -132,6 +132,11 @@ enum class Code : std::uint8_t {
     // result goes into slot register `dst` (absent for none) and the program
     // continues at label `target`, the exit's resume block.
     Helper,
+#ifdef NEURA_WASM_RUNTIME
+    // Portable function programs only. Check the initialized flag of slot
+    // a before the first operation of block, deoptimizing there on a miss.
+    CheckSlot,
+#endif
     // Function programs only: pc = target when this run serves requests of
     // import `index` in place, other when it does not. The first op of a host
     // exit's code, before anything of the block commits; `other` holds a

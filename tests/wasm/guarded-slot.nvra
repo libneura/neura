@@ -1,0 +1,43 @@
+; Call F1 with the lengths 1..2048. It initializes slot 1 only on odd
+; lengths and reads it only on those lengths, until the last call. The
+; 2048th call must still trap, even after many successful program entries.
+nvr 1.7 profile 1
+entry 0
+
+type 0 text
+type 1 array 0
+type 2 signed 32
+type 3 list 2
+type 4 unsigned 64
+constant 0 type 2 bytes 00000000
+constant 1 type 2 bytes 01000000
+
+graph 0 inputs 0 outputs [ ]
+graph 1 inputs 64 outputs [ 0 ]
+graph 2 inputs 64 outputs [ 11 ]
+
+function 0 parameters 1 result 2 frame [ 1 3 4 2 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit state allocate-collection immediate 3 arguments [ ] result 1 resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit state append-element immediate 0 arguments [ slot:3:1 constant:2:0 ] result - resume 2 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit state read-length immediate 0 arguments [ slot:3:1 ] result 2 resume 3 assign [ ]
+  block 3 graph 0 selector 0 inputs [ ]
+    exit call target 1 arguments [ slot:4:2 ] result 3 resume 4 assign [ ]
+  block 4 graph 2 selector 0 inputs [ slot:4:2 ]
+    exit continue resume 1 assign [ ]
+    exit return arguments [ slot:2:3 ] assign [ ]
+
+function 1 parameters 1 result 2 frame [ 4 2 ]
+  block 0 graph 1 selector 0 inputs [ slot:4:0 ]
+    exit continue resume 1 assign [ ]
+    exit continue resume 1 assign [ 1 = constant:2:1 ]
+  block 1 graph 1 selector 0 inputs [ slot:4:0 ]
+    exit continue resume 2 assign [ ]
+    exit continue resume 3 assign [ ]
+  block 2 graph 2 selector 0 inputs [ slot:4:0 ]
+    exit return arguments [ constant:2:0 ] assign [ ]
+    exit continue resume 3 assign [ ]
+  block 3 graph 0 selector 0 inputs [ ]
+    exit return arguments [ slot:2:1 ] assign [ ]

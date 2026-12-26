@@ -51,6 +51,7 @@ def make_fixtures(neura, wasm, work):
         'overflow': ROOT / 'tests/backend/traps/overflow.nra',
         'clock': HERE / 'clock.nra',
         'roots': HERE / 'roots.nra',
+        'guardedSlot': HERE / 'guarded-slot.nvra',
         'regions': ROOT / 'tests/backend/programs/array-regions.nra',
         'appendRuns': ROOT / 'tests/fuzz/seeds/append-run-clamps.nra',
         'sha256': ROOT / 'tests/benchmarks/sha256.nra',
@@ -62,7 +63,8 @@ def make_fixtures(neura, wasm, work):
     oracles = {}
     for name, source in sources.items():
         image = work / f'{name}.nvr'
-        subprocess.run([neura, 'build', source, '-o', image], cwd=ROOT, check=True, timeout=30)
+        command = 'assemble' if source.suffix == '.nvra' else 'build'
+        subprocess.run([neura, command, source, '-o', image], cwd=ROOT, check=True, timeout=30)
         if name == 'clock':
             oracles[name] = native_oracle(
                 neura, image, options=('--replay', HERE / 'clock.trace'), arguments=('héllo',),

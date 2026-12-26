@@ -876,6 +876,22 @@ private:
         return result;
     }
 
+    // A fragment with one unconditional put<View> needs no private
+    // builder. Match the generated instructions so that a watch, a
+    // conditional or another evaluation keeps its original builder.
+    std::optional<IrNode> single_child(std::uint32_t child, std::vector<IrNode>& body,
+                                       std::size_t start, const Span& span) {
+        if (fragments_[child].slots.size() != 1 || body.size() != start + 2 || body[start].op != IrOp::Initialize ||
+            body.back().op != IrOp::Discard || body.back().operands.size() != 1 ||
+            compiler_.own_member(build_, "append_child") == no_symbol) return std::nullopt;
+        auto& call = body.back().operands.front();
+        if (call.op != IrOp::Call || call.symbol != required_member(build_, "put", span) ||
+            call.operands.size() != 3 || call.operands[0].op != IrOp::Load ||
+            call.operands[0].symbol != body[start].symbol || call.operands[1].op != IrOp::Integer ||
+            call.operands[1].text != "0" || call.operands[2].type != view_type(span)) return std::nullopt;
+        return std::move(call.operands[2]);
+    }
+
     Json render_for(const TemplateFor& loop, const Span& span, std::uint32_t index, const IrNode& builder,
                     std::vector<IrNode>& code, Context& context, std::size_t depth) {
         auto source = compiler_.value(loop.head.input, context);
@@ -922,8 +938,15 @@ private:
             throw Diagnostic(loop.head.key.span, "key of the wrong type").with_code("E1009")
                 .label("a key must be a string or fixed-width integer, got " + describe(key.type));
         key = compiler_.save_temporary(stringify(std::move(key)), iteration.body, context, "$ui_key");
-        const auto view = fragment(child, loop.children, span, iteration.body, context, depth + 1);
-        discard(invoke("append_item", span, {items, key, view}), iteration.body);
+        const auto start = iteration.body.size();
+        auto view = fragment(child, loop.children, span, iteration.body, context, depth + 1);
+        if (auto value = single_child(child, iteration.body, start, span)) {
+            iteration.body.resize(start);
+            discard(invoke("append_child", span, {items, key, descriptor_, integer(child, uint32_type, span),
+                                                  std::move(*value)}), iteration.body);
+        } else {
+            discard(invoke("append_item", span, {items, key, std::move(view)}), iteration.body);
+        }
         context.scopes.pop_back();
 
         auto increment = node(IrOp::Binary, span, int32_type);

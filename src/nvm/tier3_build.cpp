@@ -2824,6 +2824,30 @@ static std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Functi
     return entry;
 }
 
+// Both first use and a later hot entry must hold lazy_mutex. Only an
+// actual specialization spends an attempt, including a failed one.
+std::unique_ptr<Program> Program::try_osr(const nvr::Image& image, std::uint32_t index) const {
+    if (!osr_template) return nullptr;
+    ++osr_attempts;
+    std::unique_ptr<Program> osr;
+    try {
+        // Every requested entry is cached, including generic fallbacks.
+        // The last possible attempt takes ownership of the template's IR.
+        if (osr_attempts == max_osr_attempts || osr_attempts == osr_entries.size()) {
+            auto last = std::move(osr_template);
+            osr = specialize_entry(image, std::move(*last), index, verify, osr_checked_loops);
+        } else {
+            osr = specialize_entry(image, *osr_template, index, verify, osr_checked_loops);
+        }
+    } catch (const std::logic_error& error) {
+        if (std::getenv("NEURA_TIER_DUMP")) {
+            std::fprintf(stderr, "tier 3 OSR program %u entry %u: %s\n", ir.region->program_id, index, error.what());
+        }
+    }
+    if (osr && !detail::budgets_fit(osr->ir)) return nullptr;
+    return osr;
+}
+
 Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, std::uint64_t& bytes,
                                   std::string& failure) const {
     bytes = 0;
@@ -2842,7 +2866,7 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
         if (slot.waiting.load(std::memory_order_relaxed) &&
             slot.ran.load(std::memory_order_relaxed) >= osr_blocks * ir.insts.size() &&
             slot.waiting.exchange(false, std::memory_order_relaxed)) {
-            if (const auto* better = replace_entry(index, bytes)) {
+            if (const auto* better = replace_entry(image, index, bytes)) {
                 return {better, better->machine->address() + better->entry_code.front(), 0};
             }
         }
@@ -2851,31 +2875,21 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     const auto lock = compile_lock(lazy_mutex, compile_observer, *ir.region, ir.variant, index);
     if (const auto* found = slot.address.load(std::memory_order_acquire)) return cached(found);
 
-    bool tried_osr = false;
-    if (osr_template && std::ranges::binary_search(osr_entries, index)) {
+    // Inlining can expose more call continuations than we can afford
+    // to specialize. A single pass through cold continuations must not
+    // spend the attempts before a hot loop reaches one. Count blocks
+    // in generic code first in that case, still trying loop headers on
+    // first use so a heap preflight can serve the very first turn.
+    const bool eligible = osr_template && std::ranges::binary_search(osr_entries, index);
+    const bool defer = eligible && osr_entries.size() > max_osr_attempts && !ir.region->entries[index].loop_header;
+    const bool tried_osr = eligible && !defer;
+    if (tried_osr) {
         CompileScope attempt(compile_observer, *ir.region, ir.variant, "osr", index);
-        tried_osr = true;
-        ++osr_attempts;
-        std::unique_ptr<Program> osr;
-        try {
-            // Every requested entry is cached, including generic fallbacks.
-            // The last possible attempt takes ownership of the template's IR.
-            if (osr_attempts == max_osr_attempts || osr_attempts == osr_entries.size()) {
-                auto last = std::move(osr_template);
-                osr = specialize_entry(image, std::move(*last), index, verify, osr_checked_loops);
-            } else {
-                osr = specialize_entry(image, *osr_template, index, verify, osr_checked_loops);
-            }
-        } catch (const std::logic_error& error) {
-            if (std::getenv("NEURA_TIER_DUMP")) {
-                std::fprintf(stderr, "tier 3 OSR program %u entry %u: %s\n", ir.region->program_id, index, error.what());
-            }
-        }
+        auto osr = try_osr(image, index);
         // A rebuilt loop can cost more to run even when its graph is
         // smaller: a value moved out of a loop holds a register in it. Only
         // a specialized loop that hoists a heap preflight is published at
         // once. Another one waits until the generic code has run for long.
-        if (osr && !detail::budgets_fit(osr->ir)) osr.reset();
         if (osr && std::ranges::any_of(osr->ir.states, &FrameState::loop_preflight)) {
             auto generated = jit::native::generate(osr->ir, verify);
             if (generated.failure.empty()) osr->machine = jit::Program::load(generated.code.bytes, generated.failure);
@@ -2915,7 +2929,7 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     bytes = generated.code.bytes.size();
     slot.program = this;
     slot.generic_cost = generated.code.cost;
-    if (slot.candidate) slot.waiting.store(true, std::memory_order_relaxed);
+    if (slot.candidate || defer) slot.waiting.store(true, std::memory_order_relaxed);
     slot.address.store(address, std::memory_order_release);
     lazy.finish("published");
     return {this, address, index};
@@ -2936,13 +2950,20 @@ const Program* Program::keep_osr(std::unique_ptr<Program> osr, std::uint32_t ind
     return osr_programs.emplace_back(std::move(osr)).get();
 }
 
-const Program* Program::replace_entry(std::uint32_t index, std::uint64_t& bytes) const {
+const Program* Program::replace_entry(const nvr::Image& image, std::uint32_t index, std::uint64_t& bytes) const {
     const auto lock = compile_lock(lazy_mutex, compile_observer, *ir.region, ir.variant, index);
     auto& slot = lazy_entries[index];
     auto osr = std::move(slot.candidate);
     slot.share.release();
-    if (!osr) return nullptr;
+    // An entry that counted blocks without a candidate competes for a
+    // remaining attempt now. Another entry may have consumed the last one.
+    if (!osr && !osr_template) return nullptr;
     CompileScope attempt(compile_observer, *ir.region, ir.variant, "osr", index);
+    if (!osr) osr = try_osr(image, index);
+    if (!osr) {
+        attempt.finish("rejected");
+        return nullptr;
+    }
     auto generated = jit::native::generate(osr->ir, verify);
     if (!generated.failure.empty() || generated.code.cost >= slot.generic_cost) return nullptr;
     osr->machine = jit::Program::load(generated.code.bytes, generated.failure);

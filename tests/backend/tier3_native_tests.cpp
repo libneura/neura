@@ -613,6 +613,61 @@ NEURA_TEST(tier3, a_loop_without_a_preflight_is_replaced_once_its_code_has_run_f
     }
 }
 
+NEURA_TEST(tier3, cold_call_continuations_leave_osr_attempts_for_hot_entries) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-continuations.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const auto reference = run_at(image, 0, nullptr, {}, serial);
+    check(reference.result.completed, "the reference loop completes");
+    nvm::TierCache cache(image, machine_options());
+    for (int run = 0; run < 3; ++run) {
+        check_same(run_at(image, 2, &cache, {}, serial), reference, "warm the callers and settle the inlined callee");
+    }
+    const t3::Program* parent = nullptr;
+    for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+        const auto* region = cache.program(f, 0).region;
+        if (!region) continue;
+        for (unsigned v = 0; v < t3::variant_count; ++v) {
+            const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+            if (code && code->lazy_entries && code->osr_entries.size() > t3::Program::max_osr_attempts) parent = code;
+        }
+    }
+    check(parent && parent->osr_template, "a many-entry program retained its OSR template");
+    const auto attempts = parent->osr_attempts;
+    const auto enter = [&](std::uint32_t index) {
+        std::uint64_t bytes = 0;
+        std::string failure;
+        const auto selected = parent->entry(image, index, bytes, failure);
+        check(selected.address && failure.empty(), "a continuation has executable code");
+        return selected;
+    };
+    std::vector<std::uint32_t> pending;
+    for (const auto index : parent->osr_entries) {
+        if (parent->ir.region->entries[index].loop_header) continue;
+        const auto selected = enter(index);
+        const auto& slot = parent->lazy_entries[index];
+        if (!slot.waiting) continue;
+        check(!slot.candidate && selected.program == parent, "cold continuations count blocks without owning graphs");
+        pending.push_back(index);
+    }
+    check_equal(parent->osr_attempts, attempts, "the first visits leave the attempt budget alone");
+    check(pending.size() > t3::Program::max_osr_attempts, "more pending continuations than attempts");
+    // Make the last continuation hot first. Spend the remaining attempts
+    // and then request one more entry after the shared template is gone.
+    std::reverse(pending.begin(), pending.end());
+    for (const auto index : pending) {
+        const auto before = parent->osr_attempts;
+        parent->count_lazy(index, parent->osr_blocks * parent->ir.insts.size());
+        const auto hot = enter(index);
+        const auto replay = enter(index);
+        check(hot.address == replay.address && !parent->lazy_entries[index].waiting, "the decision is final");
+        check_equal(parent->osr_attempts, std::min(before + 1, t3::Program::max_osr_attempts), "one bounded attempt");
+        if (before == t3::Program::max_osr_attempts) check(hot.program == parent, "generic code survives exhaustion");
+    }
+    check(!parent->osr_template, "the last attempt gave up the shared template");
+    check_same(run_at(image, 2, &cache, {}, serial), reference, "run after continuation specialization");
+}
+
 // The graphs that wait hold no more than the cache's limit, give back what
 // they held when they go, and an entry whose graph does not fit runs its
 // generic code.

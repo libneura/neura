@@ -731,9 +731,11 @@ struct Program {
     // run_native_program fills it; the context's `outcome` says how it ended.
     void enter(Context& context, const std::uint8_t* address) const;
 
-    // Makes the code of an entry's candidate, and publishes it when it is
-    // estimated to cost less than the generic code; otherwise null.
-    const Program* replace_entry(std::uint32_t index, std::uint64_t& bytes) const;
+    // Tries one single-entry graph under lazy_mutex.
+    std::unique_ptr<Program> try_osr(const nvr::Image& image, std::uint32_t index) const;
+    // Makes a hot entry's code, publishing it when estimated to cost
+    // less than the generic code.
+    const Program* replace_entry(const nvr::Image& image, std::uint32_t index, std::uint64_t& bytes) const;
     // Takes a specialized entry with its loaded code into osr_programs.
     const Program* keep_osr(std::unique_ptr<Program> osr, std::uint32_t index, jit::native::Code& code) const;
 
@@ -744,8 +746,9 @@ struct Program {
         const Program* program = nullptr;
         // The single-entry graph of an entry whose generic code runs for
         // now (entry, below), under lazy_mutex, with that code's estimated
-        // cost. While `waiting`, `ran` counts the blocks runs entered here
-        // have done in the generic code. `replacement` is set at most once.
+        // cost. While `waiting`, `ran` counts the blocks run in generic
+        // code. An entry waiting without a candidate postpones building
+        // the graph itself until hot. `replacement` is set at most once.
         std::unique_ptr<Program> candidate;
         WaitingGraphs::Share share;
         std::uint64_t generic_cost = 0;

@@ -1,0 +1,32 @@
+// The loop has more call continuations than Tier 3 can specialize in
+// one version of the program. Only the last read runs on every turn.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Entry = module:program.Entry (
+    let read = func(values: List<int>, index: int) -> int => values[index];
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last values: List<int> = new;
+        for (let i = 0; i < 16; i += 1) {
+            values.append((i + 1) & 15);
+        }
+        let total = 0;
+        for (let turn = 0; turn < 100; turn += 1) {
+            if (turn == 0) {
+                total += read(values, 0);
+                total += read(values, 1);
+                total += read(values, 2);
+                total += read(values, 3);
+                total += read(values, 4);
+                total += read(values, 5);
+                total += read(values, 6);
+                total += read(values, 7);
+                total += read(values, 8);
+            }
+            total += read(values, total & 15);
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

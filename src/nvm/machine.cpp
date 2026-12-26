@@ -1786,9 +1786,9 @@ public:
     // Only for a plain run (plain_run, plain_task_run), before it starts or
     // between its events. A request that parks its task still leaves.
     void serve_in_place(const Bindings& bindings, detail::ServiceCallbacks<Execution>& callbacks) {
-        host_ready_.assign(image_.imports.size(), 0);
+        host_ready_.assign(std::size_t{tier2::scheduler_ready(image_)} + 1, 0);
         if (!tier3_ready() || gc_journal_) return;
-        for (std::size_t i = 0; i < host_ready_.size() && i < bindings.services.size(); ++i) {
+        for (std::size_t i = 0; i < image_.imports.size() && i < bindings.services.size(); ++i) {
             const auto* service = bindings.services[i];
             host_ready_[i] = service && service->in_place() && host_mode(static_cast<std::uint32_t>(i)) == 0 ? 1 : 0;
         }

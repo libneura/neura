@@ -56,6 +56,16 @@
         return scheduler_->runnable.empty() && scheduler_->deadlines.empty() && scheduler_->requests.empty();
     }
 
+    // NEURA_TIER3_SCHEDULER_STEPS=0: every scheduler operation leaves native
+    // code, to compare.
+    static bool tier3_scheduler_steps() {
+        static const bool enabled = [] {
+            const auto* value = std::getenv("NEURA_TIER3_SCHEDULER_STEPS");
+            return value == nullptr || std::string_view(value) != "0";
+        }();
+        return enabled;
+    }
+
     // The variant of native programs this run uses (tier3::Variant): under
     // --profile one that inlines nothing, so that every call and return
     // attributes its steps as the reference does; under NEURA_TIER_CHECK=1
@@ -271,6 +281,7 @@
         auto& self = tier3_self(context);
         self.tier3_flush(*context);
         if (exit->kind == nvr::ExitKind::Host) return tier3_host(context, *exit, arguments, count, result);
+        if (exit->kind == nvr::ExitKind::Scheduler) return tier3_scheduler(context, *exit, arguments, count, result);
         if (exit->operation == nvr::StateOp::AllocateObject) ++self.native_counts_.slow_allocations;
         if (exit->operation == nvr::StateOp::AppendElement) ++self.native_counts_.slow_appends;
         try {
@@ -379,6 +390,45 @@
             // The service changed the floating-point environment, which
             // decides what native code may run.
             return leave();
+        } catch (const Fault& failure) {
+            self.trap(failure);
+            ++self.region_counts_.traps;
+            ++self.native_counts_.traps;
+            return tier3::Status::Trapped;
+        } catch (...) {
+            self.region_exception_ = std::current_exception();
+            return tier3::Status::Exception;
+        }
+    }
+
+    // A scheduler operation of tier2::scheduler_step made from inside native
+    // code, once the block's assignments are in the frame and its step in the
+    // run's steps: the commit of tier 1, with nothing left to assign. A scope
+    // exit whose children still run parks the task, and its frames with it:
+    // native code ends there, and the dispatcher decides what runs.
+    static tier3::Status tier3_scheduler(tier3::Context* context, const nvr::Exit& exit, const std::uint64_t* arguments,
+                                         std::uint32_t count, std::uint64_t* result) {
+        auto& self = tier3_self(context);
+        try {
+            const auto turn = self.authority_frame_turn();
+            turn.work.assignments.clear();
+            turn.work.arguments.assign(arguments, arguments + count);
+            self.commit_materialized_exit(turn, exit, self.frames_.back(), nullptr);
+            ++self.native_counts_.scheduler_steps;
+            if (self.scheduler_->deciding) {
+                context->next_block = exit.resume;
+                return tier3::Status::Left;
+            }
+            *result = exit.result_slot == nvr::absent ? 0 : self.frames_.back().slots[exit.result_slot];
+            // A dump of tasks waits for the interpreter's next poll (tier3_code).
+            if (self.limits_.task_dump && self.limits_.task_dump->waiting()) {
+                tier3_leave(context, exit.resume);
+                return tier3::Status::Left;
+            }
+            // A child or a deadline ends the time a task has for itself, and
+            // the end of a scope can begin it again: the polls that may pass.
+            self.tier3_room(*context);
+            return tier3::Status::Ok;
         } catch (const Fault& failure) {
             self.trap(failure);
             ++self.region_counts_.traps;
@@ -996,7 +1046,9 @@
         context.fast_allocations = 0;
         context.text_counters = heap_.native_text_counters();
         context.fast_appends = 0;
-        if (host_ready_.size() != image_.imports.size()) host_ready_.assign(image_.imports.size(), 0);
+        const std::size_t scheduler_ready = tier2::scheduler_ready(image_);
+        if (host_ready_.size() != scheduler_ready + 1) host_ready_.assign(scheduler_ready + 1, 0);
+        host_ready_[scheduler_ready] = tier3_tasks_ && !limits_.observer && tier3_scheduler_steps() ? 1 : 0;
         context.host_ready = host_ready_.data();
         context.cell_entries = 0;
         context.native_calls = 0;
@@ -1112,6 +1164,8 @@
 
     static void tier3_native_status(tier3::Context* context, tier3::NativeStatus status) {
         context->status = static_cast<std::uint32_t>(status);
+        // A task that parked took its frames along (tier3_scheduler).
+        if (status == tier3::NativeStatus::Left && tier3_self(context).frames_.empty()) return;
         tier3_native_frame(context);
     }
 
@@ -1611,11 +1665,11 @@
         case tier3::Outcome::Exception: std::rethrow_exception(std::exchange(region_exception_, nullptr));
         case tier3::Outcome::Return: throw std::logic_error("tier 3: the first activation returned a value");
         }
-        const auto frame = frames_.back();
         // What each block did feeds only the cache's statistics
         // (TierCache::add_region_events and add_native_events), which drops it
         // when it records none: no plan is read and no map node is made then.
-        if (tier_->options().record_statistics) {
+        if (tier_->options().record_statistics && !frames_.empty()) {
+            const auto frame = frames_.back();
             auto& ended = block_plan(frame.function, frame.block);
             ++(deoptimized ? ended.region_deopts : ended.region_leaves);
             if (deoptimized) ++native_deopts_[{frame.function, frame.block}];

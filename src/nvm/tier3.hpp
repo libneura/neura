@@ -228,6 +228,8 @@ enum class Op : std::uint8_t {
     // (Context::host_ready), else 0. Pure: it does not change during a run.
     // The code of a host exit starts with a Branch on it, before anything of
     // its block commits, and its 0 side is the Deopt a host exit always was.
+    // `imm` one past the imports asks the same for the scheduler operations a
+    // Helper makes (tier2::scheduler_step).
     HostReady,
     // The heap cells of an inlined frame (Variant::Tasks), as push_frame and
     // a return account for them. FrameEnter stands in the call block before
@@ -1290,7 +1292,8 @@ struct Context {
     std::uint8_t probe_failed = 0;
     // By import of the image: 1 when this run serves the import's requests
     // from inside native code (Op::HostReady), 0 when they leave as events.
-    // One byte per import, the run's own, set before the run starts.
+    // One byte per import, the run's own, set before the run starts, and one
+    // more for the scheduler operations of tier2::scheduler_step.
     const std::uint8_t* host_ready = nullptr;
 };
 

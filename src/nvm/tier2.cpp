@@ -831,6 +831,13 @@ private:
             return host_request(exit);
 #endif
         }
+        if (exit.kind == nvr::ExitKind::Scheduler) {
+#ifdef NEURA_WASM_RUNTIME
+            return false;
+#else
+            return scheduler_step(image_, function_, exit);
+#endif
+        }
         return exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::Return ||
                exit.kind == nvr::ExitKind::State;
     }
@@ -854,9 +861,12 @@ private:
     // edge of the program.
     bool stub(std::uint32_t local) const { return program_ && forms_[local].kind == BlockForm::Kind::None; }
 
-    // A state operation a program runs as a Helper: one that is not inline.
+    // An operation a program runs as a Helper: a state operation that is not
+    // inline, or a scheduler operation the program takes.
     bool helper(const nvr::Exit& exit) const {
-        return program_ && !checkable_ && exit.kind == nvr::ExitKind::State && !inline_state_operation(exit);
+        if (!program_ || checkable_) return false;
+        return exit.kind == nvr::ExitKind::Scheduler ||
+               (exit.kind == nvr::ExitKind::State && !inline_state_operation(exit));
     }
 
     // An exit after which the program goes on at its resume block in this
@@ -884,7 +894,8 @@ private:
                 // the next block, even when the program follows the resume.
                 const bool charges_steps = exit.kind == nvr::ExitKind::State &&
                     (exit.operation == nvr::StateOp::Kernel || exit.operation == nvr::StateOp::AppendRun);
-                const bool leaves = exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::Host;
+                const bool leaves = exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::Host ||
+                                    exit.kind == nvr::ExitKind::Scheduler;
                 if (!resumes || (edge(local, exit) && !leaves && !charges_steps)) continue;
                 if (in_region(exit.resume)) entry[local_.at(exit.resume)] = 1;
                 if (exit.kind == nvr::ExitKind::Host && in_region(exit.error_resume)) {
@@ -907,7 +918,10 @@ private:
                     continue;
                 }
                 const auto& exit = exits[next++];
-                if (!edge(local, exit) || exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::Host) continue;
+                if (!edge(local, exit) || exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::Host ||
+                    exit.kind == nvr::ExitKind::Scheduler) {
+                    continue;
+                }
                 const auto target = local_.at(exit.resume);
                 if (state[target] == 1) {
                     head[target] = 1;
@@ -972,7 +986,8 @@ private:
                     if (slot < count) carried[slot / 64] &= ~bit(slot);
                 };
                 for (const auto& assignment : exit->assignments) kill(assignment.slot);
-                if ((exit->kind == nvr::ExitKind::Call || exit->kind == nvr::ExitKind::State) &&
+                if ((exit->kind == nvr::ExitKind::Call || exit->kind == nvr::ExitKind::State ||
+                     exit->kind == nvr::ExitKind::Scheduler) &&
                     exit->result_slot != none) {
                     const auto results = result_slot_count(image_, *exit);
                     for (std::uint32_t i = 0; i < results; ++i) kill(exit->result_slot + i);
@@ -1579,14 +1594,15 @@ private:
             emit(op);
             return;
         }
-        if (exit.kind == nvr::ExitKind::Host) {
+        if (exit.kind == nvr::ExitKind::Host || exit.kind == nvr::ExitKind::Scheduler) {
             // Nothing of the block has committed: a run that does not serve
-            // the request in place goes on as before (tier 1 runs the block).
+            // the request or make the scheduler operation in place goes on as
+            // before (tier 1 runs the block).
             const auto here = static_cast<std::uint32_t>(region_.code.size());
             Op ready;
             ready.code = Code::HostReady;
             ready.block = image_block;
-            ready.index = exit.target;
+            ready.index = exit.kind == nvr::ExitKind::Host ? exit.target : scheduler_ready(image_);
             ready.other = here + 1;
             ready.target = here + 2;
             emit(ready);
@@ -1793,6 +1809,27 @@ private:
 
 } // namespace
 
+bool scheduler_step(const nvr::Image& image, const nvr::Function& function, const nvr::Exit& exit) {
+    using Op = nvr::SchedulerOp;
+    if (exit.kind != nvr::ExitKind::Scheduler) return false;
+    if (exit.result_slot != nvr::absent && exit.result_slot >= function.frame_types.size()) return false;
+    switch (exit.scheduler) {
+    case Op::ScopeEnter:
+        if (!exit.arguments.empty()) return false;  // a step budget
+        break;
+    case Op::Spawn: break;
+    case Op::ScopeExit:
+    case Op::ScopeIsCancelled:
+    case Op::ScopeSetDeadline: return true;
+    default: return false;
+    }
+    return std::ranges::none_of(exit.assignments, [&](const nvr::Assignment& assignment) {
+        return nvr::is_reference(image.types[function.frame_types[assignment.slot]].kind);
+    });
+}
+
+std::uint32_t scheduler_ready(const nvr::Image& image) { return static_cast<std::uint32_t>(image.imports.size()); }
+
 bool inline_state_operation(const nvr::Exit& exit) {
     if (nvr::extended_reference_state(exit)) return false;
     switch (exit.operation) {
@@ -1992,7 +2029,12 @@ std::string describe(const Region& region) {
             break;
         case Code::Dispatch: out << " r" << op.a << " table " << op.index << " block " << op.block; break;
         case Code::Helper:
-            out << " op" << static_cast<int>(region.exits[op.index]->operation) << " -> "
+            if (const auto& exit = *region.exits[op.index]; exit.kind == nvr::ExitKind::Scheduler) {
+                out << " scheduler op" << static_cast<int>(exit.scheduler);
+            } else {
+                out << " op" << static_cast<int>(exit.operation);
+            }
+            out << " -> "
                 << (op.dst == none ? std::string("none") : "r" + std::to_string(op.dst)) << " block " << op.block
                 << " resume at " << op.target;
             break;

@@ -134,7 +134,8 @@ enum class Code : std::uint8_t {
     Helper,
     // Function programs only: pc = target when this run serves requests of
     // import `index` in place, other when it does not. The first op of a host
-    // exit's code, before anything of the block commits; `other` holds a
+    // exit's code, and of a scheduler operation's that a Helper makes
+    // (scheduler_step; `index` is then scheduler_ready), before anything of the block commits; `other` holds a
     // Deopt, so a run that does not is as it was without the pair. Only
     // native code serves requests (tier 3): the region interpreter always
     // goes to `other`. Never fails.
@@ -283,6 +284,21 @@ struct Region {
 // the length and version reads of such a collection; the operations that
 // allocate, append or remove on one are not (a program runs them as helpers).
 bool inline_state_operation(const nvr::Exit& exit);
+
+// Whether `exit` of `function` is a scheduler operation that a function
+// program can make itself, as a Helper, in a run that allows it (HostReady,
+// index scheduler_ready): entering a scope without a step budget, leaving
+// one, a spawn, a scope's deadline and the question whether a scope is
+// cancelled. None of them waits, but for a scope exit with children running,
+// which ends native code. Every other one is the scheduler's own. One that
+// takes heap cells can collect before the exit's assignments are made, with
+// the slots' old values as roots: it stays outside when it assigns a
+// reference, since a Helper runs after the assignments.
+bool scheduler_step(const nvr::Image& image, const nvr::Function& function, const nvr::Exit& exit);
+
+// The index of a HostReady that asks for scheduler operations: the one after
+// the image's imports.
+std::uint32_t scheduler_ready(const nvr::Image& image);
 
 // How tier 1 runs a block, as region formation needs it.
 struct BlockForm {

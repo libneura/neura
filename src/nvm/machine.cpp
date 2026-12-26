@@ -4658,7 +4658,7 @@ private:
         // order, and marking has no other effect, so only memory locality
         // depends on the order.
 
-        // Tracing cannot create a storage alias or scheduler. Select the
+        // Tracing cannot create a storage alias, channel or guard. Select the
         // visitor once, after the common root scan; all use the same edges.
 #ifndef NEURA_WASM_RUNTIME
         if (in_pages) {
@@ -4672,7 +4672,10 @@ private:
             return rows;
         }
 #endif
-        if (!scheduler_ && !heap_.has_storage_aliases()) {
+        // The root scan still visits every task. Only channels and guards
+        // add edges from heap objects back into scheduler storage.
+        const bool scheduler_edges = scheduler_ && (!scheduler_->channels.empty() || !scheduler_->guards.empty());
+        if (!scheduler_edges && !heap_.has_storage_aliases()) {
             const PlainMark mark_child{*this};
             while (!mark_work_.empty()) {
                 const auto item = mark_work_.back();

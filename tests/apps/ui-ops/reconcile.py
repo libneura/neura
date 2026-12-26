@@ -93,6 +93,40 @@ let pair = html(first: ui.View, second: ui.View) {
     <div>{first}{second}</div>
 };
 
+let once = html(on_press: func(ui.ClickEvent) -> void) {
+    <button on:click(once)={on_press}>x</button>
+};
+
+// A withheld plan consumes IDs but cannot publish its listeners. A fresh
+// mount can therefore start at any ID, even after a reset.
+const check_listeners = func {
+    last r = new testing.Reconciler();
+    last callback = new func(event: ui.ClickEvent) {};
+    last pending = r.prepare(tap(callback));
+    if (pending.diagnostic != nil || r.handler_count() != 0 || r.deliver<ui.ClickEvent>(1, clicked[0])) {
+        trap_with_message("a pending listener escaped");
+    }
+    r.accept(r.prepare(pair(once(callback), tap(callback))));
+    if (r.handler_count() != 2 || r.deliver<ui.ClickEvent>(0, clicked[0]) ||
+        r.deliver<ui.ClickEvent>(1, clicked[0]) || r.deliver<ui.ClickEvent>(18446744073709551615, clicked[0]) ||
+        r.deliver<ui.InputEvent>(2, typed_in[0]) || !r.deliver<ui.ClickEvent>(2, clicked[0]) ||
+        r.deliver<ui.ClickEvent>(2, clicked[0]) || r.handler_count() != 1 || !r.deliver<ui.ClickEvent>(3, clicked[0])) {
+        trap_with_message("wrong listener on mount");
+    }
+    r.accept(r.prepare(pair(once(callback), tap(callback))));
+    if (r.handler_count() != 1 || r.deliver<ui.ClickEvent>(2, clicked[0]) || !r.deliver<ui.ClickEvent>(3, clicked[0])) {
+        trap_with_message("reconciliation lost the once flag");
+    }
+    r.reset();
+    if (r.handler_count() != 0 || r.deliver<ui.ClickEvent>(3, clicked[0])) {
+        trap_with_message("reset left a listener");
+    }
+    r.accept(r.prepare(tap(callback)));
+    if (r.handler_count() != 1 || !r.deliver<ui.ClickEvent>(4, clicked[0])) {
+        trap_with_message("wrong listener on remount");
+    }
+};
+
 let page = html(names: string[], title: string?, busy: bool, child: ui.View, wide: bool,
                 draft: string, handler: func(ui.ClickEvent) -> void, cancel: bool) {
     <section title={title} aria-busy={busy}>
@@ -257,6 +291,7 @@ let App = module:program.Entry (
     export let main = func(args: string[]) -> program.ExitCode {
         scenario("reconciler: mount, keyed update, equal commit and replacement");
         take_events();
+        check_listeners();
         last r = new testing.Reconciler();
         show(r, "mount", page(["a", "b", "c"], "Stock", false, badge("new"), true, "x",
                               record_, false));

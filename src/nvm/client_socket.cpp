@@ -332,14 +332,13 @@ void Candidates::resolved(const addrinfo* addresses) { next_ = addresses; }
 Candidates::Step Candidates::attempt() {
     const auto* entry = std::exchange(next_, next_->ai_next);
     if (allowed_address_) {
-        char numeric[INET6_ADDRSTRLEN];
         const void* address = nullptr;
         if (entry->ai_family == AF_INET && entry->ai_addrlen >= sizeof(sockaddr_in)) {
             address = &reinterpret_cast<const sockaddr_in*>(entry->ai_addr)->sin_addr;
         } else if (entry->ai_family == AF_INET6 && entry->ai_addrlen >= sizeof(sockaddr_in6)) {
             address = &reinterpret_cast<const sockaddr_in6*>(entry->ai_addr)->sin6_addr;
         }
-        if (!address || !::inet_ntop(entry->ai_family, address, numeric, sizeof numeric) || !allowed_address_(numeric)) {
+        if (!address || !allowed_address_(entry->ai_family, static_cast<const unsigned char*>(address))) {
             rejected_address_ = true;
             return Step::Failed;
         }

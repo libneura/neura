@@ -1,0 +1,29 @@
+import Std.Collections.Lists as lists;
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let StridedDependent = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last length = result.value_or<int32>(int32s.parse(args[0]), 0);
+        last start = result.value_or<int32>(int32s.parse(args[1]), 0);
+        last stride = result.value_or<int32>(int32s.parse(args[2]), 1);
+        last bound = result.value_or<int32>(int32s.parse(args[3]), 0);
+        last values = lists.filled<uint8>(length, 0);
+        let position = start as int64;
+        // Every iteration also carries an observable sum.
+        let total: int64 = 0;
+        while (position <= (bound as int64)) {
+            values[position as int32] = 173;
+            total += position;
+            position += stride as int64;
+        }
+        let checksum: int64 = total;
+        for (let i = 0; i < length; i++) {
+            checksum = (checksum * 31 + (values[i] as int64)) % 4194301;
+        }
+        console.println("{} {}", position, checksum);
+        return program.ExitCode.Ok;
+    };
+);

@@ -2407,11 +2407,12 @@ def test_in_process_config(args, image):
     # absent, refused and invalid values in turn answer as a worker of its own.
     options = ["--config", "long=" + "l" * 5000, "--config", "short=s", "--config", "empty=",
                "--config", "both=file", "--config", "sql_like=visible", "--config-env-prefix", "NEURA_TEST_",
-               "--no-startup-check"]
+               "--config", "cleared=file", "--no-startup-check"]
     env = os.environb | {b"NEURA_TEST_from_env": b"e" * 300, b"NEURA_TEST_both": b"environment",
-                         b"NEURA_TEST_latin": b"caf\xe9 secret", b"NEURA_TEST_auth.staff.token": b"test-only-environment-value"}
+                         b"NEURA_TEST_latin": b"caf\xe9 secret", b"NEURA_TEST_auth.staff.token": b"test-only-environment-value",
+                         b"NEURA_TEST_sql.main.url": b"hidden", b"NEURA_TEST_cleared": b""}
     keys = ["long", "short", "missing", "long", "auth.staff.token", "from_env", "empty", "long", "latin", "both",
-            "sessions.origin", "sql_like"]
+            "sessions.origin", "sql_like", "sql.main.url", "cleared"]
 
     def ask(host, key):
         status, _, body = request(host.port, "GET", "/config?" + key)
@@ -2423,7 +2424,9 @@ def test_in_process_config(args, image):
     finally:
         alone.stop()
     check(expected["long"] == (200, b"l" * 5000) and expected["both"] == (200, b"environment"), f"values: {expected}")
-    check(all(expected[key][0] == 404 for key in ("missing", "auth.staff.token", "sessions.origin")), "absent values")
+    check(all(expected[key][0] == 404 for key in ("missing", "auth.staff.token", "sessions.origin",
+                                                      "sql.main.url")), f"absent values: {expected}")
+    check(expected["cleared"] == (200, b""), f"an empty variable, not the file's value: {expected['cleared']}")
     host = Host(args, image, "--isolation=in-process", "--max-workers", "1", "--max-client-workers", "1", *options,
                 env=env)
     try:

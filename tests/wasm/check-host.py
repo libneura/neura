@@ -51,6 +51,7 @@ def make_fixtures(neura, wasm, work):
         'overflow': ROOT / 'tests/backend/traps/overflow.nra',
         'clock': HERE / 'clock.nra',
         'roots': HERE / 'roots.nra',
+        'taskRoots': HERE / 'task-roots.nra',
         'guardedSlot': HERE / 'guarded-slot.nvra',
         'stateBounds': HERE / 'state-bounds.nra',
         'regions': ROOT / 'tests/backend/programs/array-regions.nra',

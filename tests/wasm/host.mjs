@@ -163,6 +163,7 @@ async function main() {
         ['appendLimit', appends, { checkAppends: true, maxSteps: 119n }],
         ['sha256', sha256, { args: ['6000'] }], ['sorting', sorting, { args: ['600'] }], ['kernelState', state, {}],
         ['floats', floats, {}], ['roots', await read('roots.nvr'), {}],
+        ['taskRoots', await read('taskRoots.nvr'), {}],
     ]) {
         const kernelBoundaries = ['sha256', 'sorting', 'kernelState'].includes(name) ? new Map() : null;
         for (const [tier, budget, idle] of [[0, 1, false], [1, 17, true], [2, 1, false], [2, 17, true], [2, 4096, true]]) {

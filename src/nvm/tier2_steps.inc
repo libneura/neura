@@ -919,6 +919,42 @@
                 // operation, whose fault is the run's trap here, the block
                 // having been charged; the result slot; the resume block.
                 const auto& exit = *program->exits[op.index];
+#ifdef NEURA_WASM_RUNTIME
+                // A single-word list append needs no argument buffer or
+                // step flush if it cannot collect, grow, widen or fault.
+                if (exit.operation == nvr::StateOp::AppendElement && op.width == 2 && op.dst == nvr::absent &&
+                    live_cells_ < next_collection_) {
+                    const auto item = heap_.find(reg(program->operands[op.other]));
+                    const auto type = exit.arguments[0].type;
+                    if (item && heap_.kind(item) == EntryKind::List && heap_.type(item) == type &&
+                        !heap_.in_region(item) && !components_of(type) &&
+                        heap_.try_append_in_place(item, reg(program->operands[op.other + 1]))) {
+                        add_live_cells(1);
+                        ++done;
+                        ++blocks;
+                        ++region_counts_.helpers;
+                        pc = op.target;
+                        break;
+                    }
+                }
+                // An object starts with no initialized fields. Charge the
+                // step before the allocator can request more storage.
+                if (exit.operation == nvr::StateOp::AllocateObject && op.dst != nvr::absent) {
+                    const auto fields = image_.layouts[exit.immediate].fields.size();
+                    const auto cells = Heap::object_cells(fields);
+                    if (allocates_quietly(cells)) {
+                        frames_.back().block = op.block;
+                        ++done;
+                        ++blocks;
+                        flush();
+                        slots[op.dst] = insert_allocation(heap_.create_object(exit.immediate, fields), cells);
+                        init[op.dst] = 1;
+                        ++region_counts_.helpers;
+                        pc = op.target;
+                        break;
+                    }
+                }
+#endif
                 auto& arguments = region_arguments_;
                 arguments.clear();
                 for (unsigned i = 0; i < op.width; ++i) arguments.push_back(reg(program->operands[op.other + i]));

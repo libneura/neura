@@ -598,6 +598,17 @@ public:
         return ref.entry_->kind == EntryKind::List ? list(ref).version : 0;
     }
 
+#ifdef NEURA_WASM_RUNTIME
+    // A scalar append that cannot allocate. The caller has checked the
+    // list type and cell budget. A miss leaves even the version unchanged.
+    bool try_append_in_place(Ref ref, std::uint64_t bits) {
+        const auto& item = list(ref);
+        if (item.array.head.count >= item.capacity || !fits(bits, item.array.head.storage)) return false;
+        append(ref, bits);
+        return true;
+    }
+#endif
+
     // Adds an element at the end. The executor has already made room for
     // the cell (a safepoint) and counts it.
     void append(Ref ref, std::uint64_t bits) {

@@ -53,6 +53,7 @@ def make_fixtures(neura, wasm, work):
         'roots': HERE / 'roots.nra',
         'taskRoots': HERE / 'task-roots.nra',
         'textSnapshot': HERE / 'text-snapshot.nra',
+        'listObjects': HERE / 'list-objects.nra',
         'guardedSlot': HERE / 'guarded-slot.nvra',
         'stateBounds': HERE / 'state-bounds.nra',
         'regions': ROOT / 'tests/backend/programs/array-regions.nra',
@@ -79,6 +80,7 @@ def make_fixtures(neura, wasm, work):
             oracles[name] = native_oracle(neura, image)
     oracles['stepLimit'] = native_oracle(neura, work / 'regions.nvr', options=('--max-steps', '11'))
     oracles['appendLimit'] = native_oracle(neura, work / 'appendRuns.nvr', options=('--max-steps', '119'))
+    oracles['listLimit'] = native_oracle(neura, work / 'listObjects.nvr', options=('--max-steps', '16403'))
     # The image of tests/lift/portable.cmake, built natively; nvm.wasm must lift every hint of it.
     subprocess.run([neura, 'build', ROOT / 'tests/lift/portable/graphs.nra', '-o', work / 'portable.nvr'], cwd=ROOT,
                    check=True, timeout=60)

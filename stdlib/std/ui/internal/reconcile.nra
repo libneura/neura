@@ -1853,13 +1853,15 @@ export let Reconcile = module (
                 view.owner = instance;
                 view.pass = mounted_pass;
                 root_view = view;
-                last old = (holder.old as VNode).group as build.Items;
+                last before = ((holder.old as VNode).group as build.Items).ordered;
                 last group = holder.group as build.Items;
-                for (let i = 0; i < group.ordered.length; i++) {
-                    last prior = old.ordered[i].slot as ui.View;
+                last after = group.ordered;
+                last count = after.length;
+                for (let i = 0; i < count; i++) {
+                    last prior = before[i].slot as ui.View;
                     prior.owner = nil;
                     prior.pass = 0;
-                    last item = group.ordered[i];
+                    last item = after[i];
                     last slot = item.slot as ui.View;
                     // prepare_order proved that every item directly holds
                     // a different child. Save its position in this pass.

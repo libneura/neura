@@ -1751,6 +1751,7 @@ class FetchOperation {
 #else
         PosixWait wait{{}, [state = operation->state_] { return state->interest(); }};
         wait.exclusive = true;
+        wait.opens_descriptors = true;
         return wait;
 #endif
     }

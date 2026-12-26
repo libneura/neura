@@ -1434,9 +1434,11 @@ void waits_for_several() {
     };
     Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
         std::string seen;
-        if (head.target == "/any") {
+        if (head.target == "/any" || head.target == "/fresh") {
+            // The hint that a descriptor is new is wrong from the second wait on, and may be from the first.
+            const bool fresh = head.target == "/fresh";
             std::vector<DescriptorWait> waits;
-            for (const auto& event : events) waits.push_back({event.get(), POLLIN});
+            for (const auto& event : events) waits.push_back({event.get(), POLLIN, fresh});
             const auto end = ConnectionClock::now() + 10s;
             while (seen.size() < events.size() && ConnectionClock::now() < end) {
                 check(any(waits, 10s) == Waited::Ready, "a wait for several descriptors timed out");
@@ -1467,6 +1469,8 @@ void waits_for_several() {
             const Event open;
             const std::array waits{DescriptorWait{open.get(), POLLIN}, DescriptorWait{1 << 20, POLLIN}};
             check(any(waits, 5s) == Waited::NotHere, "a wait for several with no descriptor");
+            const std::array fresh{DescriptorWait{open.get(), POLLIN, true}, DescriptorWait{1 << 20, POLLIN, true}};
+            check(any(fresh, 5s) == Waited::NotHere, "a wait for several new ones with no descriptor");
             open.add();
             check(wait_for(open.get(), POLLIN, 5s), "a descriptor whose wait had failed");
         } else if (head.target == "/thread") {
@@ -1477,16 +1481,18 @@ void waits_for_several() {
     });
     const Client client(server.port());
     const Client other(server.port());
-    client.send(get("/any") + get("/after"));
-    std::string expected = "/any";
-    for (const int next : {4, 0, 5, 1, 3, 2}) {
-        const auto before = woken.load();
-        events[static_cast<std::size_t>(next)].add();
-        server.wait_until([&](const auto&) { return woken > before; }, "an event did not end the wait");
-        other.ask("/other", "beside a wait for several");
-        expected += std::to_string(next);
+    for (const std::string target : {"/any", "/fresh"}) {
+        client.send(get(target) + get("/after"));
+        std::string expected = target;
+        for (const int next : {4, 0, 5, 1, 3, 2}) {
+            const auto before = woken.load();
+            events[static_cast<std::size_t>(next)].add();
+            server.wait_until([&](const auto&) { return woken > before; }, "an event did not end the wait");
+            other.ask("/other", "beside a wait for several");
+            expected += std::to_string(next);
+        }
+        client.expect(ok(expected) + ok("/after"), "a wait for several");
     }
-    client.expect(ok(expected) + ok("/after"), "a wait for several");
     check(server.stats().handed_over == 0, "a wait for several gave its loop away");
     for (int round = 0; round < 5; ++round) {
         for (const char* target : {"/late", "/stale", "/closed", "/other"}) client.ask(target, "waits for several");

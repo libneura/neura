@@ -517,6 +517,23 @@ bool fold_values(Function& f, const Cfg& cfg, Counts& counts) {
             case Op::Lift: {
                 const auto arity_a = in.operands[0];
                 const auto arity_b = in.operands[1];
+                // In binary32 and binary64, both operations round the
+                // exact same value (even a subnormal or a signed zero),
+                // overflow at the same point and canonicalize every NaN.
+                // Keeping one input also avoids loading the multiplier.
+                if (float_default && in.lifted.op == lift::Opcode::FloatMultiply &&
+                    arity_a != none && arity_b != none && is_const(f, arity_a) != is_const(f, arity_b)) {
+                    const bool left = is_const(f, arity_a);
+                    const auto factor = f.insts[left ? arity_a : arity_b].imm;
+                    if ((in.lifted.format == lift::FloatType::Binary64 && factor == 0x4000000000000000ULL) ||
+                        (in.lifted.format == lift::FloatType::Binary32 && factor == 0x40000000U)) {
+                        in.lifted.op = lift::Opcode::FloatAdd;
+                        in.operands[left ? 0 : 1] = left ? arity_b : arity_a;
+                        ++counts["fold.double"];
+                        changed = true;
+                        break;
+                    }
+                }
                 if (arity_a != none && arity_b != none && is_const(f, arity_a) && !is_const(f, arity_b) && commute(in)) {
                     // The code generator takes the second operand as an
                     // immediate, and value numbering sees one order.

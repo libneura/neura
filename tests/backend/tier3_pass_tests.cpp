@@ -634,6 +634,35 @@ NEURA_TEST(tier3, an_op_whose_constant_only_resembles_one_that_changes_nothing_s
     }
 }
 
+NEURA_TEST(tier3, a_float_times_two_only_doubles_for_an_exact_factor) {
+    if (!lift::float_environment_is_default()) return;
+    for (const bool wide : {false, true}) {
+        lift::Instruction li;
+        li.op = Opcode::FloatMultiply;
+        li.width = wide ? 64 : 32;
+        li.format = wide ? lift::FloatType::Binary64 : lift::FloatType::Binary32;
+        Straight s(1, li.width);
+        auto& ir = s.ir;
+        const auto x = s.entry.slot[0];
+        const auto factor = wide ? 0x4000000000000000ULL : 0x40000000ULL;
+        const auto two = ir.konst(s.body, factor);
+        const auto near = ir.konst(s.body, factor + 1);
+        const auto left = ir.lifted(s.body, li, two, x, li.width);
+        const auto right = ir.lifted(s.body, li, x, two, li.width);
+        const auto other = ir.lifted(s.body, li, x, near, li.width);
+        ir.f.slot_types[0] = {wide ? t3::Type::F64 : t3::Type::F32, li.width};
+        for (const auto id : {x, two, near, left, right, other}) ir.f.insts[id].type = ir.f.slot_types[0];
+        end_straight(s);
+        d3::simplify(ir.f, ir.counts);
+        for (const auto id : {left, right}) {
+            const auto& in = ir.f.insts[id];
+            check(in.lifted.op == Opcode::FloatAdd && in.operands[0] == x && in.operands[1] == x,
+                  "doubling uses the same value twice");
+        }
+        check(ir.f.insts[other].lifted.op == Opcode::FloatMultiply, "the next value above two still multiplies");
+    }
+}
+
 NEURA_TEST(tier3, a_float_op_on_constants_folds_in_the_default_environment_and_not_in_another) {
     const auto build = [](std::unique_ptr<Straight>& s, std::uint32_t& add_id) {
         s = std::make_unique<Straight>(2, 32);

@@ -84,6 +84,8 @@ let Tier3Floats = module:program.Entry (
         let cells = lists.filled<float64>(4, 0.0);
         for (let round = 0; round < rounds; round = round + 1) {
             for (let i = 0; i < values.length; i = i + 1) {
+                last x = values[i];
+                console.println("twice {:x} {:x}", (2.0 * x).to_bits(), (x * 2.0).to_bits());
                 for (let j = 0; j < values.length; j = j + 1) {
                     let a = values[i];
                     let b = values[j];
@@ -149,6 +151,9 @@ let Tier3Floats = module:program.Entry (
         let cells = lists.filled<float32>(4, 0.0 as float32);
         for (let round = 0; round < rounds; round = round + 1) {
             for (let i = 0; i < values.length; i = i + 1) {
+                last x = values[i];
+                last two = 2.0 as float32;
+                console.println("twice {:x} {:x}", (two * x).to_bits(), (x * two).to_bits());
                 for (let j = 0; j < values.length; j = j + 1) {
                     let a = values[i];
                     let b = values[j];

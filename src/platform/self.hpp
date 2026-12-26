@@ -22,6 +22,9 @@ process_id current_process_id() noexcept;
 // forgets the remembered value in every child that gets a copy of the memory,
 // also in one that a raw clone() makes, for which libc runs no pthread_atfork
 // handler. Where it cannot, this is current_process_id(). Takes no lock.
+// A child that shares the memory (vfork(), CLONE_VM) is not told apart and
+// must not call this, as its parent would then have the child's identifier;
+// none of our code runs in such a child.
 process_id remembered_process_id() noexcept;
 
 // The real path of the running executable, with links resolved: on Windows

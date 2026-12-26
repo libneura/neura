@@ -47,7 +47,11 @@ Remembered& remembered_page() noexcept {
     auto* made = &cannot_remember;
     void* memory = ::mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (memory != MAP_FAILED) {
-        if (::madvise(memory, size, MADV_WIPEONFORK) == 0) made = new (memory) Remembered(0);
+        // An emulator may accept every advice and follow none. One that
+        // accepts an advice that does not exist is not believed.
+        constexpr int no_advice = -1;
+        if (::madvise(memory, size, no_advice) != 0 && ::madvise(memory, size, MADV_WIPEONFORK) == 0)
+            made = new (memory) Remembered(0);
         else ::munmap(memory, size);
     }
     Remembered* other = nullptr;

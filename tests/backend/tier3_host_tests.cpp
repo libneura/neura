@@ -10,9 +10,12 @@
 
 #include "backend/converter.hpp"
 #include "cli/source_loader.hpp"
+#include "nvm/app_services.hpp"
 #include "nvm/providers.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
+#include "nvm/trace.hpp"
+#include "nvm/trace_file.hpp"
 
 #include <atomic>
 #include <cfenv>
@@ -863,6 +866,104 @@ NEURA_TEST(tier3, a_reused_execution_leaves_nothing_of_a_request_in_the_next) {
     }
     check(kept >= 5, "runs go on from the execution of another: " + std::to_string(kept));
     if (native_runs()) check(bench.served() != before, "requests are served in place");
+}
+
+// neura.app.config writes its answer over the kept one. Against a service that
+// builds every answer anew, the program sees the same: also in an answer it
+// still holds when it asks again, and after a value that was longer.
+NEURA_TEST(tier3, configuration_lookups_write_over_nothing_the_program_holds) {
+    struct Exchange final : nvm::ServerExchange {
+        explicit Exchange(std::vector<HostRequest>& requests) : requests(requests) {}
+        std::optional<nvm::ServerRequest> next() override { return std::nullopt; }
+        std::uint32_t read_body(std::size_t, std::string&) override { return 0; }
+        std::uint32_t respond(std::uint32_t, const nvm::HeaderPairs&, std::string_view, bool) override { return 0; }
+        std::uint32_t write_body(std::string_view) override { return 0; }
+        std::uint32_t close_body() override { return 0; }
+        std::optional<std::string> config(std::string_view key) override {
+            std::string value;
+            if (!config_into(key, value)) return std::nullopt;
+            return value;
+        }
+        // As the server host does, straight into the kept text; without a
+        // value it leaves something there, which must not reach the program.
+        bool config_into(std::string_view key, std::string& value) override {
+            const auto at = requests.size();
+            requests.push_back({});
+            requests.back().arguments = {text(std::string(key))};
+            if (key == "long") value.assign(length, 'l');
+            else if (key == "short") value = "s";
+            else if (key == "empty") value.clear();
+            else if (key == "latin") value = "caf\xc3\xa9\xff";
+            // As an environment variable that is set again between two lookups.
+            else if (key == "changing") value = "now " + std::to_string(at);
+            else {
+                value = "a value the host refused";
+                return false;
+            }
+            return true;
+        }
+        std::uint32_t session(nvm::SessionOperation, std::string_view, std::string_view, std::string&) override { return 0; }
+        void log(std::uint32_t, std::string_view, const nvm::HeaderPairs&) override {}
+        std::uint32_t metric(std::string_view, std::uint32_t, std::int64_t) override { return 0; }
+        std::vector<HostRequest>& requests;
+        std::size_t length = 40;
+    };
+    for (const bool granted : {true, false}) {
+        Bench bench(native_host(environment, true, "config.nra"));
+        Exchange exchange(bench.host.requests);
+        nvm::ApplicationServices services(&exchange, false, granted);
+        nvm::HostRegistry provided;
+        services.register_all(provided);
+        auto* over = provided.find("neura.app.config", 1);
+        check(over->in_place(), "the lookup is served in place");
+        nvm::FunctionService anew(over->signature(), [&](const HostRequest& request) {
+            if (!granted) return HostCompletion::failed(word(nvm::host_error::capability_denied));
+            auto value = exchange.config(request.arguments.at(0).bytes);
+            if (value && !nvr::valid_utf8(*value)) return HostCompletion::failed(word(nvm::host_error::invalid_input));
+            HostValue answer;
+            answer.elements = {word(value ? 1 : 0), text(value.value_or(""))};
+            return HostCompletion::ok(std::move(answer));
+        });
+        anew.set_in_place(true);
+        bench.host.registry.add(*over);
+        bench.warm();
+        nvm::ReusableRunner runner;
+        const Runner reuse = [&](const nvr::Image& image, const nvm::Bindings& bindings, std::span<const std::string>,
+                                 const nvm::RunLimits& limits) { return runner.run(image, bindings, limits); };
+        const Adjust roomy = [](nvm::RunLimits& limits) { limits.soft_heap_window = nvm::RunLimits{}.soft_heap_window; };
+        bench.rounds = 0;
+        const auto before = bench.served();
+        for (const std::size_t length : {40, 5'000, 0, 300'000, 17}) {
+            exchange.length = length;
+            const auto label = std::to_string(length) + " bytes" + (granted ? "" : ", no grant");
+            bench.host.registry.add(anew);
+            const auto expected = bench.compare(label + ", answers built anew");
+            const auto calm = bench.run(0, nullptr, false, roomy);
+            bench.host.requests.clear();
+            const auto trace = nvm::record(bench.image, nvm::bind(bench.image, bench.host.registry), {});
+            bench.host.registry.add(*over);
+            check_same(bench.compare(label), expected, label + ", written over");
+            for (int i = 0; i < 3; ++i) check_same(bench.run(2, &bench.native, true, roomy, reuse), calm, label + ", a reused execution");
+            bench.host.requests.clear();
+            const auto recorded = nvm::record(bench.image, nvm::bind(bench.image, bench.host.registry), {});
+            check_equal(nvm::write_trace(recorded), nvm::write_trace(trace), label + ", trace");
+            const auto replayed = nvm::replay(bench.image, recorded, {});
+            check(replayed.matches, label + ", replay: " + replayed.difference);
+            // Wherever a limit ends the run.
+            if (length != 40) continue;
+            for (std::uint64_t part = 1; part < 12; ++part) {
+                const Adjust steps = [&](nvm::RunLimits& limits) { limits.max_steps = expected.result.steps * part / 12; };
+                const Adjust cells = [&](nvm::RunLimits& limits) { limits.max_heap_cells = expected.result.peak_heap_cells * part / 12; };
+                for (const auto& [adjust, what] : {std::pair{steps, " steps"}, std::pair{cells, " cells"}}) {
+                    bench.host.registry.add(anew);
+                    const auto stopped = bench.run(0, nullptr, false, adjust);
+                    bench.host.registry.add(*over);
+                    check_same(bench.compare(label + what, adjust), stopped, label + ", part " + std::to_string(part) + what);
+                }
+            }
+        }
+        if (native_runs()) check(bench.served() != before, "lookups are served in place");
+    }
 }
 
 // What the storage of the requests holds is bounded by what has passed since

@@ -151,7 +151,9 @@ std::vector<unsigned> use_counts(const mir::Function& fn) {
 // New objects already have zero data words. A straight-line run that
 // initializes fields to zero needs only the corresponding initialized bits.
 // Do this before register allocation. Keep every CounterAdd, and reject a
-// check, branch, alias, merge or helper anywhere in the run.
+// check, branch, alias, merge or helper anywhere in the run. An allocation
+// in an inlined frame is eligible too: its slow path ends the activation
+// at the allocation's resume block, before the original field stores.
 void fold_zero_fields(const t3::Function& f, Lowered& l) {
 #ifdef NEURA_TEST_FRAME_HOOKS
     return;
@@ -177,7 +179,7 @@ void fold_zero_fields(const t3::Function& f, Lowered& l) {
         for (std::size_t n = 0; n < block.insts.size(); ++n) {
             const auto& alloc = block.insts[n];
             auto& made = l.steps[alloc.opcode];
-            if (made.kind != Kind::AllocObject || made.imm == 0 || made.imm > 31 || made.inlined || made.arguments != 0 ||
+            if (made.kind != Kind::AllocObject || made.imm == 0 || made.imm > 31 || made.arguments != 0 ||
                 alloc.defs.size() != 1) continue;
             const auto handle = alloc.defs[0].vreg.id;
             std::uint32_t ptr = t3::none, lookup_op = t3::none, mask = 0;
@@ -5498,22 +5500,22 @@ private:
             (t3::concurrent_variant(f_.variant) && step.b_value != 0)
                 ? (static_cast<std::uint64_t>(H::gc_dirty_flag_mask()) << 8)
                 : 0;
+        // Pairs of words up to the exact end of the object. It need only
+        // have eight-byte alignment. Nothing can see it until publication.
         // The flags of the fields it starts out with, folded stores or all.
         const auto set = step.arguments != 0 ? (std::uint64_t{1} << step.arguments) - 1 : step.b_value;
-        a_.mov_constant(t, ((set & 0xffff) << 16) | dirty_flag | (layout << 32));
-        a_.mov(S64, Mem::at(scratch, 0), t);
-        if (simm32(fields)) {
-            a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::count_offset())), imm32(fields));
-        } else {
-            a_.mov_constant(t, fields);
-            a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::count_offset())), t);
-        }
-        a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::identity_offset())), Imm32{0});
+        const auto header = ((set & 0xffff) << 16) | dirty_flag | (layout << 32);
+        const auto extra = set >> H::header_bits;
+        const auto x = x64::xmm15;
+        a_.movups(x, constant(header, fields));
+        a_.movups(Mem::at(scratch, 0), x);
         const auto flag_words = H::initialized_words(fields);
+        const auto cleared = flag_words + fields;
         if (step.arguments != 0) {
             // It has all its fields, which are scalars, from the start.
+            a_.mov(S64, Mem::at(scratch, displacement(H::identity_offset())), Imm32{0});
             if (flag_words != 0) {
-                a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset())), imm32(set >> H::header_bits));
+                a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset())), imm32(extra));
             }
             for (std::uint32_t i = 0; i < step.arguments; ++i) {
                 const auto& location = ia.uses.at(i);
@@ -5521,11 +5523,18 @@ private:
                 if (!in_register(location)) a_.mov(S64, t, memory(location));
                 a_.mov(S64, field, in_register(location) ? gpr(location) : t);
             }
+        } else if (cleared == 0) {
+            a_.mov(S64, Mem::at(scratch, displacement(H::identity_offset())), Imm32{0});
         } else {
-            for (std::uint64_t k = 0; k < flag_words + fields; ++k) {
-                a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset() + 8 * k)),
-                       imm32(k == 0 ? set >> H::header_bits : 0));
-            }
+            if (extra) a_.movups(x, constant(0, extra));
+            else a_.xorpd(x, x);
+            a_.movups(Mem::at(scratch, displacement(H::identity_offset())), x);
+            if (extra && cleared >= 3) a_.xorpd(x, x);
+            std::uint64_t k = 1;
+            for (; k + 1 < cleared; k += 2)
+                a_.movups(Mem::at(scratch, displacement(H::initialized_offset() + 8 * k)), x);
+            if (k < cleared)
+                a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset() + 8 * k)), Imm32{0});
         }
         if (ia.defs.size() == 2) a_.mov(S64, gpr(ia.defs[1]), scratch);
     }

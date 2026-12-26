@@ -276,9 +276,12 @@
 
     // R3: the block's step is in the context's counts; it is added to the
     // run's before the reference state operation runs, whose fault is the
-    // run's trap, the block having been charged.
-    static tier3::Status tier3_helper(tier3::Context* context, const nvr::Exit* exit, const std::uint64_t* arguments,
-                                      std::uint32_t count, std::uint64_t* result) {
+    // run's trap, the block having been charged. Native code calls it for every
+    // state operation it does not do itself, so its body is in the entry there
+    // (tier3_native_helper) and not one more call.
+    NEURA_HEAP_INLINE static tier3::Status tier3_helper(tier3::Context* context, const nvr::Exit* exit,
+                                                        const std::uint64_t* arguments, std::uint32_t count,
+                                                        std::uint64_t* result) {
         auto& self = tier3_self(context);
         self.tier3_flush(*context);
         if (exit->kind == nvr::ExitKind::Host) return tier3_host(context, *exit, arguments, count, result);

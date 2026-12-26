@@ -147,6 +147,8 @@ struct Step {
     bool ref_write = false;
     // LoadElement reads the data and storage directly from the entry.
     bool from_entry = false;
+    // StoreField: a prior check, store or the allocation itself sets the bit.
+    bool initialized = false;
     // Gather: one run of lanes for each use (gather_runs.hpp).
     std::vector<GatherRun> runs;
     // AllocObject, Append: the uses that are the helper's arguments (the

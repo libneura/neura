@@ -148,13 +148,15 @@ std::vector<unsigned> use_counts(const mir::Function& fn) {
     return uses;
 }
 
-// New objects already have zero data words. A straight-line run that
-// initializes fields to zero needs only the corresponding initialized bits.
+// Write a straight-line constructor's initialization bits with the header.
+// Fresh data words are zero, so the first zero stores can go away too.
+// Later field stores can use the new entry directly as a second result of
+// the allocation. Both the pool and the helper publish a live handle.
 // Do this before register allocation. Keep every CounterAdd, and reject a
 // check, branch, alias, merge or helper anywhere in the run. An allocation
 // in an inlined frame is eligible too: its slow path ends the activation
 // at the allocation's resume block, before the original field stores.
-void fold_zero_fields(const t3::Function& f, Lowered& l) {
+void fold_initial_fields(const t3::Function& f, Lowered& l) {
 #ifdef NEURA_TEST_FRAME_HOOKS
     return;
 #endif
@@ -172,15 +174,17 @@ void fold_zero_fields(const t3::Function& f, Lowered& l) {
     }
     std::vector<bool> omit(l.steps.size());
     for (std::size_t b = 0; b < fn.blocks.size(); ++b) {
-        const auto& block = fn.blocks[b];
+        auto& block = fn.blocks[b];
         for (std::size_t n = 0; n < block.insts.size(); ++n) {
-            const auto& alloc = block.insts[n];
+            auto& alloc = block.insts[n];
             auto& made = l.steps[alloc.opcode];
             if (made.kind != Kind::AllocObject || made.imm == 0 || made.imm > 31 || made.arguments != 0 ||
                 alloc.defs.size() != 1) continue;
             const auto handle = alloc.defs[0].vreg.id;
             std::uint32_t ptr = t3::none, lookup_op = t3::none, mask = 0;
             std::vector<std::uint32_t> folded_stores;
+            mir::Operand pointer;
+            std::uint32_t written = 0;
             std::size_t at = b, j = n + 1;
             for (unsigned k = 0; k < 96; ++k) {
                 const auto& here = fn.blocks[at];
@@ -198,18 +202,27 @@ void fold_zero_fields(const t3::Function& f, Lowered& l) {
                     i.uses[0].vreg.id == handle && i.defs.size() == 1) {
                     ptr = i.defs[0].vreg.id;
                     lookup_op = i.opcode;
+                    pointer = i.defs[0];
                 } else if (ptr != t3::none && s.kind == Kind::StoreField && i.uses.size() == 2 &&
-                           i.uses[0].vreg.id == ptr && zero[i.uses[1].vreg.id] && s.imm < made.imm &&
+                           i.uses[0].vreg.id == ptr && s.imm < made.imm &&
                            s.index == nvm::Heap::initialized_words(made.imm)) {
-                    mask |= 1U << s.imm;
-                    folded_stores.push_back(i.opcode);
+                    const auto bit = 1U << s.imm;
+                    mask |= bit;
+                    // A zero after a nonzero write still has to clear it.
+                    if ((written & bit) == 0 && zero[i.uses[1].vreg.id]) {
+                        folded_stores.push_back(i.opcode);
+                    } else {
+                        written |= bit;
+                        l.steps[i.opcode].initialized = true;
+                    }
                 } else break;
             }
             if (mask) {
-                if (std::getenv("NEURA_TIER_DUMP")) std::fprintf(stderr, "zero constructor f%u mask %u\n", f.function, mask);
+                if (std::getenv("NEURA_TIER_DUMP")) std::fprintf(stderr, "constructor f%u mask %u\n", f.function, mask);
                 made.b_value = mask;
                 for (const auto op : folded_stores) omit[op] = true;
-                if (lookup_op != t3::none && folded_stores.size() == uses[ptr]) omit[lookup_op] = true;
+                omit[lookup_op] = true;
+                if (folded_stores.size() != uses[ptr]) alloc.defs.push_back(pointer);
             }
         }
     }
@@ -4690,6 +4703,7 @@ private:
                 a_.alu(Alu::and_, S32, scratch, imm32(H::handle_page_mask()));
                 a_.mov(S64, t, Mem::at(t, static_cast<std::int32_t>(H::page_entries_offset())));
                 a_.mov(S64, t, Mem::at(t, scratch, 8));
+                if (ia.defs.size() == 2) a_.mov(S64, gpr(ia.defs[1]), t);
                 a_.mov(S16, Mem::at(t, displacement(H::header_flags_offset())), imm32(step.b_value & 0xffff));
                 if (const auto extra = step.b_value >> H::header_bits) {
                     a_.mov(S64, Mem::at(t, displacement(H::initialized_offset())), imm32(extra));
@@ -5050,7 +5064,9 @@ private:
                 dirty_row(e);
                 if (!probe_) mark_old_dirty(e);
             }
-            a_.alu(Alu::or_, S8, Mem::at(e, displacement(H::field_flag_offset(step.imm))), imm32(H::field_flag_mask(step.imm)));
+            if (!step.initialized) {
+                a_.alu(Alu::or_, S8, Mem::at(e, displacement(H::field_flag_offset(step.imm))), imm32(H::field_flag_mask(step.imm)));
+            }
             return;
         }
         case Kind::Select: {
@@ -8102,7 +8118,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
         std::uint64_t cost = 0;
         for (const auto& unit : units) {
             auto lowered = lower(function, unit, long_join_texts / static_cast<std::uint32_t>(units.size()));
-            fold_zero_fields(function, lowered);
+            fold_initial_fields(function, lowered);
             undo_on_overflow(function, lowered);
             mir::Allocation allocation;
             try {

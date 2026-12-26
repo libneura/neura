@@ -381,6 +381,7 @@ enum Flag : std::uint16_t {
     // A checked Lift that a test keeps beside the operation whose check the range analysis removed. It has
     // no other purpose than to fail: the process ends then (NEURA_TIER3_TEST_KEEP_CHECKS, test builds only).
     Kept = 512,
+    FieldInitialized = 1024, // StoreField: a dominating check or store proves the bit is already set.
 };
 
 struct Inst {

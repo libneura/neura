@@ -156,6 +156,8 @@ private:
     void close(std::vector<ExitSpec> exits);
     void jump(std::uint32_t target, bool poll = false);
     void branch(const Operand& condition, std::uint32_t when_true, std::uint32_t when_false);
+    std::pair<std::uint32_t, std::uint32_t> branch_on(
+        const IrNode& test, std::uint32_t when_true = absent, std::uint32_t when_false = absent);
     void finish();
 
     // Operands.
@@ -2626,6 +2628,26 @@ void FunctionCompiler::branch(const Operand& condition, std::uint32_t when_true,
     close({yes, no});
 }
 
+// A condition used only to branch needs no temporary boolean or join.
+// Allocate each missing destination at its first use. The deciding edge
+// goes straight there, and only the other edge evaluates the right operand.
+std::pair<std::uint32_t, std::uint32_t> FunctionCompiler::branch_on(
+    const IrNode& test, std::uint32_t when_true, std::uint32_t when_false) {
+    if (test.op == IrOp::ShortCircuit && !c_.debug_statements() && !graph_only(test)) {
+        const bool conjunction = test.text == "&&";
+        const auto [yes, no] = branch_on(test.operands.front(), conjunction ? absent : when_true,
+                                        conjunction ? when_false : absent);
+        const auto& right = test.body.front();
+        begin(conjunction ? yes : no, right.span);
+        return branch_on(right, conjunction ? when_true : yes, conjunction ? no : when_false);
+    }
+    const auto value = expression(test);
+    if (when_true == absent) when_true = new_block();
+    if (when_false == absent) when_false = new_block();
+    branch(value, when_true, when_false);
+    return {when_true, when_false};
+}
+
 void FunctionCompiler::finish() {
     if (open()) {
         ExitSpec exit;
@@ -3123,11 +3145,8 @@ void FunctionCompiler::branch_statement(const IrNode& node) {
     // A trap test `if (L == nil) fail` that the nil proof decides: the
     // test reads only the slot, and its trap cannot run.
     if (c_.proves_check_redundant(node)) return;
-    const auto condition = expression(node.operands.front());
-    const auto then_block = new_block();
-    const auto join = new_block();
-    const auto else_block = node.alternative.empty() ? join : new_block();
-    branch(condition, then_block, else_block);
+    const auto [then_block, else_block] = branch_on(node.operands.front());
+    const auto join = node.alternative.empty() ? else_block : new_block();
     begin(then_block, node.body.empty() ? node.span : node.body.front().span);
     lexical_region(node.body, node.span);
     if (open()) {
@@ -3220,13 +3239,20 @@ void FunctionCompiler::loop(const IrNode& node) {
     jump(head);
     begin(head, node.span);
     const auto depth = enter_scope(needs_region(node.operands.front()), nullptr, node.span);
-    auto condition = expression(node.operands.front());
-    if (exit_stack_.back().token) spill(condition);
-    end_scope(depth, node.span);
-    condition = resolve(condition);
-    const auto body = new_block();
-    const auto exit = new_block();
-    branch(condition, body, exit);
+    std::uint32_t body;
+    std::uint32_t exit;
+    if (exit_stack_.back().token) {
+        // Both edges must release the condition's storage first.
+        auto condition = expression(node.operands.front());
+        spill(condition);
+        end_scope(depth, node.span);
+        body = new_block();
+        exit = new_block();
+        branch(resolve(condition), body, exit);
+    } else {
+        std::tie(body, exit) = branch_on(node.operands.front());
+        end_scope(depth, node.span);
+    }
     // A latch runs after the body and on continue, then the condition is
     // tested again. A loop without one continues straight at its head.
     const auto latch = node.alternative.empty() ? head : new_block();
@@ -4750,13 +4776,10 @@ Values FunctionCompiler::select_values(const IrNode& node) {
         const auto no = expression(node.alternative.front());
         return {choose(condition, yes, no)};
     }
-    auto condition = expression(node.operands.front());
-    const auto when_true = new_block();
-    const auto when_false = new_block();
+    const auto [when_true, when_false] = branch_on(node.operands.front());
     const auto join = new_block();
     const auto types = c_.word_types(node.type, node.span);
     const auto result = new_slots(types);
-    branch(condition, when_true, when_false);
     const auto emit_arm = [&](std::uint32_t block, const IrNode& arm) {
         begin(block, arm.span);
         auto value = values(arm);
@@ -4795,10 +4818,7 @@ void FunctionCompiler::assign_arms(std::uint32_t slot, const IrNode& select) {
 }
 
 void FunctionCompiler::assign_arm_tree(std::uint32_t slot, const IrNode& select, std::uint32_t join) {
-    auto condition = expression(select.operands.front());
-    const auto when_true = new_block();
-    const auto when_false = new_block();
-    branch(condition, when_true, when_false);
+    const auto [when_true, when_false] = branch_on(select.operands.front());
     for (const auto& [block, arm] : {std::pair{when_true, &select.body.front()}, {when_false, &select.alternative.front()}}) {
         begin(block, arm->span);
         if (arm->op == IrOp::SelectValue) {

@@ -46,6 +46,20 @@ let ShortCircuit = module:program.Entry (
         if (evaluated == 4) {
             console.print_line("four operands evaluated");
         }
+
+        // Both deciding edges have an outer destination. The loop's last
+        // test must skip its right side, and the select must skip the trap.
+        let visits = 0;
+        while (visits < 2 && (noisy(visits == 1, "loop") || noisy(true, "fallback"))) {
+            visits += 1;
+        }
+        let chosen: int = if ((noisy(false, "select") && increments(largest)) ||
+                             noisy(true, "other arm")) visits else 0;
+        // A short circuit used as a value still needs its result.
+        last saved = noisy(chosen == 2, "saved") || increments(largest);
+        if (saved && evaluated == 10) {
+            console.print_line("nested conditions chose the right edges");
+        }
         return program.ExitCode.Ok;
     };
 );

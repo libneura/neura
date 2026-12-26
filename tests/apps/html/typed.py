@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -169,6 +170,50 @@ def compare_views(root):
         neura(root, "run", "--jit=off", f"{name}.nvr")
 
 
+def keyed_children(root):
+    (root / "ordered.nra").write_text("""\
+import Std.Program as program;
+import Std.Ui as ui;
+
+let child = html(title: string) { <span>{title}</span> };
+
+let rows = html(ids: int32[], views: List<ui.View>) {
+    <ul>
+        @for (const id in ids; key: id) {
+            <li>{views[id]}</li>
+        }
+        @for (const id in ids; key: id) {
+            <li data-id={id}>{views[id + 2]}</li>
+        }
+        @for (const id in ids; key: id) {
+            <li>{child(id.to_string())}</li>
+        }
+    </ul>
+};
+
+let App = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last ids: int32[] = [1, 0];
+        last views: List<ui.View> = new;
+        views.append(child("first"));
+        views.append(child("second"));
+        views.append(child("third"));
+        views.append(child("fourth"));
+        rows(ids, views);
+        return program.ExitCode.Ok;
+    };
+);
+""", encoding="utf-8")
+    dump = neura(root, "emit-ir", "--no-optimize", "ordered.nra")
+    methods = dict(re.findall(r'(%\d+) function "(append_child|append_item|watch)"', dump))
+    calls = [methods[name] for name in re.findall(r'call (%\d+) .*ordered\.nra"', dump) if name in methods]
+    if calls != ["append_child", "append_item", "watch", "append_item"]:
+        raise AssertionError(f"expected only the single unwatched view to bypass its builder, got {calls}")
+    neura(root, "build", "ordered.nra", "-o", "ordered.nvr")
+    neura(root, "run", "--tier=0", "ordered.nvr")
+    neura(root, "run", "ordered.nvr")
+
+
 def file_boundaries(root):
     source = root / "bad.nra"
     source.write_text('let view = html() from "./bad.html";\n', encoding="utf-8")
@@ -312,6 +357,7 @@ def main():
         root = Path(temporary) / "source"
         root.mkdir()
         compare_views(root)
+        keyed_children(root)
         file_boundaries(root)
         retired_forms(root)
         retired_tuples(root)

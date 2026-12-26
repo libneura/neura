@@ -3773,6 +3773,7 @@ NEURA_TEST(tier3, a_branch_on_two_tests_becomes_two_branches) {
         check_equal(ir.block_of(test), t3::none, "nothing joins the two tests");
         const auto next = ir.block_of(y);
         check(next != head && ir.block_of(only_y) == next, "the second test is in the new block, with what only it reads");
+        check_equal(ir.f.blocks[next].origin_block, ir.f.blocks[head].origin_block, "which is of the same image block");
         check(ir.block_of(both) == head && ir.block_of(counter) == head, "a value with another reader and the steps stay");
         const auto& first = ir.f.blocks[head];
         const auto& second = ir.f.blocks[next];
@@ -3920,7 +3921,7 @@ NEURA_TEST(tier3, a_test_of_the_other_kind_or_with_another_reader_or_a_check_sta
         check(ir.block_of(inner) != t3::none, "the && is still computed");
         check_equal(ir.f.insts[ir.f.blocks[ir.block_of(inner)].insts.back()].operands[0], inner, "and branched on as one");
     }
-    for (const int kind : {0, 1, 2}) {
+    for (const int kind : {0, 1, 2, 3}) {
         Ir ir(2);
         const auto head = ir.block(1);
         const auto yes = ir.block(2);
@@ -3932,8 +3933,9 @@ NEURA_TEST(tier3, a_test_of_the_other_kind_or_with_another_reader_or_a_check_sta
         const auto y = ir.lift(head, Opcode::Equal, true, left, entry.slot[1]);
         const auto test = ir.lift(head, Opcode::Or, false, x, y);
         ir.branch(head, test, yes, no);
-        // 0: the joined test has another reader; 1: one of its parts has; 2: the part reads a checked sum.
-        const auto named = kind == 0 ? test : y;
+        // 0: the joined test has another reader; 1: one of its parts has; 2: the part reads a checked sum;
+        // 3: a comparison names a part as its proof.
+        const auto named = kind == 0 ? test : kind == 1 ? y : entry.slot[0];
         const auto wide = kind == 2 ? t3::none : ir.lift(yes, Opcode::Not, false, named, t3::none);
         if (wide != t3::none) ir.branch(yes, wide, no, no);
         else ir.jump(yes, no);
@@ -3941,6 +3943,11 @@ NEURA_TEST(tier3, a_test_of_the_other_kind_or_with_another_reader_or_a_check_sta
         ir.finish();
         const std::string label = "kind " + std::to_string(kind);
         ir.expect_valid(label + " before");
+        if (kind == 3) {
+            ir.f.insts[wide].guard = y;
+            check(!d3::split_tests(ir.f, ir.counts), label + ": a proof stays before what names it");
+            continue;
+        }
         check_equal(d3::split_tests(ir.f, ir.counts), kind == 2, label + ": split only where nothing else reads it");
         ir.finish();
         ir.expect_valid(label + " after");

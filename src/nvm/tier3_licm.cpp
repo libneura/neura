@@ -1,10 +1,12 @@
 #include "tier3_passes.hpp"
 
 #include "heap.hpp"
+#include "tier3_bounds.hpp"
 #include "lift/evaluate.hpp"
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <stdexcept>
 
 // Loops, preheaders, and loop-invariant code motion with guarded loop
@@ -246,6 +248,33 @@ bool hoistable_pure(const Inst& in) {
     }
 }
 
+std::uint32_t add_pre(Function& f, std::uint32_t preheader, Inst in) {
+    auto& block = f.blocks[preheader];
+    in.origin_block = block.origin_block;
+    in.origin_function = block.origin_function;
+    const auto id = static_cast<std::uint32_t>(f.insts.size());
+    f.insts.push_back(std::move(in));
+    block.insts.insert(block.insts.end() - 1, id);
+    return id;
+}
+
+void guard_pre(Function& f, std::uint32_t preheader, std::uint32_t state, lift::Opcode op,
+               std::uint8_t width, std::uint32_t left, std::uint32_t right) {
+    Inst test;
+    test.op = Op::Lift;
+    test.type = {Type::Int, 1};
+    test.lifted.op = op;
+    test.lifted.width = width;
+    test.operands[0] = left;
+    test.operands[1] = right;
+    Inst guard;
+    guard.op = Op::Guard;
+    guard.operands[0] = add_pre(f, preheader, std::move(test));
+    guard.state = state;
+    guard.flags = Checked;
+    add_pre(f, preheader, std::move(guard));
+}
+
 bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop& loop, Counts& counts,
                std::span<const LoopSite> checked_loops) {
     const Places places(f);
@@ -309,12 +338,38 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
     const bool has_soft_cells = image_uses_soft_cells(image);
     bool stable_for_preflight = !loop_preflight_disabled(f, loop, checked_loops);
     bool has_list_bounds = false;
+    // Allow one invariant append destination. Its checked lookup and
+    // the slow path's first argument must name the same handle.
+    const auto invariant_handle = [&](std::uint32_t entry) {
+        if (entry == none) return none;
+        const auto& lookup = f.insts[entry];
+        if (lookup.op != Op::Lookup || lookup.imm != 0) return none;
+        const auto handle = lookup.operands[0];
+        if (handle == none || f.insts[handle].type.type != Type::Ref) return none;
+        const auto b = places.block[handle];
+        return b != none && !loop.in_body[b] && cfg.dominates(b, loop.header) ? handle : none;
+    };
+    bool one_destination = has_state && stable_for_preflight;
+    std::uint32_t destination = none;
+    bool may_resize = false;
     std::vector<std::uint64_t> fields;
     std::vector<std::uint64_t> globals;
     std::vector<std::uint32_t> safepoint_states;
     for (const auto b : loop.body) {
         for (const auto id : f.blocks[b].insts) {
             const auto& in = f.insts[id];
+            if (changes_lengths(in)) {
+                may_resize = true;
+                if (one_destination) {
+                    const auto handle = in.op == Op::Append ? invariant_handle(in.operands[1]) : none;
+                    if (handle == none || !in.count || f.extras[in.extra] != handle ||
+                        (destination != none && destination != handle)) {
+                        one_destination = false;
+                    } else {
+                        destination = handle;
+                    }
+                }
+            }
             // An inlined frame's cells are no heap entry's.
             const bool frame_cells = in.op == Op::FrameEnter || in.op == Op::FrameLeave;
             if (is_effect(in) && in.op != Op::StoreElement && !frame_cells) stable_for_preflight = false;
@@ -338,13 +393,13 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
     // A check that reaches the preheader proves the entry's kind. For field
     // reads, every layout it accepts must also contain the field at the
     // offset the generated load will use.
-    std::vector<std::uint8_t> kind_checked(f.insts.size(), 0);
+    std::vector<std::optional<EntryKind>> checked_kind(f.insts.size());
     std::multimap<std::uint32_t, std::uint32_t> object_checks;
     const auto note_kind_check = [&](const Inst& in) {
         const auto entry = in.operands[0];
-        kind_checked[entry] = 1;
         const auto& lookup = f.insts[entry];
         const auto& test = f.type_tests[in.imm];
+        checked_kind[entry] = static_cast<EntryKind>(test.kind);
         if (lookup.op == Op::Lookup && lookup.imm == 0 && test.kind == static_cast<std::uint8_t>(EntryKind::Object) &&
             !test.any_type && !test.types.empty()) {
             object_checks.emplace(entry, in.imm);
@@ -387,6 +442,18 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
             note_kind_check(in);
         }
     }
+    // Storage aliases exist only for objects. Two distinct list handles
+    // cannot share an entry, so appending to one leaves the other's
+    // length and version unchanged. Guard just one pair per loop. The
+    // guard uses existing handles and runs before any hoisted read.
+    std::uint32_t source = none;
+    const auto stable_list = [&](std::uint32_t entry) {
+        if (!one_destination || destination == none || widens || checked_kind[entry] != EntryKind::List) return false;
+        const auto handle = invariant_handle(entry);
+        if (handle == none || handle == destination || (source != none && source != handle)) return false;
+        source = handle;
+        return true;
+    };
     struct Move {
         std::uint32_t id;
         bool check;
@@ -399,6 +466,9 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
     };
     const auto check_refusal = [&](const Inst& in, bool on_every_path, bool effect_seen) -> const char* {
         if (!has_state) return "header has no reconstructible frame state";
+        // Even with a stable length, V10 keeps the bounds check on the
+        // same side of every possible resize as the access it covers.
+        if (in.op == Op::CheckIndex && may_resize) return "loop may resize a collection";
         // Fixed-width element stores keep field flags, handles, lengths and
         // backing storage stable, including through aliases. The speculative
         // checks can fail only by resuming at the original header, before
@@ -480,8 +550,10 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                                                                       : !has_soft_cells && held_in_loop(id))) &&
                             !written(fields, in.imm) && layout_contains(in);
                     break;
-                case Op::LoadVersion: moves = !safepoint && kind_checked[in.operands[0]] != 0; break;
-                case Op::LoadLength: moves = !safepoint; break;
+                case Op::LoadVersion:
+                    moves = !safepoint ? checked_kind[in.operands[0]].has_value() : stable_list(in.operands[0]);
+                    break;
+                case Op::LoadLength: moves = !safepoint || stable_list(in.operands[0]); break;
                 case Op::LoadData:
                 case Op::LoadStorage: moves = !safepoint && !widens; break;
                 case Op::LoadGlobal: moves = (!safepoint || in.type.type != Type::Ref) && !written(globals, in.imm); break;
@@ -542,6 +614,12 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
         }
         block.insts = std::move(kept);
     }
+    if (source != none) {
+        preflight_state = preheader_state(f, loop, preheader);
+        f.states[preflight_state].loop_preflight = true;
+        guard_pre(f, preheader, preflight_state, lift::Opcode::NotEqual, 64, source, destination);
+        ++counts["licm.list_disjoint"];
+    }
     auto& target = f.blocks[preheader].insts;
     for (const auto& m : plan) {
         if (m.check) {
@@ -590,34 +668,13 @@ bool guard_storage_one(Function& f, const Loop& loop, Counts& counts, std::span<
     const auto preheader = make_preheader(f, loop);
     const auto state = preheader_state(f, loop, preheader);
     f.states[state].loop_preflight = true;
-    const auto add_pre = [&](Inst in) {
-        in.origin_block = f.blocks[preheader].origin_block;
-        in.origin_function = f.blocks[preheader].origin_function;
-        const auto id = static_cast<std::uint32_t>(f.insts.size());
-        f.insts.push_back(std::move(in));
-        f.blocks[preheader].insts.insert(f.blocks[preheader].insts.end() - 1, id);
-        return id;
-    };
     for (const auto& [key, uses] : specs) {
         Inst c;
         c.op = Op::Const;
         c.type = {Type::Int, 8};
         c.imm = key.second;
-        const auto c_id = add_pre(std::move(c));
-        Inst eq;
-        eq.op = Op::Lift;
-        eq.type = {Type::Int, 1};
-        eq.lifted.op = lift::Opcode::Equal;
-        eq.lifted.width = 8;
-        eq.operands[0] = key.first;
-        eq.operands[1] = c_id;
-        const auto eq_id = add_pre(std::move(eq));
-        Inst g;
-        g.op = Op::Guard;
-        g.operands[0] = eq_id;
-        g.state = state;
-        g.flags = Checked;
-        add_pre(std::move(g));
+        const auto c_id = add_pre(f, preheader, std::move(c));
+        guard_pre(f, preheader, state, lift::Opcode::Equal, 8, key.first, c_id);
         for (const auto use_id : uses) f.insts[use_id].operands[2] = c_id;
         ++counts["licm.storage_guard"];
     }

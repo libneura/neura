@@ -2059,6 +2059,22 @@ NEURA_TEST(heap, a_native_result_needs_both_its_blocks) {
     check_equal(heap.check(), std::string(), "consistent");
 }
 
+NEURA_TEST(heap, a_reset_reuses_a_contiguous_tail_in_place) {
+    if (!Heap::native_allocation()) return;
+    Heap heap;
+    const auto kept = heap.create_object(1, 2);
+    const auto c = Heap::allocator_class_of(Heap::object_block_bytes(2));
+    const auto* pool = heap.native_allocator();
+    const auto start = pool->next[c];
+    const auto baseline = heap.text_counters();
+    for (unsigned round = 0; round < 4; ++round) {
+        for (unsigned i = 0; i < 20; ++i) heap.create_object(1, 2);
+        heap.reset_above(kept, baseline);
+        check(pool->next[c] == start && !pool->free[c], "the range starts at the first freed block");
+        check_equal(heap.check(), std::string(), "consistent after resetting the range");
+    }
+}
+
 // Blocks freed side by side are one run: it is taken from its first block
 // to its last before the next run, and then the pool takes a new chunk.
 NEURA_TEST(heap, free_runs_are_taken_in_address_order) {

@@ -114,10 +114,12 @@ let Tier3BranchThreading = module:program.Entry (
 
     // Two tests of one value that are one range: open and closed ends, types
     // of three widths with and without a sign, a range that ends at the
-    // type's own, and values on both sides of every end.
-    let ranges = func(size: int32) -> int64 {
+    // type's own, one with nothing in it, and values at every end and on both
+    // sides of it. A stride of 13 leaves values out; it still has the ends 9
+    // and 133 of the ranges.
+    let ranges = func(size: int32, stride: int32) -> int64 {
         let total: int64 = 0;
-        for (let i: int32 = -140; i < 140 + size; i = i + 1) {
+        for (let i: int32 = -140; i < 140 + size; i = i + stride) {
             let count: int64 = 0;
             if (i < -7 || i > 9) {
                 count = count + 1;
@@ -136,9 +138,12 @@ let Tier3BranchThreading = module:program.Entry (
                 if (byte < 48 || byte > 57) {
                     count = count + 8;
                 }
-                if (byte >= 128 && byte < 255) {
+                if (byte >= 128 && byte < 133) {
                     count = count + 16;
                 }
+            }
+            if (i >= 3 && i <= -5) {
+                count = count + 64;
             }
             let long: int64 = (i as int64) * 4611686018427387;
             if (long > -9000000000 && long < 9223372036854775807) {
@@ -182,7 +187,9 @@ let Tier3BranchThreading = module:program.Entry (
                 total = total + digits(data, call * 9 - 18);
                 data[0] = 1;
             } else if (args[0] == "ranges") {
-                total = total * 7 + ranges(size + call);
+                total = total * 7 + ranges(size + call, 1);
+            } else if (args[0] == "range-steps") {
+                total = total * 7 + ranges(size + call, 13);
             } else if (args[0] == "ends") {
                 total = total * 7 + ends(data, call * 15 + 2);
             } else {

@@ -5614,9 +5614,9 @@ NEURA_TEST(host, credential_headers_remember_only_credentials) {
 }
 
 // A forked worker copies the pages it writes, so the state of a service is in one.
-NEURA_TEST(host, the_state_of_a_service_never_lies_across_two_pages) {
+template <std::size_t size> void check_states_in_one_page() {
     struct State {
-        std::array<char, 48> bytes;
+        std::array<char, size> bytes;
     };
     std::vector<std::shared_ptr<State>> states;
     std::vector<std::unique_ptr<char[]>> between;
@@ -5627,8 +5627,17 @@ NEURA_TEST(host, the_state_of_a_service_never_lies_across_two_pages) {
     for (const auto& state : states) {
         // Its reference counts lie before it in the same block.
         const auto at = reinterpret_cast<std::uintptr_t>(state.get());
-        check((at - 1) / 4096 == (at + sizeof(State) - 1) / 4096, "the state and its counts are in one page");
+        check((at - 1) / 4096 == (at + size - 1) / 4096,
+              "a state of " + std::to_string(size) + " bytes and its counts are in one page");
     }
+}
+
+NEURA_TEST(host, the_state_of_a_service_never_lies_across_two_pages) {
+    // With the counts, 48 bytes make a block of a power of two and the others
+    // do not: their alignment has to be rounded up.
+    check_states_in_one_page<40>();
+    check_states_in_one_page<48>();
+    check_states_in_one_page<100>();
 }
 
 } // namespace

@@ -7433,13 +7433,20 @@ private:
     // Every object reachable from a value given to another task must have a
     // marked layout (docs/runtime/NVR.md, "Scheduler operations").
     void check_transferred(std::vector<std::pair<std::uint64_t, std::uint32_t>> references) {
+        // The first object needs no set.
+        std::uint64_t only = 0;
         std::unordered_set<std::uint64_t> visited;
+        const auto first_visit = [&](std::uint64_t handle) {
+            if (only == 0) only = handle;
+            else return handle != only && visited.insert(handle).second;
+            return true;
+        };
         while (!references.empty()) {
             const auto [handle, expected] = references.back();
             references.pop_back();
             if (handle == 0 && type(expected).kind == nvr::TypeKind::Object) continue;
             const auto value = typed_entry(handle, expected);
-            if (heap_.kind(value) != EntryKind::Object || !visited.insert(handle).second) continue;
+            if (heap_.kind(value) != EntryKind::Object || !first_visit(handle)) continue;
             const auto& layouts = *image_.transferable_layouts;
             // ConstPointer can retain a Cell without giving its mutable
             // handle to another task. Validate the retained value word by

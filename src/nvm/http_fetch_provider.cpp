@@ -248,6 +248,13 @@ struct Address {
         else if (strict_inet_pton(AF_INET6, text, bytes.data()) == 1) family = AF_INET6;
     }
 
+    // The bytes of an AF_INET or AF_INET6 address.
+    Address(int of, const unsigned char* from) {
+        if (of != AF_INET && of != AF_INET6) return;
+        family = of;
+        std::copy_n(from, of == AF_INET ? 4 : 16, bytes.begin());
+    }
+
     bool operator==(const Address&) const = default;
 
     // An IPv4-mapped IPv6 address connects to its IPv4 address.
@@ -418,8 +425,8 @@ client_socket::AddressFilter origin_filter(const Url& url, const std::string& or
     // and another address only when a numeric origin with the same scheme
     // and port lists it. Each connect attempt checks its own candidate.
     const auto literal = Address(bare_host(url.host).c_str()).unmapped();
-    return [&url, &origins, literal](std::string_view numeric) {
-        const auto candidate = Address(std::string(numeric).c_str()).unmapped();
+    return [&url, &origins, literal](int family, const unsigned char* bytes) {
+        const auto candidate = Address(family, bytes).unmapped();
         if (candidate.family == AF_UNSPEC) return false;
         if (literal.family != AF_UNSPEC) return candidate == literal;
         if (global_address(candidate)) return true;
@@ -514,8 +521,8 @@ class Connection {
         auto filter = origin_filter(url, origin, origins);
         bool permitted_address = false;
         const client_socket::AddressFilter observe = !filter ? client_socket::AddressFilter{} :
-            client_socket::AddressFilter([&](std::string_view numeric) {
-                const bool allowed = filter(numeric);
+            client_socket::AddressFilter([&](int family, const unsigned char* bytes) {
+                const bool allowed = filter(family, bytes);
                 permitted_address |= allowed;
                 return allowed;
             });
@@ -1193,8 +1200,8 @@ class DirectExchange {
         filtered_ = static_cast<bool>(filter);
         permitted_address_ = false;
         if (filter)
-            connecting_.emplace([this, filter = std::move(filter)](std::string_view numeric) {
-                const bool allowed = filter(numeric);
+            connecting_.emplace([this, filter = std::move(filter)](int family, const unsigned char* bytes) {
+                const bool allowed = filter(family, bytes);
                 permitted_address_ |= allowed;
                 return allowed;
             });

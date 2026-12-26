@@ -2523,6 +2523,45 @@ NEURA_TEST(heap, a_repeated_run_keeps_no_storage_of_the_one_before) {
 }
 #endif
 
+NEURA_TEST(heap, native_collection_literals_keep_their_width_and_publish_only_complete_entries) {
+    if (!Heap::native_allocation()) return;
+    for (const auto kind : {EntryKind::Array, EntryKind::List}) {
+        for (const auto width : all_widths) {
+            Heap heap;
+            heap.track_gc_writes();
+            const auto values = narrow_values(3, width);
+            const auto make = [&] { return heap.try_fast_create_collection(kind, 7, width, values); };
+            check_equal(make(), std::uint64_t{0}, "missing handle page");
+            heap.create_collection(kind, 7, width, values);
+            const auto last = heap.last_handle();
+            if (width != ElementWidth::W8) {
+                auto wide = values;
+                wide.back() = mask_of(width) + 1;
+                check_equal(heap.try_fast_create_collection(kind, 7, width, wide), std::uint64_t{0}, "needs widening");
+                check_equal(heap.last_handle(), last, "widening left the watermark unchanged");
+            }
+            const auto h = make();
+            check_equal(h, last + 1, "one new handle");
+            if (!h) continue;
+            const auto item = live(heap, h);
+            check(heap.kind(item) == kind && heap.type(item) == 7 && heap.elements(item).width == width,
+                  label(kind, width));
+            check(heap.gc_dirty(item) && heap.version(item) == 0, "new entry visible to the collector");
+            check(elements_of(heap, item) == values, "the literal kept all bits in order");
+            check_equal(heap.check(), std::string(), "page accounting");
+        }
+    }
+    Heap heap;
+    heap.create_collection(EntryKind::List, 7, ElementWidth::W8, {});
+    const auto* pool = heap.native_allocator();
+    const auto* next = pool->next[Heap::list_entry_class()];
+    const auto last = heap.last_handle();
+    check_equal(heap.try_fast_create_collection(EntryKind::List, 7, ElementWidth::W8, narrow_values(8, ElementWidth::W8)),
+                std::uint64_t{0}, "missing data block");
+    check(heap.last_handle() == last && pool->next[Heap::list_entry_class()] == next, "no header consumed");
+    check_equal(heap.check(), std::string(), "the empty list is intact");
+}
+
 // Blocks freed side by side are one run: it is taken from its first block
 // to its last before the next run, and then the pool takes a new chunk.
 NEURA_TEST(heap, free_runs_are_taken_in_address_order) {

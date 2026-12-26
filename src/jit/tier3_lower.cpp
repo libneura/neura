@@ -2299,7 +2299,7 @@ private:
                                      (fast_kind == t3::FastOpKind::ConcatText && in.count <= 4));
             // An inline empty list (tier3_emit's empty_list) takes four.
             const bool empty_list = in.op == Op::FastOp &&
-                                    (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::AllocEmptyCollection) &&
+                                    (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::AllocCollection) &&
                                     in.count == 0 && ((in.imm >> 40) & 1U) != 0;
             const auto temps = in.op == Op::AllocObject ? 4U
                              : in.op == Op::Append      ? 3U

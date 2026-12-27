@@ -1013,6 +1013,18 @@ public:
         return {last, page < pages_.size() && pages_[page] ? pages_[page]->counts : 0};
     }
 
+#ifndef NEURA_WASM_RUNTIME
+    // An execution that reuses its initial heap without collecting can
+    // usually fit each size class in one bump range. Save those ranges
+    // at the watermark. A free list cannot be saved this way: a later
+    // allocation can overwrite the links in its blocks.
+    void save_pool_for_reuse() noexcept {
+        const auto& pool = blocks_.native;
+        if (!Blocks::native_pool || track_gc_writes_ || std::ranges::any_of(pool.free, [](void* p) { return p; })) return;
+        blocks_.saved_.reset(new (std::nothrow) NativeAllocator(pool));
+    }
+#endif
+
     // Release every handle assigned since the watermark. The entries
     // through it must be unchanged, with no aliases, identities or
     // background collections in flight.
@@ -1022,7 +1034,11 @@ public:
         const auto keep_page = static_cast<std::size_t>(keep_through >> page_bits);
         const auto last_page = static_cast<std::size_t>(last >> page_bits);
         bool gap = false;
-        if (last > keep_through) {
+        bool release = last > keep_through;
+#ifndef NEURA_WASM_RUNTIME
+        if (release && blocks_.saved_ && rewind_pool(kept, keep_page, last_page)) release = false;
+#endif
+        if (release) {
             Blocks::FreeChain freed{blocks_};
             for (std::size_t page = keep_page; page <= last_page && page < pages_.size(); ++page) {
                 auto* stored = pages_[page];
@@ -2612,6 +2628,11 @@ private:
         static constexpr bool unpooled(std::size_t bytes) { return !pooled || bytes > largest; }
         // Counts such a block, made outside, as allocate() would.
         void note_unpooled(std::size_t bytes) {
+#ifndef NEURA_WASM_RUNTIME
+            // A list on a regular page can grow an unpooled buffer
+            // without changing its entry. It must be freed individually.
+            saved_.reset();
+#endif
             if (reserve_enabled_ && bytes > largest) ++stats_.large_blocks;
         }
 
@@ -2983,6 +3004,18 @@ private:
             poison(chunk + chunk_header, chunk_used - chunk_header);
             native.next[c] = chunk + chunk_header;
             native.end[c] = native.next[c] + (chunk_used - chunk_header) / sizes[c] * sizes[c];
+#ifndef NEURA_WASM_RUNTIME
+            if (saved_) {
+                // Keep the first chunk of a previously unused class. A
+                // second chunk needs the normal free list to retain both.
+                if (saved_->end[c]) {
+                    saved_.reset();
+                } else {
+                    saved_->next[c] = native.next[c];
+                    saved_->end[c] = native.end[c];
+                }
+            }
+#endif
         }
 
         // Swept free blocks have usually left the cache: start loading the
@@ -3033,8 +3066,33 @@ private:
         NativeAllocator native{};
 
     private:
+#ifndef NEURA_WASM_RUNTIME
+        std::unique_ptr<NativeAllocator> saved_;
+#endif
         friend class Heap;
     };
+
+#ifndef NEURA_WASM_RUNTIME
+    // Only pooled storage allocated since the checkpoint can disappear
+    // without visiting each handle. The usual reset takes over permanently
+    // if an entry needs separate disposal or the run spans multiple pages.
+    bool rewind_pool(Watermark kept, std::size_t first, std::size_t last) noexcept {
+        auto* page = first < pages_.size() ? pages_[first] : nullptr;
+        if (!page || first != last || blocks_.saved_->last != kept.last || page->irregular ||
+            widened_array_ || track_gc_writes_) {
+            blocks_.saved_.reset();
+            return false;
+        }
+        const auto begin = (kept.last & page_mask) + 1;
+        const auto end = (blocks_.native.last & page_mask) + 1;
+        std::fill(page->entries + begin, page->entries + end, nullptr);
+        page->marks.fill(0);
+        page->marked = 0;
+        page->counts = kept.counts;
+        blocks_.native = *blocks_.saved_;
+        return true;
+    }
+#endif
 
     // The block of an object, or of an array, text, or bytes entry whose
     // `length` elements are inline at `width`.

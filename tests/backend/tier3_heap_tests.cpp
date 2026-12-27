@@ -3332,6 +3332,60 @@ NEURA_TEST(tier3, a_conditional_append_can_skip_a_missing_destination_or_trap_at
     });
 }
 
+NEURA_TEST(tier3, a_list_field_stays_live_across_an_inlined_append_until_the_activation_ends) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "list-field.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        same_as_tier_0(image, cache, "warm list field copy", {});
+        const auto ready = same_as_tier_0(image, cache, "separate lists", {});
+        check_equal(ready.output, std::string("640\n16\n64\n"), "self-copy follows the growing length");
+        bool lifted = false;
+        bool unrooted = false;
+        for (const auto* ir : native_functions(image, cache)) {
+            if (count_ops(*ir, t3::Op::Append) == 0) continue;
+            for (const auto& block : ir->blocks) {
+                if (!block.preheader) continue;
+                std::vector<std::uint32_t> lists;
+                for (const auto id : block.insts) {
+                    const auto& in = ir->insts[id];
+                    if (in.op == t3::Op::LoadField && in.type.type == t3::Type::Ref) lists.push_back(id);
+                }
+                if (lists.size() != 2) continue;
+                lifted = true;
+                // The source length is read first. Remove its owner
+                // throughout the chain, including the outermost caller.
+                const auto list = lists.front();
+                const auto object = ir->insts[ir->insts[list].operands[0]].operands[0];
+                auto broken = *ir;
+                for (auto& state : broken.states) {
+                    for (auto& slot : state.slots) {
+                        if (slot.kind == t3::StateSlot::Kind::Value && slot.value == object) slot = {};
+                    }
+                }
+                const auto errors = t3::verify(image, broken);
+                const auto name = "V7: reference %" + std::to_string(list) + " ";
+                const auto missing = [&](const auto& e) { return e.starts_with(name); };
+                const auto dangling = [](const auto& e) { return e.starts_with("V6: pointer"); };
+                unrooted |= std::ranges::any_of(errors, missing) && std::ranges::any_of(errors, dangling);
+            }
+        }
+        if (!nvm::tier_eager()) {
+            check(lifted, "read both lists before the append loop");
+            check(unrooted, "the list handle and its address require the owner in a frame");
+        }
+        const auto shared = same_as_tier_0(image, cache, "two fields share one list", {"share"});
+        check_equal(shared.output, std::string("640\n64\n112\n"), "aliased copy reads the new length");
+        for (std::uint64_t limit = 32; limit <= shared.result.peak_heap_cells + 4; limit += 19) {
+            same_as_tier_0(image, cache, "inline append with heap limit " + std::to_string(limit), {"share"},
+                           [limit](nvm::RunLimits& limits) { limits.max_heap_cells = limit; });
+        }
+        for (std::uint64_t steps = 1; steps <= shared.result.steps + 1; steps += 1 + steps / 23) {
+            same_as_tier_0(image, cache, "list copy with step limit " + std::to_string(steps), {"share"},
+                           [steps](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+    });
+}
+
 NEURA_TEST(tier3, an_append_to_an_alias_rechecks_the_source_length_and_version) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "append-alias.nra"});
     in_each_mode([&] {

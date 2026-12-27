@@ -167,6 +167,20 @@ const run_mode = func(mode: string) -> int {
             answer = answer + receive_all(incoming, 2);
         }
         closer.close();
+    } else if (mode == "rendezvous" || mode == "refill" || mode == "cancel-send") {
+        let (out, incoming, closer) = channels.open<int>(if (mode == "refill") 2 else 0);
+        scope (group) {
+            spawn send_all(out, 9);
+            spawn send_all(out, 5);
+            let other = spawn until_cancelled(18);
+            let count = if (mode == "cancel-send") 7 else 14;
+            for (let i = 0; i < count; i++) {
+                answer = (answer * 31 + value_of(incoming.receive())) % 100003;
+            }
+            if (count < 14) { group.cancel(); }
+            answer = answer + other.join();
+        }
+        closer.close();
     } else if (mode == "channels") {
         let (out, incoming, closer) = channels.open<int>(2);
         scope {

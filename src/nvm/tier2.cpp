@@ -857,10 +857,9 @@ private:
 
     // The native task variant can do these operations without switching tasks
     // or leaving a poll behind. The program does so before the block commits,
-    // and deoptimizes when the operation refuses: a channel that would affect
-    // a waiter goes back to the scheduler before anything changes. The result
-    // slot's type is kept for the check of a Take. Every other task operation
-    // is a Helper.
+    // and deoptimizes when the operation refuses: a blocking operation goes
+    // back to the scheduler before anything changes. The result slot's type is
+    // kept for the check of a Take. Every other task operation is a Helper.
     bool plain_task_operation(const nvr::Exit& exit) const {
 #ifdef NEURA_WASM_RUNTIME
         static_cast<void>(exit);

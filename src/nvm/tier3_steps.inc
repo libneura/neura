@@ -52,9 +52,9 @@
     }
 
     // The condition of poll() for a task that keeps running past its quantum.
-    // Only a helper makes another task runnable while native code runs, and
-    // the room is computed again after each. A deadline or a request becomes
-    // outstanding at a scheduler or host exit.
+    // A helper that makes another task runnable computes the room again. Any
+    // other channel operation that would wake one leaves native code while
+    // this holds. Arming a deadline and parking on a request always leave it.
     bool tier3_task_alone() const {
         return scheduler_->runnable.empty() && scheduler_->deadlines.empty() && scheduler_->requests.empty();
     }
@@ -252,7 +252,7 @@
         }
     }
 
-    // No task switch, collection, event, poll or change to a waiting task.
+    // No task switch, collection, observed event or poll.
     // On refusal leave the task intact for tier 1 to rerun the block.
     tier3::Status tier3_task_operation(const nvr::Exit& exit, const std::uint64_t* arguments,
                                        std::uint32_t count, std::uint64_t* result) {
@@ -278,16 +278,24 @@
             const bool send = exit.scheduler == nvr::SchedulerOp::ChannelSend;
             if (count != (send ? 2U : 1U)) return Status::Fault;
             auto& queue = channel(arguments[0]);
-            if (queue.closed || !queue.capacity || nvr::is_reference(type(queue.type).kind)) return Status::Fault;
-            // No rendezvous, refill, select cleanup, transfer or GC. In
-            // particular, leave a full buffer intact for a blocking send.
-            if (send) {
-                if (!queue.receivers.empty() || queue.buffer.size() >= queue.capacity ||
-                    scheduler_->queued >= limits_.max_queued_messages || !allocates_quietly(1) ||
-                    !types_.assignable(exit.arguments[1].type, queue.type)) return Status::Fault;
+            if (queue.closed || nvr::is_reference(type(queue.type).kind)) return Status::Fault;
+            if (send && !types_.assignable(exit.arguments[1].type, queue.type)) return Status::Fault;
+            const auto& peers = send ? queue.receivers : queue.senders;
+            if (!peers.empty()) {
+                // Only a turn already bounded by its quantum can wake a
+                // peer. A plain FIFO waiter guarantees a handoff or refill
+                // without blocking, running another task or collecting.
+                if (tier3_alone_ || peers.front().select_arm() || resident_scope_) return Status::Fault;
+                const ReferenceTurn turn{scheduler_->current, task, frames_};
+                const auto outcome = send ? try_send(turn, arguments[0], queue, arguments[1])
+                                          : try_receive(turn, arguments[0], queue);
+                if (outcome != Attempt::Done) return Status::Fault;
+            } else if (send) {
+                if (queue.buffer.size() >= queue.capacity || scheduler_->queued >= limits_.max_queued_messages ||
+                    !allocates_quietly(1)) return Status::Fault;
                 buffer_message(queue, arguments[1]);
             } else {
-                if (!queue.senders.empty() || queue.buffer.empty()) return Status::Fault;
+                if (queue.buffer.empty()) return Status::Fault;
                 stash(task, unbuffer_message(queue), queue.type);
             }
             *result = static_cast<std::uint64_t>(nvr::SchedulerOutcome::Done);

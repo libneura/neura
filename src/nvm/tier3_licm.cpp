@@ -355,6 +355,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
     bool has_append = false;
     std::vector<std::uint64_t> fields;
     std::vector<std::uint64_t> globals;
+    bool only_inlined_appends = true;
     std::vector<std::uint32_t> safepoint_states;
     for (const auto b : loop.body) {
         for (const auto id : f.blocks[b].insts) {
@@ -382,6 +383,8 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                 in.op == Op::Append || in.op == Op::FastOp) {
                 safepoint = true;
                 safepoint_states.push_back(in.state);
+                if (in.op != Op::Append || in.state >= f.states.size() || f.states[in.state].caller >= f.states.size())
+                    only_inlined_appends = false;
                 if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall) frees = true;
             }
             else if (in.op == Op::Widen) widens = true;
@@ -436,6 +439,16 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
             }
             return false;
         });
+    };
+    // An inlined append continues this activation only on the fast
+    // path, which cannot collect. The slow path restores the caller and
+    // callee, runs the append and ends the activation. A temporary field
+    // read can then be reloaded from its owner at the next entry.
+    const auto field_of_root = [&](const Inst& read) {
+        if (!only_inlined_appends || read.operands[0] == none) return false;
+        const auto& lookup = f.insts[read.operands[0]];
+        return lookup.op == Op::Lookup && lookup.imm == 0 && lookup.operands[0] != none &&
+               f.insts[lookup.operands[0]].type.type == Type::Ref && held_in_loop(lookup.operands[0]);
     };
     for (std::uint32_t id = 0; id < f.insts.size(); ++id) {
         const auto& in = f.insts[id];
@@ -559,9 +572,12 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                 case Op::LoadField:
                     // A collection inside the loop changes only the fields of
                     // soft cells. A reference must stay a root across it.
-                    moves = (!safepoint || (in.type.type != Type::Ref ? !has_soft_cells || in.imm >= soft_cell_fields
-                                                                      : !has_soft_cells && held_in_loop(id))) &&
-                            !written(fields, in.imm) && layout_contains(in);
+                    moves = !written(fields, in.imm) && layout_contains(in);
+                    if (moves && safepoint) {
+                        moves = in.type.type == Type::Ref
+                                    ? !has_soft_cells && (held_in_loop(id) || field_of_root(in))
+                                    : !has_soft_cells || in.imm >= soft_cell_fields;
+                    }
                     break;
                 case Op::LoadVersion:
                     moves = !safepoint ? checked_kind[in.operands[0]].has_value() : stable_list(in.operands[0]);

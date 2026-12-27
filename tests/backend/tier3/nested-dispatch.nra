@@ -1,0 +1,58 @@
+// Both implementations run during setup. Only one receiver reaches
+// transform on the first execution with a shared cache.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let NestedDispatch = module:program.Entry (
+    let Step = interface (
+        let apply = func(value: int) -> int;
+    );
+
+    let Add = class implements Step (
+        export last amount: int;
+        export let init = func(n: int) { amount = n; };
+        export let apply = func(value: int) -> int => value + amount;
+    );
+
+    let Scale = class implements Step (
+        export last factor: int;
+        export last bias: int;
+        export let init = func(n: int) {
+            factor = n;
+            bias = n + 1;
+        };
+        export let apply = func(value: int) -> int => value * factor + bias;
+    );
+
+    let transform = func(step: Step) -> List<int> {
+        last values: List<int> = new;
+        for (let i = 0; i < 12; i += 1) {
+            values.append(step.apply(i));
+        }
+        return values;
+    };
+
+    let repeat = func(step: Step) -> int {
+        let sum = 0;
+        for (let i = 0; i < 48; i += 1) {
+            last values = transform(step);
+            sum += values[i % 12];
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last add = new Add(7);
+        last scale = new Scale(3);
+        let sum = 0;
+        for (let i = 0; i < 12; i += 1) {
+            sum += add.apply(i) + scale.apply(i);
+        }
+        let step: Step = add;
+        if (args[0] == "scale") {
+            step = scale;
+        }
+        console.println("{}", sum + repeat(step));
+        return program.ExitCode.Ok;
+    };
+);

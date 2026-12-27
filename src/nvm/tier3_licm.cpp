@@ -471,6 +471,12 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
         // Even with a stable length, V10 keeps the bounds check on the
         // same side of every possible resize as the access it covers.
         if (in.op == Op::CheckIndex && may_resize) return "loop may resize a collection";
+        // An inlined dispatch can narrow the same receiver to disjoint
+        // layouts on its different arms. Requiring both at the preheader
+        // would force a deoptimization on every invocation of the loop.
+        if (in.op == Op::CheckKind && !on_every_path && checked_kind[in.operands[0]] == EntryKind::Object) {
+            return "conditional receiver type";
+        }
         // Fixed-width element stores keep field flags, handles, lengths and
         // backing storage stable, including through aliases. The speculative
         // checks can fail only by resuming at the original header, before

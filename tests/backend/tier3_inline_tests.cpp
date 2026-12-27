@@ -358,6 +358,30 @@ NEURA_TEST(tier3, a_dispatch_whose_receivers_change_after_compilation_misses_int
     }
 }
 
+NEURA_TEST(tier3, a_nested_dispatch_keeps_receiver_checks_on_their_own_arms) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "nested-dispatch.nra"});
+    nvm::TierCache cache(image, inline_options(4));
+    compare_with_tier_0(image, cache, "one recorded receiver", {"add"});
+    if (thresholds_kept()) {
+        const auto* ir = native_ir(cache, function_named(image, "repeat"));
+        check(ir && inlines(*ir, function_named(image, "transform")), "the loop is inlined into its caller");
+        check(ir && inlines(*ir, function_named(image, "Add.apply")), "the recorded arm is inlined");
+        check(ir && inlines(*ir, function_named(image, "Scale.apply")), "the other arm is inlined");
+    }
+    // The second receiver has a longer layout. Requiring either arm's
+    // specific layout before the dispatch would reject the other one.
+    for (const auto* mode : {"scale", "add", "scale"}) {
+        compare_with_tier_0(image, cache, "reuse with a different receiver", {mode});
+    }
+    check_equal(cache.statistics().native.loop_preflight_backoffs, std::uint64_t{0},
+                "neither receiver forces private recompilation");
+    for (const unsigned limit : {175U, 224U, 512U, 707U, 1024U, 2500U}) {
+        compare_with_tier_0(image, cache, "nested dispatch under a step limit", {"scale"},
+                            [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+    }
+}
+
 NEURA_TEST(tier3, property_dispatch_through_adapters_accessors_and_overrides_is_inlined_like_a_method) {
     // docs/design/Records030.md, Lowering and artifacts: an interface property
     // read is a dispatch site of the hidden getter, a generated field adapter

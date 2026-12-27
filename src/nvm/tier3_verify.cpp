@@ -1867,8 +1867,8 @@ private:
         // collector always keeps.
         if (!any) return;
         const auto live = liveness(is_ref);
-        // The entry pointers, for V6: one that lives across an inline
-        // allocation, append or fast op needs its handle in a frame there.
+        // V6 checks live entries as well as live references. A pointer
+        // can outlive the last direct use of its handle.
         const auto entries = liveness([](const Inst& in) { return in.op == Op::Lookup; });
         const auto frame_slot = frame_slots();
         std::vector<std::uint32_t> carried;  // detail::carried_values(), once a frame needs it
@@ -1938,18 +1938,31 @@ private:
                            physical.slots[frame_slot[v]].kind == StateSlot::Kind::Unchanged &&
                            frame_slot[v] < 2 * std::size_t{f_.slot_count} && !test_bit(written_before(insts[k]), frame_slot[v]);
                 };
+                // An inlined append's collecting path materializes its
+                // frames and ends the activation (inlined_helper, in both
+                // executors). Only its noncollecting path can reuse a
+                // field value or its entry pointer. Require the owner in
+                // the saved frames, and check every other point as usual.
+                const auto retained = [&](std::uint32_t v) {
+                    if (held(v)) return true;
+                    if (in.op != Op::Append || f_.states[in.state].caller >= f_.states.size()) return false;
+                    const auto& load = f_.insts[v];
+                    if (load.op != Op::LoadField || load.operands[0] >= f_.insts.size()) return false;
+                    const auto& lookup = f_.insts[load.operands[0]];
+                    const auto base = lookup.operands[0];
+                    return lookup.op == Op::Lookup && lookup.imm == 0 && base < f_.insts.size() &&
+                           f_.insts[base].type.type == Type::Ref && held(base);
+                };
                 for (const auto v : after) {
-                    if (held(v)) continue;
+                    if (retained(v)) continue;
                     fail("V7", "reference " + at(v) + " is live across " + at(insts[k]) +
                                    " but no frame holds it");
                 }
-                // V6: the collection this op may run keeps an entry only
-                // while a frame names its handle (a constant's and nil's
-                // aside), whether or not the handle itself is read again.
+                // V6 also covers an entry whose handle is never read again.
                 for (const auto pointer : entries_after) {
                     const auto handle = f_.insts[pointer].operands[0];
                     if (handle != none && handle < f_.insts.size() && f_.insts[handle].type.type == Type::Ref &&
-                        (!is_ref(f_.insts[handle]) || held(handle))) {
+                        (!is_ref(f_.insts[handle]) || retained(handle))) {
                         continue;
                     }
                     fail("V6", "pointer %" + std::to_string(pointer) + " is live across " + at(insts[k]) +

@@ -1,0 +1,40 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let ReadFields = module:program.Entry (
+    let Link = class (
+        export let child: Link? = nil;
+        export let amount: int = 1;
+    );
+
+    // The parent is still needed after visiting a different object. The
+    // second field has its own initialization check.
+    let sum = func(link: Link?) -> int {
+        if ((link as Link).child == nil) {
+            return 1;
+        }
+        return sum((link as Link).child) + (link as Link).amount;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let head = new Link();
+        last leaf = head;
+        for (let i = 1; i <= 32; i += 1) {
+            last parent = new Link();
+            parent.child = head;
+            parent.amount = i;
+            head = parent;
+        }
+        let total = 0;
+        for (let i = 0; i < 300; i += 1) {
+            total += sum(head);
+        }
+        console.println("{}", total);
+        if (args.length > 0) {
+            leaf.child = new Link();
+            leaf.amount = 2147483647;
+        }
+        console.println("{}", sum(head));
+        return program.ExitCode.Ok;
+    };
+);

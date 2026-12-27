@@ -50,6 +50,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 namespace neura::jit::native {
@@ -202,6 +203,59 @@ void fold_zero_fields(const t3::Function& f, Lowered& l) {
     for (auto& b : fn.blocks) std::erase_if(b.insts, [&](const auto& i) { return omit[i.opcode]; });
 }
 
+// Only for the second entry selected by can_probe(). A failed check
+// unwinds to the original call, so this copy never writes a frame back
+// or reads a recovery operand. A successful call neither writes the heap
+// nor collects. The same handle therefore still names the checked entry.
+// Keep the normal program and its recovery states intact.
+bool reuse_probe_lookups(Lowered& unit) {
+    auto& fn = unit.function;
+    std::vector<std::uint32_t> alias(fn.vreg_count, t3::none);
+    std::map<std::tuple<Kind, std::uint64_t, bool, std::uint32_t>, std::uint32_t> seen;
+    bool reused = false;
+    for (std::size_t b = 0; b < fn.blocks.size(); ++b) {
+        auto& block = fn.blocks[b];
+        // Follow just the straight path through consecutive blocks.
+        if (!b || block.preds.size() != 1 || block.preds.front() != b - 1) seen.clear();
+        std::erase_if(block.insts, [&](const mir::Inst& inst) {
+            const auto& step = unit.steps[inst.opcode];
+            if (step.kind == Kind::WriteBack) return true;
+            if (step.kind != Kind::Lookup && step.kind != Kind::CheckKind && step.kind != Kind::CheckInit)
+                return false;
+            const auto v = inst.uses.front().vreg.id;
+            const auto input = alias[v] == t3::none ? v : alias[v];
+            const auto result = step.kind == Kind::Lookup ? inst.defs.front().vreg.id : t3::none;
+            const auto key = std::tuple{step.kind, step.imm, step.checked, input};
+            const auto [it, inserted] = seen.try_emplace(key, result);
+            if (inserted) return false;
+            if (result != t3::none) alias[result] = it->second;
+            reused = true;
+            return true;
+        });
+    }
+    if (!reused) return false;
+    const auto rename = [&](mir::VReg& v) {
+        if (alias[v.id] != t3::none) v.id = alias[v.id];
+    };
+    for (auto& block : fn.blocks) {
+        for (auto& phi : block.phis) for (auto& v : phi.inputs) rename(v);
+        for (auto& inst : block.insts) {
+            inst.state_uses.clear();
+            for (auto& use : inst.uses) rename(use.vreg);
+        }
+    }
+    return true;
+}
+
+void verify_allocation(std::uint32_t function, const mir::Function& fn, const mir::Allocation& allocation) {
+    const auto problems = mir::check(fn, allocation);
+    if (problems.empty()) return;
+    std::fprintf(stderr, "tier 3: the register allocation of function %u is invalid: %s\n",
+                 function, problems.front().c_str());
+    for (std::size_t i = 1; i < problems.size(); ++i) std::fprintf(stderr, "  %s\n", problems[i].c_str());
+    std::abort();
+}
+
 // The code of one unit of a function (entry_units).
 class Emitter {
 public:
@@ -210,12 +264,28 @@ public:
 
     // Emits the unit's code; returns the label of each of its entries, in
     // Lowered::entry_blocks order.
-    std::vector<x64::Label> run(bool initial, bool probe = false) {
+    std::vector<x64::Label> run(bool initial, bool verify, bool probe = false) {
         probe_ = probe;
         if (initial && !probe && can_probe()) {
             if (std::getenv("NEURA_TIER_DUMP")) std::fprintf(stderr, "read-only recursion f%u\n", f_.function);
-            Emitter other(f_, l_, alloc_, a_);
-            probe_entry_ = other.run(true, true).front();
+            std::optional<Lowered> unit;
+            if (std::ranges::any_of(l_.steps, [](const auto& s) { return s.kind == Kind::Lookup; }))
+                unit.emplace(l_);
+            mir::Allocation allocation;
+            bool reuse = unit && reuse_probe_lookups(*unit);
+            if (reuse) {
+                try {
+                    allocation = mir::allocate(unit->function);
+                    if (verify) verify_allocation(f_.function, unit->function, allocation);
+                    reuse = probe_fits(allocation);
+                } catch (const mir::AllocationError&) {
+                    // Keeping the entry across a call can need another spill.
+                    reuse = false;
+                }
+            }
+            if (reuse && std::getenv("NEURA_TIER_DUMP")) std::fprintf(stderr, "read-only reuse f%u\n", f_.function);
+            Emitter other(f_, reuse ? *unit : l_, reuse ? allocation : alloc_, a_);
+            probe_entry_ = other.run(true, verify, true).front();
             probe_bytes_ = other.frame_bytes();
         }
         if (initial) own_entry_ = true;
@@ -456,6 +526,10 @@ private:
     // at the parent. A failed check unwinds to the ordinary call site.
     bool probe_ = false;
     Label probe_entry_, failed_probe_;
+    bool probe_fits(const mir::Allocation& allocation) const {
+        return std::uint64_t{8} * (l_.argument_words + allocation.stack_slots + f_.slot_count) + 32 <= max_frame_bytes;
+    }
+
     bool can_probe() const {
 #ifdef NEURA_TEST_FRAME_HOOKS
         return false;
@@ -465,8 +539,7 @@ private:
             f_.inline_kernels ||
             f_.check_heap || count_operations_ || f_.slot_count > 32 || f_.parameter_count > 8 ||
             l_.steps.size() > 256 || !f_.call_widths.contains(f_.function) ||
-            f_.call_widths.at(f_.function).size() != f_.parameter_count ||
-            std::uint64_t{8} * (l_.argument_words + alloc_.stack_slots + f_.slot_count) + 32 > max_frame_bytes)
+            f_.call_widths.at(f_.function).size() != f_.parameter_count || !probe_fits(alloc_))
             return false;
         for (const auto c : l_.function.classes) if (c != mir::RegClass::Gpr) return false;
         for (bool loop : l_.loop_head) if (loop) return false;
@@ -6879,21 +6952,11 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
                 for (const auto e : unit) std::fprintf(stderr, " %u", e);
                 std::fprintf(stderr, "\n%s", text.c_str());
             }
-            if (verify) {
-                const auto problems = mir::check(lowered.function, allocation);
-                if (!problems.empty()) {
-                    std::fprintf(stderr, "tier 3: the register allocation of function %u is invalid: %s\n",
-                                 function.function, problems.front().c_str());
-                    for (std::size_t i = 1; i < problems.size(); ++i) {
-                        std::fprintf(stderr, "  %s\n", problems[i].c_str());
-                    }
-                    std::abort();
-                }
-            }
+            if (verify) verify_allocation(function.function, lowered.function, allocation);
             cost += estimated_cost(lowered.function, allocation);
             mir::name_files(lowered.function, allocation);
             Emitter emitter(function, lowered, allocation, assembler);
-            const auto labels = emitter.run(unit.size() == 1 && unit.front() == 0);
+            const auto labels = emitter.run(unit.size() == 1 && unit.front() == 0, verify);
             for (std::size_t k = 0; k < unit.size(); ++k) {
                 entries[unit[k]] = labels[k];
                 here[unit[k]] = true;

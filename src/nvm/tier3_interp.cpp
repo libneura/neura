@@ -472,9 +472,9 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 // the context, for the helper and for the caller's ResultWords.
                 for (std::uint32_t i = 0; i < in.count; ++i) context.result_words[i] = values[fn.extras[in.extra + i]];
                 if (in.operands[2] != none) context.K = operand(2);
-                if (helpers.ret(&context, value, has_value, operand(0), in.count) == Status::Fault) {
-                    return deoptimize(in, Reason::Exits);
-                }
+                const auto status = helpers.ret(&context, value, has_value, operand(0), in.count);
+                if (status == Status::Fault) return deoptimize(in, Reason::Exits);
+                if (status == Status::Trapped) return {Outcome::Trapped, 0};
                 if (from_native) return {Outcome::Return, value};
                 return {Outcome::Leave, 0};
             }

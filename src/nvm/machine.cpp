@@ -3740,7 +3740,8 @@ private:
         if (auto* heap = std::exchange(fleet_heap_, nullptr)) heap->subtract(live_cells_);
     }
 
-    void set_finished(Event event) {
+    void set_finished(const Event& event) { set_finished(Event(event)); }
+    void set_finished(Event&& event) {
         if (resident_spawn_authority_ && (event.kind != Event::Kind::Completed || event.status != 0))
             resident_spawn_authority_->abandon();
 #ifndef NEURA_WASM_RUNTIME

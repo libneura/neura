@@ -1110,13 +1110,23 @@
         native_counts_.native_calls += context.native_calls;
     }
 
-    // commit_exit's Return for a frame that is neither the last nor a
-    // callback's (anything else is tier 1's: a Fault here). `blocks` is the
+    // commit_exit's Return. A callback, or a last frame other than a plain
+    // reusable run's, still returns in tier 1 (Fault here). `blocks` is the
     // count before the return block's step.
     static tier3::Status tier3_return(tier3::Context* context, std::uint64_t value, bool, std::uint64_t blocks,
                                       std::uint32_t words) {
         auto& self = tier3_self(context);
         const auto depth = self.frames_.size();
+        if (depth == 1 && self.reusable_mode_ && !self.scheduler_ && words == 0 && !self.tier_check_ &&
+            self.frames_.hooks.empty() && self.frames_.regions.empty() && !self.frames_.header(0).boundary) {
+            // Keep the physical frame until the activation has returned.
+            // There is no caller to continue in. The dispatcher records
+            // the steps and statistics before it pops this frame.
+            context->C = blocks + 1;
+            self.tier3_flush(*context);
+            self.tier3_completion_ = value;
+            return tier3::Status::Ok;
+        }
         if (depth < 2 || self.frames_.header(depth - 1).boundary) return tier3::Status::Fault;
         // Tier 1 validates a frame that returns with a class hook event open.
         if (!self.frames_.hooks.empty() && self.frames_.hooks.back().depth >= depth) return tier3::Status::Fault;
@@ -1661,7 +1671,10 @@
                 running.enter(context, selected.address);
                 running.count_lazy(selected.index, tier3_tasks_ ? tier3::packed::steps(context.C - before) : context.C - before);
                 result.outcome = static_cast<tier3::Outcome>(context.outcome);
-                if (result.outcome == tier3::Outcome::Return) result.outcome = tier3::Outcome::Leave;
+                if (result.outcome == tier3::Outcome::Return) {
+                    result.outcome = tier3::Outcome::Leave;
+                    if (tier3_completion_) break;
+                }
                 if (result.outcome != tier3::Outcome::Leave || !tier3_go_on(context, selected)) break;
                 ++native_counts_.continued;
             }
@@ -1710,6 +1723,14 @@
             auto& ended = block_plan(frame.function, frame.block);
             ++(deoptimized ? ended.region_deopts : ended.region_leaves);
             if (deoptimized) ++native_deopts_[{frame.function, frame.block}];
+        }
+        if (tier3_completion_) {
+            // An unwatched, single-frame return without tasks always
+            // produces a Completed event, including for status zero.
+            const auto value = *tier3_completion_;
+            tier3_completion_.reset();
+            auto event = return_from_frame(std::span(&value, 1));
+            set_finished(std::move(*event));
         }
         return {blocks, deoptimized};
     }

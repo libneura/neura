@@ -22939,6 +22939,7 @@ private:
     BlockPlan* tier3_plan_ = nullptr;
     tier3::Context tier3_context_;
     Task* tier3_task_ = nullptr;
+    std::optional<std::uint64_t> tier3_completion_;
     NativeCounts native_counts_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> native_deopts_;
     // Native code (src/jit): whether regions run it, the context it reads

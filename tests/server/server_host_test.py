@@ -1720,15 +1720,23 @@ def test_stopped_startup_worker(args, image):
     # stops it there. It is killed when its grace period (5 s) ends, and the
     # start has failed. A client that began a /readyz request meanwhile and
     # ends it once the host's parts are gone is still answered; the preload
-    # keeps the process for that long.
+    # keeps the process for that long. The host sleeps through the grace period:
+    # a wait that spins would use about as much processor time as it is long.
     if not args.fault_preload:
         print("--", "test_stopped_startup_worker skipped: needs --fault-preload", flush=True)
         return
+    import resource
+
+    def processor_time():
+        used = resource.getrusage(resource.RUSAGE_CHILDREN)
+        return used.ru_utime + used.ru_stime
+
     marker = Path(args.work).resolve() / "stopped-startup-worker"
     marker.unlink(missing_ok=True)
     env = dict(os.environ, LD_PRELOAD=args.fault_preload, NEURA_HOST_STOP_AT_EXIT=str(marker),
                NEURA_HOST_SLOW_EXIT="3000")
     started = time.time()
+    used = processor_time()
     host = Host(args, image, "--admin-listen", "127.0.0.1:0", "--allow-env", env=env, expect_ready=None)
     try:
         port = int(host.process.stdout.readline().strip().rsplit(":", 1)[1])  # "admin on", printed before the check.
@@ -1748,6 +1756,8 @@ def test_stopped_startup_worker(args, image):
             code = None
         waited = time.time() - started
         check(code == 1 and 4 < waited < 15, f"a start whose worker stays: status {code} after {waited:.1f} s")
+        used = processor_time() - used
+        check(used < 1, f"the host slept until then: {used:.2f} s of processor time")
         check('"worker_exit":"signal 9"' in host.stderr(), f"the worker was killed: {host.stderr()[-400:]!r}")
     finally:
         for pid in host.children():

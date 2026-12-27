@@ -411,7 +411,8 @@
         // A frame that native code pushed has what the stack held before in
         // the word of a slot never written. Marked initialized, such a word
         // could be a NaN that is not canonical, which tier3_clean_entry would
-        // take for the slot's value.
+        // take for the slot's value. No run can tell whether this line is here:
+        // it only saves tier3_admit from clearing the slot at a later entry.
         if (slot.kind == tier3::StateSlot::Kind::Dead && before == 0) slots[i] = 0;
     }
 

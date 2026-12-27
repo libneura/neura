@@ -1,0 +1,27 @@
+// run-end.nra with a task scheduler: a task computes what main returns.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Program as program;
+
+let Tier3RunEndTasks = module:program.Entry (
+    let odd = func(count: int) -> bool {
+        let left = count;
+        while (left > 1) {
+            left = left - 2;
+        }
+        return left == 1;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last count = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let found = false;
+        scope {
+            last asked = spawn odd(count);
+            found = asked.join();
+        }
+        if (found) {
+            return program.ExitCode.Failure;
+        }
+        return program.ExitCode.Ok;
+    };
+);

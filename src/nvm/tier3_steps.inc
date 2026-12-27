@@ -1017,13 +1017,33 @@
         native_counts_.native_calls += context.native_calls;
     }
 
-    // commit_exit's Return for a frame that is neither the last nor a
-    // callback's (anything else is tier 1's: a Fault here). `blocks` is the
+    // Whether a return of the one frame left ends the run here, not at tier 1:
+    // it is the run's own (a task's return is a scheduling point), and
+    // nothing is open that return_from_frame would refuse.
+    bool tier3_ends_run() {
+        return !tier_check_ && !frames_.header(0).boundary && frames_.hooks.empty() &&
+               (!tier3_tasks_ || (scheduler_->current == 0 && current_task().scopes.empty()));
+    }
+
+    // The run's last return: the block's step, then what finish_tier_step
+    // does with it. The run is finished, so the activation ends as at a trap.
+    tier3::Status tier3_finish(tier3::Context& context, std::uint64_t value, std::uint64_t blocks) {
+        context.C = blocks + 1;
+        tier3_flush(context);
+        ++native_counts_.finished;
+        set_finished(*return_from_frame({&value, 1}));
+        return tier3::Status::Trapped;
+    }
+
+    // commit_exit's Return: the run's own last one (tier3_finish), or one of
+    // a frame that is neither the last nor a callback's (anything else is
+    // tier 1's: a Fault here). `blocks` is the
     // count before the return block's step.
     static tier3::Status tier3_return(tier3::Context* context, std::uint64_t value, bool, std::uint64_t blocks,
                                       std::uint32_t words) {
         auto& self = tier3_self(context);
         const auto depth = self.frames_.size();
+        if (depth == 1 && self.tier3_ends_run()) return self.tier3_finish(*context, value, blocks);
         if (depth < 2 || self.frames_.header(depth - 1).boundary) return tier3::Status::Fault;
         // Tier 1 validates a frame that returns with a class hook event open.
         if (!self.frames_.hooks.empty() && self.frames_.hooks.back().depth >= depth) return tier3::Status::Fault;
@@ -1115,7 +1135,8 @@
 
     static void tier3_native_status(tier3::Context* context, tier3::NativeStatus status) {
         context->status = static_cast<std::uint32_t>(status);
-        tier3_native_frame(context);
+        // No frame is left once the run's last one returned (tier3_finish).
+        if (!tier3_self(context).frames_.empty()) tier3_native_frame(context);
     }
 
     static void tier3_native_exception(tier3::Context* context) {

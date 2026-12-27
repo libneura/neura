@@ -9,6 +9,7 @@
 #include "graph_test_support.hpp"
 
 #include "backend/converter.hpp"
+#include "decompiler/assembly.hpp"
 #include "nvm/heap.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
@@ -870,6 +871,71 @@ NEURA_TEST(tier3, native_code_that_goes_on_agrees_with_the_shadow_oracle) {
             Pair::same(run_captured(image, limits, std::nullopt, arguments), reference, named(arguments) + " under the oracle");
         }
         check(reports.empty(), "the oracle saw no difference" + (reports.empty() ? "" : ": " + reports.front()));
+    }
+}
+
+// The last return of main ends the run in native code, with main's status, as
+// it ends at tier 0: without a scheduler and beside one, where the end of
+// main's own task is the run's.
+NEURA_TEST(tier3, a_run_ends_in_native_code) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "run-end.nra"});
+    const auto tasks = build_program({backend_dir(environment) / "tier3" / "run-end-tasks.nra"});
+    for (const auto* each : {&image, &tasks}) {
+        for (const auto& arguments : std::vector<Arguments>{{"3"}, {"4"}}) {
+            Pair pair(*each);
+            const auto label = named(arguments) + (each == &tasks ? ", with tasks" : "");
+            for (int i = 0; i < 3; ++i) pair.compare(label, arguments);
+            const auto before = pair.counts();
+            const auto whole = pair.compare(label, arguments).result;
+            check_equal(whole.status, arguments.front() == "3" ? 1 : 0, label + " status");
+            if (goes_on()) check_equal(pair.counts().finished - before.finished, std::uint64_t{1}, label + ": runs finished in native code");
+            // A limit of the run's own count is the last one it does not reach.
+            for (const auto steps : {whole.steps - 1, whole.steps, whole.steps + 1}) {
+                pair.compare(label + " with " + std::to_string(steps) + " steps", arguments,
+                             [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+            }
+            pair.compare(label + " profiled", arguments, [](nvm::RunLimits& limits) { limits.profile = true; });
+            nvm::TierCache cache(*each, options_for(Tier3::Native));
+            for (int i = 0; i < 3; ++i) {
+                nvm::TierShadowHooks hooks;
+                std::string report;
+                hooks.report = [&](const std::string& text) { report += text; };
+                hooks.every_heap = true;
+                auto limits = limits_at(2, &cache);
+                limits.tier_shadow = &hooks;
+                const auto reference = run_captured(*each, limits_at(0), std::nullopt, arguments);
+                Pair::same(run_captured(*each, limits, std::nullopt, arguments), reference, label + " beside a shadow");
+                check(report.empty(), label + ": no difference: " + report);
+            }
+        }
+    }
+}
+
+// A run beside a scheduler that has one frame from its start to its end: that
+// frame is the most it holds. With its scope still open, the return is tier
+// 1's, which refuses it.
+NEURA_TEST(tier3, the_only_frame_of_a_run_ends_in_native_code) {
+    const auto image_with = [](const std::string& last) {
+        return nvr::load(nvr::encode(decompiler::assemble("nvr 1.14 profile 1\nentry 0\n\n"
+            "type 0 text\ntype 1 array 0\ntype 2 signed 32\ntype 3 unsigned 64\n"
+            "constant 0 type 2 bytes 07000000\ntransferable-layouts [ ]\n\ngraph 0 inputs 0 outputs [ ]\n\n"
+            "function 0 parameters 1 result 2 frame [ 1 3 3 3 ]\n"
+            "  block 0 graph 0 selector 0 inputs [ ]\n"
+            "    exit scheduler scope-enter target 0 arguments [ ] result 1 resume 1 assign [ ]\n"
+            "  block 1 graph 0 selector 0 inputs [ ]\n    exit " + last + "\n"
+            "  block 2 graph 0 selector 0 inputs [ ]\n    exit return arguments [ constant:2:0 ] assign [ ]\n")));
+    };
+    const auto closed = image_with("scheduler scope-exit target 0 arguments [ ] result - resume 2 assign [ ]");
+    const auto open = image_with("continue resume 2 assign [ ]");
+    Pair ends(closed), refused(open);
+    for (int i = 0; i < 4; ++i) {
+        const auto before = ends.counts();
+        const auto whole = ends.compare("one frame", {}).result;
+        check(whole.completed && whole.status == 7, "the run completes");
+        check(whole.peak_heap_cells > 0, "the frame is counted");
+        if (i == 3 && goes_on()) check_equal(ends.counts().finished - before.finished, std::uint64_t{1}, "runs finished in native code");
+        const auto trap = refused.compare("with the scope open", {}).result.trap;
+        check(trap.detail.starts_with("return leaves an open scope"), "the return traps: " + trap.detail);
     }
 }
 

@@ -880,7 +880,8 @@ enum class Status : std::uint8_t {
     Fault = 1,
     // Any other exception: the helper kept it for the executor to rethrow.
     Exception = 2,
-    // A helper's Fault became the run's trap (R3).
+    // A helper's Fault became the run's trap (R3), or the run's last frame
+    // returned: the run is finished.
     Trapped = 3,
     // A host request was served and its frame written; the activation ends
     // at Context::next_block (helper of a Host exit only).
@@ -1010,7 +1011,8 @@ enum class NativeStatus : std::uint32_t {
     Fault = 1,
     // An exception other than a Fault, kept for the executor to rethrow.
     Exception = 2,
-    // A helper's Fault became the run's trap (R3).
+    // A helper's Fault became the run's trap (R3), or the run's last frame
+    // returned: the run is finished.
     Trapped = 3,
     // A call left the activation at the callee's block 0 (it has no native
     // code to enter, or the native depth is reached), or a host request left

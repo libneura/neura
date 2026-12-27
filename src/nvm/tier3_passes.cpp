@@ -1155,9 +1155,9 @@ public:
     // may free an entry the frames still name changes them: a helper, a call
     // or a state call (a destroy, the end of a storage region, another
     // task's turn). An inline allocation, append or fast op frees nothing
-    // but what its own collection finds unreachable, and every reference
-    // native code reads after one is in a frame there (verifier rules V6 and
-    // V7), so a lookup or a kind check made before one holds after it.
+    // but what its own collection finds unreachable. Every reference
+    // read after a collection that resumes the activation is in a frame
+    // there (V6 and V7). A prior lookup or kind check therefore holds.
     static constexpr std::uint64_t identity = std::uint64_t{7} << 56;
     // Reference-typed heap reads (V7 forbids extending an unrooted ref across a safepoint).
     static constexpr std::uint64_t ref_reads = std::uint64_t{8} << 56;

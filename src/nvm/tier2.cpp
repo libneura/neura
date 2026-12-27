@@ -855,11 +855,12 @@ private:
     // edge of the program.
     bool stub(std::uint32_t local) const { return program_ && forms_[local].kind == BlockForm::Kind::None; }
 
-    // The native task variant can inspect its own context or consume an
-    // integer receipt without switching tasks or leaving a poll behind. The
-    // program does so before the block commits, and deoptimizes when the
-    // operation refuses. The result slot's type is kept for the check of a
-    // Take. Every other task operation is a Helper.
+    // The native task variant can do these operations without switching tasks
+    // or leaving a poll behind. The program does so before the block commits,
+    // and deoptimizes when the operation refuses: a channel that would affect
+    // a waiter goes back to the scheduler before anything changes. The result
+    // slot's type is kept for the check of a Take. Every other task operation
+    // is a Helper.
     bool plain_task_operation(const nvr::Exit& exit) const {
 #ifdef NEURA_WASM_RUNTIME
         static_cast<void>(exit);
@@ -867,6 +868,10 @@ private:
 #else
         if (exit.kind != nvr::ExitKind::Scheduler || exit.poll || !exit.assignments.empty() ||
             exit.result_slot >= function_.frame_types.size()) return false;
+        if (exit.scheduler == nvr::SchedulerOp::ChannelSend) {
+            return exit.arguments.size() == 2 && !nvr::is_reference(image_.types[exit.arguments[1].type].kind);
+        }
+        if (exit.scheduler == nvr::SchedulerOp::ChannelReceive) return exit.arguments.size() == 1;
         if (!exit.arguments.empty()) return false;
         if (exit.scheduler == nvr::SchedulerOp::Take) {
             const auto kind = image_.types[function_.frame_types[exit.result_slot]].kind;

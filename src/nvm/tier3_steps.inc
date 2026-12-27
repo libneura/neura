@@ -252,7 +252,7 @@
         }
     }
 
-    // No task switch, allocation, event, poll or change to a waiting task.
+    // No task switch, collection, event, poll or change to a waiting task.
     // On refusal leave the task intact for tier 1 to rerun the block.
     tier3::Status tier3_task_operation(const nvr::Exit& exit, const std::uint64_t* arguments,
                                        std::uint32_t count, std::uint64_t* result) {
@@ -272,6 +272,27 @@
             *result = task.stash;
             task.stashed = false;
             break;
+        case nvr::SchedulerOp::ChannelSend:
+        case nvr::SchedulerOp::ChannelReceive: {
+            if (limits_.observer || fleet_heap_) return Status::Fault;
+            const bool send = exit.scheduler == nvr::SchedulerOp::ChannelSend;
+            if (count != (send ? 2U : 1U)) return Status::Fault;
+            auto& queue = channel(arguments[0]);
+            if (queue.closed || !queue.capacity || nvr::is_reference(type(queue.type).kind)) return Status::Fault;
+            // No rendezvous, refill, select cleanup, transfer or GC. In
+            // particular, leave a full buffer intact for a blocking send.
+            if (send) {
+                if (!queue.receivers.empty() || queue.buffer.size() >= queue.capacity ||
+                    scheduler_->queued >= limits_.max_queued_messages || !allocates_quietly(1) ||
+                    !types_.assignable(exit.arguments[1].type, queue.type)) return Status::Fault;
+                buffer_message(queue, arguments[1]);
+            } else {
+                if (!queue.senders.empty() || queue.buffer.empty()) return Status::Fault;
+                stash(task, unbuffer_message(queue), queue.type);
+            }
+            *result = static_cast<std::uint64_t>(nvr::SchedulerOutcome::Done);
+            break;
+        }
         default: return Status::Fault;
         }
         return Status::Ok;

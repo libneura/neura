@@ -8034,6 +8034,22 @@ private:
         }
     }
 
+    // Commit a buffered send after the room, message and heap checks.
+    void buffer_message(Channel& target, std::uint64_t value) {
+        target.buffer.push_back(value);
+        add_live_cells(1);
+        scheduler_->peak_queued = std::max(scheduler_->peak_queued, ++scheduler_->queued);
+    }
+
+    // Pop and account for a message when no waiting sender refills its cell.
+    std::uint64_t unbuffer_message(Channel& source) {
+        const auto value = source.buffer.front();
+        source.buffer.pop_front();
+        --scheduler_->queued;
+        remove_live_cells(1);
+        return value;
+    }
+
     // Sends without parking. A parked receiver takes the value directly;
     // otherwise it is buffered if there is room.
     Attempt try_send(const ReferenceTurn& turn, std::uint64_t handle, Channel& target, std::uint64_t value,
@@ -8115,9 +8131,7 @@ private:
             const std::array<std::uint64_t, 2> roots{handle, value};
             const auto count = nvr::is_reference(type(target.type).kind) ? 2U : 1U;
             ensure_heap_cells(1, "channel message of ", std::span(roots).first(count));
-            target.buffer.push_back(value);
-            add_live_cells(1);
-            scheduler_->peak_queued = std::max(scheduler_->peak_queued, ++scheduler_->queued);
+            buffer_message(target, value);
             emit(TaskEvent::Kind::Send, turn.id, target.number);
             channel_commit(ChannelCommitKind::BufferedSend, target, turn.id, value);
             return Attempt::Done;
@@ -8154,18 +8168,18 @@ private:
             require_no_channel_observer("checked channel does not represent reverse or buffered delivery");
         discard_stale_selections(source.senders);
         if (!source.buffer.empty()) {
-            if (!source.senders.empty()) require_no_channel_observer("unrepresented receive/refill transaction");
-            const auto value = source.buffer.front();
-            source.buffer.pop_front();
+            std::uint64_t value;
             if (!source.senders.empty()) {
+                require_no_channel_observer("unrepresented receive/refill transaction");
+                value = source.buffer.front();
+                source.buffer.pop_front();
                 const auto waiter = source.senders.front();
                 source.senders.pop_front();
                 source.buffer.push_back(offered_value(waiter));
                 emit(TaskEvent::Kind::Send, waiter.task, source.number);
                 complete_waiter(waiter, nvr::SchedulerOutcome::Done);
             } else {
-                --scheduler_->queued;
-                remove_live_cells(1);
+                value = unbuffer_message(source);
             }
             stash(turn.task, value, source.type);
             emit(TaskEvent::Kind::Receive, turn.id, source.number);

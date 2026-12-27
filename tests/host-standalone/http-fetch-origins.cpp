@@ -34,6 +34,9 @@ extern "C" int __wrap_getaddrinfo(const char* host, const char* port, const addr
     if (hints && (hints->ai_flags & AI_NUMERICHOST) != 0) return __real_getaddrinfo(host, port, hints, output);
     const std::string_view name(host);
     const char* numeric = nullptr;
+    const char* second = nullptr; // Another answer after the first.
+    if (name == "public-private.test") numeric = "::ffff:93.184.216.34", second = "10.8.0.1";
+    if (name == "private-public.test") numeric = "10.8.0.1", second = "93.184.216.34";
     if (name == "public.test") numeric = "93.184.216.34";
     if (name == "local.test") numeric = "127.0.0.1";
     if (name == "mapped.test") numeric = "::ffff:127.0.0.1";
@@ -57,7 +60,10 @@ extern "C" int __wrap_getaddrinfo(const char* host, const char* port, const addr
     addrinfo numeric_hints{};
     if (hints) numeric_hints = *hints;
     numeric_hints.ai_flags |= AI_NUMERICHOST;
-    return __real_getaddrinfo(numeric, port, &numeric_hints, output);
+    const auto result = __real_getaddrinfo(numeric, port, &numeric_hints, output);
+    // freeaddrinfo() of glibc frees each entry of a list on its own.
+    if (result == 0 && second) return __real_getaddrinfo(second, port, &numeric_hints, &(*output)->ai_next);
+    return result;
 }
 
 // An IPv6 attempt ends in __wrap_connect, so any socket serves for it, also on a
@@ -289,6 +295,10 @@ int main() {
     deny("zoned.test", {origin("zoned.test")});
     deny("zoned.test", {origin("zoned.test"), origin("[fe80::2]"), origin("127.0.0.1")});
     attempts("zoned.test", {origin("zoned.test"), origin("[fe80::1]")}, "fe80::1", ::if_nametoindex("lo"));
+    // Of several answers each is checked by itself: an allowed one before it does
+    // not let a private one through, and a refused one does not stop the next.
+    attempts("public-private.test", {origin("public-private.test")}, "::ffff:93.184.216.34");
+    permit("private-public.test", std::vector{origin("private-public.test")});
     // Every non-global range named by the rule, metadata addresses included.
     for (const auto* host : {"metadata.test", "cgnat.test", "unique-local.test", "link-local.test",
                              "unspecified.test", "private.test"})

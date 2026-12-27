@@ -1037,8 +1037,8 @@
 
     // commit_exit's Return: the run's own last one (tier3_finish), or one of
     // a frame that is neither the last nor a callback's (anything else is
-    // tier 1's: a Fault here). `blocks` is the
-    // count before the return block's step.
+    // tier 1's: a Fault here). `blocks` is the count before the return
+    // block's step.
     static tier3::Status tier3_return(tier3::Context* context, std::uint64_t value, bool, std::uint64_t blocks,
                                       std::uint32_t words) {
         auto& self = tier3_self(context);

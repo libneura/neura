@@ -496,6 +496,21 @@ constexpr std::uint64_t thread_copies = 24;  // copies in one function
 constexpr std::size_t thread_tags = 8;
 constexpr unsigned thread_path = 24;
 
+// Give fold_control the selector known at the end of this block. In
+// particular, leave the choice of dispatch exit to the second table,
+// which may number its exits differently or share an implementation.
+void set_selector(Function& f, std::uint32_t block, std::uint64_t bits) {
+    auto& insts = f.blocks[block].insts;
+    const auto id = insts.back();
+    auto constant = f.insts[id];
+    make_constant(constant, bits);
+    constant.type = f.insts[id].op == Op::Dispatch ? ValueType{Type::Int, 64} : ValueType{Type::Int, 1};
+    const auto index = static_cast<std::uint32_t>(f.insts.size());
+    f.insts.push_back(std::move(constant));
+    insts.insert(insts.end() - 1, index);
+    f.insts[id].operands[0] = index;
+}
+
 // A block that joins paths and then branches on what one of them has decided
 // (`a && b`, the 0, 1 or 2 of a comparison) sends that path on to the
 // successor it will take: the path gets a copy of the block, whose branch is
@@ -542,8 +557,8 @@ public:
                 if (block.preds.size() == 2) other = incoming_tag(home, block.preds[1 - k], branch.operands[0]);
                 const auto e = copy(h_, p, home);
                 repair();
-                set_tag(e, *tag);
-                if (other) set_tag(h_, *other);
+                set_selector(f_, e, *tag);
+                if (other) set_selector(f_, h_, *other);
             } else {
                 if (!known(branch.operands[0], k, 0)) continue;
                 copy(h_, p, home);
@@ -587,20 +602,6 @@ private:
         return {};
     }
 
-    // Leave the second table to fold_control: a different method may
-    // number its exits differently or share an implementation.
-    void set_tag(std::uint32_t block, std::uint64_t tag) {
-        auto& insts = f_.blocks[block].insts;
-        const auto id = insts.back();
-        auto constant = f_.insts[id];
-        make_constant(constant, tag);
-        constant.type = {Type::Int, 64};
-        const auto index = static_cast<std::uint32_t>(f_.insts.size());
-        f_.insts.push_back(std::move(constant));
-        insts.insert(insts.end() - 1, index);
-        f_.insts[id].operands[0] = index;
-    }
-
     // The value of `v` when the block is entered from predecessor `k`.
     std::optional<std::uint64_t> known(std::uint32_t v, std::uint32_t k, unsigned depth) const {
         const auto& in = f_.insts[v];
@@ -624,6 +625,44 @@ private:
         return failed ? std::nullopt : std::optional(result);
     }
 };
+
+// An earlier decision on the very same SSA value still holds along a
+// single path. A successful non-null lookup proves just that the handle
+// is nonzero, even across a call. It says nothing about its current fields.
+std::optional<bool> prior_decision(const Function& f, std::uint32_t b) {
+    const auto& branch = f.insts[f.blocks[b].insts.back()];
+    const auto test = branch.operands[0];
+    if (branch.op != Op::Branch || test == none) return {};
+    const auto& condition = f.insts[test];
+    const auto op = condition.lifted.op;
+    auto handle = none;
+    if (condition.op == Op::Lift && (op == lift::Opcode::Equal || op == lift::Opcode::NotEqual) &&
+        condition.lifted.width == 64 && condition.operands[0] != none && condition.operands[1] != none) {
+        const auto& right = f.insts[condition.operands[1]];
+        if (right.op == Op::Const && right.imm == 0 && f.insts[condition.operands[0]].type.type == Type::Ref)
+            handle = condition.operands[0];
+    }
+    for (unsigned depth = 0; depth < 10; ++depth) {
+        const auto& block = f.blocks[b];
+        if (handle != none) {
+            for (const auto id : block.insts) {
+                const auto& in = f.insts[id];
+                if (in.operands[0] == handle &&
+                    (in.op == Op::CheckNotNil || (in.op == Op::Lookup && in.imm == 0)))
+                    return op == lift::Opcode::NotEqual;
+            }
+        }
+        if (block.entry != none || block.preds.size() != 1) break;
+        const auto& parent = f.blocks[block.preds.front()];
+        if (parent.insts.empty()) break;
+        const auto& earlier = f.insts[parent.insts.back()];
+        if (earlier.op == Op::Branch && earlier.operands[0] == test &&
+            parent.succs.size() == 2 && parent.succs[0] != parent.succs[1])
+            return parent.succs[0] == b;
+        b = block.preds.front();
+    }
+    return {};
+}
 
 } // namespace
 
@@ -744,8 +783,17 @@ bool imply_tests(Function& f, Counts& counts) {
             }
         }
     }
+    std::uint64_t branches = 0;
+    for (std::uint32_t b = 0; b < blocks; ++b) {
+        if (f.blocks[b].insts.empty()) continue;
+        if (const auto bit = prior_decision(f, b)) {
+            set_selector(f, b, *bit);
+            ++branches;
+        }
+    }
     if (implied != 0) counts["imply.test"] += implied;
-    return implied != 0;
+    if (branches != 0) counts["imply.branch"] += branches;
+    return implied != 0 || branches != 0;
 }
 
 bool thread_branches(Function& f, Counts& counts) {

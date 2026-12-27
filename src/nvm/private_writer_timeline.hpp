@@ -406,6 +406,9 @@ private:
     ReferencePairReservationEvidence evidence_;
     Packet pending_;
     struct ReplayWave {
+        // Clang needs it: the initializers below are not complete before the outer class is.
+        ReplayWave() {}
+
         std::array<std::uint64_t, 4> tasks{};
         std::uint64_t start_step = 0, tick = 0;
         unsigned turns = 0, turn_blocks = 0;

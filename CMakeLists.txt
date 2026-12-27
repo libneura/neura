@@ -2653,7 +2653,7 @@ if(BUILD_TESTING AND NEURA_SDK)
 
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             add_executable(neura_http_reactor_tests tests/server/http_reactor_tests.cpp)
-            target_link_libraries(neura_http_reactor_tests PRIVATE neura_server_listeners neura_server_http Threads::Threads)
+            target_link_libraries(neura_http_reactor_tests PRIVATE neura_server_listeners neura_server_http neura_platform Threads::Threads)
             neura_target_defaults(neura_http_reactor_tests)
             add_test(NAME server-http-reactor COMMAND neura_http_reactor_tests)
             set_tests_properties(server-http-reactor PROPERTIES TIMEOUT 120)

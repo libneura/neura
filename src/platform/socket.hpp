@@ -47,6 +47,8 @@ struct SocketError {
     std::error_code error_code() const noexcept;
     std::string message() const;
 };
+// Not inline: a request that has waited may have changed its thread
+// (platform/blocking_hook.hpp), and a compiler may keep the address of errno.
 SocketError last_socket_error() noexcept;
 
 // poll(2) or WSAPoll over sockets only. PollItem has the layout of pollfd and

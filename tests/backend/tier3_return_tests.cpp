@@ -939,4 +939,50 @@ NEURA_TEST(tier3, the_only_frame_of_a_run_ends_in_native_code) {
     }
 }
 
+// The last return comes in the middle of native code, after blocks it has
+// counted and a call that wrote the count to the run: every step is counted
+// once. The third function only gives the run a scheduler.
+NEURA_TEST(tier3, the_steps_before_the_last_return_are_counted_once) {
+    const auto image_with = [](const std::string& third) {
+        const std::string block = " graph 0 selector 0 inputs [ ]\n    exit ";
+        return nvr::load(nvr::encode(decompiler::assemble("nvr 1.14 profile 1\nentry 0\n\n"
+            "type 0 text\ntype 1 array 0\ntype 2 signed 32\ntype 3 unsigned 64\n"
+            "constant 0 type 2 bytes 07000000\ntransferable-layouts [ ]\n\ngraph 0 inputs 0 outputs [ ]\n\n"
+            "function 0 parameters 1 result 2 frame [ 1 3 2 ]\n"
+            "  block 0" + block + "continue resume 1 assign [ ]\n"
+            "  block 1" + block + "continue resume 2 assign [ ]\n"
+            "  block 2" + block + "continue resume 3 assign [ ]\n"
+            "  block 3" + block + "call target 1 arguments [ ] result 2 resume 4 assign [ ]\n"
+            "  block 4" + block + "continue resume 5 assign [ ]\n"
+            "  block 5" + block + "return arguments [ constant:2:0 ] assign [ ]\n\n"
+            "function 1 parameters 0 result 2 frame [ ]\n"
+            "  block 0" + block + "continue resume 1 assign [ ]\n"
+            "  block 1" + block + "return arguments [ constant:2:0 ] assign [ ]\n" + (third.empty() ? "" : "\n"
+            "function 2 parameters 0 result 2 frame [ 3 ]\n"
+            "  block 0" + block + third + "\n"
+            "  block 1" + block + "scheduler scope-exit target 0 arguments [ ] result - resume 2 assign [ ]\n"
+            "  block 2" + block + "return arguments [ constant:2:0 ] assign [ ]\n"))));
+    };
+    for (const std::string third : {"", "scheduler scope-enter target 0 arguments [ ] result 0 resume 1 assign [ ]"}) {
+        const auto image = image_with(third);
+        Pair pair(image);
+        const std::string label = third.empty() ? "without a scheduler" : "beside a scheduler";
+        for (int i = 0; i < 4; ++i) {
+            const auto before = pair.counts();
+            const auto whole = pair.compare(label, {}).result;
+            check(whole.completed && whole.status == 7, label + ": the run completes");
+            check_equal(whole.steps, std::uint64_t{8}, label + ": steps");
+            if (i == 3 && goes_on()) {
+                check_equal(pair.counts().finished - before.finished, std::uint64_t{1}, label + ": runs finished in native code");
+                check_equal(pair.counts().entered - before.entered, std::uint64_t{1}, label + ": entries");
+                check(pair.counts().steps - before.steps >= 4, label + ": the callee and the blocks after it are native");
+            }
+        }
+        for (const std::uint64_t steps : {7, 8, 9}) {
+            pair.compare(label + " with " + std::to_string(steps) + " steps", {},
+                         [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+    }
+}
+
 } // namespace neura::testing

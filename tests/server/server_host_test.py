@@ -67,6 +67,8 @@ class Host:
         self.executable = Path(args.host).name
         self.ports = {}
         self.ready = False
+        if expect_ready is None:
+            return  # The caller waits with a limit; reading a hanging host's output has none.
         deadline = time.time() + 30
         while time.time() < deadline:
             line = self.process.stdout.readline()
@@ -1740,6 +1742,30 @@ def test_host_memory_failure(args, image):
             host.stop()
 
 
+def test_failed_start_while_spawner_goes_to_sleep(args, image):
+    # The thread that keeps the ready workers sleeps once it has them all. A
+    # start that fails between that thread's look at its condition and its
+    # sleep must still wake it, or the host waits for that thread for ever
+    # instead of ending with status 1. The preload makes the gap two seconds
+    # long, and has the host wait half a second for the check's worker, so
+    # that the start fails within the gap.
+    if not args.fault_preload:
+        print("--", "test_failed_start_while_spawner_goes_to_sleep skipped: needs --fault-preload", flush=True)
+        return
+    env = dict(os.environ, LD_PRELOAD=args.fault_preload, NEURA_HOST_SLOW_WAIT="2000")
+    host = Host(args, image, "--config", "refuse_startup=yes", "--ready-workers", "1", "--worker-start", "exec",
+                env=env, expect_ready=None)
+    try:
+        try:
+            code = host.process.wait(15)
+        except subprocess.TimeoutExpired:
+            code = None
+        check(code == 1, f"a failed start while the spawner goes to sleep: status {code}")
+        check("startup check failed" in host.stderr(), "the start failed for the check")
+    finally:
+        host.stop(KILL)
+
+
 def test_windows_commands(args, image):
     # Windows has no SIGHUP: `neura-server-host --reload <pid>` sets the
     # host's reload event (W27). A worker needs the --channel its host gives
@@ -2808,6 +2834,7 @@ def main():
              test_stream_before_body, test_http_body_adapters, test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_cut_assignment, test_stopped_worker, test_zygote_restart,
              test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check,
              test_services, test_changed_prefix, test_unknown_service, test_host_memory_failure,
+             test_failed_start_while_spawner_goes_to_sleep,
              test_in_process_resolver, test_in_process_deadline, test_in_process_static_arrays,
              test_in_process_connections_end, test_in_process_slots, test_in_process_storage, test_in_process_trap_then_close,
              test_in_process_late_answer,

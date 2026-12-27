@@ -750,7 +750,12 @@ public:
     }
 
     ~Host() {
-        spawner_.request_stop();
+        {
+            // With the lock: the spawner has either not looked for the stop
+            // yet or already waits, so it cannot miss the notification.
+            std::lock_guard lock(ready_mutex_);
+            spawner_.request_stop();
+        }
         ready_changed_.notify_all();
         if (spawner_.joinable()) spawner_.join();
         {

@@ -246,6 +246,23 @@ const std::string operations = "lornaAbBucgGkpihfsSvx";
 
 } // namespace
 
+NEURA_TEST(reuse, the_last_step_of_a_reused_run_returns_this_requests_status) {
+    Service service(environment);
+    nvm::ReusableRunner runner;
+    for (const std::string line : {"", "kkk", "k", ""}) {
+        const auto expected = service.answer(line, nullptr, 0).result;
+        check(expected.completed && expected.steps > 1, "the reference request returns");
+        check_equal(expected.status, static_cast<std::int32_t>(line.size()), "one count per letter");
+        const auto steps = expected.steps;
+        for (const auto limit : {steps + 1, steps, steps - 1, steps}) {
+            service.interruption.max_steps = limit;
+            check_equal(service.check_request(line, runner, "the previous limit"), limit >= steps,
+                        "the return uses exactly one step");
+        }
+        service.interruption = {};
+    }
+}
+
 // The arrays of static initializers join the static region while a request
 // runs. The next request makes its own: one that is left from before would
 // take whatever the next request has at its handle for a static array.

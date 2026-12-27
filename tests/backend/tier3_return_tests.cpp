@@ -587,23 +587,24 @@ NEURA_TEST(tier3, native_code_is_made_for_an_entry_that_runs_often) {
 NEURA_TEST(tier3, native_code_that_goes_on_keeps_the_interval_between_clock_reads) {
     // The deadline passes while the program's first request is answered. The
     // run stops at the next clock read, at most an interval after the one
-    // before the request, and at the same step as at tier 0.
+    // before the request, and at the same step as at tier 0. The request's
+    // clock stands still until then, however long the code before takes to make.
     const auto image = returns_image(environment);
-    const auto now = [] {
-        return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    };
     nvm::TierCache cache(image, options_for(Tier3::Native));
     for (int i = 0; i < 3; ++i) run_captured(image, limits_at(2, &cache), std::nullopt, {"mutual", "400", "3"});
     const std::atomic<bool> cancelled{false};
     const auto stopped_after = [&](std::uint8_t tier, const Arguments& arguments) {
         auto limits = limits_at(tier, tier == 0 ? nullptr : &cache);
         limits.request_cancelled = &cancelled;
-        limits.request_deadline = now() + 300'000'000;
+        std::int64_t time = 0;
+        const std::function<std::int64_t()> clock = [&] { return time; };
+        limits.request_deadline = 1;
+        limits.request_clock = &clock;
         nvm::Execution execution(image, arguments, limits);
         const auto event = execution.advance();
         check(event.kind == nvm::Event::Kind::HostRequest, "the program's first request");
         const auto requested = execution.steps();
-        while (now() <= limits.request_deadline) {}
+        time = limits.request_deadline;
         execution.complete(nvm::HostCompletion::ok());
         std::string error;
         try {

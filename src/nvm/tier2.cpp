@@ -855,9 +855,30 @@ private:
     // edge of the program.
     bool stub(std::uint32_t local) const { return program_ && forms_[local].kind == BlockForm::Kind::None; }
 
+    // The native task variant can inspect its own context or consume an
+    // integer receipt without switching tasks or leaving a poll behind. The
+    // program does so before the block commits, and deoptimizes when the
+    // operation refuses. The result slot's type is kept for the check of a
+    // Take. Every other task operation is a Helper.
+    bool plain_task_operation(const nvr::Exit& exit) const {
+#ifdef NEURA_WASM_RUNTIME
+        static_cast<void>(exit);
+        return false;
+#else
+        if (exit.kind != nvr::ExitKind::Scheduler || exit.poll || !exit.assignments.empty() ||
+            exit.result_slot >= function_.frame_types.size()) return false;
+        if (!exit.arguments.empty()) return false;
+        if (exit.scheduler == nvr::SchedulerOp::Take) {
+            const auto kind = image_.types[function_.frame_types[exit.result_slot]].kind;
+            return kind == nvr::TypeKind::Bool || kind == nvr::TypeKind::Unsigned || kind == nvr::TypeKind::Signed;
+        }
+        return exit.scheduler == nvr::SchedulerOp::TaskCancelled || exit.scheduler == nvr::SchedulerOp::TaskDeadline;
+#endif
+    }
+
     // A state operation a program runs as a Helper: one that is not inline.
     bool helper(const nvr::Exit& exit) const {
-        return program_ && !checkable_ &&
+        return program_ && !checkable_ && !plain_task_operation(exit) &&
                (scheduler_read(exit) || channel_transfer(exit) ||
                 (exit.kind == nvr::ExitKind::State && !inline_state_operation(exit)));
     }
@@ -1954,10 +1975,10 @@ private:
         std::vector<std::uint32_t> arguments;
         for (const auto& argument : exit.arguments) arguments.push_back(value_register(argument, lanes, image_block));
         std::uint32_t result = none;
-        if (exit.kind == nvr::ExitKind::State && !helper(exit)) {
-            // The operation reads only its arguments and heap or global
-            // storage, never a slot, so it can run before the assignments
-            // commit, while a trap can still deoptimize.
+        if ((exit.kind == nvr::ExitKind::State || exit.kind == nvr::ExitKind::Scheduler) && !helper(exit)) {
+            // These operations read no frame slots beyond their explicit
+            // operands. They can run before the assignments commit, while
+            // a trap can still deoptimize.
             Op op;
             op.code = Code::State;
             op.index = static_cast<std::uint32_t>(region_.exits.size());

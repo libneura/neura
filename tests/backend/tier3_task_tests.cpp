@@ -110,6 +110,8 @@ struct Subject {
             check_equal(describe_trap(actual.captured.result, image), want, name + ": the ending");
             check_equal(actual.captured.result.peak_heap_cells, expected.captured.result.peak_heap_cells, name + ": peak cells");
             check_equal(actual.captured.result.peak_tasks, expected.captured.result.peak_tasks, name + ": peak tasks");
+            check_equal(actual.captured.result.peak_queued_messages, expected.captured.result.peak_queued_messages,
+                        name + ": peak queued messages");
             check_equal(actual.captured.output, expected.captured.output, name + ": output");
             check_equal(actual.events, expected.events, name + ": scheduler events");
         }
@@ -247,6 +249,38 @@ NEURA_TEST(tier3_tasks, a_return_with_a_scope_open_traps_in_native_code) {
         const auto ended = subject.compare("with quantum " + std::to_string(quantum), quantum_of(quantum));
         check(describe_trap(ended.captured.result, edited).find("return leaves an open scope") != std::string::npos,
               "the return traps: " + describe_trap(ended.captured.result, edited));
+    }
+}
+
+// The loader accepts a Take with any destination type. A receipt is typed
+// dynamically, including in the inlined body of a channel operation.
+NEURA_TEST(tier3_tasks, a_task_cannot_take_an_integer_as_a_boolean) {
+    auto image = native_tasks(environment);
+    std::uint32_t boolean = nvr::absent;
+    for (std::uint32_t i = 0; i < image.types.size(); ++i) {
+        if (image.types[i].kind == nvr::TypeKind::Bool) boolean = i;
+    }
+    check(boolean != nvr::absent, "the program has a boolean type");
+    bool changed = false;
+    for (auto& function : image.functions) {
+        for (auto& block : function.blocks) {
+            for (auto& exit : block.exits) {
+                if (exit.kind != nvr::ExitKind::Scheduler || exit.scheduler != nvr::SchedulerOp::Take) continue;
+                if (image.types[function.frame_types.at(exit.result_slot)].kind != nvr::TypeKind::Signed) continue;
+                exit.result_slot = static_cast<std::uint32_t>(function.frame_types.size());
+                function.frame_types.push_back(boolean);
+                changed = true;
+            }
+        }
+    }
+    check(changed, "the channel has an integer receipt");
+    const auto edited = nvr::load(nvr::encode(image));
+    Subject subject{edited, {"channels"}, "a mistyped receipt"};
+    for (const auto quantum : {1ULL, 7ULL, 1'024ULL}) {
+        const auto run = subject.compare("with quantum " + std::to_string(quantum), quantum_of(quantum));
+        const auto reason = describe_trap(run.captured.result, edited);
+        check(reason.find("no received value of the slot's type to take") != std::string::npos,
+              "the receipt type is checked: " + reason);
     }
 }
 

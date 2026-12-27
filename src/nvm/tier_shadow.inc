@@ -883,9 +883,9 @@
             }
         }
         return d.differs(task.selects, peer.selects, [&] { return item() + " selects"; }) ||
-               d.differs(task.stashed, peer.stashed, [&] { return item() + " stashed"; }) ||
-               d.differs(task.stash, peer.stash, [&] { return item() + " stash"; }) ||
-               d.differs(task.stash_type, peer.stash_type, [&] { return item() + " stash type"; }) ||
+               d.differs(task.receipt.ready, peer.receipt.ready, [&] { return item() + " stashed"; }) ||
+               d.differs(task.receipt.value, peer.receipt.value, [&] { return item() + " stash"; }) ||
+               d.differs(task.receipt.type, peer.receipt.type, [&] { return item() + " stash type"; }) ||
                d.differs(task.pending.import, peer.pending.import, [&] { return item() + " pending import"; }) ||
                d.differs(task.pending.success_slot, peer.pending.success_slot,
                          [&] { return item() + " pending success slot"; }) ||

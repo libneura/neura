@@ -1,0 +1,33 @@
+// The current line is both a direct root and a child of lines. Every
+// collection can see a different line without losing the old graph.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Line = class (export text: string);
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last lines: List<Line> = new;
+        for (let i = 0; i < 1024; i += 1) {
+            lines.append(new Line(i.to_string()));
+        }
+        let checksum: int64 = 0;
+        let current = lines[0];
+        for (let i = 0; i < 150000; i += 1) {
+            current = lines[i % 1021];
+            last copy = new Line(current.text);
+            checksum += copy.text.byte_at(0) as int64;
+        }
+
+        // After the write the list no longer keeps the old line alive.
+        // Its direct root must count again, including the edge to its text.
+        last kept = lines[511];
+        lines[511] = new Line("replacement");
+        for (let i = 0; i < 30000; i += 1) {
+            last junk = new Line(lines[i % 400].text);
+            checksum += junk.text.byte_at(0) as int64;
+        }
+        console.println("{} {} {} {}", current.text, kept.text, lines[511].text, checksum);
+        return program.ExitCode.Ok;
+    };
+);

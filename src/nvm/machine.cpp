@@ -1658,9 +1658,8 @@ public:
         }
         // NEURA_EXPERIMENT_OLD_GEN=0 keeps every collection a full trace.
         // NEURA_GC_VERIFY_MINOR=1 traces the whole heap beside each minor
-        // collection and aborts when the full trace reaches a young entry
-        // the minor trace did not: a reference written into the old
-        // generation without setting the heap's old_gen_dirty byte.
+        // collection and aborts if the old graph is no longer rooted or can
+        // reach a young entry missed by the minor trace.
         if (env.old_gen_off) old_gen_enabled_ = false;
         if (env.verify_minor) verify_minor_ = true;
         // NEURA_EXPERIMENT_GENERATIONS=1 makes the soft collections of a large
@@ -5282,9 +5281,9 @@ private:
 #endif
 
 #ifndef NEURA_WASM_RUNTIME
-    // NEURA_GC_VERIFY_MINOR=1, after a minor trace has marked the young
-    // entries it keeps: a full trace from the same roots must not reach a
-    // young entry without a mark. Leaves the marks as it found them.
+    // NEURA_GC_VERIFY_MINOR=1. The roots must still reach every old
+    // survivor through old entries alone, and no old path may reach an
+    // unmarked young entry. Leave the marks as we found them.
     void verify_minor_trace(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
                             std::uint64_t frontier) {
         std::vector<Heap::Ref> added, work;
@@ -5307,6 +5306,13 @@ private:
             work.pop_back();
             visit_heap_edges(item, visit);
         }
+        heap_.for_each_through(frontier, [&](auto handle, auto ref) {
+            if (!heap_.marked(ref)) {
+                std::fprintf(stderr, "neura: minor collection would retain unreachable old handle %llu (frontier %llu)\n",
+                             static_cast<unsigned long long>(handle), static_cast<unsigned long long>(frontier));
+                std::abort();
+            }
+        });
         for (const auto ref : added) heap_.clear_mark_only(ref);
     }
 #endif
@@ -5864,24 +5870,10 @@ private:
                 old_gen_roots_.clear();
                 minor_young_roots_seen_.clear();
                 bool closed = true;
-                const auto mark_root = [&](std::uint64_t handle) {
-                    if (handle == 0) return;
-                    const auto child = heap_.find(handle);
-                    if (!child) return;
-                    if (handle <= candidate) {
-                        if (mark_entry(handle, child)) {
-                            if (old_gen_roots_.size() < max_old_gen_roots) old_gen_roots_.push_back(handle);
-                            else closed = false;
-                            if (!heap_.leaf(child)) mark_work_.push_back(child);
-                        }
-                    } else {
-                        minor_young_roots_seen_.push_back(handle);
-                    }
-                };
-                visit_roots(temporary_roots, allocation, mark_root,
-                            [&](auto handle, WorkerRootSource) { mark_root(handle); },
-                            [&](auto, auto handle, TaskRootSource) { mark_root(handle); });
-                // Phase 1: trace old subgraph from old roots.
+                // Phase 1: finish each old root before considering the next.
+                // A later root already marked by an earlier one adds nothing
+                // to the old graph. As long as the earlier root stays and the
+                // graph is unchanged, that second handle can leave its frame.
                 const auto mark_old_edge = [&](std::uint64_t handle) {
                     if (handle == 0) return;
                     if (handle > candidate) {
@@ -5892,12 +5884,29 @@ private:
                         mark_work_.push_back(child);
                     }
                 };
-                while (!mark_work_.empty()) {
-                    const auto item = mark_work_.back();
-                    mark_work_.pop_back();
-                    if (gc_trace_due_) ++rows;
-                    visit_heap_edges(item, mark_old_edge);
-                }
+                const auto mark_root = [&](std::uint64_t handle) {
+                    if (handle == 0) return;
+                    const auto child = heap_.find(handle);
+                    if (!child) return;
+                    if (handle > candidate) {
+                        minor_young_roots_seen_.push_back(handle);
+                        return;
+                    }
+                    if (!mark_entry(handle, child)) return;
+                    if (old_gen_roots_.size() < max_old_gen_roots) old_gen_roots_.push_back(handle);
+                    else closed = false;
+                    if (heap_.leaf(child)) return;
+                    mark_work_.push_back(child);
+                    while (!mark_work_.empty()) {
+                        const auto item = mark_work_.back();
+                        mark_work_.pop_back();
+                        if (gc_trace_due_) ++rows;
+                        visit_heap_edges(item, mark_old_edge);
+                    }
+                };
+                visit_roots(temporary_roots, allocation, mark_root,
+                            [&](auto handle, WorkerRootSource) { mark_root(handle); },
+                            [&](auto, auto handle, TaskRootSource) { mark_root(handle); });
                 // Phase 2: trace young roots; if any unmarked old object is
                 // reached here, it is not solely rooted in old-gen.
                 for (const auto handle : minor_young_roots_seen_) {

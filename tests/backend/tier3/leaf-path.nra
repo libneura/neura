@@ -32,6 +32,27 @@ let Tier3LeafPath = module:program.Entry (
         return node;
     };
 
+    // At depths 1 and 2 both children are leaves. At depth 3 just the
+    // right child is a leaf, so testing the larger decrement would fail.
+    let staggered = func(depth: int) -> Node {
+        let node = new Node();
+        if (depth > 0) {
+            node.left = staggered(depth - 2);
+            node.right = staggered(depth - 3);
+        }
+        return node;
+    };
+
+    // The second argument is unknown when compiling the caller.
+    let variable_step = func(depth: int, step: int) -> Node {
+        let node = new Node();
+        if (depth > 0) {
+            node.left = variable_step(depth - 2, step);
+            node.right = variable_step(depth - step, step);
+        }
+        return node;
+    };
+
     let count = func(node: Node?) -> int {
         if (node == nil) {
             return 0;
@@ -123,6 +144,10 @@ let Tier3LeafPath = module:program.Entry (
         for (let i = 0; i < 4; i = i + 1) {
             if (kind == "grow") {
                 total = total + count(grow_tree(size));
+            } else if (kind == "staggered") {
+                total = total + count(staggered(size));
+            } else if (kind == "variable") {
+                total = total + count(variable_step(size, 1 + i % 2));
             } else if (kind == "visit") {
                 last counter: Counter = new;
                 visit_levels(counter, size);

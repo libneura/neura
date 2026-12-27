@@ -18,12 +18,20 @@
 #include "nvm/tier3_frame_liveness.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cfenv>
+#include <csignal>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <iterator>
 #include <numeric>
+
+#if defined(__linux__)
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace neura::testing {
 namespace {
@@ -1382,5 +1390,91 @@ NEURA_TEST(tier3_sparse, the_verifier_accepts_sparse_code_and_refuses_an_omitted
         if (std::string_view(name) == "resumed-slots") check_omitted_slots(image, cache);
     }
 }
+
+#if defined(__linux__)
+// NEURA_TIER3_VERIFY aborts the process when a frame the dispatcher enters
+// native code with has other initialized flags than the image analysis proved
+// (tier3_check_flag_facts). Nothing else notices when that check is gone, so
+// each child here runs a program with its facts as they are, falsifies some of
+// them, and runs it again. CTest entry backend-tier3-flag-facts.
+NEURA_TEST(tier3_flag_facts, a_frame_whose_flags_differ_from_the_proven_ones_aborts_the_run) {
+    // In sparse frames the check passes over dead slots, and a slot whose flag
+    // is known to be 0 is dead.
+    check(t3::verify_enabled() && !sparse_frames_run(), "the suite runs with NEURA_TIER3_VERIFY=1 and full frames");
+    if (!machine_code_runs()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "nan-slots.nra"});
+    enum class Falsify : std::uint8_t { Nothing, Known, Equal };
+    const auto run = [&](Falsify kind) {
+        nvm::TierCache cache(image, machine_options());
+        const auto once = [&] {
+            const auto result = run_at(image, 2, &cache, {"read"}, [](nvm::RunLimits& limits) { limits.profile = false; });
+            return result.result.completed;
+        };
+        if (!once() || !once() || cache.statistics().native.entered == 0) return 2;
+        std::size_t falsified = 0;
+        for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+            const auto* program = cache.final_program(function);
+            if (program == nullptr) continue;
+            for (const auto& entry : program->entries) {
+                const auto unset = std::ranges::find(entry.flags, 0U);
+                const auto set = std::ranges::find(entry.flags, 1U);
+                // Entry 0 has a check of its own (tier3_any_initialized).
+                if (entry.block == 0 || unset == entry.flags.end() || set == entry.flags.end()) continue;
+                // One slot said to be set that is not, or two slots said to
+                // be equal that are not.
+                const auto say = [](const std::uint32_t& fact, std::uint32_t value) {
+                    const_cast<std::uint32_t&>(fact) = value;
+                };
+                if (kind == Falsify::Known) say(*unset, 1);
+                if (kind == Falsify::Equal) {
+                    say(*unset, nvm::tier2::Region::flag_unknown - 1);
+                    say(*set, nvm::tier2::Region::flag_unknown - 1);
+                }
+                ++falsified;
+            }
+        }
+        if (falsified == 0) return 3;
+        std::fputs("falsified\n", stderr);
+        return once() ? 0 : 4;
+    };
+    for (const auto kind : {Falsify::Nothing, Falsify::Known, Falsify::Equal}) {
+        const auto label = "case " + std::to_string(static_cast<int>(kind));
+        std::array<int, 2> ends{};
+        check(::pipe(ends.data()) == 0, "pipe");
+        const auto pid = ::fork();
+        if (pid == 0) {
+            ::dup2(ends[1], STDERR_FILENO);
+            ::close(ends[0]);
+            ::close(ends[1]);
+            int status = 1;
+            try {
+                status = run(kind);
+            } catch (const std::exception& error) {
+                std::fprintf(stderr, "%s\n", error.what());
+            }
+            ::_exit(status);
+        }
+        ::close(ends[1]);
+        check(pid > 0, "fork");
+        std::string output;
+        std::array<char, 4096> buffer{};
+        for (ssize_t count; (count = ::read(ends[0], buffer.data(), buffer.size())) > 0;) {
+            output.append(buffer.data(), static_cast<std::size_t>(count));
+        }
+        ::close(ends[0]);
+        int status = 0;
+        check(::waitpid(pid, &status, 0) == pid, label + ": the child ended");
+        check(output.starts_with("falsified\n"), label + ": the run with the proven facts completes: " + output);
+        if (kind == Falsify::Nothing) {
+            check(WIFEXITED(status) && WEXITSTATUS(status) == 0, label + ": the proven facts hold: " + output);
+            continue;
+        }
+        check(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT, label + ": the run aborts: " + output);
+        check(output.find("NEURA_TIER3_VERIFY: the frame at function") != std::string::npos &&
+                  output.find("against the fact") != std::string::npos,
+              label + ": the abort names the flag: " + output);
+    }
+}
+#endif
 
 } // namespace neura::testing

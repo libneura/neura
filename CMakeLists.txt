@@ -4587,6 +4587,10 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME backend-tier3-osr-preheader COMMAND neura_backend_tests tier3_osr
             "${CMAKE_CURRENT_SOURCE_DIR}" specialised_heap_preheaders_replay_and_back_off)
         set_tests_properties(backend-tier3-osr-preheader PROPERTIES TIMEOUT 120)
+        # The flag check of NEURA_TIER3_VERIFY aborts: each case is a child process.
+        add_test(NAME backend-tier3-flag-facts COMMAND neura_backend_tests tier3_flag_facts
+            "${CMAKE_CURRENT_SOURCE_DIR}")
+        set_tests_properties(backend-tier3-flag-facts PROPERTIES TIMEOUT 120 ENVIRONMENT NEURA_TIER3_VERIFY=1)
         # Without native frames a return to native code pops its frame in
         # place. Native frames hide some errors of that pop, so two of the
         # return tests run again without them.

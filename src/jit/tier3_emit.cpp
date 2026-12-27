@@ -3815,51 +3815,74 @@ private:
         const auto e2 = gpr(ia.uses[1]);
         const auto d = gpr(ia.defs[0]);
         const Gpr rem{ia.temps_gpr.at(0)}, off_r{ia.temps_gpr.at(1)};
-        const auto ret_true = a_.label();
-        const auto ret_false = a_.label();
         const auto done = a_.label();
-        const auto loop8 = a_.label();
-        const auto tail4 = a_.label();
-        const auto loop1 = a_.label();
-        const auto base_off = static_cast<std::int32_t>(H::inline_data_offset());
+        const auto words = a_.label();
+        const auto short2 = a_.label();
+        const auto tiny = a_.label();
+        const auto wide = a_.label();
+        const auto loop = a_.label();
+        const auto base = static_cast<std::int32_t>(H::inline_data_offset());
+
+        // Every path reaches done with ZF set exactly for equal texts.
         a_.alu(Alu::cmp, S64, e1, e2);
-        a_.jcc(Cond::e, ret_true);
+        a_.jcc(Cond::e, done);
         a_.mov(S64, rem, Mem::at(e1, static_cast<std::int32_t>(H::length_offset())));
         a_.alu(Alu::cmp, S64, rem, Mem::at(e2, static_cast<std::int32_t>(H::length_offset())));
-        a_.jcc(Cond::ne, ret_false);
-        a_.alu(Alu::xor_, S32, off_r, off_r);
-        a_.bind(loop8);
+        a_.jcc(Cond::ne, done);
+
+        // At lengths [n, 2n), the first and last n bytes cover the text
+        // without reading padding, even if both loads overlap.
+        const auto ends = [&](Size size, std::int32_t n) {
+            a_.mov(size, scratch, Mem::at(e1, base));
+            a_.alu(Alu::cmp, size, scratch, Mem::at(e2, base));
+            a_.jcc(Cond::ne, done);
+            a_.mov(size, scratch, Mem::at(e1, rem, 1, base - n));
+            a_.alu(Alu::cmp, size, scratch, Mem::at(e2, rem, 1, base - n));
+            a_.jmp(done);
+        };
         a_.alu(Alu::cmp, S64, rem, Imm32{8});
-        a_.jcc(Cond::b, tail4);
-        a_.mov(S64, scratch, Mem::at(e1, off_r, 1, base_off));
-        a_.alu(Alu::cmp, S64, scratch, Mem::at(e2, off_r, 1, base_off));
-        a_.jcc(Cond::ne, ret_false);
-        a_.alu(Alu::add, S64, off_r, Imm32{8});
-        a_.alu(Alu::sub, S64, rem, Imm32{8});
-        a_.jmp(loop8);
-        a_.bind(tail4);
+        a_.jcc(Cond::ae, words);
         a_.alu(Alu::cmp, S64, rem, Imm32{4});
-        a_.jcc(Cond::b, loop1);
-        a_.mov(S32, scratch, Mem::at(e1, off_r, 1, base_off));
-        a_.alu(Alu::cmp, S32, scratch, Mem::at(e2, off_r, 1, base_off));
-        a_.jcc(Cond::ne, ret_false);
-        a_.alu(Alu::add, S64, off_r, Imm32{4});
-        a_.alu(Alu::sub, S64, rem, Imm32{4});
-        a_.bind(loop1);
+        a_.jcc(Cond::b, short2);
+        ends(S32, 4);
+        a_.bind(short2);
+        a_.alu(Alu::cmp, S64, rem, Imm32{2});
+        a_.jcc(Cond::b, tiny);
+        ends(S16, 2);
+        a_.bind(tiny);
         a_.test(S64, rem, rem);
-        a_.jcc(Cond::e, ret_true);
-        a_.movzx(S32, scratch, S8, Mem::at(e1, off_r, 1, base_off));
-        a_.alu(Alu::cmp, S8, scratch, Mem::at(e2, off_r, 1, base_off));
-        a_.jcc(Cond::ne, ret_false);
-        a_.alu(Alu::add, S64, off_r, Imm32{1});
-        a_.alu(Alu::sub, S64, rem, Imm32{1});
-        a_.jmp(loop1);
-        a_.bind(ret_false);
-        a_.alu(Alu::xor_, S32, d, d);
+        a_.jcc(Cond::e, done);
+        a_.movzx(S32, scratch, S8, Mem::at(e1, base));
+        a_.alu(Alu::cmp, S8, scratch, Mem::at(e2, base));
         a_.jmp(done);
-        a_.bind(ret_true);
-        a_.mov(S32, d, Imm32{1});
+        a_.bind(words);
+        a_.alu(Alu::cmp, S64, rem, Imm32{16});
+        a_.jcc(Cond::ae, wide);
+        ends(S64, 8);
+
+        // Compare whole vectors, then one at the very end. Neither
+        // inline payload has to be aligned for the vector loads.
+        a_.bind(wide);
+        const auto chunk = [&](Gpr at) {
+            const Xmm tmp{ia.temps_xmm.at(0)};
+            a_.movups(x64::xmm15, Mem::at(e1, at, 1, base));
+            a_.movups(tmp, Mem::at(e2, at, 1, base));
+            a_.pcmpeqb(x64::xmm15, tmp);
+            a_.pmovmskb(scratch, x64::xmm15);
+            a_.alu(Alu::cmp, S32, scratch, Imm32{0xffff});
+        };
+        a_.alu(Alu::xor_, S32, off_r, off_r);
+        a_.alu(Alu::sub, S64, rem, Imm32{16});
+        a_.bind(loop);
+        chunk(off_r);
+        a_.jcc(Cond::ne, done);
+        a_.alu(Alu::add, S64, off_r, Imm32{16});
+        a_.alu(Alu::cmp, S64, off_r, rem);
+        a_.jcc(Cond::b, loop);
+        chunk(rem);
         a_.bind(done);
+        a_.setcc(Cond::e, d);
+        a_.movzx(S32, d, S8, d);
     }
 
     // Leaves by `fail` unless C, the kernel steps charged up to `k_next` and

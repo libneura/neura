@@ -1,0 +1,35 @@
+// Equal bytes in different allocations, lengths across the load boundaries,
+// and the first different byte at every position. Keep a float live across
+// the comparisons so a temporary vector register cannot corrupt it.
+import Std.Program as program;
+
+export let TextEquality = module:program.Entry (
+    let compare = func(left: string, right: string, expected: bool, previous: float64) -> float64 {
+        last next = previous + 0.5;
+        if ((left == right) != expected) {
+            trap_with_message("wrong text equality");
+        }
+        return next + 0.5;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last source = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+        let count: float64 = 0.0;
+        for (let length = 0; length <= 80; length++) {
+            last text = source.slice(0, length);
+            count = compare(text, text, true, count);
+            count = compare(text, source.slice(0, length), true, count);
+            count = compare(text, source.slice(0, length + 1), false, count);
+            for (let i = 0; i < length; i++) {
+                last changed = source.slice(0, i) + "@" + source.slice(i + 1, length);
+                count = compare(text, changed, false, count);
+            }
+        }
+        count = compare("a\0é", "a\0è", false, count);
+        count = compare("a\0é", "a\0" + "é", true, count);
+        if (count != 3485.0) {
+            trap_with_message("wrong comparison count");
+        }
+        return program.ExitCode.Ok;
+    };
+);

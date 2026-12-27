@@ -1861,17 +1861,23 @@ export let H2 = module (
         };
 
         /// @brief The shortest wait the window-stall and body-idle timeouts leave, setting `limit_stream` to its
-        /// stream, or `due_stream` to a stream whose limit passed already; `None` when none applies.
+        /// stream, or `due_stream` to a stream whose limit passed already; `None` when none applies. Every limit is
+        /// compared at one clock reading, taken when the first one applies: the time between two readings would
+        /// decide between equal limits.
         const stream_stall = func(connection: session.Session) -> duration.Duration? {
             let shortest: duration.Duration? = Optional<duration.Duration>.None;
+            let now: duration.Duration? = Optional<duration.Duration>.None;
+            let have_read = false;
             last waiting = connection.window_wait_stream();
             if (waiting != 0 && !stall.is_zero()) {
+                now = now_reading();
+                have_read = true;
                 if (waiting != stall_seen || connection.window_raises != raises_seen) {
                     stall_seen = waiting;
                     raises_seen = connection.window_raises;
-                    stall_since = now_reading();
+                    stall_since = now;
                 }
-                last left = left_of(stall, stall_since);
+                last left = left_at(stall, stall_since, now);
                 if (left.is_zero() || left.is_negative()) {
                     due_stream = waiting;
                     return shortest;
@@ -1896,6 +1902,10 @@ export let H2 = module (
                     || limit.to_nanos() == NoTimeout.to_nanos()) {
                     continue;
                 }
+                if (!have_read) {
+                    now = now_reading();
+                    have_read = true;
+                }
                 last out = if (stream.incremental) stream.sent else 0;
                 let from = Optional<duration.Duration>.None;
                 let seen = false;
@@ -1906,13 +1916,13 @@ export let H2 = module (
                     }
                 }
                 if (!seen) {
-                    from = now_reading();
+                    from = now;
                 }
                 ids.append(stream.id);
                 received.append(stream.received);
                 sent.append(out);
                 since.append(from);
-                last left = left_of(limit, from);
+                last left = left_at(limit, from, now);
                 if (left.is_zero() || left.is_negative()) {
                     due_stream = stream.id;
                 } else if (!optional.is_some<duration.Duration>(shortest)
@@ -2027,6 +2037,17 @@ export let H2 = module (
             Optional.Some(at) => remaining(budget, at),
             Optional.None => budget,
         };
+
+    /// @brief What is left of `budget` at the reading `now` since the reading `since`; the whole budget when either is
+    /// missing (no clock).
+    let left_at = func(budget: duration.Duration, since: duration.Duration?, now: duration.Duration?)
+        -> duration.Duration => match (since) {
+        Optional.Some(at) => match (now) {
+            Optional.Some(reading) => budget.minus(reading.minus(at)),
+            Optional.None => budget,
+        },
+        Optional.None => budget,
+    };
 
     /// @brief The monotonic clock's reading, or `None` without the clock.
     let now_reading = func -> duration.Duration? => match (system_clock.create().monotonic()) {

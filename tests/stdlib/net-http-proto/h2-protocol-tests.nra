@@ -14,11 +14,12 @@ import Std.Core.Error as errors;
 // what the connection sends is parsed back into frames. Each connection error must send GOAWAY with its code,
 // each stream error RST_STREAM, and a connection must go on after a stream error.
 let H2ProtocolTests = module (
-    // A transport that delivers one script, then the end, and records what is sent.
+    // A transport that delivers one script, then each of `later`, then the end, and records what is sent.
     .[NotThreadSafe]
     const Scripted = class implements Transport<List<uint8>, List<uint8>> (
         let script: List<uint8> = new;
-        let delivered: bool = false;
+        let delivered: int = 0;
+        export let later: List<List<uint8>> = new;
         export let sent: List<uint8> = new;
         export let closed: bool = false;
 
@@ -27,11 +28,12 @@ let H2ProtocolTests = module (
         };
 
         export const receive = func -> Result<List<uint8>?> {
-            if (delivered) {
+            if (delivered > later.length) {
                 return Result<List<uint8>?>.Ok(Optional<List<uint8>>.None);
             }
-            delivered = true;
-            return Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(script));
+            last part = if (delivered == 0) script else later[delivered - 1];
+            delivered++;
+            return Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(part));
         };
 
         export const send = func(data: List<uint8>) -> Result<Unit> {
@@ -413,6 +415,26 @@ let H2ProtocolTests = module (
         test.assert_equal_string("ok", outcome);
         test.assert_equal<int>(7, reset_code(peer.sent, 5));
         test.assert_equal<int>(-1, reset_code(peer.sent, 1));
+    };
+
+    // Twenty streams that open in one read wait for their bodies over 50 more, with equal timeouts. All limits are
+    // compared at one clock reading: with one for each, the time between them decided, and the steps of this test
+    // differed from run to run, which the second run of each test file finds.
+    export let test_waits_of_open_streams_take_the_same_steps_in_every_run = func() -> void {
+        last peer = after_start(func(out: List<uint8>) -> void {
+            for (let i = 0; i < 20; i++) {
+                frame(out, 1, 4, 2 * i + 1, request_block());
+            }
+        });
+        for (let i = 0; i < 50; i++) {
+            last ping: List<uint8> = new;
+            frame(ping, 6, 0, 0, new([1, 2, 3, 4, 5, 6, 7, 8]));
+            peer.later.append(ping);
+        }
+        test.assert_equal_string("ok", serve(peer));
+        for (let i = 0; i < 20; i++) {
+            test.assert_equal<int>(-1, reset_code(peer.sent, 2 * i + 1));
+        }
     };
 
     // The client side: a response of HEADERS, DATA and trailers.

@@ -17,6 +17,7 @@
 #include "scalar_text.hpp"
 #include "scoped_request_escrow.hpp"
 #include "block_plan.hpp"
+#include "task_receipt.hpp"
 #include "tier1.hpp"
 #include "tier2.hpp"
 #include "released_handles.hpp"
@@ -3180,9 +3181,7 @@ private:
         std::vector<std::pair<std::uint64_t, std::uint64_t>> armed_timers;
         std::size_t armed_timers_pruned = 0;
         // A received value or a selected join's result, until Take.
-        bool stashed = false;
-        std::uint64_t stash = 0;
-        std::uint32_t stash_type = nvr::absent;
+        TaskReceipt receipt;
         // HostWait: where the response goes.
         Pending pending;
         bool cancellable = false;
@@ -3216,7 +3215,7 @@ private:
             const Task made{};
             auto& [parent, parent_scope, context, unjoinable, spawn_function, spawn_block, result_type, result,
                    state, continuation, scopes, waiting_for, join_slot, close_on_wake, wait_value, wait_value_type,
-                   select, selects, armed_timers, armed_timers_pruned, stashed, stash, stash_type, pending,
+                   select, selects, armed_timers, armed_timers_pruned, receipt, pending,
                    cancellable, cancel_sent, started_wait, deferred_fault, deferred_kind, deferred_detail,
                    fault_block, started, steps, since_tick, runnable_ticks, channel_ticks, host_ticks] = *this;
             auto& frames = continuation.suspended();
@@ -3245,9 +3244,7 @@ private:
             same("selects", selects == made.selects);
             same("armed_timers", armed_timers == made.armed_timers);
             same("armed_timers_pruned", armed_timers_pruned == made.armed_timers_pruned);
-            same("stashed", stashed == made.stashed);
-            same("stash", stash == made.stash);
-            same("stash_type", stash_type == made.stash_type);
+            same("receipt", receipt == made.receipt);
             same("pending", pending == made.pending);
             same("cancellable", cancellable == made.cancellable);
             same("cancel_sent", cancel_sent == made.cancel_sent);
@@ -3541,7 +3538,7 @@ private:
             change("cancellations", [&] { cancellations.push_back(7); });
             change("sites", [&] { sites.emplace_back(); });
             change("site_index", [&] { site_index[{7, 7}] = 7; });
-            change("root.stash", [&] { tasks.at(0).stash = 7; });
+            change("root.receipt", [&] { tasks.at(0).receipt.value = 7; });
             return changed;
         }
 #endif
@@ -4568,7 +4565,7 @@ private:
                         visit_task(id, arm.handle, TaskRootSource::Select);
                     if (arm.kind == nvr::SelectArm::Send) mark_typed(arm.value, arm.value_type, TaskRootSource::Select);
                 }
-                if (task.stashed) mark_typed(task.stash, task.stash_type, TaskRootSource::Stash);
+                if (task.receipt.ready) mark_typed(task.receipt.value, task.receipt.type, TaskRootSource::Stash);
             }
             // An armed timer is reachable through the deadline set until it
             // fires: collection then never removes a deadline, so it cannot
@@ -7967,9 +7964,7 @@ private:
     }
 
     void stash(Task& task, std::uint64_t value, std::uint32_t value_type) {
-        task.stashed = true;
-        task.stash = value;
-        task.stash_type = value_type;
+        task.receipt = {value, value_type, true};
     }
 
     // Commits one arm of the select `task` is evaluating or parked in.
@@ -8089,9 +8084,9 @@ private:
             // Only canonical rendezvous writes the stash for a successful receiver.
             // Closed/Cancelled and successful senders never authorize imported bytes.
             if (receiving && outcome == nvr::SchedulerOutcome::Done) {
-                if (!task.stashed || task.stash_type != target.type || task.stash > UINT32_MAX)
+                if (!task.receipt.ready || task.receipt.type != target.type || task.receipt.value > UINT32_MAX)
                     std::terminate();
-                delivered = static_cast<std::uint32_t>(task.stash);
+                delivered = static_cast<std::uint32_t>(task.receipt.value);
             }
         }
 #endif
@@ -9819,11 +9814,11 @@ private:
             break;
         case Op::Take: {
             const auto& types = image_.functions[frame.function].frame_types;
-            if (!task.stashed || !types_.assignable(task.stash_type, types[exit.result_slot])) {
+            if (!task.receipt.ready || !types_.assignable(task.receipt.type, types[exit.result_slot])) {
                 fault(TrapKind::InvalidTaskOperation, "no received value of the slot's type to take");
             }
-            write_result(frame, exit.result_slot, task.stash);
-            task.stashed = false;
+            write_result(frame, exit.result_slot, task.receipt.value);
+            task.receipt.ready = false;
             break;
         }
         case Op::ChannelOpen: {
@@ -10311,7 +10306,7 @@ private:
         release_regions_from(child.continuation.suspended(), 0);
         child.continuation.suspended() = FrameStack{};
         std::vector<TaskScope>().swap(child.scopes);
-        child.stashed = false;
+        child.receipt.ready = false;
         // The deadlines this task armed by taking `_` end with it: a timer no
         // task waits on is disarmed, and parking on it later arms it again.
         for (const auto& [handle, number] : child.armed_timers) {
@@ -10487,7 +10482,7 @@ private:
             head == queue.end() ? 0 : head->generation, registered == observable_waits_->end() ? 0 : registered->second,
             static_cast<std::size_t>(std::distance(queue.begin(), head)), queue.size(),
             static_cast<std::size_t>(std::ranges::count_if(queue, has_id)), cancelled(task->second.context),
-            task->second.stashed, std::ranges::find(scheduler_->runnable, id) != scheduler_->runnable.end(), completion};
+            task->second.receipt.ready, std::ranges::find(scheduler_->runnable, id) != scheduler_->runnable.end(), completion};
     }
 
     std::optional<Execution::ObservableSenderFirstDebug> observable_sender_first_debug(
@@ -10507,7 +10502,7 @@ private:
             entry == queue.end() ? 0 : entry->generation,
             registration == observable_waits_->end() ? 0 : registration->second,
             queue.size(), static_cast<std::size_t>(std::distance(queue.begin(), entry)),
-            state.state == TaskState::Sending, state.stashed,
+            state.state == TaskState::Sending, state.receipt.ready,
             std::ranges::find(scheduler_->runnable, id) != scheduler_->runnable.end(), {}, {}};
         if (result.sending && state.waiting_for == pipe->first && !state.continuation.suspended().empty()) {
             result.offer = static_cast<std::uint32_t>(state.wait_value);
@@ -15077,8 +15072,8 @@ private:
             head.task != prepared.witness.receiver || head.generation != prepared.witness.park_tick ||
             turn.id != prepared.witness.sender || target.number != prepared.witness.channel ||
             parked.since_tick != head.generation || parked.waiting_for != prepared.handle ||
-            cancelled(parked.context) || frame.empty() || parked.stashed || parked.close_on_wake || parked.deferred_fault ||
-            (parked_sender && (turn.task.stashed || parked.wait_value != prepared.witness.payload ||
+            cancelled(parked.context) || frame.empty() || parked.receipt.ready || parked.close_on_wake || parked.deferred_fault ||
+            (parked_sender && (turn.task.receipt.ready || parked.wait_value != prepared.witness.payload ||
                 !resident_spawn_i32(parked.wait_value_type) || !types_.assignable(parked.wait_value_type, target.type))) ||
             exit.result >= send_types.size() || type(send_types[exit.result]).kind != nvr::TypeKind::Unsigned ||
             type(send_types[exit.result]).width != 32 ||
@@ -15112,9 +15107,9 @@ private:
         const auto init = frame.initialized(top)[slot];
         const auto active_cursor = exit.frame.block;
         const auto queue_size = fifo.size();
-        const auto active_stashed = turn.task.stashed;
-        const auto active_stash = turn.task.stash;
-        const auto active_stash_type = turn.task.stash_type;
+        const auto active_stashed = turn.task.receipt.ready;
+        const auto active_stash = turn.task.receipt.value;
+        const auto active_stash_type = turn.task.receipt.type;
         const auto offer = parked.wait_value;
         const auto offer_type = parked.wait_value_type;
         const auto active_result = exit.frame.slots[exit.result];
@@ -15123,12 +15118,12 @@ private:
             return resident_scope_->coordinator.can_notify_parked_claim(live_wait) &&
                 cell.wait == live_wait && !cell.spent_wait && cell.provenance && !cell.provenance->result &&
                 !cell.provenance->reclaimed && cell.provenance->park == prior && frame.slots(top)[slot] == bits &&
-                frame.initialized(top)[slot] == init && !parked.stashed && exit.frame.block == active_cursor &&
+                frame.initialized(top)[slot] == init && !parked.receipt.ready && exit.frame.block == active_cursor &&
                 fifo.size() == queue_size && fifo.front().generation == head.generation &&
                 fifo.front().task == head.task && parked.state == expected &&
                 parked.wait_value == offer && parked.wait_value_type == offer_type &&
-                turn.task.stashed == active_stashed && turn.task.stash == active_stash &&
-                turn.task.stash_type == active_stash_type &&
+                turn.task.receipt.ready == active_stashed && turn.task.receipt.value == active_stash &&
+                turn.task.receipt.type == active_stash_type &&
                 exit.frame.slots[exit.result] == active_result && exit.frame.initialized[exit.result] == active_initialized &&
                 scheduler_->runnable.size() + 1 == prepared.successor.size() &&
                 std::equal(scheduler_->runnable.begin(), scheduler_->runnable.end(), prepared.successor.begin());
@@ -15197,7 +15192,7 @@ private:
         if (found == scheduler_->channels.end()) return false;
         auto& target = found->second;
         if (target.closed || target.capacity || !target.buffer.empty() || !target.receivers.empty() ||
-            !resident_spawn_i32(target.type) || active.result == nvr::absent || turn.task.stashed ||
+            !resident_spawn_i32(target.type) || active.result == nvr::absent || turn.task.receipt.ready ||
             turn.task.close_on_wake || turn.task.deferred_fault || cancelled(turn.task.context)) return false;
         const auto value = args[1];
         const auto value_type = exit.arguments[1].type;
@@ -15265,7 +15260,7 @@ private:
             const auto old_slot = turn.task.join_slot;
             const auto old_value = turn.task.wait_value;
             const auto old_type = turn.task.wait_value_type;
-            const auto old_stashed = turn.task.stashed;
+            const auto old_stashed = turn.task.receipt.ready;
             const auto old_previous = native.previous;
             return [&, cursor, bits, init, old_handle, old_slot, old_value, old_type, old_stashed, old_previous] {
                 return active.frame.block == cursor && active.frame.slots[active.result] == bits &&
@@ -15274,7 +15269,7 @@ private:
                     turn.frames.initialized(top) == initialized && root_intact(turn.frames) &&
                     turn.task.continuation.suspended().empty() && turn.task.waiting_for == old_handle &&
                     turn.task.join_slot == old_slot && turn.task.wait_value == old_value &&
-                    turn.task.wait_value_type == old_type && turn.task.stashed == old_stashed &&
+                    turn.task.wait_value_type == old_type && turn.task.receipt.ready == old_stashed &&
                     !native.wait && !native.spent_wait && native.previous == old_previous &&
                     resident_scope_->coordinator.owns_claim(resident_scope_->current_worker, owner) &&
                     target.senders.size() + 1 == next->size() &&
@@ -15350,14 +15345,14 @@ private:
         if (source.closed || source.capacity || !source.buffer.empty() || !source.receivers.empty() ||
             source.senders.empty() || !resident_spawn_i32(source.type) ||
             source.senders.front().select_arm() || active.result == nvr::absent ||
-            turn.task.stashed || cancelled(turn.task.context)) return false;
+            turn.task.receipt.ready || cancelled(turn.task.context)) return false;
         const auto head = source.senders.front();
         const auto found = scheduler_->tasks.find(head.task);
         if (found == scheduler_->tasks.end())
             fault(TrapKind::InvalidTaskOperation, "stale ready-receive wake reservation");
         const auto& sender = found->second;
         // Unsupported dispositions still use the existing canonical path.
-        if (sender.stashed || sender.close_on_wake || sender.deferred_fault || cancelled(sender.context)) return false;
+        if (sender.receipt.ready || sender.close_on_wake || sender.deferred_fault || cancelled(sender.context)) return false;
         if (sender.state != TaskState::Sending || sender.since_tick != head.generation || sender.waiting_for != handle ||
             sender.wait_value > UINT32_MAX || !resident_spawn_i32(sender.wait_value_type) ||
             !types_.assignable(sender.wait_value_type, source.type))
@@ -15546,7 +15541,7 @@ private:
         const auto& suspended = parked.continuation.suspended();
         if (parked.state != TaskState::Receiving || parked.waiting_for != args[0] ||
             parked.since_tick != head.generation || cancelled(parked.context) || suspended.empty() ||
-            parked.stashed || parked.close_on_wake || parked.deferred_fault ||
+            parked.receipt.ready || parked.close_on_wake || parked.deferred_fault ||
             parked.join_slot >= image_.functions[suspended.header(suspended.size() - 1).function].frame_types.size() ||
             std::ranges::find(scheduler_->runnable, head.task) != scheduler_->runnable.end()) return refuse();
         const auto& ticket = resident_scope_->find(head.task);

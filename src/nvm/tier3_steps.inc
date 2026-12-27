@@ -261,6 +261,20 @@
         context.room = std::min(limit, context.allowance);
     }
 
+    // Task switches and hook operations leave the activation chain. Bind
+    // the running task once per entry, including after a park and resume.
+    // A hook in progress keeps all scheduler operations on the slow path.
+    tier3::Context& tier3_begin() {
+        auto& context = tier3_context_;
+        context.owner = this;
+        context.receipt = task_operations_in_place_ && scheduler_ && frames_.hooks.empty() ? &current_task().receipt : nullptr;
+        context.helpers = &tier3_helpers_;
+        context.C = 0;
+        context.K = 0;
+        context.flushed = 0;
+        return context;
+    }
+
     static State& tier3_self(tier3::Context* context) { return *static_cast<State*>(context->owner); }
 
     static void tier3_frame(tier3::Context* context, std::uint64_t** slots, std::uint8_t** initialized) {
@@ -307,10 +321,10 @@
             *result = static_cast<std::uint64_t>(deadline_of(task.context));
             break;
         case nvr::SchedulerOp::Take:
-            if (count != 1 || !task.stashed ||
-                !types_.assignable(task.stash_type, static_cast<std::uint32_t>(arguments[0]))) return Status::Fault;
-            *result = task.stash;
-            task.stashed = false;
+            if (count != 1 || !task.receipt.ready ||
+                !types_.assignable(task.receipt.type, static_cast<std::uint32_t>(arguments[0]))) return Status::Fault;
+            *result = task.receipt.value;
+            task.receipt.ready = false;
             break;
         case nvr::SchedulerOp::ChannelSend:
         case nvr::SchedulerOp::ChannelReceive: {
@@ -2166,12 +2180,7 @@
         ++region_counts_.entries;
         ++native_counts_.entered;
         if (selected.osr) ++native_counts_.osr_entries;
-        auto& context = tier3_context_;
-        context.owner = this;
-        context.helpers = &tier3_helpers_;
-        context.C = 0;
-        context.K = 0;
-        context.flushed = 0;
+        auto& context = tier3_begin();
         context.allowance = allowance;
         context.allowance_limit = limit;
         context.native_depth = 0;
@@ -2314,12 +2323,7 @@
         if (!started_) start();
         if (tier3::task_variant(program.ir.variant) != tier3_tasks_)
             throw std::invalid_argument("Tier 3 program and execution count polls differently");
-        auto& context = tier3_context_;
-        context.owner = this;
-        context.helpers = &tier3_helpers_;
-        context.C = 0;
-        context.K = 0;
-        context.flushed = 0;
+        auto& context = tier3_begin();
         context.allowance = std::numeric_limits<std::uint64_t>::max();
         context.native_depth = 0;
         context.region = program.ir.region;

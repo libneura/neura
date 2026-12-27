@@ -93,7 +93,9 @@ enum class Code : std::uint8_t {
     // The state operation of exits[index] on arguments operands[other,
     // other + width), its result into dst (none when dst is `absent`);
     // deoptimize to `block` when it traps. The operation is one of
-    // inline_state_operation's.
+    // inline_state_operation's, or, in a function program, a task
+    // operation tier 3 completes without a poll or a task switch. Tier 2
+    // leaves such an operation to tier 1.
     State,
     // One poll of a continue exit (counted toward the scheduler's quantum);
     // the exit resumes at the image's block `index`, which a task dump names.

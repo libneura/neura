@@ -782,6 +782,10 @@
                 break;
             }
             case tier2::Code::State: {
+                // Task operations are inline only in tier 3.
+                if (program->exits[op.index]->kind == nvr::ExitKind::Scheduler) {
+                    return end(op.block, true, region_counts_.exits);
+                }
                 auto& arguments = region_arguments_;
                 arguments.clear();
                 for (unsigned i = 0; i < op.width; ++i) arguments.push_back(reg(program->operands[op.other + i]));

@@ -502,12 +502,11 @@ void phi_before_call_test(RegClass cls) {
            "phi before call: the state does not read the spill slot");
 }
 
-// Values that only a frame state and the code after a loop read must not take
-// registers that the values the loop computes with need: eight state-only phis
-// and one phi the body reads through a memory operand (so it has no register
-// use), around a body that needs fourteen registers at once. The phi the body
-// reads stays in a register at the loop head; the others do not.
-void state_only_phis_leave_the_loop_registers_test() {
+// The body needs fourteen registers at once. Leave the last one for the
+// accumulator even though the arithmetic can also read it from memory.
+// The other eight phis supply recovery values. In the second case they
+// also feed a write-back that can copy all of them from their spill slots.
+void phis_leave_the_loop_registers_for_arithmetic_test(bool write_back) {
     Builder b;
     const auto entry = b.block(), header = b.block(1), body = b.block(1), exit = b.block();
     b.edge(entry, header);
@@ -539,9 +538,11 @@ void state_only_phis_leave_the_loop_registers_test() {
         states.push_back(any(phis[i]));
         after.push_back(any(phis[i]));
     }
+    if (write_back) b.inst(body, {}, states);
     b.inst(body, {reg(acc1)}, {any(acc)}, states);
     b.inst(exit, {}, after);
-    const auto a = verified(b.f, "state-only phis");
+    const std::string label = write_back ? "write-back phis" : "state-only phis";
+    const auto a = verified(b.f, label);
     bool acc_in_register = false;
     std::size_t state_in_register = 0;
     for (const auto& [v, l] : a.blocks[header].entry) {
@@ -550,8 +551,8 @@ void state_only_phis_leave_the_loop_registers_test() {
             if (v == phi.id && l.kind == LocKind::Reg) ++state_in_register;
         }
     }
-    expect(acc_in_register, "state-only phis: the phi the body reads is in a register at the loop head");
-    expect(state_in_register == 0, "state-only phis: no phi that only a state and the exit read is in a register");
+    expect(acc_in_register, label + " leave a register for the accumulator at the loop head");
+    expect(state_in_register == 0, label + " stay in memory under register pressure");
 }
 
 // The same values around a body that leaves registers free: the loop keeps
@@ -2459,7 +2460,8 @@ int main(int argc, char** argv) {
     spilled_at_the_head_test();
     phi_before_call_test(RegClass::Gpr);
     phi_before_call_test(RegClass::Xmm);
-    state_only_phis_leave_the_loop_registers_test();
+    phis_leave_the_loop_registers_for_arithmetic_test(false);
+    phis_leave_the_loop_registers_for_arithmetic_test(true);
     phis_in_memory_share_a_slot_test(RegClass::Gpr);
     phis_in_memory_share_a_slot_test(RegClass::Xmm);
     state_only_phis_take_registers_left_over_test(RegClass::Gpr);

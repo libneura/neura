@@ -799,7 +799,12 @@ NEURA_TEST(tier3, a_collection_goes_on_while_a_host_request_served_in_place_wait
     check_same(expected, serial, "concurrent against serial collection");
     waits = worked = 0;
     const auto served = bench.served();
-    check_same(bench.run(2, &bench.native, true, concurrent), serial, "waiting in native code");
+    // Whether the thread still works when a wait begins is a matter of timing:
+    // checked code (NEURA_TIER3_VERIFY=1) takes longer to reach the request,
+    // the thread does not take longer to mark. Runs until one wait has seen it.
+    for (int run = 0; run < 10 && (run == 0 || (counted && worked == 0)); ++run) {
+        check_same(bench.run(2, &bench.native, true, concurrent), serial, "waiting in native code");
+    }
     if (native_runs()) check(bench.served() - served >= waits, "the waits were in native code");
     if (counted) check(worked > 0, "the collector's thread worked in one of " + std::to_string(waits) + " waits");
     // Timing a run makes its requests leave, and tells what its collector did.

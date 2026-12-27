@@ -820,17 +820,13 @@ public:
         const auto outcome = exchange(*worker, request, nullptr, writer, Clock::now() + options_.limits.http.request_timeout);
 #ifdef _WIN32
         worker->channel.reset();
+        const std::chrono::milliseconds grace = options_.grace;
+        if (::WaitForSingleObject(worker->handle, static_cast<DWORD>(grace.count())) == WAIT_TIMEOUT) kill_worker(worker->pid);
         const auto status = reap_now(*worker);
         const bool exited = status.success();
 #else
-        const pid_t pid = worker->pid;
         worker->channel.reset();
-        int status = 0;
-        while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-        {
-            std::lock_guard lock(pids_mutex_);
-            live_.erase(pid);
-        }
+        const int status = await_exit(*worker);
         const bool exited = WIFEXITED(status) && WEXITSTATUS(status) == 0;
 #endif
         if (!outcome.done || writer.status >= 400 || !exited) {
@@ -1748,6 +1744,37 @@ private:
             live_.erase(worker.pid);
         }
         ++metrics_.abnormal;
+    }
+
+    // Waits here for a worker whose channel is closed, at most the grace
+    // period the reaper gives one, then kills it. Its wait status.
+    int await_exit(const Worker& worker) {
+        const auto kill_at = Clock::now() + options_.grace;
+        bool killed = false;
+        for (;;) {
+            int status = 0;
+            {
+                // With the pid set locked, kill_all never signals a reaped pid.
+                std::lock_guard lock(pids_mutex_);
+                pid_t done;
+                do {
+                    done = ::waitpid(worker.pid, &status, WNOHANG);
+                } while (done < 0 && errno == EINTR);
+                if (done != 0) {
+                    live_.erase(worker.pid);
+                    return status;
+                }
+            }
+            const auto left = std::chrono::ceil<std::chrono::milliseconds>(kill_at - Clock::now()).count();
+            if (left <= 0 && !killed) {
+                ::kill(worker.pid, SIGKILL);
+                killed = true;
+            }
+            // The descriptor is readable at the exit; without one, look every 2 ms.
+            pollfd exit{worker.pidfd.get(), POLLIN, 0};
+            const bool told = exit.fd >= 0;
+            (void)::poll(&exit, told ? 1 : 0, told && !killed ? static_cast<int>(left) : 2);
+        }
     }
 
     // Whether a descriptor is readable now: 1, 0, or -1 on an error.

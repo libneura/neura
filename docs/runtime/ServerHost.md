@@ -142,7 +142,7 @@ A request's SQL statements are held to the [SQL memory bounds](Sql.md#memory-bou
 
 `neura-server-host migrate [options] <image.nvr>` applies the pending [migrations](Sql.md#migrations) of the configured pools and exits without listening. Before a host listens, it opens one connection of each pool and checks its migrations: with `sql.<name>.migrate=on_start` it applies them, and otherwise it refuses to start while any is pending.
 
-Before it listens, the host runs one worker with a *startup check*: `Context.serve` answers it with 204 without calling the handler. If `serve` fails or the worker does not exit with status 0, the host does not listen and exits with status 1.
+Before it listens, the host runs one worker with a *startup check*: `Context.serve` answers it with 204 without calling the handler. If `serve` fails or the worker does not exit with status 0, the host does not listen and exits with status 1. A worker that is still running five seconds after its answer is killed, and the check fails.
 
 ## Hosting a web bundle
 

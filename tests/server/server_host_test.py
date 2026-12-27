@@ -1715,6 +1715,32 @@ def test_startup_check(args, image):
     host.stop()
 
 
+def test_stopped_startup_worker(args, image):
+    # The startup check's worker answers and then does not exit: the preload
+    # stops it there. It is killed when its grace period (5 s) ends, and the
+    # start has failed.
+    if not args.fault_preload:
+        print("--", "test_stopped_startup_worker skipped: needs --fault-preload", flush=True)
+        return
+    marker = Path(args.work).resolve() / "stopped-startup-worker"
+    marker.unlink(missing_ok=True)
+    env = dict(os.environ, LD_PRELOAD=args.fault_preload, NEURA_HOST_STOP_AT_EXIT=str(marker))
+    started = time.time()
+    host = Host(args, image, "--allow-env", env=env, expect_ready=None)
+    try:
+        try:
+            code = host.process.wait(20)
+        except subprocess.TimeoutExpired:
+            code = None
+        waited = time.time() - started
+        check(code == 1 and 4 < waited < 15, f"a start whose worker stays: status {code} after {waited:.1f} s")
+        check('"worker_exit":"signal 9"' in host.stderr(), f"the worker was killed: {host.stderr()[-400:]!r}")
+    finally:
+        for pid in host.children():
+            os.kill(pid, signal.SIGKILL)
+        host.stop(KILL)
+
+
 def test_host_memory_failure(args, image):
     # A host-memory failure in the host's own main thread ends the process with
     # the documented status and one line, not a crash or an uncaught exception
@@ -2834,7 +2860,7 @@ def main():
              test_stream_before_body, test_http_body_adapters, test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_cut_assignment, test_stopped_worker, test_zygote_restart,
              test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check,
              test_services, test_changed_prefix, test_unknown_service, test_host_memory_failure,
-             test_failed_start_while_spawner_goes_to_sleep,
+             test_failed_start_while_spawner_goes_to_sleep, test_stopped_startup_worker,
              test_in_process_resolver, test_in_process_deadline, test_in_process_static_arrays,
              test_in_process_connections_end, test_in_process_slots, test_in_process_storage, test_in_process_trap_then_close,
              test_in_process_late_answer,

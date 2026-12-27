@@ -130,7 +130,7 @@ unsigned long slow_wait() {
 } // namespace
 
 extern "C" pid_t waitpid(pid_t child, int* status, int options) {
-    if (options == 0 && slow_wait() != 0 && main_thread()) ::usleep(static_cast<useconds_t>(slow_wait() / 4));
+    if (slow_wait() != 0 && main_thread()) ::usleep(static_cast<useconds_t>(slow_wait() / 4));
     return static_cast<pid_t>(syscall(SYS_wait4, child, status, options, nullptr));
 }
 

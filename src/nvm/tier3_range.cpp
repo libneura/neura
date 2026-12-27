@@ -1374,11 +1374,16 @@ std::uint64_t floor_sqrt(std::uint64_t value) {
     return low;
 }
 
+struct AffineBound {
+    HeapBound proof;
+    std::uint32_t row, column, product, sum;
+};
+
 // For row*side+column, a shared strict bound on both subscripts gives
 // row*side+column < side*side. The guard also proves the intermediate
 // product and sum fit their original widths and the square fits uint64.
-std::optional<HeapBound> affine_bound(const Function& f, const Analysis& analysis, std::uint32_t index,
-                                      std::uint32_t length, std::uint32_t node) {
+std::optional<AffineBound> affine_bound(const Function& f, const Analysis& analysis, std::uint32_t index,
+                                        std::uint32_t length, std::uint32_t node) {
     const auto& add = f.insts[index_input(f, index)];
     if (!full_width_arithmetic(f, add) ||
         (add.lifted.op != lift::Opcode::Add && add.lifted.op != lift::Opcode::AddWrapping)) return std::nullopt;
@@ -1395,7 +1400,9 @@ std::optional<HeapBound> affine_bound(const Function& f, const Analysis& analysi
             const auto below = [bound](const UpperBound& upper) { return !upper.inclusive && upper.value == bound; };
             if (!std::any_of(column.begin(), column.end(), below) || !std::any_of(row.begin(), row.end(), below)) continue;
             const auto largest = std::min(umax(64), std::min(maximum(add), maximum(mul)) + 1);
-            return HeapBound{bound, length, floor_sqrt(static_cast<std::uint64_t>(largest))};
+            return AffineBound{{bound, length, floor_sqrt(static_cast<std::uint64_t>(largest))},
+                               mul.operands[1 - factor], add.operands[1 - side],
+                               add.operands[side], index_input(f, index)};
         }
     }
     return std::nullopt;
@@ -1781,7 +1788,15 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
     const Places places(f);
     const auto accesses = bounds_accesses(f);
 
-    std::map<std::uint32_t, std::map<HeapBound, std::vector<std::uint32_t>>> plans;
+    struct Plan {
+        std::vector<std::uint32_t> checks;
+        std::vector<std::uint32_t> arithmetic;
+    };
+    std::map<std::uint32_t, std::map<HeapBound, Plan>> plans;
+    const auto proved_at = [&](std::uint32_t value, std::uint32_t bound, std::uint32_t block) {
+        const auto bounds = analysis.upper_bounds(value, analysis.start_node(block));
+        return std::ranges::any_of(bounds, [bound](const UpperBound& b) { return !b.inclusive && b.value == bound; });
+    };
     for (const auto block : cfg.rpo) {
         auto node = analysis.start_node(block);
         for (const auto id : f.blocks[block].insts) {
@@ -1800,11 +1815,24 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
                     return available_at_header(f, cfg, places, loop, upper.value);
                 });
                 if (direct != bounds.end()) {
-                    plans[loop.header][{direct->value, length, 0, direct->inclusive}].push_back(id);
+                    plans[loop.header][{direct->value, length, 0, direct->inclusive}].checks.push_back(id);
                     break;
                 }
-                if (affine && available_at_header(f, cfg, places, loop, affine->bound)) {
-                    plans[loop.header][*affine].push_back(id);
+                if (affine && available_at_header(f, cfg, places, loop, affine->proof.bound)) {
+                    auto& plan = plans[loop.header][affine->proof];
+                    plan.checks.push_back(id);
+                    // The access may follow a test that did not protect the arithmetic.
+                    // Prove the strict bounds again at each operation, where the new
+                    // preheader must also dominate it.
+                    const auto bound = affine->proof.bound;
+                    for (const auto op : {affine->product, affine->sum}) {
+                        const auto at = places.block[op];
+                        const auto& in = f.insts[op];
+                        if (at == none || !loop.in_body[at] || !(in.flags & Checked) || in.guard != none ||
+                            in.lifted.width < 8 || !proved_at(affine->row, bound, at) ||
+                            (op == affine->sum && !proved_at(affine->column, bound, at))) continue;
+                        plan.arithmetic.push_back(op);
+                    }
                     break;
                 }
             }
@@ -1821,12 +1849,19 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
         const auto preheader = make_preheader(f, *loop);
         const auto state = preheader_state(f, *loop, preheader);
         f.states[state].loop_preflight = true;
-        for (const auto& [proof, checks] : group) {
+        for (const auto& [proof, plan] : group) {
             const auto guard = insert_heap_bound(f, proof, preheader, state);
             ++counts[proof.square_limit == 0 ? "guard.heap_bounds" : "guard.heap_affine"];
-            for (const auto check : checks) {
+            for (const auto check : plan.checks) {
                 guard_of[check] = guard;
                 ++counts["elim.bounds"];
+            }
+            for (const auto op : plan.arithmetic) {
+                auto& in = f.insts[op];
+                if ((in.flags & Checked) == 0) continue; // Shared by several accesses.
+                ++counts[in.lifted.op == lift::Opcode::Multiply ? "elim.affine_product" : "elim.affine_sum"];
+                drop_check(in);
+                in.guard = guard;
             }
         }
     }

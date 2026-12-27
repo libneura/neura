@@ -2063,7 +2063,9 @@ NEURA_TEST(tier3, dead_code_removal_drops_unused_pure_values_and_never_a_check_a
 
 // --- Guarded heap bounds -------------------------------------------------------------------------------------
 
-void check_heap_bound(bool affine, bool bounded, bool checked_loop) {
+enum class IndexPlacement { Body, EarlyProduct, EarlyBoth };
+
+void check_heap_bound(bool affine, bool bounded, bool checked_loop, IndexPlacement placement = IndexPlacement::Body) {
     constexpr unsigned width = 16;
     LoopOptions options;
     options.start_at_zero = true;
@@ -2073,6 +2075,8 @@ void check_heap_bound(bool affine, bool bounded, bool checked_loop) {
     std::uint32_t check_id = t3::none;
     std::uint32_t access_id = t3::none;
     std::uint32_t successor_access = t3::none;
+    std::uint32_t product = t3::none;
+    std::uint32_t sum = t3::none;
     auto l = counted_loop(options, [&](Loop& loop) {
         auto& ir = loop.ir;
         const auto bound = loop.first.slot[1];
@@ -2113,8 +2117,22 @@ void check_heap_bound(bool affine, bool bounded, bool checked_loop) {
 
         auto index = loop.i;
         if (affine) {
-            const auto product = ir.lift(loop.body, Opcode::Multiply, true, loop.i, bound, true, loop.body_state);
-            index = ir.lift(loop.body, Opcode::Add, true, product, loop.i, true, loop.body_state);
+            if (placement != IndexPlacement::Body) {
+                // On the last visit to the header i == bound. For side 181,
+                // i * side + i then overflows int16 even though side² fits.
+                auto& head = ir.f.blocks[loop.head].insts;
+                const auto branch = head.back();
+                head.pop_back();
+                product = ir.lift(loop.head, Opcode::Multiply, true, loop.i, bound, true, loop.head_state);
+                if (placement == IndexPlacement::EarlyBoth)
+                    sum = ir.lift(loop.head, Opcode::Add, true, product, loop.i, true, loop.head_state);
+                head.push_back(branch);
+            } else {
+                product = ir.lift(loop.body, Opcode::Multiply, true, loop.i, bound, true, loop.body_state);
+            }
+            if (placement != IndexPlacement::EarlyBoth)
+                sum = ir.lift(loop.body, Opcode::Add, true, product, loop.i, true, loop.body_state);
+            index = sum;
         }
         t3::Inst bounds;
         bounds.op = t3::Op::CheckIndex;
@@ -2155,6 +2173,16 @@ void check_heap_bound(bool affine, bool bounded, bool checked_loop) {
                 "the expected guard was counted");
     const auto guard = ir.f.insts[access_id].guard;
     check_equal(ir.f.insts[successor_access].guard, guard, "the access in the successor block names the same proof");
+    if (affine) {
+        const auto check_arithmetic = [&](std::uint32_t id, bool eliminated) {
+            const auto& op = ir.f.insts[id];
+            check_equal((op.flags & t3::Checked) == 0, eliminated, "the strict bound holds at the arithmetic");
+            check_equal(op.guard, eliminated ? guard : t3::none, "the removed overflow check names the heap guard");
+            check_equal(op.state == t3::none, eliminated, "only a checked operation keeps its exit state");
+        };
+        check_arithmetic(product, applied && placement == IndexPlacement::Body);
+        check_arithmetic(sum, applied && placement != IndexPlacement::EarlyBoth);
+    }
     if (!applied) {
         check_equal(guard, check_id, "the access names its original bounds check");
         return;
@@ -2419,6 +2447,8 @@ NEURA_TEST(tier3, direct_heap_bounds_require_a_dominating_upper_bound_and_respec
 
 NEURA_TEST(tier3, affine_heap_bounds_require_both_subscripts_and_guard_the_original_width) {
     check_heap_bound(true, true, false);
+    check_heap_bound(true, true, false, IndexPlacement::EarlyProduct);
+    check_heap_bound(true, true, false, IndexPlacement::EarlyBoth);
     check_heap_bound(true, false, false);
     check_heap_bound(true, true, true);
 }

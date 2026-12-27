@@ -25,13 +25,12 @@ export let StringBuilder = module (
         /// @brief Appends the bytes of `s` and returns this builder.
         export const append = func(s: string) -> StringBuilder {
             last count = s.byte_length;
-            last out = bytes;
             if (count == 1) {
-                out.append(s.byte_at(0));
+                bytes.append(s.byte_at(0));
                 return instance;
             }
             for (let i = 0; i < count; i++) {
-                out.append(s.byte_at(i));
+                bytes.append(s.byte_at(i));
             }
             return instance;
         };

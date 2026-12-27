@@ -552,17 +552,18 @@ export let Strings = module (
         if (n == 1 && len <= 256) {
             last sep = separator.byte_at(0);
             let rem = limit - 1;
-            if (rem != 0) {
-                for (let i = 0; i < len; i += 1) {
-                    if (s.byte_at(i) == sep) {
-                        pieces.append(s.slice(start, i));
-                        start = i + 1;
-                        rem -= 1;
-                        if (rem == 0) {
-                            break;
-                        }
-                    }
+            let i = 0;
+            while (rem > 0) {
+                while (i < len && s.byte_at(i) != sep) {
+                    i += 1;
                 }
+                if (i == len) {
+                    break;
+                }
+                pieces.append(s.slice(start, i));
+                i += 1;
+                start = i;
+                rem -= 1;
             }
         } else {
             let (offsets, count) = separators(s, separator, limit - 1);

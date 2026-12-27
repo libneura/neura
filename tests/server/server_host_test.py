@@ -2287,13 +2287,18 @@ def test_in_process_executors(args, image):
         for n in range(50):
             check(ask(f"/isolation?{n}") == (200, f"/{n}".encode()), "state left behind on a loop")
         check(handoffs("wait") == 0, f"requests that wait for nothing gave the loop away: {handoffs('wait')}")
-        for path, cause in (("/sleep", "wait"), ("/spin-forever", "long")):
-            before = handoffs(cause)
+        # The first /sleep is alone on its loop until it waits, and must give
+        # the loop away itself. The requests beside the second one come while
+        # it may still be starting: the monitor may then take the loop first.
+        for path, causes in (("/sleep", ["wait"]), ("/sleep", ["wait", "long"]), ("/spin-forever", ["long"])):
+            before = sum(map(handoffs, causes))
             results = []
             thread = threading.Thread(target=lambda path=path: results.append(request(host.port, "GET", path)[0]))
             started = time.time()
             thread.start()
             while metric(admin, "neura_workers_running") != 1 and time.time() - started < 2:
+                time.sleep(0.005)
+            while causes == ["wait"] and handoffs("wait") == before and time.time() - started < 2:
                 time.sleep(0.005)
             times = []
             for n in range(20):
@@ -2304,7 +2309,7 @@ def test_in_process_executors(args, image):
                   f"requests waited behind {path}: {times}")
             thread.join()
             check(results == [504], f"{path}: {results}")
-            check(handoffs(cause) > before, f"{path} did not change the loop's thread")
+            check(sum(map(handoffs, causes)) > before, f"{path} did not change the loop's thread ({' or '.join(causes)})")
             check(ask("/isolation?after") == (200, b"/after"), f"fresh state after {path}")
         quick.close()
 

@@ -2167,6 +2167,7 @@ private:
             use(inst, 1);
             def(inst);
             inst.temps_gpr = 2;
+            inst.temps_xmm = 1;
             return;
         }
         case Op::TextKernel: {

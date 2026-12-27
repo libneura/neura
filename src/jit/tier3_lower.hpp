@@ -39,6 +39,7 @@ enum class Kind : std::uint8_t {
     Guard,           // deoptimizes when uses[0] & 1 is 0
     GuardCompare,    // deoptimizes when the integer compare Lift `inst` does not hold
     StateCall,       // inline state operation exits[index] of the uses
+    Take,            // defs[0] = the task's pending scalar of type index, consuming it on success
     CheckReference,  // reference check of uses[0] against type `index`
     WriteBack,       // writes the physical frame from frame state `state`
     Helper,          // R3 helper exits[index] of the uses

@@ -5,6 +5,7 @@
 #include "kernels/neura_hash.h"
 #include "lift/lowered_block.hpp"
 #include "nvr/image.hpp"
+#include "task_receipt.hpp"
 #include "tier2.hpp"
 
 #include <algorithm>
@@ -1521,6 +1522,8 @@ struct Context {
     // from inside native code (Op::HostReady), 0 when they leave as events.
     // One byte per import, the run's own, set before the run starts.
     const std::uint8_t* host_ready = nullptr;
+    // Valid only while running a native task without frame hooks.
+    TaskReceipt* receipt = nullptr;
 };
 
 // The call a native frame came from: its last link word points at one, in
@@ -1671,6 +1674,7 @@ inline constexpr std::int32_t native_base = static_cast<std::int32_t>(offsetof(C
 inline constexpr std::int32_t native_calls = static_cast<std::int32_t>(offsetof(Context, native_calls));
 inline constexpr std::int32_t sync_frames = static_cast<std::int32_t>(offsetof(Context, sync_frames));
 inline constexpr std::int32_t host_ready = static_cast<std::int32_t>(offsetof(Context, host_ready));
+inline constexpr std::int32_t receipt = static_cast<std::int32_t>(offsetof(Context, receipt));
 } // namespace offsets
 
 // How deep activations of the IR interpreter nest. Machine code nests as

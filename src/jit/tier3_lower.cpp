@@ -1820,6 +1820,21 @@ private:
             step.index = in.aux;
             step.reason = static_cast<std::uint8_t>(t3::Reason::StateTraps);
             if (in.aux >= f_.exits.size()) refuse("an exit out of range");
+            const auto* exit = f_.exits[in.aux];
+            if (t3::task_variant(f_.variant) && exit && exit->kind == nvr::ExitKind::Scheduler &&
+                exit->scheduler == nvr::SchedulerOp::Take && in.count == 1 && in.type.type == t3::Type::Int) {
+                // The builder passes the type of the receiving slot, even
+                // when the operation came from an inlined callee.
+                const auto& type = f_.insts[f_.extras[in.extra]];
+                if (type.op == Op::Const && type.imm < nvr::absent) {
+                    step.kind = Kind::Take;
+                    step.index = static_cast<std::uint32_t>(type.imm);
+                    auto& inst = emit(std::move(step));
+                    inst.defs.push_back(reg(vreg(id)));
+                    add_state(inst, in.state);
+                    return;
+                }
+            }
             auto& inst = emit(std::move(step));
             add_arguments(inst, in);
             if (in.type.type != t3::Type::None) inst.defs.push_back(fixed(vreg(id), rax));

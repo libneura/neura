@@ -3008,6 +3008,22 @@ private:
             a_.jcc(x64::invert(holds), stub(inst, ia));
             return;
         }
+        case Kind::Take: {
+            // Leave a missing or differently typed receipt untouched.
+            // Tier 1 owns the full assignability check and any trap.
+            const auto fail = stub(inst, ia);
+            a_.mov(S64, scratch, Mem::at(context, off::receipt));
+            a_.test(S64, scratch, scratch);
+            a_.jcc(Cond::e, fail);
+            a_.alu(Alu::cmp, S32, Mem::at(scratch, offsetof(nvm::TaskReceipt, type)), imm32(step.index));
+            a_.jcc(Cond::ne, fail);
+            const auto ready = Mem::at(scratch, offsetof(nvm::TaskReceipt, ready));
+            a_.alu(Alu::cmp, S8, ready, Imm32{0});
+            a_.jcc(Cond::e, fail);
+            a_.mov(S8, ready, Imm32{0});
+            a_.mov(S64, gpr(ia.defs[0]), Mem::at(scratch, offsetof(nvm::TaskReceipt, value)));
+            return;
+        }
         case Kind::StateCall: {
             const auto count = static_cast<std::uint32_t>(inst.uses.size());
             store_arguments(inst, ia, 0, count);
@@ -7345,7 +7361,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
             if (std::getenv("NEURA_TIER3_ALLOC_TRACE")) {
                 static const char* const kind_names[] = {
                     "Const", "RunConst", "EntryLoad", "EntryFlag", "CounterAdd", "Lift", "Mask", "Gather", "Budget",
-                    "SwitchCheck", "Guard", "GuardCompare", "StateCall", "CheckReference", "WriteBack", "Helper", "Call", "Return",
+                    "SwitchCheck", "Guard", "GuardCompare", "StateCall", "Take", "CheckReference", "WriteBack", "Helper", "Call", "Return",
                     "Leave", "Deopt", "Branch", "CompareBranch", "Switch", "Dispatch", "Lookup", "CheckNotNil",
                     "CheckKind", "CheckInit", "CheckIndex", "CheckGlobalInit", "TestKind", "LoadTag", "LoadField",
                     "LoadLength", "LoadData", "LoadStorage", "LoadElement", "LoadVersion", "LoadGlobal", "Select",

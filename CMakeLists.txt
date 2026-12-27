@@ -78,10 +78,11 @@ endif()
 configure_file(src/cli/version.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/generated/neura/version.hpp" @ONLY)
 
 # With AddressSanitizer, tell it which part of a list buffer holds elements
-# (docs/design/MemorySafety031.md, gap 6); the Tier 3 native code and its
-# interpreter write a list's count themselves, so such a run needs --jit=off
-# and NEURA_TIER3=off. Off by default and in every release build.
-option(NEURA_HEAP_ANNOTATE_LISTS "Mark the spare capacity of NVM list buffers as unaddressable under AddressSanitizer (run with --jit=off and NEURA_TIER3=off)" OFF)
+# (docs/design/MemorySafety031.md, gap 6). Only the heap marks it. Machine
+# code can append without the heap, but not in an AddressSanitizer build
+# (Heap::native_allocation()), so every tier can run. Off by default and in
+# every release build.
+option(NEURA_HEAP_ANNOTATE_LISTS "Mark the spare capacity of NVM list buffers as unaddressable under AddressSanitizer" OFF)
 if(NEURA_HEAP_ANNOTATE_LISTS)
     add_compile_definitions(NEURA_HEAP_ANNOTATE_LISTS=1)
 endif()
@@ -93,6 +94,10 @@ endif()
 # heap must see the same setting, so it applies to the whole build.
 option(NEURA_HEAP_POOL_UNDER_SANITIZERS "Keep the NVM heap's size-class pool under AddressSanitizer" OFF)
 if(NEURA_HEAP_POOL_UNDER_SANITIZERS)
+    if(NEURA_HEAP_ANNOTATE_LISTS)
+        message(FATAL_ERROR "NEURA_HEAP_ANNOTATE_LISTS and NEURA_HEAP_POOL_UNDER_SANITIZERS are not tested together: "
+            "the pool marks its free blocks itself")
+    endif()
     add_compile_definitions(NEURA_HEAP_POOL_UNDER_SANITIZERS=1)
 endif()
 

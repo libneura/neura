@@ -17,9 +17,9 @@ async function measure() {
     const samples = [];
     let mounts = 0, closed = 0, clicks = 0, subscribers;
     class MeasuredUi extends UiHost {
-        openRoot(selector) {
+        openRoot(selector, context) {
             mounts++;
-            return super.openRoot(selector);
+            return super.openRoot(selector, context);
         }
         closeRoot(handle) {
             closed++;

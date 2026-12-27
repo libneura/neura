@@ -179,6 +179,11 @@ NEURA_TEST(vm, ui_layouts_follow_the_first_frame) {
     check(schema.allows(1, false) && !schema.allows(1, true), "UTF-8 result on the heap");
     check(schema.allows(4, false) && !schema.allows(4, true), "kernel outcome on the heap");
     check(!schema.allows(2) && !schema.allows(3), "no post-commit or disconnected allocations");
+    image.imports[0].name = "neura.ui.root.open";
+    for (const auto version : {1U, 2U, 3U}) {
+        image.imports[0].interface_version = version;
+        check_equal(nvm::UiLayouts(image).allows(2), version <= 2, "only recognized root opens resume before commit");
+    }
 }
 
 NEURA_TEST(vm, selected_exit_follows_the_graph) {

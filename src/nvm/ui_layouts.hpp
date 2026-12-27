@@ -53,10 +53,13 @@ public:
                     // The renderer only completes these imports successfully.
                     // It suspends on commit, and starts no callbacks or tasks.
                     const auto& service = image.imports.at(exit.target);
-                    if (service.interface_version != 1 ||
-                        (service.name != "neura.ui.root.open" && service.name != "neura.ui.template" &&
-                         service.name != "neura.history.current" && service.name != "neura.history.link"))
+                    if (service.name == "neura.ui.root.open") {
+                        if (service.interface_version != 1 && service.interface_version != 2) continue;
+                    } else if (service.interface_version != 1 ||
+                               (service.name != "neura.ui.template" && service.name != "neura.history.current" &&
+                                service.name != "neura.history.link")) {
                         continue;
+                    }
                     break;
                 }
                 case Kind::Continue:

@@ -82,6 +82,12 @@ Every answer may instead be `{ error }` with a positive uint32 host error code, 
 
 ## UI services
 
+The [root opening service](../../docs/runtime/Providers.md#ui-services)
+passes `clickPositions: false` to `UiHost.openRoot` for version 2. On
+these roots `DomRoot` can dispatch a click without asking the browser
+for the element's bounding rectangle. Direct users of either class get
+the usual coordinates by default. Pointer events always include positions.
+
 For a mounted `ui.use_live` endpoint, `FetchHost` intercepts the pair of private request headers `Neura-Stream` (`open`, `next` or `close`) and `Neura-Stream-Id` before sending any request. The initial call starts a fetch. Each read returns one complete newline-delimited JSON record as bytes, or status 204 at end of stream. A reader counts toward W-4 until it closes. W-3 bounds one record. Cancellation or an explicit close aborts the reader and releases its slot. Each execution supplies its own lifetime signal. Closing an execution also releases readers between pulls, without affecting another execution that uses the same provider and stream number. Requests carrying `Neura-Version` reject redirects so that a redirect cannot replay a write.
 
 `ui.mjs` serves the UI and history groups over `DomRoot`, and `ui-wire.mjs` decodes [commits](../../docs/runtime/Providers.md#commit-encoding) and encodes [events](../../docs/runtime/Providers.md#event-encoding). Each root queues its events, coalesces `pointermove` and `scroll`, and reports overflow at the limit U-7. A commit marks `neura:first-commit` once and `neura:commit-end` after each, for the browser budgets. `new UiHost({ assetBase })` passes `assetBase` to each root's `DomRoot`; the boot module of a bundle sets it to the bundle's directory. `new HistoryHost({ mode, base })` keeps the path in the fragment (`hash`, the default) or in the URL below `base` (`history`). A cancelled `nextEvents` or `next` whose answer the adapter discarded returns what it took to the queue, so `Std.Web` can race them against each other and against command completions without losing an event.

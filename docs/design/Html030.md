@@ -231,7 +231,7 @@ A call of a factory builds the whole view before it returns.
 
 ### Host services
 
-All are version 1, in a new capability group `ui` that the web and desktop hosts and the model host grant, and that `neura run` denies unless `--ui-host=model` is given.
+These services use version 1 in the capability group `ui` that the web and desktop hosts and the model host grant, and that `neura run` denies unless `--ui-host=model` is given. The [root opening service](../runtime/Providers.md#ui-services) also supports version 2 for roots without click positions.
 
 | Service | Arguments | Result |
 | --- | --- | --- |

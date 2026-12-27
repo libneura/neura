@@ -171,6 +171,8 @@ service('neura.clock.sleep/1', 'sleep', ['int64'], 'void', (host, [nanos], conte
 service('neura.clock.sleep/2', 'sleep', ['int64'], 'void', (host, [nanos], context) => host.sleep(nanos, context));
 service('neura.entropy.fill/1', 'entropy', ['int32'], 'bytes', (host, [count], context) => host.entropy(count, context));
 service('neura.ui.root.open/1', 'ui', ['text'], 'int64', (host, [selector], c) => host.ui.openRoot(selector, c));
+service('neura.ui.root.open/2', 'ui', ['text'], 'int64',
+    (host, [selector], c) => host.ui.openRoot(selector, { ...c, clickPositions: false }));
 service('neura.ui.root.close/1', 'ui', ['int64'], 'void', (host, [root], c) => host.ui.closeRoot(root, c));
 service('neura.ui.template/1', 'ui', ['int64', 'text'], 'int64', (host, [root, text], c) => host.ui.template(root, text, c));
 service('neura.ui.commit/1', 'ui', ['int64', 'bytes'], 'void', (host, [root, bytes], c) => host.ui.commit(root, bytes, c));

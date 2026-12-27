@@ -460,10 +460,14 @@ function buttonPosition(element, event) {
 
 // These are ordinary JavaScript data records. Conversion to the provider's
 // wire records, queuing and event coalescing belong to the service adapter.
-function eventFields(element, event) {
+function eventFields(element, event, clickPositions = true) {
     switch (event.type) {
     case "click":
     case "dblclick":
+        // A root that opted out of click positions can avoid a synchronous
+        // layout after a commit. Pointer events always keep their position.
+        if (!clickPositions)
+            return { x: 0, y: 0, button: event.button, modifiers: modifiers(event), detail: event.detail };
         return { ...buttonPosition(element, event), detail: event.detail };
     case "input":
         return { value: element.value ?? "", checked: element.checked ?? false, composing: event.isComposing ?? false };
@@ -595,10 +599,10 @@ export function captureInitial(root) {
         finish?.();
         return;
     }
-    earlyEvents.set(root, () => {
+    earlyEvents.set(root, clickPositions => {
         earlyEvents.delete(root);
         return (finish?.() ?? []).map(({ target, type, event, value, checked }) => {
-            const fields = eventFields(target, event);
+            const fields = eventFields(target, event, clickPositions);
             if (value !== undefined) fields.value = value;
             if (checked !== undefined) fields.checked = checked;
             return { target, type, fields, event };
@@ -708,6 +712,7 @@ export class DomRoot {
     #events = [];
     #generation = 0;
     #assetBase = null;
+    #clickPositions = true;
 
     // `options.assetBase` is the URL of the bundle's directory; with it, bundled media files resolve against the
     // bundle whatever the page's path. Without it, they resolve against the page, which suits hash routing.
@@ -726,6 +731,7 @@ export class DomRoot {
         }
         this.#root = element;
         this.#emit = onEvent;
+        if (Object.hasOwn(options, "clickPositions") && options.clickPositions === false) this.#clickPositions = false;
         if (options.assetBase !== undefined) this.#assetBase = new URL(options.assetBase).href;
         this.#records.set(ROOT, { node: element, kind: "element", svg: dom.namespaceURI(element) === SVG,
                                   children: new Set() });
@@ -789,7 +795,8 @@ export class DomRoot {
                 }
                 this.#events.push(Object.freeze({
                     node: record.id, handler: binding.handler, event: type,
-                    fields: Object.freeze(record.node === target ? fields : eventFields(record.node, event ?? { type })),
+                    fields: Object.freeze(record.node === target ? fields :
+                        eventFields(record.node, event ?? { type }, this.#clickPositions)),
                 }));
                 if (binding.stopPropagation) return;
             }
@@ -804,7 +811,7 @@ export class DomRoot {
         try {
             const message = Object.freeze({
                 node: record.id, handler: binding.handler, event: event.type,
-                fields: Object.freeze(eventFields(record.node, event)),
+                fields: Object.freeze(eventFields(record.node, event, this.#clickPositions)),
             });
             if (this.#applying) this.#events.push(message);
             else this.#emit(message);
@@ -932,7 +939,7 @@ export class DomRoot {
         try {
             let initial = null;
             const finish = earlyEvents.get(this.#root);
-            const events = finish?.();
+            const events = finish?.(this.#clickPositions);
             const selected = events && new Set(events.filter(e => (e.type === "change" || e.type === "input") &&
                 dom.localName(e.target) === "select").map(e => e.target));
             if (this.#records.size === 1 && dom.getAttribute(this.#root, "data-neura-ssr") !== null) {

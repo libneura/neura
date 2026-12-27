@@ -627,6 +627,7 @@ private:
     // The shape of `type`, or nothing for any other type.
     std::optional<RecordShape> record_shape(const IrType& type, const Span& where);
     void record_descriptor_section();
+    void specialize_ui_root();
     std::map<std::string, std::uint32_t> graphs_;
     std::map<std::pair<std::string, std::uint32_t>, std::uint32_t> imports_;
     std::map<std::pair<std::string, std::uint32_t>, std::uint32_t> kernels_;
@@ -1719,6 +1720,55 @@ FunctionOrigin Converter::target(const Dispatch& dispatch, SymbolId cls) const {
     return {Role::Function, method, concrete};
 }
 
+// Std.Web alone decodes the event bytes. It copies a click's two position
+// words straight into Ui.ClickEvent, including for a double click. Look at
+// every emitted function, including closures, dispatch targets and methods
+// such as equals and to_string. One read anywhere keeps the usual provider
+// for every root. A host call outside Std.Web might inspect the bytes itself.
+void Converter::specialize_ui_root() {
+    const auto open = imports_.find({"neura.ui.root.open", 1});
+    const auto next = imports_.find({"neura.ui.event.next", 1});
+    if (open == imports_.end() || next == imports_.end() || imports_.contains({"neura.ui.root.open", 2})) return;
+    std::uint32_t click = absent, x = absent, y = absent;
+    for (const auto& [cls, index] : layouts_) {
+        if (symbol(cls).name != "ClickEvent") continue;
+        const auto file = file_of(cls);
+        if (file == no_symbol || symbol(file).library_path != "std/ui.nra") continue;
+        if (click != absent) return;
+        click = index;
+        for (const auto& [field, word] : fields_) {
+            if (symbol(field).owner != cls) continue;
+            if (symbol(field).name == "x") x = word;
+            if (symbol(field).name == "y") y = word;
+        }
+    }
+    if (click == absent || x == absent || y == absent) return;
+    const auto& layout = image_.layouts[click];
+    for (const auto word : {x, y}) {
+        if (word >= layout.fields.size()) return;
+        const auto& type = image_.types[layout.fields[word]];
+        if (type.kind != nvr::TypeKind::Float || type.width != 64) return;
+    }
+    // A derived layout could also name those words.
+    for (const auto& other : image_.layouts) if (other.parent == click) return;
+    for (std::size_t i = 0; i < image_.functions.size(); ++i) {
+        for (const auto& block : image_.functions[i].blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind == nvr::ExitKind::Host && (exit.target == open->second || exit.target == next->second)) {
+                    const auto& caller = origins_[i];
+                    if (caller.role != FunctionOrigin::Role::Function) return;
+                    const auto file = file_of(caller.symbol);
+                    if (file == no_symbol || symbol(file).library_path != "std/web.nra") return;
+                }
+                if (exit.kind == nvr::ExitKind::State && exit.operation == nvr::StateOp::ReadField &&
+                    (exit.immediate == x || exit.immediate == y) &&
+                    image_.types[exit.arguments.front().type].reference == click) return;
+            }
+        }
+    }
+    image_.imports[open->second].interface_version = 2;
+}
+
 Conversion Converter::run() {
     progress::report(progress::Stage::Circuit, "Index program and order initialization");
     if (!retained_arrays_.empty()) image_.minor_version = nvr::pointer_minor_version;
@@ -1803,6 +1853,7 @@ Conversion Converter::run() {
         mark_transferable_layouts();
     }
     record_descriptor_section();
+    if (options_.specialize_ui_root && !options_.debug_statements) specialize_ui_root();
     if (options_.source_map) {
         source_map();
         names();
@@ -5897,6 +5948,7 @@ Conversion build(IrProgram program, const BuildOptions& options) {
     conversion.debug_statements = options.debug_statements;
     conversion.elide_nil_checks = options.optimize && options.elide_nil_checks;
     conversion.reuse_temporary_slots = options.optimize;
+    conversion.specialize_ui_root = options.optimize;
     return convert(program, conversion);
 }
 

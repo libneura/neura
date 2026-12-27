@@ -163,6 +163,7 @@ std::vector<BrowserService> browser_services() {
         {signature("neura.entropy.fill", {int32()}, byte_list())},
         {signature("neura.bridge.call", {text(), byte_list()}, byte_list()), true, true},
         {ui("neura.ui.root.open", {text()}, int64())},
+        {v2(ui("neura.ui.root.open", {text()}, int64()))},
         {ui("neura.ui.root.close", {int64()}, void_type())},
         {ui("neura.ui.template", {int64(), text()}, int64())},
         {ui("neura.ui.commit", {int64(), byte_list()}, void_type())},

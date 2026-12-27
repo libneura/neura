@@ -419,6 +419,7 @@ NEURA_TEST(host, ungranted_groups_return_capability_denied) {
     denied("neura.ffi.upcall.create", {i64(0), i64(0), bytes("")});
     // A browser page serves the ui and history groups; a native run answers them with error 14.
     denied("neura.ui.root.open", {text("#app")});
+    expect_error(host.call("neura.ui.root.open", {text("#app")}, 2), host_error::capability_denied, "root.open/2");
     denied("neura.ui.root.close", {i64(1)});
     denied("neura.ui.template", {i64(1), text("{}")});
     denied("neura.ui.commit", {i64(1), bytes("\x01")});
@@ -5396,6 +5397,48 @@ NEURA_TEST(host, tls_accept_default_bounds_a_stalled_handshake) {
 #endif
 
 #endif
+
+NEURA_TEST(host, a_web_root_skips_click_positions_only_when_no_code_reads_them) {
+    TemporaryDirectory dir("click-positions");
+    const auto source = dir / "click.nra";
+    const auto version = [&](const std::string& expression) -> std::uint32_t {
+        write_text_file(source, R"(import Std.Concurrent.Task as task;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Ui as ui;
+import Std.Web as web;
+
+let button = html(clicked: func(ui.ClickEvent) -> void) {
+    <button type="button" on:click={clicked}>Count</button>
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last clicked = new func(event: ui.ClickEvent) {
+            console.print_line()" + expression + R"(.to_string());
+        };
+        last page = ui.component<int32>(new ui.State<int32>(0),
+            new func(count: int32) -> ui.View => button(clicked));
+        scope (tasks) {
+            match (web.mount("#app", page, tasks)) {
+                result.Result.Ok(root) => { root.run(); },
+                result.Result.Err(_) => {},
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);
+)");
+        const auto image = build_with_library(environment, source);
+        for (const auto& service : image.imports)
+            if (service.name == "neura.ui.root.open") return service.interface_version;
+        return 0;
+    };
+    check_equal(version("event.detail"), 2U, "button and click count need no positions");
+    for (const std::string expression : {"event.x", "event.y", "event", "event.hash_code()", "event.equals(event)"})
+        check_equal(version(expression), 1U, expression + " needs positions");
+}
 
 // Gap 34: the run that a clamped parallel item ends is recorded and replays.
 // A trace of such a run holds the trap as its outcome; a replay under the same

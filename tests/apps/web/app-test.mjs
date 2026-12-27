@@ -17,8 +17,8 @@ class RecordingUiHost extends UiHost {
     commits = [];
     rootHandles = [];
 
-    openRoot(selector) {
-        const handle = super.openRoot(selector);
+    openRoot(selector, context) {
+        const handle = super.openRoot(selector, context);
         this.rootHandles.push(handle);
         return handle;
     }

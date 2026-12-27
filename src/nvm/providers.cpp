@@ -1537,6 +1537,9 @@ StandardServices::StandardServices(ConsoleSink& output, ConsoleSink& error, Cons
     // run binds them, so that an image that mounts a component loads, and answers every request with error 14.
     const auto deny = [](const HostRequest&) { return denied(); };
     add(signature("neura.ui.root.open", {text()}, int64()), deny);
+    auto unpositioned = signature("neura.ui.root.open", {text()}, int64());
+    unpositioned.version = 2;
+    add(std::move(unpositioned), deny);
     add(signature("neura.ui.root.close", {int64()}, void_type()), deny);
     add(signature("neura.ui.template", {int64(), text()}, int64()), deny);
     add(signature("neura.ui.commit", {int64(), byte_list()}, void_type()), deny);

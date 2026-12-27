@@ -307,7 +307,8 @@ std::optional<std::string> execute_page(const nvr::Image& image, std::string_vie
         const auto& service = image.imports.at(request.import);
         const auto& args = request.arguments;
         nvm::HostValue answer;
-        if (service.interface_version != 1) return std::nullopt;
+        if (service.interface_version != 1 && !(service.name == "neura.ui.root.open" && service.interface_version == 2))
+            return std::nullopt;
         if (service.name == "neura.ui.root.open" && !handle && args.size() == 1 && args[0].bytes == "#app") {
             answer.bits = ++handle;
         } else if (service.name == "neura.ui.template" && handle && args.size() == 2 && args[0].bits == 1) {

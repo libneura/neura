@@ -75,7 +75,7 @@ All have a `uint32` error. The adapter key is the `host` member of `new NvmExecu
 | `neura.clock.monotonic` | 1 | none | `int64` nanoseconds | no | `clockMonotonic` |
 | `neura.clock.sleep` | 1, 2 | `int64` nanoseconds | none | yes; version 2 can be cancelled | `sleep` |
 | `neura.entropy.fill` | 1 | `int32` count, at most 1 MiB | `List<uint8>` | no | `entropy` |
-| `neura.ui.root.open` | 1 | selector text | `int64` root | no | `ui` |
+| `neura.ui.root.open` | 1, 2 | selector text | `int64` root | no | `ui` |
 | `neura.ui.root.close` | 1 | `int64` root | none | no | `ui` |
 | `neura.ui.template` | 1 | `int64` root, descriptor text | `int64` template | no | `ui` |
 | `neura.ui.commit` | 1 | `int64` root, `List<uint8>` operations | none | no | `ui` |
@@ -127,6 +127,21 @@ A function program formed while some of its blocks wait for a proof runs those b
 
 ## UI services
 
+Version 1 of `neura.ui.root.open` captures element-relative coordinates for
+every click and double click. Version 2 lets the host supply zero for both
+coordinates on that root. The browser uses this permission to avoid forcing
+layout after a DOM update. The event encoding, button, modifiers, click
+count and all pointer events stay the same. The choice holds for the life
+of the root, including replayed events and batches returned to its queue.
+
+An optimized build can select version 2 for `Std.Web` when that library
+alone opens roots and reads event batches and no emitted function reads
+`Ui.ClickEvent.x` or `y`. This includes reads in closures, comparisons,
+hashing and formatting. The compiler checks the executable operations
+before writing the image. No source names or hints are required at run
+time. Statement debugging and `--no-optimize` builds keep version 1.
+Run a version 2 image with a runtime and adapter that bind that version.
+
 `hosts/web/ui.mjs` implements the `ui` group over the [DOM adapter](../../hosts/web/README.md) and `hosts/web/ui-wire.mjs` holds the encodings. A root handle and a template handle are numbers from one counter, starting at 1 for each `UiHost` and never reused; a call with a handle the host did not issue, or one already closed, answers error 4.
 
 | Service | Behavior | Errors |
@@ -169,7 +184,7 @@ Version 1. A batch is the byte 1, a `uint32` record count, then the records. Eac
 
 | Kind | Event | Fields |
 | ---: | --- | --- |
-| 1, 2 | `click`, `dblclick` | button, `float64` x, `float64` y (relative to the element), modifiers, `int32` detail |
+| 1, 2 | `click`, `dblclick` | button, `float64` x, `float64` y (relative to the element, or zero on a root opened with version 2), modifiers, `int32` detail |
 | 3 | `input` | value text, `uint8` checked, `uint8` composing |
 | 4 | `change` | value text, `uint8` checked |
 | 5 | `submit` | submitter text (the submitter's `id`, or empty) |

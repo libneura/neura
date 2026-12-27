@@ -94,7 +94,7 @@ export class UiHost {
         return typeof handle === 'bigint' ? this.#roots.get(handle) : undefined;
     }
 
-    openRoot(selector) {
+    openRoot(selector, context = {}) {
         if (this.#roots.size >= this.#limits.roots) return { error: ERROR.other };
         let element;
         try {
@@ -107,7 +107,8 @@ export class UiHost {
         const entry = { handle, element, queue: [], dropped: 0, droppedInputs: new Map(), waiter: null,
                         templates: new Set(), dom: null };
         try {
-            const options = this.#assetBase === undefined ? {} : { assetBase: this.#assetBase };
+            const options = { assetBase: this.#assetBase,
+                              clickPositions: !Object.hasOwn(context, 'clickPositions') || context.clickPositions !== false };
             entry.dom = new DomRoot(element, record => this.#arrive(entry, record), options);
         } catch (error) {
             if (error instanceof RootFault) return { error: ERROR.alreadyExists };

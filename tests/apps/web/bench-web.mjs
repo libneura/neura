@@ -141,8 +141,8 @@ async function main() {
         closed = 0;
         lastHandle = null;
 
-        openRoot(selector) {
-            const handle = super.openRoot(selector);
+        openRoot(selector, context) {
+            const handle = super.openRoot(selector, context);
             if (typeof handle !== 'object') {
                 this.opened += 1;
                 this.lastHandle = handle;

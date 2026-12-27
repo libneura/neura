@@ -1,6 +1,6 @@
 import { DomRoot, InvalidBatch, RootFault } from "/dom.mjs";
 import { HistoryHost, UiHost } from "/ui.mjs";
-import { encodeCommit } from "/ui-wire.mjs";
+import { decodeEvents, encodeCommit } from "/ui-wire.mjs";
 import { expandCases } from "/attribute-cases.mjs";
 
 function equal(actual, expected, label) {
@@ -704,6 +704,42 @@ function namedAccess() {
     }, event => formEvents.push(event));
 }
 
+function clickPositions() {
+    const app = document.createElement("main");
+    app.id = "position-test";
+    document.body.append(app);
+    const ui = new UiHost();
+    try {
+        for (const positions of [true, false, true]) {
+            const root = ui.openRoot("#position-test", positions ? {} : { clickPositions: false });
+            equal(ui.commit(root, encodeCommit([element(1, "button"), handler(1, "click", 1),
+                                                handler(1, "dblclick", 2), handler(1, "pointerdown", 3)])),
+                  undefined, "install position listeners");
+            const button = app.firstElementChild;
+            const { left, top } = button.getBoundingClientRect();
+            const init = { clientX: 83, clientY: 47, ctrlKey: true, button: 1, detail: 2 };
+            button.dispatchEvent(new MouseEvent("click", init));
+            button.dispatchEvent(new MouseEvent("dblclick", init));
+            button.dispatchEvent(new PointerEvent("pointerdown", { ...init, pointerType: "pen" }));
+            const controller = new AbortController();
+            const bytes = ui.nextEvents(root, 3, { signal: controller.signal });
+            controller.abort();
+            equal([...ui.nextEvents(root, 3)], [...bytes], "a cancelled batch keeps its positions");
+            const [single, double, pointer] = decodeEvents(bytes);
+            const x = init.clientX - left;
+            const y = init.clientY - top;
+            for (const { fields } of [single, double]) {
+                equal([fields.x, fields.y, fields.button, fields.detail, fields.modifiers.ctrl],
+                      [positions ? x : 0, positions ? y : 0, 1, 2, true], "only the requested click fields change");
+            }
+            equal([pointer.fields.x, pointer.fields.y, pointer.fields.kind], [x, y, "pen"], "pointer positions remain");
+            ui.closeRoot(root);
+        }
+    } finally {
+        app.remove();
+    }
+}
+
 // A root mounted in a shadow tree: the UI host opens it, applies a batch, delivers an event and moves the focus,
 // and a template label does not reach a page element with the same id.
 async function shadowTree() {
@@ -873,7 +909,7 @@ function assets() {
 }
 
 const tests = [batches, validation, snapshots, sharedCases, presentationFetches, formAncestor, labelClicks, attributes, namedAccess, namedAccessServices, pageRoutes, adoptServerPage, shadowTree, handlers, controls, hostFailure,
-               postCommit, assets];
+               postCommit, assets, clickPositions];
 let report;
 try {
     for (const test of tests) await test();

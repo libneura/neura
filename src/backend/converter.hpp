@@ -43,6 +43,9 @@ struct ConversionOptions {
     // Share frame words between anonymous scalars with disjoint lifetimes.
     // Statement debugging always keeps the original layout.
     bool reuse_temporary_slots = false;
+    // In a closed Std.Web program, let the browser omit click positions
+    // when the emitted code cannot observe them.
+    bool specialize_ui_root = false;
 };
 
 // What an image function implements.

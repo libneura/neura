@@ -1275,6 +1275,10 @@ std::uint64_t depends_on(const Inst& in) {
     // (including the one implied by a store) survives allocation and
     // append. Destruction, calls and unknown effects still kill identity.
     case Op::CheckInit: return Memory::identity;
+    // The length operand may itself be invariant, for example when a
+    // guard proves an append targets a different list. V10 still requires
+    // the bounds check and its access to follow the same last resize.
+    case Op::CheckIndex:
     case Op::CheckGlobalInit:
     case Op::LoadLength:
     case Op::LoadVersion:

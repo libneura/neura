@@ -6066,6 +6066,66 @@ NEURA_TEST(tier3, the_passes_leave_every_function_program_of_the_test_programs_w
     }
 }
 
+NEURA_TEST(tier3, a_repeated_branch_follows_only_a_decisive_path) {
+    for (const std::string label : {"yes", "no", "join", "other"}) {
+        Ir ir;
+        const auto head = ir.block(1);
+        const auto via = ir.block(2);
+        const auto again = ir.block(3);
+        const auto yes = ir.block(4);
+        const auto no = ir.block(5);
+        const auto e = ir.entry(1, head);
+        const auto test = ir.lift(head, Opcode::Less, true, e.slot[0], e.slot[1]);
+        const auto other = ir.lift(head, Opcode::Equal, true, e.slot[0], e.slot[1]);
+        if (label == "no") ir.branch(head, test, yes, via);
+        else ir.branch(head, test, via, label == "join" ? again : no);
+        ir.jump(via, again);
+        const auto branch = ir.branch(again, label == "other" ? other : test, yes, no);
+        ir.deopt(yes, e.counter, ir.state(4, e.counter));
+        ir.deopt(no, e.counter, ir.state(5, e.counter));
+        ir.finish();
+        ir.expect_valid(label + " before");
+        const bool known = label == "yes" || label == "no";
+        check_equal(d3::imply_tests(ir.f, ir.counts), known, label + " decisive path");
+        if (known) {
+            const auto& value = ir.f.insts[ir.f.insts[branch].operands[0]];
+            check(value.op == t3::Op::Const && value.imm == (label == "yes"), label + " selected edge");
+        }
+        ir.expect_valid(label + " after");
+    }
+}
+
+NEURA_TEST(tier3, only_a_lookup_that_rejects_nil_decides_a_later_nil_test) {
+    for (const std::string label : {"equal", "different", "nullable", "other"}) {
+        Ir ir(2, 64);
+        const auto head = ir.block(1);
+        const auto after = ir.block(2);
+        const auto yes = ir.block(3);
+        const auto no = ir.block(4);
+        const auto e = ir.entry(1, head);
+        for (unsigned i = 0; i < 2; ++i) make_reference(ir, i, {e.slot[i]});
+        const auto state = ir.state(1, e.counter);
+        const auto ptr = lookup_of(ir, head, e.slot[0], state);
+        if (label == "nullable") ir.f.insts[ptr].imm = 1;
+        kind_check_of(ir, head, ptr, list_test(ir), state);
+        ir.jump(head, after);
+        const auto op = label == "different" ? Opcode::NotEqual : Opcode::Equal;
+        const auto test = ir.lift(after, op, false, e.slot[label == "other"], ir.konst(after, 0));
+        const auto branch = ir.branch(after, test, yes, no);
+        ir.deopt(yes, e.counter, ir.state(3, e.counter));
+        ir.deopt(no, e.counter, ir.state(4, e.counter));
+        ir.finish();
+        ir.expect_valid(label + " before");
+        const bool known = label == "equal" || label == "different";
+        check_equal(d3::imply_tests(ir.f, ir.counts), known, label + " checked handle");
+        if (known) {
+            const auto& value = ir.f.insts[ir.f.insts[branch].operands[0]];
+            check(value.op == t3::Op::Const && value.imm == (label == "different"), label + " nil comparison");
+        }
+        ir.expect_valid(label + " after");
+    }
+}
+
 } // namespace
 
 } // namespace neura::testing

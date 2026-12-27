@@ -853,9 +853,9 @@ private:
         // and starts its budget, even for a target chosen by dispatch.
         if (exit.kind == nvr::ExitKind::Call && image_.functions[exit.target].max_steps) return false;
 #ifndef NEURA_WASM_RUNTIME
-        // The native task variant can do local operations without switching
-        // tasks or leaving a poll behind. A channel that would affect a
-        // waiter goes back to the scheduler before anything changes.
+        // The native task variant can do these operations without switching
+        // tasks or leaving a poll behind. A blocking operation goes back
+        // to the scheduler before anything changes.
         if (exit.kind == nvr::ExitKind::Scheduler && !exit.poll &&
             exit.assignments.empty() && exit.result_slot < function_.frame_types.size()) {
             if (exit.scheduler == nvr::SchedulerOp::ChannelSend)

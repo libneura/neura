@@ -323,6 +323,29 @@ NEURA_TEST(tier3_tasks, buffered_channel_operations_charge_each_message_before_c
     }
 }
 
+NEURA_TEST(tier3_tasks, waking_a_channel_peer_keeps_fifo_order_and_the_remaining_quantum) {
+    const auto image = native_tasks(environment);
+    for (const std::string mode : {"rendezvous", "refill", "cancel-send"}) {
+        Subject subject{image, {mode}, mode};
+        for (const auto quantum : {1ULL, 2ULL, 3ULL, 5ULL, 13ULL, 32ULL, 1'024ULL}) {
+            const auto name = "with quantum " + std::to_string(quantum);
+            const auto unobserved = [&](nvm::RunLimits& limits) {
+                limits.observer = nullptr;
+                limits.task_quantum = quantum;
+            };
+            const auto whole = subject.compare(name, unobserved).captured.result;
+            check(whole.completed, mode + " " + name + " completes: " + describe_trap(whole, image));
+            subject.compare_heap(name, unobserved);
+            for (const auto steps : sample(1, whole.steps + 1, 48)) {
+                subject.compare(name + " and " + std::to_string(steps) + " steps", [&](nvm::RunLimits& limits) {
+                    unobserved(limits);
+                    limits.max_steps = steps;
+                });
+            }
+        }
+    }
+}
+
 // Every scheduler event asks for a task dump, which the next poll writes: the
 // polls, the frames and the blocks of each dump are tier 0's.
 NEURA_TEST(tier3_tasks, dumps_of_tasks_in_native_code_are_made_at_the_polls_of_tier_0) {

@@ -142,6 +142,22 @@ function(neura_target_defaults target)
     endif()
 endfunction()
 
+# A build with AddressSanitizer and UndefinedBehaviorSanitizer, whose runtimes check inside a confined worker what
+# its system call filter does not let them check. Only GCC's runtimes are shared libraries by default, behind which
+# the replacements of confined_sanitizer.c find the functions they stand for.
+set(NEURA_CONFINED_SANITIZER OFF)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
+        AND CMAKE_CXX_FLAGS MATCHES "-fsanitize=([^ ]*,)?address" AND CMAKE_CXX_FLAGS MATCHES "-fsanitize=([^ ]*,)?undefined")
+    set(NEURA_CONFINED_SANITIZER ON)
+endif()
+function(neura_confined_sanitizer target)
+    if(NOT NEURA_CONFINED_SANITIZER)
+        message(FATAL_ERROR "${target}: confined_sanitizer.c belongs to a build with GCC, AddressSanitizer and UndefinedBehaviorSanitizer only")
+    endif()
+    target_sources(${target} PRIVATE "${PROJECT_SOURCE_DIR}/src/server/confined_sanitizer.c")
+    target_link_libraries(${target} PRIVATE ${CMAKE_DL_LIBS})
+endfunction()
+
 # The NVR image format: the model shared by the writer and the loader.
 add_library(neura_nvr STATIC
     src/nvr/loader.cpp
@@ -1537,6 +1553,9 @@ if(UNIX AND NOT EMSCRIPTEN)
         target_sources(neura-server-host PRIVATE src/server/worker_arena.cpp)
         target_link_libraries(neura-server-host PRIVATE ${CMAKE_DL_LIBS})
     endif()
+    if(NEURA_CONFINED_SANITIZER)
+        neura_confined_sanitizer(neura-server-host)
+    endif()
     # Build-tree application entry for the explicitly trusted private V3
     # profile. Intentionally not added through neura_add_tool or installed.
     if(BUILD_TESTING AND NEURA_SDK AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -2468,6 +2487,14 @@ if(BUILD_TESTING AND NEURA_SDK)
             target_link_libraries(neura_scoped_lookup_profile_tests PRIVATE neura_server_listeners neura_server_http neura_hash neura_sqlite3)
         endif()
         neura_target_defaults(neura_scoped_lookup_profile_tests)
+        if(NEURA_CONFINED_SANITIZER)
+            neura_confined_sanitizer(neura_scoped_lookup_profile_tests)
+            add_executable(neura_confined_sanitizer_tests tests/server/confined_sanitizer_test.cpp)
+            neura_target_defaults(neura_confined_sanitizer_tests)
+            neura_confined_sanitizer(neura_confined_sanitizer_tests)
+            add_test(NAME server-confined-sanitizer COMMAND neura_confined_sanitizer_tests)
+            set_tests_properties(server-confined-sanitizer PROPERTIES TIMEOUT 60)
+        endif()
         add_test(NAME server-private-scoped-lookup-profile COMMAND neura_scoped_lookup_profile_tests)
         set_tests_properties(server-private-scoped-lookup-profile PROPERTIES TIMEOUT 15 LABELS nvm-scheduler-diagnostics)
 
@@ -2482,6 +2509,9 @@ if(BUILD_TESTING AND NEURA_SDK)
             target_link_libraries(neura_worker_mux_loop_tests PRIVATE neura_server_worker neura_server_http
                 neura_nvm Threads::Threads)
             neura_target_defaults(neura_worker_mux_loop_tests)
+            if(NEURA_CONFINED_SANITIZER)
+                neura_confined_sanitizer(neura_worker_mux_loop_tests)
+            endif()
             add_test(NAME server-worker-mux-loop COMMAND neura_worker_mux_loop_tests)
             set_tests_properties(server-worker-mux-loop PROPERTIES TIMEOUT 30)
 

@@ -1249,6 +1249,35 @@ NEURA_TEST(tier3, a_field_store_reuses_only_the_initialized_bits_of_the_same_liv
     }
 }
 
+NEURA_TEST(tier3, a_bounds_check_on_an_invariant_length_is_repeated_after_a_possible_resize) {
+    for (const auto op : {t3::Op::Append, t3::Op::TextRun, t3::Op::AllocObject, t3::Op::FastOp,
+                          t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
+        Straight s(2, 64);
+        auto& ir = s.ir;
+        make_reference(ir, 0, {s.entry.slot[0]});
+        const auto entry = lookup_of(ir, s.body, s.entry.slot[0], s.state);
+        kind_check_of(ir, s.body, entry, list_test(ir), s.state);
+        const auto length = entry_read(ir, s.body, t3::Op::LoadLength, {t3::Type::Int, 64}, entry);
+        t3::Inst bounds;
+        bounds.op = t3::Op::CheckIndex;
+        bounds.operands[0] = s.entry.slot[1];
+        bounds.operands[1] = length;
+        bounds.flags = t3::Checked;
+        bounds.state = s.state;
+        const auto first = ir.add(s.body, bounds);
+        ir.effect(s.body, op, s.state, op == t3::Op::StateCall ? t3::none : s.entry.counter);
+        const auto next = ir.block(2);
+        ir.jump(s.body, next);
+        const auto after = ir.add(next, bounds);
+        const auto redundant = ir.add(next, bounds);
+        ir.deopt(next, s.entry.counter, s.state);
+        ir.finish();
+        d3::number_values(ir.f, ir.counts);
+        check(ir.present(first) && ir.present(after), "each side of a possible resize keeps a check");
+        check(!ir.present(redundant), "one check suffices after the resize");
+    }
+}
+
 // An entry never moves and its kind and type are written once, and an
 // inline allocation, append or fast op frees no entry a frame names: a
 // lookup, a kind check and a tag read made before one hold after it. Its

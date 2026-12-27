@@ -2970,12 +2970,26 @@ if(BUILD_TESTING AND NEURA_SDK)
 
     # Compare execution tiers at each quantum, including recorded scheduler
     # inputs and choices. Keep the fixture groups independently bounded.
+    # These two programs take almost half the time of theirs, so each is an
+    # entry of its own and concurrency-tiers-programs runs every other one.
+    set(tier_programs_arguments)
+    foreach(program IN ITEMS detached tasks-helpers)
+        add_test(NAME concurrency-tiers-programs-${program} COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=$<TARGET_FILE:neura>"
+            "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/concurrency-tiers-programs-${program}-tests"
+            -DSECTION=programs "-DONLY=${program}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/tiers.cmake")
+        set_tests_properties(concurrency-tiers-programs-${program} PROPERTIES TIMEOUT 600)
+        list(APPEND tier_programs_arguments "-DWITHOUT_${program}=ON")
+    endforeach()
     foreach(section IN ITEMS programs monitors io parallel special schedules)
         add_test(NAME concurrency-tiers-${section} COMMAND ${CMAKE_COMMAND}
             "-DNEURA=$<TARGET_FILE:neura>"
             "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
             "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/concurrency-tiers-${section}-tests"
             "-DSECTION=${section}"
+            ${tier_${section}_arguments}
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/tiers.cmake")
         set_tests_properties(concurrency-tiers-${section} PROPERTIES TIMEOUT 600)
     endforeach()

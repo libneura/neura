@@ -102,6 +102,8 @@ concurrency-tiers-monitors
 concurrency-tiers-nonvacuity
 concurrency-tiers-parallel
 concurrency-tiers-programs
+concurrency-tiers-programs-detached
+concurrency-tiers-programs-tasks-helpers
 concurrency-tiers-schedules
 concurrency-tiers-special
 decompiler-behavior-scalar-equivalence

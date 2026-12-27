@@ -117,9 +117,25 @@ NEURA_TEST(tier, pause_histogram_preserves_the_latency_threshold) {
     for (unsigned shift = 7; shift < 64; ++shift) {
         const auto low = std::uint64_t{1} << shift;
         const auto high = low + (low - 1);
-        check_equal(nvm::pause_upper_us(nvm::pause_bucket(low)), high, "bucket start");
+        check_equal(nvm::pause_upper_us(nvm::pause_bucket(low)), low == 512 ? 999 : high, "bucket start");
         check_equal(nvm::pause_upper_us(nvm::pause_bucket(high)), high, "bucket end");
     }
+    for (std::uint64_t us = 512; us < 1024; ++us) {
+        const auto bound = nvm::pause_upper_us(nvm::pause_bucket(us));
+        check_equal(bound, std::uint64_t{us < 1000 ? 999U : 1023U}, "one millisecond boundary");
+    }
+}
+
+NEURA_TEST(tier, one_collection_reports_its_maximum_at_the_tail) {
+    using Times = nvm::TierTimes;
+    Times times(Times::Clock::now());
+    const auto previous = times.enter(Times::Category::Collection);
+    times.enter(previous);
+    const auto report = times.describe(Times::Clock::now());
+    const auto start = report.find(", max ");
+    check(start != std::string::npos, "a collection maximum is reported");
+    const auto maximum = report.substr(start + 6, report.find(" us", start) - (start + 6));
+    check(report.find("p99.9 <= " + maximum + " us") != std::string::npos, "the p99.9 bound equals the maximum");
 }
 
 NEURA_TEST(tier, programs_match_the_reference_tier) {

@@ -4,6 +4,8 @@
 python3 tests/backend/concurrent-gc/bench.py build-gc --cpus 2,3 --pairs 12 --output results.json
 
 Use --trial auto to compare the default adaptive policy with serial.
+Both tracks use the reference scheduler. Automatic scheduling can run
+tasks in parallel for just one GC policy and change the live heap.
 Cold measures a new neura-run process. Warm measures a second VM execution
 in one process using a loaded image and warmed tier cache. Warm RSS includes
 warmup. GC phase times are owner wall time. Measured GC CPU covers owner
@@ -84,10 +86,14 @@ def sample(command, phase, instrument):
     if pauses:
         row.update(zip(("collections", "p99_upper_us", "max_us"), map(int, pauses.groups())))
         bounds = re.search(rb"collection percentiles: p50 <= (\d+) us, p95 <= (\d+) us", report)
+        tail = re.search(rb"p99\.9 <= (\d+) us", report)
         phases = re.search(rb"collection phases: mark (\d+) ns, sweep (\d+) ns", report)
         row.update(zip(("p50_upper_us", "p95_upper_us"), map(int, bounds.groups())))
         row.update(zip(("mark_ns", "sweep_ns"), map(int, phases.groups())))
         require(row["p50_upper_us"] <= row["p95_upper_us"] <= row["p99_upper_us"] <= row["max_us"], report)
+        if tail:  # Runtimes predating the p99.9 diagnostic still report p99.
+            row["p999_upper_us"] = int(tail[1])
+            require(row["p99_upper_us"] <= row["p999_upper_us"] <= row["max_us"], report)
     else:
         row["collections"] = 0
     helper = SUMMARY.search(report)
@@ -125,7 +131,7 @@ def measure(name, paths, folder, pairs, instrument, trial):
                     command = [paths["neura_gc_warm"], *flags, image, mode, str(cells), *args]
                 else:
                     flags = ["--tier-stats"] if instrument else []
-                    command = [paths["neura-run"], "--stats", *flags, "--gc=" + mode,
+                    command = [paths["neura-run"], "--stats", *flags, "--gc=" + mode, "--scheduler=reference",
                                "--max-heap-cells", str(cells), image, "--", *args]
                 row = sample([paths["neura_gc_warm"], "--measure", *command], phase, instrument)
                 if instrument:
@@ -180,7 +186,7 @@ def main():
         return {p.name: digest(p.read_bytes()) for p in files}
 
     data = dict(trial=args.trial, cpus=sorted(cpus), platform=platform.platform(), pairs=args.pairs, cases={},
-                binaries_sha256=binary_hashes(), tier_stats=args.instrument, complete=False)
+                binaries_sha256=binary_hashes(), scheduler="reference", tier_stats=args.instrument, complete=False)
     with tempfile.TemporaryDirectory() as folder:
         for name in CASES:
             data["cases"][name] = measure(name, paths, Path(folder), args.pairs, args.instrument, args.trial)

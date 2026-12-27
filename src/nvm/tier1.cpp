@@ -301,7 +301,7 @@ std::string TierTimes::describe(Clock::time_point end) const {
                   percentile(100) + " us, max " + std::to_string(max_collection_us_) +
                   " us, background release " + std::to_string(retired_bytes_) + " bytes\n";
         report += "tier: collection percentiles: p50 <= " + percentile(2) + " us, p95 <= " +
-                  percentile(20) + " us\n";
+                  percentile(20) + " us, p99.9 <= " + percentile(1000) + " us\n";
         if (collection_cpu_available_)
             report += "tier: collection owner CPU " + std::to_string(collection_cpu_ns_) + " ns\n";
         const auto nanoseconds = [](Clock::duration duration) {

@@ -717,13 +717,16 @@ private:
 // depend on thresholds, the time budget, and thread timing.
 std::string describe(const TierStatistics& statistics);
 
-// Single microseconds through 127 distinguish a 100 us pause from one
-// that missed the latency target. Retain logarithmic buckets above that.
+// Single microseconds through 127, then logarithmic buckets. Split
+// [512, 1023] at 1 ms so a sub-millisecond p99.9 can be distinguished.
 constexpr std::size_t pause_bucket(std::uint64_t us) {
-    return us < 128 ? static_cast<std::size_t>(us) : 120 + std::bit_width(us);
+    return us < 128 ? static_cast<std::size_t>(us) : 120 + std::bit_width(us) + (us >= 1000);
 }
 constexpr std::uint64_t pause_upper_us(std::size_t bucket) {
-    return bucket < 128 ? bucket : bucket < 184 ? (std::uint64_t{1} << (bucket - 120)) - 1 : UINT64_MAX;
+    if (bucket < 128) return bucket;
+    if (bucket == pause_bucket(999)) return 999;
+    const auto bits = bucket - 120 - (bucket >= pause_bucket(1000));
+    return bits < 64 ? (std::uint64_t{1} << bits) - 1 : UINT64_MAX;
 }
 
 // The wall time of a command's runs by what they were doing, for the last

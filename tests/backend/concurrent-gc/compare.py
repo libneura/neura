@@ -17,7 +17,7 @@ from statistics import median
 from check import require
 
 METRICS = ("elapsed_ns", "executions_per_second", "cpu_ns", "peak_rss_kib",
-           "p50_upper_us", "p95_upper_us", "p99_upper_us", "max_us",
+           "p50_upper_us", "p95_upper_us", "p99_upper_us", "p999_upper_us", "max_us",
            "mark_ns", "sweep_ns", "measured_gc_cpu_ns")
 OUTCOME = ("stdout_sha256", "steps", "peak_cells", "host_requests")
 
@@ -83,6 +83,7 @@ def combine(runs):
         for key in ("cpus", "platform", "pairs", "binaries_sha256"):
             require(base[key] == run[key], f"mismatched {key}")
         require(base.get("tier_stats", True) == run.get("tier_stats", True), "mixed profiling settings")
+        require(base.get("scheduler") == run.get("scheduler"), "mixed scheduler settings")
         require(base["cases"].keys() == run["cases"].keys(), "workload sets differ")
     results = {}
     for name in base["cases"]:
@@ -111,7 +112,7 @@ def main():
     for name, phases in results.items():
         for phase, metrics in phases.items():
             fields = [f"{k} {v['median']:.3f} ({v['mad']:.3f})" for k, v in metrics.items()
-                      if k in ("elapsed_ns", "p99_upper_us", "peak_rss_kib", "cpu_ns") and v["count"]]
+                      if k in ("elapsed_ns", "p99_upper_us", "p999_upper_us", "peak_rss_kib", "cpu_ns") and v["count"]]
             print(name, phase, *fields)
 
 

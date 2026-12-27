@@ -4629,7 +4629,15 @@ if(BUILD_TESTING AND NEURA_SDK)
                     --candidate "$<TARGET_FILE:neura>" --fixture --seed 277
                     --out-dir "${CMAKE_CURRENT_BINARY_DIR}/backend-tier3-frame-recovery"
                     ${neura_frame_test_configs})
-                set_tests_properties(backend-tier3-frame-recovery PROPERTIES TIMEOUT 180)
+                set_tests_properties(backend-tier3-frame-recovery PROPERTIES TIMEOUT 180
+                    FIXTURES_REQUIRED neura_frame_recovery)
+                # The script refuses an output directory that exists, so that it never writes over the logs of
+                # another run. An earlier run of this entry has left one.
+                add_test(NAME backend-tier3-frame-recovery-clean COMMAND "${CMAKE_COMMAND}" -E rm -rf
+                    "${CMAKE_CURRENT_BINARY_DIR}/backend-tier3-frame-recovery"
+                    ${neura_frame_test_configs})
+                set_tests_properties(backend-tier3-frame-recovery-clean PROPERTIES
+                    FIXTURES_SETUP neura_frame_recovery)
             endif()
         endif()
     endif()

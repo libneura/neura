@@ -174,6 +174,7 @@ nvr::Image convert_test_source(const Options& options, TestSource& source) {
     neura::backend::ConversionOptions conversion_options;
     conversion_options.entries = tests;
     conversion_options.elide_nil_checks = options.optimize && options.elide_nil_checks;
+    conversion_options.reuse_temporary_slots = options.optimize;
     if (options.test_coverage) {
         // Emit concrete project functions even when no selected test calls
         // them, so their mapped locations appear as unexecuted coverage.

@@ -853,11 +853,15 @@ private:
         // and starts its budget, even for a target chosen by dispatch.
         if (exit.kind == nvr::ExitKind::Call && image_.functions[exit.target].max_steps) return false;
 #ifndef NEURA_WASM_RUNTIME
-        // The native task variant can inspect its own context or consume
-        // an integer receipt without switching tasks or leaving a poll
-        // behind. Keep the result slot's type for the dynamic Take check.
-        if (exit.kind == nvr::ExitKind::Scheduler && !exit.poll && exit.arguments.empty() &&
+        // The native task variant can do local operations without switching
+        // tasks or leaving a poll behind. A channel that would affect a
+        // waiter goes back to the scheduler before anything changes.
+        if (exit.kind == nvr::ExitKind::Scheduler && !exit.poll &&
             exit.assignments.empty() && exit.result_slot < function_.frame_types.size()) {
+            if (exit.scheduler == nvr::SchedulerOp::ChannelSend)
+                return exit.arguments.size() == 2 && !nvr::is_reference(image_.types[exit.arguments[1].type].kind);
+            if (exit.scheduler == nvr::SchedulerOp::ChannelReceive) return exit.arguments.size() == 1;
+            if (!exit.arguments.empty()) return false;
             if (exit.scheduler == nvr::SchedulerOp::Take) {
                 const auto kind = image_.types[function_.frame_types[exit.result_slot]].kind;
                 return kind == nvr::TypeKind::Bool || kind == nvr::TypeKind::Unsigned || kind == nvr::TypeKind::Signed;

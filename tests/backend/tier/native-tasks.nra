@@ -160,6 +160,13 @@ const run_mode = func(mode: string) -> int {
             answer = spin(1, 8);
         }
         answer = answer + guard.with<int>(func(state: Box) -> int => state.n);
+    } else if (mode == "buffered") {
+        let (out, incoming, closer) = channels.open<int>(2);
+        for (let i: int = 0; i < 12; i++) {
+            send_all(out, 2);
+            answer = answer + receive_all(incoming, 2);
+        }
+        closer.close();
     } else if (mode == "channels") {
         let (out, incoming, closer) = channels.open<int>(2);
         scope {

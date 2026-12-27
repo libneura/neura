@@ -1718,16 +1718,30 @@ def test_startup_check(args, image):
 def test_stopped_startup_worker(args, image):
     # The startup check's worker answers and then does not exit: the preload
     # stops it there. It is killed when its grace period (5 s) ends, and the
-    # start has failed.
+    # start has failed. A client that began a /readyz request meanwhile and
+    # ends it once the host's parts are gone is still answered; the preload
+    # keeps the process for that long.
     if not args.fault_preload:
         print("--", "test_stopped_startup_worker skipped: needs --fault-preload", flush=True)
         return
     marker = Path(args.work).resolve() / "stopped-startup-worker"
     marker.unlink(missing_ok=True)
-    env = dict(os.environ, LD_PRELOAD=args.fault_preload, NEURA_HOST_STOP_AT_EXIT=str(marker))
+    env = dict(os.environ, LD_PRELOAD=args.fault_preload, NEURA_HOST_STOP_AT_EXIT=str(marker),
+               NEURA_HOST_SLOW_EXIT="3000")
     started = time.time()
-    host = Host(args, image, "--allow-env", env=env, expect_ready=None)
+    host = Host(args, image, "--admin-listen", "127.0.0.1:0", "--allow-env", env=env, expect_ready=None)
     try:
+        port = int(host.process.stdout.readline().strip().rsplit(":", 1)[1])  # "admin on", printed before the check.
+        while not marker.exists() and time.time() - started < 10:
+            time.sleep(0.02)
+        time.sleep(3)  # A request's head has 5 s, as the worker: begin it late enough to outlast the worker.
+        with socket.create_connection(("127.0.0.1", port), timeout=15) as probe:
+            probe.sendall(f"GET /readyz HTTP/1.1\r\nHost: localhost:{port}\r\n".encode())
+            while time.time() - started < 20 and ("not listening" not in host.stderr() or host.children(zygote=True)):
+                time.sleep(0.02)  # The host ends its zygote last.
+            probe.sendall(b"Connection: close\r\n\r\n")
+            answer = b"".join(iter(lambda: probe.recv(4096), b""))
+        check(status_of(answer) == 503 and answer.endswith(b"stopping\n"), f"/readyz of a host that is gone: {answer!r}")
         try:
             code = host.process.wait(20)
         except subprocess.TimeoutExpired:

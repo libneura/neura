@@ -3202,10 +3202,13 @@ private:
 };
 
 // Serves the admin listener on its own thread until the drain ends the
-// process: one short connection thread each, outside worker admission.
+// process: one short connection thread each, outside worker admission. Those
+// threads share `answers_` with the listener, so it lives as long as any of
+// them, and reach the host only through it, under its mutex.
 class AdminListener {
 public:
-    AdminListener(std::span<const http::ListenEndpoint> endpoints, Host& host) : host_(host) {
+    AdminListener(std::span<const http::ListenEndpoint> endpoints, Host& host) : answers_(std::make_shared<Answers>()) {
+        answers_->host = &host;
         http::ListenerLimits limits;
         limits.connections = 16;
         limits.http.request_timeout = 5s;
@@ -3218,14 +3221,27 @@ public:
         // address, such as a health check by IP, is not restricted.
         for (const auto& endpoint : listeners_->endpoints()) {
             const auto port = ":" + std::to_string(endpoint.port);
-            for (const char* name : {"127.0.0.1", "localhost", "[::1]"}) local_hosts_.push_back(name + port);
+            for (const char* name : {"127.0.0.1", "localhost", "[::1]"}) answers_->local_hosts.push_back(name + port);
         }
         thread_ = std::jthread([this](std::stop_token stop) { run(stop); });
+    }
+
+    // Waits for an answer being made. The host outlives the listener, and with
+    // it every use of the host here.
+    ~AdminListener() {
+        std::lock_guard lock(answers_->mutex);
+        answers_->host = nullptr;
     }
 
     std::span<const http::BoundEndpoint> endpoints() const { return listeners_->endpoints(); }
 
 private:
+    struct Answers {
+        std::mutex mutex;
+        Host* host = nullptr; // Under the mutex; null once the listener has ended.
+        std::vector<std::string> local_hosts; // Written before the first connection.
+    };
+
     void run(std::stop_token stop) {
         while (!stop.stop_requested()) {
             http::AcceptResult accepted;
@@ -3239,9 +3255,9 @@ private:
             if (accepted.status == http::AcceptStatus::Exhausted) std::this_thread::sleep_for(accept_backoff);
             if (accepted.status != http::AcceptStatus::Accepted) continue;
             const bool local = loopback(accepted.connection->peer_address());
-            neura::util::start_detached([this, local, connection = std::move(*accepted.connection)]() mutable {
-                const http::BufferedResponder respond = [this, local](const http::RequestHead& head, std::string_view) {
-                    if (local && !allowed(head)) {
+            neura::util::start_detached([local, answers = answers_, connection = std::move(*accepted.connection)]() mutable {
+                const http::BufferedResponder respond = [&answers, local](const http::RequestHead& head, std::string_view) {
+                    if (local && !allowed(head, answers->local_hosts)) {
                         http::BufferedResponse response;
                         response.status = 421;
                         response.headers.push_back({"Content-Type", "text/plain; charset=utf-8"});
@@ -3249,7 +3265,14 @@ private:
                         response.body = "misdirected\n";
                         return response;
                     }
-                    return host_.admin(head);
+                    std::lock_guard lock(answers->mutex);
+                    if (answers->host != nullptr) return answers->host->admin(head);
+                    http::BufferedResponse response;
+                    response.status = 503;
+                    response.headers.push_back({"Content-Type", "text/plain; charset=utf-8"});
+                    response.headers.push_back({"Cache-Control", "no-store"});
+                    response.body = "stopping\n";
+                    return response;
                 };
                 try {
                     (void)std::move(connection).serve(respond);
@@ -3263,7 +3286,7 @@ private:
         return address.starts_with("127.") || address == "::1" || address.starts_with("::ffff:127.");
     }
 
-    bool allowed(const http::RequestHead& head) const {
+    static bool allowed(const http::RequestHead& head, const std::vector<std::string>& local_hosts) {
         const http::Header* host = nullptr;
         std::size_t hosts = 0;
         for (const auto& header : head.headers) {
@@ -3274,12 +3297,11 @@ private:
         if (hosts != 1) return false;
         auto value = host->value;
         for (auto& c : value) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-        return std::ranges::find(local_hosts_, value) != local_hosts_.end();
+        return std::ranges::find(local_hosts, value) != local_hosts.end();
     }
 
-    Host& host_;
+    const std::shared_ptr<Answers> answers_;
     std::optional<http::ListenerSet> listeners_;
-    std::vector<std::string> local_hosts_;
     std::jthread thread_;
 };
 

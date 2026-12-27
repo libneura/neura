@@ -20,6 +20,10 @@
 // answer sent, makes the file and stops itself (SIGSTOP) instead of exiting.
 // The preload reaches workers only under --allow-env.
 //
+// test_stopped_startup_worker: with NEURA_HOST_SLOW_EXIT set, a process that
+// leaves through exit() stays that many milliseconds more, its static objects
+// destroyed and its other threads still running.
+//
 // test_failed_start_while_spawner_goes_to_sleep: with NEURA_HOST_SLOW_WAIT set,
 // a thread that has found its condition false goes to sleep on it that many
 // milliseconds later. It holds the mutex until then, so only a notifier that
@@ -138,4 +142,8 @@ extern "C" int pthread_cond_wait(pthread_cond_t* condition, pthread_mutex_t* mut
     static const auto wait = reinterpret_cast<int (*)(pthread_cond_t*, pthread_mutex_t*)>(::dlsym(RTLD_NEXT, "pthread_cond_wait"));
     if (slow_wait() != 0) ::usleep(static_cast<useconds_t>(slow_wait()));
     return wait(condition, mutex);
+}
+
+__attribute__((destructor)) static void slow_exit() {
+    if (const char* text = std::getenv("NEURA_HOST_SLOW_EXIT")) ::usleep(static_cast<useconds_t>(std::strtoul(text, nullptr, 10) * 1000));
 }

@@ -270,6 +270,31 @@ def request(port, method, path, body=None, headers=None, timeout=30):
     return response.status, dict((k.lower(), v) for k, v in response.getheaders()), data
 
 
+def wait_until_at_rest(pid, seconds=10):
+    """Linux: waits until no thread of the process runs: every one sleeps, at five looks in a row.
+
+    What a server still does behind an answer, such as taking down the request and its connection, is work that
+    does not wait for anything. On a loaded machine a thread that waits for a processor counts as running (R), so
+    this returns late there and not early. A thread in an uninterruptible wait (D) or a stopped one is not at rest
+    either. A process that does not come to rest in time is a failure, and the test goes on: check() records and
+    does not raise, so a loop must end by itself."""
+    deadline = time.monotonic() + seconds
+    looks = 0
+    while looks < 5:
+        if time.monotonic() > deadline:
+            check(False, f"process {pid} still runs after {seconds} s")
+            return
+        time.sleep(0.02)
+        looks += 1
+        for task in Path(f"/proc/{pid}/task").glob("*/stat"):
+            try:
+                state = task.read_text().rsplit(")", 1)[1].split()[0]
+            except OSError:
+                continue  # The thread has ended.
+            if state != "S":
+                looks = 0
+
+
 def raw(port, data, timeout=10):
     """Sends bytes and reads until the peer closes or the timeout.
 
@@ -763,27 +788,19 @@ def test_out_of_descriptors(args, image):
         while not process.stdout.readline().strip().endswith("ready"):
             pass
 
-        # Serve one request and wait until its connection thread has ended,
-        # so that serving and closing a connection have run once while
-        # descriptors are free. A host built with UndefinedBehaviorSanitizer
-        # checks an object's dynamic type the first time it meets the type,
-        # and the check opens a pipe: out of descriptors, the pipe fails and
-        # the sanitizer reports a valid object as an error and stops the host.
-        # The thread count is read from /proc, which only Linux has, and only
-        # Linux has a sanitizer build of the host.
-        def threads():
-            try:
-                status = Path(f"/proc/{process.pid}/status").read_text()
-            except OSError:
-                return None
-            return int(status.split("Threads:", 1)[1].split()[0])
-
-        idle = threads()
+        # Serve one request and wait until the host is at rest, so that serving
+        # and closing a connection have run once, to their end, while
+        # descriptors are free: the answer goes out before the run that made it
+        # is taken down, and the socket closes before its connection object
+        # does. A host built with UndefinedBehaviorSanitizer checks an object's
+        # dynamic type the first time it meets the type, and the check opens a
+        # pipe: out of descriptors, the pipe fails and the sanitizer reports a
+        # valid object as an error and stops the host. Only Linux has a
+        # sanitizer build of the host.
         status, _, _ = request(port, "GET", "/hello")
         check(status == 200, f"before the descriptors ran out: {status}")
-        deadline = time.monotonic() + 10
-        while idle is not None and threads() > idle and time.monotonic() < deadline:
-            time.sleep(0.05)
+        if LINUX:
+            wait_until_at_rest(process.pid)
         held = []
         for _ in range(120):
             try:

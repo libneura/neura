@@ -145,6 +145,21 @@ extern "C" int __wrap_getaddrinfo(const char* name, const char* service, const a
     return EAI_FAIL;
 }
 
+// Linked with --wrap: operator new. A thread that sets `allocations_left` stops
+// at that allocation, with every lock it holds there, until `stopped` is cleared.
+namespace {
+thread_local int allocations_left = 0;
+std::atomic<bool> stopped{false};
+} // namespace
+extern "C" void* __real__Znwm(std::size_t);
+extern "C" void* __wrap__Znwm(std::size_t size) {
+    if (allocations_left > 0 && --allocations_left == 0) {
+        stopped.store(true);
+        while (stopped.load()) std::this_thread::sleep_for(1ms);
+    }
+    return __real__Znwm(size);
+}
+
 // A forked child has none of its parent's threads, so what they own (their start
 // arguments, what only their stacks point to) is a leak to LeakSanitizer there.
 // Such a child says so, and the leak check at its end is left out. Its exit
@@ -907,6 +922,64 @@ void fork_child() {
     finish(left);
 }
 
+// A fork child that ends at once has its parent's registry of live runs, whose
+// threads it lacks and whose mutex may be locked. Its exit handler leaves them.
+void fork_child_exits_at_once() {
+    Peer peer;
+    State state;
+    auto left = start(state, peer, "/left", limit);
+    assert(peer.wait_open(limit));
+    const auto child = peer.fork();
+    if (child == 0) {
+        forked_child = true;
+        ::alarm(10);
+        std::exit(0);
+    }
+    int status = 0;
+    assert(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    // The parent's exchanges are untouched.
+    peer.release();
+    finish(left);
+}
+
+// The same with another thread anywhere in the first exchange of its run: each
+// round stops it one allocation later, until the exchange starts without a stop.
+// One allocation is made with the registry locked: the child must see that the
+// registry is not its own before it takes the lock.
+void fork_child_exits_during_a_start() {
+    Peer peer;
+    for (int allocation = 1;; ++allocation) {
+        State state;
+        std::atomic<bool> started{false};
+        std::thread driver([&] {
+            const auto url = peer.url("/left");
+            allocations_left = allocation;
+            const auto left = state.fetch(url);
+            allocations_left = 0;
+            started.store(true);
+            assert(left);
+            state.services.end_run();
+        });
+        assert(eventually([&] { return stopped.load() || started.load(); }));
+        const bool held = stopped.load();
+        if (held) {
+            const auto child = peer.fork();
+            if (child == 0) {
+                forked_child = true;
+                ::alarm(10);
+                std::exit(0);
+            }
+            int status = 0;
+            assert(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+            stopped.store(false);
+        }
+        driver.join();
+        if (held) continue;
+        assert(allocation > 1);
+        return;
+    }
+}
+
 // A process that ends by _exit does not wait for its last run's exchanges:
 // they are cancelled, and their threads are left running.
 void leave_at_exit() {
@@ -1492,6 +1565,8 @@ int main() {
     for (const auto& name : {direct, threaded}) {
         host = name;
         fork_child();
+        fork_child_exits_at_once();
+        fork_child_exits_during_a_start();
         many_live_at_exit();
     }
     leave_at_exit();

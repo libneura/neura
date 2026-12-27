@@ -77,6 +77,10 @@ struct KernelScratch {
     std::vector<std::vector<std::uint8_t>> buffers;
     // How many read-only arguments pointed into the heap (tests).
     std::uint64_t views_in_place = 0;
+    // How many calls call_kernel made by itself, and whether it leaves every
+    // call to invoke_kernel (tests).
+    std::uint64_t direct_calls = 0;
+    bool general_only = false;
 };
 
 inline std::size_t element_bytes(kernels::Kind element) { return kernels::scalar_width(element) / 8; }
@@ -327,6 +331,184 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
     }
     }
     return 0;
+}
+
+// What a call of one KERN entry does, worked out once for the image: nothing
+// in it depends on a call. The declared type of an argument is the call
+// site's, and a storage width the collection's, so neither is here.
+struct KernelPlan {
+    struct Argument {
+        std::uint8_t param;
+        // The bytes of one element of a view; 0 for a scalar.
+        std::uint8_t width;
+        kernels::Kind kind;
+    };
+    static constexpr std::uint8_t none = 0xff;
+
+    // Null before the first call.
+    const kernels::Binding* binding = nullptr;
+    // Whether call_kernel can make the call: every argument is a scalar or a
+    // read-only view, and no parameter is scratch space.
+    bool direct = false;
+    std::uint8_t argument_count = 0;
+    std::uint8_t value_param = none;
+    std::uint8_t error_param = none;
+    // The value is a text or a byte list, written to a buffer.
+    bool buffered_value = false;
+    // The capacity of that buffer; null when the kernel table has none.
+    std::uint64_t (*capacity)(const std::uint64_t* args) = nullptr;
+    // The type of the value, and an Outcome's layout and number of fields.
+    std::uint32_t value_type = 0;
+    std::uint32_t layout = 0;
+    std::uint8_t field_count = 0;
+    bool value_is_reference = false;
+    std::array<Argument, max_kernel_params> arguments{};
+};
+
+inline KernelPlan plan_kernel(const nvr::Image& image, const nvr::KernelEntry& entry, const kernels::Binding& binding) {
+    const auto& info = *binding.info;
+    KernelPlan plan;
+    plan.binding = &binding;
+    if (std::ranges::find(binding.roles, kernels::Role::Scratch) != binding.roles.end()) return plan;
+    for (const auto p : binding.arguments) {
+        const auto kind = info.params[p];
+        const bool text = kind == kernels::Kind::Text || kind == kernels::Kind::Bytes;
+        if (!text && !kernels::scalar_kind(kind) && !kernels::view_kind(kind)) return plan;
+        const auto width = text ? 1 : kernels::scalar_kind(kind) ? 0 : element_bytes(kernels::element_kind(kind));
+        plan.arguments[plan.argument_count++] = {static_cast<std::uint8_t>(p), static_cast<std::uint8_t>(width), kind};
+    }
+    if (binding.value_param != kernels::Binding::none) plan.value_param = static_cast<std::uint8_t>(binding.value_param);
+    if (binding.error_param != kernels::Binding::none) plan.error_param = static_cast<std::uint8_t>(binding.error_param);
+    plan.buffered_value = binding.value_kind == kernels::Kind::OutText || binding.value_kind == kernels::Kind::OutBytes;
+    for (std::size_t i = 0; i < info.buffer_count; ++i) {
+        if (info.buffers[i].param == binding.value_param) plan.capacity = info.buffers[i].size.compute;
+    }
+    plan.value_type = entry.result_type;
+    if (binding.result == kernels::ResultShape::Outcome) {
+        plan.layout = image.types[entry.result_type].reference;
+        const auto& fields = image.layouts[plan.layout].fields;
+        plan.field_count = fields.size() == 3 ? 3 : 2;
+        if (plan.field_count == 3) {
+            plan.value_type = fields[2];
+            plan.value_is_reference = nvr::is_reference(image.types[fields[2]].kind);
+        }
+    }
+    plan.direct = true;
+    return plan;
+}
+
+// invoke_kernel for a call that a plan covers, and invoke_kernel itself for
+// any other. Both do the same in the same order: check the arguments, charge
+// the steps, run the kernel, turn its status into a trap, check a text, and
+// allocate. A collection stored at another width than the kernel reads is
+// found before the charge, and invoke_kernel then starts from the beginning.
+inline std::uint64_t call_kernel(const nvr::Image& image, Heap& heap, const KernelPlan& plan, KernelScratch& scratch,
+                                 const nvr::Exit& exit, std::span<const std::uint64_t> args,
+                                 auto typed_entry, auto charge_kernel_steps, auto allocate_text,
+                                 auto allocate_bytes, auto allocate_object, auto fault) {
+    using kernels::Kind;
+    const auto general = [&] {
+        return invoke_kernel(image, heap, *plan.binding, scratch, exit, args, typed_entry, charge_kernel_steps,
+                             allocate_text, allocate_bytes, allocate_object, fault);
+    };
+    if (!plan.direct || scratch.general_only) return general();
+    const auto& info = *plan.binding->info;
+
+    struct alignas(8) Cell {
+        unsigned char bytes[sizeof(neura_bytes)];
+    };
+    std::array<Cell, max_kernel_params> cells;
+    std::array<void*, max_kernel_params> pointers;
+    // What the formulas see. They can name an output, whose value is 0.
+    std::array<std::uint64_t, max_kernel_params> values;
+    std::uint64_t views = 0;
+    for (std::size_t a = 0; a < plan.argument_count; ++a) {
+        const auto [p, width, kind] = plan.arguments[a];
+        auto& cell = cells[p];
+        pointers[p] = cell.bytes;
+        if (width == 0) {
+            values[p] = formula_scalar(kind, args[a]);
+            store_scalar(kind, args[a], cell.bytes);
+            continue;
+        }
+        // The kernel reads the storage itself. Nothing changes the heap
+        // before the kernel has run: the charge only counts, or traps.
+        const auto elements = heap.elements(typed_entry(args[a], exit.arguments[a].type));
+        if (static_cast<std::size_t>(elements.width) != width) return general();
+        ::new (static_cast<void*>(cell.bytes)) neura_bytes{reinterpret_cast<const std::uint8_t*>(elements.data), elements.length};
+        values[p] = elements.length;
+        ++views;
+    }
+    // Each call starts with results of 0, so that none is an earlier call's.
+    std::uint64_t value = 0;
+    std::uint64_t error_offset = 0;
+    neura_out_bytes out{nullptr, 0, 0};
+    void* value_pointer = plan.buffered_value ? static_cast<void*>(&out) : &value;
+    void* error_pointer = &error_offset;
+    if (plan.value_param != KernelPlan::none) {
+        values[plan.value_param] = 0;
+        pointers[plan.value_param] = &value_pointer;
+    }
+    if (plan.error_param != KernelPlan::none) {
+        values[plan.error_param] = 0;
+        pointers[plan.error_param] = &error_pointer;
+    }
+    charge_kernel_steps(info.cost.compute(values.data()));
+    scratch.views_in_place += views;
+    ++scratch.direct_calls;
+
+    const auto room = [&](std::uint64_t bytes) {
+        if (bytes > addressable_bytes) throw std::bad_array_new_length();
+        if (scratch.buffers.size() <= plan.value_param) scratch.buffers.resize(plan.value_param + std::size_t{1});
+        auto& buffer = scratch.buffers[plan.value_param];
+        // The kernel reports how many bytes it wrote, and only those are
+        // read, so the rest needs no value.
+        if (buffer.size() < bytes) buffer.resize(allocation_bytes(static_cast<std::size_t>(bytes), 1));
+        out = {buffer.data(), 0, bytes};
+    };
+    if (plan.buffered_value) room(plan.capacity ? plan.capacity(values.data()) : 0);
+
+    alignas(8) unsigned char returned[8]{};
+    neura_status status = NEURA_OK;
+    info.thunk(pointers.data(), returned);
+    if (info.result == Kind::Status) {
+        std::memcpy(&status, returned, sizeof status);
+        // A capacity formula that was too small: once more with the room the
+        // kernel asked for, without a second charge.
+        if (status == NEURA_NEED_CAPACITY && plan.buffered_value && out.len > out.cap) [[unlikely]] {
+            room(out.len);
+            info.thunk(pointers.data(), returned);
+            std::memcpy(&status, returned, sizeof status);
+        }
+    } else {
+        value = load_scalar(info.result, returned);
+    }
+    const bool outcome = plan.field_count != 0;
+    const bool error = status != NEURA_OK;
+    if (error && !(outcome && status >= NEURA_ERR_INVALID_START_BYTE && status < NEURA_TRAP_OFFSET_OUT_OF_RANGE)) {
+        fault(TrapKind::Program, neura_kernel_status_message(status),
+              static_cast<std::uint32_t>(nvr::TrapReason::ProgramFailure));
+    }
+
+    // An error has the value 0, or an empty text or list.
+    if (plan.buffered_value) {
+        const std::string_view bytes(reinterpret_cast<const char*>(out.data),
+                                     error ? 0 : static_cast<std::size_t>(std::min(out.len, out.cap)));
+        if (plan.binding->value_kind == Kind::OutText) {
+            if (!nvr::valid_utf8(bytes)) fault(TrapKind::InvalidText);
+            value = allocate_text(EntryKind::Text, plan.value_type, bytes, std::span<const std::uint64_t>{});
+        } else {
+            value = allocate_bytes(plan.value_type, bytes, std::span<const std::uint64_t>{});
+        }
+    } else if (error) {
+        value = 0;
+    } else if (plan.value_param != KernelPlan::none) {
+        value = load_scalar(plan.binding->value_kind, &value);
+    }
+    if (!outcome) return value;
+    const std::array<std::uint64_t, 3> fields{static_cast<std::uint64_t>(status), error ? error_offset : 0, value};
+    const std::array<std::uint64_t, 1> roots{plan.value_is_reference ? value : 0};
+    return allocate_object(plan.layout, std::span(fields).first(plan.field_count), roots);
 }
 
 } // namespace detail

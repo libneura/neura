@@ -2,6 +2,7 @@
 // cases use one executor, so that a request that held up its loop would hold
 // up every other connection.
 #include "platform/blocking_hook.hpp"
+#include "platform/socket.hpp"
 #include "server/http_reactor.hpp"
 #include "server/request_stack.hpp"
 
@@ -12,6 +13,7 @@
 #include <csignal>
 #include <cstdio>
 #include <ctime>
+#include <fcntl.h>
 #include <fstream>
 #include <future>
 #include <iostream>
@@ -38,6 +40,8 @@ namespace {
 using namespace neura::server::http;
 using namespace std::chrono_literals;
 using neura::platform::before_blocking;
+using neura::platform::current_blocking_hook;
+using neura::platform::last_socket_error;
 using std::string;
 using std::string_view;
 
@@ -1288,7 +1292,12 @@ bool wait_for(int descriptor, short events, std::chrono::milliseconds time) {
     }
 }
 
-[[gnu::noinline]] std::thread::id this_thread() { return std::this_thread::get_id(); }
+// glibc declares pthread_self() constant, so Clang may use the answer of one
+// call for the next, also across a wait. The empty statement forbids it.
+[[gnu::noinline]] std::thread::id this_thread() {
+    __asm__ volatile("" ::: "memory");
+    return std::this_thread::get_id();
+}
 
 // Many requests wait, each for a descriptor or for another, while one thread
 // serves them and the rest.
@@ -1611,6 +1620,43 @@ void exceptions_across_waits() {
     if (request_stacks) check(moved > 0, "no request changed its thread, so the case showed nothing");
 }
 
+// What belongs to a thread is asked for anew after a wait: errno and the
+// thread's hook, by the functions that a request's code uses for them. One
+// that kept the address of either would read another thread's.
+void thread_state_across_waits() {
+    std::atomic<int> requests{0};
+    std::atomic<int> moved{0};
+    Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        if (requests++ % 10 == 0) {
+            const auto end = ConnectionClock::now() + 5ms; // The monitor takes the loop.
+            while (ConnectionClock::now() < end) {}
+        }
+        const Event never;
+        auto* const hook = current_blocking_hook();
+        string wrong;
+        for (int i = 0; i < 4; ++i) {
+            const auto thread = this_thread();
+            (void)::close(-1);
+            if (last_socket_error().code != EBADF) wrong += " errno before a wait";
+            (void)wait_for(never.get(), POLLIN, 1ms);
+            const int none = ::open("/dev/null/none", O_RDONLY);
+            if (last_socket_error().code != ENOTDIR || none != -1) wrong += " errno after a wait";
+            if (current_blocking_hook() != hook) wrong += " hook after a wait";
+            if (this_thread() != thread) ++moved;
+        }
+        answer(writer, head.target + wrong);
+    }, 2);
+    std::vector<std::future<void>> clients;
+    for (int c = 0; c < 12; ++c) {
+        clients.push_back(std::async(std::launch::async, [&, c] {
+            const Client client(server.port());
+            for (int i = 0; i < 40; ++i) client.ask("/" + std::to_string(c) + "-" + std::to_string(i), "a thread's state across a wait");
+        }));
+    }
+    for (auto& client : clients) client.get();
+    if (request_stacks) check(moved > 0, "no request changed its thread, so the case showed nothing");
+}
+
 // After before_blocking() a request keeps its thread, whatever it waits for.
 void waits_after_blocking() {
     Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
@@ -1819,6 +1865,7 @@ int main(int argc, char** argv) {
         {"waits for several", waits_for_several},
         {"late reports", late_reports},
         {"exceptions across waits", exceptions_across_waits},
+        {"thread state across waits", thread_state_across_waits},
         {"waits after blocking", waits_after_blocking},
         {"handing over between requests", handing_over_between_requests},
         {"ends during waits", ends_during_waits},

@@ -142,6 +142,22 @@ function(neura_target_defaults target)
     endif()
 endfunction()
 
+# A build with AddressSanitizer and UndefinedBehaviorSanitizer, whose runtimes check inside a confined worker what
+# its system call filter does not let them check. Only GCC's runtimes are shared libraries by default, behind which
+# the replacements of confined_sanitizer.c find the functions they stand for.
+set(NEURA_CONFINED_SANITIZER OFF)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
+        AND CMAKE_CXX_FLAGS MATCHES "-fsanitize=([^ ]*,)?address" AND CMAKE_CXX_FLAGS MATCHES "-fsanitize=([^ ]*,)?undefined")
+    set(NEURA_CONFINED_SANITIZER ON)
+endif()
+function(neura_confined_sanitizer target)
+    if(NOT NEURA_CONFINED_SANITIZER)
+        message(FATAL_ERROR "${target}: confined_sanitizer.c belongs to a build with GCC, AddressSanitizer and UndefinedBehaviorSanitizer only")
+    endif()
+    target_sources(${target} PRIVATE "${PROJECT_SOURCE_DIR}/src/server/confined_sanitizer.c")
+    target_link_libraries(${target} PRIVATE ${CMAKE_DL_LIBS})
+endfunction()
+
 # The NVR image format: the model shared by the writer and the loader.
 add_library(neura_nvr STATIC
     src/nvr/loader.cpp
@@ -668,7 +684,7 @@ set(neura_diagnostic_pages_inc "")
 foreach(page IN LISTS neura_diagnostic_pages)
     get_filename_component(code "${page}" NAME_WE)
     file(READ "${page}" text)
-    string(APPEND neura_diagnostic_pages_inc "{\"${code}\", R\"neura_page(${text})neura_page\"},\n")
+    string(APPEND neura_diagnostic_pages_inc "{\"${code}\", R\"neura_page(${text})neura_page\"sv},\n")
 endforeach()
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/neura/diagnostic_pages.inc"
     CONTENT "${neura_diagnostic_pages_inc}" @ONLY)
@@ -1536,6 +1552,9 @@ if(UNIX AND NOT EMSCRIPTEN)
         # The host's malloc family, for its zygote's one-shot workers.
         target_sources(neura-server-host PRIVATE src/server/worker_arena.cpp)
         target_link_libraries(neura-server-host PRIVATE ${CMAKE_DL_LIBS})
+    endif()
+    if(NEURA_CONFINED_SANITIZER)
+        neura_confined_sanitizer(neura-server-host)
     endif()
     # Build-tree application entry for the explicitly trusted private V3
     # profile. Intentionally not added through neura_add_tool or installed.
@@ -2468,6 +2487,14 @@ if(BUILD_TESTING AND NEURA_SDK)
             target_link_libraries(neura_scoped_lookup_profile_tests PRIVATE neura_server_listeners neura_server_http neura_hash neura_sqlite3)
         endif()
         neura_target_defaults(neura_scoped_lookup_profile_tests)
+        if(NEURA_CONFINED_SANITIZER)
+            neura_confined_sanitizer(neura_scoped_lookup_profile_tests)
+            add_executable(neura_confined_sanitizer_tests tests/server/confined_sanitizer_test.cpp)
+            neura_target_defaults(neura_confined_sanitizer_tests)
+            neura_confined_sanitizer(neura_confined_sanitizer_tests)
+            add_test(NAME server-confined-sanitizer COMMAND neura_confined_sanitizer_tests)
+            set_tests_properties(server-confined-sanitizer PROPERTIES TIMEOUT 60)
+        endif()
         add_test(NAME server-private-scoped-lookup-profile COMMAND neura_scoped_lookup_profile_tests)
         set_tests_properties(server-private-scoped-lookup-profile PROPERTIES TIMEOUT 15 LABELS nvm-scheduler-diagnostics)
 
@@ -2482,6 +2509,9 @@ if(BUILD_TESTING AND NEURA_SDK)
             target_link_libraries(neura_worker_mux_loop_tests PRIVATE neura_server_worker neura_server_http
                 neura_nvm Threads::Threads)
             neura_target_defaults(neura_worker_mux_loop_tests)
+            if(NEURA_CONFINED_SANITIZER)
+                neura_confined_sanitizer(neura_worker_mux_loop_tests)
+            endif()
             add_test(NAME server-worker-mux-loop COMMAND neura_worker_mux_loop_tests)
             set_tests_properties(server-worker-mux-loop PROPERTIES TIMEOUT 30)
 
@@ -2623,7 +2653,7 @@ if(BUILD_TESTING AND NEURA_SDK)
 
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             add_executable(neura_http_reactor_tests tests/server/http_reactor_tests.cpp)
-            target_link_libraries(neura_http_reactor_tests PRIVATE neura_server_listeners neura_server_http Threads::Threads)
+            target_link_libraries(neura_http_reactor_tests PRIVATE neura_server_listeners neura_server_http neura_platform Threads::Threads)
             neura_target_defaults(neura_http_reactor_tests)
             add_test(NAME server-http-reactor COMMAND neura_http_reactor_tests)
             set_tests_properties(server-http-reactor PROPERTIES TIMEOUT 120)
@@ -4587,6 +4617,10 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME backend-tier3-osr-preheader COMMAND neura_backend_tests tier3_osr
             "${CMAKE_CURRENT_SOURCE_DIR}" specialised_heap_preheaders_replay_and_back_off)
         set_tests_properties(backend-tier3-osr-preheader PROPERTIES TIMEOUT 120)
+        # The flag check of NEURA_TIER3_VERIFY aborts: each case is a child process.
+        add_test(NAME backend-tier3-flag-facts COMMAND neura_backend_tests tier3_flag_facts
+            "${CMAKE_CURRENT_SOURCE_DIR}")
+        set_tests_properties(backend-tier3-flag-facts PROPERTIES TIMEOUT 120 ENVIRONMENT NEURA_TIER3_VERIFY=1)
         # Without native frames a return to native code pops its frame in
         # place. Native frames hide some errors of that pop, so two of the
         # return tests run again without them.
@@ -4625,7 +4659,15 @@ if(BUILD_TESTING AND NEURA_SDK)
                     --candidate "$<TARGET_FILE:neura>" --fixture --seed 277
                     --out-dir "${CMAKE_CURRENT_BINARY_DIR}/backend-tier3-frame-recovery"
                     ${neura_frame_test_configs})
-                set_tests_properties(backend-tier3-frame-recovery PROPERTIES TIMEOUT 180)
+                set_tests_properties(backend-tier3-frame-recovery PROPERTIES TIMEOUT 180
+                    FIXTURES_REQUIRED neura_frame_recovery)
+                # The script refuses an output directory that exists, so that it never writes over the logs of
+                # another run. An earlier run of this entry has left one.
+                add_test(NAME backend-tier3-frame-recovery-clean COMMAND "${CMAKE_COMMAND}" -E rm -rf
+                    "${CMAKE_CURRENT_BINARY_DIR}/backend-tier3-frame-recovery"
+                    ${neura_frame_test_configs})
+                set_tests_properties(backend-tier3-frame-recovery-clean PROPERTIES
+                    FIXTURES_SETUP neura_frame_recovery)
             endif()
         endif()
     endif()
@@ -4882,10 +4924,11 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_executable(neura_http_fetch_run_tests tests/host-standalone/http-fetch-runs.cpp)
         target_link_libraries(neura_http_fetch_run_tests PRIVATE neura_nvm)
         neura_target_defaults(neura_http_fetch_run_tests)
-        # Holds exchanges before they close their sockets, and takes the time limit from their waits.
+        # Holds exchanges before they close their sockets and at an allocation, and takes the time limit from
+        # their waits.
         target_link_options(neura_http_fetch_run_tests PRIVATE -Wl,--wrap=close -Wl,--wrap=poll
             -Wl,--wrap=pthread_cond_clockwait -Wl,--wrap=getaddrinfo -Wl,--wrap=recv -Wl,--wrap=shutdown
-            -Wl,--wrap=__recv_chk -Wl,--wrap=__poll_chk)
+            -Wl,--wrap=__recv_chk -Wl,--wrap=__poll_chk -Wl,--wrap=_Znwm)
         if(NEURA_ENABLE_SERVER_TLS)
             # The test holds an exchange before it reads the CA certificates, and counts the reads.
             target_compile_definitions(neura_http_fetch_run_tests PRIVATE NEURA_TEST_TLS)
@@ -4928,6 +4971,14 @@ if(BUILD_TESTING AND NEURA_SDK)
         set(h2_loopback_options)
         if(TARGET neura_nghttp2)
             list(APPEND h2_loopback_options --hpack)
+        endif()
+        set(NEURA_TEST_RELEASE_COMPILER "" CACHE FILEPATH
+            "In a sanitizer build, a neura from a Release build of the same sources that compiles the programs of stdlib-net-http-h2-loopback; empty uses this build's own")
+        if(NEURA_TEST_RELEASE_COMPILER)
+            if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=")
+                message(FATAL_ERROR "NEURA_TEST_RELEASE_COMPILER is for a sanitizer build only")
+            endif()
+            list(APPEND h2_loopback_options --compiler "${NEURA_TEST_RELEASE_COMPILER}")
         endif()
         add_test(NAME stdlib-net-http-h2-loopback COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-http-proto/h2-loopback.py"

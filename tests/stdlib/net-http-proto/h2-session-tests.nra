@@ -13,8 +13,10 @@ import Std.Net.TcpStream as streams;
 import Std.Test as test;
 import Std.Concurrent.Timer as timers;
 import Std.Time.Duration as durations;
+import Std.Time.SystemClock as system_clock;
 import Std.Core.Error as errors;
 import * from Std.Core.Unit;
+import * from Std.Net.Transport;
 import Std.Net.AcceptedConnection as accepted;
 import Std.Net.Realtime.Ws.ExtendedConnect as extended;
 import Std.Random.Random as random;
@@ -730,6 +732,117 @@ let H2SessionTests = module (
         last outcome = stall_against(2);
         test.assert_with(strings.starts_with(outcome, "eof rst=8 goaway=0 headers="), outcome);
         test.assert(!strings.ends_with(outcome, "headers=-1"));
+    };
+
+    // A transport that delivers `script`, then a PING every 50 ms, 40 of them, then the end, and records what is sent.
+    // It has no read timeout, so only the limits the connection keeps itself can end a wait.
+    .[NotThreadSafe]
+    const Pinging = class implements Transport<List<uint8>, List<uint8>> (
+        let script: List<uint8> = new;
+        let reads: int = 0;
+        export let sent: List<uint8> = new;
+
+        export const init = func(bytes: List<uint8>) {
+            script = bytes;
+        };
+
+        export const receive = func -> Result<List<uint8>?> {
+            reads++;
+            if (reads == 1) {
+                return Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(script));
+            }
+            if (reads > 41) {
+                return Result<List<uint8>?>.Ok(Optional<List<uint8>>.None);
+            }
+            test.assert_ok<Unit>(system_clock.create().sleep(durations.of_millis(50)));
+            last ping: List<uint8> = new;
+            frame(ping, 6, 0, 0, new([1, 2, 3, 4, 5, 6, 7, 8]));
+            return Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(ping));
+        };
+
+        export const send = func(data: List<uint8>) -> Result<Unit> {
+            for (let b in data) {
+                sent.append(b);
+            }
+            return Result<Unit>.Ok(Unit.Value);
+        };
+
+        export const close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+    );
+
+    // The body-idle and window-stall timeouts run over many reads: a peer that sends PINGs while a body or its
+    // window is owed does not start them again, and the stream is reset with CANCEL.
+    export let test_pings_do_not_extend_a_stall = func() -> void {
+        for (let stall in new List<int>([0, 2])) {
+            last peer = new Pinging(stall_script(stall));
+            let _ = h2.serve_connection(peer, handle, stall_settings());
+            test.assert_equal<int>(8, code_of(peer.sent, 3, 1));
+        }
+    };
+
+    // The streams the frames of `data` reset, in their order.
+    let resets = func(data: List<uint8>) -> string {
+        let streams_reset = "";
+        let at = 0;
+        while (at + 9 <= data.length) {
+            if ((data[at + 3] as int) == 3) {
+                streams_reset += " " + (((data[at + 7] as int) << 8) | (data[at + 8] as int)).to_string();
+            }
+            at += 9 + (((data[at] as int) << 16) | ((data[at + 1] as int) << 8) | (data[at + 2] as int));
+        }
+        return streams_reset;
+    };
+
+    // A raw client that opens stream 1 and, `pause` later, stream 3, leaves both bodies unfinished, and reads until
+    // the server closes: the streams that were reset, in their order.
+    let two_bodies = func(port: int, pause: durations.Duration) -> string {
+        last stream = test.assert_ok<streams.TcpStream>(streams.connect("127.0.0.1", port, durations.of_seconds(5)));
+        stream.read_timeout = durations.of_seconds(5);
+        last first = client_start();
+        frame(first, 1, 4, 1, get_block());
+        last second: List<uint8> = new;
+        frame(second, 1, 4, 3, get_block());
+        if (pause.is_zero()) {
+            for (let b in second) {
+                first.append(b);
+            }
+            test.assert_ok<Unit>(stream.write(first));
+        } else {
+            test.assert_ok<Unit>(stream.write(first));
+            test.assert_ok<Unit>(system_clock.create().sleep(pause));
+            test.assert_ok<Unit>(stream.write(second));
+        }
+        last read: List<uint8> = new;
+        while (true) {
+            last chunk = test.assert_ok<List<uint8>>(stream.read(16384));
+            if (chunk.length == 0) {
+                break;
+            }
+            for (let b in chunk) {
+                read.append(b);
+            }
+        }
+        let _ = stream.close();
+        return resets(read);
+    };
+
+    // A read waits for the shortest of the streams' limits: the stream that began to wait first is reset first. Had
+    // it waited for the longest, the other one would be. Of equal limits the first stream's counts.
+    export let test_the_shortest_stream_limit_ends_the_wait = func() -> void {
+        last settings = new h2.H2Settings().with_timeouts(durations.of_seconds(10), durations.of_millis(300))
+            .with_stall_timeouts(durations.of_seconds(10), durations.of_seconds(1), durations.of_seconds(10));
+        for (let pause in new List<durations.Duration>([durations.of_millis(500), durations.of_nanos(0)])) {
+            last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
+            let order = "";
+            scope {
+                last client = spawn two_bodies(listener.local_port, pause);
+                last stream = test.assert_ok<streams.TcpStream>(listener.accept());
+                let _ = h2.serve_connection(new h2.TcpTransport(stream), handle, settings);
+                order = client.join();
+            }
+            let _ = listener.close();
+            test.assert_equal_string(" 1 3", order);
+        }
     };
 
     // A live stream's handler: with `own` it sets a read timeout of one second and so is spared the body-idle

@@ -236,6 +236,64 @@ NEURA_TEST(concurrency, spawn_checks_the_actual_layout_of_transferred_objects) {
           "an object whose actual layout is unmarked is rejected at the spawn");
 }
 
+NEURA_TEST(concurrency, spawn_checks_every_object_a_transferred_object_reaches) {
+    // The layouts of the test above. Object i has layout `layouts[i]`; a link sets
+    // the second field of its first object to its second one. Object 0 is transferred.
+    using Links = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
+    const auto spawn = [](const std::vector<std::uint32_t>& layouts, const Links& links) {
+        auto image = tasks_model();
+        image.types.push_back({nvr::TypeKind::Object, 0, 0});
+        image.layouts = {{absent, {2, 7}}, {0, {2, 7}}};
+        image.transferable_layouts = std::vector<std::uint32_t>{0};
+        auto& root = image.functions.front();
+        root.blocks = {scheduler(SchedulerOp::ScopeEnter, 0, {}, absent, 1)};
+        const auto state = [&](StateOp operation, std::uint32_t immediate) {
+            Exit exit;
+            exit.kind = ExitKind::State;
+            exit.operation = operation;
+            exit.immediate = immediate;
+            exit.resume = static_cast<std::uint32_t>(root.blocks.size()) + 1;
+            return exit;
+        };
+        for (std::uint32_t object = 0; object < layouts.size(); ++object) {
+            root.frame_types.push_back(7);
+            auto allocate = state(StateOp::AllocateObject, layouts[object]);
+            allocate.result_slot = 7 + object;
+            root.blocks.push_back(step(std::move(allocate)));
+        }
+        for (const auto& [from, to] : links) {
+            auto write = state(StateOp::WriteField, 1);
+            write.arguments = {slot(7, 7 + from), slot(7, 7 + to)};
+            root.blocks.push_back(step(std::move(write)));
+        }
+        const auto next = static_cast<std::uint32_t>(root.blocks.size());
+        root.blocks.push_back(scheduler(SchedulerOp::Spawn, 3, {slot(7, 7)}, 2, next + 1));
+        root.blocks.push_back(scheduler(SchedulerOp::ScopeExit, 0, {}, absent, next + 2));
+        root.blocks.push_back(returning(constant(2, 0)));
+        Function child;
+        child.parameter_count = 1;
+        child.result_type = 0;
+        child.frame_types = {7};
+        Exit done;
+        done.kind = ExitKind::Return;
+        child.blocks = {step(std::move(done))};
+        image.functions.push_back(std::move(child));
+        return run_captured(nvr::load(nvr::encode(image)));
+    };
+    const auto rejected = [&](const std::vector<std::uint32_t>& layouts, const Links& links) {
+        const auto trap = spawn(layouts, links).result.trap;
+        return trap.kind == nvm::TrapKind::InvalidTaskOperation &&
+               trap.detail.find("unmarked layout") != std::string::npos;
+    };
+    check(rejected({0, 1}, {{0, 1}}), "the second object is checked");
+    check(rejected({0, 0, 1}, {{0, 1}, {1, 2}}), "the third object is checked");
+    // The check ends where objects reach each other, the first one included.
+    check_equal(spawn({0}, {{0, 0}}).result.status, 0, "an object that holds itself");
+    check_equal(spawn({0, 0}, {{0, 1}, {1, 0}}).result.status, 0, "two objects that hold each other");
+    check_equal(spawn({0, 0, 0}, {{0, 1}, {1, 2}, {2, 1}}).result.status, 0, "a cycle behind the first object");
+    check_equal(spawn({0, 0, 0}, {{0, 1}, {1, 2}, {2, 0}}).result.status, 0, "a cycle of three objects");
+}
+
 NEURA_TEST(concurrency, nested_scope_chain_parks_until_the_task_limit) {
     std::ifstream file(backend_dir(environment) / "task-chain.nvra");
     const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());

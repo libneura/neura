@@ -3202,8 +3202,8 @@ private:
         if (flat_ && index < (flat_capacity >> page_bits)) {
             page->entries = flat_ + (index << page_bits);
         } else {
-            if (!page->own) page->own = std::make_unique<Entry*[]>(page_size);
-            page->entries = page->own.get();
+            if (!page->own) page->own = new Entry*[page_size]();
+            page->entries = page->own;
         }
         return page.release();
     }
@@ -3488,10 +3488,16 @@ private:
         std::uint64_t marked = 0;
         std::uint64_t charge = 0;
 #endif
-        std::unique_ptr<Entry*[]> own;
+        // Deleted with the page. No std::unique_ptr: libstdc++'s does not have
+        // standard layout for Clang, and the offsets of the page need it.
+        Entry** own = nullptr;
         // An entry of the page has a block the size classes do not hold, or
         // more than one name: a sweep then looks at each entry of the page.
         bool irregular = false;
+        Page() = default;
+        ~Page() { delete[] own; }
+        Page(const Page&) = delete;
+        Page& operator=(const Page&) = delete;
         std::uint64_t live() const noexcept { return counts & 0xFFFFU; }
         std::uint64_t fixed_cells() const noexcept { return counts >> 16; }
         static std::uint64_t count_of(const Entry* item) noexcept {

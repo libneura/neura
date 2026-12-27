@@ -786,6 +786,70 @@ void leased_wait_falls_back_as_a_complete_cut() {
           recovered[1].sequence == 4 && recovered[1].cancelled, "completed callback repeated after a fault");
 }
 
+// The persistent set holds a request whose descriptor stays the same until it
+// ends. A leased request whose descriptor changes, that asks for a wake-up or
+// that has phases takes the full check, and does not go on waiting for the
+// descriptor it began with. So does one whose descriptor nobody leases.
+void leased_requests_that_change_take_the_full_check() {
+    for (const auto backend : {IoBackend::Poll, IoBackend::Epoll}) {
+        const auto old = std::make_shared<Pipe>();
+        const auto next = std::make_shared<Pipe>();
+        const auto read_from = [](const std::shared_ptr<Pipe>& pipe) {
+            return PosixWait{{pipe->reader(), PosixWait::Events::Read}, {}, pipe};
+        };
+
+        Clock clock;
+        PendingRequests changing(clock, backend);
+        auto source = read_from(old);
+        auto* now = &old;
+        source.current_interest = [&] { return PosixWait::Interest{(*now)->reader(), PosixWait::Events::Read}; };
+        auto operation = with_source(std::move(source));
+        operation.attempt = [](bool) { return value(1); };
+        changing.add(1, std::move(operation), false);
+        check(changing.poll().empty(), "a request without data ended");
+        now = &next;
+        next->send('x');
+        completed(changing.poll(), 1, 1);
+
+        PendingRequests waking(clock, backend);
+        operation = with_source(read_from(old));
+        operation.attempt = [](bool) { return value(2); };
+        operation.wake_at = [&](std::int64_t) { return std::int64_t{50}; };
+        waking.add(2, std::move(operation), false);
+        clock.time = 49;
+        check(waking.poll().empty(), "a request woke up early");
+        clock.time = 50;
+        completed(waking.poll(), 2, 2);
+
+        PendingRequests phased(clock, backend);
+        int attempts = 0;
+        operation = with_source(read_from(old));
+        operation.attempt_phase = [&](WaitSource& wait, bool, bool) -> std::optional<HostCompletion> {
+            if (++attempts == 2) return value(3);
+            old->receive('y');
+            wait = read_from(next);
+            return std::nullopt;
+        };
+        phased.add(3, std::move(operation), false);
+        old->send('y');
+        // `next` still has its byte: the second phase is ready at once.
+        check(phased.poll().empty() && attempts == 1, "the first phase ended the request");
+        completed(phased.poll(), 3, 3);
+
+        // Nothing keeps this descriptor open. A check that asks for it again
+        // finds it closed; a set would drop it and never report it.
+        const int unowned = ::dup(old->reader());
+        check(unowned >= 0, "dup failed");
+        PendingRequests closing(clock, backend);
+        operation = with_source(PosixWait{{unowned, PosixWait::Events::Read}});
+        operation.attempt = [](bool) { return value(4); };
+        closing.add(4, std::move(operation), false);
+        check(closing.poll().empty(), "a request without data ended");
+        ::close(unowned);
+        completed(closing.poll(), 4, 4);
+    }
+}
+
 void leased_descriptor_reuse() {
     const auto old = std::make_shared<Pipe>();
     const auto replacement = std::make_shared<Pipe>();
@@ -1206,6 +1270,7 @@ int main() {
         leased_descriptors();
 #ifdef __linux__
         ordered_leased_waits();
+        leased_requests_that_change_take_the_full_check();
         leased_descriptor_reuse();
         leased_wait_falls_back_as_a_complete_cut();
 #endif

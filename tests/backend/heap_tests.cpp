@@ -2117,6 +2117,94 @@ NEURA_TEST(heap, a_reset_reuses_a_contiguous_tail_in_place) {
     }
 }
 
+#ifndef NEURA_WASM_RUNTIME
+NEURA_TEST(heap, a_saved_pool_restores_each_bump_range_across_requests) {
+    Heap heap;
+    const auto kept = heap.create_object(7, 1);
+    heap.set_field(live(heap, kept), 0, 123);
+    const auto watermark = heap.watermark();
+    const auto counters = heap.text_counters();
+    heap.save_pool_for_reuse();
+    const auto* pool = heap.native_allocator();
+    const auto initial = pool->next[Heap::allocator_class_of(Heap::object_block_bytes(1))];
+    const auto c = Heap::allocator_class_of(Heap::object_block_bytes(100));
+    for (unsigned run = 0; run < 8; ++run) {
+        const auto first = heap.create_object(7, 1);
+        heap.create_object(1, 100);
+        const auto* next = pool->next[c];
+        const auto list = heap.create_collection(EntryKind::List, 2, ElementWidth::W8, {});
+        for (unsigned i = 0; i < 32; ++i) heap.append(live(heap, list), i + run);
+        heap.create_text(EntryKind::Text, 3, "temporary");
+        heap.free(first);
+        heap.create_object(7, 1);
+        heap.reset_above(watermark, counters);
+        check_equal(heap.last_handle(), kept, "only the initial handle remains");
+        check(!heap.find(first) && !heap.find(list), "temporary handles are gone");
+        check_equal(heap.field(live(heap, kept), 0), std::uint64_t{123}, "the initial object survives");
+        check_equal(heap.text_counters().allocations, counters.allocations, "the text count is restored");
+        if (Heap::native_allocation()) {
+            check(pool->next[Heap::allocator_class_of(Heap::object_block_bytes(1))] == initial, "the initial range");
+            check(pool->next[c] + Heap::allocator_class_size(c) == next, "the first range of a new class");
+            check(std::ranges::none_of(pool->free, [](void* p) { return p; }), "no links into rewound ranges");
+        }
+        check_equal(heap.check(), std::string(), "every block and page is accounted for");
+    }
+}
+
+NEURA_TEST(heap, a_saved_pool_falls_back_to_individual_releases) {
+    enum class Case { FreeList, SecondChunk, LargeList, LargeText, Widened, PageBoundary, Tracked };
+    for (const auto which : {Case::FreeList, Case::SecondChunk, Case::LargeList, Case::LargeText, Case::Widened,
+                             Case::PageBoundary, Case::Tracked}) {
+        Heap heap;
+        if (which == Case::Tracked) heap.track_gc_writes();
+        const auto kept = heap.create_text(EntryKind::Text, 3, "permanent");
+        if (which == Case::FreeList) {
+            const auto first = heap.create_object(1, 200);
+            heap.create_object(1, 200);
+            heap.free(first);
+        }
+        const auto watermark = heap.watermark();
+        const auto counters = heap.text_counters();
+        heap.save_pool_for_reuse();
+        for (unsigned run = 0; run < 3; ++run) {
+            heap.create_object(1, 200);
+            if (run == 0) {
+                switch (which) {
+                case Case::FreeList:
+                case Case::SecondChunk:
+                    for (int i = 0; i < 90; ++i) heap.create_object(1, 200);
+                    break;
+                case Case::LargeList: {
+                    const auto list = heap.create_collection(EntryKind::List, 2, ElementWidth::W8, {});
+                    for (int i = 0; i < 700; ++i) heap.append(live(heap, list), i);
+                    break;
+                }
+                case Case::LargeText: {
+                    // A block made before the heap takes it.
+                    const auto source = heap.create_filled(EntryKind::Array, 2, ElementWidth::W1, 4000, 'z');
+                    heap.create(Heap::Builder::text_of_elements(EntryKind::Text, 3, heap, live(heap, source)));
+                    break;
+                }
+                case Case::Widened: {
+                    const auto array = heap.create_filled(EntryKind::Array, 2, ElementWidth::W1, 10, 0);
+                    heap.set_element(live(heap, array), 0, 256);
+                    break;
+                }
+                case Case::PageBoundary:
+                    while (heap.last_handle() <= Heap::handle_page_mask()) heap.create_object(7, 1);
+                    break;
+                case Case::Tracked: break;
+                }
+            }
+            heap.reset_above(watermark, counters);
+            check_equal(heap.last_handle(), watermark.last, "the original watermark");
+            check(heap.text(live(heap, kept)) == "permanent", "the original text");
+            check_equal(heap.check(), std::string(), "all blocks are accounted for after fallback");
+        }
+    }
+}
+#endif
+
 // Blocks freed side by side are one run: it is taken from its first block
 // to its last before the next run, and then the pool takes a new chunk.
 NEURA_TEST(heap, free_runs_are_taken_in_address_order) {

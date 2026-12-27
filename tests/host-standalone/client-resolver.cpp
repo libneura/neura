@@ -12,6 +12,7 @@
 #undef NDEBUG
 #endif
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cerrno>
 #include <thread>
@@ -49,7 +50,40 @@ extern "C" int __wrap_getaddrinfo(const char* host, const char* service, const a
     return __real_getaddrinfo("127.0.0.1", service, &numeric, result);
 }
 
+// A fork child that cancels its parent's wait marks it as cancelled in its own
+// memory, and neither runs what ends the wait nor takes the mutex, which a
+// thread of the parent may have held at the fork.
+static void cancelled_by_a_fork_child() {
+    client_socket::Cancellation waiting, locked;
+    std::atomic<int> woken{0};
+    std::atomic<bool> held{false}, let_go{false};
+    const client_socket::Cancellation::Wait first(&waiting, [&] { ++woken; });
+    const client_socket::Cancellation::Wait second(&locked, [&] {
+        held.store(true);
+        while (!let_go.load()) std::this_thread::sleep_for(1ms);
+    });
+    std::thread holder([&] { locked.request(); });
+    while (!held.load()) std::this_thread::sleep_for(1ms);
+    const auto child = ::fork();
+    assert(child >= 0);
+    if (child == 0) {
+        ::alarm(5);
+        waiting.request();
+        if (!waiting.requested() || woken.load() != 0) ::_exit(1);
+        locked.request();
+        ::_exit(0);
+    }
+    int status = 0;
+    assert(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    let_go.store(true);
+    holder.join();
+    assert(!waiting.requested() && woken.load() == 0);
+    waiting.request();
+    assert(waiting.requested() && woken.load() == 1);
+}
+
 int main() {
+    cancelled_by_a_fork_child();
     const auto listener = ::socket(AF_INET, SOCK_STREAM, 0);
     assert(listener >= 0);
     sockaddr_in local{};

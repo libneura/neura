@@ -907,6 +907,26 @@ void fork_child() {
     finish(left);
 }
 
+// A fork child that ends at once has its parent's registry of live runs, whose
+// threads it lacks and whose mutex may be locked. Its exit handler leaves them.
+void fork_child_exits_at_once() {
+    Peer peer;
+    State state;
+    auto left = start(state, peer, "/left", limit);
+    assert(peer.wait_open(limit));
+    const auto child = peer.fork();
+    if (child == 0) {
+        forked_child = true;
+        ::alarm(10);
+        std::exit(0);
+    }
+    int status = 0;
+    assert(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    // The parent's exchanges are untouched.
+    peer.release();
+    finish(left);
+}
+
 // A process that ends by _exit does not wait for its last run's exchanges:
 // they are cancelled, and their threads are left running.
 void leave_at_exit() {
@@ -1492,6 +1512,7 @@ int main() {
     for (const auto& name : {direct, threaded}) {
         host = name;
         fork_child();
+        fork_child_exits_at_once();
         many_live_at_exit();
     }
     leave_at_exit();

@@ -259,7 +259,8 @@ struct Region {
     std::vector<std::uint32_t> block_labels;
     // Lanes of each slot's type, at most 64: a slot that an entry reads must
     // fit them when the program is entered there from the dispatcher
-    // (Entry::reads; every path writes another slot before it reads it).
+    // (Entry::reads; every path of the program writes another slot before it
+    // reads it).
     std::vector<std::uint8_t> slot_widths;
     struct DispatchTable {
         std::vector<std::pair<std::uint64_t, std::uint32_t>> exits;

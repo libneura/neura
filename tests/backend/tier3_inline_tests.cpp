@@ -286,6 +286,37 @@ NEURA_TEST(tier3, a_dispatch_whose_receivers_change_after_compilation_misses_int
     }
 }
 
+NEURA_TEST(tier3, a_second_dispatch_on_the_same_tag_keeps_the_checks_between_calls) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "repeated-dispatch.nra"});
+    nvm::TierCache cache(image, inline_options(32));
+    compare_with_tier_0(image, cache, "both methods on all three receivers", {"run"});
+    if (thresholds_kept() && cache.machine_code() && t3::passes_enabled()) {
+        const auto resolved = cache.program(function_named(image, "repeat"), std::uint64_t{1} << 40);
+        check(resolved.region != nullptr, "repeat has a function program");
+        auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
+        if (!code) code = cache.native_code(*resolved.region, t3::Variant::Standard);
+        check(code && code->function_entry, "repeat has a separate graph for the direct entry");
+        const auto dispatches = [](const t3::Function& ir) {
+            return std::count_if(ir.insts.begin(), ir.insts.end(),
+                                 [](const t3::Inst& in) { return in.op == t3::Op::Dispatch; });
+        };
+        const auto& direct = code->function_entry->ir;
+        check(direct.pass_counts.contains("thread.dispatch"), "an earlier dispatch decided the next one");
+        check_equal(dispatches(direct), std::ptrdiff_t{1}, "only one dispatch at the direct entry");
+        check_equal(dispatches(code->ir), std::ptrdiff_t{2}, "a resume between the two calls needs both");
+    }
+    compare_with_tier_0(image, cache, "overflow between the two dispatches", {"overflow"});
+    for (const auto limit : {120U, 159U, 400U, 719U, 1024U}) {
+        compare_with_tier_0(image, cache, "dispatch under a step limit", {"run"},
+                            [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+    }
+    for (unsigned frames = 1; frames <= 6; ++frames) {
+        compare_with_tier_0(image, cache, "dispatch under a frame limit", {"run"},
+                            [&](nvm::RunLimits& limits) { limits.max_frames = frames; });
+    }
+}
+
 NEURA_TEST(tier3, property_dispatch_through_adapters_accessors_and_overrides_is_inlined_like_a_method) {
     // docs/design/Records030.md, Lowering and artifacts: an interface property
     // read is a dispatch site of the hidden getter, a generated field adapter

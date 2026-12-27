@@ -245,10 +245,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--neura", type=pathlib.Path, required=True)
     parser.add_argument("--compiler", type=pathlib.Path,
-                        help="optional isolated neurac used to compile the worker's stdlib")
+                        help="another neura, of the same sources, that only compiles the test's programs; a sanitizer "
+                             "build takes a Release one, since its own can need longer than the 30 seconds of a build")
     parser.add_argument("--openssl", type=pathlib.Path, required=True)
     parser.add_argument("--hpack", action="store_true", help="also verify pure codec recording with all capabilities denied")
     args = parser.parse_args()
+    if args.compiler:
+        # What a sanitizer would report while it compiles these programs is not looked for here. Running them is.
+        print(f"NOTE: {args.compiler} compiles the programs, {args.neura} runs them", flush=True)
     with tempfile.TemporaryDirectory(prefix="neura-h2-loopback-") as directory:
         root = pathlib.Path(directory)
         cert, key = root / "server.pem", root / "server.key"

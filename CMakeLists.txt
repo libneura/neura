@@ -4942,6 +4942,14 @@ if(BUILD_TESTING AND NEURA_SDK)
         if(TARGET neura_nghttp2)
             list(APPEND h2_loopback_options --hpack)
         endif()
+        set(NEURA_TEST_RELEASE_COMPILER "" CACHE FILEPATH
+            "In a sanitizer build, a neura from a Release build of the same sources that compiles the programs of stdlib-net-http-h2-loopback; empty uses this build's own")
+        if(NEURA_TEST_RELEASE_COMPILER)
+            if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=")
+                message(FATAL_ERROR "NEURA_TEST_RELEASE_COMPILER is for a sanitizer build only")
+            endif()
+            list(APPEND h2_loopback_options --compiler "${NEURA_TEST_RELEASE_COMPILER}")
+        endif()
         add_test(NAME stdlib-net-http-h2-loopback COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/net-http-proto/h2-loopback.py"
             --neura "$<TARGET_FILE:neura>" --openssl "${NEURA_SERVER_TEST_OPENSSL}" ${h2_loopback_options})

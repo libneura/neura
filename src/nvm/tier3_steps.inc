@@ -252,12 +252,39 @@
         }
     }
 
+    // No task switch, allocation, event, poll or change to a waiting task.
+    // On refusal leave the task intact for tier 1 to rerun the block.
+    tier3::Status tier3_task_operation(const nvr::Exit& exit, const std::uint64_t* arguments,
+                                       std::uint32_t count, std::uint64_t* result) {
+        using Status = tier3::Status;
+        if (!tier3_tasks_ || !scheduler_ || !frames_.hooks.empty()) return Status::Fault;
+        auto& task = current_task();
+        switch (exit.scheduler) {
+        case nvr::SchedulerOp::TaskCancelled:
+            *result = cancelled(task.context);
+            break;
+        case nvr::SchedulerOp::TaskDeadline:
+            *result = static_cast<std::uint64_t>(deadline_of(task.context));
+            break;
+        case nvr::SchedulerOp::Take:
+            if (count != 1 || !task.stashed ||
+                !types_.assignable(task.stash_type, static_cast<std::uint32_t>(arguments[0]))) return Status::Fault;
+            *result = task.stash;
+            task.stashed = false;
+            break;
+        default: return Status::Fault;
+        }
+        return Status::Ok;
+    }
+
     // An inline state operation: its Fault is the deoptimization the program
     // interpreter makes, any other exception is kept for the executor.
     static tier3::Status tier3_state(tier3::Context* context, const nvr::Exit* exit, const std::uint64_t* arguments,
                                      std::uint32_t count, std::uint64_t* result) {
         auto& self = tier3_self(context);
         try {
+            if (exit->kind == nvr::ExitKind::Scheduler)
+                return self.tier3_task_operation(*exit, arguments, count, result);
             self.tier3_copy_arguments(arguments, count);
             *result = self.state(*exit, self.region_arguments_);
             return tier3::Status::Ok;

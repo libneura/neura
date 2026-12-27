@@ -1238,7 +1238,7 @@ private:
             }
             case Code::State: {
                 const auto& exit = *region_.exits[op.index];
-                if (loop.index == none || exit.poll) return {};
+                if (loop.index == none || exit.poll || exit.kind != nvr::ExitKind::State) return {};
                 if (exit.operation == nvr::StateOp::ReadField && op.width == 1 && loop.field == nullptr) {
                     const auto object = get(region_.operands[op.other]);
                     if (object.kind != Kind::Slot || object.add != 0 || object.wide) return {};
@@ -1969,11 +1969,18 @@ private:
         }
         case Code::State: {
             const auto& exit = *region_.exits[op.index];
-            if (inline_heap_operation(op, exit)) return false;
+            if (exit.kind == nvr::ExitKind::State && inline_heap_operation(op, exit)) return false;
             Inst in;
             in.op = Op::StateCall;
             in.aux = op.index;
-            set_extras(in, values(op.other, op.width));
+            if (exit.kind == nvr::ExitKind::Scheduler && exit.scheduler == nvr::SchedulerOp::Take) {
+                // An inlined function has no physical frame to inspect.
+                // Pass the receiving slot's declared type from its own image.
+                const auto type = image_.functions[region_.function].frame_types[exit.result_slot];
+                set_extras(in, {constant(type, integer(32))});
+            } else {
+                set_extras(in, values(op.other, op.width));
+            }
             in.flags = Checked | Effect;
             in.state = entry_state(op.block);
             in.type = op.dst == none ? ValueType{} : slot_type_or(exit.result_slot, integer(64));

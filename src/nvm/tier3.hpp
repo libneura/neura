@@ -122,8 +122,9 @@ enum class Op : std::uint8_t {
     // `guard`, and the guard dominates the operation (V10).
     Guard,
     // Effects.
-    StateCall,     // an inline state operation of exits[imm] on the extras (Fault: StateTraps), or, with
+    StateCall,     // an inline state or task operation of exits[aux] on the extras (Fault: StateTraps), or, with
                    // CheckReference, a reference check of operands[0] against type imm (Fault: References)
+                   // Take's only extra is the receiving slot's type index.
     WriteBack,     // writes the physical frame from the state: its slots, flags and block
     Helper,        // exits[aux] on the extras under R3: operands[0] = C (the block's step is in it), operands[1] = K.
                    // A Host exit (behind its HostReady) is the request served in place: the value is 1 when it

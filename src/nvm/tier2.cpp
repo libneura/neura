@@ -852,6 +852,19 @@ private:
         // Deopt before the caller commits. The dispatcher charges the call
         // and starts its budget, even for a target chosen by dispatch.
         if (exit.kind == nvr::ExitKind::Call && image_.functions[exit.target].max_steps) return false;
+#ifndef NEURA_WASM_RUNTIME
+        // The native task variant can inspect its own context or consume
+        // an integer receipt without switching tasks or leaving a poll
+        // behind. Keep the result slot's type for the dynamic Take check.
+        if (exit.kind == nvr::ExitKind::Scheduler && !exit.poll && exit.arguments.empty() &&
+            exit.assignments.empty() && exit.result_slot < function_.frame_types.size()) {
+            if (exit.scheduler == nvr::SchedulerOp::Take) {
+                const auto kind = image_.types[function_.frame_types[exit.result_slot]].kind;
+                return kind == nvr::TypeKind::Bool || kind == nvr::TypeKind::Unsigned || kind == nvr::TypeKind::Signed;
+            }
+            return exit.scheduler == nvr::SchedulerOp::TaskCancelled || exit.scheduler == nvr::SchedulerOp::TaskDeadline;
+        }
+#endif
         if (exit.kind == nvr::ExitKind::Host) {
 #ifdef NEURA_WASM_RUNTIME
             return false;  // no native code to serve it
@@ -912,7 +925,8 @@ private:
                 // the next block, even when the program follows the resume.
                 const bool charges_steps = exit.kind == nvr::ExitKind::State &&
                     (exit.operation == nvr::StateOp::Kernel || exit.operation == nvr::StateOp::AppendRun);
-                const bool leaves = exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::Host;
+                const bool leaves = exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::Host ||
+                                    exit.kind == nvr::ExitKind::Scheduler;
                 if (!resumes || (edge(local, exit) && !leaves && !charges_steps)) continue;
                 if (in_region(exit.resume)) entry[local_.at(exit.resume)] = 1;
                 if (exit.kind == nvr::ExitKind::Host && in_region(exit.error_resume)) {
@@ -1009,8 +1023,8 @@ private:
                     if (slot < count) carried[slot / 64] &= ~bit(slot);
                 };
                 for (const auto& assignment : exit->assignments) kill(assignment.slot);
-                if ((exit->kind == nvr::ExitKind::Call || exit->kind == nvr::ExitKind::State) &&
-                    exit->result_slot != none) {
+                if ((exit->kind == nvr::ExitKind::Call || exit->kind == nvr::ExitKind::State ||
+                     exit->kind == nvr::ExitKind::Scheduler) && exit->result_slot != none) {
                     const auto results = result_slot_count(image_, *exit);
                     for (std::uint32_t i = 0; i < results; ++i) kill(exit->result_slot + i);
                 }
@@ -1673,10 +1687,10 @@ private:
         std::vector<std::uint32_t> arguments;
         for (const auto& argument : exit.arguments) arguments.push_back(value_register(argument, lanes, image_block));
         std::uint32_t result = none;
-        if (exit.kind == nvr::ExitKind::State && !helper(exit)) {
-            // The operation reads only its arguments and heap or global
-            // storage, never a slot, so it can run before the assignments
-            // commit, while a trap can still deoptimize.
+        if ((exit.kind == nvr::ExitKind::State && !helper(exit)) || exit.kind == nvr::ExitKind::Scheduler) {
+            // These operations read no frame slots beyond their explicit
+            // operands. They can run before the assignments commit, while
+            // a trap can still deoptimize.
             Op op;
             op.code = Code::State;
             op.index = static_cast<std::uint32_t>(region_.exits.size());

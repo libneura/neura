@@ -91,8 +91,10 @@ enum class Code : std::uint8_t {
     CheckRef,
     // The state operation of exits[index] on arguments operands[other,
     // other + width), its result into dst (none when dst is `absent`);
-    // deoptimize to `block` when it traps. The operation is one of
-    // inline_state_operation's. In portable function programs a and b cache
+    // deoptimize to `block` when it traps. Function programs also use
+    // this for task operations that Tier 3 can complete without polling
+    // or switching tasks. Tier 2 leaves those operations to tier 1.
+    // In portable function programs a and b cache
     // the first two input registers (b repeats a for unary operations).
     // defines initializes dst's slot, and completes charges a step and
     // branches to target on success.

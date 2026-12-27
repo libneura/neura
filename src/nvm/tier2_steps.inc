@@ -819,6 +819,8 @@
             }
             case tier2::Code::State: {
                 const auto& exit = *program->exits[op.index];
+                // Task operations are internal only to the Tier 3 task variant.
+                if (exit.kind == nvr::ExitKind::Scheduler) return end(op.block, true, region_counts_.exits);
                 std::uint64_t result;
 #ifdef NEURA_WASM_RUNTIME
                 if (op.width == 0 || op.width > 2 || !program_state(exit, reg(op.a), reg(op.b), result))

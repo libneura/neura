@@ -77,6 +77,7 @@ with tempfile.TemporaryDirectory() as directory:
         ("byte-search-dependent", [text + "xy:end"], None),
         ("strided-fill", stride, b"strided fill"),
         ("strided-dependent", stride, None),
+        ("strided-dot", ["19", "-1", "ok"], b"strided reduction"),
     )
     others = (
         ("recurrence", ["0"], b"scalar suffix table"),
@@ -97,7 +98,7 @@ with tempfile.TemporaryDirectory() as directory:
         if "--check-paths" in sys.argv:
             dump = run(image, args, 2, NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
             for marker in (b"scalar suffix table", b"read-only recursion", b"allocating recursion", b"zero constructor",
-                           b"byte reduction", b"byte search", b"strided fill"):
+                           b"byte reduction", b"byte search", b"strided fill", b"strided reduction"):
                 # Its objects are also made with their zeros.
                 both = name == "recursive-build" and marker == b"zero constructor"
                 if (marker in dump) != (feature == marker or both):
@@ -152,6 +153,14 @@ with tempfile.TemporaryDirectory() as directory:
             for step, bound in ((1, 9000), (3, 20000), (5, 2147483647)):
                 compare(image, ["8192", "0", str(step), str(bound)], trap=b"bounds")
             compare(image, ["8192", "1", "2147483647", "8191"])
+        if name == "strided-dot":
+            for side in (0, 1, 4, 5, 8, 9, 16, 17):
+                compare(image, [str(side), "-1", "ok"])
+            for mode in ("mul", "add"):
+                for position in (1, 3, 7, 8, 16):
+                    compare(image, ["19", str(position), mode], trap=b"arithmetic")
+            for offset in (-1, 1):
+                compare(image, args, ["--max-steps", str(steps // 2 + offset)], trap=b"step limit")
         if name == "recurrence":
             compare(image, ["1"], trap=b"arithmetic")
         if name == "recursive-read":
@@ -187,7 +196,7 @@ with tempfile.TemporaryDirectory() as directory:
             compare(image, [mode, "200", "150", "4000"])
             if "--check-paths" in sys.argv:
                 dump = run(image, [mode, "200", "150", "4000"], 2, NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
-                for marker in (b"byte reduction", b"byte search", b"strided fill"):
+                for marker in (b"byte reduction", b"byte search", b"strided fill", b"strided reduction"):
                     if (marker in dump) != (feature == marker):
                         raise AssertionError((mode, marker, feature))
         sys.exit()

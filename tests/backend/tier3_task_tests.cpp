@@ -284,6 +284,47 @@ NEURA_TEST(tier3_tasks, a_task_cannot_take_an_integer_as_a_boolean) {
     }
 }
 
+NEURA_TEST(tier3_tasks, buffered_channel_operations_charge_each_message_before_committing) {
+    const auto image = native_tasks(environment);
+    Subject buffered{image, {"buffered"}, "a task filling and draining its own channel"};
+    Subject shared{image, {"channels"}, "a channel with blocked readers or writers"};
+    // Observers need an event for each operation and use the reference path.
+    // Drop the observer here so native code can commit the uncontended cases.
+    for (const auto quantum : {1ULL, 7ULL, 1'024ULL}) {
+        const auto name = "with quantum " + std::to_string(quantum);
+        const auto unobserved = [quantum](nvm::RunLimits& limits) {
+            limits.observer = nullptr;
+            limits.task_quantum = quantum;
+        };
+        shared.compare(name, unobserved);
+        const auto whole = buffered.compare(name, unobserved).captured.result;
+        check(whole.completed && whole.peak_queued_messages == 2, "the channel fills before either receive");
+        for (const auto count : {0U, 1U, 2U}) {
+            const auto run = buffered.compare(name + " and " + std::to_string(count) + " messages", [&](auto& limits) {
+                unobserved(limits);
+                limits.max_queued_messages = count;
+            }).captured.result;
+            check(run.peak_queued_messages == count && (count == 2 ? run.completed :
+                  !run.completed && run.trap.kind == nvm::TrapKind::MessageLimit), "check before buffering a message");
+        }
+        if (quantum != 1'024) continue;
+        for (const auto steps : sample(1, whole.steps + 1, 200)) {
+            buffered.compare(std::to_string(steps) + " steps", [&](auto& limits) {
+                unobserved(limits);
+                limits.max_steps = steps;
+            });
+        }
+        for (const auto cells : sample(1, whole.peak_heap_cells + 1, 100)) {
+            const auto limited = [&](nvm::RunLimits& limits) {
+                unobserved(limits);
+                limits.max_heap_cells = cells;
+            };
+            buffered.compare(std::to_string(cells) + " heap cells", limited);
+            buffered.compare_heap(std::to_string(cells) + " heap cells", limited);
+        }
+    }
+}
+
 // Every scheduler event asks for a task dump, which the next poll writes: the
 // polls, the frames and the blocks of each dump are tier 0's.
 NEURA_TEST(tier3_tasks, dumps_of_tasks_in_native_code_are_made_at_the_polls_of_tier_0) {

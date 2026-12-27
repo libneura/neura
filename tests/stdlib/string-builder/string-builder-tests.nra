@@ -55,6 +55,13 @@ let StringBuilderTests = module (
         test.assert_equal_string("Aé🙂", b.to_string());
     };
 
+    export let test_single_byte_between_scalars = func() -> void {
+        last b = builders.create();
+        b.append("é").append("").append("\u{0}").append("🙂").append("\u{7f}");
+        test.assert_equal_int32(8, b.byte_length);
+        test.assert_equal_string("é\u{0}🙂\u{7f}", b.to_string());
+    };
+
     let utf8 = func(bytes: List<uint8>) -> string {
         let (valid, text) = string.from_utf8(bytes);
         test.assert(valid);

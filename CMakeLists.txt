@@ -4608,6 +4608,10 @@ if(BUILD_TESTING AND NEURA_SDK)
             ${neura_path_check})
         set_tests_properties(backend-tier3-fast-paths PROPERTIES TIMEOUT 300)
         if(NEURA_TEST_FRAME_HOOKS)
+            add_test(NAME backend-tier3-sparse-verify COMMAND neura_backend_tests tier3_sparse
+                "${CMAKE_CURRENT_SOURCE_DIR}")
+            set_tests_properties(backend-tier3-sparse-verify PROPERTIES TIMEOUT 120
+                ENVIRONMENT "NEURA_TIER3_VERIFY=1;NEURA_TIER3_TEST_SPARSE_FRAMES=1")
             # With assertions enabled, Tier 3 verification requires full frames.
             get_property(neura_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
             string(TOLOWER "${CMAKE_BUILD_TYPE}" neura_frame_build_type)

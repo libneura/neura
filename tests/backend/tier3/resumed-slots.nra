@@ -1,0 +1,115 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// Loops whose temporaries hold old values while a list grows, an object is
+// made or a function runs. The next turn writes each temporary before it
+// reads it, so the frame at those steps can leave them out.
+let ResumedSlots = module:program.Entry (
+    let Pair = class (
+        export last low: uint32;
+        export last high: uint32;
+        export let init = func(first: uint32, second: uint32) {
+            low = first;
+            high = second;
+        };
+    );
+
+    let mixed = func(value: uint32, depth: int32) -> uint32 {
+        if (depth > 0) {
+            return mixed(value ^ 7, depth - 1);
+        }
+        return value % 1000;
+    };
+
+    let show = func(value: uint32) {
+        if (value % 8 == 1) {
+            console.println("{}", value);
+        }
+    };
+
+    let digits = func(bytes: List<uint8>, packed: List<uint8>) -> int32 {
+        let value: uint32 = 0;
+        let count = 0;
+        for (let i = 0; i < bytes.length; i++) {
+            last octet = bytes[i];
+            if (octet == 10) {
+                packed.append(((value >> 8) & 255) as uint8);
+                packed.append((value & 255) as uint8);
+                value = 0;
+                count += 1;
+            } else {
+                last digit = (octet - 48) as uint32;
+                value = value * 10 + digit;
+            }
+        }
+        return count;
+    };
+
+    let pairs = func(rounds: int32, kept: List<Pair>) -> uint32 {
+        let total: uint32 = 0;
+        for (let i = 0; i < rounds; i++) {
+            last low = (i % 13) as uint32;
+            last high = low * 3 + total % 5;
+            if (i % 3 == 0) {
+                kept.append(new Pair(low, high));
+            } else {
+                last other = mixed(high, i % 4);
+                total = (total + other) % 100003;
+            }
+        }
+        return total;
+    };
+
+    // After the append one branch reads `older` only as an argument, and the
+    // other reads `previous` only as the value it stores.
+    let carried = func(rounds: int32, kept: List<uint8>) -> uint32 {
+        let total: uint32 = 0;
+        let previous: uint32 = 1;
+        let older: uint32 = 2;
+        for (let i = 0; i < rounds; i++) {
+            kept.append((i % 200) as uint8);
+            if (i % 3 == 0) {
+                older = previous;
+            } else if (i % 5 == 1) {
+                total = (total + mixed(older, 1)) % 100003;
+            }
+            previous = total % 7 + i as uint32;
+        }
+        return total;
+    };
+
+    let shown = func(rounds: int32) -> uint32 {
+        let total: uint32 = 0;
+        for (let i = 0; i < rounds; i++) {
+            last step = (i % 7) as uint32;
+            last text = step * 3 + total % 11;
+            show(text);
+            total = total + text;
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last bytes: List<uint8> = new;
+        for (let i = 0; i < 90; i++) {
+            bytes.append(if (i % 4 == 3) 10 else (48 + i % 10) as uint8);
+        }
+        let sum: uint32 = 0;
+        for (let round = 0; round < 6; round++) {
+            last packed: List<uint8> = new;
+            last kept: List<Pair> = new;
+            sum += digits(bytes, packed) as uint32;
+            sum += pairs(60, kept);
+            sum += carried(40, packed);
+            sum += shown(20);
+            for (let i = 0; i < packed.length; i++) {
+                sum += packed[i] as uint32;
+            }
+            for (let i = 0; i < kept.length; i++) {
+                sum += kept[i].low + kept[i].high;
+            }
+        }
+        console.println("{}", sum);
+        return program.ExitCode.Ok;
+    };
+);

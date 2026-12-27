@@ -31,6 +31,23 @@ std::string_view describe(LoadError::Kind kind) {
 
 bool valid_utf8(std::string_view bytes) {
     std::size_t i = 0;
+    // Most texts are ASCII, and ASCII is valid: whole words up to the first one
+    // with a high bit, then the last bytes as a word that overlaps the one
+    // before. The loop below goes on at the word with the high bit.
+    const auto ascii = [&]<typename Word>(std::size_t at, Word high) {
+        Word word;
+        std::memcpy(&word, bytes.data() + at, sizeof word);
+        return (word & high) == 0;
+    };
+    constexpr std::uint64_t high = 0x8080808080808080ULL;
+    if (bytes.size() >= sizeof high) {
+        const auto last = bytes.size() - sizeof high;
+        while (i < last && ascii(i, high)) i += sizeof high;
+        if (i >= last && ascii(last, high)) return true;
+    } else if (bytes.size() >= sizeof(std::uint32_t)) {
+        constexpr std::uint32_t half = 0x80808080U;
+        if (ascii(0, half) && ascii(bytes.size() - sizeof half, half)) return true;
+    }
     while (i < bytes.size()) {
         const auto lead = static_cast<unsigned char>(bytes[i]);
         if (lead < 0x80) {

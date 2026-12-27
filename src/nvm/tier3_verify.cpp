@@ -12,6 +12,8 @@
 #include <optional>
 #include <span>
 #include <sstream>
+#include <tuple>
+#include <utility>
 
 namespace neura::nvm::tier3::detail {
 
@@ -150,8 +152,118 @@ bool has_value(Op op) {
     }
 }
 
+// What a frame continuation needs, found by walking the image forward from it
+// one slot at a time. The pass that omits slots (prune_dead_frame_slots) has
+// its own analysis, FrameLiveness; nothing here uses it, so that an error
+// there does not hide itself.
+class FrameReads {
+public:
+    explicit FrameReads(const nvr::Image& image) : image_(image), observes_(image.functions.size(), Known::Unknown) {}
+
+    // Whether the run can read `slot` of `function` from `block` on before it
+    // writes it. True of everything but a scalar: a collection reads references.
+    bool needs(std::uint32_t function, std::uint32_t block, std::uint32_t slot) {
+        const auto [it, added] = needed_.try_emplace({function, block, slot}, true);
+        if (added) it->second = walk(function, block, slot);
+        return it->second;
+    }
+
+    // Whether anything can read the frame while the run is in `exit`, after
+    // the step's assignments and before the resume block.
+    bool observed(const nvr::Exit& exit) {
+        if (exit.poll) return true;
+        if (exit.kind == nvr::ExitKind::State) return false;
+        return exit.kind != nvr::ExitKind::Call || callee_observes(exit.target);
+    }
+
+    // Whether `function` or anything it calls can stop where a frame is read.
+    bool callee_observes(std::uint32_t function) {
+        if (function >= image_.functions.size()) return true;
+        auto& known = observes_[function];
+        if (known != Known::Unknown) return known == Known::Observes;
+        std::vector<std::uint8_t> seen(image_.functions.size(), 0);
+        std::vector<std::uint32_t> work{function};
+        known = Known::Quiet;
+        while (!work.empty() && known == Known::Quiet) {
+            const auto callee = work.back();
+            work.pop_back();
+            if (callee >= image_.functions.size()) {
+                known = Known::Observes;
+                break;
+            }
+            if (std::exchange(seen[callee], std::uint8_t{1}) != 0) continue;
+            for (const auto& block : image_.functions[callee].blocks) {
+                for (const auto& exit : block.exits) {
+                    if (exit.poll || exit.kind == nvr::ExitKind::Host || exit.kind == nvr::ExitKind::Scheduler) {
+                        known = Known::Observes;
+                    }
+                    if (exit.kind == nvr::ExitKind::Call) work.push_back(exit.target);
+                }
+            }
+        }
+        return known == Known::Observes;
+    }
+
+private:
+    enum class Known : std::uint8_t { Unknown, Quiet, Observes };
+
+    static bool scalar(nvr::TypeKind kind) {
+        return kind == nvr::TypeKind::Bool || kind == nvr::TypeKind::Unsigned || kind == nvr::TypeKind::Signed ||
+               kind == nvr::TypeKind::Float || kind == nvr::TypeKind::BFloat;
+    }
+
+    bool walk(std::uint32_t function, std::uint32_t start, std::uint32_t slot) {
+        if (function >= image_.functions.size()) return true;
+        const auto& body = image_.functions[function];
+        if (slot >= body.frame_types.size() || body.frame_types[slot] >= image_.types.size() ||
+            !scalar(image_.types[body.frame_types[slot]].kind)) {
+            return true;
+        }
+        const auto reads = [&](const nvr::Value& value) { return value.kind == nvr::ValueKind::Slot && value.index == slot; };
+        std::vector<std::uint8_t> seen(body.blocks.size(), 0);
+        std::vector<std::uint32_t> work{start};
+        while (!work.empty()) {
+            const auto b = work.back();
+            work.pop_back();
+            if (b >= body.blocks.size()) return true;
+            if (std::exchange(seen[b], std::uint8_t{1}) != 0) continue;
+            if (std::ranges::any_of(body.blocks[b].inputs, reads)) return true;
+            for (const auto& exit : body.blocks[b].exits) {
+                if (std::ranges::any_of(exit.arguments, reads)) return true;
+                bool assigned = false;
+                for (const auto& assignment : exit.assignments) {
+                    if (reads(assignment.value)) return true;
+                    assigned = assigned || assignment.slot == slot;
+                }
+                if (assigned || exit.kind == nvr::ExitKind::Return || exit.kind == nvr::ExitKind::Trap ||
+                    exit.kind == nvr::ExitKind::MessageTrap) {
+                    continue;
+                }
+                if (exit.kind == nvr::ExitKind::Continue && !exit.poll) {
+                    work.push_back(exit.resume);
+                    continue;
+                }
+                if (observed(exit)) return true;
+                const auto words = exit.kind == nvr::ExitKind::Call ? 1 + image_.functions[exit.target].more_results.size() : 1;
+                const bool result = exit.result_slot != nvr::absent && slot >= exit.result_slot && slot - exit.result_slot < words;
+                if (!result) work.push_back(exit.resume);
+            }
+        }
+        return false;
+    }
+
+    const nvr::Image& image_;
+    std::vector<Known> observes_;
+    std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>, bool> needed_;
+};
+
 // An allocation or append with a fast path: a helper on its slow path.
 bool fast_path(Op op) { return op == Op::AllocObject || op == Op::Append || op == Op::FastOp; }
+
+// An op that writes the frame of its state and goes on at the resume block of
+// its exit once the reference operation, or the callee, has run. The pass that
+// omits slots has its own list (resumes_after_exit).
+bool goes_on_after_exit(const Inst& in) { return fast_path(in.op) || in.op == Op::Call || in.op == Op::Helper; }
 
 // A check of the heap (each names a state and may deoptimize).
 bool heap_check(Op op) {
@@ -1072,6 +1184,24 @@ private:
         }
     }
 
+    // Whether the op `id` writes the frame and goes on after an exit that
+    // nothing observes, or is the write-back before such an op, which has
+    // the same state and answers for it.
+    bool resumes_unobserved(std::uint32_t id) {
+        const auto& in = f_.insts[id];
+        if (in.op == Op::WriteBack) {
+            const auto& insts = f_.blocks[block_of_[id]].insts;
+            for (auto k = static_cast<std::size_t>(position_[id]) + 1; k < insts.size(); ++k) {
+                const auto& next = f_.insts[insts[k]];
+                if (goes_on_after_exit(next)) return next.state == in.state && resumes_unobserved(insts[k]);
+                if (effect(next) || needs_state(next)) return false;
+            }
+            return false;
+        }
+        if (!goes_on_after_exit(in) || in.aux >= f_.exits.size()) return false;
+        return !frame_reads_.observed(*f_.exits[in.aux]);
+    }
+
     // The rules of a frame state's chain at the op `id`, but for what the
     // frame is said to hold already.
     void state_chain(std::uint32_t id) {
@@ -1107,11 +1237,15 @@ private:
             for (std::uint32_t r = 0; r < state.slots.size(); ++r) {
                 const auto& slot = state.slots[r];
                 if (slot.kind == StateSlot::Kind::Dead) {
-                    auto it = frame_liveness_.find(state.function);
-                    if (it == frame_liveness_.end()) it = frame_liveness_.emplace(state.function, detail::FrameLiveness(image_, state.function)).first;
-                    if (!sparse_frames(f_.variant) || !detail::precommit_deopt(in) ||
-                        !it->second.dead_scalar(state.block, r)) {
+                    if (!sparse_frames(f_.variant) || !(detail::precommit_deopt(in) || resumes_unobserved(id)) ||
+                        frame_reads_.needs(state.function, state.block, r)) {
                         fail("V3", at(id) + " omits a scalar needed at its frame continuation");
+                        good = false;
+                    }
+                    // An op that resumes after its exit goes on there.
+                    if (callee == nullptr && goes_on_after_exit(in) && r != f_.exits[in.aux]->result_slot &&
+                        frame_reads_.needs(state.function, f_.exits[in.aux]->resume, r)) {
+                        fail("V3", at(id) + " omits a scalar needed after its exit");
                         good = false;
                     }
                     // A caller goes on where its callee returns, after the
@@ -1121,7 +1255,11 @@ private:
                         const auto words = 1 + image_.functions[callee->function].more_results.size();
                         const bool result = callee->return_slot != none && r >= callee->return_slot &&
                                             r - callee->return_slot < words;
-                        if (!result && !it->second.dead_scalar(callee->return_block, r)) {
+                        if (frame_reads_.callee_observes(callee->function)) {
+                            fail("V3", at(id) + " omits a caller's scalar that its callee can show");
+                            good = false;
+                        }
+                        if (!result && frame_reads_.needs(state.function, callee->return_block, r)) {
                             fail("V3", at(id) + " omits a caller's scalar that is needed where its callee returns");
                             good = false;
                         }
@@ -2560,6 +2698,7 @@ private:
     std::vector<std::uint64_t> frame_words_;
     std::vector<std::uint32_t> frame_row_;
     std::map<std::uint32_t, detail::FrameLiveness> frame_liveness_;
+    FrameReads frame_reads_{image_};
     mutable std::vector<std::optional<std::vector<std::uint32_t>>> state_values_;
     std::uint32_t root_ = 0;
 };

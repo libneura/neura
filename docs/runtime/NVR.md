@@ -76,7 +76,7 @@ The `STEP` section carries [per-call step limits](NVM.md#per-call-step-limits) f
 
 ### Version 1.20
 
-`scope-enter` may carry one `uint64` operand, a step budget ([Scheduler operations](#scheduler-operations-15)). The compiler writes it for an endpoint's `.MaxSteps` instead of a `STEP` entry, so an image whose only step limits are endpoint budgets keeps its function programs and native code. A writer emits 1.20 only when some `scope-enter` carries the operand. The assembler and decompiler show it as the exit's argument list; `neura inspect` reports the version.
+`scope-enter` may carry one `uint64` operand, a step budget ([Scheduler operations](#scheduler-operations-15)). The compiler writes it for an endpoint's `.MaxSteps` instead of a `STEP` entry, so an endpoint's calls keep function programs and native code. A writer emits 1.20 only when some `scope-enter` carries the operand. The assembler and decompiler show it as the exit's argument list; `neura inspect` reports the version.
 
 - A writer emits the lowest supported minor version whose features the image uses ([Released versions](#released-versions)). A writer that re-encodes a loaded image keeps at least the minor version the image declared.
 - The loader accepts major version 1 with minor versions 0 through 9 and 18 through 20. A feature newer than the version declared by the image makes the image malformed.

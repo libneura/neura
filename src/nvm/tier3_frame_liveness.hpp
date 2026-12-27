@@ -29,7 +29,6 @@ public:
 
         std::vector<Flow> flow(original.blocks.size());
         std::vector<std::vector<std::size_t>> predecessors(flow.size());
-        std::vector<std::uint8_t> observers;
         for (std::size_t block = 0; block < flow.size(); ++block) {
             const auto& source = original.blocks[block];
             auto& info = flow[block];
@@ -74,12 +73,12 @@ public:
                     follow(exit.resume);
                     break;
                 case nvr::ExitKind::Call:
-                    if (observers.empty()) observers = observing_functions(image);
+                    if (observers_.empty()) observers_ = observing_functions(image);
                     if (exit.target >= image.functions.size()) {
                         observe();
                         break;
                     }
-                    if (observers[exit.target]) observe();
+                    if (observers_[exit.target]) observe();
                     follow(exit.resume, exit.result_slot, image.functions[exit.target].more_results.size() + 1);
                     break;
                 case nvr::ExitKind::State:
@@ -137,6 +136,24 @@ public:
     bool dead_scalar(std::uint32_t block, std::uint32_t slot) const {
         return block < live_.size() && slot < scalar_.size() && scalar_[slot] &&
                (live_[block][slot / 64] & bit(slot)) == 0;
+    }
+
+    // Whether something can read this function's frame between a step through
+    // `exit` and its resume block. An observer edge does not count the slots
+    // the step assigns as needed, so `dead_scalar` does not answer this.
+    bool observed(const nvr::Exit& exit) const {
+        if (exit.poll) return true;
+        if (exit.kind == nvr::ExitKind::State) return false;
+        return exit.kind != nvr::ExitKind::Call || observed_in(exit.target);
+    }
+
+    // Whether a run in `callee`, called from this function, can show this frame.
+    bool observed_in(std::uint32_t callee) const { return callee >= observers_.size() || observers_[callee] != 0; }
+
+    // Whether scalar `slot` is written before it is read once an unobserved
+    // step through `exit` is done: by the result, or after the resume block.
+    bool dead_after(const nvr::Exit& exit, std::uint32_t slot) const {
+        return slot < scalar_.size() && scalar_[slot] && (slot == exit.result_slot || dead_scalar(exit.resume, slot));
     }
 
 private:
@@ -202,6 +219,8 @@ private:
 
     std::vector<std::uint8_t> scalar_;
     std::vector<Bits> live_;
+    // Filled when the function has a Call exit.
+    std::vector<std::uint8_t> observers_;
 };
 
 inline bool precommit_deopt(const Inst& inst) {
@@ -226,7 +245,24 @@ inline bool precommit_deopt(const Inst& inst) {
     }
 }
 
-// A state shared with commit or a possible observer still has its full payload.
+// An op that writes the frame from its state, runs the reference operation of
+// its exit and goes on after it (a WriteBack before a Call or Helper writes
+// that op's state). The operation has its arguments apart from the frame, and
+// a collection in it scans references only.
+inline bool resumes_after_exit(const Inst& inst) {
+    switch (inst.op) {
+    case Op::AllocObject:
+    case Op::Append:
+    case Op::FastOp:
+    case Op::Call:
+    case Op::Helper: return true;
+    default: return false;
+    }
+}
+
+// A state shared with another commit or a possible observer still has its full
+// payload. An op that resumes after an unobserved exit omits the scalars dead
+// both at the state's block and after the exit.
 // Deopt-only states (including inlined callee frames and their deopt-only
 // callers) omit scalar slots proven overwritten before read on the reference
 // continuation. The slot's initialized flag is as dead as its word: the
@@ -240,9 +276,16 @@ inline std::size_t prune_dead_frame_slots(const nvr::Image& image, Function& fun
         function.function >= image.functions.size()) {
         return 0;
     }
-    enum class Use : std::uint8_t { None, DeoptOnly, Full };
+    enum class Use : std::uint8_t { None, Sparse, Full };
     std::vector<Use> uses(function.states.size(), Use::None);
     std::vector<std::vector<std::uint32_t>> children(function.states.size());
+    std::vector<std::vector<const nvr::Exit*>> exits(function.states.size());
+    std::map<std::uint32_t, FrameLiveness> liveness_cache;
+    const auto liveness_of = [&](std::uint32_t fn) -> const FrameLiveness& {
+        auto it = liveness_cache.find(fn);
+        if (it == liveness_cache.end()) it = liveness_cache.emplace(fn, FrameLiveness(image, fn)).first;
+        return it->second;
+    };
     for (std::uint32_t i = 0; i < function.states.size(); ++i) {
         if (function.states[i].caller < children.size()) {
             children[function.states[i].caller].push_back(i);
@@ -254,43 +297,46 @@ inline std::size_t prune_dead_frame_slots(const nvr::Image& image, Function& fun
                 if (uses[s] == Use::Full) break;
                 uses[s] = Use::Full;
             } else if (uses[s] == Use::None) {
-                uses[s] = Use::DeoptOnly;
+                uses[s] = Use::Sparse;
             }
             s = function.states[s].caller;
         }
     };
     for (const auto& block : function.blocks) {
-        for (const auto id : block.insts) {
-            const auto& inst = function.insts[id];
+        for (std::size_t at = 0; at < block.insts.size(); ++at) {
+            const auto& inst = function.insts[block.insts[at]];
             if (inst.state >= uses.size()) continue;
-            mark_chain(inst.state, precommit_deopt(inst) ? Use::DeoptOnly : Use::Full);
+            if (inst.op == Op::WriteBack && at + 1 < block.insts.size()) {
+                const auto& next = function.insts[block.insts[at + 1]];
+                if (next.state == inst.state && resumes_after_exit(next)) continue;
+            }
+            const bool resumes = resumes_after_exit(inst) && function.states[inst.state].function < image.functions.size() &&
+                                 !liveness_of(function.states[inst.state].function).observed(*function.exits[inst.aux]);
+            if (resumes) exits[inst.state].push_back(function.exits[inst.aux]);
+            mark_chain(inst.state, resumes || precommit_deopt(inst) ? Use::Sparse : Use::Full);
         }
     }
 
-    if (std::none_of(uses.begin(), uses.end(), [](Use use) { return use == Use::DeoptOnly; })) return 0;
-    std::map<std::uint32_t, FrameLiveness> liveness_cache;
-    const auto liveness_of = [&](std::uint32_t fn) -> const FrameLiveness& {
-        auto it = liveness_cache.find(fn);
-        if (it == liveness_cache.end()) it = liveness_cache.emplace(fn, FrameLiveness(image, fn)).first;
-        return it->second;
-    };
+    if (std::none_of(uses.begin(), uses.end(), [](Use use) { return use == Use::Sparse; })) return 0;
     std::size_t pruned = 0;
     for (std::size_t i = 0; i < function.states.size(); ++i) {
         auto& frame = function.states[i];
-        if (uses[i] != Use::DeoptOnly || frame.function >= image.functions.size()) continue;
+        if (uses[i] != Use::Sparse || frame.function >= image.functions.size()) continue;
         const auto& live = liveness_of(frame.function);
         for (std::uint32_t slot = 0; slot < frame.slots.size(); ++slot) {
             auto& value = frame.slots[slot];
             if (value.kind == StateSlot::Kind::Unchanged || value.kind == StateSlot::Kind::Dead) continue;
             if (!live.dead_scalar(frame.block, slot)) continue;
+            if (!std::ranges::all_of(exits[i], [&](const auto* exit) { return live.dead_after(*exit, slot); })) continue;
             // For a caller frame suspended at an inlined call, execution resumes
             // at each child's return_block (with its return_slot written on return),
             // NOT at frame.block's pre-call assignments. Require the slot to also
-            // be dead at every child's return continuation.
+            // be dead at every child's return continuation. A callee that can
+            // show the frame shows the slots the call's own step assigned.
             bool dead_at_returns = true;
             for (const auto child_id : children[i]) {
                 const auto& child = function.states[child_id];
-                if (child.function >= image.functions.size()) {
+                if (live.observed_in(child.function)) {
                     dead_at_returns = false;
                     break;
                 }

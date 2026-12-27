@@ -1288,7 +1288,12 @@ bool wait_for(int descriptor, short events, std::chrono::milliseconds time) {
     }
 }
 
-[[gnu::noinline]] std::thread::id this_thread() { return std::this_thread::get_id(); }
+// glibc declares pthread_self() constant, so Clang may use the answer of one
+// call for the next, also across a wait. The empty statement forbids it.
+[[gnu::noinline]] std::thread::id this_thread() {
+    __asm__ volatile("" ::: "memory");
+    return std::this_thread::get_id();
+}
 
 // Many requests wait, each for a descriptor or for another, while one thread
 // serves them and the rest.

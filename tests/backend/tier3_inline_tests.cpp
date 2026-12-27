@@ -947,6 +947,8 @@ NEURA_TEST(tier3, the_leaf_path_of_a_branching_recursion_runs_in_its_caller) {
         bool traps;
     };
     for (const auto& c : std::vector<Case>{{{"grow", "4"}, "grow_tree", "grow_tree", 2, false},
+                                           {{"staggered", "8"}, "staggered", "staggered", 2, false},
+                                           {{"variable", "5"}, "variable_step", "variable_step", 2, false},
                                            {{"visit", "5"}, "visit_levels", "visit_levels", 2, false},
                                            {{"climb", "5"}, "climb_down", "climb_down", 2, true},
                                            {{"roots", "4"}, "roots", "roots", 2, false},
@@ -970,10 +972,22 @@ NEURA_TEST(tier3, the_leaf_path_of_a_branching_recursion_runs_in_its_caller) {
             check_equal(static_cast<std::size_t>(std::ranges::count_if(ir->insts, [&](const t3::Inst& in) {
                             return in.op == t3::Op::Call && in.imm == callee;
                         })), std::max<std::size_t>(c.sites, 1), label + ": each call remains for the other arguments");
-            check_equal(ir->max_inline_depth, label == "grow" || label == "share" ? 2U : c.sites != 0 ? 1U : 0U,
-                        label + ": one level of the callee");
+            const bool parent = label == "grow" || label == "staggered";
+            check_equal(ir->pass_counts.contains("inline.leaf_parent"), parent, label + ": a proven parent of leaves");
+            const auto depth = parent ? 3U : label == "share" || label == "variable" ? 2U : c.sites != 0 ? 1U : 0U;
+            check_equal(ir->max_inline_depth, depth, label + ": depth of the inlined leaf path");
             check_equal(ir->class_tested_dispatches > 0, label == "share", label + ": a method behind a class test");
             check(t3::verify(image, *ir).empty(), label + ": the IR verifies");
+        }
+        if (label == "grow" || label == "staggered") {
+            for (std::uint64_t cells = 1; cells <= reference.result.peak_heap_cells + 1; cells += 3) {
+                compare_with_tier_0(image, cache, label + " with " + std::to_string(cells) + " cells", c.arguments,
+                                    [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
+            }
+            for (std::uint64_t handles = 1; handles <= 160; handles += 3) {
+                compare_with_tier_0(image, cache, label + " with " + std::to_string(handles) + " handles", c.arguments,
+                                    [&](nvm::RunLimits& limits) { limits.max_handles = handles; });
+            }
         }
         for (std::uint32_t frames = 1; frames <= 14; ++frames) {
             compare_with_tier_0(image, cache, label + " with " + std::to_string(frames) + " frames", c.arguments,

@@ -173,6 +173,10 @@ struct LeafPath {
     std::uint32_t test = none;
     bool side = false;
     Size size;
+    // A second choice that also covers a parent whose children all
+    // take the leaf path. Its caller tests the wider bound in place of 0.
+    std::shared_ptr<const LeafPath> parent;
+    std::uint32_t bound = 0;
 };
 
 struct PreparedCallee {
@@ -359,6 +363,14 @@ private:
                 if (!branching || call.imm != f.function) continue;
                 auto leaf = leaf_path(static_cast<std::uint32_t>(call.imm), chain);
                 if (!leaf || !compatible(f, site, *leaf->ir)) continue;
+                if (const auto& parent = leaf->parent; parent && compatible(f, site, *parent->ir)) {
+                    const Growth growth{0, clone_cost(f, site, *parent->ir)};
+                    if (room(parent->size, growth)) {
+                        grow(parent->size, growth);
+                        plan.leaf_paths.emplace_back(b, *parent);
+                        continue;
+                    }
+                }
                 const Growth growth{0, clone_cost(f, site, *leaf->ir)};
                 if (!room(leaf->size, growth)) continue;
                 grow(leaf->size, growth);
@@ -640,6 +652,84 @@ private:
         return op == Op::Call || op == Op::Helper || op == Op::Leave || op == Op::WriteBack;
     }
 
+    // A constructor that branches on a signed parameter x > 0 can inline
+    // one more level when every self-call passes x - d with a positive
+    // constant d. For x <= 0 there is no call. For 0 < x <= min(d), every
+    // child receives a nonpositive argument, even for wrapping subtraction.
+    // The real arithmetic, its checks and the original branch still run.
+    struct Children {
+        std::uint32_t bound = 0x7fffffff;
+        std::vector<std::uint32_t> sites;
+    };
+    std::optional<Children> leaf_children(const Function& g, const LeafPath& leaf) const {
+        if (leaf.side || task_variant(variant_) || g.inline_kernels || g.max_inline_depth + 2 > max_depth)
+            return std::nullopt;
+        const auto& test = g.insts[leaf.test];
+        if (test.op != Op::Lift || test.lifted.op != lift::Opcode::Greater ||
+            !test.lifted.is_signed || test.lifted.width != 32) return std::nullopt;
+        if (std::ranges::none_of(g.insts, [](const Inst& in) { return in.op == Op::AllocObject; }))
+            return std::nullopt;
+        const auto source = [&](std::uint32_t id) {
+            for (unsigned n = 0; n < 12 && id != none; ++n) {
+                const auto& in = g.insts[id];
+                if (in.op != Op::Phi || in.count != 1) return id;
+                id = g.extras[in.extra];
+            }
+            return none;
+        };
+        const auto arg = source(test.operands[0]), zero = source(test.operands[1]);
+        if (arg == none || g.insts[arg].op != Op::EntryLoad || g.insts[arg].type.width != 32 ||
+            zero == none || g.insts[zero].op != Op::Const || g.insts[zero].imm != 0) return std::nullopt;
+        const auto slot = g.insts[arg].imm;
+        Children children;
+        for (std::uint32_t b = 0; b < g.blocks.size(); ++b) {
+            bool has_call = false;
+            const auto site = call_site(g, b, &has_call);
+            if (!has_call) continue;
+            if (!site || children.sites.size() >= 4) return std::nullopt;
+            const auto& call = g.insts[site->call];
+            if (call.imm != g.function || slot >= call.count) return std::nullopt;
+            const auto next = source(g.extras[call.extra + slot]);
+            if (next == none) return std::nullopt;
+            const auto& update = g.insts[next];
+            if (update.op != Op::Lift || update.lifted.width != 32 || source(update.operands[0]) != arg)
+                return std::nullopt;
+            const auto by = source(update.operands[1]);
+            if (by == none || g.insts[by].op != Op::Const) return std::nullopt;
+            auto d = static_cast<std::uint32_t>(g.insts[by].imm);
+            if (update.lifted.op == lift::Opcode::AddWrapping) d = 0U - d;
+            else if (update.lifted.op != lift::Opcode::Subtract &&
+                     update.lifted.op != lift::Opcode::SubtractWrapping) return std::nullopt;
+            if (!d || d > 0x7fffffff) return std::nullopt;
+            children.bound = std::min(children.bound, d);
+            children.sites.push_back(b);
+        }
+        if (children.sites.size() < 2) return std::nullopt;
+        return children;
+    }
+
+    // Use the same splice as an ordinary inlined call. Keep the single
+    // leaf as a fallback when the additional paths would exceed a limit.
+    void parent_of_leaves(Function& g, const Children& children, Size cost, LeafPath& leaf) {
+        cost.ops += children.sites.size() * leaf.size.ops;
+        if (cost.ops > max_callee_ops) return;
+        for (const auto b : children.sites) {
+            const auto site = call_site(g, b);
+            if (!site || !compatible(g, *site, *leaf.ir)) return;
+            cost.extended += clone_cost(g, *site, *leaf.ir);
+            if (cost.extended > max_extended_caller_cost) return;
+            splice(g, *site, *leaf.ir);
+        }
+        cost.blocks = g.blocks.size();
+        if (inlining_refusal(g, cost)) return;
+        auto parent = std::make_shared<LeafPath>();
+        parent->test = leaf.test;
+        parent->bound = children.bound;
+        parent->size = cost;
+        parent->ir = std::make_shared<const Function>(std::move(g));
+        leaf.parent = std::move(parent);
+    }
+
     // The leaf path of a function that calls itself: from the entry the code
     // runs straight to a branch on a test of the arguments, one side of which
     // returns without a frame.
@@ -661,7 +751,7 @@ private:
         if (!built.program) return std::nullopt;
         auto& g = built.program->ir;
         restrict_to_function_entry(g);
-        inline_into(g, chain, 1, base);
+        const auto own = inline_into(g, chain, 1, base);
         detail::remove_unreachable(g);
         detail::compact(g);
 
@@ -689,6 +779,9 @@ private:
         const bool on_false = returns_without_a_frame(g, g.blocks[b].succs[1]);
         if (on_true == on_false) return std::nullopt;
         leaf.side = on_true;
+        const auto children = leaf_children(g, leaf);
+        std::optional<Function> parent;
+        if (children) parent = g;
         // The branch becomes a jump to that side. The other is unreachable
         // then: it leads to a frame, and that side to none.
         const auto kept = g.blocks[b].succs[on_true ? 0 : 1];
@@ -702,6 +795,7 @@ private:
         if (g.blocks.size() > max_dispatch_blocks) return std::nullopt;
         leaf.size = {g.blocks.size(), std::min<std::uint64_t>(base.ops, g.insts.size())};
         leaf.ir = std::make_shared<const Function>(std::move(g));
+        if (children) parent_of_leaves(*parent, *children, own, leaf);
         found->second = std::move(leaf);
         return found->second;
     }
@@ -892,6 +986,14 @@ private:
                 for (auto& operand : in.operands) {
                     if (operand != none) operand = at_call(operand);
                 }
+                if (id == leaf.test && leaf.bound) {
+                    Inst bound;
+                    bound.op = Op::Const;
+                    bound.type = integer(32);
+                    bound.imm = leaf.bound;
+                    in.operands[1] = make(bound);
+                    insts.push_back(in.operands[1]);
+                }
                 in.guard = none;
                 value = make(std::move(in));
                 insts.push_back(value);
@@ -923,6 +1025,7 @@ private:
             ++f.insts[id].count;
         }
         ++f.pass_counts["inline.leaf_path"];
+        if (leaf.bound) ++f.pass_counts["inline.leaf_parent"];
     }
 
     // Copies `g` into `f` in place of the call at `site`. Returns the block

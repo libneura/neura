@@ -301,6 +301,39 @@ NEURA_TEST(tier3_tasks, a_task_cannot_take_an_integer_as_a_boolean) {
     }
 }
 
+// Even with the right type and the last value still in the task record,
+// a second Take must trap until the task receives another value.
+NEURA_TEST(tier3_tasks, a_scalar_receipt_can_be_taken_only_once) {
+    auto image = native_tasks(environment);
+    bool changed = false;
+    for (auto& function : image.functions) {
+        const auto count = function.blocks.size();
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& block = function.blocks[i];
+            if (block.exits.size() != 1) continue;
+            const auto& exit = block.exits.front();
+            if (exit.kind != nvr::ExitKind::Scheduler || exit.scheduler != nvr::SchedulerOp::Take ||
+                image.types[function.frame_types.at(exit.result_slot)].kind != nvr::TypeKind::Signed) continue;
+            auto again = block;
+            function.blocks[i].exits.front().resume = static_cast<std::uint32_t>(function.blocks.size());
+            function.blocks.push_back(std::move(again));
+            changed = true;
+        }
+    }
+    check(changed, "the channel has an integer receipt");
+    const auto edited = nvr::load(nvr::encode(image));
+    Subject subject{edited, {"buffered"}, "taking a receipt twice"};
+    for (const auto quantum : {1ULL, 7ULL, 1'024ULL}) {
+        const auto run = subject.compare("with quantum " + std::to_string(quantum), [quantum](nvm::RunLimits& limits) {
+            limits.observer = nullptr;
+            limits.task_quantum = quantum;
+        });
+        const auto reason = describe_trap(run.captured.result, edited);
+        check(reason.find("no received value of the slot's type to take") != std::string::npos,
+              "only the first Take succeeds: " + reason);
+    }
+}
+
 NEURA_TEST(tier3_tasks, buffered_channel_operations_charge_each_message_before_committing) {
     const auto image = native_tasks(environment);
     Subject buffered{image, {"buffered"}, "a task filling and draining its own channel"};

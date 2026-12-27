@@ -55,6 +55,7 @@ with tempfile.TemporaryDirectory() as directory:
         ("recurrence-dependent", ["0"], None),
         ("recursive-read", ["300"], b"read-only recursion"),
         ("recursive-inputs", [], b"read-only recursion"),
+        ("recursive-fields", [], b"read-only recursion"),
         ("recursive-write", [], None),
     ):
         image = build(name)
@@ -66,13 +67,15 @@ with tempfile.TemporaryDirectory() as directory:
             for marker in (b"scalar suffix table", b"read-only recursion"):
                 if (marker in dump) != (feature == marker):
                     raise AssertionError((name, marker, feature))
+            if (b"read-only reuse" in dump) != (name == "recursive-fields"):
+                raise AssertionError((name, "read-only reuse"))
         if name == "recurrence":
             compare(image, ["1"], trap=b"arithmetic")
         if name == "recursive-read":
             compare(image, ["-1"], trap=b"arithmetic")
             for frames in (25, 255, 256, 257):
                 compare(image, args, ["--max-frames", str(frames)])
-        if name == "recursive-inputs":
+        if name in ("recursive-inputs", "recursive-fields"):
             compare(image, ["overflow"], trap=b"arithmetic")
             compare(image, args, ["--max-frames", "30"])
 

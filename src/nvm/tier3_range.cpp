@@ -1160,7 +1160,11 @@ Round eliminate(Function& f, const Cfg& cfg, const Analysis& analysis, Counts& c
     if (repl.any() || std::any_of(gone.begin(), gone.end(), [](std::uint8_t g) { return g != 0; })) {
         for (auto& in : f.insts) {
             if (bounds_access(in) && in.guard != none && gone[in.guard]) {
-                in.guard = none;
+                // The proof is about the length the check compared, which
+                // the access names from here on (forget_lengths).
+                auto length = f.insts[in.guard].operands[1];
+                if (f.insts[length].op == Op::Lift && f.insts[length].lifted.op == lift::Opcode::Divide) length = f.insts[length].operands[0];
+                in.guard = f.insts[length].op == Op::LoadLength ? length : none;
                 in.flags |= BoundsProven;
             }
         }

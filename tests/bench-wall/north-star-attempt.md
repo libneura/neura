@@ -72,3 +72,35 @@ interaction latency, long tasks, retained state and transferred bytes
 separate. Run the production Preact comparison on the same host. It is
 one reference for the row workload. A throttled desktop process cannot
 establish mobile parity.
+
+## Optional Linux profile-guided runtime
+
+With a Release SDK from this checkout in `build`, run the following
+from the repository root. Use GCC with `gcov`, GNU ld, CMake, Ninja,
+Python 3 and a new output path without spaces. Pass `--sqlite /path/to/archive.zip`
+to reuse a local SQLite amalgamation archive. Both stages use a
+separate runtime-only build with the same source and object paths.
+
+```sh
+OUT=$(mktemp -d)/runtime
+python3 -B tests/bench-wall/profile-runtime.py --sdk build --jobs 2 "$OUT"
+cat "$OUT/training.json"
+```
+
+The first stage collects GCC counters with atomic updates. Each fixed
+program runs 14 times in one process at a separate training size.
+W1 and W4 each receive 49,152 checked requests over two connections to
+the loopback server. Their input numbers start at 2³⁰. The training
+executables wrap `_Exit` to flush counters after the server drains.
+The second stage recompiles with profile use, correction and partial
+training. GCC can report missing profiles for unexercised translation
+units. The script requires counters for execution, code generation and
+the HTTP server. It compares fixed outputs, step counts and peak heap
+cells against the SDK, and checks 1,024 fresh responses on each route
+before writing the manifest.
+
+Use `$OUT/build` as the runtime directory for the peer runner. Keep
+the training and validation runs out of the timing samples. Report
+this build separately from an ordinary Release build and include the
+manifest with the measurements. The profile optimizes the C++ runtime.
+The in-process JIT still compiles each program as it runs.

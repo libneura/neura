@@ -895,6 +895,7 @@ jobs:
           -DNEURA_STATIC_LAUNCHER=OFF
           -DNEURA_STATIC_DISPATCHER=OFF
           -DNEURA_TEST_TIMEOUT_SCALE=6
+          -DNEURA_HEAP_ANNOTATE_LISTS=ON
           "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
           "-DCMAKE_C_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
           "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined"

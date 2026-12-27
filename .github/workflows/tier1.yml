@@ -920,11 +920,11 @@ jobs:
           ulimit -s 1048576
           ctest --test-dir build --parallel "$(nproc)" --no-tests=error \
             --output-on-failure --output-junit ctest-junit.xml \
-            -R "^(backend-host|backend-tier3-check|concurrency-schedules|concurrency-tiers-schedules|concurrency-monitors|concurrency-tiers-monitors|pointer-qualification|pointer-unused-import|backend-vm|backend-heap|backend-format|service-isolation|backend-concurrency)$"
+            -R "^(backend-host|backend-tier3-check|concurrency-schedules|concurrency-tiers-schedules|concurrency-monitors|concurrency-tiers-monitors|pointer-qualification|pointer-unused-import|backend-vm|backend-heap|backend-heap-atomic-pointer|backend-heap-semantic-limit|backend-heap-soft-window|backend-format|service-isolation|backend-concurrency)$"
 
       - name: Require every selected test to have run
         if: ${{ !cancelled() }}
-        run: python3 scripts/check-test-report.py build/ctest-junit.xml --minimum 13
+        run: python3 scripts/check-test-report.py build/ctest-junit.xml --minimum 16
 
       - name: Upload the test report
         if: ${{ !cancelled() }}

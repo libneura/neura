@@ -38,6 +38,9 @@ backend-generation-vmclock-short-read
 backend-generation-vmclock-unknown-version
 backend-generics
 backend-heap
+backend-heap-atomic-pointer
+backend-heap-semantic-limit
+backend-heap-soft-window
 backend-host
 backend-http-hpack-internal
 backend-install

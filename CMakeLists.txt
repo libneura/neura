@@ -4547,9 +4547,21 @@ if(BUILD_TESTING AND NEURA_SDK)
         # run on fewer targets" in docs/ContinuousIntegration.md.
         list(REMOVE_ITEM backend_suites host)
     endif()
+    # These tests of the heap suite search for the smallest heap a program completes in and take most of the
+    # suite's time, so each is an entry of its own and backend-heap runs every other test.
+    set(heap_soft_window_test the_soft_window_changes_how_often_the_collector_runs_and_nothing_else)
+    set(heap_semantic_limit_test semantic_heap_limit_holds_with_soft_eviction)
+    set(heap_atomic_pointer_test atomic_pointer_sequences_survive_collections)
+    set(backend_heap_arguments)
+    foreach(entry IN ITEMS soft_window semantic_limit atomic_pointer)
+        string(REPLACE "_" "-" entry_name "${entry}")
+        add_test(NAME backend-heap-${entry_name} COMMAND neura_backend_tests heap
+            "${CMAKE_CURRENT_SOURCE_DIR}" ${heap_${entry}_test})
+        list(APPEND backend_heap_arguments "-${heap_${entry}_test}")
+    endforeach()
     foreach(suite IN LISTS backend_suites)
         add_test(NAME backend-${suite}
-            COMMAND neura_backend_tests ${suite} "${CMAKE_CURRENT_SOURCE_DIR}")
+            COMMAND neura_backend_tests ${suite} "${CMAKE_CURRENT_SOURCE_DIR}" ${backend_${suite}_arguments})
     endforeach()
     # Every command that accepts NeuraIR refuses a forged body (docs/Project.md,
     # NeuraIR and optimization); the forges come from neura_backend_tests.
@@ -5430,6 +5442,9 @@ if(BUILD_TESTING)
     # split area's parts share its cost by their step counts, and the three
     # parts of the former stdlib-crypto-pqc-slh-dsa-sign-shake-small by
     # SHAKE-128s's measured share of its steps and an estimate for the others.
+    # pointer-qualification to backend-heap-semantic-limit are the long tests
+    # of Tier 1's sanitizer core: their seconds are from a Release build on
+    # another machine, and only their order matters.
     set(neura_test_costs
         stdlib-crypto-pqc 300 stdlib-crypto-pqc-slh-dsa-sign-shake-192s 170
         stdlib-crypto-pqc-slh-dsa-sign-shake-256s 155 stdlib-crypto-pqc-slh-dsa-sign-shake-128s 75
@@ -5438,6 +5453,9 @@ if(BUILD_TESTING)
         stdlib-crypto-asymmetric-rsa 150 stdlib-crypto-asymmetric-ecdsa 130 stdlib-crypto-asymmetric-hpke-p 110
         stdlib-crypto-asymmetric 70 app-ui-reconcile 450 stdlib-character-names 230 stdlib-character-exhaustive 160
         backend-tier3 380
+        pointer-qualification 100 backend-heap-atomic-pointer 45 backend-concurrency 44
+        backend-heap-soft-window 43 concurrency-tiers-monitors 41
+        backend-heap-semantic-limit 30
         program-fuzz 370 lifecycle-update 360 decompiler-lift 350 stdlib-crypto-pki 330
         expressions-equivalence 300 stdlib-crypto-advanced-oprf-suites 110 stdlib-crypto-advanced 90
         lift-corpus 260 stdlib-crypto-token 250

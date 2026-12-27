@@ -632,6 +632,22 @@ std::set<std::string> copying_functions(const nvr::Image& image, nvm::TierCache&
     return found;
 }
 
+NEURA_TEST(tier3, text_equality_compares_every_byte_including_partial_words) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "text-equality.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        const auto reference = same_as_tier_0(image, cache, "text equality", {}, [](nvm::RunLimits& limits) {
+            limits.soft_heap_window = 16'384;
+        });
+        check(reference.result.completed, "all text comparisons agree with the expected result");
+        if (!machine_code_runs() || heap_mode != nvm::TierOptions::Tier3::Native ||
+            nvm::tier_check_enabled() || nvm::tier_shadow_enabled()) return;
+        std::size_t comparisons = 0;
+        for (const auto* ir : native_functions(image, cache)) comparisons += count_ops(*ir, t3::Op::TextEqual);
+        check(comparisons && cache.statistics().native.entered, "text equality runs in native code");
+    });
+}
+
 // tests/backend/tier3/copy-loops.nra: every length and start of a run, the
 // builder's loops, the four-byte loop of a join, loops that trap in a turn,
 // and loops that are no copy loops. The heaps are tier 0's word for word,

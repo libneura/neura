@@ -484,6 +484,10 @@ private:
             extends_program |= callee->size.extended != 0;
             chosen.emplace_back(*site, *callee);
         }
+        // When every listed tag has been seen, the dispatch itself is
+        // the whole set of tests, including the original fallback. Keeping
+        // one edge per arm also lets a later dispatch use the selected tag.
+        if (tests.size() == table.exits.size()) tests.clear();
         // A dispatch is accepted as a group. If an extension enables one
         // arm, charge the whole group and its additional class tests.
         Growth growth;

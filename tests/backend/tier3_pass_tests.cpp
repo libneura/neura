@@ -3784,6 +3784,55 @@ NEURA_TEST(tier3, a_path_that_decided_a_branch_gets_a_copy_of_the_block_that_mak
     check(!d3::thread_branches(ir.f, ir.counts), "nothing is left to send on");
 }
 
+NEURA_TEST(tier3, dispatch_threading_requires_the_same_word_and_an_unambiguous_incoming_tag) {
+    for (const auto mode : {"unique", "shared", "other", "effect"}) {
+        const std::string label = mode;
+        Ir ir;
+        const auto head = ir.block(1);
+        const auto left = ir.block(2);
+        const auto right = ir.block(3);
+        const auto join = ir.block(4);
+        const auto yes = ir.block(5);
+        const auto no = ir.block(6);
+        const auto entry = ir.entry(1, head);
+        // The fallback can carry an arbitrary tag, including 19. A
+        // shared arm (3 or 8) also leaves the second dispatch undecided.
+        ir.f.dispatch_tables.push_back({{{3, 0}}, 1});
+        if (label == "shared") ir.f.dispatch_tables.front().exits.emplace_back(8, 0);
+        ir.f.dispatch_tables.push_back({{{3, 1}, {8, 0}, {19, 1}}, 0});
+        t3::Inst dispatch;
+        dispatch.op = t3::Op::Dispatch;
+        dispatch.operands[0] = entry.slot[0];
+        dispatch.imm = 0;
+        ir.add(head, dispatch);
+        ir.link(head, left);
+        ir.link(head, right);
+        const auto first = ir.konst(left, 4, 32);
+        const auto second = ir.konst(right, 5, 32);
+        ir.jump(left, join);
+        ir.jump(right, join);
+        const auto merged = ir.phi(join, 32, 2);
+        ir.set_phi(merged, 0, first);
+        ir.set_phi(merged, 1, second);
+        if (label == "effect") ir.effect(join, t3::Op::WriteBack, ir.state(4, entry.counter), entry.counter);
+        dispatch.imm = 1;
+        if (label == "other") dispatch.operands[0] = entry.slot[1];
+        ir.add(join, dispatch);
+        ir.link(join, yes);
+        ir.link(join, no);
+        for (const auto exit : {yes, no})
+            ir.deopt(exit, entry.counter, ir.state(ir.f.blocks[exit].origin_block, entry.counter, {{0, merged}}));
+        ir.finish();
+        ir.expect_valid(label + " before");
+        check_equal(d3::thread_branches(ir.f, ir.counts), label == "unique", label + " thread only a known tag");
+        d3::simplify(ir.f, ir.counts);
+        ir.finish();
+        ir.expect_valid(label + " after");
+        check_equal(ir.count_of("fold.dispatch"), std::uint64_t{label == "unique"}, label + " folded tags");
+        check_equal(ir.all_of(t3::Op::Dispatch).size(), std::size_t{2}, label + " retain the fallback dispatch");
+    }
+}
+
 NEURA_TEST(tier3, a_join_with_an_effect_or_without_a_decided_path_keeps_every_path) {
     Both effect(true);
     check(!d3::thread_branches(effect.ir.f, effect.ir.counts), "an effect is not copied");

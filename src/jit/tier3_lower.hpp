@@ -224,6 +224,19 @@ bool constant_divisor(const lift::Instruction& in, std::uint64_t value);
 // The arity of a lifted instruction (0, 1 or 2).
 unsigned lift_arity(const lift::Instruction& in);
 
+// The signed CVTSI2S operand width for FloatFromInteger, or zero if
+// conversion needs a temporary. A narrower input leaves the sign bit
+// clear. A wider one must keep its high bits, as in lift::evaluate.
+inline unsigned direct_integer_width(const lift::Instruction& in, const Step& step) {
+    if (in.is_signed) {
+        if (in.width == 32 && step.a_width <= 32) return 32;
+        if (in.width == 64 || step.a_width < in.width) return 64;
+    } else if (step.a_width < 64) {
+        return 64;
+    }
+    return 0;
+}
+
 // Whether a 64-bit operation can take `value` as a sign-extended 32-bit
 // immediate.
 inline bool simm32(std::uint64_t value) {

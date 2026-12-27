@@ -2725,7 +2725,7 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
         case Opcode::FloatFromInteger:
             if (!hardware_float(in.to_format) || w == 0 || w > 64) return evaluate();
             shape.def_xmm = true;
-            shape.temps = 1;
+            if (!direct_integer_width(in, step)) shape.temps = 1;
             return shape;
         case Opcode::FloatToInteger:
             if (!hardware_float(in.format) || in.to_width == 0 || in.to_width > 64) return evaluate();

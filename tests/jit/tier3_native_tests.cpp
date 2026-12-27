@@ -636,6 +636,14 @@ NEURA_TEST(jit, tier_3_float_operations_match_evaluate_bit_for_bit) {
                 in.is_signed = is_signed;
                 in.to_format = format;
                 sweep(in, {}, tally, "float from integer " + std::to_string(w));
+                // A narrower source can have its own top bit set while
+                // the sign bit of the conversion is clear.
+                if (w == 1) continue;
+                const auto compiled = compile(lift_function(in, w - 1, 0, false, 0));
+                check(compiled.program != nullptr, "narrow float source compiles: " + compiled.failure);
+                for (const auto a : boundary_values(w - 1, false)) {
+                    compare_case(*compiled.program, in, a, 0, false, tally, "narrow source for " + std::to_string(w));
+                }
             }
         }
     }

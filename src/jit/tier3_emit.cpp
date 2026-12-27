@@ -5783,9 +5783,14 @@ private:
             const bool to_dbl = in.to_format == lift::FloatType::Binary64;
             const auto to = to_dbl ? Prec::dbl : Prec::single;
             const auto d = xmm(ia.defs.at(0));
-            const auto t = Gpr{ia.temps_gpr.at(0)};
-            a_.mov(S64, t, gpr(ia.uses.at(0)));
             a_.xorpd(d, d);
+            const auto input = gpr(ia.uses.at(0));
+            if (const auto width = direct_integer_width(in, step)) {
+                a_.cvtsi2s(to, d, width == 32 ? S32 : S64, input);
+                return;
+            }
+            const auto t = Gpr{ia.temps_gpr.at(0)};
+            a_.mov(S64, t, input);
             if (in.is_signed) {
                 sign_extend(t, in.width, step.a_width <= in.width);
                 a_.cvtsi2s(to, d, S64, t);

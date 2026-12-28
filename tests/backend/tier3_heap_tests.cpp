@@ -2978,6 +2978,7 @@ NEURA_TEST(tier3, a_conditional_append_can_skip_a_missing_destination_or_trap_at
         nvm::TierCache cache(image, heap_options());
         // Let the caller see the method after its program settles.
         same_as_tier_0(image, cache, "first conditional append", {});
+        native_functions(image, cache);  // forms the method's program
         const auto ready = same_as_tier_0(image, cache, "conditional append", {});
         check_equal(ready.output, std::string("31200\n400\n"), "the appends reached the destination");
         bool guarded = false;

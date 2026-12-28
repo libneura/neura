@@ -91,6 +91,10 @@ with tempfile.TemporaryDirectory() as directory:
         if name in ("byte-reduction-dependent", "byte-reduction-history"):
             for length in (9, 10, 17, 25):
                 compare(image, [(ALPHABET * 2)[:length]])
+        if name == "byte-search-dependent":
+            for length in (32, 46, 47, 61):
+                compare(image, [(ALPHABET * 3)[:length]])
+                compare(image, [(ALPHABET * 3)[:length] + ":"])
         if name == "byte-search":
             for length in (0, 1, 15, 16, 30, 31, 32, 33, 45, 63, 1024):
                 compare(image, ["x" * length])

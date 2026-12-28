@@ -111,7 +111,8 @@ struct Phi {
 // predecessors, and they come first. The allocator rejects a function with a
 // critical edge (from a block with several successors to a block with several
 // predecessors), an irreducible loop or a block no entry reaches. It finds the
-// loops itself, so it reads neither `loop_depth` nor `cold`.
+// loops itself, so it reads neither `loop_depth` nor `cold`: the depth is for
+// listings and measurements.
 struct Block {
     std::vector<Phi> phis;
     std::vector<Inst> insts;

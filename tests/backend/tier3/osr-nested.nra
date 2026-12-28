@@ -1,0 +1,59 @@
+// Loops in loops that a run enters in the middle of the innermost one. The
+// list each reads is the same in every turn. The arguments are the rounds of
+// `walk`, the index that its last read uses, the rounds of `reach` and the
+// elements that its first round reads.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let OsrNested = module:program.Entry (
+    const Size: int = 32;
+
+    // The inner loop's index is computed, so its check stays in the loop.
+    let walk = func(items: List<int>, rounds: int, last_index: int) -> int {
+        let state = 1;
+        let total = 0;
+        for (let round = 0; round < rounds; round += 1) {
+            for (let row = 0; row < 4; row += 1) {
+                for (let i = 0; i < Size; i += 1) {
+                    state = (state * 5 + 3) & 31;
+                    total = (total + items[state]) & 1048575;
+                }
+                total += row;
+            }
+            state = (state + round) & 31;
+        }
+        return total + items[last_index];
+    };
+
+    // Every 64 rounds the rounds read one element more, at last one that the
+    // list does not have.
+    let reach = func(items: List<int>, rounds: int, first: int) -> int {
+        let count = first;
+        let total = 0;
+        for (let round = 0; round < rounds; round += 1) {
+            for (let i = 0; i < count; i += 1) {
+                total = (total * 3 + items[i]) & 1048575;
+            }
+            if (round % 64 == 63) {
+                count += 1;
+            }
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last rounds = result.value_or<int32>(int32s.parse(args[0]), 0);
+        last index = result.value_or<int32>(int32s.parse(args[1]), 0);
+        last reaches = result.value_or<int32>(int32s.parse(args[2]), 0);
+        last first = result.value_or<int32>(int32s.parse(args[3]), 0);
+        last items: List<int> = new;
+        for (let i = 0; i < Size; i += 1) {
+            items.append(i * 7 % 13);
+        }
+        console.println("{}", walk(items, rounds, index));
+        console.println("{}", reach(items, reaches, first));
+        return program.ExitCode.Ok;
+    };
+);

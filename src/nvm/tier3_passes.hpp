@@ -228,6 +228,10 @@ std::uint32_t head_state(const Function& f, const Loop& loop);
 // Gives `loop` a preheader on its non-back-edge predecessors and returns it.
 // The header's phis take their entry operands from phis of the preheader.
 std::uint32_t make_preheader(Function& f, const Loop& loop);
+// For a graph that is to keep only `entry`, the head of a loop inside others:
+// gives the head a block that takes the entry and the edges from the loops
+// around it, and is their head. Returns whether there was such an entry.
+bool separate_entered_loop(Function& f, std::uint32_t entry);
 // A copy of the header's entry state, in the preheader: the header's phis
 // replaced by what the preheader gives them.
 std::uint32_t preheader_state(Function& f, const Loop& loop, std::uint32_t preheader);

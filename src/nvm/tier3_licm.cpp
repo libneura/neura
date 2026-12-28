@@ -161,6 +161,54 @@ std::uint32_t make_preheader(Function& f, const Loop& loop) {
     return p;
 }
 
+// With the one entry the head would dominate the loops around its own, and
+// they would be one loop to the passes, which could move nothing out of the
+// inner one.
+//
+// An edge is the inner loop's own when a run from the function's start can
+// reach it only through the head. A start that does not reach the loop (an
+// operation the program does not follow stands before it) tells no edge from
+// another, and the graph stays as it is. The other entries cannot stand in for
+// the start: one inside the inner loop reaches the loop's own edge as well.
+//
+// The new block starts no image block and has no checkpoint, so the loops
+// around the inner one get nothing that needs a state at their head. Of two
+// loops around it with heads of their own, the outer one then lies inside the
+// loop of the new block, which is right for the edges but counts its blocks
+// one level too deep in Code::cost.
+bool separate_entered_loop(Function& f, std::uint32_t entry) {
+    const auto& stub = f.blocks[f.entries[entry].ir_block];
+    if (entry == 0 || stub.succs.size() != 1) return false;
+    const auto head = stub.succs.front();
+    const auto reached = [&](std::vector<std::uint32_t> work) {
+        std::vector<std::uint8_t> seen(f.blocks.size(), 0);
+        while (!work.empty()) {
+            const auto b = work.back();
+            work.pop_back();
+            if (b == head || seen[b]) continue;
+            seen[b] = 1;
+            work.insert(work.end(), f.blocks[b].succs.begin(), f.blocks[b].succs.end());
+        }
+        return seen;
+    };
+    const auto before = reached({f.entries.front().ir_block});
+    const auto after = reached(f.blocks[head].succs);
+    Loop loop;
+    loop.header = head;
+    loop.in_body.assign(f.blocks.size(), 0);
+    bool own = false;
+    bool around = false;
+    for (const auto p : f.blocks[head].preds) {
+        if (p != head && !after[p]) continue;
+        const bool inside = p == head || !before[p];
+        (inside ? own : around) = true;
+        loop.in_body[p] = inside;
+    }
+    if (!own || !around) return false;
+    make_preheader(f, loop);
+    return true;
+}
+
 std::uint32_t entry_operand(const Function& f, const Loop& loop, std::uint32_t phi) {
     const auto& header = f.blocks[loop.header];
     for (std::uint32_t k = 0; k < header.preds.size(); ++k) {

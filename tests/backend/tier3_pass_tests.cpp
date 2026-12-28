@@ -2916,6 +2916,116 @@ NEURA_TEST(tier3, an_inverted_search_computes_what_only_its_turns_read_behind_it
     }
 }
 
+// The same search, where an op behind the loop reads one of the values, or a
+// phi at the exit reads one over the edge from the first test: that value has
+// to be there when the loop makes no turn, so it stays in front.
+NEURA_TEST(tier3, an_inverted_search_keeps_in_front_what_an_op_or_a_phi_behind_it_reads) {
+    for (const bool phi : {false, true}) {
+        const std::string what = phi ? "read by a phi" : "read by an op";
+        std::uint32_t sinks = 0, kept = 0, reader = 0;
+        LoopOptions options;
+        options.bound = false;
+        options.middle_entry = false;
+        auto l = counted_loop(options, [&](Loop& loop) {
+            auto& ir = loop.ir;
+            auto& before = ir.f.blocks[loop.pre].insts;
+            const auto jump = before.back();
+            before.pop_back();
+            kept = ir.lift(loop.pre, Opcode::BitXor, false, loop.first.slot[1], ir.konst(loop.pre, 5));
+            sinks = ir.lift(loop.pre, Opcode::BitXor, false, loop.first.slot[1], ir.konst(loop.pre, 9));
+            before.push_back(jump);
+            const auto either = ir.lift(loop.body, Opcode::BitOr, false, loop.n, sinks);
+            const auto sum = ir.lift(loop.body, Opcode::AddWrapping, false, loop.i, either);
+            loop.next = ir.lift(loop.body, Opcode::AddWrapping, false, sum, kept);
+            if (!phi) {
+                reader = ir.lift(loop.exit, Opcode::BitAnd, false, kept, ir.konst(loop.exit, 12));
+                ir.f.states[loop.exit_state].slots[1].value = reader;
+            }
+        });
+        auto& ir = l->ir;
+        ir.f.blocks[l->pre].preheader = true;
+        // The second variable starts with the value; the exit's state reads
+        // the variable, and the inversion gives it a phi there.
+        // No state of the first test names it, so nothing else keeps it there.
+        if (phi) {
+            ir.set_phi(l->n, 0, kept);
+            ir.f.states[l->head_state].slots[1].value = l->first.slot[1];
+        }
+        ir.expect_valid(what + ": before");
+        check(d3::invert_loops(ir.f, ir.counts), what + ": the loop is inverted");
+        ir.expect_valid(what + ": inverted");
+        check_equal(ir.count_of("loop.sunk"), std::uint64_t{1}, what + ": loops whose values sink");
+        check_equal(ir.block_of(kept), l->pre, what + ": the value stays in front");
+        check(ir.block_of(sinks) != l->pre, what + ": what only the turns read sinks");
+        if (phi) {
+            const auto state = ir.f.insts[ir.f.blocks[l->exit].insts.back()].state;  // the inversion made it one of its own
+            const auto at_exit = ir.f.states[state].slots[1].value;
+            const auto& in = ir.f.insts[at_exit];
+            check(in.op == t3::Op::Phi && ir.block_of(at_exit) == l->exit, "the exit has a phi for the variable");
+            const auto* inputs = ir.f.extras.data() + in.extra;
+            check(std::find(inputs, inputs + in.count, kept) != inputs + in.count, "it reads the value over an edge");
+        }
+    }
+}
+
+// A check that leaves a loop which may end at once takes along the ops of the
+// rare block that it reads, also those that it reads through a Gather's lanes.
+NEURA_TEST(tier3, a_check_takes_the_lanes_of_a_gather_along) {
+    std::uint32_t source = 0, gather = 0, check_id = 0, beside = 0, rare = 0;
+    LoopOptions options;
+    options.bound = false;
+    options.middle_entry = false;
+    auto l = counted_loop(options, [&](Loop& loop) {
+        auto& ir = loop.ir;
+        auto& before = ir.f.blocks[loop.pre].insts;
+        const auto state = ir.f.insts[before.front()].state;
+        const auto jump = before.back();
+        before.pop_back();
+        const auto entry = lookup_of(ir, loop.pre, loop.first.slot[1], state);
+        kind_check_of(ir, loop.pre, entry, list_test(ir), state);
+        const auto length = entry_read(ir, loop.pre, t3::Op::LoadLength, {t3::Type::Int, 32}, entry);
+        ir.f.blocks[loop.pre].insts.push_back(jump);
+        rare = ir.block(7);
+        const auto away = ir.block(3), on = ir.block(8), later = ir.block(8);
+        const auto at_three = ir.lift(loop.body, Opcode::Equal, false, loop.i, ir.konst(loop.body, 3), false, t3::none, 32);
+        ir.branch(loop.body, at_three, rare, later);
+        source = ir.lift(rare, Opcode::BitXor, false, loop.n, ir.konst(rare, 5));
+        beside = ir.lift(rare, Opcode::BitXor, false, loop.n, ir.konst(rare, 9));
+        t3::Inst lanes;
+        lanes.op = t3::Op::Gather;
+        lanes.type = {t3::Type::Int, 32};
+        lanes.imm = 2;
+        lanes.extra = static_cast<std::uint32_t>(ir.f.extras.size());
+        lanes.count = 4;
+        for (const auto v : {source, 1U, source, 0U}) ir.f.extras.push_back(v);
+        gather = ir.add(rare, lanes);
+        t3::Inst bounds;
+        bounds.op = t3::Op::CheckIndex;
+        bounds.operands[0] = gather;
+        bounds.operands[1] = length;
+        bounds.flags = t3::Checked;
+        bounds.state = loop.body_state;
+        check_id = ir.add(rare, bounds);
+        ir.jump(rare, later);
+        const auto odd = ir.lift(later, Opcode::BitAnd, false, loop.i, ir.konst(later, 64));
+        const auto ends = ir.lift(later, Opcode::Equal, false, odd, ir.konst(later, 64), false, t3::none, 32);
+        ir.branch(later, ends, away, on);
+        ir.deopt(away, loop.c, loop.exit_state);
+        loop.next = ir.lift(on, Opcode::AddWrapping, false, loop.i, ir.konst(on, 1));
+        loop.latch = on;
+    });
+    auto& ir = l->ir;
+    ir.expect_valid("before");
+    d3::hoist_invariants(ir.image, ir.f, ir.counts);
+    ir.expect_valid("after");
+    const auto p = preheader_of(ir, l->head);
+    check(p != t3::none, "a preheader was made");
+    check_equal(ir.block_of(check_id), p, "the check moves");
+    check_equal(ir.block_of(gather), p, "the gather it reads moves");
+    check_equal(ir.block_of(source), p, "the source of the lanes moves");
+    check_equal(ir.block_of(beside), rare, "an op that no check reads stays");
+}
+
 NEURA_TEST(tier3, a_division_whose_check_went_stays_where_its_proof_holds_and_does_not_move_to_the_preheader) {
     std::uint32_t division = 0, remainder = 0, xor_op = 0;
     auto l = counted_loop(LoopOptions{}, [&](Loop& loop) {

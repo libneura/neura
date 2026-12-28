@@ -2569,7 +2569,8 @@ private:
                 if (!wrong.empty()) fail("V10", at(id) + " " + wrong);
             }
             if (element) {
-                const auto change = change_between(in.guard, block_of_[id], position_[id], detail::changes_lengths);
+                const auto change = change_between(in.guard, block_of_[id], position_[id], detail::changes_lengths,
+                                                   checked_length(in.guard));
                 if (change != none) {
                     fail("V10", at(id) + " is reached from its check %" + std::to_string(in.guard) + " through %" +
                                     std::to_string(change) + ", which may change the entry's length");
@@ -2617,17 +2618,25 @@ private:
         }
     }
 
-    // The length that the CheckIndex or Guard `check` compares is still the entry's there.
-    void length_state(std::uint32_t check) {
+    // After range elimination an access can name the length itself. An
+    // aggregate's check compares a count of elements derived from it.
+    std::uint32_t checked_length(std::uint32_t check) const {
         const auto& in = f_.insts[check];
+        if (in.op == Op::LoadLength) return check;
         auto length = none;
         if (in.op == Op::CheckIndex) length = in.operands[1];
         else if (in.op == Op::Guard && in.operands[0] < f_.insts.size()) length = f_.insts[in.operands[0]].operands[1];
-        if (length >= f_.insts.size()) return;
+        if (length >= f_.insts.size()) return none;
         if (f_.insts[length].op == Op::Lift && f_.insts[length].lifted.op == lift::Opcode::Divide) length = f_.insts[length].operands[0];
-        // V10 says what the comparison has to be.
-        if (length >= f_.insts.size() || f_.insts[length].op != Op::LoadLength) return;
-        if (const auto change = change_between(length, block_of_[check], position_[check], detail::changes_lengths); change != none) {
+        return length < f_.insts.size() && f_.insts[length].op == Op::LoadLength ? length : none;
+    }
+
+    // The length that the CheckIndex or Guard `check` compares is still the entry's there.
+    void length_state(std::uint32_t check) {
+        const auto length = checked_length(check);
+        if (length == none || length == check) return;
+        const auto change = change_between(length, block_of_[check], position_[check], detail::changes_lengths, length);
+        if (change != none) {
             fail("V16", at(check) + " compares with the length %" + std::to_string(length) + " read before %" +
                             std::to_string(change) + ", which may change it");
         }
@@ -2747,17 +2756,63 @@ private:
                ((in.operands[0] == v && one(in.operands[1])) || (in.operands[1] == v && one(in.operands[0])));
     }
 
+    // The loop preheader can read one list's length across appends to
+    // another. Check the proof independently of the motion pass. Only
+    // objects have storage aliases. The guard must compare the exact
+    // handles used by both lookups and the append's helper. Both the
+    // length read and the guard must dominate the append. Their order
+    // can vary: value numbering can reuse a length from before the loop.
+    // Both see the same SSA handle at the append, since re-entering its
+    // definition would also pass the read and the guard again.
+    bool separate_append(std::uint32_t length, std::uint32_t id) const {
+        const auto& append = f_.insts[id];
+        if (append.op != Op::Append || !append.count || append.extra >= f_.extras.size()) return false;
+        const auto block = block_of_[length];
+        if (block == none || !available(length, block_of_[id], position_[id])) return false;
+        const auto handle = [&](std::uint32_t entry) {
+            if (entry >= f_.insts.size()) return none;
+            const auto& lookup = f_.insts[entry];
+            const auto h = lookup.operands[0];
+            if (lookup.op != Op::Lookup || lookup.imm || h >= f_.insts.size() || f_.insts[h].type.type != Type::Ref)
+                return none;
+            return h;
+        };
+        const auto entry = f_.insts[length].operands[0];
+        const auto source = handle(entry);
+        const auto destination = handle(append.operands[1]);
+        if (source == none || destination == none || source == destination || destination != f_.extras[append.extra])
+            return false;
+        bool list = false, distinct = false;
+        // The list kind may already have been checked by the iterator
+        // setup in a predecessor of the preheader.
+        for (std::uint32_t g = 0; g < f_.insts.size(); ++g) {
+            const auto& guard = f_.insts[g];
+            if (block_of_[g] == none) continue;
+            if (guard.op == Op::CheckKind && guard.operands[0] == entry && guard.imm < f_.type_tests.size() &&
+                static_cast<EntryKind>(f_.type_tests[guard.imm].kind) == EntryKind::List &&
+                available(g, block, position_[length])) list = true;
+            if (guard.op != Op::Guard || !f_.blocks[block_of_[g]].preheader || guard.operands[0] >= f_.insts.size() ||
+                !available(g, block_of_[id], position_[id])) continue;
+            const auto& test = f_.insts[guard.operands[0]];
+            if (test.op != Op::Lift || test.lifted.op != lift::Opcode::NotEqual || test.lifted.width != 64) continue;
+            const auto a = test.operands[0], b = test.operands[1];
+            if ((a == source && b == destination) || (a == destination && b == source)) distinct = true;
+        }
+        return list && distinct;
+    }
+
     // The first op that `changes` selects on some path from `from` to the
     // place `to` in block `to_block` (which `from` dominates), or none.
     // A path that returns to `from`'s block passes `from` again, so within
     // one block only the ops between the two count.
     template <typename Changes>
-    std::uint32_t change_between(std::uint32_t from, std::uint32_t to_block, std::size_t to, Changes changes) const {
+    std::uint32_t change_between(std::uint32_t from, std::uint32_t to_block, std::size_t to, Changes changes,
+                                 std::uint32_t length = none) const {
         const auto from_block = block_of_[from];
         const auto scan = [&](std::uint32_t b, std::size_t begin, std::size_t end) -> std::uint32_t {
             const auto& insts = f_.blocks[b].insts;
             for (auto k = begin; k < end && k < insts.size(); ++k) {
-                if (changes(f_.insts[insts[k]])) return insts[k];
+                if (changes(f_.insts[insts[k]]) && (length == none || !separate_append(length, insts[k]))) return insts[k];
             }
             return none;
         };

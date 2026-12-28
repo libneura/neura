@@ -365,18 +365,18 @@ let HashCoreTests = module (
         sets.append(hash_set.with_keys<int>(hash, same));
         last map = maps[0];
         last set = sets[0];
-        for (let key in 0..30) {
+        for (let key in 0 .. 30) {
             map.set(key, key);
             test.assert(set.add(key));
         }
-        for (let key in 0..30) {
+        for (let key in 0 .. 30) {
             map.set(key, key * 2);
             test.assert(!set.add(key));
             test.assert_equal_int32(key * 2, map.get_or(key, -1));
             test.assert_equal_int32(key * 2 + 1, map.merge(key, 1, func(a: int, b: int) -> int => a + b));
             test.assert_equal_int32(key * 2 + 1, map.get_or_put(key, func() -> int => -1));
         }
-        for (let key in 0..30) {
+        for (let key in 0 .. 30) {
             if (key % 2 == 0) {
                 test.assert(map.delete(key));
                 test.assert(set.remove(key));

@@ -311,8 +311,8 @@ export let HashCore = module (
     /// the product small. The mixing is fixed and gives no protection against chosen keys.
     .Pure
     let home_slot = func(hash: uint32, mask: int) -> int {
-        last product = ((hash ^ (hash >> 16)) as uint64) * 1049093;
-        return ((product ^ (product >> 15)) & (mask as uint64)) as int;
+        last product = ((((hash ^ (hash >> 16)) as uint64) * 1049093) & 4294967295) as uint32;
+        return ((product ^ (product >> 15)) & (mask as uint32)) as int;
     };
 
     /// @brief Creates an empty core at the minimum table size.

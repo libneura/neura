@@ -406,8 +406,8 @@ export let StringMap = module (
             last mask = slots.length - 1;
             last cached = hash_table.hashes;
             // The key's home slot, HashCore.home_slot, computed here to save a call.
-            last product = ((hash ^ (hash >> 16)) as uint64) * 1049093;
-            let slot = ((product ^ (product >> 15)) & (mask as uint64)) as int;
+            last product = ((((hash ^ (hash >> 16)) as uint64) * 1049093) & 4294967295) as uint32;
+            let slot = ((product ^ (product >> 15)) & (mask as uint32)) as int;
             let distance = 1;
             let free = -1;
             loop {

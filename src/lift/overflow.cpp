@@ -1559,7 +1559,8 @@ private:
     // evaluated again; every other node keeps the value it had, which is
     // the value evaluating it again would give, without overflow. The
     // caller's work (budget_) is charged for these scalar evaluations,
-    // even when bit_range evaluates a column of assignments at once.
+    // even when bit_range evaluates a column of assignments at once or
+    // an earlier enumeration supplies part of the range.
     //
     // Results are kept by a key that states the whole computation with the
     // wires renamed, so that isomorphic gadget instances (the cells of a
@@ -1629,6 +1630,7 @@ private:
             key.push_back(variables[v].lo);
             key.push_back(variables[v].hi);
         }
+        const auto last_upper = key.size() - 1;
         auto& others = others_;
         others.clear();
         const auto name = [&](std::uint32_t wire) -> std::int64_t {
@@ -1708,8 +1710,34 @@ private:
         std::iota(all_.begin(), all_.end(), 0U);
         std::int64_t lo = std::numeric_limits<std::int64_t>::max();
         std::int64_t hi = std::numeric_limits<std::int64_t>::min();
+        // Successive cuts often widen one variable by one or two values.
+        // Look for the exact same computation on a shorter interval. A
+        // failed proof cannot supply a prefix. With little work left,
+        // follow the scalar path to stop at exactly the same assignment.
+        std::uint64_t first = 0;
+        if (variables_free == 1 && assignments >= 8 && work_ >= assignments * per_assignment &&
+            (!budget_ || *budget_ >= assignments * per_assignment)) {
+            const auto& variable = variables[free.front()];
+            for (unsigned extra = 1; extra <= 2; ++extra) {
+                key[last_upper] = variable.hi - extra;
+                const auto* prefix = memo_find(KeyHash{}(key));
+                key[last_upper] = variable.hi;
+                if (!prefix || !*prefix) continue;
+                lo = (*prefix)->lo;
+                hi = (*prefix)->hi;
+                first = assignments - extra;
+                choice[0] = variable.hi - extra + 1;
+                assign(variable, choice[0]);
+                // Recompute every node at the first remaining value.
+                // That pays the one full evaluation, so the skipped
+                // values each pay the incremental charge.
+                work_ -= first * per_assignment;
+                if (budget_) *budget_ -= first * (changed_[0].size() + 1);
+                break;
+            }
+        }
         const std::vector<std::uint32_t>* evaluate = &all_;
-        for (std::uint64_t count = 0; count < assignments; ++count) {
+        for (std::uint64_t count = first; count < assignments; ++count) {
             if (work_ < per_assignment) return std::nullopt;
             work_ -= per_assignment;
             const auto units = static_cast<std::uint64_t>(evaluate->size()) + 1;

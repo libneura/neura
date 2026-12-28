@@ -2032,6 +2032,46 @@ NEURA_TEST(overflow, eight_bit_cuts_preserve_the_checked_range_and_work) {
     }
 }
 
+NEURA_TEST(overflow, widening_a_single_cut_keeps_both_extrema_and_the_full_work_charge) {
+    nvr::Graph graph;
+    graph.input_lanes = 1;
+    lift::ProofAdvice advice;
+    using Act = nvr::Activation;
+    // At the cut, x ranges from 0 to upper. The maximum of
+    // x - 2*relu(x - 3) stays at x = 3 while the minimum moves to
+    // each new upper bound. Widen first by two, then by one.
+    for (const auto upper : {7, 9, 10}) {
+        const auto x = 1U + static_cast<std::uint32_t>(graph.nodes.size());
+        graph.nodes.push_back({Act::Identity, 0, {{0, upper}}});
+        graph.nodes.push_back({Act::Relu, -3, {{x, 1}}});
+        graph.nodes.push_back({Act::Identity, 0, {{x, 1}, {x + 1, -2}}});
+        const auto id = static_cast<std::uint32_t>(advice.inputs.size());
+        advice.instance.insert(advice.instance.end(), {id, id + 1, id + 1});
+        advice.inputs.push_back({{0}});
+        advice.inputs.push_back({{x}});
+    }
+    // Two input choices per copy. Each x then costs one evaluation
+    // for the ReLU and two for the sum that reads the ReLU and x.
+    constexpr std::uint64_t cost = 3 * 2 + 3 * (8 + 10 + 11);
+    const auto run = [&](std::uint64_t& work, const lift::OverflowProof* resume = nullptr) {
+        return lift::prove_no_overflow(graph, true, &work, resume, &advice, lift::AdviceUse::decisive);
+    };
+    auto work = cost;
+    const auto proof = run(work);
+    check(proof.safe && work == 0, "widening a cut charges all assignments");
+    for (const auto wire : {3U, 6U, 9U}) {
+        check(proof.wires.at(wire).hi == 3 && proof.wires.at(wire).lo == 6 - proof.wires.at(wire - 2).hi,
+              "both ends of the widened range");
+    }
+    work = cost - 1;
+    const auto short_proof = run(work);
+    check(short_proof.exhausted && work == 0 && short_proof.node == 8, "one unit short at the last sum");
+    work = 2 * 11;
+    const auto resumed = run(work, &short_proof);
+    check(resumed.safe && work == 0 && resumed.wires.back().lo == -4 && resumed.wires.back().hi == 3,
+          "resuming pays for the last sum and recovers both extrema");
+}
+
 NEURA_TEST(overflow, enumerations_are_shared_only_between_identical_computations) {
     // The case analysis keeps each enumeration's range under a key in which
     // wires are renamed, so that isomorphic gadgets share one result. Four

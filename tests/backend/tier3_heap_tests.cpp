@@ -857,6 +857,14 @@ NEURA_TEST(tier3, collections_made_with_elements_leave_the_heap_the_reference_le
     small_texts_leave_the_heap_of_tier_0(environment, "literals.nra", 20000, 1000);
 }
 
+// So does one whose elements are references or tuples
+// (tests/backend/tier3/literal-references.nra).
+NEURA_TEST(tier3, collections_made_with_references_leave_the_heap_the_reference_leaves_word_for_word) {
+    // 32,000 cells: the run ends after collections. 15,000: it runs out.
+    small_texts_leave_the_heap_of_tier_0(environment, "literal-references.nra", 32000, 6000);
+    small_texts_leave_the_heap_of_tier_0(environment, "literal-references.nra", 15000, 1000);
+}
+
 // An element wider than the declared width makes the whole collection's
 // storage eight bytes wide: that one is the reference operation's.
 NEURA_TEST(tier3, a_collection_made_with_an_element_wider_than_its_width_is_the_references) {

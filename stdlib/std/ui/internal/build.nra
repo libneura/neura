@@ -72,8 +72,18 @@ export let Build = module (
         export override let to_string = func -> string => "Item(" + key + ")";
     );
 
+    // One unconditional child hole per iteration. Keys and views grow
+    // together in source order. All rows share a fragment, even if a
+    // child is a plain view rather than a slotted component.
+    .NotThreadSafe
+    export let ChildOrder = class (export descriptor: string, export fragment: uint32,
+        export keys: List<string>, export slots: List<ui.View>) (
+        export override let to_string = func -> string => "ChildOrder";
+    );
+
     .NotThreadSafe
     export let Items = class (
+        export let children: ChildOrder? = nil;
         export let ordered: List<Item> = new;
         // A projection may share unchanged immutable item views with
         // its previous revision. Tokens do not keep old revisions alive.
@@ -170,14 +180,16 @@ export let Build = module (
                 } else if (old is storage.Payload<Items> && fresh is storage.Payload<Items>) {
                     last earlier = (old as storage.Payload<Items>).value;
                     last later = (fresh as storage.Payload<Items>).value;
+                    last old_items = items_in_order(earlier);
+                    last new_items = items_in_order(later);
                     last keyed = maps.create<int>();
-                    for (let i = 0; i < earlier.ordered.length; i++) {
-                        keyed.set(earlier.ordered[i].key, i);
+                    for (let i = 0; i < old_items.length; i++) {
+                        keyed.set(old_items[i].key, i);
                     }
-                    for (let item in later.ordered) {
+                    for (let item in new_items) {
                         last index = keyed.get_or(item.key, -1);
                         if (index >= 0) {
-                            last prior = earlier.ordered[index];
+                            last prior = old_items[index];
                             keyed.set(item.key, -1);
                             retain_view(prior.full_view(), item.full_view());
                             if (let slot = item.slot; slot != nil) {
@@ -235,6 +247,25 @@ export let Build = module (
         return result;
     };
 
+    export let begin_keys = func -> List<string> => new;
+
+    export let begin_views = func -> List<ui.View> => new;
+
+    export let add_child = func(keys: List<string>, views: List<ui.View>, key: string, view: ui.View) {
+        keys.append(key);
+        views.append(view);
+    };
+
+    export let finish_children = func(items: List<Item>, keys: List<string>, views: List<ui.View>,
+        descriptor: string, fragment: uint32) -> Items {
+        // Only @empty supplies an item here. It has a different fragment.
+        last result = finish_items(items);
+        if (views.length != 0) {
+            result.children = new ChildOrder(descriptor, fragment, keys, views);
+        }
+        return result;
+    };
+
     /// @brief The slot values of `view` in the order their holes were evaluated (document order).
     export let slots_in_order = func(view: ui.View) -> List<storage.Slot> {
         last reversed: List<storage.Slot> = new();
@@ -264,5 +295,18 @@ export let Build = module (
     };
 
     /// @brief The items of an `@for` in iteration order.
-    export let items_in_order = func(items: Items) -> List<Item> => items.ordered;
+    export let items_in_order = func(items: Items) -> List<Item> {
+        // A permutation of retained children needs no Item objects.
+        // Cache them on first expansion so that later walks see the
+        // same views, including their ownership and mount information.
+        last result = items.ordered;
+        if (let children = items.children; children != nil && result.length == 0) {
+            last slots = children.slots;
+            last keys = children.keys;
+            for (let i = 0; i < slots.length; i++) {
+                result.append(new Item(keys[i], children.descriptor, children.fragment, slots[i]));
+            }
+        }
+        return result;
+    };
 );

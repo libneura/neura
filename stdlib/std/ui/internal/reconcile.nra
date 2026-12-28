@@ -1009,7 +1009,11 @@ export let Reconcile = module (
                     group = (slot as storage.Payload<build.Items>).value;
                 }
             }
-            if (group == nil || group.ordered.length != entry.component.children.length) {
+            if (group == nil) {
+                return nil;
+            }
+            last current = group.children;
+            if (current == nil || current.slots.length != entry.component.children.length) {
                 return nil;
             }
             last state = new Expansion();
@@ -1026,23 +1030,28 @@ export let Reconcile = module (
             }
             last old = holder.old as VNode;
             last original = old.group;
-            last count = group.ordered.length;
-            if (original == nil || original.ordered.length != count || old.children.length != count) {
+            last count = current.slots.length;
+            if (original == nil || old.children.length != count) {
                 return nil;
             }
-            last shape = original.ordered[0].full_view();
+            last shape = original.children;
+            if (shape == nil || shape.slots.length != count || shape.fragment != current.fragment ||
+                shape.descriptor != current.descriptor) {
+                return nil;
+            }
             last fragment = template(shape.descriptor).fragments[shape.fragment as int];
             if (fragment.nodes.length != 1 || fragment.nodes[0].kind != 1 ||
                 fragment.slots.length != 1 || fragment.slots[0].kind != "child") {
                 return nil;
             }
             last order: List<VNode> = new;
-            last before = original.ordered;
-            last after = group.ordered;
+            last before = shape.slots;
+            last after = current.slots;
+            last keys = current.keys;
+            last prior_keys = shape.keys;
             last children = old.children;
             last tails: List<int> = new;
             last links: List<int> = new;
-            last fragment_id = shape.fragment;
             let unchanged = 0;
             let minimum = count;
             let upper = -1;
@@ -1050,17 +1059,17 @@ export let Reconcile = module (
             // Compute the same lower-bound LIS as mark_stationary, while
             // checking membership. A link names the preceding new index.
             for (let i = 0; i < count; i++) {
-                last item = after[i];
-                last child = item.direct;
+                last slot = after[i];
+                last child = slot.slotted;
                 if (child == nil) {
                     return nil;
                 }
                 last at = child.position;
-                if (at < 0 || at >= count || item.fragment != fragment_id || (item.slot as ui.View).owner != nil) {
+                if (at < 0 || at >= count || slot.owner != nil) {
                     return nil;
                 }
                 last prior = before[at];
-                if (prior.direct !== child || prior.key != item.key || prior.fragment != fragment_id) {
+                if (prior.slotted !== child || prior_keys[at] != keys[i]) {
                     return nil;
                 }
                 order.append(children[at]);
@@ -1091,7 +1100,7 @@ export let Reconcile = module (
                 let low = if (at > upper) high else 1;
                 while (low < high) {
                     last middle = (low + high) / 2;
-                    if ((after[tails[middle]].direct as ui.Component).position < at) {
+                    if ((after[tails[middle]].slotted as ui.Component).position < at) {
                         low = middle + 1;
                     } else {
                         high = middle;
@@ -1192,8 +1201,12 @@ export let Reconcile = module (
             last at = items.changed;
             last previous = root_view;
             if (at < 0 || previous == nil || previous.descriptor != view.descriptor || previous.fragment != view.fragment ||
-                previous.last_slot !is storage.Payload<build.Items> || (previous.last_slot as storage.Payload<build.Items>).value.revision !== items.base ||
-                mounted.length != 1 || mounted[0].children.length != items.ordered.length || at >= items.ordered.length) {
+                previous.last_slot !is storage.Payload<build.Items> ||
+                (previous.last_slot as storage.Payload<build.Items>).value.revision !== items.base || mounted.length != 1) {
+                return nil;
+            }
+            last ordered = build.items_in_order(items);
+            if (mounted[0].children.length != ordered.length || at >= ordered.length) {
                 return nil;
             }
             last prior = mounted[0].children[at];
@@ -1202,7 +1215,7 @@ export let Reconcile = module (
             if (!strings.ends_with(key, ".0")) {
                 return nil;
             }
-            last next = items.ordered[at];
+            last next = ordered[at];
             last state = new Expansion();
             state.component = entry.component;
             passes += 1;
@@ -1816,8 +1829,9 @@ export let Reconcile = module (
         };
 
         const record_positions = func(group: build.Items) {
-            for (let i = 0; i < group.ordered.length; i++) {
-                if (let child = group.ordered[i].direct; child != nil) {
+            last ordered = build.items_in_order(group);
+            for (let i = 0; i < ordered.length; i++) {
+                if (let child = ordered[i].direct; child != nil) {
                     child.position = i;
                 }
             }
@@ -1869,19 +1883,19 @@ export let Reconcile = module (
                 view.owner = instance;
                 view.pass = mounted_pass;
                 root_view = view;
-                last before = ((holder.old as VNode).group as build.Items).ordered;
+                last original = (holder.old as VNode).group as build.Items;
+                last before = (original.children as build.ChildOrder).slots;
                 last group = holder.group as build.Items;
-                last after = group.ordered;
+                last after = (group.children as build.ChildOrder).slots;
                 last count = after.length;
                 for (let i = 0; i < count; i++) {
-                    last prior = before[i].slot as ui.View;
+                    last prior = before[i];
                     prior.owner = nil;
                     prior.pass = 0;
-                    last item = after[i];
-                    last slot = item.slot as ui.View;
-                    // prepare_order proved that every item directly holds
-                    // a different child. Save its position in this pass.
-                    (item.direct as ui.Component).position = i;
+                    last slot = after[i];
+                    // prepare_order proved that each slot holds a different
+                    // retained child. Save its position in this pass.
+                    (slot.slotted as ui.Component).position = i;
                     slot.owner = instance;
                     slot.pass = mounted_pass;
                 }

@@ -11,6 +11,7 @@
 #include "jit/tier3_native.hpp"
 #include "kernels/kernel_binding.hpp"
 #include "util/stack_bounds.hpp"
+#include "tier3_kernels.hpp"
 
 #if defined(__linux__) && defined(__x86_64__)
 #include <sys/mman.h>
@@ -444,7 +445,8 @@ private:
                 if (inline_sqrt(image_, *region_.exits[op.index])) {
                     f_->inline_kernels = true;
                     f_->uses_float = true;
-                } else if (inline_text_kernel(image_, *region_.exits[op.index])) {
+                } else if (inline_text_kernel(image_, *region_.exits[op.index]) ||
+                           detail::pure_kernel_exit(image_, *region_.exits[op.index])) {
                     f_->inline_kernels = true;
                 }
             }
@@ -1561,6 +1563,116 @@ private:
         return entry;
     }
 
+    std::uint32_t lift64(lift::Opcode code, std::uint32_t a, std::uint32_t b, unsigned width = 64, bool is_signed = false) {
+        Inst in;
+        in.op = Op::Lift;
+        in.lifted.op = code;
+        in.lifted.width = 64;
+        in.lifted.is_signed = is_signed;
+        in.operands[0] = a;
+        in.operands[1] = b;
+        in.type = integer(width);
+        return emit(std::move(in));
+    }
+
+    // `yes` where the i1 `test` is 1, else `no`.
+    std::uint32_t choose(std::uint32_t test, std::uint32_t yes, std::uint32_t no) {
+        Inst in;
+        in.op = Op::Select;
+        in.operands[0] = test;
+        in.type = integer(64);
+        set_extras(in, {no, yes});
+        return emit(std::move(in));
+    }
+
+    // The step charge of a kernel that pure_kernel_cost admits, from what its
+    // formula sees of each parameter: a length, or an integer that counts as 0
+    // when it is negative. pure_kernel_cost has shown that no sum wraps.
+    std::uint32_t kernel_cost(const kernels::KernelInfo& info, const std::vector<std::uint32_t>& seen) {
+        using lift::Opcode;
+        std::vector<std::uint32_t> stack;
+        for (std::size_t i = 0; i < info.cost.step_count; ++i) {
+            const auto& step = info.cost.steps[i];
+            if (step.op == kernels::Op::Const) {
+                stack.push_back(constant(step.value, integer(64)));
+                continue;
+            }
+            if (step.op == kernels::Op::Arg) {
+                stack.push_back(seen[step.value]);
+                continue;
+            }
+            const auto b = stack.back();
+            stack.pop_back();
+            const auto a = stack.back();
+            switch (step.op) {
+            case kernels::Op::Add: stack.back() = lift64(Opcode::AddWrapping, a, b); break;
+            case kernels::Op::Min: stack.back() = choose(lift64(Opcode::Less, b, a, 1), b, a); break;
+            case kernels::Op::Sub:
+                stack.back() = lift64(Opcode::SubtractWrapping, choose(lift64(Opcode::Less, a, b, 1), b, a), b);
+                break;
+            default:  // Div, by a power of two
+                stack.back() = lift64(Opcode::ShiftRight, a,
+                                      constant(static_cast<std::uint64_t>(std::countr_zero(f_->insts[b].imm)), integer(6)));
+                break;
+            }
+        }
+        return stack.back();
+    }
+
+    // The block of an exit that calls kernel `index` of the kernel table: its
+    // step, the kernel's steps, and the call. Every check is one the block's
+    // entry covers, so nothing is written back.
+    void pure_kernel(const tier2::Op& op, const nvr::Exit& exit, std::uint32_t index,
+                     const std::vector<std::uint32_t>& arguments) {
+        const auto& info = kernels::kKernels[index];
+        const auto state = entry_state(op.block);
+        std::vector<std::uint32_t> operands;
+        std::vector<std::uint32_t> seen;
+        for (std::size_t p = 0; p < arguments.size(); ++p) {
+            const auto kind = info.params[p];
+            if (kind == kernels::Kind::Text) {
+                const auto entry = typed_entry(arguments[p], exit.arguments[p].type, state);
+                const auto length = heap_op(Op::LoadLength, integer(64), entry);
+                operands.push_back(entry);
+                operands.push_back(length);
+                seen.push_back(length);
+                continue;
+            }
+            operands.push_back(arguments[p]);
+            // Only a scalar that the charge names is looked at.
+            const auto named = std::any_of(info.cost.steps, info.cost.steps + info.cost.step_count, [&](const auto& step) {
+                return step.op == kernels::Op::Arg && step.value == p;
+            });
+            auto value = arguments[p];
+            if (named && kernels::signed_kind(kind)) {
+                const auto zero = constant(0, integer(64));
+                value = choose(lift64(lift::Opcode::Less, value, zero, 1, true), zero, value);
+            }
+            seen.push_back(value);
+        }
+        const auto c = read(c_var(), cur_);
+        const auto k = lift64(lift::Opcode::AddWrapping, read(k_var(), cur_), kernel_cost(info, seen));
+        Inst in;
+        in.op = Op::PureKernel;
+        in.operands[0] = c;
+        in.operands[2] = k;
+        in.imm = index;
+        in.aux = 1;
+        in.flags = Checked;
+        in.state = state;
+        const auto result = detail::pure_kernel_result(info);
+        in.type = result == kernels::Kind::F64    ? ValueType{Type::F64, 64}
+                  : result == kernels::Kind::Bool ? integer(1)
+                                                  : integer(kernels::scalar_width(result));
+        set_extras(in, operands);
+        const auto id = emit(std::move(in));
+        ++f_->pass_counts["build.pure_kernel"];
+        def_[cur_][c_var()] = counter_add(c, 1);
+        def_[cur_][k_var()] = k;
+        if (op.dst != none) write(op.dst, id, true);
+        terminate(Op::Jump);
+    }
+
     // The declared element width, in bytes, of a collection of type
     // `type_index` (one for text and bytes).
     unsigned declared_bytes(std::uint32_t type_index) const {
@@ -2135,6 +2247,12 @@ private:
                     return true;
                 }
             }
+            if (!call) {
+                if (const auto kernel = detail::pure_kernel_exit(image_, exit)) {
+                    pure_kernel(op, exit, *kernel, arguments);
+                    return true;
+                }
+            }
             if (!call && fast_path(op, exit, arguments)) return true;
             if (call && task_variant(variant_)) {
                 // Kept only where the call is inlined (Op::FrameEnter).
@@ -2546,7 +2664,7 @@ private:
             mark(in.guard);
             if (in.op == Op::Phi || in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call ||
                 in.op == Op::Select || in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp ||
-                in.op == Op::TextRun || in.op == Op::Return) {
+                in.op == Op::TextRun || in.op == Op::PureKernel || in.op == Op::Return) {
                 for (std::uint32_t i = 0; i < in.count; ++i) mark(f_->extras[in.extra + i]);
             } else if (in.op == Op::Gather) {
                 for (std::uint32_t i = 0; i < in.count; i += 2) mark(f_->extras[in.extra + i]);
@@ -2668,7 +2786,8 @@ private:
         for (std::uint32_t b = 0; b < n; ++b) {
             for (const auto id : f_->blocks[b].insts) {
                 if (f_->insts[id].op == Op::Budget) f_->insts[id].imm = longest[b];
-                else if (f_->insts[id].op == Op::TextKernel || f_->insts[id].op == Op::TextRun) {
+                else if (f_->insts[id].op == Op::TextKernel || f_->insts[id].op == Op::PureKernel ||
+                         f_->insts[id].op == Op::TextRun) {
                     f_->insts[id].aux = static_cast<std::uint32_t>(longest[b]);
                 }
             }

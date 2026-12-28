@@ -1,0 +1,91 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// Recursions that native code runs without frames of the run, each longer
+// than the steps between two readings of the clock.
+export let WatchedRecursion = module:program.Entry (
+    let Tree = class (
+        export let left: Tree? = nil;
+        export let right: Tree? = nil;
+    );
+
+    let Link = class (
+        export let next: Link? = nil;
+        export let amount: int = 1;
+    );
+
+    let count = func(depth: int) -> int {
+        if (depth <= 0) {
+            return 0;
+        }
+        return count(depth - 1) + 1;
+    };
+
+    let spread = func(value: int) -> int {
+        if (value < 2) {
+            return value;
+        }
+        return spread(value - 1) + spread(value - 2);
+    };
+
+    let rotate = func(depth: int, a: int64, b: int64, c: int64) -> int64 {
+        if (depth == 0) {
+            return c;
+        }
+        return rotate(depth - 1, b, c, a) + a - b;
+    };
+
+    let total = func(link: Link?) -> int {
+        if ((link as Link).next == nil) {
+            return 1;
+        }
+        return total((link as Link).next) + (link as Link).amount;
+    };
+
+    let grow = func(depth: int) -> Tree {
+        last tree = new Tree();
+        if (depth > 0) {
+            tree.left = grow(depth - 1);
+            tree.right = grow(depth - 1);
+        }
+        return tree;
+    };
+
+    let walk = func(tree: Tree?) -> int {
+        if ((tree as Tree).left == nil) {
+            return 1;
+        }
+        return walk((tree as Tree).left) + walk((tree as Tree).right);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let head = new Link();
+        let sum: int64 = 0;
+        let warm = 60;
+        // The first turns are short, the last few long.
+        for (let turn = 0; turn < warm + 4; turn += 1) {
+            last long_turn = turn >= warm;
+            if (args[0] == "count") {
+                sum += count(if (long_turn) 7000 else 20) as int64;
+            } else if (args[0] == "spread") {
+                sum += spread(if (long_turn) 18 else 7) as int64;
+            } else if (args[0] == "rotate") {
+                sum += rotate(if (long_turn) 7000 else 20, turn as int64, 5, 9);
+            } else if (args[0] == "total") {
+                if (long_turn || turn < 20) {
+                    for (let i = 0; i < (if (long_turn) 1700 else 1); i += 1) {
+                        last link = new Link();
+                        link.next = head;
+                        link.amount = i;
+                        head = link;
+                    }
+                }
+                sum += total(head) as int64;
+            } else {
+                sum += walk(grow(if (long_turn) 10 else 4)) as int64;
+            }
+        }
+        console.println("{}", sum);
+        return program.ExitCode.Ok;
+    };
+);

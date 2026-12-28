@@ -177,7 +177,9 @@ public:
         return exit.kind != nvr::ExitKind::Call || callee_observes(exit.target);
     }
 
-    // Whether `function` or anything it calls can stop where a frame is read.
+    // Whether `function` or anything it calls can stop where a frame is read:
+    // at a poll or a scheduler step. A host request reads no frame in a run
+    // that has sparse frames.
     bool callee_observes(std::uint32_t function) {
         if (function >= image_.functions.size()) return true;
         auto& known = observes_[function];
@@ -195,7 +197,7 @@ public:
             if (std::exchange(seen[callee], std::uint8_t{1}) != 0) continue;
             for (const auto& block : image_.functions[callee].blocks) {
                 for (const auto& exit : block.exits) {
-                    if (exit.poll || exit.kind == nvr::ExitKind::Host || exit.kind == nvr::ExitKind::Scheduler) {
+                    if (exit.poll || exit.kind == nvr::ExitKind::Scheduler) {
                         known = Known::Observes;
                     }
                     if (exit.kind == nvr::ExitKind::Call) work.push_back(exit.target);
@@ -242,6 +244,12 @@ private:
                 }
                 if (exit.kind == nvr::ExitKind::Continue && !exit.poll) {
                     work.push_back(exit.resume);
+                    continue;
+                }
+                if (exit.kind == nvr::ExitKind::Host && !exit.poll) {
+                    // Each way on writes its own word: the answer or the error.
+                    if (slot != exit.result_slot) work.push_back(exit.resume);
+                    if (slot != exit.error_slot) work.push_back(exit.error_resume);
                     continue;
                 }
                 if (observed(exit)) return true;

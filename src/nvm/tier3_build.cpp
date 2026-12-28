@@ -117,6 +117,11 @@ KeepChecks keep_checks() {
     }();
     return keep;
 }
+
+std::atomic<std::uint64_t>& poisoned_slots() {
+    static std::atomic<std::uint64_t> slots{0};
+    return slots;
+}
 #endif
 
 namespace {

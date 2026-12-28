@@ -608,6 +608,10 @@ std::optional<std::uint64_t> frame_replay_seed();
 // of lists go without a copy.
 enum class KeepChecks : std::uint8_t { Off, Proved, Unproved };
 KeepChecks keep_checks();
+
+// NEURA_TIER3_TEST_POISON_REQUESTS: how many slots the runs of this process
+// have overwritten around host requests (State::tier3_poison_request).
+std::atomic<std::uint64_t>& poisoned_slots();
 #endif
 
 struct Function {

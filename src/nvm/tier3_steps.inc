@@ -774,7 +774,7 @@
 
     static std::uint64_t tier3_native_set_element(tier3::Context* context, std::uint64_t handle, std::uint64_t index,
                                                   std::uint64_t bits) {
-        tier3_native_status(context, tier3_native_of(tier3_set_element(context, handle, index, bits)));
+        tier3_native_in_place(context, tier3_native_of(tier3_set_element(context, handle, index, bits)));
         return 0;
     }
 
@@ -819,7 +819,7 @@
     static std::uint64_t tier3_native_grow_list(tier3::Context* context, void* entry) {
         try {
             tier3_self(context).heap_.grow_list_entry(entry);
-            tier3_native_status(context, tier3::NativeStatus::Ok);
+            tier3_native_in_place(context, tier3::NativeStatus::Ok);
         } catch (...) {
             tier3_native_exception(context);
         }
@@ -831,7 +831,7 @@
         try {
             tier3_self(context).heap_.grow_list_entry_for_run(entry, static_cast<std::size_t>(bytes),
                                                               static_cast<std::size_t>(tier3::run_singles(spec, bytes)));
-            tier3_native_status(context, tier3::NativeStatus::Ok);
+            tier3_native_in_place(context, tier3::NativeStatus::Ok);
         } catch (...) {
             tier3_native_exception(context);
         }
@@ -1234,6 +1234,14 @@
         if (!tier3_self(context).frames_.empty()) tier3_native_frame(context);
     }
 
+    // A heap operation or a scheduler primitive can change the heap
+    // or wake a peer, but cannot move the current frames. Native calls
+    // can have just published a frame, so refresh the limit in that case.
+    static void tier3_native_in_place(tier3::Context* context, tier3::NativeStatus status) {
+        if (context->native_frames == 0) context->status = static_cast<std::uint32_t>(status);
+        else tier3_native_status(context, status);
+    }
+
     static void tier3_native_exception(tier3::Context* context) {
         tier3_self(context).region_exception_ = std::current_exception();
         tier3_native_status(context, tier3::NativeStatus::Exception);
@@ -1261,11 +1269,8 @@
         try {
             const auto* op = context->program->ir.exits[exit];
             const auto status = tier3_state(context, op, arguments, count, &result);
-            // A scheduler operation can make a peer ready, but never runs
-            // it or changes the current stack. With no native-frame calls
-            // in progress the slot pointers and frame limit still apply.
-            if (op->kind == nvr::ExitKind::Scheduler && context->native_frames == 0) {
-                context->status = static_cast<std::uint32_t>(tier3_native_of(status));
+            if (op->kind == nvr::ExitKind::Scheduler) {
+                tier3_native_in_place(context, tier3_native_of(status));
             } else {
                 tier3_native_status(context, tier3_native_of(status));
             }
@@ -1277,7 +1282,7 @@
 
     static std::uint64_t tier3_native_check_reference(tier3::Context* context, std::uint32_t type, std::uint64_t bits) {
         try {
-            tier3_native_status(context, tier3_native_of(tier3_check_reference(context, type, bits)));
+            tier3_native_in_place(context, tier3_native_of(tier3_check_reference(context, type, bits)));
         } catch (...) {
             tier3_native_exception(context);
         }

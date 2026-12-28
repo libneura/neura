@@ -1,0 +1,23 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let NestedGrowth = module:program.Entry (
+    // The list fills more than once before the first return. Each
+    // growth except the last is followed by another call.
+    .NoInline
+    let fill = func(values: List<int64>, remaining: int) -> int64 {
+        values.append(remaining as int64);
+        if (remaining == 0) {
+            return 0;
+        }
+        last total = fill(values, remaining - 1);
+        return total + values[remaining];
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last values: List<int64> = new;
+        last total = fill(values, 32);
+        console.println("{} {}", total, values.length);
+        return program.ExitCode.Ok;
+    };
+);

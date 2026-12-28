@@ -1437,6 +1437,26 @@ NEURA_TEST(tier3, a_full_list_grows_in_native_code_without_leaving_it_and_the_he
     }
 }
 
+// A grow helper does not move the frames, but its caller may just have
+// published one. The next recursive call must still see the frame limit.
+NEURA_TEST(tier3, native_list_growth_preserves_nested_frame_limits) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "nested-growth.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        const auto reference = same_as_tier_0(image, cache, "nested growth", {});
+        check(reference.result.completed, "the nested list completes");
+        for (std::size_t frames = 1; frames <= 40; ++frames) {
+            same_as_tier_0(image, cache, "nested growth at " + std::to_string(frames) + " frames", {},
+                           [&](nvm::RunLimits& limits) { limits.max_frames = frames; });
+        }
+        if (heap_mode == nvm::TierOptions::Tier3::Native && machine_code_runs() && nvm::Heap::native_allocation()) {
+            const auto stats = cache.statistics();
+            check(stats.native.fast_appends > 0, "appends ran inline");
+            check(stats.native.cell_entries + stats.native.native_calls > 0, "native code entered a callee");
+        }
+    });
+}
+
 // --- Allocations and appends inside inlined code (design 3.6) ----------------------------
 
 // `inlined` calls push (an append) and fresh (an allocation) in a loop; both

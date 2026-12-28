@@ -20,6 +20,7 @@
 #include "tier1.hpp"
 #include "tier2.hpp"
 #include "tier3.hpp"
+#include "util/stack_bounds.hpp"
 #include "ui_layouts.hpp"
 
 #ifndef NEURA_WASM_RUNTIME

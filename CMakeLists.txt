@@ -4477,6 +4477,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         tests/backend/tier3_pass_tests.cpp
         tests/backend/tier3_return_tests.cpp
         tests/backend/tier3_task_tests.cpp
+        $<$<PLATFORM_ID:Linux>:src/server/request_stack.cpp>
         tests/backend/vm_tests.cpp
         tests/jit/jit_tests.cpp
         tests/jit/tier3_native_tests.cpp

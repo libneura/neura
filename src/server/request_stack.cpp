@@ -1,4 +1,5 @@
 #include "server/request_stack.hpp"
+#include "util/stack_bounds.hpp"
 
 #if defined(__linux__) && defined(__x86_64__) && !defined(__ILP32__)
 #define NEURA_REQUEST_STACKS 1
@@ -137,8 +138,7 @@ struct Sizes {
     std::size_t guard = std::size_t{64} << 10;
 };
 
-// A request may nest as deeply here as on a thread of its own: native code
-// bounds its depth by a count, not by the stack.
+// Native code bounds its depth by the stack it runs on (util/stack_bounds.hpp).
 Sizes sizes() {
     Sizes sizes;
     pthread_attr_t attributes;
@@ -260,6 +260,8 @@ void RequestStack::prepare(void (*entry)(void*) noexcept, void* argument) noexce
 bool RequestStack::resume() noexcept {
     auto& thread = *static_cast<Exceptions*>(static_cast<void*>(abi::__cxa_get_globals()));
     std::swap(thread, exceptions_);
+    // For the chains of native calls the request makes on this stack.
+    const util::stack_bounds::Running running(static_cast<char*>(memory_) + guard_, static_cast<char*>(memory_) + size_);
     Switch::in(*this);
     std::swap(thread, exceptions_);
     return ended_;

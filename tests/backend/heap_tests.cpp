@@ -7,6 +7,7 @@
 #include "nvm/addressable.hpp"
 #include "nvm/heap.hpp"
 #include "nvm/mark_probe.hpp"
+#include "nvm/released_handles.hpp"
 
 #include <algorithm>
 #include <array>
@@ -16,6 +17,8 @@
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <random>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1616,6 +1619,62 @@ bool is_old(Heap& heap, std::uint64_t handle) {
     std::memcpy(&entry, static_cast<const void*>(heap.handle_table()->flat + handle), sizeof entry);
     const auto* flags = reinterpret_cast<const std::uint8_t*>(static_cast<std::uintptr_t>(entry)) + Heap::flags_offset();
     return (*flags & Heap::old_gen_flag_mask()) != 0;
+}
+
+// The ranges of released handles are the ones an ordered set of the same
+// handles has, whatever the order they come in: at the end, close to it, far
+// from it, and each of them again after a read.
+NEURA_TEST(heap, released_handles_are_the_ranges_of_their_set) {
+    const auto ranges_of = [](const std::set<std::uint64_t>& handles) {
+        std::vector<nvm::ReleasedHandles::Range> ranges;
+        for (const auto handle : handles) {
+            if (!ranges.empty() && ranges.back().second + 1 == handle) ranges.back().second = handle;
+            else ranges.emplace_back(handle, handle);
+        }
+        return ranges;
+    };
+    std::mt19937 random(7);
+    for (int round = 0; round < 60; ++round) {
+        nvm::ReleasedHandles released;
+        nvm::ReleasedHandles other;
+        std::set<std::uint64_t> reference;
+        // The handles of open regions, innermost last, as a run makes them.
+        std::vector<std::vector<std::uint64_t>> open(1);
+        std::uint64_t last = 0;
+        const auto spread = 1 + round % 5;
+        const auto read_every = round % 3 == 0 ? 1 : round % 3 == 1 ? 97 : 100000;
+        for (int step = 0; step < 4000; ++step) {
+            const auto choice = random() % 10;
+            if (choice < 2 && open.size() < static_cast<std::size_t>(2 + round % 12)) {
+                open.emplace_back();
+            } else if (choice < 7) {
+                last += 1 + (random() % 4 == 0 ? random() % static_cast<unsigned>(spread) : 0);
+                open[random() % 3 == 0 ? random() % open.size() : open.size() - 1].push_back(last);
+            } else if (open.size() > 1 || step % 1000 == 999) {
+                for (const auto handle : open.back()) {
+                    released.add(handle);
+                    reference.insert(handle);
+                }
+                open.pop_back();
+                if (open.empty()) open.emplace_back();
+            }
+            if (step % read_every == 0) check(released.ranges() == ranges_of(reference), "the ranges");
+        }
+        check(released.ranges() == ranges_of(reference), "the ranges at the end");
+        for (std::uint64_t handle = 0; handle <= last + 1; ++handle)
+            check(released.contains(handle) == reference.contains(handle), "handle " + std::to_string(handle));
+        for (const auto& [first, end] : released.ranges()) other.restore(first, end);
+        check(other == released, "ranges put back are the same");
+        released.clear();
+        check(released.ranges().empty() && !released.contains(1), "nothing is left");
+    }
+    // One long region with entries between those of a great many short ones.
+    nvm::ReleasedHandles released;
+    for (std::uint64_t handle = 2; handle < 400000; handle += 4) released.add(handle);
+    for (std::uint64_t handle = 1; handle < 400000; handle += 4) released.add(handle);
+    check(released.ranges().size() == 100000 && released.ranges().front() == std::pair<std::uint64_t, std::uint64_t>{1, 2} &&
+              released.ranges().back() == std::pair<std::uint64_t, std::uint64_t>{399997, 399998},
+          "each joins its neighbour");
 }
 
 } // namespace

@@ -552,7 +552,7 @@
             d.differs(live_stack_cells_, other.live_stack_cells_, [] { return std::string("live stack cells"); }) ||
             d.differs(peak_stack_cells_, other.peak_stack_cells_, [] { return std::string("peak stack cells"); }) ||
             d.differs(region_serial_, other.region_serial_, [] { return std::string("regions entered"); }) ||
-            d.differs(released_handles_.size(), other.released_handles_.size(),
+            d.differs(released_handles_.ranges().size(), other.released_handles_.ranges().size(),
                       [] { return std::string("released handle intervals"); })) {
             return d.text;
         }
@@ -1358,7 +1358,7 @@
             done = true;
             break;
         case Perturb::ReleasedHandles:
-            note_released(heap_.last_handle() + 1);
+            released_handles_.add(heap_.last_handle() + 1);
             done = true;
             break;
         case Perturb::Steps:

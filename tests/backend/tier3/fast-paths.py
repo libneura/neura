@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 NEURA = Path(sys.argv[1]).resolve()
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("NEURA_")}
 ENV.update(NEURA_GPU="off", LC_ALL="C.UTF-8")
+ALPHABET = "abcdefghijklmnopqrstuvwxyz"
 TIMEOUT = 90 * int(os.getenv("NEURA_TEST_TIMEOUT_SCALE", "1"))
 
 
@@ -59,6 +60,7 @@ with tempfile.TemporaryDirectory() as directory:
     for name, args, feature in (
         ("byte-reduction", [text], b"byte reduction"),
         ("byte-reduction-dependent", [text], None),
+        ("byte-reduction-history", [text], None),
         ("recurrence", ["0"], b"scalar suffix table"),
         ("recurrence-dependent", ["0"], None),
         ("recursive-read", ["300"], b"read-only recursion"),
@@ -79,6 +81,10 @@ with tempfile.TemporaryDirectory() as directory:
                 compare(image, ["x" * length])
             for offset in (-1, 1):
                 compare(image, args, ["--max-steps", str(steps // 2 + offset)])
+        # One turn, or a few, are left after the last group.
+        if name in ("byte-reduction-dependent", "byte-reduction-history"):
+            for length in (9, 10, 17, 25):
+                compare(image, [(ALPHABET * 2)[:length]])
         if name == "recurrence":
             compare(image, ["1"], trap=b"arithmetic")
         if name == "recursive-read":

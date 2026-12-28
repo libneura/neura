@@ -1806,14 +1806,20 @@ private:
                     }
                     continue;
                 }
-                // The values the state writes into the frames.
+                // The values the state writes into the frames. The collector
+                // reads a slot only where its flag is set. A phi or an entry
+                // load can hold no more than its slot does where a flag that
+                // is not known is clear; any other value is a reference all
+                // the same, and such a slot does not keep it.
                 std::vector<std::uint32_t> named;
                 for (std::uint32_t s = in.state, depth = 0; s < f_.states.size() && depth < 64; s = f_.states[s].caller, ++depth) {
                     const auto& state = f_.states[s];
                     for (std::uint32_t r = 0; r < state.slots.size(); ++r) {
-                        if (state.slots[r].kind == StateSlot::Kind::Value && state.slots[r].value < f_.insts.size()) {
-                            named.push_back(static_cast<std::uint32_t>(state.slots[r].value));
-                        }
+                        if (state.slots[r].kind != StateSlot::Kind::Value || state.slots[r].value >= f_.insts.size()) continue;
+                        const auto v = static_cast<std::uint32_t>(state.slots[r].value);
+                        const bool sometimes = r < state.flags.size() && state.flags[r].kind == StateFlag::Kind::Value;
+                        if (sometimes && f_.insts[v].op != Op::Phi && f_.insts[v].op != Op::EntryLoad) continue;
+                        named.push_back(v);
                     }
                 }
                 // The physical frame's level (the last of the chain: a slow

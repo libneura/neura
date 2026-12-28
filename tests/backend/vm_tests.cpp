@@ -1866,6 +1866,7 @@ NEURA_TEST(vm, a_join_costs_at_most_a_constant_more_than_one_in_a_list) {
         compare(1, lengths);
     }
     compare(29, {29, 11, 0, 0, 127, 127, 127});
+    compare(5000, {1, 1, 1, 1, 1, 1, 1});
     compare(0, std::vector<std::size_t>(1000, 0));
     compare(1, {0, 129, 5, 31, 0});
     compare(1, {1, 1, 1, 100000});

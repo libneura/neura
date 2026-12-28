@@ -1140,6 +1140,50 @@ bool passes_enabled();
 // get a bound (TierOptions::loop_bounds, tier3_chunk.cpp).
 bool loop_bounds_enabled();
 
+// What a state's frame level says to write into slot `i` of a frame: the
+// word when it is not unchanged, the flag when it is not. A deferred
+// float value is written canonical (Function::frame_canon).
+inline void write_slot(const Function& fn, const FrameState& state, const std::uint64_t* values,
+                       std::uint64_t* slots, std::uint8_t* initialized, std::size_t i) {
+    const auto& slot = state.slots[i];
+    if (slot.kind == StateSlot::Kind::Value) {
+        const auto v = static_cast<std::size_t>(slot.value);
+        const auto format = v < fn.frame_canon.size() ? fn.frame_canon[v] : 0;
+        slots[i] = format == 0 ? values[v] : canonical_nan(values[v], format);
+    } else if (slot.kind == StateSlot::Kind::Const) {
+        slots[i] = slot.value;
+    }
+    const auto& flag = state.flags[i];
+    const auto before = initialized[i];
+    if (flag.kind == StateFlag::Kind::One) initialized[i] = 1;
+    else if (flag.kind == StateFlag::Kind::Value) initialized[i] = static_cast<std::uint8_t>(values[flag.value] & 1U);
+    // A frame that native code pushed has what the stack held before in
+    // the word of a slot never written. Marked initialized, such a word
+    // could be a NaN that is not canonical, which the entry check would
+    // take for the slot's value. No run can tell whether this line is here:
+    // it only saves tier3_admit from clearing the slot at a later entry.
+    if (slot.kind == StateSlot::Kind::Dead && before == 0) slots[i] = 0;
+}
+
+// What the state's frame levels say to write into a frame: the slots and
+// flags that are not unchanged, and the block. Final IR lists the slots
+// it writes (FrameState::writes), and only those are visited: a frame of
+// a hundred slots often has a handful, and a service leaves native code
+// through a few such states on every request.
+inline void write_level(const Function& fn, const FrameState& state, const std::uint64_t* values,
+                        std::uint64_t* slots, std::uint8_t* initialized) {
+    if (state.writes_listed) {
+        for (const auto i : state.writes) write_slot(fn, state, values, slots, initialized, i);
+        return;
+    }
+    for (std::size_t i = 0; i < state.slots.size(); ++i) write_slot(fn, state, values, slots, initialized, i);
+}
+
+// The program of entry `index` of `original` alone, or null when no loop is
+// reachable from it: its own graph, optimized, without machine code.
+std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Function original, std::uint32_t index, bool verify,
+                                          std::span<const LoopSite> checked_loops, std::uint32_t end = none);
+
 // A readable listing, for tests and debugging.
 std::string describe(const Function& function);
 

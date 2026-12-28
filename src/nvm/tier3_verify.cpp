@@ -1213,7 +1213,7 @@ private:
         };
         std::vector<Accepted> accepted(f_.states.size());
         // A listed state's writes are exactly the slots it writes, in order:
-        // recovery visits no other slot (tier3_write_level).
+        // recovery visits no other slot (write_level).
         for (std::uint32_t s = 0; s < f_.states.size(); ++s) {
             const auto& state = f_.states[s];
             if (!state.writes_listed || state.flags.size() != state.slots.size()) continue;

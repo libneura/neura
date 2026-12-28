@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -286,7 +287,8 @@ struct Region {
     // gave up and proved nothing. None where there was nothing to check.
     enum class UnsetCheck : std::uint8_t { None, Agreed, GaveUp };
     UnsetCheck unset_check = UnsetCheck::None;
-    // The label of every block (by image block).
+    // The label of every block (by image block; 0xFFFFFFFF for a block the
+    // program does not hold, which only the program of a loop lacks).
     std::vector<std::uint32_t> block_labels;
     // Lanes of each slot's type, at most 64: a slot that an entry reads must
     // fit them when the program is entered there from the dispatcher
@@ -415,6 +417,12 @@ Formation form_region(const nvr::Image& image, std::uint32_t function, std::uint
 Formation form_program(const nvr::Image& image, std::uint32_t function,
                        const std::function<BlockForm(std::uint32_t block)>& form, bool checkable,
                        bool channels_wait = false);
+
+// The function program of `loop`, some blocks of `function`: it leaves where
+// an exit goes on at another block, and its calls and returns are
+// deoptimizations. It can be entered at the heads of its loops.
+Formation form_loop(const nvr::Image& image, std::uint32_t function, std::span<const std::uint32_t> loop,
+                    const std::function<BlockForm(std::uint32_t block)>& form);
 
 // A readable listing of a region program, for tests and debugging.
 std::string describe(const Region& region);

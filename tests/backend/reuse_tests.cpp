@@ -291,8 +291,8 @@ NEURA_TEST(reuse, a_kept_state_hands_its_native_exits_to_the_cache) {
     check(runner.held().handles != 0, "the state is kept");
     const auto before = callers();
     for (int i = 0; i < 10; ++i) runner.run(image, bindings, limits);
-    // Native code nests 256 calls, so each run ends it once with that many.
-    check_equal(callers() - before, std::uint64_t{10 * 256}, "the callers of ten runs");
+    // Each run ends native code once under main and the chain of 201 calls.
+    check_equal(callers() - before, std::uint64_t{10 * 202}, "the callers of ten runs");
 }
 
 // Each operation after each other one, with the static arrays made for the

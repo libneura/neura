@@ -1,26 +1,33 @@
-// A chain of calls past the depth native code nests to, which ends an
-// activation with all its callers. tests/backend/reuse_tests.cpp runs it many
-// times on one state and reads the count from the cache.
+// A chain of 201 calls of two functions, the innermost of which calls one with a
+// step budget of its own. That call always leaves native code: it ends the
+// activation with all its callers, however deep native code can nest. tests/backend/reuse_tests.cpp
+// runs it many times on one state and tests/backend/tier3_return_tests.cpp on
+// new ones, and both read the count from the cache.
 import Std.Io.Console as console;
 import Std.Program as program;
 
 let Deep = module:program.Entry (
+    .MaxSteps(steps: 1000)
+    let bottom = func(by: int64) -> int64 {
+        return by * 5 % 77;
+    };
+
     let left = func(depth: int32, by: int64) -> int64 {
         if (depth == 0) {
-            return by;
+            return bottom(by);
         }
         return right(depth - 1, by + 1) * 3 % 1000003;
     };
 
     let right = func(depth: int32, by: int64) -> int64 {
         if (depth == 0) {
-            return by * 2;
+            return bottom(by) * 2;
         }
         return left(depth - 1, by) + (depth as int64);
     };
 
     export let main = func(args: string[]) -> program.ExitCode {
-        console.print_line(left(300, 1).to_string());
+        console.print_line(left(200, 1).to_string());
         return program.ExitCode.Ok;
     };
 );

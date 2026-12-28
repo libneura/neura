@@ -526,26 +526,27 @@ NEURA_TEST(tier3, a_slot_with_its_entry_value_again_after_a_write_to_the_frame_i
 
 NEURA_TEST(tier3, the_statistics_say_how_many_callers_an_end_of_native_code_took) {
     if (!goes_on()) return;
-    const auto image = returns_image(environment);
+    const auto image = build_program({backend_dir(environment) / "reuse" / "deep.nra"});
     nvm::TierCache cache(image, options_for(Tier3::Native));
-    const auto run = [&](const Arguments& arguments) {
-        run_captured(image, limits_at(2, &cache), std::nullopt, arguments);
+    const auto run = [&] {
+        run_captured(image, limits_at(2, &cache), std::nullopt, {});
         return cache.statistics().native_exits;
     };
-    auto before = run({"mutual", "700", "3"});
-    for (int i = 0; i < 3; ++i) before = run({"mutual", "700", "3"});
-    // One activation nests 256 calls, so 700 calls end native code twice on
-    // the way down, each time with 256 callers. A return ends it with none.
-    // The program's library calls end it under one caller, at other blocks.
+    auto before = run();
+    for (int i = 0; i < 3; ++i) before = run();
+    // On a new state native code starts in the first call of the chain, and the
+    // call at its bottom ends it under all 201. A return ends it with none.
+    auto after = before;
+    for (int i = 0; i < 3; ++i) after = run();
     std::uint64_t times = 0, callers = 0;
-    for (const auto& [block, exit] : run({"mutual", "700", "3"})) {
+    for (const auto& [block, exit] : after) {
         const auto old = before.contains(block) ? before.at(block) : nvm::NativeExit{};
         if (exit.callers - old.callers <= callers) continue;
         times = exit.times - old.times;
         callers = exit.callers - old.callers;
     }
-    check_equal(times, std::uint64_t{6}, "ends at the native depth in three rounds");
-    check_equal(callers, std::uint64_t{6 * 256}, "the callers they took");
+    check_equal(times, std::uint64_t{3}, "ends at the bottom of the chain in three runs");
+    check_equal(callers, std::uint64_t{3 * 201}, "the callers they took");
     nvm::NativeExits exits;
     exits[{4, 1}] = {9, 9};
     exits[{2, 3}] = {1, 14};

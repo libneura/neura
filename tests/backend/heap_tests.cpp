@@ -1668,6 +1668,45 @@ NEURA_TEST(heap, released_handles_are_the_ranges_of_their_set) {
         released.clear();
         check(released.ranges().empty() && !released.contains(1), "nothing is left");
     }
+    // A handle added again changes nothing: at the end, at each place of the
+    // newest range and of one near it, in one far from the end, and among
+    // those that wait for their place.
+    for (const bool read_between : {false, true}) {
+        nvm::ReleasedHandles released;
+        std::set<std::uint64_t> reference;
+        const auto add = [&](std::uint64_t handle) {
+            released.add(handle);
+            reference.insert(handle);
+            if (read_between) check(released.ranges() == ranges_of(reference), "after " + std::to_string(handle));
+        };
+        for (std::uint64_t handle = 20; handle <= 30; ++handle) add(handle);
+        for (const std::uint64_t handle : {30, 20, 25, 29, 31, 31}) add(handle);
+        for (std::uint64_t handle = 50; handle <= 400; handle += 10) add(handle);
+        for (const std::uint64_t handle : {400, 390, 370, 25, 20, 31, 60, 32, 32, 19, 25, 61, 60, 59, 401, 400}) add(handle);
+        check(released.ranges() == ranges_of(reference), "ranges with handles added again");
+        check(released.contains(28) && !released.contains(33), "the first range");
+    }
+    std::mt19937 again(11);
+    for (int round = 0; round < 300; ++round) {
+        nvm::ReleasedHandles released;
+        std::set<std::uint64_t> reference;
+        const auto limit = 20 + again() % 2000;
+        for (int step = 0; step < 400; ++step) {
+            const auto handle = 1 + again() % limit;
+            released.add(handle);
+            reference.insert(handle);
+            if (step % (1 + round % 90) == 0) check(released.ranges() == ranges_of(reference), "ranges of any handles");
+        }
+        check(released.ranges() == ranges_of(reference), "ranges of any handles at the end");
+    }
+    {
+        // Those that wait are gone too, though nothing read the ranges.
+        nvm::ReleasedHandles released;
+        for (std::uint64_t handle = 10; handle <= 400; handle += 10) released.add(handle);
+        released.add(15);
+        released.clear();
+        check(!released.contains(15) && released.ranges().empty(), "nothing waits after clear()");
+    }
     // One long region with entries between those of a great many short ones.
     nvm::ReleasedHandles released;
     for (std::uint64_t handle = 2; handle < 400000; handle += 4) released.add(handle);

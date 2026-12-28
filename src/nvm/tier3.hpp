@@ -190,7 +190,9 @@ enum class Op : std::uint8_t {
     // value changes. Sqrt: the square root of the binary64 operands[0]
     // rounded to nearest even, a NaN for a negative or NaN operand; with
     // Deferred, the NaN is the hardware's (the kernel neura.math.sqrt gives
-    // Canon of it). Both pure.
+    // Canon of it). Both pure, but for a Canon whose aux names an Unsettled
+    // store: when the value that store wrote is a NaN, it writes the
+    // canonical NaN over it. Nothing between the two can tell (rule V9).
     Canon,
     Sqrt,
     // Word `imm` (above 0) of the result of the Call operands[0], which follows it in its block: the callee's
@@ -322,6 +324,7 @@ enum Flag : std::uint16_t {
     BoundsProven = 32,   // Element access whose bounds were proved without a guard.
     RefWrite = 64,       // Heap write/append whose target field or element can hold a reference.
     Charged = 128,       // FrameEnter: its call is inlined, so the op stands for the push.
+    Unsettled = 256,     // StoreField, StoreElement: writes a deferred float as it is; a Canon further on names it.
 };
 
 struct Inst {

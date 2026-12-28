@@ -80,7 +80,8 @@ enum class Kind : std::uint8_t {
     Convert,         // defs[0] = uses[0] moved to the other register file (`width` 32: the low 32 bits)
     KernelLoad,      // defs[0] = the context's K
     KernelAdd,       // defs[0] = uses[0] + imm (K, in a function with inline kernels)
-    Canon,           // defs[0] = uses[0] with a NaN of `width` bits replaced by the canonical NaN
+    Canon,           // defs[0] = uses[0] with a NaN of `width` bits replaced by the canonical NaN; `settles`:
+                     // the store of uses[1] at uses[2] (and uses[3]) again if that is a NaN
     Sqrt,            // defs[0] = the binary64 square root of uses[0]; canonical unless `checked` is false
     Abs,             // defs[0] = uses[0] with the sign bit of `width` bits cleared
     RotateRight,     // defs[0] = ror(uses[0], imm) at `width` bits (32 or 64)
@@ -137,6 +138,8 @@ struct Step {
     // AllocObject, Append: the uses that are the helper's arguments (the
     // write-back's values follow them).
     std::uint32_t arguments = 0;
+    // Canon: the IR's Unsettled store it settles, or none.
+    std::uint32_t settles = nvm::tier3::none;
     // Append of an aggregate element: its words, the arguments after the list.
     std::uint32_t words = 0;
     // AllocObject, Append inside inlined code: the slow path stores the

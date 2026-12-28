@@ -1,0 +1,238 @@
+// Stores of floats that follow each other, whose NaN tests native code joins
+// (join_stores in src/nvm/tier3_float.cpp): elements of lists and fields of
+// objects, of both widths, with NaNs of the hardware's sign in the first, the
+// second or both, two names for one list, reads between the stores that go
+// into arithmetic, and reads whose bits the program looks at. Run by
+// tests/backend/tier3_float_tests.cpp.
+import Std.Io.Console as console;
+import Std.Collections.Lists as lists;
+import Std.Core.Int32 as int32s;
+import Std.Core.Float64 as float64s;
+import Std.Core.Float32 as float32s;
+import Std.Core.Result as result;
+import Std.Program as program;
+
+let Tier3JoinedStores = module:program.Entry (
+    const Mask: int64 = 1125899906842623;
+
+    let Point = class (
+        export let x: float64;
+        export let y: float64;
+        export let z: float32;
+        export let w: float32;
+        export let init = func(start: float64) {
+            x = start;
+            y = start;
+            z = start as float32;
+            w = start as float32;
+        };
+    );
+
+    let mix = func(sum: int64, bits: uint64) -> int64 {
+        return (sum * 31 + ((bits >> 40) as int64) * 7 + ((bits & 1048575) as int64)) & Mask;
+    };
+
+    let sum_wide = func(sum: int64, values: List<float64>) -> int64 {
+        let total = sum;
+        for (let i = 0; i < values.length; i = i + 1) {
+            total = mix(total, values[i].to_bits());
+        }
+        return total;
+    };
+
+    let sum_narrow = func(sum: int64, values: List<float32>) -> int64 {
+        let total = sum;
+        for (let i = 0; i < values.length; i = i + 1) {
+            total = mix(total, values[i].to_bits() as uint64);
+        }
+        return total;
+    };
+
+    // Two and three stores of a turn, with reads for the next one between
+    // them. `x`, `y` and `z` may be one list.
+    let wide = func(x: List<float64>, y: List<float64>, z: List<float64>, by: List<float64>) {
+        for (let i = 0; i < by.length; i = i + 1) {
+            for (let j = 0; j < by.length; j = j + 1) {
+                x[i] = x[i] - by[j] * by[i];
+                y[j] = y[j] + by[i] * by[j];
+                z[i] = z[i] - x[j] * y[i];
+                x[j] = x[j] + z[i];
+            }
+        }
+    };
+
+    let narrow = func(x: List<float32>, y: List<float32>, by: List<float32>) {
+        for (let i = 0; i < by.length; i = i + 1) {
+            for (let j = 0; j < by.length; j = j + 1) {
+                x[i] = x[i] - by[j] * by[i];
+                y[j] = y[j] + by[i] / by[j];
+            }
+        }
+    };
+
+    // The last turn makes NaNs of its own: where `a` is infinite in the first
+    // store, where `w` is zero in the second. A NaN that arithmetic is given
+    // keeps its sign, so only these show a cell left as it was.
+    let fresh = func(x: List<float64>, y: List<float64>, a: List<float64>, w: List<float64>) {
+        for (let i = 0; i < a.length; i = i + 1) {
+            for (let j = 0; j < a.length; j = j + 1) {
+                x[j] = a[i] - a[j];
+                y[j] = a[i] * w[j];
+            }
+        }
+    };
+
+    let fresh_narrow = func(x: List<float32>, y: List<float32>, a: List<float32>, w: List<float32>) {
+        for (let i = 0; i < a.length; i = i + 1) {
+            for (let j = 0; j < a.length; j = j + 1) {
+                x[j] = a[i] - a[j];
+                y[j] = a[i] * w[j];
+            }
+        }
+    };
+
+    let fresh_fields = func(p: Point, a: float64, b: float64, w: float64, turns: int32) {
+        let f = a as float32;
+        let g = b as float32;
+        let v = w as float32;
+        for (let i = 0; i < turns; i = i + 1) {
+            p.x = a - b;
+            p.y = a * w;
+            p.z = f - g;
+            p.w = f * v;
+        }
+    };
+
+    // The bits of what may have just been written: these stores keep their
+    // own tests.
+    let watched = func(x: List<float64>, y: List<float64>, by: List<float64>) -> int64 {
+        let sum: int64 = 0;
+        for (let i = 0; i < by.length; i = i + 1) {
+            for (let j = 0; j < by.length; j = j + 1) {
+                x[i] = by[i] - by[j];
+                sum = mix(sum, y[j].to_bits());
+                y[i] = by[i] * by[j];
+                sum = mix(sum, x[j].to_bits());
+            }
+        }
+        return sum;
+    };
+
+    let fields = func(points: List<Point>, by: List<float64>) {
+        for (let i = 0; i < points.length; i = i + 1) {
+            let p = points[i];
+            for (let j = 0; j < by.length; j = j + 1) {
+                let q = points[j % points.length];
+                let d = by[j];
+                let f = by[(i + j) % by.length] as float32;
+                p.x = p.x - q.y * d;
+                p.y = p.y + q.x * d;
+                q.x = q.x - p.y;
+                q.y = q.y + p.x;
+                p.z = p.z - q.w * f;
+                q.w = q.w + p.z / f;
+            }
+        }
+    };
+
+    let sum_points = func(sum: int64, points: List<Point>) -> int64 {
+        let total = sum;
+        for (let i = 0; i < points.length; i = i + 1) {
+            let p = points[i];
+            total = mix(mix(total, p.x.to_bits()), p.y.to_bits());
+            total = mix(mix(total, p.z.to_bits() as uint64), p.w.to_bits() as uint64);
+        }
+        return total;
+    };
+
+    // Which of a turn's results are NaNs changes with `round`.
+    let factors = func(round: int32) -> List<float64> {
+        let values = lists.filled<float64>(6, 0.5);
+        for (let i = 0; i < values.length; i = i + 1) {
+            values[i] = (i as float64) * 0.75 - 1.5;
+        }
+        let zero = 0.0;
+        if (round % 4 == 1) {
+            values[round % 6] = 1.0 / zero;
+        }
+        if (round % 4 == 2) {
+            values[round % 6] = zero / zero;
+            values[(round + 3) % 6] = float64s.from_bits(9221120237041090571);
+        }
+        if (round % 4 == 3) {
+            values[round % 6] = float64s.from_bits(18444492273895866369);
+        }
+        return values;
+    };
+
+    let halves = func(values: List<float64>) -> List<float32> {
+        let made = lists.filled<float32>(values.length, 0.0 as float32);
+        for (let i = 0; i < values.length; i = i + 1) {
+            made[i] = values[i] as float32;
+        }
+        return made;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let mode = args[0];
+        let rounds = result.value_or<int32>(int32s.parse(args[1]), 0);
+        let sum: int64 = 1;
+        for (let round = 0; round < rounds; round = round + 1) {
+            let by = factors(round);
+            let x = lists.filled<float64>(6, 1.0);
+            let y = lists.filled<float64>(6, 2.0);
+            let z = lists.filled<float64>(6, 3.0);
+            if (mode == "wide") {
+                wide(x, y, z, by);
+                wide(z, z, z, by);
+                wide(y, x, y, by);
+            } else if (mode == "narrow") {
+                let factor = halves(by);
+                let a = lists.filled<float32>(6, 1.0 as float32);
+                let b = lists.filled<float32>(6, 2.0 as float32);
+                narrow(a, b, factor);
+                sum = sum_narrow(sum, a);
+                narrow(b, b, factor);
+                sum = sum_narrow(sum, b);
+            } else if (mode == "fresh") {
+                let a = lists.filled<float64>(6, 1.5);
+                let w = lists.filled<float64>(6, 2.5);
+                let zero = 0.0;
+                for (let i = 0; i < a.length; i = i + 1) {
+                    if (i % 2 == 1) {
+                        a[i] = 1.0 / zero;
+                    }
+                    if ((round + i) % 3 == 0) {
+                        w[i] = zero;
+                    }
+                }
+                fresh(x, y, a, w);
+                fresh(z, z, a, w);
+                let s = halves(x);
+                let t = halves(y);
+                fresh_narrow(s, t, halves(a), halves(w));
+                sum = sum_narrow(sum_narrow(sum, s), t);
+                let points: List<Point> = new;
+                for (let i = 0; i < a.length; i = i + 1) {
+                    let p = new Point(1.0);
+                    fresh_fields(p, a[5], a[i], w[i], 8);
+                    points.append(p);
+                }
+                sum = sum_points(sum, points);
+            } else if (mode == "watched") {
+                sum = (sum + watched(x, y, by)) & Mask;
+                sum = (sum * 3 + watched(z, z, by)) & Mask;
+            } else {
+                let points: List<Point> = new;
+                for (let i = 0; i < 3; i = i + 1) {
+                    points.append(new Point(i as float64));
+                }
+                fields(points, by);
+                sum = sum_points(sum, points);
+            }
+            sum = sum_wide(sum_wide(sum_wide(sum, x), y), z);
+        }
+        console.println("{}", sum);
+        return program.ExitCode.Ok;
+    };
+);

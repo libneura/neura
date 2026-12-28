@@ -321,4 +321,24 @@ std::vector<unsigned> value_positions(const Inst& in);
 // How `in` reads its operand at `position`.
 BitsUse bits_use(const Function& f, const Inst& in, unsigned position);
 
+// Unsettled stores (join_stores of tier3_float.cpp, rule V9). The position of
+// the value a StoreField or a StoreElement writes.
+constexpr unsigned stored_position(const Inst& in) { return in.op == Op::StoreField ? 1U : 3U; }
+// Another thread may read a cell before the Canon has settled it.
+bool joins_stores(Variant variant);
+// Whether `in` is a store of a float that native code can make again: it
+// writes no reference, and its address is an offset or an index and a width
+// known now.
+bool may_be_unsettled(const Function& f, const Inst& in);
+// What an op between an Unsettled store and its Canon means for the pair.
+enum class Between : std::uint8_t {
+    Keeps, // It neither leaves the code nor reads or writes the cell.
+    Reads, // It may read the cell as a float: no use may see a NaN's bits.
+    Ends,
+};
+Between between_stores(const Inst& in);
+// By value: whether some use or frame state may tell two NaNs of the value's
+// own format apart.
+std::vector<std::uint8_t> seen_nans(const Function& f);
+
 } // namespace neura::nvm::tier3::detail

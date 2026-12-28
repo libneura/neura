@@ -137,6 +137,22 @@ const inherited = func(after: int) -> void {
     }
 };
 
+// The owner asks the scope, not its own task, which is never cancelled.
+const of_scope = func(after: int) -> void {
+    scope (group) {
+        let a = spawn asking(20);
+        let told = 0;
+        for (let i: int = 0; i < 60; i++) {
+            if (group.is_cancelled()) { told += 1; }
+            if (group.deadline() != nil) { told += 1000; }
+            if (cancellation.requested()) { told += 100000; }
+            if (i == after) { group.cancel(); }
+        }
+        show("told", told);
+        show("a", a.join());
+    }
+};
+
 const by_deadline = func(after: int64) -> void {
     scope (group) {
         let before = spawn asking_deadline(4);
@@ -146,6 +162,10 @@ const by_deadline = func(after: int64) -> void {
         }
         let a = spawn asking(60);
         let b = spawn asking_deadline(10);
+        // The scope has a deadline, the task that asks it has none.
+        let set = 0;
+        for (let i: int = 0; i < 6; i++) { if (group.deadline() != nil) { set += 1; } }
+        show("set", set);
         show("before", before.join());
         show("a", a.join());
         show("b", b.join());
@@ -196,6 +216,7 @@ export let Main = module : program.Entry (
         else if (mode == "sibling") { by_sibling(after); }
         else if (mode == "nested") { nested(after); }
         else if (mode == "inherited") { inherited(after); }
+        else if (mode == "scope") { of_scope(after); }
         else if (mode == "deadline") { by_deadline(after as int64); }
         else if (mode == "items") { items(); }
         else if (mode == "watched") {

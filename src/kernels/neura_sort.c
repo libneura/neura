@@ -251,19 +251,21 @@ static void merge_runs(word* keys, word* scratch, uint64_t* starts, unsigned run
     }
 }
 
-/* The furthest a key is moved back by sort_nearby. */
+/* The furthest a key is moved by sort_nearby. */
 #define NEARBY 8u
 
 /* Sorts a list whose keys are all near their places. Returns 0 at the first
  * key that is not, soon in a list in no order; the list then holds the same
  * keys. */
 static int sort_nearby(word* keys, uint64_t count) {
+    uint64_t moved = 0; /* how many keys in a row went before a greater one */
     for (uint64_t i = 1; i < count; i++) {
         uint64_t key = keys[i];
         if (keys[i - 1] <= key) {
+            moved = 0;
             continue;
         }
-        if (i > NEARBY && keys[i - 1 - NEARBY] > key) {
+        if (moved++ == NEARBY || (i > NEARBY && keys[i - 1 - NEARBY] > key)) {
             return 0;
         }
         uint64_t k = i;
@@ -307,6 +309,20 @@ static inline unsigned find_runs(const word* items, uint64_t count, enum order o
     }
     starts[runs] = count;
     return runs;
+}
+
+/* Whether the runs, two or more, end only at single keys out of place: past
+ * the last key of a run or the first of the next, the list goes on in order. */
+static int single_keys(const word* keys, const uint64_t* starts, unsigned runs) {
+    for (unsigned run = 1; run < runs; run++) {
+        uint64_t start = starts[run];
+        int before = start < 2 || keys[start] >= keys[start - 2];
+        int after = start + 1 == starts[runs] || keys[start + 1] >= keys[start - 1];
+        if (!before && !after) {
+            return 0;
+        }
+    }
+    return 1;
 }
 
 /* Whether the list was in the reverse order, and is sorted now. */
@@ -354,9 +370,9 @@ static inline neura_status sort_words(word* items, uint64_t count, word* scratch
     for (uint64_t i = 0; i < count; i++) {
         items[i] = to_key(order, items[i]);
     }
-    if (runs != 0) {
+    if (runs != 0 && !single_keys(items, starts, runs)) {
         merge_runs(items, scratch, starts, runs);
-    } else if (!sort_nearby(items, count) && !sort_nearly_sorted(items, scratch, count)) {
+    } else if ((runs != 0 || !sort_nearby(items, count)) && !sort_nearly_sorted(items, scratch, count)) {
         sort_keys(items, scratch, count);
     }
     for (uint64_t i = 0; i < count; i++) {

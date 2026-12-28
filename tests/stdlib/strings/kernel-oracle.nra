@@ -9,7 +9,8 @@ import Std.Text.Strings as strings;
 import Std.Test as test;
 
 // The kernel oracle (CONTRIBUTING.md, "Kernel oracles"). Std.Text.Strings
-// runs the neura.text (with split, split_limit, and lines on neura.text.split,
+// runs the neura.text (with split, split_limit, and lines on neura.text.split
+// or, of a short text and a one-byte separator, neura.text.index_of_byte,
 // and index_of in doubling windows of neura.text.index_of),
 // neura.hash.string, and neura.encoding.utf8_* kernels,
 // and Std.Core.String runs neura.text.compare, ascii_lower, and the blank
@@ -196,6 +197,31 @@ let StringsKernelOracle = module (
             }
             last lines = reference.repeat("é\r\n", count - 1) + "\n";
             test.assert_equal<List<string>>(reference.lines(lines), strings.lines(lines));
+        }
+    };
+
+    // A short text is searched for a one-byte separator from piece to piece.
+    // The separators lie at each end of a vector and of the text, alone and
+    // in rows, beside characters of several bytes, in texts up to and past
+    // the longest short one.
+    export let test_split_short_texts = func {
+        for (let size in [1, 7, 8, 15, 16, 17, 33, 255, 256, 257]) {
+            for (let row in [0, 1, 2, 8, 17]) {
+                for (let place in [0, 1, 6, 7, 8, 14, 15, 16, 17, 31, 238, 239, 240, 247, 254, 255, 256]) {
+                    if (place + row <= size) {
+                        last head = reference.repeat("é", place / 2) + reference.repeat("a", place % 2);
+                        last rest = size - place - row;
+                        last tail = reference.repeat("b", rest % 3) + reference.repeat("猫", rest / 3);
+                        last s = head + reference.repeat(";", row) + tail;
+                        test.assert_equal_int32(size, s.byte_length);
+                        for (let limit in [1, 2, 3, 9, 2147483647]) {
+                            last expected = reference.split_limit(s, ";", limit);
+                            last actual = strings.split_limit(s, ";", limit);
+                            test.assert_equal<List<string>>(expected, actual);
+                        }
+                    }
+                }
+            }
         }
     };
 

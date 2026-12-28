@@ -104,6 +104,12 @@ NEURA_KERNEL_BUFFER("out", "s + min(s / target, limit) * replacement")
 neura_status neura_k_text_replace(neura_text s, neura_text target, neura_text replacement, neura_i64 limit,
                                   neura_out_text* out);
 
+/* The offset of the first `byte` at or after `from`, or -1, for Strings.split
+ * of a short text. It is -1 for `from` outside 0 through the length and for a
+ * `byte` above 127, which is no character of its own. */
+NEURA_KERNEL("neura.text.index_of_byte", 1, "1 + (s - from) / 16")
+neura_i64 neura_k_text_index_of_byte(neura_text s, neura_u32 byte, neura_i64 from);
+
 /* Strings.split, split_limit, and lines: the offsets of the first `limit`
  * non-overlapping occurrences of the separator, left to right (none for a
  * limit below 1). The offsets of the first ones are written to `offsets`,

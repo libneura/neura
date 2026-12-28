@@ -336,6 +336,54 @@ neura_status neura_k_text_index_of(neura_text s, neura_text needle, neura_i64 fr
     return NEURA_OK;
 }
 
+#if defined(__SSE2__)
+/* A text of 1 to 15 bytes, and zeros after it, by loads inside the text. */
+static __m128i short_text(neura_text s) {
+    uint64_t low = 0;
+    uint64_t high = 0;
+    if (s.len >= 8) {
+        memcpy(&low, s.data, 8);
+        memcpy(&high, s.data + s.len - 8, 8);
+        high = high >> 8 * (15 - s.len) >> 8;
+    } else if (s.len >= 4) {
+        uint32_t first;
+        uint32_t last;
+        memcpy(&first, s.data, 4);
+        memcpy(&last, s.data + s.len - 4, 4);
+        low = first | (uint64_t)last << 8 * (s.len - 4);
+    } else {
+        const uint64_t middle = s.len / 2;
+        low = s.data[0] | (uint64_t)s.data[middle] << 8 * middle | (uint64_t)s.data[s.len - 1] << 8 * (s.len - 1);
+    }
+    return _mm_set_epi64x((int64_t)high, (int64_t)low);
+}
+#endif
+
+neura_i64 neura_k_text_index_of_byte(neura_text s, neura_u32 byte, neura_i64 from) {
+    if (from < 0 || (uint64_t)from >= s.len || byte > 127) {
+        return -1;
+    }
+#if defined(__SSE2__)
+    uint64_t i = (uint64_t)from;
+    const __m128i target = _mm_set1_epi8((char)byte);
+    for (; s.len - i >= 16; i += 16) {
+        const __m128i data = _mm_loadu_si128((const __m128i*)(s.data + i));
+        const unsigned matches = (unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(data, target));
+        if (matches) return (neura_i64)i + __builtin_ctz(matches);
+    }
+    /* The last bytes, by a vector that ends with them or holds the text. */
+    const int whole = s.len >= 16;
+    const __m128i data = whole ? _mm_loadu_si128((const __m128i*)(s.data + s.len - 16)) : short_text(s);
+    const uint64_t base = whole ? s.len - 16 : 0;
+    uint32_t matches = (uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(data, target));
+    if (!whole) matches &= (1u << s.len) - 1;
+    matches = matches >> (i - base);
+    return matches ? (neura_i64)i + __builtin_ctz(matches) : -1;
+#else
+    return find_byte(s, (uint8_t)byte, from);
+#endif
+}
+
 neura_i64 neura_k_text_last_index_of(neura_text s, neura_text needle) {
     if (needle.len == 0) {
         return (neura_i64)s.len;

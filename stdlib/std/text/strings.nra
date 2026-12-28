@@ -550,19 +550,16 @@ export let Strings = module (
         let start = 0;
         last len = s.byte_length;
         if (n == 1 && len <= 256) {
-            last sep = separator.byte_at(0);
+            last sep = separator.byte_at(0) as uint32;
             let rem = limit - 1;
-            if (rem != 0) {
-                for (let i = 0; i < len; i += 1) {
-                    if (s.byte_at(i) == sep) {
-                        pieces.append(s.slice(start, i));
-                        start = i + 1;
-                        rem -= 1;
-                        if (rem == 0) {
-                            break;
-                        }
-                    }
+            while (rem != 0) {
+                last found = text_kernels.index_of_byte(s, sep, start as int64) as int;
+                if (found < 0) {
+                    break;
                 }
+                pieces.append(s.slice(start, found));
+                start = found + 1;
+                rem -= 1;
             }
         } else {
             let (offsets, count) = separators(s, separator, limit - 1);

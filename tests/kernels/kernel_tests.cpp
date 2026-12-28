@@ -1163,6 +1163,63 @@ int text_suite() {
         CHECK_EQ(count, 0);
     }
 
+    // The offset of a byte, against a search byte by byte. Every text is a block of its own size, so that
+    // AddressSanitizer sees a read outside it.
+    {
+        const auto first = [](const std::string& t, std::uint32_t byte, std::int64_t from) {
+            const std::unique_ptr<std::uint8_t[]> block(new std::uint8_t[t.size()]);
+            std::copy(t.begin(), t.end(), block.get());
+            return neura_k_text_index_of_byte(neura_text{block.get(), t.size()}, byte, from);
+        };
+        const auto agree = [&](const std::string& t, char byte, std::size_t from) {
+            const auto at = t.find(byte, from);
+            const auto expected = at == std::string::npos ? std::int64_t{-1} : static_cast<std::int64_t>(at);
+            const auto actual = first(t, static_cast<std::uint8_t>(byte), static_cast<std::int64_t>(from));
+            if (actual == expected) return;
+            check(false, "index_of_byte in " + std::to_string(t.size()) + " bytes from " + std::to_string(from) + ": " +
+                             std::to_string(actual), __LINE__);
+        };
+        // One occurrence, or two, at each place of each length, from each offset around them.
+        for (std::size_t n = 0; n <= 50; ++n) {
+            for (std::size_t at = 0; at <= n; ++at) {
+                std::string one(n, 'x');
+                if (at < n) one[at] = ',';
+                std::string two = one;
+                if (n != 0) two[n - 1 - at / 2] = ',';
+                for (std::size_t from = 0; from <= n; ++from) {
+                    agree(one, ',', from);
+                    agree(two, ',', from);
+                }
+            }
+        }
+        for (const std::size_t n : {255, 256, 257, 5000}) {
+            for (const std::size_t back : {1, 2, 15, 16, 17, 33}) {
+                std::string one(n, 'x');
+                one[n - back] = ',';
+                for (const std::size_t from : {std::size_t{0}, std::size_t{1}, n - 40, n - back, n - back + 1}) agree(one, ',', from);
+            }
+        }
+        // Bytes of longer characters are never a match, nor is a byte above 127 searched for. The byte 0 is
+        // found in a text only.
+        const std::string wide = "\xc3\xa9,\xe2\x82\xac,\xf0\x9f\x98\x80\xc2\xac,";
+        for (std::size_t length = 0; length <= wide.size(); ++length) {
+            for (std::size_t from = 0; from <= length; ++from) {
+                agree(wide.substr(0, length), ',', from);
+                agree(wide.substr(0, length), '\0', from);
+                agree(wide.substr(0, length), '\x7f', from);
+            }
+        }
+        agree(std::string("ab\0c", 4), '\0', 0);
+        agree(std::string("ab\0c", 4), '\0', 3);
+        CHECK_EQ(first(wide, 0xac, 0), -1);
+        CHECK_EQ(first(wide, 0x12c, 0), -1);  // no comma in the low byte
+        CHECK_EQ(first(wide, ',', -1), -1);
+        CHECK_EQ(first(wide, ',', static_cast<std::int64_t>(wide.size())), -1);
+        CHECK_EQ(first(wide, ',', INT64_MAX), -1);
+        CHECK_EQ(first(wide, ',', INT64_MIN), -1);
+        CHECK_EQ(first("", ',', 0), -1);
+    }
+
     // The bounded window of index_of. Candidates start in [from, from + limit), with the end moved past
     // continuation bytes; -2 - end means "none in the window, search on from end".
     const std::string padded = "ab" + euro + "cd" + euro + "ef";  // euro at 2..4 and 7..9
@@ -1675,6 +1732,8 @@ int table_suite() {
         {"neura.text.index_of", {mega, 4, 0, mega, 0}, mega},
         {"neura.text.index_of", {mega, mega / 2, 0, 128, 0}, mega / 2 + 128},  // a long needle is read once
         {"neura.text.last_index_of", {mega, 4}, mega},
+        {"neura.text.index_of_byte", {mega, 44, 0}, mega},
+        {"neura.text.index_of_byte", {mega, 44, mega - 100}, 100},
         {"neura.text.contains", {mega, mega / 2}, mega},
         {"neura.text.count", {mega, 1, 0}, mega},
         {"neura.text.split", {mega, 1, 2147483646, 0, 0}, mega},

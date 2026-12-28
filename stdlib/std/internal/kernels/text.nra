@@ -76,6 +76,13 @@ export let Text = module (
     export let replace = func(s: string, target: string, replacement: string, limit: int64) -> string
         kernel("neura.text.replace", 1);
 
+    /// @brief The offset of the first `byte` at or after `from`, or -1, for Strings.split of a short text. It
+    /// is -1 for `from` outside 0 through the length and for a `byte` above 127, which is no character of its
+    /// own.
+    /// Step charge: `1 + (s - from) / 16`.
+    export let index_of_byte = func(s: string, byte: uint32, from: int64) -> int64
+        kernel("neura.text.index_of_byte", 1);
+
     /// @brief Strings.split, split_limit, and lines: the offsets of the first `limit` non-overlapping
     /// occurrences of the separator, left to right (none for a limit below 1). The offsets of the first ones
     /// are written to `offsets`, as many as it holds, and the result is the number found. The wrapper calls it

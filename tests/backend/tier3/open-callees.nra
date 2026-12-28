@@ -448,6 +448,66 @@ let Tier3OpenCallees = module:program.Entry (
         return total;
     };
 
+    // Small functions around the same callees.
+    .NoInline
+    let follow0 = func(value: int64, box: Box) -> int64 {
+        return chase0(value, box);
+    };
+
+    .NoInline
+    let follow1 = func(value: int64, box: Box) -> int64 {
+        return chase1(value, box);
+    };
+
+    .NoInline
+    let follow2 = func(value: int64, box: Box) -> int64 {
+        return chase2(value, box);
+    };
+
+    .NoInline
+    let follow3 = func(value: int64, box: Box) -> int64 {
+        return chase3(value, box);
+    };
+
+    .NoInline
+    let follow4 = func(value: int64, box: Box) -> int64 {
+        return chase4(value, box);
+    };
+
+    .NoInline
+    let follow5 = func(value: int64, box: Box) -> int64 {
+        return chase5(value, box);
+    };
+
+    .NoInline
+    let follow6 = func(value: int64, box: Box) -> int64 {
+        return chase6(value, box);
+    };
+
+    let pursue = func(turns: int64, late: int64) -> int64 {
+        last box: Box = new;
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            if (i == late + 0) {
+                total = (total + follow0(i, box)) & Mask;
+            } else if (i == late + 1) {
+                total = (total + follow1(i, box)) & Mask;
+            } else if (i == late + 2) {
+                total = (total + follow2(i, box)) & Mask;
+            } else if (i == late + 3) {
+                total = (total + follow3(i, box)) & Mask;
+            } else if (i == late + 4) {
+                total = (total + follow4(i, box)) & Mask;
+            } else if (i == late + 5) {
+                total = (total + follow5(i, box)) & Mask;
+            } else if (i == late + 6) {
+                total = (total + follow6(i, box)) & Mask;
+            }
+            total = (total + i) & Mask;
+        }
+        return total;
+    };
+
     // Seven callees that did not run stand before one that runs each turn.
     let crowd = func(turns: int64, late: int64) -> int64 {
         let total: int64 = 0;
@@ -757,6 +817,8 @@ let Tier3OpenCallees = module:program.Entry (
             value = split(turns, late);
         } else if (args[0] == "chase") {
             value = chase(turns, late);
+        } else if (args[0] == "pursue") {
+            value = pursue(turns, late);
         } else if (args[0] == "costly") {
             value = costly(turns, late);
         } else if (args[0] == "twice") {

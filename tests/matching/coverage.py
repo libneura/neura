@@ -113,6 +113,7 @@ ROWS = [
     ('Shape?', 'nil => 0, c: Circle => 1,', ('E0410', 'is not covered')),
     ('Shape?', 's: Shape => 1,', ('E0410', "'nil' is not covered")),
     ('Shape?', 'v: Circle? => 1, s: Shape => 2,', OK),
+    ('Shape?', 'nil => 1, v: Circle? => 2, s: Shape => 3,', OK),
     ('Shape?', 'v: Circle? => 1, c: Circle => 2, _ => 3,', ('E0491', 2)),
     ('Shape?', 'v: Circle? => 1, nil => 2, _ => 3,', ('E0491', 2)),
     # `v: Circle?` is nil or a Circle: useless once both are covered, and in

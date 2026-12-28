@@ -179,7 +179,8 @@ std::vector<std::vector<std::uint8_t>> values_of(kernels::Kind kind) {
         for (const std::uint64_t v : {0ULL, 1ULL, 0x8000000000000000ULL, ~0ULL, 0x0123456789abcdefULL}) values.push_back(le_bytes(v, 8));
         break;
     case kernels::Kind::F64:
-        for (const double v : {0.0, -0.0, 1.0, -1.5, 0.3, 1e300, -1e-300, Real::infinity(), -Real::infinity(), Real::quiet_NaN(), Real::denorm_min()}) {
+        for (const double v : {0.0, -0.0, 1.0, -1.5, 0.3, 1e300, -1e-300, Real::infinity(), -Real::infinity(), Real::quiet_NaN(), Real::denorm_min(),
+                               std::bit_cast<double>(0x7FF8000000001234ULL), std::bit_cast<double>(0xFFF0000000000001ULL)}) {
             values.push_back(le_bytes(std::bit_cast<std::uint64_t>(v), 8));
         }
         break;

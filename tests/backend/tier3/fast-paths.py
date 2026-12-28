@@ -107,8 +107,10 @@ with tempfile.TemporaryDirectory() as directory:
                 compare(image, [(ALPHABET * 3)[:length] + ":"])
         if name == "byte-search":
             for length in (0, 1, 15, 16, 30, 31, 32, 33, 45, 63, 1024):
-                compare(image, ["x" * length])
                 compare(image, ["x" * length + ":y:" + "z" * 40])
+            # Without the byte, whatever is left after the last group.
+            for length in (0, 1, 15, *range(16, 50), 63, 1024):
+                compare(image, ["x" * length])
             for offset in (-1, 1):
                 compare(image, args, ["--max-steps", str(steps // 2 + offset)])
         if name == "strided-fill":
@@ -120,6 +122,9 @@ with tempfile.TemporaryDirectory() as directory:
             compare(image, ["8192", "0", "0", "8191"], ["--max-steps", "41000"], trap=b"step limit")
             compare(image, ["8192", "8191", "-1", "8191"], trap=b"bounds")
             compare(image, ["8192", "0", "1", "8192"], trap=b"bounds")
+            # The end is far outside: the first element outside traps.
+            for step, bound in ((1, 9000), (3, 20000), (5, 2147483647)):
+                compare(image, ["8192", "0", str(step), str(bound)], trap=b"bounds")
             compare(image, ["8192", "1", "2147483647", "8191"])
         if name == "recurrence":
             compare(image, ["1"], trap=b"arithmetic")

@@ -1966,6 +1966,74 @@ NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_ther
     check_omitted_slots(image, cache);
 }
 
+// A graph that the interpreter enters at any of its loops omits dead slots as
+// one with a single entry does: no loop carries a word that is written before
+// it is read, whichever entry the run came in by. A slot that some way on
+// reads stays in the state, and the verifier refuses the graph without it.
+NEURA_TEST(tier3, a_graph_with_every_entry_omits_dead_slots) {
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    std::size_t omitted = 0;
+    std::size_t needed = 0;
+    for (const auto& [name, arguments] : std::vector<std::pair<std::string, std::vector<std::string>>>{
+             {"many-entries", {}}, {"osr-deferred", {"300"}}, {"generic-loops", {"300"}}, {"resumed-slots", {}}}) {
+        const auto image = build_program({backend_dir(environment) / "tier3" / (name + ".nra")});
+        auto options = machine_options();
+        // Entries run in this graph before one gets a graph of its own.
+        options.native_after = 7;
+        nvm::TierCache cache(image, options);
+        for (int i = 0; i < 2; ++i) compare(image, cache, name, arguments, serial);
+        const auto whole = run_at(image, 0, nullptr, arguments, serial).result;
+        check(whole.completed, name + " completes");
+        // Each limit ends a run at another place, from where tier 1 goes on
+        // with the frame that native code left.
+        for (std::uint64_t steps = 1; steps <= whole.steps + 1; steps += whole.steps / 150 + 1) {
+            nvm::TierCache fresh(image, options);
+            compare(image, fresh, name + " with " + std::to_string(steps) + " steps", arguments, [&](nvm::RunLimits& limits) {
+                serial(limits);
+                limits.max_steps = steps;
+            });
+        }
+        if (!machine_code_runs() || !t3::passes_enabled() || !sparse_frames_run()) continue;
+        for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+            const auto resolved = cache.program(function, std::uint64_t{1} << 40);
+            if (!resolved.region) continue;
+            const auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
+            if (!code) continue;
+            const auto& ir = code->generic(image).ir;
+            if (ir.entries.size() < 2) continue;
+            const auto violations = t3::verify(image, ir);
+            check(violations.empty(), name + ": " + (violations.empty() ? "" : violations.front()));
+            std::size_t tried = 0;
+            for (const auto& block : ir.blocks) {
+                for (const auto id : block.insts) {
+                    const auto& in = ir.insts[id];
+                    if (in.state == t3::none || !t3::detail::precommit_deopt(in)) continue;
+                    const auto& state = ir.states[in.state];
+                    const t3::detail::FrameLiveness liveness(image, state.function);
+                    for (std::uint32_t slot = 0; slot < state.slots.size(); ++slot) {
+                        const bool dead = liveness.dead_scalar(state.block, slot);
+                        if (state.slots[slot].kind == t3::StateSlot::Kind::Dead) {
+                            ++omitted;
+                            check(dead, name + ": slot " + std::to_string(slot) + " is not needed");
+                            continue;
+                        }
+                        if (dead || state.slots[slot].kind != t3::StateSlot::Kind::Value || tried == 8) continue;
+                        ++tried;
+                        ++needed;
+                        auto without = ir;
+                        without.states[in.state].slots[slot] = {t3::StateSlot::Kind::Dead, 0};
+                        without.states[in.state].flags[slot] = {};
+                        check(!t3::verify(image, without).empty(), name + ": slot " + std::to_string(slot) + " is needed");
+                    }
+                }
+            }
+        }
+    }
+    if (!machine_code_runs() || !t3::passes_enabled() || !sparse_frames_run()) return;
+    check(omitted != 0, "a graph with several entries omits a slot");
+    check(needed != 0, "a graph with several entries names a slot that is read");
+}
+
 // A caller suspended at an inlined call omits what neither the call's block
 // nor the block its callee returns to reads, also when the callee goes on to
 // a host request, which reads no frame. A poll in the callee reads them all:

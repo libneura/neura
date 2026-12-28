@@ -3,6 +3,7 @@
 #include "addressable.hpp"
 #include "nvr/image.hpp"
 #include "sweep_reclaimer.hpp"
+#include "util/huge_pages.hpp"
 
 #include <algorithm>
 #include <array>
@@ -2523,6 +2524,9 @@ private:
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
             if (pooled) {
                 auto* tls = detail::thread_cache<TlsGroupCache>();
+#ifdef NEURA_HEAP_FLAT_TABLE
+                for (; groups_.size() > small_groups; groups_.pop_back()) util::unmap_huge_page(groups_.back());
+#endif
                 for (auto* group : groups_) {
                     if (tls && tls->count < tls->groups.size()) tls->groups[tls->count++] = group;
                     else delete_group(group);
@@ -2807,6 +2811,8 @@ private:
         // one, an aligned chunk costs a mapping of its own and two page
         // faults for the allocator's words around it. WebAssembly's memory
         // is not provided on first touch, so a group there is one chunk.
+        // On Linux a heap that already has small_groups takes each further
+        // group as one large page (util::huge_page_threshold).
 #if defined(NEURA_WASM_RUNTIME)
         static constexpr std::size_t group_chunks = 1;
 #else
@@ -2818,7 +2824,23 @@ private:
         static void delete_group(unsigned char* group) noexcept {
             ::operator delete(group, std::align_val_t{chunk_bytes});
         }
+        static constexpr std::size_t small_groups =
+            (util::huge_page_threshold + group_chunks * chunk_bytes - 1) / (group_chunks * chunk_bytes);
         void add_group() {
+#ifdef NEURA_HEAP_FLAT_TABLE
+            if (groups_.size() >= small_groups) {
+                groups_.push_back(nullptr);
+                auto* page = static_cast<unsigned char*>(util::map_huge_page());
+                if (page == nullptr) {
+                    groups_.pop_back();
+                    throw std::bad_alloc();
+                }
+                groups_.back() = page;
+                group_next_ = page;
+                group_end_ = page + util::huge_page_bytes;
+                return;
+            }
+#endif
             ChunkReserve group;
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
             if (auto* tls = detail::thread_cache<TlsGroupCache>(); tls && tls->count != 0)

@@ -247,8 +247,8 @@ NEURA_TEST(tier3, heap_runs_match_tier_0_at_every_handle_limit) {
 // --- Field offsets (an entry's field count decides them) --------------------------------
 
 // A field read and written through a Base reference whose entries are a
-// Base, a Small (both one initialized word) and a Wide (70 fields: two
-// words): the offset comes from the entry's count, not a constant.
+// Base, a Small (flags in the header) and a Wide (two extra flag words).
+// The offset depends on the entry's count.
 void a_base_field_through_a_reference_to_an_entry_of_more_than_64_fields_uses_its_count(const Environment& environment) {
     const auto image = heap_image(environment);
     nvm::TierCache cache(image, heap_options());
@@ -265,7 +265,7 @@ void a_base_field_through_a_reference_to_an_entry_of_more_than_64_fields_uses_it
         }
         for (const auto& test : ir->type_tests) {
             if (test.kind != static_cast<std::uint8_t>(nvm::EntryKind::Object) || test.types.size() < 3) continue;
-            check(test.words == t3::none, "a set of layouts with one and two initialized words has no common count");
+            check(test.words == t3::none, "layouts with zero and two extra flag words have no common count");
         }
     }
     check(counted >= 3, "the reads and the write through Base take the offset from the count");

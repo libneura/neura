@@ -16,7 +16,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -47,17 +47,40 @@ class Handler(host_check.FixedMediaTypes, host_check.Recording, SimpleHTTPReques
         pass
 
 
+class OverlappingDownloads(Handler):
+    """Hold back one host module until the browser has asked for both large files."""
+
+    def do_GET(self):
+        for suffix, started in self.server.downloads.items():
+            if self.path.endswith(suffix):
+                started.set()
+        if Path(self.path).name.startswith('ui.') and self.path.endswith('.mjs'):
+            for started in self.server.downloads.values():
+                if not started.wait(self.server.download_timeout):
+                    return self.send_error(503, 'The program and Wasm must load alongside the UI module')
+        super().do_GET()
+
+    def end_headers(self):
+        # A cache hit could hide a second download of a preloaded file.
+        self.send_header('Cache-Control', 'no-store')
+        super().end_headers()
+
+
 COUNTER_UP = "document.getElementById('counter') && document.documentElement.dataset.neuraState"
 STATE = 'document.documentElement.dataset.neuraState'
 
 
-def dump(browser, root, path, wasm_type, until=COUNTER_UP, seconds=60, page='index.html', fallback=None):
+def dump(browser, root, path, wasm_type, until=COUNTER_UP, seconds=60, page='index.html', fallback=None, overlap=False):
     """The DOM once `until` holds in the page, or at the deadline, from load-page.mjs: real time with a deadline
     rather than a virtual-time budget, so a loaded machine slows the check instead of failing it. With `fallback`,
     a path that names no file is answered with that file, as the host of a history-routed bundle must."""
-    with ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=root, wasm_type=wasm_type,
+    handler = OverlappingDownloads if overlap else Handler
+    with ThreadingHTTPServer(('127.0.0.1', 0), partial(handler, directory=root, wasm_type=wasm_type,
                                                        fallback=fallback)) as server:
         server.served = []
+        if overlap:
+            server.downloads = {suffix: Event() for suffix in ('.wasm', '.nvr')}
+            server.download_timeout = seconds
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -69,6 +92,11 @@ def dump(browser, root, path, wasm_type, until=COUNTER_UP, seconds=60, page='ind
             if result.stderr.strip():
                 print(result.stderr.strip()[-6000:], file=sys.stderr, flush=True)
                 print(host_check.served_text(server), file=sys.stderr, flush=True)
+            if overlap:
+                for suffix in server.downloads:
+                    requests = [url for method, url, _, _ in server.served if method == 'GET' and url.endswith(suffix)]
+                    if len(requests) != 1:
+                        raise AssertionError(f'expected one download of {suffix}, saw {requests}')
             return json.loads(result.stdout)['html']
         finally:
             server.shutdown()
@@ -113,7 +141,7 @@ def main():
         for browser in args.browser or ['chromium']:
             version = subprocess.check_output([browser, '--version'], text=True, timeout=10).strip()
             for wasm_type in ('application/wasm', 'application/octet-stream'):
-                dom = dump(browser, site, 'deep/path/', wasm_type)
+                dom = dump(browser, site, 'deep/path/', wasm_type, overlap=wasm_type == 'application/wasm')
                 expect(dom, r'data-neura-state="running"', wasm_type)
                 expect(dom, r'<button id="counter">Clicked 0</button>', wasm_type)
                 print(f'{version}: bundle mounted from /deep/path/ with nvm.wasm as {wasm_type}')

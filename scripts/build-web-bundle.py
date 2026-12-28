@@ -229,8 +229,7 @@ def build(args):
                       sort_keys=True, separators=(',', ':'))
     boot_module = renamed['boot.mjs']
     integrity = sri(files[boot_module])
-    # Every module a module imports is checked by its digest too: an import map's integrity table applies to
-    # static imports, which carry no integrity attribute of their own.
+    # The import map covers the boot module's dynamic imports and their static dependencies.
     # Its keys resolve against the page's URL, which under history routing is a deep path: they start at the base.
     import_map = json.dumps({'imports': {}, 'integrity': {f'{prefix}{renamed[name]}': sri(files[renamed[name]])
                                                           for name in ('nvm.mjs', *MODULES) if name != 'boot.mjs'}},

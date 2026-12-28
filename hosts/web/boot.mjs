@@ -1,14 +1,20 @@
 // Starts a web bundle's image in its page (docs/runtime/Providers.md, "Web bundles"). index.html holds the
 // configuration as a JSON data block, which a content-security policy without inline scripts allows.
-import createNvm from './nvm.mjs';
-import { NvmExecution, browserHost } from './nvm.js';
-import { FetchHost } from './fetch.mjs';
-import { HistoryHost, UiHost } from './ui.mjs';
-import { domMembers as dom, captureInitial } from './dom.mjs';
-
 const page = globalThis.document;
-// A program's named forms shadow the document's own members (dom.mjs), so the page is read through them.
-const element = id => dom.getElementById(page, id);
+// Load the host alongside the image and Wasm. The bundle's import map supplies
+// integrity for these imports and their dependencies.
+const modules = Promise.all([
+    import('./nvm.mjs'),
+    import('./nvm.js'),
+    import('./fetch.mjs'),
+    import('./ui.mjs'),
+    import('./dom.mjs'),
+]);
+
+// Read the boot configuration before dom.mjs arrives. A named form can hide
+// document.getElementById, so call the method on the Document interface.
+const element = Document.prototype.getElementById.bind(page);
+let dom;
 const state = () => dom.documentElement(page).dataset;
 
 function fail(message) {
@@ -84,30 +90,42 @@ async function continuation(config, history) {
     }
 }
 
-async function start() {
-    captureInitial(element('app'));
+async function download() {
     const config = JSON.parse(element('neura-boot').textContent);
-    if (!supported()) {
+    const [image, wasm] = await Promise.all([
+        fetchVerified(config.image.path, config.image.digest).then(response => response.arrayBuffer()),
+        fetchVerified(config.wasm.path, config.wasm.digest),
+    ]);
+    return { config, image, wasm };
+}
+
+async function start() {
+    // A download can fail before the host is ready to display the error. Observe that
+    // failure now, but do not touch the application until every module has loaded.
+    const pending = supported() ? download().catch(error => ({ error })) : null;
+    const [{ default: createNvm }, { NvmExecution, browserHost }, { FetchHost },
+        { HistoryHost, UiHost }, adapter] = await modules;
+    dom = adapter.domMembers;
+    adapter.captureInitial(element('app'));
+    if (!pending) {
         globalThis[Symbol.for('neura.capture')]?.();
         element('neura-unsupported').hidden = false;
         state().neuraState = 'unsupported';
         return;
     }
-    const [image, module] = await Promise.all([
-        fetchVerified(config.image.path, config.image.digest).then(response => response.arrayBuffer()),
-        createNvm({
-            // Streaming when the host sends application/wasm, from bytes otherwise (Projects030.md, "Bundles").
-            instantiateWasm(imports, done) {
-                const fetched = fetchVerified(config.wasm.path, config.wasm.digest);
-                const fromBytes = () => fetched.then(response => response.clone().arrayBuffer())
-                    .then(bytes => WebAssembly.instantiate(bytes, imports));
-                fetched.then(response => (response.headers.get('Content-Type') === 'application/wasm'
-                    ? WebAssembly.instantiateStreaming(response.clone(), imports).catch(fromBytes) : fromBytes()))
-                    .then(result => done(result.instance, result.module), error => fail(String(error)));
-                return {};
-            },
-        }),
-    ]);
+    const files = await pending;
+    if ('error' in files) throw files.error;
+    const { config, image, wasm } = files;
+    const module = await createNvm({
+        // Streaming when the host sends application/wasm, from bytes otherwise (Projects030.md, "Bundles").
+        instantiateWasm(imports, done) {
+            const fromBytes = () => wasm.arrayBuffer().then(bytes => WebAssembly.instantiate(bytes, imports));
+            const instance = wasm.headers.get('Content-Type') === 'application/wasm'
+                ? WebAssembly.instantiateStreaming(wasm.clone(), imports).catch(fromBytes) : fromBytes();
+            instance.then(result => done(result.instance, result.module), error => fail(String(error)));
+            return {};
+        },
+    });
     // Bundled media resolve against the bundle's directory, whatever the page's path.
     const history = new HistoryHost({ mode: config.routing, base: config.base ?? '/',
                                       encoded: config.encodedRoutes === true });
@@ -157,4 +175,7 @@ async function start() {
     }
 }
 
-start().catch(error => fail(`The application could not start: ${error.message}`));
+start().catch(error => {
+    if (!dom) throw error; // Failed to import the host. Leave the page unstarted.
+    fail(`The application could not start: ${error.message}`);
+});

@@ -277,6 +277,11 @@ struct Region {
     };
     static constexpr std::uint64_t no_value = ~std::uint64_t{0};
     std::vector<Tracked> tracked;
+    // With NEURA_TIER3_VERIFY, whether check_unset_reads followed every
+    // combination of this program (a refuted program aborts the process), or
+    // gave up and proved nothing. None where there was nothing to check.
+    enum class UnsetCheck : std::uint8_t { None, Agreed, GaveUp };
+    UnsetCheck unset_check = UnsetCheck::None;
     // The label of every block (by image block).
     std::vector<std::uint32_t> block_labels;
     // Lanes of each slot's type, at most 64: a slot that an entry reads must

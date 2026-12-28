@@ -852,6 +852,63 @@ NEURA_TEST(tier3, a_loop_without_a_preflight_is_replaced_once_its_code_has_run_f
     check(refused > 0, "a replacement was refused for its cost");
 }
 
+// Where the function entry gets no code, the graph with every entry is
+// optimized in place. A specialization still starts from the graph before the
+// passes: it is the one made beside a function entry. A second round of the
+// passes would drop a canon that a deferred NaN needs, which the verifier
+// sees: CTest entry backend-tier3-refused-entry runs this with it.
+NEURA_TEST(tier3, a_refused_function_entry_leaves_the_specializations_as_they_are) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    std::size_t compared = 0;
+    std::size_t floats = 0;
+    for (const std::string name : {"osr-floats", "osr-deferred"}) {
+        const auto image = build_program({backend_dir(environment) / "tier3" / (name + ".nra")});
+        const auto reference = run_at(image, 0, nullptr, {"40"}, serial);
+        check(reference.result.completed, name + ": tier 0 completes");
+        auto options = machine_options();
+        options.native_after = 30;
+        const auto specialized = [&](bool refuse) {
+            struct Refusal {
+                explicit Refusal(bool refuse) { t3::set_function_entry_failure_for_testing(refuse); }
+                ~Refusal() { t3::set_function_entry_failure_for_testing(false); }
+            } refusal(refuse);
+            nvm::TierCache cache(image, options);
+            const std::string label = name + (refuse ? ": refused" : ": beside the function entry");
+            check_same(run_at(image, 2, &cache, {"40"}, serial), reference, label);
+            std::map<std::array<std::uint32_t, 3>, std::string> graphs;
+            for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+                const auto* region = cache.program(f, 0).region;
+                if (!region) continue;
+                for (unsigned v = 0; v < t3::variant_count; ++v) {
+                    const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+                    if (!code || !code->lazy_entries) continue;
+                    if (refuse) check(!code->function_entry && !code->generic_program, label + ": one graph serves every entry");
+                    for (std::uint32_t e = 0; e < code->entry_code.size(); ++e) {
+                        const auto& slot = code->lazy_entries[e];
+                        const auto* better = slot.replacement.load();
+                        const auto* graph = better ? better : slot.candidate.get();
+                        if (!graph && slot.address.load() && slot.program && slot.program->ir.entries.size() == 1) graph = slot.program;
+                        if (graph) graphs[{f, v, e}] = t3::describe(graph->ir);
+                    }
+                }
+            }
+            return graphs;
+        };
+        const auto expected = specialized(false);
+        const auto refused = specialized(true);
+        for (const auto& [at, graph] : refused) {
+            const auto found = expected.find(at);
+            if (found == expected.end()) continue;
+            check_equal(graph, found->second, name + ": the specialization of entry " + std::to_string(at[2]));
+            ++compared;
+            if (name == "osr-floats") ++floats;
+        }
+    }
+    check(floats > 0, "a loop over floats was specialized after its function entry was refused");
+    check(compared > floats, "and one over integers");
+}
+
 // The graphs that wait hold no more than the cache's limit, give back what
 // they held when they go, and an entry whose graph does not fit runs its
 // generic code.

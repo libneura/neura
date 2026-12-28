@@ -691,6 +691,10 @@ struct WaitingGraphs {
     };
 };
 
+// Tests: the code of every function entry built from now on is refused, as if
+// the generator had refused its graph.
+void set_function_entry_failure_for_testing(bool fail);
+
 // What making the code of an entry took (Program::entry): the size of the
 // code, why none could be made, and what the passes did to the generic graph
 // if that was made for it (the graph's own counts, else null).
@@ -804,6 +808,10 @@ struct Program {
     // the generic graph.
     static constexpr unsigned max_osr_attempts = 8;
     std::vector<std::uint32_t> osr_entries;
+    // The graph they are specialized from where it is not `ir`: without the
+    // code of a function entry, `ir` is optimized in place and its canons are
+    // placed, and no pass may run on it again.
+    std::unique_ptr<Function> osr_template;
     std::vector<LoopSite> checked_loops;
     // generic(), under lazy_mutex, and in that program the one it belongs to.
     const Program& make_generic(const nvr::Image& image) const;

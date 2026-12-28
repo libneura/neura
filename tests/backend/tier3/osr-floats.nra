@@ -1,0 +1,65 @@
+// Loops over floats that a run enters in their middle, in a function called
+// once: values carried around each loop, read from elements and canonicalized
+// where they are stored. Hardware NaNs come up in the last rounds. The first
+// argument is the number of rounds.
+import Std.Core.Float64 as float64s;
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let OsrFloats = module:program.Entry (
+    const Size: int = 12;
+
+    let Body = class (
+        export let position: float64 = 0.0;
+        export let speed: float64 = 0.0;
+        export let mass: float64 = 1.0;
+    );
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last rounds = result.value_or<int32>(int32s.parse(args[0]), 0);
+        last bodies: List<Body> = new;
+        last weights: List<float64> = new;
+        for (let i = 0; i < Size; i += 1) {
+            last body = new Body();
+            body.position = i as float64;
+            body.mass = 1.0 + (i % 5) as float64;
+            bodies.append(body);
+            weights.append(0.0);
+        }
+        let energy = 0.0;
+        let largest = 0.0;
+        for (let round = 0; round < rounds; round += 1) {
+            for (let i = 0; i < Size; i += 1) {
+                last body = bodies[i];
+                let pull = 0.0;
+                for (let j = 0; j < Size; j += 1) {
+                    last other = bodies[j];
+                    last distance = body.position - other.position;
+                    pull -= distance * other.mass / (distance * distance + 0.5);
+                }
+                body.speed += pull * 0.001;
+                weights[i] = weights[i] * 0.5 + pull;
+            }
+            for (let i = 0; i < Size; i += 1) {
+                last body = bodies[i];
+                body.position += body.speed * 0.01;
+                energy += body.speed * body.speed * body.mass;
+                if (weights[i] > largest) {
+                    largest = weights[i];
+                }
+            }
+            if (round == rounds - 3) {
+                last huge = 1.0e308 * 10.0;
+                weights[7] = huge - huge;
+                bodies[3].speed = huge;
+            }
+        }
+        console.println("{} {}", float64s.to_bits(energy), float64s.to_bits(largest));
+        for (let i = 0; i < Size; i += 5) {
+            console.println("{} {}", float64s.to_bits(weights[i]), float64s.to_bits(bodies[i].position));
+        }
+        return program.ExitCode.Ok;
+    };
+);

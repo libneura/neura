@@ -2858,7 +2858,7 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
         ++osr_attempts;
         std::unique_ptr<Program> osr;
         try {
-            osr = specialize_entry(image, ir, index, verify, checked_loops);
+            osr = specialize_entry(image, osr_template ? *osr_template : ir, index, verify, checked_loops);
         } catch (const std::logic_error& error) {
             if (std::getenv("NEURA_TIER_DUMP")) {
                 std::fprintf(stderr, "tier 3 OSR program %u entry %u: %s\n", ir.region->program_id, index, error.what());
@@ -3033,6 +3033,9 @@ const char* verify_setting() {
 
 bool verify_enabled() { return *verify_setting() != '\0'; }
 
+static std::atomic<bool> fail_function_entries{false};
+void set_function_entry_failure_for_testing(bool fail) { fail_function_entries.store(fail); }
+
 bool verify_heap_enabled() { return std::strcmp(verify_setting(), "1") == 0; }
 
 } // namespace neura::nvm::tier3
@@ -3174,6 +3177,9 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             original.loop_bounds = !tier3::task_variant(variant) && (options_.loop_bounds || tier3::loop_bounds_enabled());
             // The graph with every entry, optimized in place.
             const auto finish_original = [&] {
+                if (!built.program->osr_entries.empty()) {
+                    built.program->osr_template = std::make_unique<tier3::Function>(original);
+                }
                 if (options_.native_passes && tier3::passes_enabled()) {
                     if (original.entries.size() == 1 &&
                         !tier3::detail::find_loops(original, tier3::detail::Cfg(original)).empty()) {
@@ -3197,6 +3203,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             if (entry && !(tier3::detail::budgets_fit(entry->ir) && tier3::detail::budgets_fit(original))) entry.reset();
             if (entry) {
                 generated = jit::native::generate(entry->ir, verify);
+                if (tier3::fail_function_entries.load(std::memory_order_relaxed)) generated->failure = "refused for a test";
                 if (!generated->failure.empty()) {
                     CompileScope fallback(compile_observer_, program, variant, "entry_zero_fallback", 0);
                     entry.reset();

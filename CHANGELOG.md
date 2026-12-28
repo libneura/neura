@@ -349,7 +349,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Fixed
 
-- The steps of a long library operation, such as a sort, count towards the interval at which a request checks its deadline in compiled code too, so a request past its deadline stops as soon as in the reference.
+- The steps of a long library operation, such as a sort, count towards the interval at which a request checks its deadline in compiled code too, so a request past its deadline stops as soon as in the reference. Filling or joining long lists and texts reads the clock on the way in every tier.
 - `x.to_bits().to_string()` in a hot loop could give the digits of another number in native code, where the float was still in a vector register.
 - A client that closed its HTTP/2 connection as soon as it had a response without a body, such as the answer to a `HEAD`, could have the worker killed before it finished; with `--record-dir` the request's trace was then missing. The worker now finishes, as [Server host](docs/runtime/ServerHost.md) says.
 - `commit` and `rollback` of a `Std.Data.Sql` transaction leave it active when an open cursor on the connection refuses them. The program saw the transaction as ended while the database kept it open, so that later statements on the connection ran inside it and were lost with it. An image that ends a transaction, compiled with this version, needs a host of this version or later. [SQL](docs/runtime/Sql.md#connections-transactions-and-cursors)

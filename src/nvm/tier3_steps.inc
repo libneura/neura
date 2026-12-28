@@ -1599,8 +1599,16 @@
                                             std::uint32_t count) {
         std::uint64_t result = 0;
         try {
-            const auto status = tier3_state(context, context->program->ir.exits[exit], arguments, count, &result);
-            tier3_native_status(context, tier3_native_of(status));
+            const auto* op = context->program->ir.exits[exit];
+            const auto status = tier3_state(context, op, arguments, count, &result);
+            // A scheduler operation can make a peer ready, but never runs
+            // it or changes the current stack, whose innermost frame the
+            // context describes already (tier3_native_sync).
+            if (op->kind == nvr::ExitKind::Scheduler) {
+                context->status = static_cast<std::uint32_t>(tier3_native_of(status));
+            } else {
+                tier3_native_status(context, tier3_native_of(status));
+            }
         } catch (...) {
             tier3_native_exception(context);
         }

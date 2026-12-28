@@ -1,5 +1,8 @@
+import Std.Collections.IntMap as int_map;
 import Std.Collections.Map as hash_map;
+import Std.Collections.MutableMap as mutable_map;
 import Std.Collections.Set as hash_set;
+import Std.Collections.StringMap as string_map;
 import Std.Test as test;
 
 // The shared hash core (Stdlib.md section 9.6), exercised through its
@@ -140,10 +143,10 @@ let HashCoreTests = module (
         test.assert_equal_int32(53, set.size());
     };
 
-    // The probe walk of every hash collection: from any slot of a table
-    // whose size is a power of two, steps of 1, 2, 3 and so on visit each
-    // slot once in as many probes as there are slots. So a search ends
-    // whichever single slot is Empty.
+    // The arithmetic behind the probe walk, on its own copy of the formula:
+    // from any slot of a table whose size is a power of two, steps of 1, 2, 3
+    // and so on visit each slot once in as many probes as there are slots.
+    // The tests below exercise the walks of the library itself.
     export let test_walk_reaches_every_slot = func() -> void {
         for (let size in [1, 2, 4, 8, 16, 32, 64, 128, 256]) {
             for (let home in 0 .. size) {
@@ -192,22 +195,27 @@ let HashCoreTests = module (
 
     const Point = record (x: int, y: int);
 
-    // Adds the keys of 0 to n - 1, removes every third, adds half of those
-    // again, and checks every lookup and the order against the numbers.
-    let check_keys = func<K>(n: int, key: func(int) -> K) {
-        last map = hash_map.create<K, int>();
+    // Adds the keys of 0 to n - 1 to an empty map, removes every third, adds
+    // half of those again, and checks every lookup and the order against the
+    // numbers. `validate` is the map's own check of its table.
+    let check_map = func<K>(
+        map: mutable_map.MutableMap<K, int>,
+        validate: func() -> void,
+        n: int,
+        key: func(int) -> K
+    ) {
         for (let i = 0; i < n; i++) {
             map.set(key(i), i);
         }
-        map.validate();
+        validate();
         for (let i = 0; i < n; i += 3) {
             test.assert(map.delete(key(i)));
         }
-        map.validate();
+        validate();
         for (let i = 0; i < n; i += 6) {
             map.set(key(i), i);
         }
-        map.validate();
+        validate();
         last expected: List<int> = new;
         for (let i = 0; i < n; i++) {
             if (i % 3 != 0) {
@@ -224,17 +232,42 @@ let HashCoreTests = module (
         }
     };
 
+    let check_keys = func<K>(n: int, key: func(int) -> K) {
+        last map = hash_map.create<K, int>();
+        check_map<K>(map, func {
+            map.validate();
+        }, n, key);
+    };
+
+    // The same keys in the general map and in the map for integers.
+    let check_ints = func(n: int, key: func(int) -> int) {
+        check_keys<int>(n, key);
+        last map = int_map.create<int>();
+        check_map<int>(map, func {
+            map.validate();
+        }, n, key);
+    };
+
+    // The same keys in the general map and in the map for strings.
+    let check_strings = func(n: int, key: func(int) -> string) {
+        check_keys<string>(n, key);
+        last map = string_map.create<int>();
+        check_map<string>(map, func {
+            map.validate();
+        }, n, key);
+    };
+
     // Keys whose hashes follow a regular pattern, at sizes on both sides of
     // a growth.
     export let test_regular_keys = func() -> void {
         for (let n in [1, 4, 5, 64, 65, 300]) {
             check_keys<Point>(n, func(i: int) -> Point => Point(i / 20 - 7, i % 20 - 10));
             check_keys<(int, int)>(n, func(i: int) -> (int, int) => (i / 20, i % 20));
-            check_keys<int>(n, func(i: int) -> int => i - 150);
-            check_keys<int>(n, func(i: int) -> int => i * 1048576);
-            check_keys<int>(n, func(i: int) -> int => i * 6765);
+            check_ints(n, func(i: int) -> int => i - 150);
+            check_ints(n, func(i: int) -> int => i * 1048576);
+            check_ints(n, func(i: int) -> int => i * 6765);
             check_keys<float64>(n, func(i: int) -> float64 => i as float64 / 2.0);
-            check_keys<string>(n, func(i: int) -> string => "item-" + i.to_string());
+            check_strings(n, func(i: int) -> string => "item-" + i.to_string());
         }
     };
 

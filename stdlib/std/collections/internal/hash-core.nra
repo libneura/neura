@@ -15,9 +15,10 @@ import Std.Collections.Lists as lists;
 ///   its start, and for k below a power of two T these distances all differ
 ///   modulo T, so the walk reaches every slot of the table. Every search in
 ///   this file and in the owners takes the same walk; the owners' `find`
-///   repeats it because a call for each probe would cost steps. Empty ends the search and Tombstone continues
-///   it. An entry whose cached hash equals the probe hash is a candidate for
-///   the owner's key comparison (probe key first).
+///   repeats it because a call for each probe would cost steps. Empty ends
+///   the search and Tombstone continues it. An entry whose cached hash equals
+///   the probe hash is a candidate for the owner's key comparison (probe key
+///   first).
 /// - Insertion: remember the first Tombstone passed, else the final Empty
 ///   slot. If is_full(), compact to grown_size() first and take
 ///   free_slot(hash) instead. claim(slot, hash) returns the new entry
@@ -344,6 +345,7 @@ export let HashCore = module (
         while (entry < count) {
             let slot = home_slot(entry_hashes[entry], mask);
             let distance = 1;
+            // Empty, written as a number: reading the constant would cost a step per probe.
             while (slots[slot] != -1) {
                 slot = (slot + distance) & mask;
                 distance += 1;

@@ -2077,6 +2077,77 @@ NEURA_TEST(tier3, remainders_by_1_and_shifts_by_the_width_match_tier_0_with_an_o
     }
 }
 
+// One division for a quotient and a remainder: every order, sign and width,
+// with a divisor of 0 and an overflow in the last round.
+NEURA_TEST(tier3, a_quotient_and_a_remainder_from_one_division_match_tier_0) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "shared-divisions.nra"});
+    constexpr const char* least = "-9223372036854775808";
+    struct Case {
+        const char* kind;
+        std::vector<std::array<const char*, 2>> last;
+    };
+    for (const auto& c : {
+             Case{"signed", {{"7", "100"}, {"-7", least}, {"0", "5"}, {"-1", least}, {"-1", "5"}}},
+             Case{"signed-rest", {{"7", "100"}, {"-7", least}, {"0", "5"}, {"-1", least}, {"-1", "5"}}},
+             Case{"narrow", {{"7", "100"}, {"0", "5"}, {"-1", "-2147483648"}, {"-1", "5"}}},
+             Case{"narrow-rest", {{"7", "100"}, {"0", "5"}, {"-1", "-2147483648"}, {"-1", "5"}}},
+             Case{"unsigned", {{"7", "-1"}, {"-1", "-2"}, {"0", "5"}}},
+             Case{"unsigned-rest", {{"7", "-1"}, {"-1", "-2"}, {"0", "5"}}},
+             Case{"digits", {{"0", least}, {"0", "1234567890123"}}},
+         }) {
+        for (const auto& [by, of] : c.last) {
+            const std::vector<std::string> arguments{c.kind, "60", by, of};
+            const auto label = std::string(c.kind) + " " + of + " by " + by;
+            const auto adjust = [](nvm::RunLimits& limits) { limits.profile = false; };
+            const auto reference = run_at(image, 0, nullptr, arguments, adjust);
+            nvm::TierCache cache(image, machine_options());
+            for (int i = 0; i < 4; ++i) {
+                check_same(run_at(image, 2, &cache, arguments, adjust), reference, label + ", run " + std::to_string(i));
+            }
+            if (machine_code_runs()) check(cache.statistics().native.steps > 0, label + ": steps ran in machine code");
+        }
+    }
+}
+
+// The same in every width, with a store and a check between the two: the last
+// round overflows, divides by 0, or does neither, and runs stop at steps all
+// over the program, where the store has been made and the second operation has
+// not.
+NEURA_TEST(tier3, one_division_for_two_operations_keeps_what_lies_between_them_in_every_width) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "division-widths.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    std::uint64_t offset = 0;
+    struct Case {
+        const char* type;
+        const char* least;
+        bool is_signed;
+    };
+    for (const auto& c : {Case{"int8", "-128", true}, Case{"int16", "-32768", true}, Case{"int32", "-2147483648", true},
+                          Case{"int64", "-9223372036854775808", true}, Case{"uint8", "255", false}, Case{"uint16", "65535", false},
+                          Case{"uint32", "4294967295", false}, Case{"uint64", "9223372036854775807", false}}) {
+        nvm::TierCache cache(image, machine_options());
+        for (const auto& [of, by] : std::vector<std::pair<std::string, std::string>>{
+                 {c.least, c.is_signed ? "-3" : "3"}, {c.least, c.is_signed ? "-1" : "1"}, {"5", "0"}}) {
+            const std::vector<std::string> arguments{c.type, "60", of, by};
+            const auto label = std::string(c.type) + " " + of + " by " + by;
+            const auto reference = run_at(image, 0, nullptr, arguments, serial);
+            const bool fails = by == "0" || (c.is_signed && by == "-1");
+            check_equal(reference.result.completed, !fails, label + ": whether the last round fails");
+            for (int i = 0; i < 2; ++i) check_same(run_at(image, 2, &cache, arguments, serial), reference, label);
+            const auto last = reference.result.steps;
+            // Two rounds are about 35 steps; each case starts at a step of its own.
+            for (auto steps = last - 35 + offset++ % 7; steps <= last; steps += 7) {
+                compare(image, cache, label + " with " + std::to_string(steps) + " steps", arguments,
+                        [&](nvm::RunLimits& limits) {
+                            serial(limits);
+                            limits.max_steps = steps;
+                        });
+            }
+        }
+        if (machine_code_runs()) check(cache.statistics().native.steps > 0, std::string(c.type) + ": steps ran in machine code");
+    }
+}
+
 // A slot can be dead at a call's block and live after the call: the call's
 // own step writes it. The frame of a caller goes on after the call, so a
 // deoptimization in the inlined callee may not omit it (the children of a

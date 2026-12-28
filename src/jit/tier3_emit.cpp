@@ -81,6 +81,11 @@ using lift::Opcode;
 struct EmitError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
+// A register of one file read as one of the other: an error of the code
+// generator, never a limit of it.
+struct WrongFile : EmitError {
+    using EmitError::EmitError;
+};
 
 constexpr Gpr context = x64::r13;
 constexpr Gpr counter = x64::r12;
@@ -544,10 +549,12 @@ private:
     static bool in_register(const mir::Location& l) { return l.kind == mir::LocKind::Reg; }
     static Gpr gpr(const mir::Location& l) {
         if (!in_register(l)) throw EmitError("a register operand in memory");
+        if (l.file != mir::RegClass::Gpr) throw WrongFile("a vector register read as a general register");
         return Gpr{static_cast<std::uint8_t>(l.index)};
     }
     static Xmm xmm(const mir::Location& l) {
         if (!in_register(l)) throw EmitError("an XMM operand in memory");
+        if (l.file != mir::RegClass::Xmm) throw WrongFile("a general register read as a vector register");
         return Xmm{static_cast<std::uint8_t>(l.index)};
     }
     Mem memory(const mir::Location& l) const {
@@ -571,10 +578,11 @@ private:
         if (in_register(l)) return XmmRm(xmm(l));
         return XmmRm(memory(l));
     }
-    // A general register or a stack slot into `to`: a location does not say
-    // that its register is a vector register.
+    // The 8 bytes at a location of either file into `to`.
     void load(Gpr to, const mir::Location& l) {
-        if (in_register(l)) {
+        if (in_register(l) && l.file == mir::RegClass::Xmm) {
+            a_.movq(to, xmm(l));
+        } else if (in_register(l)) {
             if (gpr(l) != to) a_.mov(S64, to, gpr(l));
         } else {
             a_.mov(S64, to, memory(l));
@@ -3549,7 +3557,7 @@ private:
             // The common case in machine code; anything else is the call.
             const auto helper = a_.label();
             if (inline_empty_list(ia, step)) empty_list(ia, step, d, helper);
-            else if (inline_int_text(ia, step)) int_text(inst, ia, step, d, helper);
+            else if (inline_int_text(ia, step)) int_text(ia, step, d, helper);
             else if (inline_concat_text(ia, step)) concat_text(ia, step, d, helper);
             else text_slice(ia, step, d, helper);
             check_heap();
@@ -3881,7 +3889,7 @@ private:
     }
 
     // The decimal digits of an integer. s: the magnitude, below 2^32.
-    void int_text(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step, Gpr d, Label miss) {
+    void int_text(const mir::InstAllocation& ia, const Step& step, Gpr d, Label miss) {
         const Gpr e{ia.temps_gpr.at(0)}, s{ia.temps_gpr.at(1)}, n{ia.temps_gpr.at(2)};
         const Gpr h{ia.temps_gpr.at(3)}, page{ia.temps_gpr.at(4)}, w{ia.temps_gpr.at(5)};
         const bool is_signed = ((step.imm >> 40) & 0xFFU) == 2;
@@ -3889,10 +3897,8 @@ private:
         const auto size = width == 64 ? S64 : S32;
         // The value in `size` bits. The bits of a float may still be in its
         // vector register.
-        const bool in_vector = in_register(ia.uses[0]) && inst.uses[0].vreg.cls == mir::RegClass::Xmm;
         const auto value = [&](Gpr to) {
-            if (in_vector) a_.movq(to, xmm(ia.uses[0]));
-            else load(to, ia.uses[0]);
+            load(to, ia.uses[0]);
             if (width >= 32) return;
             const auto from = width == 8 ? S8 : S16;
             if (is_signed) a_.movsx(S32, to, from, to);
@@ -5636,6 +5642,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
                 }
             }
             cost += estimated_cost(lowered.function, allocation);
+            mir::name_files(lowered.function, allocation);
             Emitter emitter(function, lowered, allocation, assembler);
             const auto labels = emitter.run(unit.size() == 1 && unit.front() == 0);
             for (std::size_t k = 0; k < unit.size(); ++k) {
@@ -5657,6 +5664,14 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
         code.frame_bytes = frame_bytes;
         code.cost = cost;
     } catch (const LoweringError& error) {
+        result.failure = error.what();
+    } catch (const WrongFile& error) {
+        // The function stays without native code; the check stops the run.
+        if (verify) {
+            std::fprintf(stderr, "tier 3: the code generator mixes the register files in function %u: %s\n",
+                         function.function, error.what());
+            std::abort();
+        }
         result.failure = error.what();
     } catch (const EmitError& error) {
         result.failure = error.what();

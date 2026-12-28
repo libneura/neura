@@ -185,7 +185,7 @@ NEURA_TEST(tier3, an_entry_whose_float_slot_holds_a_nan_payload_that_code_takes_
 NEURA_TEST(tier3, the_text_of_a_floats_bits_is_read_from_its_vector_register) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "float-text.nra"});
     for (const auto back : {Back::Native, Back::Interp}) {
-        for (const std::vector<std::string>& arguments : {std::vector<std::string>{"joined"}, {"crowded"}}) {
+        for (const std::vector<std::string>& arguments : {std::vector<std::string>{"joined"}, {"crowded"}, {"paths"}}) {
             for (const std::uint32_t after : {1U, 3U}) {
                 nvm::TierCache cache(image, float_options(back, after, after));
                 const auto label = arguments[0] + " after " + std::to_string(after) + " on " + name_of(back);

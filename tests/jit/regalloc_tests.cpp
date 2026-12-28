@@ -872,6 +872,55 @@ void temps_test() {
 
 // Both classes in one function: conversions, a float division whose result
 // is fixed to xmm0, a call that clobbers every XMM register.
+// name_files gives a register location the file of the value there, operand by
+// operand and move by move, and leaves memory alone.
+void name_files_test() {
+    Builder b;
+    const auto entry = b.block(), next = b.block();
+    b.edge(entry, next);
+    const auto i = b.gpr(), f = b.xmm(), g = b.xmm(), k = b.xmm(), m = b.gpr();
+    b.inst(entry, {reg(i)}, {});
+    b.inst(entry, {reg(f)}, {reg(i)});
+    b.inst(entry, {reg(g)}, {reg(f)});
+    b.inst(next, {reg(m)}, {any(g), any(i)}, {any(f)});
+    auto& call = b.inst(next, {fixed(k, 0)}, {fixed(f, 3), fixed(m, rdi)}, {any(i), any(g)});
+    call.clobbers_gpr = kCallerSavedGpr;
+    call.clobbers_xmm = kEveryRegister;
+    call.is_call = true;
+    b.inst(next, {}, {reg(k), reg(i), reg(g)});
+    auto a = allocate(b.f);
+    expect(check(b.f, a).empty(), "name_files: the allocation is valid");
+    name_files(b.f, a);
+    std::size_t vectors = 0;
+    const auto is = [&](const Location& l, RegClass cls) {
+        expect(l.file == (l.kind == LocKind::Reg ? cls : RegClass::Gpr), "name_files: the file of a location");
+        vectors += l.file == RegClass::Xmm;
+    };
+    for (std::size_t n = 0; n < a.blocks.size(); ++n) {
+        for (const auto& [v, l] : a.blocks[n].entry) is(l, b.f.classes[v]);
+        for (std::size_t j = 0; j < a.blocks[n].insts.size(); ++j) {
+            const auto& inst = b.f.blocks[n].insts[j];
+            const auto& at = a.blocks[n].insts[j];
+            for (std::size_t u = 0; u < at.uses.size(); ++u) is(at.uses[u], inst.uses[u].vreg.cls);
+            for (std::size_t u = 0; u < at.defs.size(); ++u) is(at.defs[u], inst.defs[u].vreg.cls);
+            for (std::size_t u = 0; u < at.state_uses.size(); ++u) is(at.state_uses[u], inst.state_uses[u].vreg.cls);
+            for (const auto* moves : {&at.before, &at.after}) {
+                for (const auto& move : *moves) {
+                    is(move.from, move.cls);
+                    is(move.to, move.cls);
+                }
+            }
+        }
+        for (const auto& moves : a.blocks[n].edges) {
+            for (const auto& move : moves) {
+                is(move.from, move.cls);
+                is(move.to, move.cls);
+            }
+        }
+    }
+    expect(vectors >= 6, "name_files: vector registers are named");
+}
+
 void mixed_test() {
     Builder b;
     const auto entry = b.block(), next = b.block();
@@ -2443,6 +2492,7 @@ int main(int argc, char** argv) {
     state_use_test();
     temps_test();
     mixed_test();
+    name_files_test();
     rejection_test();
     sequencer_test();
     planted_test();

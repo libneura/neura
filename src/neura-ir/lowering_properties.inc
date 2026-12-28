@@ -186,7 +186,8 @@ void Lowering::check_property_requirements(SymbolId id) {
         }
     }
     if (required.empty() || symbol(id).kind != SymbolKind::Class) return;
-    const auto& class_name = symbol(id).name;
+    // A copy: the adapters made below add symbols.
+    const auto class_name = symbol(id).name;
     for (const auto& [name, requirement] : required) {
         const auto field = member(id, name, true);
         const auto missing = [&](const std::string& what) {
@@ -397,7 +398,8 @@ SymbolId Lowering::static_accessor(SymbolId function) {
 // `field` and has the field's type.
 void Lowering::lower_clause_body(SymbolId function, const AccessorClause& clause, SymbolId field,
                                  const IrType& field_type) {
-    const auto& name = symbol(field).name;
+    // A copy: lowering the body adds symbols.
+    const auto name = symbol(field).name;
     auto ctx = context(function);
     ctx.function = function;
     std::vector<IrNode> instructions;

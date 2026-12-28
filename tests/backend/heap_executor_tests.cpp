@@ -759,7 +759,7 @@ NEURA_TEST(heap, narrow_read_only_kernel_views_run_in_place) {
     }
 }
 
-NEURA_TEST(heap, writable_kernel_views_are_copied_and_written_back_on_success_only) {
+NEURA_TEST(heap, writable_kernel_views_are_written_in_place_on_success_only) {
     // types: 0 void, 1 int64, 2 List<int64>, 3 text
     nvr::Image base;
     base.types = {{Kind::Void}, {Kind::Signed, 64}, {Kind::List, 0, 1}, {Kind::Text}};
@@ -782,11 +782,10 @@ NEURA_TEST(heap, writable_kernel_views_are_copied_and_written_back_on_success_on
     const auto sorted = run_kernel_image(sort, 2, true);
     check(sorted.event.kind == nvm::Event::Kind::Completed, "sort: " + describe_event(sorted.event, sort));
     const auto bits = [](std::int64_t v) { return static_cast<std::uint64_t>(v); };
-    check(sorted.collection == std::vector<std::uint64_t>{bits(-1), 0, 3, 7, 9}, "sort writes the list back");
-    check_equal(sorted.in_place, std::uint64_t{0}, "a writable view is copied");
+    check(sorted.collection == std::vector<std::uint64_t>{bits(-1), 0, 3, 7, 9}, "sort writes the list");
+    check_equal(sorted.in_place, std::uint64_t{1}, "a writable view is passed in place");
 
-    // An empty separator traps after the offsets were packed: the list
-    // keeps its elements.
+    // An empty separator traps: the list keeps its elements.
     auto split = base;
     split.kernels = {{"neura.text.split", 1, {3, 3, 1, 2}, 1}};
     split.functions = {kernel_function(2, 1, elements,
@@ -798,7 +797,27 @@ NEURA_TEST(heap, writable_kernel_views_are_copied_and_written_back_on_success_on
     check(failed.event.kind == nvm::Event::Kind::Trapped && failed.event.trap.kind == nvm::TrapKind::Program,
           "split: " + describe_event(failed.event, split));
     check(failed.collection == std::vector<std::uint64_t>{9, bits(-1), 7, 0, 3}, "a failed kernel leaves the list unchanged");
-    check_equal(failed.in_place, std::uint64_t{2}, "the two texts are passed in place, the offsets are copied");
+    check_equal(failed.in_place, std::uint64_t{3}, "the two texts and the offsets are passed in place");
+}
+
+// A run of appends may read the list that it appends to, whose buffer it moves.
+NEURA_TEST(heap, a_byte_run_of_a_list_onto_itself_reads_the_buffer_it_grew) {
+    for (const std::size_t length : {64, 100, 5'000, 300'000}) {
+        nvm::Heap heap;
+        auto bytes = nvm::Heap::Builder::collection(nvm::EntryKind::List, 1, nvm::ElementWidth::W1);
+        for (std::size_t i = 0; i < length; ++i) bytes.push((i * 7 + i / 256) & 0xffU);
+        const auto list = heap.find(heap.create(std::move(bytes)));
+        // Twice, so that a buffer with room to spare grows too.
+        for (int round = 0; round < 2; ++round) {
+            const auto before = heap.length(list);
+            heap.append_byte_run(list, list, 0, static_cast<std::uint8_t>(heap.element(list, 0)), before);
+            check_equal(heap.length(list), 2 * before, "the list's length");
+            for (std::size_t i = 0; i < before; ++i) {
+                check_equal(heap.element(list, before + i), heap.element(list, i), "byte " + std::to_string(i) + " of " + std::to_string(before));
+                check_equal(heap.element(list, i), std::uint64_t{(i % length * 7 + i % length / 256) & 0xffU}, "the bytes before it");
+            }
+        }
+    }
 }
 
 namespace {
@@ -823,6 +842,7 @@ struct KernelCaller {
             layout.fields = fields;
             image.layouts.push_back(layout);
         }
+        heap.track_gc_writes();
     }
 
     std::uint64_t text(std::string_view text) { return heap.create_text(nvm::EntryKind::Text, 1, text); }
@@ -855,6 +875,14 @@ struct KernelCaller {
         const auto plan = nvm::detail::plan_kernel(image, image.kernels[0], binding);
         scratch.general_only = general;
         const auto views = scratch.views_in_place;
+        const auto direct = scratch.direct_calls;
+        const auto each_list = [&](auto&& visit) {
+            for (std::size_t a = 0; a < arguments.size(); ++a) {
+                const auto kind = info.params[binding.arguments[a]];
+                if (!kernels::scalar_kind(kind) && kind != kernels::Kind::Text) visit(arguments[a]);
+            }
+        };
+        each_list([&](std::uint64_t list) { heap.clear_gc_dirty(heap.find(list)); });
         try {
             const auto result = nvm::detail::call_kernel(image, heap, plan, scratch, exit, arguments,
                 [&](std::uint64_t handle, std::uint32_t) { return heap.find(handle); },
@@ -889,11 +917,16 @@ struct KernelCaller {
             events.push_back("result " + (reference ? shown(result) : std::to_string(result)));
         } catch (const Stopped&) {
         }
-        events.push_back(std::to_string(scratch.views_in_place - views) + " views");
-        for (std::size_t a = 0; a < arguments.size(); ++a) {
-            const auto kind = info.params[binding.arguments[a]];
-            if (!kernels::scalar_kind(kind) && kind != kernels::Kind::Text) events.push_back(elements(arguments[a]));
-        }
+        // The planned route also passes the lists that the kernel writes in place.
+        const auto written = std::ranges::count_if(binding.arguments, [&](auto p) { return kernels::mut_kind(info.params[p]); });
+        events.push_back(std::to_string(scratch.views_in_place - views -
+                                        (scratch.direct_calls != direct ? static_cast<std::uint64_t>(written) : 0)) + " read views");
+        // The collector hears of each list written, except that a trap in
+        // place may have reported one and written nothing.
+        const bool trapped = std::ranges::any_of(events, [](const auto& event) { return event.starts_with("trap"); });
+        each_list([&](std::uint64_t list) {
+            events.push_back(elements(list) + (!trapped && heap.gc_dirty(heap.find(list)) ? " written" : ""));
+        });
         return events;
     }
 
@@ -997,13 +1030,72 @@ NEURA_TEST(heap, a_planned_call_of_every_kernel_is_the_general_one) {
                         std::string(info.name) + ", round " + std::to_string(round));
         }
         const bool simple = std::ranges::none_of(std::views::iota(std::size_t{0}, info.param_count), [&](std::size_t p) {
-            return binding.roles[p] == Role::Scratch || kernels::mut_kind(info.params[p]) || info.params[p] == kernels::Kind::State;
+            return info.params[p] == kernels::Kind::State;
         });
         check_equal(planned.scratch.direct_calls > 0, simple, std::string(info.name) + ": its route");
         check_equal(general.scratch.direct_calls, std::uint64_t{0}, std::string(info.name) + ": the general route");
         direct += planned.scratch.direct_calls;
     }
     check(direct > 5000 && widened > 100, "calls take the planned route, and some lists are stored wider");
+}
+
+// A kernel that writes one list from another: the second reversed, plus what
+// its scratch space held before, which it then uses.
+neura_status reversed_sum(void* const* args) {
+    const auto& to = *static_cast<const neura_mut_i32*>(args[0]);
+    const auto& from = *static_cast<const neura_view_i32*>(args[1]);
+    const auto& room = *static_cast<const neura_mut_i32*>(args[2]);
+    if (from.len != to.len || room.len != to.len) return NEURA_TRAP_SCRATCH_TOO_SMALL;
+    for (std::uint64_t i = 0; i < to.len; ++i) {
+        to.data[i] = from.data[from.len - 1 - i] + room.data[i];
+        room.data[i] = 1000;
+    }
+    return NEURA_OK;
+}
+
+// A list that a kernel writes is its own storage, except when the kernel gets
+// it twice or it is stored wider; the kernel's scratch space starts as zeros.
+NEURA_TEST(heap, a_planned_call_writes_a_list_as_the_general_one_does) {
+    using KernelKind = kernels::Kind;
+    static const char* const names[] = {"to", "from", "room"};
+    static const KernelKind params[] = {KernelKind::MutI32, KernelKind::ViewI32, KernelKind::MutI32};
+    const kernels::BufferSize buffers[] = {{2, {"to", nullptr, 0, [](const std::uint64_t* args) { return args[0]; }}}};
+    kernels::KernelInfo info{};
+    info.name = "test";
+    info.version = 1;
+    info.cost = {"", nullptr, 0, [](const std::uint64_t* args) { return args[0] + args[1] + args[2]; }};
+    info.params = params;
+    info.param_names = names;
+    info.param_count = 3;
+    info.result = KernelKind::Status;
+    info.buffers = buffers;
+    info.buffer_count = 1;
+    info.thunk = [](void* const* args, void* result) { *static_cast<neura_status*>(result) = reversed_sum(args); };
+
+    KernelCaller planned;
+    KernelCaller general;
+    enum class Shape { Two, Same, WideTo, WideFrom, Uneven };
+    for (const auto shape : {Shape::Two, Shape::Same, Shape::WideTo, Shape::WideFrom, Shape::Uneven, Shape::Two}) {
+        for (const std::size_t length : {0, 1, 2, 5, 40}) {
+            const auto once = [&](KernelCaller& caller, bool general_only) {
+                const auto list = [&](std::size_t count, std::uint64_t first, bool wide) {
+                    auto items = nvm::Heap::Builder::collection(nvm::EntryKind::List, 3, nvm::ElementWidth::W4);
+                    for (std::size_t i = 0; i < count; ++i) items.push(first + i);
+                    const auto handle = caller.heap.create(std::move(items));
+                    if (wide && count != 0) caller.heap.set_element(caller.heap.find(handle), 0, 0x1'0000'0041);
+                    return handle;
+                };
+                const auto to = list(length, 7, shape == Shape::WideTo);
+                const auto from = shape == Shape::Same ? to : list(length + (shape == Shape::Uneven ? 1 : 0), 100, shape == Shape::WideFrom);
+                return joined(caller.call(info, {to, from}, general_only));
+            };
+            const auto before = planned.scratch.direct_calls;
+            const auto label = "shape " + std::to_string(static_cast<int>(shape)) + ", length " + std::to_string(length);
+            check_equal(once(planned, false), once(general, true), label);
+            const bool copies = shape == Shape::Same || (length != 0 && (shape == Shape::WideTo || shape == Shape::WideFrom));
+            check_equal(planned.scratch.direct_calls - before, copies ? std::uint64_t{0} : std::uint64_t{1}, label + ": its route");
+        }
+    }
 }
 
 // What no kernel of the table does: a text that is not valid UTF-8, a length

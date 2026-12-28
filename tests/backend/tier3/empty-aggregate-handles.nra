@@ -1,0 +1,30 @@
+// Empty lists and arrays of aggregates that take handle after handle, for the
+// limit of handles (docs/runtime/NVM.md, "Tier 3's heap access"). It writes
+// nothing: tests/backend/tier3_heap_tests.cpp stops it at every number of
+// handles and compares the traps and the heaps.
+import Std.Program as program;
+
+let Tier3EmptyAggregateHandles = module:program.Entry (
+    let lists: List<List<(int64, string)>> = new;
+    let total: int32 = 0;
+
+    let empties = func(rounds: int32) {
+        for (let i = 0; i < rounds; i++) {
+            // Two lists in a row share one check of the limits; an array
+            // and an append have the next allocation check anew.
+            last first: List<(int64, string)> = new;
+            last second: List<(int64, string)> = new;
+            last array: (int64, int64)[] = [];
+            total += array.length + i;
+            lists.append(first);
+            lists.append(second);
+        }
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        for (let round = 0; round < 12; round++) {
+            empties(8);
+        }
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "jit/jit.hpp"
+#include "kernels/kernel_table.hpp"
 #include "kernels/neura_hash.h"
 #include "lift/lowered_block.hpp"
 #include "nvr/image.hpp"
@@ -204,6 +205,14 @@ enum class Op : std::uint8_t {
     // Inline pure text kernel with variable step cost (1 + len/64): operands[0] = C, operands[1] = checked Text entry,
     // operands[2] = K_next; imm = TextKernelKind; aux = remaining block budget P from compute_budgets.
     TextKernel,
+    // A call of kernel `imm` of the kernel table, one that detail::pure_kernel
+    // (tier3_kernels.hpp) admits: operands[0] = C, operands[2] = K with the
+    // kernel's step charge added; extras: for each argument a text's checked
+    // entry and its length, or a scalar's bits; aux as TextKernel's. Its value
+    // is the kernel's scalar. It deoptimizes before the call when the steps do
+    // not fit the room, and after it when the kernel's status is a trap, which
+    // tier 1 then raises: nothing has been charged or written by then.
+    PureKernel,
     // Fast-path allocating helper (same slow-path contract as AllocObject): operands[0] = C, extras = helper arguments,
     // aux = exit index, imm = packed FastOpKind + type metadata.
     FastOp,
@@ -307,7 +316,17 @@ enum class FastOpKind : std::uint8_t {
     AllocEmptyCollection = 4,
     ConstructText = 5,
     TextFromUtf8 = 6,
+    // The removal of a list's last element: operands[1] is the checked list
+    // entry, the extras are the list and the index, the packed extra is the
+    // words of an element. Its value stands for nothing. Any other index, a
+    // list in a storage region, and what the variant must record go to the
+    // helper, which may move elements.
+    RemoveLast = 7,
 };
+constexpr bool removes_last(std::uint64_t spec) {
+    return (spec & 0xFFU) == static_cast<std::uint64_t>(FastOpKind::RemoveLast);
+}
+constexpr std::uint64_t removed_words(std::uint64_t spec) { return spec >> 40; }
 
 // Whether machine code tries Context::HeapFunctions::region_op for a state
 // operation before its helper.
@@ -575,6 +594,9 @@ constexpr bool inline_overwrites(Variant variant) {
 // The words of an aggregate element that Op::Append writes itself.
 inline constexpr std::size_t max_append_words = 8;
 
+// The most words of an element that Op::FastOp removes itself.
+inline constexpr std::size_t max_remove_words = 1024;
+
 // Whether an element of the list type `list` can hold a reference (RefWrite).
 inline bool appends_reference(const nvr::Image& image, std::uint32_t list) {
     const auto reference = [&](std::uint32_t type) { return nvr::is_reference(image.types[type].kind); };
@@ -608,6 +630,10 @@ std::optional<std::uint64_t> frame_replay_seed();
 // of lists go without a copy.
 enum class KeepChecks : std::uint8_t { Off, Proved, Unproved };
 KeepChecks keep_checks();
+
+// NEURA_TIER3_TEST_POISON_REQUESTS: how many slots the runs of this process
+// have overwritten around host requests (State::tier3_poison_request).
+std::atomic<std::uint64_t>& poisoned_slots();
 #endif
 
 struct Function {
@@ -1418,6 +1444,10 @@ struct Context {
     // Large text hashes use the runtime's vectorized implementation.
     // Keep its address out of the generated machine code.
     decltype(&neura_k_hash_string) hash_string = &neura_k_hash_string;
+    // The kernels by their place in the kernel table, which Op::PureKernel
+    // calls, and where one that returns a status leaves its scalar.
+    const kernels::Function* kernel_functions = kernels::kKernelFunctions;
+    std::uint64_t kernel_result = 0;
     // A failed speculation can otherwise repeat in materialized callees.
     std::uint8_t probe_failed = 0;
     // By import of the image: 1 when this run serves the import's requests
@@ -1599,6 +1629,8 @@ inline std::uint64_t call_room(std::uint64_t max_frames, std::uint64_t frames) {
 // The steps between two clock readings of a request: how much room a reading
 // gives (Context::HeapFunctions::renew_room).
 inline constexpr std::uint32_t clock_interval = 1024;
+// The same inside an append run, whose steps take a fraction of a block's time.
+inline constexpr std::uint32_t append_run_clock_interval = 16 * clock_interval;
 
 struct Result {
     Outcome outcome = Outcome::Leave;
@@ -1630,5 +1662,9 @@ bool append_inline(Context& context, std::uint64_t entry, std::uint64_t value, b
 // bytes each.
 bool append_words_inline(Context& context, std::uint64_t entry, std::span<const std::uint64_t> words,
                          bool* failed = nullptr);
+// The removal of element `index`, of `words` words, when it is the last of its
+// list (FastOpKind::RemoveLast); false, having changed nothing, for any other
+// and where the helper has to do it.
+bool remove_last_inline(Context& context, std::uint64_t entry, std::uint64_t index, std::uint64_t words);
 
 } // namespace neura::nvm::tier3

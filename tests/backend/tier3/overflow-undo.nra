@@ -1,0 +1,116 @@
+// Sums that overflow in a loop, by one, at every shape in which native code
+// adds in place and the overflow's stub computes the old sum again
+// (undo_on_overflow, src/jit/tier3_lower.hpp). The interpreter then runs the
+// addition again: with any other old sum it would not trap there. Argument:
+// the case, or none for the cases that do not overflow.
+// tests/backend/tier3_native_tests.cpp compares each with tier 0.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let OverflowUndo = module:program.Entry (
+    // The operand is a constant, the sum ends at the largest value.
+    let up32 = func(start: int32, turns: int32) -> int32 {
+        let total = start;
+        for (let i = 0; i < turns; i++) {
+            total = total + 1;
+        }
+        return total;
+    };
+
+    let up64 = func(start: int64, turns: int32, step: int64) -> int64 {
+        let total = start;
+        for (let i = 0; i < turns; i++) {
+            total = total + step;
+        }
+        return total;
+    };
+
+    let down32 = func(start: int32, turns: int32, step: int32) -> int32 {
+        let total = start;
+        for (let i = 0; i < turns; i++) {
+            total = total - step;
+        }
+        return total;
+    };
+
+    let down64 = func(start: uint64, turns: int32) -> uint64 {
+        let total = start;
+        for (let i = 0; i < turns; i++) {
+            total = total - 1;
+        }
+        return total;
+    };
+
+    let unsigned32 = func(start: uint32, turns: int32, step: uint32) -> uint32 {
+        let total = start;
+        for (let i = 0; i < turns; i++) {
+            total = total + step;
+        }
+        return total;
+    };
+
+    // The operand is a product made for the sum, and more values are live
+    // than there are registers.
+    let crowded = func(start: int64, turns: int32, a: int64, b: int64, c: int64, d: int64) -> int64 {
+        let total = start;
+        let p = a;
+        let q = b;
+        let r = c;
+        let s = d;
+        let t = a + b;
+        let u = b + c;
+        let v = c + d;
+        let w = d + a;
+        for (let i = 0; i < turns; i++) {
+            p = (p + q) % 1009;
+            q = (q + r) % 1013;
+            r = (r + s) % 1019;
+            s = (s + t) % 1021;
+            t = (t + u) % 1031;
+            u = (u + v) % 1033;
+            v = (v + w) % 1039;
+            w = (w + p) % 1049;
+            total = total + ((i as int64) * 0 + 1);
+        }
+        return total - (p + q + r + s + t + u + v + w) * 0;
+    };
+
+    // The old sum is read after the addition.
+    let kept = func(start: int32, turns: int32) -> int32 {
+        let total = start;
+        let before = 0;
+        for (let i = 0; i < turns; i++) {
+            last old = total;
+            total = total + 1;
+            before = (before + old % 3) % 1000;
+        }
+        return total - before;
+    };
+
+    // Nothing to undo it with.
+    let doubled = func(start: int32, turns: int32) -> int32 {
+        let total = start;
+        for (let i = 0; i < turns; i++) {
+            total = total + total;
+        }
+        return total;
+    };
+
+    let show = func(name: string, value: string) {
+        console.println("{} {}", name, value);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        // 40 turns fit, 41 do not.
+        let over = func(name: string) -> int32 => if (args.length > 0 && args[0] == name) 41 else 40;
+        show("up32", up32(2147483607, over("up32")).to_string());
+        show("up64", up64(9223372036854775767, over("up64"), 1).to_string());
+        show("down32", down32(-2147483608, over("down32"), 1).to_string());
+        show("down64", down64(40, over("down64")).to_string());
+        show("unsigned32", unsigned32(4294967255, over("unsigned32"), 1).to_string());
+        show("crowded", crowded(9223372036854775767, over("crowded"), 3, 5, 7, 11).to_string());
+        show("kept", kept(2147483607, over("kept")).to_string());
+        show("doubled", doubled(1, over("doubled") - 10).to_string());
+        return program.ExitCode.Ok;
+    };
+);

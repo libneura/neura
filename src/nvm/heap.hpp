@@ -45,6 +45,7 @@
 #define NEURA_HEAP_FLAT_TABLE 1
 #include <mutex>
 #include <sys/mman.h>
+#include <unistd.h>
 #endif
 
 // NEURA_HEAP_ANNOTATE_LISTS (the CMake option of that name, ASan builds only):
@@ -299,6 +300,9 @@ public:
     // Whether freeing an old entry counts as a write (it does for the minor
     // collections that keep an exact old generation).
     void old_free_is_write(bool on) noexcept { old_free_is_write_ = on; }
+    // Whether old entries carry their marks from one collection to the next
+    // (an incremental major mark); check() allows marks only then.
+    void keeps_marks(bool on) noexcept { keeps_marks_ = on; }
     // Each logged object, in the order they were written, with its flag back.
     template <typename Visit>
     void take_old_log(Visit&& visit) {
@@ -541,6 +545,11 @@ public:
         return {item.data, static_cast<std::size_t>(item.head.count), item.head.storage};
     }
 
+    // Before a kernel writes elements() in place, at the width they have.
+    void note_elements_written(Ref ref) noexcept {
+        if (ref.entry_->count != 0) note_gc_write(ref);
+    }
+
     // The bytes of a text or bytes entry, under the same validity rule as
     // ElementView.
     std::string_view text(Ref ref) const {
@@ -663,6 +672,21 @@ public:
 
     bool bytes_are_packed(Ref ref) const {
         return list(ref).array.head.storage == ElementWidth::W1;
+    }
+
+    // A byte of a text or of a list whose bytes are packed. The caller checks
+    // the bounds.
+    std::uint8_t byte_at(Ref source, std::size_t index) const {
+        return kind(source) == EntryKind::List ? list(source).array.data[index]
+                                               : static_cast<std::uint8_t>(text(source)[index]);
+    }
+
+    // Makes the room that append_repeated(ref, words, count) makes.
+    void reserve_run(Ref ref, std::span<const std::uint64_t> words, std::size_t count) {
+        auto& item = list(ref);
+        if (words.size() == 1 && !fits(words.front(), item.array.head.storage)) widen(ref);
+        const auto end = static_cast<std::size_t>(item.array.head.count) + count * words.size();
+        if (end > item.capacity) grow(item, end);
     }
 
     // The caller checks list storage widths and bounds in the source list
@@ -1127,6 +1151,7 @@ public:
         drop_handle(handle, std::exchange(item, nullptr));
         if (stored->live() == 0 && page < ((blocks_.native.last + 1) >> page_bits)) {
             recycle_page(std::exchange(stored, nullptr));
+            release_flat_pages(static_cast<std::size_t>(page), static_cast<std::size_t>(page) + 1);
             // The page's index stays in live_pages_ until it is compacted,
             // once at least half of the list is released pages.
             if (++released_pages_ * 2 > live_pages_.size()) compact_pages();
@@ -2006,8 +2031,9 @@ public:
                                     (item->storage == item->declared || item->storage == ElementWidth::W8);
                 if (static_cast<unsigned>(item->kind) > static_cast<unsigned>(EntryKind::Bytes) || !widths ||
                     (item->flags & ~(marked_flag | inline_flag | region_flag | adopted_wide_flag |
-                                     published_storage_flag | gc_dirty_flag | old_gen_flag)) != 0 ||
-                    (item->flags & marked_flag) != 0) {
+                                     published_storage_flag | gc_dirty_flag | old_gen_flag | gc_scanned_flag)) != 0 ||
+                    ((item->flags & (marked_flag | gc_scanned_flag)) != 0 && !keeps_marks_) ||
+                    ((item->flags & gc_scanned_flag) != 0 && (item->flags & marked_flag) == 0)) {
                     return "the header of handle " + std::to_string(handle);
                 }
                 if ((item->flags & adopted_wide_flag) != 0 &&
@@ -3315,23 +3341,41 @@ private:
         }
 
         void flush() noexcept {
-#ifdef NEURA_HEAP_FLAT_TABLE
-            if (!heap->flat_ || end - start < 32) {
-                start = end = 0;
-                return;
-            }
-            // Each 4 KiB OS page spans two 256-entry handle pages (2 * 2048 B).
-            const auto max_flat_pages = static_cast<std::size_t>(flat_capacity >> page_bits);
-            const auto first = (start + 1) & ~std::size_t{1};
-            const auto last = std::min(end, max_flat_pages) & ~std::size_t{1};
-            if (last > first) {
-                ::madvise(heap->flat_ + (first << page_bits), (last - first) * page_size * sizeof(Entry*),
-                          MADV_DONTNEED);
-            }
+            if (end != 0) heap->release_flat_pages(start, end);
             start = end = 0;
-#endif
         }
     };
+
+    // The handle pages from `start` to `end` are gone: returns their stretch
+    // of the flat table to the system. Handles are not assigned again, so
+    // nothing else would. A page of the system's holds the slots of several
+    // handle pages and goes with the last of them, whichever collections or
+    // frees they went in, so that it stays only while one of them has an entry
+    // or is still being filled. Its slots are null before and after.
+    void release_flat_pages(std::size_t start, std::size_t end) noexcept {
+#ifdef NEURA_HEAP_FLAT_TABLE
+        if (!flat_) return;
+        static const std::size_t together =
+            std::max<std::size_t>(1, static_cast<std::size_t>(std::max(0L, ::sysconf(_SC_PAGESIZE))) / (page_size * sizeof(Entry*)));
+        const auto gone = [this](std::size_t from, std::size_t to) {
+            for (to = std::min(to, pages_.size()); from < to; ++from) {
+                if (pages_[from]) return false;
+            }
+            return true;
+        };
+        const auto below = start & ~(together - 1);
+        const auto above = (end + together - 1) & ~(together - 1);
+        const auto first = gone(below, start) ? below : below + together;
+        const auto last = std::min(gone(end, above) ? above : above - together,
+                                   static_cast<std::size_t>(flat_capacity >> page_bits));
+        if (last > first) {
+            ::madvise(flat_ + (first << page_bits), (last - first) * page_size * sizeof(Entry*), MADV_DONTNEED);
+        }
+#else
+        static_cast<void>(start);
+        static_cast<void>(end);
+#endif
+    }
 
     // Makes sure the page of handle last_handle() + 1 exists, before the
     // entry's blocks are allocated, so that store_new() cannot fail.
@@ -3633,6 +3677,7 @@ private:
     std::unique_ptr<Entry*[]> old_log_ = std::make_unique<Entry*[]>(old_log_capacity);
     OldWrites old_writes_{0, 0, old_log_.get(), old_log_.get() + old_log_capacity};
     bool old_free_is_write_ = true;
+    bool keeps_marks_ = false;
     TextCounters text_counters_{};
 #ifndef NEURA_WASM_RUNTIME
     std::unique_ptr<detail::SweepReclaimer> sweep_reclaimer_;

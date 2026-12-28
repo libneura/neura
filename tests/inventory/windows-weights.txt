@@ -68,7 +68,18 @@ backend-cli 353  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-fleet 335  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 doc-examples 315  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 ir-optimization-structure 310  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-backend-nir 309  # measured: Tier 1 Windows shard 2, run 47196522613 (2f17f3ae)
+backend-nir-1 28  # estimate: the whole suite took 309 s in run 47196522613 (2f17f3ae), divided by the Release times on Linux
+backend-nir-2 49  # estimate: the whole suite took 309 s in run 47196522613 (2f17f3ae), divided by the Release times on Linux
+backend-nir-3 76  # estimate: the whole suite took 309 s in run 47196522613 (2f17f3ae), divided by the Release times on Linux
+backend-nir-4 2  # estimate: the whole suite took 309 s in run 47196522613 (2f17f3ae), divided by the Release times on Linux
+backend-nir-5 2  # estimate: the whole suite took 309 s in run 47196522613 (2f17f3ae), divided by the Release times on Linux
+backend-nir-6 4  # estimate: the whole suite took 309 s in run 47196522613 (2f17f3ae), divided by the Release times on Linux
+backend-nir-7 8  # estimate: the whole suite took 309 s in run 47196522613 (2f17f3ae), divided by the Release times on Linux
+backend-nir-8 15  # estimate: the whole suite took 309 s in run 47196522613 (2f17f3ae), divided by the Release times on Linux
+backend-nir-9 14  # estimate: the whole suite took 309 s in run 47196522613 (2f17f3ae), divided by the Release times on Linux
+backend-nir-10 20  # estimate: the whole suite took 309 s in run 47196522613 (2f17f3ae), divided by the Release times on Linux
+backend-nir-11 87  # estimate: the whole suite took 309 s in run 47196522613 (2f17f3ae), divided by the Release times on Linux
+backend-nir-12 2  # estimate: the whole suite took 309 s in run 47196522613 (2f17f3ae), divided by the Release times on Linux
 lifecycle-bootstrap 306  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-dns-doq-loopback 300  # estimate: not yet measured on Windows; registered only with the server components
 stdlib-net-dns-deadline 60  # estimate: not yet measured on Windows; six runs of a one-second exchange
@@ -81,12 +92,21 @@ decompiler-behavior-scalar-equivalence 239  # measured: Tier 1 Windows shards, r
 tooling-formatter_tests 217  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifecycle-install 209  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-tls 208  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-backend-tier 207  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-backend-tier-off 206  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+backend-tier-1 78  # estimate: the whole suite took 207 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier-2 32  # estimate: the whole suite took 207 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier-3 50  # estimate: the whole suite took 207 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier-4 46  # estimate: the whole suite took 207 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier-off-1 81  # estimate: the whole suite took 206 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier-off-2 31  # estimate: the whole suite took 206 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier-off-3 48  # estimate: the whole suite took 206 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier-off-4 46  # estimate: the whole suite took 206 s in run 46216583896 (a664b732), divided by the Release times on Linux
 reflect-boundary 202  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 records-equivalence 194  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-dynamic-foreign 191  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-backend-tier-interpreter 183  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+backend-tier-interpreter-1 64  # estimate: the whole suite took 183 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier-interpreter-2 30  # estimate: the whole suite took 183 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier-interpreter-3 44  # estimate: the whole suite took 183 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier-interpreter-4 45  # estimate: the whole suite took 183 s in run 46216583896 (a664b732), divided by the Release times on Linux
 backend-layered 177  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifecycle-uninstall 177  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-character 166  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

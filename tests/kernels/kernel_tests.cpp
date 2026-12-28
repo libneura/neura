@@ -9,6 +9,7 @@
 
 #include "kernel_table.hpp"
 
+#include <chrono>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1225,6 +1226,68 @@ int text_suite() {
         if (failures > 20) break;
     }
 
+    // Against the rule read byte by byte, also in bytes that are no valid text: an occurrence counts when
+    // neither its first byte nor the byte after it continues a character. Every text has room for several
+    // whole steps of the filter on the needle's first and last bytes, and windows end anywhere.
+    {
+        const std::string alphabet("ab\x80\xc3" "c\0\xff" "d", 8);
+        const auto continues = [](const std::string& s, std::size_t i) {
+            return i < s.size() && (static_cast<unsigned char>(s[i]) & 0xc0U) == 0x80U;
+        };
+        for (int round = 0; round < 20000; ++round) {
+            const std::size_t spread = round % 4 == 0 ? 1 + random() % 2 : 2 + random() % 6;
+            std::string hay(random() % (round % 7 == 0 ? 600 : 80), 'a'), needle(2 + random() % (round % 5 == 0 ? 40 : 8), 'a');
+            for (auto& c : hay) c = alphabet[random() % spread];
+            for (auto& c : needle) c = alphabet[random() % spread];
+            if (hay.size() > needle.size() && round % 2 == 0) {
+                needle = hay.substr(random() % (hay.size() - needle.size()), needle.size());
+                if (needle.size() > 2 && round % 3 == 0) needle[1 + random() % (needle.size() - 2)] ^= 1;
+            }
+            const auto find = [&](std::size_t from, std::size_t end) -> std::int64_t {
+                for (std::size_t i = from; i < end && i + needle.size() <= hay.size(); ++i) {
+                    if (hay.compare(i, needle.size(), needle) == 0 && !continues(hay, i) && !continues(hay, i + needle.size()))
+                        return static_cast<std::int64_t>(i);
+                }
+                return -1;
+            };
+            const auto whole = find(0, hay.size());
+            CHECK_EQ(neura_k_text_contains(text(hay), text(needle)) != 0, whole >= 0);
+            const std::size_t from = random() % (hay.size() + 1), limit = 1 + random() % 70;
+            if (!continues(hay, from)) {
+                std::size_t end = from + limit;
+                while (end + needle.size() <= hay.size() && continues(hay, end)) ++end;
+                const auto found = find(from, end);
+                std::int64_t result = 0;
+                CHECK(neura_k_text_index_of(text(hay), text(needle), static_cast<std::int64_t>(from),
+                                            static_cast<std::int64_t>(limit), &result) == NEURA_OK);
+                CHECK_EQ(found >= 0 ? result : -1, found);
+                if (found < 0) CHECK(result < 0);
+            }
+            std::vector<std::int64_t> expected;
+            for (auto at = whole; at >= 0; at = find(static_cast<std::size_t>(at) + needle.size(), hay.size())) expected.push_back(at);
+            neura_status status = NEURA_OK;
+            CHECK(separators(hay, needle, 2147483647, &status) == expected);
+            CHECK_EQ(count_of(hay, needle), static_cast<std::int64_t>(expected.size()));
+            // Replacing up to a number of them, and every byte of one kind.
+            const std::size_t most = round % 3 == 0 ? random() % 200 : expected.size();
+            std::string rebuilt;
+            std::size_t done = 0;
+            for (std::size_t i = 0; i < expected.size() && i < most; ++i) {
+                rebuilt += hay.substr(done, static_cast<std::size_t>(expected[i]) - done) + "<>";
+                done = static_cast<std::size_t>(expected[i]) + needle.size();
+            }
+            CHECK_EQ(replaced(hay, needle, "<>", static_cast<std::int64_t>(most)), rebuilt + hay.substr(done));
+            std::string bytes;
+            for (const char c : hay) bytes += c == 'a' ? std::string("xyz") : std::string(1, c);
+            CHECK_EQ(replaced(hay, "a", "xyz"), bytes);
+            // Texts equal up to a byte anywhere, and beginnings of each other.
+            std::string other = hay.substr(0, random() % (hay.size() + 1));
+            if (!other.empty() && round % 3 != 0) other[random() % other.size()] ^= static_cast<char>(1U << (random() % 8));
+            CHECK_EQ(neura_k_text_compare(text(hay), text(other)), hay < other ? -1 : (hay == other ? 0 : 1));
+            if (failures > 20) break;
+        }
+    }
+
     // The inputs on which a naive search takes n * m steps: a run of one byte searched for a run of it with
     // one other byte at an end. The two-way scan reads each byte a bounded number of times, so these take
     // milliseconds; a quadratic search would take seconds and the test's timeout would catch it.
@@ -1241,6 +1304,39 @@ int text_suite() {
     CHECK_EQ(replaced(run, tail_needle, "x"), run);
     CHECK_EQ(split(run, tail_needle).size(), 1u);
     CHECK_EQ(split(run, "a").size(), run.size() + 1);
+    // The time of a search stays linear in the text for these as well.
+    const std::string middle = std::string(1u << 14, 'a') + "b" + std::string(1u << 14, 'a');
+    const std::string late = std::string(1u << 14, 'a') + "baaa";
+    const auto before = std::chrono::steady_clock::now();
+    for (int i = 0; i < 8; ++i) {
+        for (const auto& needle : {middle, late}) {
+            CHECK(neura_k_text_contains(text(run), text(needle)) == 0);
+            CHECK_EQ(index_of(run, needle), -1);
+            CHECK_EQ(count_of(run, needle), 0);
+            CHECK_EQ(replaced(run, needle, "x"), run);
+        }
+    }
+    CHECK(std::chrono::steady_clock::now() - before < std::chrono::seconds(20));
+    // More occurrences than the buffer for their offsets holds: all are counted, up to the limit, and
+    // nothing is written past the buffer.
+    for (const std::string& needle : {std::string("ab"), std::string("abc"), std::string("aaa")}) {
+        for (const std::size_t matches : {std::size_t{5}, std::size_t{4000}}) {
+            std::string hay;
+            for (std::size_t i = 0; i < matches; ++i) hay += needle;
+            for (const std::size_t room : {std::size_t{0}, std::size_t{3}, matches - 1, matches}) {
+                for (const std::size_t limit : {matches - 2, matches, matches + 9}) {
+                    std::vector<std::int64_t> offsets(matches + 12, -7);
+                    std::int64_t count = 0;
+                    CHECK(neura_k_text_split(text(hay), text(needle), static_cast<std::int64_t>(limit), {offsets.data(), room}, &count) == NEURA_OK);
+                    const auto found = std::min(limit, matches);
+                    CHECK_EQ(count, static_cast<std::int64_t>(found));
+                    for (std::size_t i = 0; i < offsets.size(); ++i) {
+                        CHECK_EQ(offsets[i], i < std::min(room, found) ? static_cast<std::int64_t>(i * needle.size()) : -7);
+                    }
+                }
+            }
+        }
+    }
     return failures;
 }
 
@@ -1454,8 +1550,114 @@ int total_compare(double a, double b) {
     return as == bs ? 0 : (as ? -1 : 1);
 }
 
+// One list of `n` integers of each shape the sort has a path of its own for:
+// no order, few values, values that share bytes, in order, in reverse, in
+// order but for a few places, the first or the last, runs, and an order in
+// which each key is near its place.
+std::vector<std::vector<std::int64_t>> sort_shapes(std::size_t n, std::mt19937_64& random) {
+    std::vector<std::vector<std::int64_t>> shapes(12, std::vector<std::int64_t>(n));
+    const auto signed_word = [&] { return static_cast<std::int64_t>(random()); };
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto place = static_cast<std::int64_t>(i) * 1009 - static_cast<std::int64_t>(n / 2) * 1009;
+        shapes[0][i] = signed_word();
+        shapes[1][i] = signed_word() % 5;
+        shapes[2][i] = (signed_word() % 200) << 40;
+        shapes[3][i] = place;
+        shapes[4][i] = -(place / 2048);
+        shapes[5][i] = random() % 50 != 0 ? place : signed_word() % 1'000'000;
+        shapes[6][i] = i == 0 ? std::numeric_limits<std::int64_t>::max() : place;
+        shapes[7][i] = i + 1 == n ? std::numeric_limits<std::int64_t>::min() : place;
+        shapes[8][i] = static_cast<std::int64_t>(i % (n / 7 + 1)) * 1009 - 5000;
+        shapes[9][i] = 7;
+        // One key too many, and exactly as many, as are set aside.
+        shapes[10][i] = i % 8 == 7 ? -place : place;
+        shapes[11][i] = i % 8 == 7 && i > 8 ? -place : place;
+    }
+    // Two to ten sorted runs of any lengths, of many values and of few, up to
+    // which number they are merged as they are.
+    for (std::size_t runs = 2; runs <= 10; ++runs) {
+        std::vector<std::int64_t> keys(n);
+        for (auto& key : keys) key = runs % 3 == 0 ? signed_word() % 20 : signed_word() % 1'000'000;
+        std::vector<std::size_t> ends{n};
+        while (ends.size() < runs) ends.push_back(random() % (n + 1));
+        std::sort(ends.begin(), ends.end());
+        std::size_t start = 0;
+        for (const auto end : ends) {
+            std::sort(keys.begin() + static_cast<std::ptrdiff_t>(start), keys.begin() + static_cast<std::ptrdiff_t>(end));
+            start = end;
+        }
+        shapes.push_back(std::move(keys));
+    }
+    // Each key near its place: blocks turned round and shuffled, up to and past
+    // the distance a key is moved back by; and one such list with a key far off.
+    for (const std::size_t width : {2, 3, 8, 9, 10, 12}) {
+        auto turned = shapes[3];
+        auto mixed = shapes[3];
+        for (std::size_t start = 0; start < n; start += width) {
+            const auto end = std::min(n, start + width);
+            std::reverse(turned.begin() + static_cast<std::ptrdiff_t>(start), turned.begin() + static_cast<std::ptrdiff_t>(end));
+            std::shuffle(mixed.begin() + static_cast<std::ptrdiff_t>(start), mixed.begin() + static_cast<std::ptrdiff_t>(end), random);
+        }
+        shapes.push_back(turned);
+        shapes.push_back(std::move(mixed));
+        if (n > 1) std::swap(turned.front(), turned.back());
+        shapes.push_back(std::move(turned));
+    }
+    return shapes;
+}
+
+// Sorts `items`, which nothing may write past, with a scratch buffer of the
+// same length, which nothing may write past either.
+template <typename Mut, typename T, typename Less>
+void check_sorted(neura_status (*sort)(Mut, Mut), std::vector<T> items, Less less) {
+    const auto n = items.size();
+    std::vector<T> expected = items;
+    std::stable_sort(expected.begin(), expected.end(), less);
+    const T guard = static_cast<T>(12345);
+    std::vector<T> scratch(n + 2, guard);
+    items.resize(n + 2, guard);
+    CHECK(sort(Mut{items.data(), n}, Mut{scratch.data(), n}) == NEURA_OK);
+    CHECK(items[n] == guard && items[n + 1] == guard && scratch[n] == guard && scratch[n + 1] == guard);
+    CHECK(n == 0 || std::memcmp(items.data(), expected.data(), n * sizeof(T)) == 0);
+}
+
 int sort_suite() {
     std::mt19937_64 random(99);
+    for (std::size_t n : {0, 1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 24, 31, 32, 33, 48, 63, 100, 128, 159, 160, 161, 176, 255, 256, 257,
+                          1000, 4096, 4097, 70'000}) {
+        for (const auto& shape : sort_shapes(n, random)) {
+            check_sorted(neura_k_sort_i64, shape, std::less<std::int64_t>{});
+            check_sorted(neura_k_sort_u64, std::vector<std::uint64_t>(shape.begin(), shape.end()), std::less<std::uint64_t>{});
+            // As floats of their value, as floats of their bits (NaNs of many
+            // payloads among them), and with a NaN here and there.
+            std::vector<double> values(shape.begin(), shape.end());
+            std::vector<double> bits(n);
+            for (std::size_t i = 0; i < n; ++i) bits[i] = from_bits(static_cast<std::uint64_t>(shape[i]));
+            const auto before = [](double a, double b) { return total_compare(a, b) < 0; };
+            check_sorted(neura_k_sort_f64, values, before);
+            check_sorted(neura_k_sort_f64, bits, before);
+            for (std::size_t i = 0; i < n; i += 1 + random() % 40) {
+                // The least payload too, the bits next to an infinity's.
+                const auto payload = random() % 3 == 0 ? 0 : random() & 0x000FFFFFFFFFFFFFull;
+                values[i] = from_bits((random() & 0x8000000000000000ull) | payload | 0x7FF0000000000001ull);
+            }
+            for (std::size_t i = 0; i < n; i += 1 + random() % 40) values[i] = random() % 2 == 0 ? 0.0 : -0.0;
+            check_sorted(neura_k_sort_f64, values, before);
+        }
+    }
+    {
+        // One key alone differs from the others in some bytes.
+        std::vector<std::int64_t> keys(400);
+        for (auto& key : keys) key = static_cast<std::int64_t>(random() % 256);
+        keys[200] = 70'000;
+        check_sorted(neura_k_sort_i64, keys, std::less<std::int64_t>{});
+        // Two keys out of place, each one less than the key two before it.
+        std::vector<std::int64_t> rising(100);
+        for (std::size_t i = 0; i < rising.size(); ++i) rising[i] = static_cast<std::int64_t>(2 * i);
+        rising[50] = rising[48] - 1;
+        rising[20] = rising[18] - 1;
+        check_sorted(neura_k_sort_i64, rising, std::less<std::int64_t>{});
+    }
     const std::vector<std::size_t> sizes = {0, 1, 2, 15, 16, 17, 31, 32, 33, 47, 64, 100, 257, 1000, 4097};
     for (std::size_t n : sizes) {
         for (int round = 0; round < 3; ++round) {

@@ -57,6 +57,9 @@ struct BufferSize {
     Formula size;
 };
 
+// A kernel's C function. Only a caller that knows its real type calls it.
+using Function = void (*)();
+
 struct KernelInfo {
     const char* name;
     std::uint32_t version;

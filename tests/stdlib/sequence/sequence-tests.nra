@@ -187,6 +187,43 @@ let SequenceTests = module (
         })));
     };
 
+    // A keep callback that asks the filter's own iterator for elements. What
+    // the inner search accepts is given out before the outer one's element.
+    export let test_filter_asks_itself = func() -> void {
+        let run = func(inner_has_next: int, inner_next: int) -> string {
+            let holder: List<Iterator<int>> = new;
+            let result: List<string> = new;
+            let items = sequence.range(1, 9).filter(new func(v: int) -> bool {
+                if (v == 3) {
+                    for (let i = 0; i < inner_has_next; i++) {
+                        result.append($"has {holder[0].has_next()}");
+                    }
+                    for (let i = 0; i < inner_next; i++) {
+                        result.append($"inner {holder[0].next()}");
+                    }
+                }
+                return v != 6;
+            }).iterator();
+            holder.append(items);
+            while (items.has_next()) {
+                result.append(items.next().to_string());
+            }
+            return result.to_string();
+        };
+        test.assert_equal_string("[1, 2, 3, 4, 5, 7, 8]", run(0, 0));
+        test.assert_equal_string("[1, 2, has true, 4, 3, 5, 7, 8]", run(1, 0));
+        test.assert_equal_string("[1, 2, has true, has true, 4, 3, 5, 7, 8]", run(2, 0));
+        test.assert_equal_string("[1, 2, inner 4, 3, 5, 7, 8]", run(0, 1));
+        test.assert_equal_string("[1, 2, has true, inner 4, inner 5, 3, 7, 8]", run(1, 2));
+        test.assert_equal_string("[1, 2, inner 4, inner 5, inner 7, inner 8, 3]", run(0, 4));
+    };
+
+    // Each list keeps its own content: filter uses its storage again.
+    export let test_filter_of_lists = func() -> void {
+        let kept = sequence.range(0, 12).chunked(2).filter(func(c) => c[0] % 4 == 0).to_list();
+        test.assert_equal_string("[[0, 1], [4, 5], [8, 9]]", kept.to_string());
+    };
+
     export let test_terminals = func() -> void {
         let lists = sequence.range(0, 3).to_array_list();
         test.assert_equal_string("[0, 1, 2]", lists.to_string());

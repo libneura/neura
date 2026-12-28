@@ -333,6 +333,30 @@ void loop_carried_test() {
     expect(!memory, "loop carried: the loop moves the value through no memory");
 }
 
+// At the header only rcx is free, but it is clobbered on every turn.
+// The value in rax is read only after the loop. Give the counter a register
+// that survives the clobber instead of splitting it inside the loop.
+void loop_clobber_test() {
+    Builder b(bit(rax) | bit(rcx));
+    const auto entry = b.block(), header = b.block(1), body = b.block(1), exit = b.block();
+    b.edge(entry, header);
+    b.edge(header, body);
+    b.edge(header, exit);
+    b.edge(body, header);
+    const auto cold = b.gpr(), initial = b.gpr(), i = b.gpr(), next = b.gpr();
+    b.inst(entry, {reg(cold)}, {});
+    b.inst(entry, {reg(initial)}, {});
+    b.phi(header, i, {initial, next});
+    b.inst(header, {}, {reg(i)});
+    b.inst(body, {}, {}).clobbers_gpr = bit(rcx);
+    b.inst(body, {reg(next)}, {reg(i)});
+    b.inst(exit, {}, {reg(cold)});
+    const auto a = verified(b.f, "loop clobber");
+    if (a.blocks.empty()) return;
+    expect(is_reg(a.blocks[header].insts[0].uses[0], rax) && is_reg(a.blocks[body].insts[1].uses[0], rax),
+           "loop clobber: the counter stays in the surviving register");
+}
+
 // A value from before a loop that the loop reads, and that loses its register
 // to the loop's temps on every pass: its stack location still holds it after
 // the first store, so the loop reloads it but never stores it again.
@@ -2456,6 +2480,7 @@ int main(int argc, char** argv) {
     live_through_loop_test();
     inner_loop_first_test();
     loop_carried_test();
+    loop_clobber_test();
     stored_once_test();
     spilled_at_the_head_test();
     phi_before_call_test(RegClass::Gpr);

@@ -1235,6 +1235,14 @@ private:
         if (reg < 0) return false;
         const Pos until = free[static_cast<std::size_t>(reg)];
         if (gap_at_or_before(until) <= start) return false;
+        // A register clobbered later in this loop could force a split on
+        // every turn. Let allocate_blocked also consider evicting a cold
+        // holder. The free register remains a candidate for the first use.
+        if (intervals_[id].vreg != kNone && next_reg_use(intervals_[id], start) < gap_at_or_before(until) &&
+            fixed_intersection(static_cast<std::uint8_t>(reg), intervals_[id]) == until) {
+            const Pos loop_end = innermost_loop_end(start);
+            if (loop_end != kNever && until < loop_end) return false;
+        }
         const auto child = split(id, split_position(start, until));
         intervals_[id].reg = reg;
         push(child, start);

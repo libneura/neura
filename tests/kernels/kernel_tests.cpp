@@ -1481,6 +1481,19 @@ int sort_suite() {
             check_sorted(neura_k_sort_f64, values, before);
         }
     }
+    {
+        // One key alone differs from the others in some bytes.
+        std::vector<std::int64_t> keys(400);
+        for (auto& key : keys) key = static_cast<std::int64_t>(random() % 256);
+        keys[200] = 70'000;
+        check_sorted(neura_k_sort_i64, keys, std::less<std::int64_t>{});
+        // Two keys out of place, each one less than the key two before it.
+        std::vector<std::int64_t> rising(100);
+        for (std::size_t i = 0; i < rising.size(); ++i) rising[i] = static_cast<std::int64_t>(2 * i);
+        rising[50] = rising[48] - 1;
+        rising[20] = rising[18] - 1;
+        check_sorted(neura_k_sort_i64, rising, std::less<std::int64_t>{});
+    }
     const std::vector<std::size_t> sizes = {0, 1, 2, 15, 16, 17, 31, 32, 33, 47, 64, 100, 257, 1000, 4097};
     for (std::size_t n : sizes) {
         for (int round = 0; round < 3; ++round) {

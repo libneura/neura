@@ -6,6 +6,7 @@
 #include "graph_test_support.hpp"
 #include "lift/evaluate.hpp"
 
+#include "jit/tier3_lower.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier2.hpp"
 #include "nvm/heap.hpp"
@@ -3887,6 +3888,52 @@ NEURA_TEST(tier3, two_stores_of_floats_share_a_nan_test_only_when_nothing_betwee
              });
     rejected(Between::AReadForArithmetic, "a check between them", "stands between",
              [](Ir& ir, std::uint32_t, std::uint32_t, std::uint32_t read) { ir.f.insts[read].state = 0; });
+}
+
+NEURA_TEST(tier3, a_guard_makes_the_integer_compare_it_alone_reads) {
+    enum class Reader { TheGuard, TheGuardOfAConstant, AState, AnotherGuard, ALaterBlock };
+    for (const auto reader : {Reader::TheGuard, Reader::TheGuardOfAConstant, Reader::AState, Reader::AnotherGuard, Reader::ALaterBlock}) {
+        for (const auto op : {Opcode::Equal, Opcode::NotEqual, Opcode::Less, Opcode::LessEqual, Opcode::Greater, Opcode::GreaterEqual}) {
+            const bool constant = reader == Reader::TheGuardOfAConstant;
+            Ir ir(2, constant ? 64 : 32);
+            // The lowering wants the entry's block first.
+            const auto entry = ir.entry_without_edge(1);
+            const auto head = ir.block(1);
+            ir.jump(entry.block, head);
+            const auto state = ir.state(1, entry.counter);
+            const auto compare = ir.lift(head, op, true, entry.slot[0],
+                                         constant ? ir.konst(head, std::uint64_t{1} << 40) : entry.slot[1]);
+            const auto guard = [&](std::uint32_t block, std::uint32_t at) {
+                t3::Inst in;
+                in.op = t3::Op::Guard;
+                in.operands[0] = compare;
+                in.flags = t3::Checked;
+                in.state = at;
+                ir.add(block, in);
+            };
+            if (reader != Reader::ALaterBlock) guard(head, state);
+            if (reader == Reader::AnotherGuard) guard(head, state);
+            const auto end = ir.block(2);
+            ir.jump(head, end);
+            const auto after = ir.state(2, entry.counter);
+            if (reader == Reader::ALaterBlock) guard(end, after);
+            if (reader == Reader::AState) ir.f.states[after].flags[1] = {t3::StateFlag::Kind::Value, compare};
+            ir.deopt(end, entry.counter, after);
+            ir.finish();
+            t3::place_canons(ir.image, ir.f, false);
+            const auto label = "reader " + std::to_string(static_cast<int>(reader)) + ", op " + std::to_string(static_cast<int>(op));
+            ir.expect_valid(label);
+            const auto lowered = jit::native::lower(ir.f, {0});
+            const auto count = [&](jit::native::Kind kind) {
+                return std::count_if(lowered.steps.begin(), lowered.steps.end(), [&](const auto& step) { return step.kind == kind; });
+            };
+            const bool joined = reader == Reader::TheGuard || constant;
+            check_equal(count(jit::native::Kind::GuardCompare), std::ptrdiff_t{joined}, label + ": joined guards");
+            check_equal(count(jit::native::Kind::Lift), std::ptrdiff_t{!joined}, label + ": compares on their own");
+            // A bound too wide for an immediate operand needs a register.
+            check_equal(count(jit::native::Kind::Const), std::ptrdiff_t{constant}, label + ": constants in registers");
+        }
+    }
 }
 
 NEURA_TEST(tier3, a_frame_state_names_the_one_value_a_slot_can_hold) {

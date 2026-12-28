@@ -1,0 +1,734 @@
+// Every comparison of an integer with zero and with another value, as a branch,
+// at every width with and without a sign, on the values next to zero, next to
+// the other value and at the type's ends. The circuits test a sign by its lane,
+// so `x >= 0` reaches the native tier as a switch on one bit
+// (docs/runtime/NVM.md, "Tests of a sign"); the machine code tests it as it
+// does `x < 0`. Arguments: the type and a number of rounds.
+// tests/backend/tier3_pass_tests.cpp runs it.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tier3SignTests = module:program.Entry (
+    let of_int8 = func(data: List<int8>, other: int8) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = 0; i < data.length; i = i + 1) {
+            let x: int8 = data[i];
+            if (x < 0) {
+                total = total + 1;
+            } else {
+                total = total ^ 2;
+            }
+            if (x < other) {
+                total = total + 3;
+            } else {
+                total = total ^ 4;
+            }
+            if (x >= 0) {
+                total = total + 5;
+            } else {
+                total = total ^ 6;
+            }
+            if (x >= other) {
+                total = total + 7;
+            } else {
+                total = total ^ 8;
+            }
+            if (x > 0) {
+                total = total + 9;
+            } else {
+                total = total ^ 10;
+            }
+            if (x > other) {
+                total = total + 11;
+            } else {
+                total = total ^ 12;
+            }
+            if (x <= 0) {
+                total = total + 13;
+            } else {
+                total = total ^ 14;
+            }
+            if (x <= other) {
+                total = total + 15;
+            } else {
+                total = total ^ 16;
+            }
+            if (x == 0) {
+                total = total + 17;
+            } else {
+                total = total ^ 18;
+            }
+            if (x == other) {
+                total = total + 19;
+            } else {
+                total = total ^ 20;
+            }
+            if (x != 0) {
+                total = total + 21;
+            } else {
+                total = total ^ 22;
+            }
+            if (x != other) {
+                total = total + 23;
+            } else {
+                total = total ^ 24;
+            }
+            total = total % 1000003 * 5;
+        }
+        return total;
+    };
+
+    let run_int8 = func() -> int64 {
+        let data: List<int8> = new;
+        data.append(0);
+        data.append(1);
+        data.append(6);
+        data.append(7);
+        data.append(8);
+        data.append(127);
+        data.append(126);
+        data.append(-1);
+        data.append(-7);
+        data.append(-127 - 1);
+        return of_int8(data, 7) * 1000003 + of_int8(data, 127);
+    };
+
+    let of_int16 = func(data: List<int16>, other: int16) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = 0; i < data.length; i = i + 1) {
+            let x: int16 = data[i];
+            if (x < 0) {
+                total = total + 1;
+            } else {
+                total = total ^ 2;
+            }
+            if (x < other) {
+                total = total + 3;
+            } else {
+                total = total ^ 4;
+            }
+            if (x >= 0) {
+                total = total + 5;
+            } else {
+                total = total ^ 6;
+            }
+            if (x >= other) {
+                total = total + 7;
+            } else {
+                total = total ^ 8;
+            }
+            if (x > 0) {
+                total = total + 9;
+            } else {
+                total = total ^ 10;
+            }
+            if (x > other) {
+                total = total + 11;
+            } else {
+                total = total ^ 12;
+            }
+            if (x <= 0) {
+                total = total + 13;
+            } else {
+                total = total ^ 14;
+            }
+            if (x <= other) {
+                total = total + 15;
+            } else {
+                total = total ^ 16;
+            }
+            if (x == 0) {
+                total = total + 17;
+            } else {
+                total = total ^ 18;
+            }
+            if (x == other) {
+                total = total + 19;
+            } else {
+                total = total ^ 20;
+            }
+            if (x != 0) {
+                total = total + 21;
+            } else {
+                total = total ^ 22;
+            }
+            if (x != other) {
+                total = total + 23;
+            } else {
+                total = total ^ 24;
+            }
+            total = total % 1000003 * 5;
+        }
+        return total;
+    };
+
+    let run_int16 = func() -> int64 {
+        let data: List<int16> = new;
+        data.append(0);
+        data.append(1);
+        data.append(6);
+        data.append(7);
+        data.append(8);
+        data.append(32767);
+        data.append(32766);
+        data.append(-1);
+        data.append(-7);
+        data.append(-32767 - 1);
+        return of_int16(data, 7) * 1000003 + of_int16(data, 32767);
+    };
+
+    let of_int32 = func(data: List<int32>, other: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = 0; i < data.length; i = i + 1) {
+            let x: int32 = data[i];
+            if (x < 0) {
+                total = total + 1;
+            } else {
+                total = total ^ 2;
+            }
+            if (x < other) {
+                total = total + 3;
+            } else {
+                total = total ^ 4;
+            }
+            if (x >= 0) {
+                total = total + 5;
+            } else {
+                total = total ^ 6;
+            }
+            if (x >= other) {
+                total = total + 7;
+            } else {
+                total = total ^ 8;
+            }
+            if (x > 0) {
+                total = total + 9;
+            } else {
+                total = total ^ 10;
+            }
+            if (x > other) {
+                total = total + 11;
+            } else {
+                total = total ^ 12;
+            }
+            if (x <= 0) {
+                total = total + 13;
+            } else {
+                total = total ^ 14;
+            }
+            if (x <= other) {
+                total = total + 15;
+            } else {
+                total = total ^ 16;
+            }
+            if (x == 0) {
+                total = total + 17;
+            } else {
+                total = total ^ 18;
+            }
+            if (x == other) {
+                total = total + 19;
+            } else {
+                total = total ^ 20;
+            }
+            if (x != 0) {
+                total = total + 21;
+            } else {
+                total = total ^ 22;
+            }
+            if (x != other) {
+                total = total + 23;
+            } else {
+                total = total ^ 24;
+            }
+            total = total % 1000003 * 5;
+        }
+        return total;
+    };
+
+    let run_int32 = func() -> int64 {
+        let data: List<int32> = new;
+        data.append(0);
+        data.append(1);
+        data.append(6);
+        data.append(7);
+        data.append(8);
+        data.append(2147483647);
+        data.append(2147483646);
+        data.append(-1);
+        data.append(-7);
+        data.append(-2147483647 - 1);
+        return of_int32(data, 7) * 1000003 + of_int32(data, 2147483647);
+    };
+
+    let of_int64 = func(data: List<int64>, other: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = 0; i < data.length; i = i + 1) {
+            let x: int64 = data[i];
+            if (x < 0) {
+                total = total + 1;
+            } else {
+                total = total ^ 2;
+            }
+            if (x < other) {
+                total = total + 3;
+            } else {
+                total = total ^ 4;
+            }
+            if (x >= 0) {
+                total = total + 5;
+            } else {
+                total = total ^ 6;
+            }
+            if (x >= other) {
+                total = total + 7;
+            } else {
+                total = total ^ 8;
+            }
+            if (x > 0) {
+                total = total + 9;
+            } else {
+                total = total ^ 10;
+            }
+            if (x > other) {
+                total = total + 11;
+            } else {
+                total = total ^ 12;
+            }
+            if (x <= 0) {
+                total = total + 13;
+            } else {
+                total = total ^ 14;
+            }
+            if (x <= other) {
+                total = total + 15;
+            } else {
+                total = total ^ 16;
+            }
+            if (x == 0) {
+                total = total + 17;
+            } else {
+                total = total ^ 18;
+            }
+            if (x == other) {
+                total = total + 19;
+            } else {
+                total = total ^ 20;
+            }
+            if (x != 0) {
+                total = total + 21;
+            } else {
+                total = total ^ 22;
+            }
+            if (x != other) {
+                total = total + 23;
+            } else {
+                total = total ^ 24;
+            }
+            total = total % 1000003 * 5;
+        }
+        return total;
+    };
+
+    let run_int64 = func() -> int64 {
+        let data: List<int64> = new;
+        data.append(0);
+        data.append(1);
+        data.append(6);
+        data.append(7);
+        data.append(8);
+        data.append(9223372036854775807);
+        data.append(9223372036854775806);
+        data.append(-1);
+        data.append(-7);
+        data.append(-9223372036854775807 - 1);
+        return of_int64(data, 7) * 1000003 + of_int64(data, 9223372036854775807);
+    };
+
+    let of_uint8 = func(data: List<uint8>, other: uint8) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = 0; i < data.length; i = i + 1) {
+            let x: uint8 = data[i];
+            if (x < 0) {
+                total = total + 1;
+            } else {
+                total = total ^ 2;
+            }
+            if (x < other) {
+                total = total + 3;
+            } else {
+                total = total ^ 4;
+            }
+            if (x >= 0) {
+                total = total + 5;
+            } else {
+                total = total ^ 6;
+            }
+            if (x >= other) {
+                total = total + 7;
+            } else {
+                total = total ^ 8;
+            }
+            if (x > 0) {
+                total = total + 9;
+            } else {
+                total = total ^ 10;
+            }
+            if (x > other) {
+                total = total + 11;
+            } else {
+                total = total ^ 12;
+            }
+            if (x <= 0) {
+                total = total + 13;
+            } else {
+                total = total ^ 14;
+            }
+            if (x <= other) {
+                total = total + 15;
+            } else {
+                total = total ^ 16;
+            }
+            if (x == 0) {
+                total = total + 17;
+            } else {
+                total = total ^ 18;
+            }
+            if (x == other) {
+                total = total + 19;
+            } else {
+                total = total ^ 20;
+            }
+            if (x != 0) {
+                total = total + 21;
+            } else {
+                total = total ^ 22;
+            }
+            if (x != other) {
+                total = total + 23;
+            } else {
+                total = total ^ 24;
+            }
+            total = total % 1000003 * 5;
+        }
+        return total;
+    };
+
+    let run_uint8 = func() -> int64 {
+        let data: List<uint8> = new;
+        data.append(0);
+        data.append(1);
+        data.append(6);
+        data.append(7);
+        data.append(8);
+        data.append(255);
+        data.append(254);
+        data.append(128);
+        data.append(127);
+        return of_uint8(data, 7) * 1000003 + of_uint8(data, 255);
+    };
+
+    let of_uint16 = func(data: List<uint16>, other: uint16) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = 0; i < data.length; i = i + 1) {
+            let x: uint16 = data[i];
+            if (x < 0) {
+                total = total + 1;
+            } else {
+                total = total ^ 2;
+            }
+            if (x < other) {
+                total = total + 3;
+            } else {
+                total = total ^ 4;
+            }
+            if (x >= 0) {
+                total = total + 5;
+            } else {
+                total = total ^ 6;
+            }
+            if (x >= other) {
+                total = total + 7;
+            } else {
+                total = total ^ 8;
+            }
+            if (x > 0) {
+                total = total + 9;
+            } else {
+                total = total ^ 10;
+            }
+            if (x > other) {
+                total = total + 11;
+            } else {
+                total = total ^ 12;
+            }
+            if (x <= 0) {
+                total = total + 13;
+            } else {
+                total = total ^ 14;
+            }
+            if (x <= other) {
+                total = total + 15;
+            } else {
+                total = total ^ 16;
+            }
+            if (x == 0) {
+                total = total + 17;
+            } else {
+                total = total ^ 18;
+            }
+            if (x == other) {
+                total = total + 19;
+            } else {
+                total = total ^ 20;
+            }
+            if (x != 0) {
+                total = total + 21;
+            } else {
+                total = total ^ 22;
+            }
+            if (x != other) {
+                total = total + 23;
+            } else {
+                total = total ^ 24;
+            }
+            total = total % 1000003 * 5;
+        }
+        return total;
+    };
+
+    let run_uint16 = func() -> int64 {
+        let data: List<uint16> = new;
+        data.append(0);
+        data.append(1);
+        data.append(6);
+        data.append(7);
+        data.append(8);
+        data.append(65535);
+        data.append(65534);
+        data.append(32768);
+        data.append(32767);
+        return of_uint16(data, 7) * 1000003 + of_uint16(data, 65535);
+    };
+
+    let of_uint32 = func(data: List<uint32>, other: uint32) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = 0; i < data.length; i = i + 1) {
+            let x: uint32 = data[i];
+            if (x < 0) {
+                total = total + 1;
+            } else {
+                total = total ^ 2;
+            }
+            if (x < other) {
+                total = total + 3;
+            } else {
+                total = total ^ 4;
+            }
+            if (x >= 0) {
+                total = total + 5;
+            } else {
+                total = total ^ 6;
+            }
+            if (x >= other) {
+                total = total + 7;
+            } else {
+                total = total ^ 8;
+            }
+            if (x > 0) {
+                total = total + 9;
+            } else {
+                total = total ^ 10;
+            }
+            if (x > other) {
+                total = total + 11;
+            } else {
+                total = total ^ 12;
+            }
+            if (x <= 0) {
+                total = total + 13;
+            } else {
+                total = total ^ 14;
+            }
+            if (x <= other) {
+                total = total + 15;
+            } else {
+                total = total ^ 16;
+            }
+            if (x == 0) {
+                total = total + 17;
+            } else {
+                total = total ^ 18;
+            }
+            if (x == other) {
+                total = total + 19;
+            } else {
+                total = total ^ 20;
+            }
+            if (x != 0) {
+                total = total + 21;
+            } else {
+                total = total ^ 22;
+            }
+            if (x != other) {
+                total = total + 23;
+            } else {
+                total = total ^ 24;
+            }
+            total = total % 1000003 * 5;
+        }
+        return total;
+    };
+
+    let run_uint32 = func() -> int64 {
+        let data: List<uint32> = new;
+        data.append(0);
+        data.append(1);
+        data.append(6);
+        data.append(7);
+        data.append(8);
+        data.append(4294967295);
+        data.append(4294967294);
+        data.append(2147483648);
+        data.append(2147483647);
+        return of_uint32(data, 7) * 1000003 + of_uint32(data, 4294967295);
+    };
+
+    let of_uint64 = func(data: List<uint64>, other: uint64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = 0; i < data.length; i = i + 1) {
+            let x: uint64 = data[i];
+            if (x < 0) {
+                total = total + 1;
+            } else {
+                total = total ^ 2;
+            }
+            if (x < other) {
+                total = total + 3;
+            } else {
+                total = total ^ 4;
+            }
+            if (x >= 0) {
+                total = total + 5;
+            } else {
+                total = total ^ 6;
+            }
+            if (x >= other) {
+                total = total + 7;
+            } else {
+                total = total ^ 8;
+            }
+            if (x > 0) {
+                total = total + 9;
+            } else {
+                total = total ^ 10;
+            }
+            if (x > other) {
+                total = total + 11;
+            } else {
+                total = total ^ 12;
+            }
+            if (x <= 0) {
+                total = total + 13;
+            } else {
+                total = total ^ 14;
+            }
+            if (x <= other) {
+                total = total + 15;
+            } else {
+                total = total ^ 16;
+            }
+            if (x == 0) {
+                total = total + 17;
+            } else {
+                total = total ^ 18;
+            }
+            if (x == other) {
+                total = total + 19;
+            } else {
+                total = total ^ 20;
+            }
+            if (x != 0) {
+                total = total + 21;
+            } else {
+                total = total ^ 22;
+            }
+            if (x != other) {
+                total = total + 23;
+            } else {
+                total = total ^ 24;
+            }
+            total = total % 1000003 * 5;
+        }
+        return total;
+    };
+
+    let run_uint64 = func() -> int64 {
+        let data: List<uint64> = new;
+        data.append(0);
+        data.append(1);
+        data.append(6);
+        data.append(7);
+        data.append(8);
+        data.append(18446744073709551615);
+        data.append(18446744073709551614);
+        data.append(9223372036854775808);
+        data.append(9223372036854775807);
+        return of_uint64(data, 7) * 1000003 + of_uint64(data, 18446744073709551615);
+    };
+
+    // The test at the end of a loop that counts down to zero, and one that a
+    // way into it has decided.
+    let down = func(data: List<int32>) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = data.length - 1; i >= 0; i = i - 1) {
+            let place: int32 = if (data[i] > 2) i else -1;
+            if (place >= 0) {
+                total = total * 3 + (place as int64);
+            } else {
+                total = (total + 1) % 1000003;
+            }
+        }
+        return total;
+    };
+
+    let run_down = func() -> int64 {
+        let data: List<int32> = new;
+        let total: int64 = down(data);
+        for (let i: int32 = 0; i < 11; i = i + 1) {
+            data.append((i * 5) % 7);
+            total = total * 7 % 1000003 + down(data);
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let rounds: int32 = result.value_or<int32>(int32s.parse(args[1]), 0);
+        let total: int64 = 0;
+        for (let round: int32 = 0; round < rounds; round = round + 1) {
+            if (args[0] == "int8") {
+                total = total % 1000003 + run_int8();
+            } else if (args[0] == "int16") {
+                total = total % 1000003 + run_int16();
+            } else if (args[0] == "int32") {
+                total = total % 1000003 + run_int32();
+            } else if (args[0] == "int64") {
+                total = total % 1000003 + run_int64();
+            } else if (args[0] == "uint8") {
+                total = total % 1000003 + run_uint8();
+            } else if (args[0] == "uint16") {
+                total = total % 1000003 + run_uint16();
+            } else if (args[0] == "uint32") {
+                total = total % 1000003 + run_uint32();
+            } else if (args[0] == "uint64") {
+                total = total % 1000003 + run_uint64();
+            } else {
+                total = total % 1000003 + run_down();
+            }
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

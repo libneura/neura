@@ -882,6 +882,31 @@ NEURA_TEST(heap, builders_create_what_they_hold) {
     check(heap.text(live(heap, heap.create(std::move(cleared)))).empty(), "an emptied text");
 }
 
+// Every element of a filled collection is the value, also in a block that
+// held other data: zero, and one whose bytes differ, at every width.
+NEURA_TEST(heap, a_filled_collection_holds_its_value_in_a_used_block) {
+    for (const auto kind : {EntryKind::Array, EntryKind::List}) {
+        for (const auto width : {ElementWidth::W1, ElementWidth::W2, ElementWidth::W4, ElementWidth::W8}) {
+            const auto ones = ~std::uint64_t{0} >> (64 - 8 * static_cast<unsigned>(width));
+            for (const std::size_t length : {0, 1, 3, 8, 31, 600}) {
+                const auto what = "width " + std::to_string(static_cast<int>(width)) + ", length " + std::to_string(length);
+                for (const std::uint64_t value : {std::uint64_t{0}, 0x0102030405060708 & ones, ones + 1}) {
+                    Heap heap;
+                    const auto before = heap.create_filled(kind, 2, width, length, ones);
+                    const auto dirty = elements_of(heap, live(heap, before));
+                    check(dirty == std::vector<std::uint64_t>(length, ones), what + ": all bits");
+                    heap.free(before);
+                    const auto filled = live(heap, heap.create_filled(kind, 2, width, length, value));
+                    check(elements_of(heap, filled) == std::vector<std::uint64_t>(length, value), what + ": value "
+                        + std::to_string(value));
+                    check_equal(heap.cells(filled), length + 1, what + ": cells");
+                    check_equal(heap.check(), std::string(), what + ": consistent");
+                }
+            }
+        }
+    }
+}
+
 // A builder writes a large text into the block of its entry and a short one
 // beside the heap: around the change, both hold the same bytes and count the
 // same, and creating the large one copies nothing.

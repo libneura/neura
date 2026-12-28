@@ -971,7 +971,7 @@ private:
                         const auto [opening, at] = members.front();
                         if (opening < head || members.back().first > back) return t3::none;
                         start = blocks[opening].insts[at].opcode;
-                    } else if (step.arguments > 2 || step.checked || f_.insts[step.inst].imm != 8) {
+                    } else if (step.arguments > 2 || step.checked) {
                         return t3::none;
                     }
                     if (first != t3::none && first != start) return t3::none;
@@ -5254,7 +5254,7 @@ private:
         a_.test(S8, Mem::at(e, displacement(H::flags_offset())), Imm32{H::old_gen_flag_mask()});
         a_.jcc(Cond::ne, helper);
         if (declared != 8) {
-            a_.alu(Alu::cmp, S32, storage, imm32(declared));
+            a_.alu(Alu::cmp, S8, Mem::at(e, displacement(H::storage_width_offset())), imm32(declared));
             a_.jcc(Cond::ne, helper);
         }
         const auto c = H::allocator_class_of(declared * H::initial_list_capacity(declared));
@@ -5285,7 +5285,7 @@ private:
         const auto done = a_.label();
         slow_path(inst, ia, step, 2, slow, done, nullptr, live);
         const auto words = step.arguments > 2 ? step.arguments - 1 : 1U;
-        const bool keep_live_ptr = words == 1 && !step.checked && declared == 8;
+        const bool keep_live_ptr = words == 1 && !step.checked;
         if (uses_append_end(inst)) {
             loop_append_room(e, live, storage, count, slow, declared, 1);
         } else {
@@ -5295,10 +5295,8 @@ private:
             // A region list (NVR 1.7) counts stack cells: the reference path appends.
             a_.test(S8, Mem::at(e, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::region_entry_flag()});
             a_.jcc(Cond::ne, slow);
-            if (declared != 8) {
-                a_.movzx(S32, storage, S8, Mem::at(e, static_cast<std::int32_t>(H::storage_width_offset())));
-            }
             if (step.checked) {
+                a_.movzx(S32, storage, S8, Mem::at(e, displacement(H::storage_width_offset())));
                 // The value fits the storage: no bit above it.
                 const auto fits = a_.label();
                 a_.alu(Alu::cmp, S32, storage, Imm32{8});
@@ -5343,7 +5341,7 @@ private:
             }
         }
         a_.mov(S64, scratch, Mem::at(e, static_cast<std::int32_t>(H::data_offset())));
-        const auto store = [&](std::uint64_t bytes) {
+        const auto store = [this, count, v](std::uint64_t bytes) {
             a_.mov(width_size(bytes), Mem::at(scratch, count, static_cast<unsigned>(bytes), 0), v);
         };
         if (declared == 8) {
@@ -5355,12 +5353,18 @@ private:
         } else {
             const auto wide = a_.label();
             const auto stored = a_.label();
-            a_.alu(Alu::cmp, S32, storage, imm32(declared));
+            // A value proved to fit can use either the declared width or
+            // a buffer widened by an earlier write. In this case storage
+            // is free for cell accounting, even on a loop bound hit.
+            if (step.checked) a_.alu(Alu::cmp, S32, storage, imm32(declared));
+            else a_.alu(Alu::cmp, S8, Mem::at(e, displacement(H::storage_width_offset())), imm32(declared));
             a_.jcc(Cond::ne, wide);
             store(declared);
-            a_.jmp(stored);
-            a_.bind(wide);
-            store(8);
+            cold_.push_back([this, wide, stored, store] {
+                a_.bind(wide);
+                store(8);
+                a_.jmp(stored);
+            });
             a_.bind(stored);
         }
         a_.alu(Alu::add, S64, count, imm32(words));

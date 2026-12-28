@@ -185,6 +185,10 @@ Lowered lower(const nvm::tier3::Function& function, const std::vector<std::uint3
 // allocator takes no loop entered other than at its header.
 std::vector<std::vector<std::uint32_t>> entry_units(const nvm::tier3::Function& function);
 
+// Whether one conversion instruction makes the float of an integer from its own
+// register: no sign to extend, and no unsigned value of 2^63 or more.
+bool converts_in_place(const lift::Instruction& in, const Step& step);
+
 // How a Lift (or the compare of a CompareBranch) is compiled: where its
 // operands are, where its result goes, and what it needs besides.
 struct LiftShape {

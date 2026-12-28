@@ -1011,6 +1011,15 @@ private:
                 }
                 if (const auto m = match_and_not(f_.insts[id]); m && block_of_[m->complement] == b) fused_[m->complement] = 1;
             }
+            // An integer compare that one Guard of its block reads.
+            for (const auto id : insts) {
+                const auto& guard = f_.insts[id];
+                const auto c = guard.operands[0];
+                if (guard.op != Op::Guard || c == t3::none || uses_[c] != 1 || block_of_[c] != b) continue;
+                const auto& compare = f_.insts[c];
+                if (compare.op != Op::Lift || (compare.flags & t3::Checked) != 0 || !is_compare(compare.lifted.op)) continue;
+                if (!lift_shape(compare.lifted, lift_step(c)).evaluate) fused_[c] = 1;
+            }
             const auto last = insts.back();
             const auto& branch = f_.insts[last];
             if (branch.op != Op::Branch) continue;
@@ -1075,7 +1084,7 @@ private:
                     }
                     continue;
                 }
-                if (in.op == Op::Branch && fused_[in.operands[0]]) {
+                if ((in.op == Op::Branch || in.op == Op::Guard) && fused_[in.operands[0]]) {
                     const auto c = in.operands[0];
                     const auto& cmp = f_.insts[c];
                     const auto step = lift_step(c);
@@ -1654,6 +1663,17 @@ private:
         }
         case Op::SwitchCheck:
         case Op::Guard: {
+            if (const auto c = in.operands[0]; in.op == Op::Guard && fused_[c]) {
+                auto step = lift_step(c);
+                step.kind = Kind::GuardCompare;
+                step.reason = static_cast<std::uint8_t>(t3::Reason::Guards);
+                const auto shape = lift_shape(f_.insts[c].lifted, step);
+                const auto uses = lift_uses(f_.insts[c], shape);
+                auto& inst = emit(std::move(step));
+                attach_lift(inst, f_.insts[c], shape, uses, false);
+                add_state(inst, in.state);
+                return;
+            }
             const auto operand = use_as(in.operands[0], mir::RegClass::Gpr);
             Step step;
             step.kind = in.op == Op::SwitchCheck ? Kind::SwitchCheck : Kind::Guard;

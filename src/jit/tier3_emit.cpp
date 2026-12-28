@@ -469,6 +469,7 @@ private:
             case Kind::Return: if (s.index != 0) return false; break;
             case Kind::Lift:
             case Kind::CompareBranch:
+            case Kind::GuardCompare:
                 if (lift_shape(f_.insts[s.inst].lifted, s).evaluate) return false;
                 break;
             case Kind::Const: case Kind::CounterAdd: case Kind::Mask: case Kind::Budget:
@@ -884,7 +885,7 @@ private:
                         return {};
                     continue;
                 }
-                if (step.kind == Kind::Lift || step.kind == Kind::CompareBranch) {
+                if (step.kind == Kind::Lift || step.kind == Kind::CompareBranch || step.kind == Kind::GuardCompare) {
                     const auto& op = f_.insts[step.inst].lifted;
                     if (op.op >= Opcode::ValueHash) return {};
                     if (b == back && step.kind == Kind::Lift && op.op == Opcode::Add && op.width == 64 &&
@@ -1979,6 +1980,12 @@ private:
             a_.test(S8, gpr(ia.uses[0]), Imm32{1});
             a_.jcc(Cond::e, stub(inst, ia));
             return;
+        case Kind::GuardCompare: {
+            const auto& in = f_.insts[step.inst].lifted;
+            const auto holds = compare(in, step, lift_shape(in, step), ia);
+            a_.jcc(x64::invert(holds), stub(inst, ia));
+            return;
+        }
         case Kind::StateCall: {
             const auto count = static_cast<std::uint32_t>(inst.uses.size());
             store_arguments(inst, ia, 0, count);
@@ -5700,7 +5707,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
             if (std::getenv("NEURA_TIER3_ALLOC_TRACE")) {
                 static const char* const kind_names[] = {
                     "Const", "RunConst", "EntryLoad", "EntryFlag", "CounterAdd", "Lift", "Mask", "Gather", "Budget",
-                    "SwitchCheck", "Guard", "StateCall", "CheckReference", "WriteBack", "Helper", "Call", "Return",
+                    "SwitchCheck", "Guard", "GuardCompare", "StateCall", "CheckReference", "WriteBack", "Helper", "Call", "Return",
                     "Leave", "Deopt", "Branch", "CompareBranch", "Switch", "Dispatch", "Lookup", "CheckNotNil",
                     "CheckKind", "CheckInit", "CheckIndex", "CheckGlobalInit", "TestKind", "LoadTag", "LoadField",
                     "LoadLength", "LoadData", "LoadStorage", "LoadElement", "LoadVersion", "LoadGlobal", "Select",

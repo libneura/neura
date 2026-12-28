@@ -828,10 +828,10 @@ public:
         const auto storage = length == 0 || fits(fill, width) ? width : ElementWidth::W8;
         reserve_handle();
         auto* item = new_collection(kind, type, width, storage, length);
-        if (storage == ElementWidth::W1) {
-            if (length != 0) std::memset(item->data, static_cast<int>(fill & 0xffU), length);
+        const auto s = static_cast<std::size_t>(storage);
+        if (storage == ElementWidth::W1 || fill == 0) {
+            if (length != 0) std::memset(item->data, static_cast<int>(fill & 0xffU), length * s);
         } else {
-            const auto s = static_cast<std::size_t>(storage);
             for (std::size_t i = 0; i < length; ++i) store(fill, item->data + i * s, storage);
         }
         return store_new(&item->head);

@@ -356,6 +356,33 @@ NEURA_TEST(tier3_tasks, buffered_channel_operations_charge_each_message_before_c
     }
 }
 
+NEURA_TEST(tier3_tasks, buffered_transfers_in_nested_calls_preserve_frames_and_limits) {
+    const auto image = native_tasks(environment);
+    Subject nested{image, {"nested-transfer"}, "channel operations at different call depths"};
+    for (const auto quantum : {7ULL, 1'024ULL}) {
+        const auto name = "with quantum " + std::to_string(quantum);
+        const auto unobserved = [quantum](nvm::RunLimits& limits) {
+            limits.observer = nullptr;
+            limits.task_quantum = quantum;
+        };
+        const auto whole = nested.compare(name, unobserved).captured.result;
+        check(whole.completed && whole.peak_queued_messages == 12, "the innermost call sees a full channel");
+        nested.compare_heap(name, unobserved);
+        for (const auto frames : {4U, 8U, 12U, 16U, 20U, 32U}) {
+            nested.compare(name + " and " + std::to_string(frames) + " frames", [&](auto& limits) {
+                unobserved(limits);
+                limits.max_frames = frames;
+            });
+        }
+        for (const auto steps : sample(1, whole.steps + 1, 32)) {
+            nested.compare(name + " and " + std::to_string(steps) + " steps", [&](auto& limits) {
+                unobserved(limits);
+                limits.max_steps = steps;
+            });
+        }
+    }
+}
+
 NEURA_TEST(tier3_tasks, waking_a_channel_peer_keeps_fifo_order_and_the_remaining_quantum) {
     const auto image = native_tasks(environment);
     for (const std::string mode : {"rendezvous", "refill", "cancel-send",

@@ -113,6 +113,16 @@ const receive_all = func(incoming: channels.Receiver<int>, count: int) -> int {
     return total;
 };
 
+// Keep a different live value across every call and drain the channel
+// while those calls are returning.
+const nested_transfer = func(out: channels.Sender<int>, incoming: channels.Receiver<int>, depth: int) -> int {
+    if (depth == 0) { return 0; }
+    last value = twice(depth);
+    out.send(value);
+    last rest = nested_transfer(out, incoming, depth - 1);
+    return rest + mix(value + value_of(incoming.receive()));
+};
+
 const run_mode = func(mode: string) -> int {
     let answer = 0;
     if (mode == "loops") {
@@ -220,6 +230,10 @@ const run_mode = func(mode: string) -> int {
             answer = receive_all(incoming, 3);
             closer.close();
         }
+    } else if (mode == "nested-transfer") {
+        let (out, incoming, closer) = channels.open<int>(12);
+        answer = nested_transfer(out, incoming, 12);
+        closer.close();
     }
     return answer;
 };

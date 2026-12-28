@@ -1094,7 +1094,9 @@ private:
             }
         }
         if (overflow) return;
+#ifndef NEURA_WASM_RUNTIME
         std::optional<tier3::detail::FrameLiveness> liveness;
+#endif
         for (auto& entry : region_.entries) {
             const auto& vectors = reaching[entry.block];
             if (vectors.empty()) continue;
@@ -1112,8 +1114,12 @@ private:
                     entry.flags[slot] = ones == 0 ? 0U : 1U;
                     continue;
                 }
+#ifndef NEURA_WASM_RUNTIME
                 if (!liveness) liveness.emplace(image_, region_.function);
                 const bool dead = liveness->dead_scalar(entry.block, slot);
+#else
+                const bool dead = false; // No native code: every flag is as the path wrote it.
+#endif
                 std::size_t k = 0;
                 for (; k < representatives.size(); ++k) {
                     bool same = dead == representatives[k].second;

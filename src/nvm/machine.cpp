@@ -2206,12 +2206,14 @@ public:
         // A fleet's member has no shadow (NEURA_TIER_CHECK=2).
         if (shadow_) shadow_leave_fleet();
         fleet_heap_ = &heap;
+#ifndef NEURA_WASM_RUNTIME
         // Native code adds a frame's cells to the run's count alone.
         tier3_tasks_ = false;
         if (tier3_ && tier_->tier3_implicit() && image_.transferable_layouts && !item_) {
             tier3_ = false;
             programs_ = tier_->programs_without_tier3();
         }
+#endif
         // A member starts with the fleet's window.
         soft_window_floor_ = std::min(soft_window_floor_, fleet_soft_window);
         next_collection_ = std::min<std::uint64_t>(soft_window_floor_, limits_.max_heap_cells);

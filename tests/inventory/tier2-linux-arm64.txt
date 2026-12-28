@@ -552,3 +552,4 @@ util-int128
 util-line-endings
 value-members-layered-enums
 version-consistency
+wasm-runtime-compiles

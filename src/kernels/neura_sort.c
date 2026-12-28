@@ -58,50 +58,40 @@ static void insertion_sort(word* keys, uint64_t count) {
     }
 }
 
-/* Merges two adjacent runs of `width` from both ends at once: the lower half
- * of the result needs `width` steps and so does the upper, neither run can
- * end before, and no step branches on a key. */
-static void merge_equal(const word* source, uint64_t width, word* to) {
+/* Merges source[0, middle) and source[middle, count) from both ends at once,
+ * without a branch on a key. The shorter run has as many keys as each end takes
+ * steps, so neither end can pass the far end of a run, and what the two take is
+ * the least and the greatest keys, never the same one. */
+static void merge(const word* source, uint64_t middle, uint64_t count, word* to) {
     const word* left = source;
-    const word* right = source + width;
-    const word* left_end = right - 1;
-    const word* right_end = right + width - 1;
-    word* to_end = to + 2 * width - 1;
-    for (uint64_t k = 0; k < width; k++) {
+    const word* right = source + middle;
+    const word* left_end = right;
+    const word* right_end = source + count;
+    word* to_end = to + count;
+    for (uint64_t k = middle < count - middle ? middle : count - middle; k > 0; k--) {
         uint64_t a = *left;
         uint64_t b = *right;
         uint64_t take_right = b < a;
         *to++ = take_right ? b : a;
         right += take_right;
         left += 1 - take_right;
-        uint64_t c = *left_end;
-        uint64_t d = *right_end;
+        uint64_t c = left_end[-1];
+        uint64_t d = right_end[-1];
         uint64_t take_left = d < c;
-        *to_end-- = take_left ? c : d;
+        *--to_end = take_left ? c : d;
         left_end -= take_left;
         right_end -= 1 - take_left;
     }
-}
-
-/* Merges source[0, middle) and source[middle, count). */
-static void merge_uneven(const word* source, uint64_t middle, uint64_t count, word* to) {
-    uint64_t i = 0;
-    uint64_t j = middle;
-    uint64_t k = 0;
-    while (i < middle && j < count) {
-        uint64_t a = source[i];
-        uint64_t b = source[j];
+    while (left < left_end && right < right_end) {
+        uint64_t a = *left;
+        uint64_t b = *right;
         uint64_t take_right = b < a;
-        to[k++] = take_right ? b : a;
-        j += take_right;
-        i += 1 - take_right;
+        *to++ = take_right ? b : a;
+        right += take_right;
+        left += 1 - take_right;
     }
-    while (i < middle) {
-        to[k++] = source[i++];
-    }
-    while (j < count) {
-        to[k++] = source[j++];
-    }
+    copy_words(left, to, (uint64_t)(left_end - left));
+    copy_words(right, to + (left_end - left), (uint64_t)(right_end - right));
 }
 
 static void merge_sort(word* keys, word* scratch, uint64_t count) {
@@ -117,10 +107,8 @@ static void merge_sort(word* keys, word* scratch, uint64_t count) {
             uint64_t end = width > count - middle ? count : middle + width;
             if (middle == end || from[middle - 1] <= from[middle]) {
                 copy_words(from + left, to + left, end - left);
-            } else if (end - middle == width) {
-                merge_equal(from + left, width, to + left);
             } else {
-                merge_uneven(from + left, middle - left, end - left, to + left);
+                merge(from + left, middle - left, end - left, to + left);
             }
             left = end;
         }
@@ -179,10 +167,10 @@ static void sort_keys(word* keys, word* scratch, uint64_t count) {
 }
 
 /* Sorts a list that is in order but for a few keys: those are set aside,
- * sorted and merged back. Returns 0 once one key in 16 would be set aside,
+ * sorted and merged back. Returns 0 once one key in 8 would be set aside,
  * soon in a list in no order; the list then holds the same keys. */
 static int sort_nearly_sorted(word* keys, word* scratch, uint64_t count) {
-    uint64_t limit = count / 16;
+    uint64_t limit = count / 8;
     uint64_t kept = 1;
     uint64_t aside = 0;
     for (uint64_t i = 1; i < count; i++) {
@@ -214,23 +202,119 @@ static int sort_nearly_sorted(word* keys, word* scratch, uint64_t count) {
     return 1;
 }
 
-/* Whether the list was in order or in the reverse order, and is sorted now. */
-static inline int one_run(word* items, uint64_t count, enum order order) {
-    uint64_t i = 1;
-    while (i < count && to_key(order, items[i - 1]) <= to_key(order, items[i])) {
-        i++;
+/* Merges the sorted keys[0, middle) and keys[middle, count), by way of the
+ * scratch space. */
+static void merge_in_place(word* keys, uint64_t middle, uint64_t count, word* scratch) {
+    /* What is in its place already at either end stays. */
+    uint64_t low = 0;
+    for (uint64_t high = middle; low < high;) {
+        uint64_t half = low + (high - low) / 2;
+        if (keys[half] <= keys[middle]) {
+            low = half + 1;
+        } else {
+            high = half;
+        }
     }
-    if (i >= count) {
-        return 1;
+    if (low == middle) {
+        return;
     }
-    if (i > 1) {
-        return 0;
+    uint64_t end = middle;
+    for (uint64_t high = count; end < high;) {
+        uint64_t half = end + (high - end) / 2;
+        if (keys[half] < keys[middle - 1]) {
+            end = half + 1;
+        } else {
+            high = half;
+        }
     }
-    while (i < count && to_key(order, items[i - 1]) >= to_key(order, items[i])) {
-        i++;
+    copy_words(keys + low, scratch, end - low);
+    merge(scratch, middle - low, end - low, keys + low);
+}
+
+/* The most sorted runs that are merged as they are. */
+#define RUNS 8u
+
+/* Merges the runs that start at starts[0, runs) and end at the next start,
+ * the last at starts[runs]. */
+static void merge_runs(word* keys, word* scratch, uint64_t* starts, unsigned runs) {
+    while (runs > 1) {
+        unsigned kept = 0;
+        for (unsigned run = 0; run < runs; run += 2) {
+            uint64_t start = starts[run];
+            if (run + 1 < runs) {
+                merge_in_place(keys + start, starts[run + 1] - start, starts[run + 2] - start, scratch);
+            }
+            starts[kept++] = start;
+        }
+        starts[kept] = starts[runs];
+        runs = kept;
     }
-    if (i < count) {
-        return 0;
+}
+
+/* The furthest a key is moved back by sort_nearby. */
+#define NEARBY 8u
+
+/* Sorts a list whose keys are all near their places. Returns 0 at the first
+ * key that is not, soon in a list in no order; the list then holds the same
+ * keys. */
+static int sort_nearby(word* keys, uint64_t count) {
+    for (uint64_t i = 1; i < count; i++) {
+        uint64_t key = keys[i];
+        if (keys[i - 1] <= key) {
+            continue;
+        }
+        if (i > NEARBY && keys[i - 1 - NEARBY] > key) {
+            return 0;
+        }
+        uint64_t k = i;
+        do {
+            keys[k] = keys[k - 1];
+            k--;
+        } while (k > 0 && keys[k - 1] > key);
+        keys[k] = key;
+    }
+    return 1;
+}
+
+/* Up to this length a list is sorted by insertion at once. */
+#define SHORT 16u
+
+static inline void sort_short(word* items, uint64_t count, enum order order) {
+    for (uint64_t i = 1; i < count; i++) {
+        uint64_t item = items[i];
+        uint64_t key = to_key(order, item);
+        uint64_t k = i;
+        while (k > 0 && to_key(order, items[k - 1]) > key) {
+            items[k] = items[k - 1];
+            k--;
+        }
+        items[k] = item;
+    }
+}
+
+/* Finds the list's sorted runs, up to RUNS of them: their number, with their
+ * starts and the list's end, or 0 when there are more. */
+static inline unsigned find_runs(const word* items, uint64_t count, enum order order, uint64_t* starts) {
+    unsigned runs = 1;
+    starts[0] = 0;
+    for (uint64_t i = 1; i < count; i++) {
+        if (to_key(order, items[i - 1]) > to_key(order, items[i])) {
+            if (runs == RUNS) {
+                return 0;
+            }
+            starts[runs++] = i;
+        }
+    }
+    starts[runs] = count;
+    return runs;
+}
+
+/* Whether the list was in the reverse order, and is sorted now. */
+static inline int was_reversed(word* items, uint64_t count, enum order order) {
+    for (uint64_t i = 1; i < count; i++) {
+        if (to_key(order, items[i - 1]) < to_key(order, items[i])) {
+            return 0;
+        }
     }
     for (uint64_t low = 0, high = count - 1; low < high; low++, high--) {
         uint64_t item = items[low];
@@ -258,13 +342,21 @@ static inline neura_status sort_words(word* items, uint64_t count, word* scratch
         copy_words(scratch, items + numbers, nans);
         count = numbers;
     }
-    if (one_run(items, count, order)) {
+    if (count <= SHORT) {
+        sort_short(items, count, order);
+        return NEURA_OK;
+    }
+    uint64_t starts[RUNS + 1];
+    unsigned runs = find_runs(items, count, order, starts);
+    if (runs == 1 || (runs == 0 && was_reversed(items, count, order))) {
         return NEURA_OK;
     }
     for (uint64_t i = 0; i < count; i++) {
         items[i] = to_key(order, items[i]);
     }
-    if (!sort_nearly_sorted(items, scratch, count)) {
+    if (runs != 0) {
+        merge_runs(items, scratch, starts, runs);
+    } else if (!sort_nearby(items, count) && !sort_nearly_sorted(items, scratch, count)) {
         sort_keys(items, scratch, count);
     }
     for (uint64_t i = 0; i < count; i++) {

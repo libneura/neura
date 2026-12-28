@@ -21749,9 +21749,9 @@ private:
     // list, elements for a tuple and any other list or array. The empty
     // value is valid for every type but a tuple, which holds one element per
     // field.
-    std::uint64_t host_to_value(const HostValue& value, std::uint32_t type_index,
-                                std::vector<std::uint64_t>& temporary_roots, std::uint64_t& remaining,
-                                unsigned depth) {
+    NEURA_HEAP_INLINE std::uint64_t host_to_value(const HostValue& value, std::uint32_t type_index,
+                                                  std::vector<std::uint64_t>& temporary_roots,
+                                                  std::uint64_t& remaining, unsigned depth) {
         if (depth > 128) fault(TrapKind::InvalidCompletion, "host value nesting exceeds 128");
         const auto& t = type(type_index);
         if (depth == 0) host_cells_.clear();
@@ -21801,9 +21801,9 @@ private:
 
     // Only aggregates need stack space for nested cells and roots. A
     // scalar or string field can be checked and converted directly.
-    std::uint64_t host_collection(const HostValue& value, std::uint32_t type_index,
-                                  std::vector<std::uint64_t>& temporary_roots, std::uint64_t& remaining,
-                                  unsigned depth) {
+    NEURA_HEAP_OUT_OF_LINE std::uint64_t host_collection(const HostValue& value, std::uint32_t type_index,
+                                                          std::vector<std::uint64_t>& temporary_roots,
+                                                          std::uint64_t& remaining, unsigned depth) {
         const auto& t = type(type_index);
         const bool tuple = t.kind == nvr::TypeKind::Object;
         const bool bytes = !tuple && byte_element(t.reference);

@@ -2904,6 +2904,15 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     // first use so a heap preflight can serve the very first turn.
     const bool eligible = osr_template && std::ranges::binary_search(osr_entries, index);
     const bool defer = eligible && osr_entries.size() > max_osr_attempts && !ir.region->entries[index].loop_header;
+#ifdef NEURA_TEST_FRAME_HOOKS
+    // Seeded replay compares the same checkpoints in compact and full
+    // frames. Spill counts can change which code wins a late replacement
+    // and thus which checkpoints are sampled. Publish first-use candidates
+    // immediately and keep deferred entries generic during the replay.
+    const bool replay = frame_replay_seed().has_value();
+#else
+    constexpr bool replay = false;
+#endif
     const bool tried_osr = eligible && !defer;
     if (tried_osr) {
         CompileScope attempt(compile_observer, *ir.region, ir.variant, "osr", index);
@@ -2912,7 +2921,7 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
         // smaller: a value moved out of a loop holds a register in it. Only
         // a specialized loop that hoists a heap preflight is published at
         // once. Another one waits until the generic code has run for long.
-        if (osr && std::ranges::any_of(osr->ir.states, &FrameState::loop_preflight)) {
+        if (osr && (replay || std::ranges::any_of(osr->ir.states, &FrameState::loop_preflight))) {
             auto generated = jit::native::generate(osr->ir, verify);
             if (generated.failure.empty()) osr->machine = jit::Program::load(generated.code.bytes, generated.failure);
             if (osr->machine) {
@@ -2951,7 +2960,7 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     bytes = generated.code.bytes.size();
     slot.program = this;
     slot.generic_cost = generated.code.cost;
-    if (slot.candidate || defer) slot.waiting.store(true, std::memory_order_relaxed);
+    if (!replay && (slot.candidate || defer)) slot.waiting.store(true, std::memory_order_relaxed);
     slot.address.store(address, std::memory_order_release);
     lazy.finish("published");
     return {this, address, index};

@@ -399,6 +399,17 @@ def fixture_cases(args):
     case = Case("fixture-region-gc", ("run", *NATIVE, *limits, image), args.out_dir)
     yield case, (reference.returncode, reference.stdout, reference.stderr), layouts
 
+    # With seed 70123, late cost-based specialization used to change which
+    # continuation was sampled after the first 32 captures.
+    image, layouts = build_fixture(args, BENCH / "neura" / "closures.nra")
+    inputs = ("--runtime=off", image, "--", "8")
+    reference = invoke(args, ("run", "--gpu=off", "--stats", "--tier=0", "--jit=off", *inputs),
+                       args.out_dir, args.out_dir / "fixture-closures-reference", env={"NEURA_TIER3": "off"})
+    require(reference.returncode == 0 and reference.stdout == b"closures 915599201\n",
+            "closures: unexpected tier 0 result")
+    case = Case("fixture-closures", ("run", *NATIVE, *inputs), args.out_dir)
+    yield case, (reference.returncode, reference.stdout, reference.stderr), layouts
+
 
 def diagnostics(args, seeds):
     omissions = 0
@@ -424,6 +435,8 @@ def diagnostics(args, seeds):
                 captured_bits[case.name].update(bits)
             if case.name == "fixture-region-gc":
                 gc_roots += roots
+            if case.name == "fixture-closures":
+                require(trace, f"{case.name}, seed {seed}: no frame captures")
             if case.name != "fixture-resume":
                 continue
             require(trace, f"{case.name}, seed {seed}: no forced sparse and full frame captures")

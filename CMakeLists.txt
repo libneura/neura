@@ -4662,7 +4662,7 @@ if(BUILD_TESTING AND NEURA_SDK)
                 endif()
                 add_test(NAME backend-tier3-frame-recovery COMMAND "${Python3_EXECUTABLE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-wall/check-frame-recovery.py"
-                    --candidate "$<TARGET_FILE:neura>" --fixture --seed 277
+                    --candidate "$<TARGET_FILE:neura>" --fixture --seed 277 --seed 70123
                     --out-dir "${CMAKE_CURRENT_BINARY_DIR}/backend-tier3-frame-recovery"
                     ${neura_frame_test_configs})
                 set_tests_properties(backend-tier3-frame-recovery PROPERTIES TIMEOUT 180

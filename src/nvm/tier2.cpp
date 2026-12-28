@@ -855,6 +855,32 @@ private:
     // edge of the program.
     bool stub(std::uint32_t local) const { return program_ && forms_[local].kind == BlockForm::Kind::None; }
 
+    // Whether the function, or one it calls, takes a received reference. The
+    // operand of a receive has the same type for every channel, and a channel
+    // of references refuses the plain operation each time. The standard
+    // library takes the value in the function that receives it or in a callee
+    // of that one. A wrong guess costs time only: the operation itself checks
+    // the channel's type.
+    bool takes_reference() const {
+        if (!takes_reference_) {
+            const auto takes = [&](const nvr::Function& function) {
+                return std::ranges::any_of(function.blocks, [&](const nvr::Block& block) {
+                    return std::ranges::any_of(block.exits, [&](const nvr::Exit& exit) {
+                        return exit.kind == nvr::ExitKind::Scheduler && exit.scheduler == nvr::SchedulerOp::Take &&
+                               exit.result_slot < function.frame_types.size() &&
+                               nvr::is_reference(image_.types[function.frame_types[exit.result_slot]].kind);
+                    });
+                });
+            };
+            takes_reference_ = takes(function_) || std::ranges::any_of(function_.blocks, [&](const nvr::Block& block) {
+                return std::ranges::any_of(block.exits, [&](const nvr::Exit& exit) {
+                    return exit.kind == nvr::ExitKind::Call && takes(image_.functions[exit.target]);
+                });
+            });
+        }
+        return *takes_reference_;
+    }
+
     // The native task variant can do these operations without switching tasks
     // or leaving a poll behind. The program does so before the block commits,
     // and deoptimizes when the operation refuses: a blocking operation goes
@@ -870,7 +896,7 @@ private:
         if (exit.scheduler == nvr::SchedulerOp::ChannelSend) {
             return exit.arguments.size() == 2 && !nvr::is_reference(image_.types[exit.arguments[1].type].kind);
         }
-        if (exit.scheduler == nvr::SchedulerOp::ChannelReceive) return exit.arguments.size() == 1;
+        if (exit.scheduler == nvr::SchedulerOp::ChannelReceive) return exit.arguments.size() == 1 && !takes_reference();
         if (!exit.arguments.empty()) return false;
         if (exit.scheduler == nvr::SchedulerOp::Take) {
             const auto kind = image_.types[function_.frame_types[exit.result_slot]].kind;
@@ -2161,6 +2187,7 @@ private:
     Region region_;
     std::map<std::uint32_t, std::uint32_t> slot_registers_;
     std::map<std::pair<std::uint32_t, unsigned>, std::uint32_t> constant_registers_;
+    mutable std::optional<bool> takes_reference_;
     std::uint32_t next_register_ = 0;
     std::vector<std::vector<std::uint8_t>> assigned_in_;
     std::vector<std::uint32_t> checkpoint_of_;

@@ -652,6 +652,9 @@ bool guard_storage_widths(Function& f, Counts& counts, std::span<const LoopSite>
         const Cfg cfg(f);
         for (const auto& loop : find_loops(f, cfg)) headers.push_back(loop.header);
     }
+    // The furthest loop that can hold a guard first: it then stands for the
+    // loops in it, which would test the width again each time they are entered.
+    std::reverse(headers.begin(), headers.end());
     bool any = false;
     for (const auto header : headers) {
         const Cfg cfg(f);

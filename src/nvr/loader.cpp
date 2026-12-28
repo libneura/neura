@@ -4,6 +4,8 @@
 #include "names.hpp"
 #include "records.hpp"
 
+#include "../platform/pages.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -116,6 +118,19 @@ std::string tag_name(const std::array<char, 4>& tag) {
     return std::string(tag.begin(), tag.end());
 }
 
+template <typename Word>
+Word little_endian(const std::uint8_t* bytes) {
+    if constexpr (std::endian::native == std::endian::little) {
+        Word value;
+        std::memcpy(&value, bytes, sizeof value);
+        return value;
+    } else {
+        std::uint64_t value = 0;
+        for (std::size_t i = 0; i < sizeof(Word); ++i) value |= std::uint64_t{bytes[i]} << (8 * i);
+        return static_cast<Word>(value);
+    }
+}
+
 // Reads one section. Every count is checked against the bytes that remain,
 // using the smallest encoding of one element, before storage is reserved.
 class Reader {
@@ -123,11 +138,21 @@ public:
     Reader(std::span<const std::uint8_t> data, std::string section, const LoadLimits& limits)
         : data_(data), section_(std::move(section)), limits_(limits) {}
 
-    std::uint8_t u8() { return static_cast<std::uint8_t>(little_endian(1)); }
-    std::uint16_t u16() { return static_cast<std::uint16_t>(little_endian(2)); }
-    std::uint32_t u32() { return static_cast<std::uint32_t>(little_endian(4)); }
-    std::uint64_t u64() { return little_endian(8); }
-    std::int64_t i64() { return static_cast<std::int64_t>(little_endian(8)); }
+    std::uint8_t u8() { return next<std::uint8_t>(); }
+    std::uint16_t u16() { return next<std::uint16_t>(); }
+    std::uint32_t u32() { return next<std::uint32_t>(); }
+    std::uint64_t u64() { return next<std::uint64_t>(); }
+    std::int64_t i64() { return static_cast<std::int64_t>(next<std::uint64_t>()); }
+
+    // The next `n` records of `size` bytes, which the caller decodes.
+    const std::uint8_t* records(std::size_t n, std::size_t size) {
+        if (n > remaining() / size) {
+            fail(Kind::Malformed, section_ + ": truncated record");
+        }
+        const auto* first = data_.data() + position_;
+        position_ += n * size;
+        return first;
+    }
 
     std::uint32_t count(std::size_t minimum_element_size, std::string_view what) {
         const auto n = u32();
@@ -196,15 +221,13 @@ public:
 private:
     std::size_t remaining() const { return data_.size() - position_; }
 
-    std::uint64_t little_endian(std::size_t width) {
-        if (remaining() < width) {
+    template <typename Word>
+    Word next() {
+        if (remaining() < sizeof(Word)) {
             fail(Kind::Malformed, section_ + ": truncated record");
         }
-        std::uint64_t value = 0;
-        for (std::size_t i = 0; i < width; ++i) {
-            value |= std::uint64_t{data_[position_ + i]} << (8 * i);
-        }
-        position_ += width;
+        const auto value = little_endian<Word>(data_.data() + position_);
+        position_ += sizeof(Word);
         return value;
     }
 
@@ -284,33 +307,41 @@ std::vector<Type> read_types(Reader& in) {
     });
 }
 
-std::vector<Graph> read_graphs(Reader& in, std::pmr::memory_resource* storage) {
-    return in.vector(graph_size, "graph table", [storage](Reader& r) {
-        Graph graph;
-        graph.input_lanes = r.u32();
-        graph.nodes = r.vector(node_size, "node list", [storage](Reader& n) {
-            Node node;
-            const auto activation = n.u8();
+// The graph table. `ordered` becomes false when a graph breaks a rule of
+// Validator::graphs, which then finds and reports it in its turn: the lists
+// are checked here, while they are in the cache.
+std::vector<Graph> read_graphs(Reader& in, std::pmr::memory_resource* storage, bool& ordered) {
+    return in.vector(graph_size, "graph table", [storage, &ordered](Reader& r) {
+        const auto input_lanes = r.u32();
+        const auto count = r.count(node_size, "node list");
+        // Moves keep the storage; an assignment would copy the lists out.
+        std::pmr::vector<Node> nodes(storage);
+        nodes.reserve(count);
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const auto activation = r.u8();
             if (activation > 1) {
                 fail(Kind::Malformed, "GRPH: invalid activation " + std::to_string(activation));
             }
-            node.activation = static_cast<Activation>(activation);
-            node.bias = n.i64();
-            const auto edges = n.count(edge_size, "edge list");
-            std::pmr::vector<Edge> list(storage);
-            list.reserve(edges);
-            for (std::uint32_t i = 0; i < edges; ++i) {
-                Edge edge;
-                edge.source = n.u32();
-                edge.weight = n.i64();
-                list.push_back(edge);
+            const auto bias = r.i64();
+            const auto edges = r.count(edge_size, "edge list");
+            auto& node = nodes.emplace_back(Node{static_cast<Activation>(activation), bias, std::pmr::vector<Edge>(storage)});
+            node.edges.resize(edges);
+            const auto* record = r.records(edges, edge_size);
+            const auto own = std::uint64_t{input_lanes} + i;
+            std::uint64_t least = 0;
+            for (auto& edge : node.edges) {
+                edge.source = little_endian<std::uint32_t>(record);
+                edge.weight = static_cast<std::int64_t>(little_endian<std::uint64_t>(record + 4));
+                record += edge_size;
+                ordered &= edge.source >= least && edge.source < own;
+                least = std::uint64_t{edge.source} + 1;
             }
-            // A move keeps the storage; an assignment would copy the list out.
-            Node filled{node.activation, node.bias, std::move(list)};
-            return filled;
-        });
-        graph.outputs = r.indices("graph outputs");
-        return graph;
+        }
+        auto outputs = r.indices("graph outputs");
+        const auto wires = std::uint64_t{input_lanes} + count;
+        ordered &= wires < absent;
+        for (const auto output : outputs) ordered &= output < wires;
+        return Graph{input_lanes, std::move(nodes), std::move(outputs)};
     });
 }
 
@@ -471,7 +502,8 @@ class Validator {
 public:
     explicit Validator(const Image& image) : image_(image) {}
 
-    void run();
+    // `graphs_ordered`: read_graphs found the graphs to follow their rules.
+    void run(bool graphs_ordered);
 
 private:
     [[noreturn]] void invalid(const std::string& message) const { fail(Kind::Invalid, message); }
@@ -540,14 +572,14 @@ private:
     std::vector<std::vector<std::uint8_t>> token_slots_;
 };
 
-void Validator::run() {
+void Validator::run(bool graphs_ordered) {
     types();
     layouts();
     transferable_layouts();
     system_ = std::make_unique<TypeSystem>(image_);
     constants();
     globals();
-    graphs();
+    if (!graphs_ordered) graphs();
     imports();
     kernel_entries();
     functions();
@@ -2490,11 +2522,13 @@ Image load(std::span<const std::uint8_t> bytes, const LoadLimits& limits) {
             return global;
         });
     });
+    bool graphs_ordered = true;
     section("GRPH", [&](Reader& in) {
-        // The lists start in a block the size of the section: an edge takes
-        // twelve bytes there and sixteen in memory.
-        auto storage = std::make_shared<std::pmr::monotonic_buffer_resource>(in.size() + in.size() / 2);
-        image.graphs = read_graphs(in, storage.get());
+        // The lists start in a block of twice the section's size: an edge
+        // takes twelve bytes there and sixteen in memory, a node thirteen and
+        // forty-eight, and most nodes have several edges.
+        auto storage = std::make_shared<std::pmr::monotonic_buffer_resource>(2 * in.size(), platform::pages());
+        image.graphs = read_graphs(in, storage.get(), graphs_ordered);
         image.graph_storage.resource = std::move(storage);
         for (const auto& graph : image.graphs) {
             if (std::uint64_t{graph.input_lanes} + graph.nodes.size() > limits.max_graph_wires) {
@@ -2661,7 +2695,7 @@ Image load(std::span<const std::uint8_t> bytes, const LoadLimits& limits) {
             fail(Kind::Malformed, "concurrent images cannot contain CALB, NATV, or neura.ffi.* imports");
         }
     }
-    Validator(image).run();
+    Validator(image).run(graphs_ordered);
     // The record descriptors of an image of 1.17 or later, when it has them,
     // must describe its words; before 1.17 a RECD section is opaque. They are
     // metadata that nothing executes from, so an image without them runs the

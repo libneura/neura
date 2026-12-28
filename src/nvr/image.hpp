@@ -135,9 +135,9 @@ struct Edge {
     bool operator==(const Edge&) const = default;
 };
 
-// A node's edges come from the default resource, except in a loaded image,
-// whose loader cuts every list from Image::graph_storage. Copies use the
-// default resource again.
+// A node's edges and a graph's nodes come from the default resource, except in
+// a loaded image, whose loader cuts every list from Image::graph_storage.
+// Copies use the default resource again.
 struct Node {
     Activation activation = Activation::Identity;
     std::int64_t bias = 0;
@@ -148,7 +148,7 @@ struct Node {
 
 struct Graph {
     std::uint32_t input_lanes = 0;
-    std::vector<Node> nodes;
+    std::pmr::vector<Node> nodes;
     std::vector<std::uint32_t> outputs;
 
     bool operator==(const Graph&) const = default;
@@ -479,9 +479,9 @@ struct Image {
     std::vector<Constant> constants;
     std::vector<Layout> layouts;
     std::vector<Global> globals;
-    // What the edge lists of a loaded image's graphs are cut from: one
-    // growing block in place of an allocation per neuron (a small program's
-    // image has tens of thousands). It stands before `graphs`, which must go
+    // What the node and edge lists of a loaded image's graphs are cut from:
+    // one growing block in place of an allocation per neuron (a small
+    // program's image has tens of thousands). It stands before `graphs`, which must go
     // first, and says nothing about what the image is: any two compare equal.
     // Graphs moved out of a loaded image must not outlive it; copies may.
     //

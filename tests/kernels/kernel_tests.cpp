@@ -1102,6 +1102,10 @@ int text_suite() {
             neura_status status = NEURA_OK;
             CHECK(separators(hay, needle, 2147483647, &status) == expected);
             CHECK_EQ(count_of(hay, needle), static_cast<std::int64_t>(expected.size()));
+            // Texts equal up to a byte anywhere, and beginnings of each other.
+            std::string other = hay.substr(0, random() % (hay.size() + 1));
+            if (!other.empty() && round % 3 != 0) other[random() % other.size()] ^= static_cast<char>(1U << (random() % 8));
+            CHECK_EQ(neura_k_text_compare(text(hay), text(other)), hay < other ? -1 : (hay == other ? 0 : 1));
             if (failures > 20) break;
         }
     }

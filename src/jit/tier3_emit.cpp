@@ -828,14 +828,21 @@ private:
             if (!used) spare.push_back(r);
         }
         if (spare.size() < 2) return {};
-        // Require the same registers through the test and into the exit.
+        // Require the same registers through the test and into the exit. The
+        // head and the exit's edge may store registers to frame slots: both
+        // run after a hit too, with what the loop would have left in them.
         const auto& ah = alloc_.blocks[h];
-        if (!ah.edges.at(1).empty()) return {};
+        const auto only_stores = [](const auto& moves) {
+            return std::all_of(moves.begin(), moves.end(), [](const auto& move) {
+                return move.from.kind == mir::LocKind::Reg && move.to.kind == mir::LocKind::FrameSlot;
+            });
+        };
+        if (!only_stores(ah.edges.at(1))) return {};
         std::uint32_t budget = 0;
         for (std::size_t i = 0; i < head.insts.size(); ++i) {
             const auto& inst = head.insts[i];
             const auto& ia = ah.insts[i];
-            if (!ia.before.empty() || !ia.after.empty()) return {};
+            if (!only_stores(ia.before) || !only_stores(ia.after)) return {};
             if (i + 1 == head.insts.size()) break;
             const auto& step = l_.steps[inst.opcode];
             if (step.kind == Kind::Budget && !budget && inst.uses.empty() && step.imm <= 65535) {

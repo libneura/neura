@@ -4665,6 +4665,10 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME backend-tier3-flag-facts COMMAND neura_backend_tests tier3_flag_facts
             "${CMAKE_CURRENT_SOURCE_DIR}")
         set_tests_properties(backend-tier3-flag-facts PROPERTIES TIMEOUT 120 ENVIRONMENT NEURA_TIER3_VERIFY=1)
+        # Under the check a fast operation's helper leaves no vector register as it was.
+        add_test(NAME backend-tier3-float-text COMMAND neura_backend_tests tier3
+            "${CMAKE_CURRENT_SOURCE_DIR}" the_text_of_a_floats_bits_is_read_from_its_vector_register)
+        set_tests_properties(backend-tier3-float-text PROPERTIES TIMEOUT 120 ENVIRONMENT NEURA_TIER3_VERIFY=1)
         # Without native frames a return to native code pops its frame in
         # place. Native frames hide some errors of that pop, so two of the
         # return tests run again without them.

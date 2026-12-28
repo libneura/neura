@@ -349,6 +349,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Fixed
 
+- `x.to_bits().to_string()` in a hot loop could give the digits of another number in native code, where the float was still in a vector register.
 - A client that closed its HTTP/2 connection as soon as it had a response without a body, such as the answer to a `HEAD`, could have the worker killed before it finished; with `--record-dir` the request's trace was then missing. The worker now finishes, as [Server host](docs/runtime/ServerHost.md) says.
 - `commit` and `rollback` of a `Std.Data.Sql` transaction leave it active when an open cursor on the connection refuses them. The program saw the transaction as ended while the database kept it open, so that later statements on the connection ran inside it and were lost with it. An image that ends a transaction, compiled with this version, needs a host of this version or later. [SQL](docs/runtime/Sql.md#connections-transactions-and-cursors)
 - `Transaction.commit` of `Std.Data.Sql` on PostgreSQL reports `OutcomeUnknown` when the answer to `COMMIT` ends the session or is an error of the connection, which a pooler or proxy can send although the server has committed. It could report such an answer as a failed commit. [SQL](docs/runtime/Sql.md#connections-transactions-and-cursors)

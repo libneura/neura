@@ -374,6 +374,8 @@ public:
     TierCache& operator=(const TierCache&) = delete;
 
     const nvr::Image& image() const { return image_; }
+    // A number for a run that uses the cache, from 1.
+    std::uint64_t next_run() { return runs_.fetch_add(1, std::memory_order_relaxed) + 1; }
     const nvr::TypeSystem& type_system() const { return types_; }
     const std::vector<char>& proven_transfers() const { return proven_transfers_; }
     bool has_aggregates() const { return has_aggregates_; }
@@ -709,6 +711,7 @@ private:
     std::chrono::steady_clock::duration search_spent_{};
     std::chrono::steady_clock::duration hint_spent_{};
     TierStatistics statistics_;
+    std::atomic<std::uint64_t> runs_ = 0;
 };
 
 // The diagnostic lines of `neura run --tier-stats`: blocks lifted and steps

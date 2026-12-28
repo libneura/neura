@@ -2899,6 +2899,18 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     return {this, address, index};
 }
 
+bool Program::wants_entry(std::uint32_t index, std::uint64_t run) const {
+    const auto& code = for_entry(index);
+    if (!code.machine || !code.lazy_entries || code.entry_code[index] != jit::native::lazy) return true;
+    auto& slot = code.lazy_entries[index];
+    if (slot.address.load(std::memory_order_relaxed)) return true;
+    std::uint64_t paid = 1;
+    if (slot.last_run.load(std::memory_order_relaxed) != run && slot.last_run.exchange(run, std::memory_order_relaxed) != 0) {
+        paid = std::max<std::uint64_t>(code.entry_arrivals / 4, 1);
+    }
+    return slot.arrivals.fetch_add(paid, std::memory_order_relaxed) >= code.entry_arrivals;
+}
+
 const Program* Program::keep_osr(std::unique_ptr<Program> osr, std::uint32_t index, jit::native::Code& code) const {
     jit::native::profile(osr->ir, index, "osr", osr->machine->address(), code);
     osr->verify = verify;
@@ -3164,6 +3176,8 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             auto& native = *built.program;
             native.compile_observer = compile_observer_;
             native.waiting_graphs = waiting_graphs_;
+            // None where a program turns native at once.
+            native.entry_arrivals = (std::max<std::uint64_t>(options_.native_after, 1) - 1) * native.ir.insts.size() / 1024;
             auto* entry = native.function_entry.get();
             native.ir.count_native = options_.record_statistics;
             if (entry) entry->ir.count_native = options_.record_statistics;

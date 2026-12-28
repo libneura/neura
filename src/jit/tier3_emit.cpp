@@ -3466,6 +3466,7 @@ private:
     }
 
     void fast_op(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
+        if (t3::removes_last(step.imm)) return remove_last(inst, ia, step);
         namespace o3 = nvm::tier3::offsets;
         const auto d = gpr(ia.defs[0]);
         const Gpr t{ia.temps_gpr.at(0)};
@@ -4260,6 +4261,44 @@ private:
         if (step.ref_write) mark_old_dirty(e);
         count_cells(1, live, keep_live_ptr ? storage : scratch);
         if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), Imm32{1});
+        check_heap();
+        a_.bind(done);
+    }
+
+    // The removal of a list's last element (FastOpKind::RemoveLast): what
+    // Heap::remove or remove_words writes when no element follows, and the
+    // cells as the executor takes them off, the peak first. The element's
+    // bytes stay behind the count, as they do there.
+    void remove_last(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
+        namespace o3 = nvm::tier3::offsets;
+        const auto e = gpr(ia.uses[0]);
+        const Gpr count{ia.temps_gpr.at(0)}, index{ia.temps_gpr.at(1)};
+        const auto words = t3::removed_words(step.imm);
+        const auto slow = a_.label();
+        const auto done = a_.label();
+        slow_path(inst, ia, step, 1, slow, done, nullptr, count);
+        a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
+        a_.jcc(Cond::e, slow);
+        // A region list (NVR 1.7) counts stack cells.
+        a_.test(S8, Mem::at(e, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::region_entry_flag()});
+        a_.jcc(Cond::ne, slow);
+        load(index, ia.uses[2]);
+        a_.mov(S64, count, Mem::at(e, static_cast<std::int32_t>(H::count_offset())));
+        if (words != 1) {
+            // Below the count first: then the product cannot wrap.
+            a_.alu(Alu::cmp, S64, index, count);
+            a_.jcc(Cond::ae, slow);
+            a_.imul(S64, index, index, imm32(words));
+        }
+        a_.alu(Alu::sub, S64, count, imm32(words));
+        a_.jcc(Cond::b, slow);
+        a_.alu(Alu::cmp, S64, count, index);
+        a_.jcc(Cond::ne, slow);
+        a_.mov(S64, Mem::at(e, static_cast<std::int32_t>(H::count_offset())), count);
+        a_.alu(Alu::add, S64, Mem::at(e, static_cast<std::int32_t>(H::list_version_offset())), Imm32{1});
+        dirty_row(e);
+        if (step.ref_write) mark_old_dirty(e);
+        leave_cells(words);
         check_heap();
         a_.bind(done);
     }

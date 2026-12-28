@@ -864,6 +864,9 @@ private:
                     fail("V2", at(id) + " names an exit that does not exist");
                 } else if (in.op == Op::Append) {
                     append(id, in);
+                } else if (in.op == Op::FastOp && removes_last(in.imm)) {
+                    pointer(in.operands[1], "its list");
+                    removal(id, in);
                 }
                 break;
             case Op::TextEqual:
@@ -2677,6 +2680,27 @@ private:
         }
         if (appends_reference(image_, list) && (in.flags & RefWrite) == 0) {
             fail("V2", at(id) + " appends a reference without a barrier");
+        }
+    }
+
+    void removal(std::uint32_t id, const Inst& in) {
+        const auto& exit = *f_.exits[in.aux];
+        if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::RemoveElement ||
+            exit.arguments.size() != 2 || exit.arguments[0].type >= image_.types.size() ||
+            image_.types[exit.arguments[0].type].kind != nvr::TypeKind::List) {
+            return fail("V2", at(id) + " is a removal whose exit removes from no list");
+        }
+        const auto list = exit.arguments[0].type;
+        const auto* components = nvr::collection_components(image_, list);
+        if (in.count != 2) fail("V2", at(id) + " does not take a list and an index");
+        if (removed_words(in.imm) != (components != nullptr ? components->size() : 1)) {
+            fail("V2", at(id) + " removes another number of words than its element has");
+        }
+        if (appends_reference(image_, list)) {
+            if ((in.flags & RefWrite) == 0) fail("V2", at(id) + " removes a reference without a barrier");
+            if (!inline_overwrites(f_.variant)) {
+                fail("V2", at(id) + " removes a reference that the variant's helper has to record");
+            }
         }
     }
 

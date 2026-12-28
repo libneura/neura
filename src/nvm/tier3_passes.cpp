@@ -1007,6 +1007,10 @@ public:
             kill(entries);
             kill(storage);
             kill(ref_reads);
+            // The helper of a removal moves the elements after the removed one.
+            if (in.op == Op::FastOp && removes_last(in.imm)) {
+                for (const std::uint64_t w : {1, 2, 4, 8}) kill(elements(w));
+            }
             if (has_soft_cells) {
                 for (std::uint64_t i = 0; i < soft_cell_fields; ++i) kill(field(i));
             }

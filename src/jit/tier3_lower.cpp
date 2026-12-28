@@ -2122,10 +2122,13 @@ private:
                 if (in.operands[2] != t3::none) use(inst, 2);
                 else made.words = in.count - 1;
             }
+            // Its value stands for nothing, so it has no register.
+            const bool removal = in.op == Op::FastOp && t3::removes_last(in.imm);
+            if (removal) use(inst, 1);
             for (std::uint32_t i = 0; i < in.count; ++i) inst.uses.push_back(any(vreg(f_.extras[in.extra + i])));
             made.arguments = in.count;
             out_.argument_words = std::max(out_.argument_words, in.count);
-            const auto has_def = in.op == Op::AllocObject || in.op == Op::FastOp;
+            const auto has_def = in.op == Op::AllocObject || (in.op == Op::FastOp && !removal);
             // An inline text slice (tier3_emit's text_slice) takes six.
             const bool slice = in.op == Op::FastOp && (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::TextSlice) &&
                                in.count == 3;
@@ -2141,6 +2144,7 @@ private:
                                     in.count == 0 && ((in.imm >> 40) & 1U) != 0;
             const auto temps = in.op == Op::AllocObject ? 4U
                              : in.op == Op::Append      ? 3U
+                             : removal                  ? 2U
                              : slice || small_text      ? 6U
                              : empty_list               ? 4U
                                                         : 1U;

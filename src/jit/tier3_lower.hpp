@@ -217,6 +217,19 @@ struct LiftShape {
     bool evaluate = false;
 };
 
+constexpr bool integer_comparison(lift::Opcode op) {
+    using lift::Opcode;
+    switch (op) {
+    case Opcode::Equal:
+    case Opcode::NotEqual:
+    case Opcode::Less:
+    case Opcode::LessEqual:
+    case Opcode::Greater:
+    case Opcode::GreaterEqual: return true;
+    default: return false;
+    }
+}
+
 // The shape of `in` given the step's operand widths and constant.
 LiftShape lift_shape(const lift::Instruction& in, const Step& step);
 

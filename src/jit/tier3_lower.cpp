@@ -58,18 +58,6 @@ bool hardware_float(lift::FloatType type) {
     return type == lift::FloatType::Binary32 || type == lift::FloatType::Binary64;
 }
 
-bool is_compare(Opcode op) {
-    switch (op) {
-    case Opcode::Equal:
-    case Opcode::NotEqual:
-    case Opcode::Less:
-    case Opcode::LessEqual:
-    case Opcode::Greater:
-    case Opcode::GreaterEqual: return true;
-    default: return false;
-    }
-}
-
 bool is_float_compare(Opcode op) {
     switch (op) {
     case Opcode::FloatEqual:
@@ -1180,7 +1168,7 @@ private:
             if (c == t3::none || uses_[c] != 1 || block_of_[c] != b) continue;
             const auto& compare = f_.insts[c];
             if (compare.op != Op::Lift || (compare.flags & t3::Checked) != 0) continue;
-            if (!is_compare(compare.lifted.op) && !is_float_compare(compare.lifted.op)) continue;
+            if (!integer_comparison(compare.lifted.op) && !is_float_compare(compare.lifted.op)) continue;
             if (lift_shape(compare.lifted, lift_step(c)).evaluate) continue;
             fused_[c] = 1;
         }

@@ -399,8 +399,11 @@ public:
                 if (flushes_[b] && j + 1 == block.insts.size()) materialize();
                 for (const auto& move : ia.before) emit_move(move);
                 next_ = j + 1 < block.insts.size() ? &l_.steps[block.insts[j + 1].opcode] : nullptr;
-                if (next_ && next_->kind == Kind::Lift && !(flushes_[b] && j + 2 == block.insts.size()) &&
-                    emit_element_arithmetic(block.insts[j], ia, block.insts[j + 1], allocated.insts[j + 1])) {
+                if (next_ && !(flushes_[b] && j + 2 == block.insts.size()) &&
+                    ((next_->kind == Kind::Lift &&
+                      emit_element_arithmetic(block.insts[j], ia, block.insts[j + 1], allocated.insts[j + 1])) ||
+                     (next_->kind == Kind::Guard &&
+                      emit_guarded_compare(block.insts[j], ia, block.insts[j + 1], allocated.insts[j + 1])))) {
                     ++j;
                 } else {
                     emit(block.insts[j], ia);
@@ -501,7 +504,7 @@ private:
     std::uint32_t block_ = 0;
     // The step after the one being emitted, in the same block.
     const Step* next_ = nullptr;
-    std::vector<unsigned> element_uses_;
+    std::vector<unsigned> uses_;
     // Block steps counted but not yet added to r12 (design 4.1: one add per
     // straight-line run): C is r12 + pending_.
     std::uint64_t pending_ = 0;
@@ -6037,10 +6040,29 @@ private:
         throw EmitError("an integer operation the code generator does not compile");
     }
 
+    // A comparison feeding only the following guard can branch on the
+    // processor flags directly. Preserve the guard's allocation and state
+    // and require an empty move gap, as for a folded memory operand.
+    bool emit_guarded_compare(const mir::Inst& test, const mir::InstAllocation& ia,
+                              const mir::Inst& guard, const mir::InstAllocation& exit) {
+        const auto& step = l_.steps[test.opcode];
+        if (step.kind != Kind::Lift || step.checked || test.defs.size() != 1 ||
+            !ia.after.empty() || !exit.before.empty() || guard.uses.size() != 1 ||
+            guard.uses[0].vreg.id != test.defs[0].vreg.id) return false;
+        const auto& in = f_.insts[step.inst].lifted;
+        if (!integer_comparison(in.op)) return false;
+        const auto shape = lift_shape(in, step);
+        if (shape.evaluate) return false;
+        if (uses_.empty()) uses_ = use_counts(l_.function);
+        if (uses_[test.defs[0].vreg.id] != 1) return false;
+        const auto cc = compare(in, step, shape, ia);
+        a_.jcc(x64::invert(cc), stub(guard, exit));
+        return true;
+    }
+
     // Sets the flags for a compare and returns the condition that holds when
     // it is true.
-    Cond compare(const lift::Instruction& in, const Step& step, const LiftShape&, const mir::InstAllocation& ia) {
-        const auto shape = lift_shape(in, step);
+    Cond compare(const lift::Instruction& in, const Step& step, const LiftShape& shape, const mir::InstAllocation& ia) {
         const auto o = operands(shape, ia);
         const unsigned w = in.width;
         const bool signed_op = in.is_signed && in.op != Opcode::Equal && in.op != Opcode::NotEqual;
@@ -6411,8 +6433,8 @@ private:
             in.op != Opcode::FloatMultiply && in.op != Opcode::FloatDivide) return false;
         if (!((in.format == lift::FloatType::Binary64 && s.imm == 8) ||
               (in.format == lift::FloatType::Binary32 && s.imm == 4))) return false;
-        if (element_uses_.empty()) element_uses_ = use_counts(l_.function);
-        if (element_uses_[load.defs[0].vreg.id] != 1) return false;
+        if (uses_.empty()) uses_ = use_counts(l_.function);
+        if (uses_[load.defs[0].vreg.id] != 1) return false;
         const auto at = Mem::at(gpr(ia.uses[0]), gpr(ia.uses[1]), static_cast<unsigned>(s.imm), 0);
         float_arithmetic(ir, *next_, arithmetic, XmmRm(at));
         return true;

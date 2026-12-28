@@ -515,6 +515,67 @@ NEURA_TEST(jit, tier_3_unchecked_integer_operations_match_evaluate_at_every_widt
                                    " cases differ; the first: " + tally.first);
 }
 
+// A comparison used only by the following guard can stay in the processor
+// flags. A state that also reads the result needs the actual zero or one.
+NEURA_TEST(jit, tier_3_integer_guards_recover_their_operands_and_live_comparison_results) {
+    if (!native_runs()) return;
+    for (const auto op : {Opcode::Equal, Opcode::NotEqual, Opcode::Less, Opcode::LessEqual,
+                          Opcode::Greater, Opcode::GreaterEqual}) {
+        for (const bool keep : {false, true}) {
+            Builder b(3);
+            const auto x = b.value(0, t3::Op::EntryLoad, 32, 0);
+            const auto y = b.value(0, t3::Op::EntryLoad, 32, 1);
+            const auto c = b.value(0, t3::Op::EntryCounter, 64);
+            t3::Inst jump;
+            jump.op = t3::Op::Jump;
+            b.add(0, jump);
+            const auto counter = b.value(1, t3::Op::CounterAdd, 64, 3, c);
+            t3::Inst test;
+            test.op = t3::Op::Lift;
+            test.lifted.op = op;
+            test.lifted.width = 32;
+            test.lifted.is_signed = true;
+            test.type = {t3::Type::Int, 1};
+            test.operands[0] = x;
+            test.operands[1] = y;
+            const auto result = b.add(1, test);
+            const auto state = b.state(counter, 7);
+            auto& slots = b.f.states[state].slots;
+            slots[0] = {t3::StateSlot::Kind::Value, y};
+            slots[1] = {t3::StateSlot::Kind::Value, x};
+            if (keep) slots[2] = {t3::StateSlot::Kind::Value, result};
+            t3::Inst guard;
+            guard.op = t3::Op::Guard;
+            guard.flags = t3::Checked;
+            guard.operands[0] = result;
+            guard.state = state;
+            b.add(1, guard);
+            t3::Inst leave;
+            leave.op = t3::Op::Leave;
+            leave.operands[0] = counter;
+            leave.imm = 9;
+            b.add(1, leave);
+            const auto compiled = compile(std::move(b.f));
+            check(compiled.program != nullptr, "integer guard compiles: " + compiled.failure);
+            for (const auto a : {0x80000000U, 0U, 0x7fffffffU}) {
+                bool failed = false;
+                const auto expected = lift::evaluate(test.lifted, a, 0, failed);
+                const auto fake = run(*compiled.program, {a, 0, 42});
+                if (expected) {
+                    check(fake.left_at == 9 && fake.left_counter == 3, "a true guard continues");
+                } else {
+                    check(fake.deopt_state == state && fake.deopt_counter == 3 &&
+                              fake.deopt_reason == static_cast<std::uint32_t>(t3::Reason::Guards),
+                          "a false guard takes the original exit");
+                    check(fake.deopt_values.at(x) == a && fake.deopt_values.at(y) == 0,
+                          "a false guard preserves the inputs");
+                    if (keep) check(fake.deopt_values.at(result) == 0, "the exit sees the materialized result");
+                }
+            }
+        }
+    }
+}
+
 // The operations whose check the passes removed (a Multiply, Negate, Divide,
 // Remainder, ShiftLeft, ShiftRight, Index or ConvertInteger with no Checked
 // flag and no state) compute evaluate's result, operands with bits above

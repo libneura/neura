@@ -218,6 +218,38 @@ let SequenceTests = module (
         test.assert_equal_string("[1, 2, inner 4, inner 5, inner 7, inner 8, 3]", run(0, 4));
     };
 
+    // The same for the operations that also hold one element at a time. The
+    // callback in front of them asks for elements while they look for one.
+    export let test_single_elements_ask_themselves = func() -> void {
+        let run = func(make: func(sequence.Sequence<int>) -> sequence.Sequence<int>, inner_next: int) -> string {
+            let holder: List<Iterator<int>> = new;
+            let result: List<string> = new;
+            let items = make(sequence.range(1, 8).peek(new func(v: int) {
+                if (v == 3) {
+                    result.append($"has {holder[0].has_next()}");
+                    for (let i = 0; i < inner_next; i++) {
+                        result.append($"inner {holder[0].next()}");
+                    }
+                }
+            })).iterator();
+            holder.append(items);
+            while (items.has_next()) {
+                result.append(items.next().to_string());
+            }
+            return result.to_string();
+        };
+        let makes: List<func(sequence.Sequence<int>) -> sequence.Sequence<int>> = new([
+            func(s: sequence.Sequence<int>) -> sequence.Sequence<int> => s.take_while(func(v) => v < 9),
+            func(s: sequence.Sequence<int>) -> sequence.Sequence<int> => s.skip_while(func(v) => v < 1),
+            func(s: sequence.Sequence<int>) -> sequence.Sequence<int> => s.distinct()
+        ]);
+        for (let i = 0; i < makes.length; i++) {
+            test.assert_equal_string("[1, 2, has true, 4, 3, 5, 6, 7]", run(makes[i], 0));
+            test.assert_equal_string("[1, 2, has true, inner 4, 3, 5, 6, 7]", run(makes[i], 1));
+            test.assert_equal_string("[1, 2, has true, inner 4, inner 5, 3, 6, 7]", run(makes[i], 2));
+        }
+    };
+
     // Each list keeps its own content: filter uses its storage again.
     export let test_filter_of_lists = func() -> void {
         let kept = sequence.range(0, 12).chunked(2).filter(func(c) => c[0] % 4 == 0).to_list();

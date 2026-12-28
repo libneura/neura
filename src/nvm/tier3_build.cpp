@@ -3229,6 +3229,9 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             const bool verify = tier3::verify_enabled();
             original.check_heap = tier3::verify_heap_enabled();
             original.check_peak = verify;
+            // The function entry and the template for later OSR entries
+            // both copy the graph before the generic passes run.
+            original.count_native = options_.record_statistics;
             tier3::detail::drop_call_cells(original);
             // A bound counts turns against a room of steps alone.
             original.loop_bounds = !tier3::task_variant(variant) && (options_.loop_bounds || tier3::loop_bounds_enabled());
@@ -3261,8 +3264,6 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             native.compile_observer = compile_observer_;
             native.waiting_graphs = waiting_graphs_;
             auto* entry = native.function_entry.get();
-            native.ir.count_native = options_.record_statistics;
-            if (entry) entry->ir.count_native = options_.record_statistics;
             auto generated = jit::native::generate(entry ? entry->ir : native.ir, tier3::verify_enabled());
             if (entry && !generated.failure.empty()) {
                 CompileScope fallback(compile_observer_, program, variant, "entry_zero_fallback", 0);

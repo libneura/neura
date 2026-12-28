@@ -597,12 +597,13 @@ NEURA_TEST(tier3, a_loop_without_a_preflight_is_replaced_once_its_code_has_run_f
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
     const auto reference = run_at(image, 0, nullptr, {"2000"}, serial);
     check(reference.result.completed, "tier 0 completes");
-    for (const bool soon : {false, true}) {
-        const std::string label = soon ? "soon" : "late";
+    const auto exercise = [&](bool soon, bool statistics) {
+        const std::string label = !statistics ? "without counters" : (soon ? "soon" : "late");
         // The wait before a replacement grows with native_after. Both are
         // over the turns of the first loop, so that a run enters the others.
         auto options = machine_options();
         options.native_after = soon ? 100 : 5000;
+        options.record_statistics = statistics;
         nvm::TierCache cache(image, options);
         const auto visit = [&](auto&& each) {
             for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
@@ -620,12 +621,14 @@ NEURA_TEST(tier3, a_loop_without_a_preflight_is_replaced_once_its_code_has_run_f
         std::size_t replaced = 0;
         std::size_t waiting = 0;
         visit([&](const t3::Program& code) {
+            check_equal(code.ir.count_native, statistics, label + ": generic code counts as requested");
             for (std::size_t e = 0; e < code.entry_code.size(); ++e) {
                 const auto& slot = code.lazy_entries[e];
                 const auto* better = slot.replacement.load();
                 if (slot.waiting) ++waiting;
                 if (!better) continue;
                 ++replaced;
+                check_equal(better->ir.count_native, statistics, label + ": OSR code counts as requested");
                 check(!slot.waiting && !slot.candidate && slot.program == &code, label + ": the replacement is final");
                 check(std::ranges::none_of(better->ir.states, &t3::FrameState::loop_preflight),
                       label + ": a loop with a preflight does not wait");
@@ -636,7 +639,10 @@ NEURA_TEST(tier3, a_loop_without_a_preflight_is_replaced_once_its_code_has_run_f
         });
         check(soon ? replaced > 0 : replaced == 0, label + ": replaced only after a long run");
         check(soon || waiting > 0, label + ": an entry waits in its generic code");
-    }
+    };
+    exercise(false, true);
+    exercise(true, true);
+    exercise(true, false);
 }
 
 NEURA_TEST(tier3, cold_call_continuations_leave_osr_attempts_for_hot_entries) {

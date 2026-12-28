@@ -1847,6 +1847,28 @@ NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_ther
     check_omitted_slots(image, cache);
 }
 
+// A loop up to a limit whose square does not fit, with a checked product that
+// no turn computes there: the guard on the limit fails once for each loop and
+// is left out, the guards on the length stay, and a product that does not fit
+// fails where it did.
+NEURA_TEST(tier3, a_limit_too_large_for_a_product_costs_a_loop_only_that_guard) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "product-limits.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    for (const std::vector<std::string>& arguments : std::vector<std::vector<std::string>>{
+             {"30000", "100", "20"}, {"20000", "20000", "1"}, {"40000", "40000", "2"}, {"200", "200", "20"}}) {
+        const auto what = "limit " + arguments[0] + ", product below " + arguments[1];
+        const auto reference = run_at(image, 0, nullptr, arguments, serial);
+        nvm::TierCache cache(image, machine_options());
+        check_same(run_at(image, 2, &cache, arguments, serial), reference, what);
+        const auto first = cache.statistics().native;
+        if (machine_code_runs()) check(first.steps > 0, what + ": steps ran in machine code");
+        check(first.guards <= 2, what + ": one failed guard for each loop, not " + std::to_string(first.guards));
+        if (arguments[0] == "30000" && machine_code_runs() && t3::passes_enabled()) {
+            check_equal(first.guards, std::uint64_t{2}, what + ": the guards on the limit failed");
+        }
+    }
+}
+
 // A graph that the interpreter enters at any of its loops omits dead slots as
 // one with a single entry does: no loop carries a word that is written before
 // it is read, whichever entry the run came in by. A slot that some way on

@@ -874,6 +874,7 @@ jobs:
       NEURA_TEST_SANITIZERS: "1"
       ASAN_OPTIONS: detect_leaks=1:strict_string_checks=1:abort_on_error=0
       UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+      CCACHE_MAXSIZE: 1500M
     steps:
       - name: Check out the repository and its submodule
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -885,7 +886,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
-            gcc-14 g++-14 libffi-dev libclang1-19 libclang-common-19-dev
+            ccache gcc-14 g++-14 libffi-dev libclang1-19 libclang-common-19-dev
+
+      # The compiled objects of earlier runs. A miss only means a full build.
+      # The key is new in every run, so each green run saves its own objects.
+      - name: Restore the compiler cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ccache
+          key: ccache-sanitizer-core-${{ github.run_id }}
+          restore-keys: ccache-sanitizer-core-
 
       # As in Tier 2's sanitizer shards: no static launcher or dispatcher,
       # which cannot carry the sanitizer runtime, and time limits times 6.
@@ -895,6 +905,9 @@ jobs:
           -DNEURA_STATIC_LAUNCHER=OFF
           -DNEURA_STATIC_DISPATCHER=OFF
           -DNEURA_TEST_TIMEOUT_SCALE=6
+          -DNEURA_HEAP_ANNOTATE_LISTS=ON
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
           "-DCMAKE_C_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
           "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined"
@@ -920,11 +933,11 @@ jobs:
           ulimit -s 1048576
           ctest --test-dir build --parallel "$(nproc)" --no-tests=error \
             --output-on-failure --output-junit ctest-junit.xml \
-            -R "^(backend-host|backend-tier3-check|concurrency-schedules|concurrency-tiers-schedules|concurrency-monitors|concurrency-tiers-monitors|pointer-qualification|pointer-unused-import|backend-vm|backend-heap|backend-format|service-isolation|backend-concurrency)$"
+            -R "^(backend-host|backend-tier3-check|concurrency-schedules|concurrency-tiers-schedules|concurrency-monitors|concurrency-tiers-monitors|pointer-qualification|pointer-unused-import|backend-vm|backend-heap|backend-heap-atomic-pointer|backend-heap-semantic-limit|backend-heap-soft-window|backend-format|service-isolation|backend-concurrency)$"
 
       - name: Require every selected test to have run
         if: ${{ !cancelled() }}
-        run: python3 scripts/check-test-report.py build/ctest-junit.xml --minimum 13
+        run: python3 scripts/check-test-report.py build/ctest-junit.xml --minimum 16
 
       - name: Upload the test report
         if: ${{ !cancelled() }}

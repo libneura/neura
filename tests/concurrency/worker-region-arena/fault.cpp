@@ -78,6 +78,14 @@ int main() {
         check(live_allocations == baseline, "adoption or rollback leaked native allocation");
         if (failures == static_cast<unsigned>(position)) break;
     }
+#if defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_HEAP_POOL_UNDER_SANITIZERS)
+    // The heap's condition for no pool (Blocks::pooled). Three allocations are
+    // left: the table of pages, the list of live pages and the page's handles.
+    // The pool's lists of groups and of chunks are never made, and the
+    // header's block comes from malloc.
+    check(failures == 3, "did not exercise the three handle and page allocation failures");
+#else
     check(failures >= 4, "did not exercise canonical page/header allocation failures");
+#endif
     std::cout << "allocation_failures_rolled_back=" << failures << '\n';
 }

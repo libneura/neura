@@ -500,12 +500,14 @@ private:
         a_.alu(Alu::cmp, S64, scratch, Mem::at(x64::rdx, displacement(
             step.imm * t3::cell_offsets::size + t3::cell_offsets::entry)));
         a_.jcc(Cond::ne, fallback);
+        // What the machine stack holds above the chain's floor, in frames of
+        // the probe rounded up to a power of two.
         a_.mov(S64, x64::r8, Mem::at(context, off::native_frames));
-        a_.mov(S32, x64::r9, Mem::at(context, off::native_depth));
-        a_.alu(Alu::add, S64, x64::r9, x64::r8);
-        a_.mov(S32, x64::rax, imm32(t3::max_native_depth));
-        a_.alu(Alu::sub, S64, x64::rax, x64::r9);
+        a_.mov(S64, x64::rax, x64::rsp);
+        a_.alu(Alu::sub, S64, x64::rax, Mem::at(context, off::stack_floor));
         a_.jcc(Cond::be, fallback);
+        a_.shift(Shift::shr, S64, x64::rax, Imm8{static_cast<std::uint8_t>(std::bit_width(probe_bytes_ + 7))});
+        a_.jcc(Cond::e, fallback);
         a_.mov(S64, x64::rcx, Mem::at(context, off::frames));
         a_.alu(Alu::add, S64, x64::r8, Mem::at(x64::rcx, frame_off::size));
         a_.mov(S64, x64::rdx, Mem::at(context, off::max_frames));
@@ -2383,18 +2385,14 @@ private:
         a_.bind(slow);
     }
 
-    // The context's native_limit for its native depth and its frame stack
-    // (tier3::native_limit), with `a` and `b`.
+    // The context's native_limit for its frame stack (tier3::native_limit),
+    // with `a` and `b`.
     void native_limit(Gpr a, Gpr b) {
         a_.mov(S64, a, Mem::at(context, off::frames));
         a_.mov(S64, b, Mem::at(context, off::max_frames));
         a_.alu(Alu::sub, S64, b, Mem::at(a, frame_off::size));
         a_.mov(S32, a, Imm32{0});
         a_.cmov(Cond::b, S64, b, a);
-        a_.mov(S32, a, imm32(t3::max_native_depth));
-        a_.alu(Alu::sub, S32, a, Mem::at(context, off::native_depth));
-        a_.alu(Alu::cmp, S64, b, a);
-        a_.cmov(Cond::a, S64, b, a);
         a_.mov(S64, Mem::at(context, off::native_limit), b);
     }
 
@@ -2407,8 +2405,8 @@ private:
     // or a floating-point callee can no longer run in the new chain's
     // environment. Goes to `helper_path` (the frame stays
     // pushed) when the cell is empty, an argument does not fit its
-    // parameter, the native depth is spent, or the callee's frames would pass
-    // the frame limit; else the native depth is one deeper, the frame
+    // parameter, the machine stack is spent, or the callee's frames would pass
+    // the frame limit; else the activation depth is one more, the frame
     // register is the callee's, the scratch register its program, rax its
     // entry, and the code continues at `entered`.
     void enter_from_cell(const Step& step, std::uint32_t count, Label helper_path, Label entered) {
@@ -2429,12 +2427,8 @@ private:
         a_.mov(S64, x64::rax, cell(t3::cell_offsets::entry));
         a_.test(S64, x64::rax, x64::rax);
         a_.jcc(Cond::e, helper_path);
-        // Synchronizing the link headers does not unwind their machine
-        // activations. Count those ancestors even on a cell fallback.
-        a_.mov(S32, x64::rcx, Mem::at(context, off::native_depth));
-        a_.alu(Alu::add, S64, x64::rcx, Mem::at(context, off::native_frames));
-        a_.alu(Alu::cmp, S64, x64::rcx, imm32(t3::max_native_depth));
-        a_.jcc(Cond::ae, helper_path);
+        a_.alu(Alu::cmp, S64, x64::rsp, Mem::at(context, off::stack_floor));
+        a_.jcc(Cond::b, helper_path);
         a_.mov(S64, x64::rcx, Mem::at(context, off::frames));
         a_.mov(S64, x64::rcx, Mem::at(x64::rcx, frame_off::size));
         a_.alu(Alu::add, S64, x64::rcx, cell(t3::cell_offsets::frames));
@@ -2563,9 +2557,9 @@ private:
     // caller's slots, the call's t3::NativeLink), with the flags
     // FrameStack::push gives them, and no header. The checks of
     // enter_from_cell and inline_push, with the native frames counted in the
-    // frame stack, the native depth and the arena; `fallback` when one
-    // fails, with the arguments' registers as they were. With `temps` the
-    // arguments are still where `ia` has them, else they are on the stack.
+    // frame stack and the arena; `fallback` when one fails, with the
+    // arguments' registers as they were. With `temps` the arguments are still
+    // where `ia` has them, else they are on the stack.
     //
     // The callee returns with the frame register at the caller's slots
     // (inline_pop) and the result in rax. Nothing is written into the
@@ -2606,9 +2600,11 @@ private:
             a_.alu(Alu::cmp, S64, entry, scratch);
             a_.jcc(Cond::ne, fallback);
         }
-        // The machine stack and the frame limit (t3::Context::native_limit):
+        // The machine stack, and the frame limit (t3::Context::native_limit):
         // the native frames in progress (written or not) and the callee's
         // inlined ones.
+        a_.alu(Alu::cmp, S64, x64::rsp, Mem::at(context, off::stack_floor));
+        a_.jcc(Cond::b, fallback);
         a_.mov(S64, frames, Mem::at(context, off::native_frames));
         a_.mov(S64, t, cell(t3::cell_offsets::frames));
         a_.alu(Alu::add, S64, t, frames);

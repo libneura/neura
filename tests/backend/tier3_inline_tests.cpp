@@ -14,6 +14,7 @@
 #include "nvm/tier2.hpp"
 #include "nvm/tier3.hpp"
 #include "nvr/names.hpp"
+#include "util/stack_bounds.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -395,11 +396,12 @@ NEURA_TEST(tier3, native_calls_enter_their_callee_from_its_cell_and_a_program_fo
     const auto image = inline_image(environment);
     {
         // `descend` calls itself: a call that is no inlined. Machine code
-        // enters the callee from its cell, up to the native depth, and past
+        // enters the callee from its cell, as deep as its stack allows, and past
         // it and at every frame limit through the helper.
         auto options = inline_options();
         options.tier3 = nvm::TierOptions::Tier3::Native;
         nvm::TierCache cache(image, options);
+        const util::stack_bounds::Narrow narrow(std::uintptr_t{8} << 10);
         compare_with_tier_0(image, cache, "descend", {"descend", "2000"});
         for (const std::uint32_t frames : {200U, 255U, 256U, 257U, 258U, 300U, 1000U}) {
             compare_with_tier_0(image, cache, "descend with " + std::to_string(frames) + " frames", {"descend", "2000"},
@@ -408,7 +410,7 @@ NEURA_TEST(tier3, native_calls_enter_their_callee_from_its_cell_and_a_program_fo
         const auto counts = cache.statistics().native;
         if (cache.machine_code()) {
             check(counts.cell_entries > 0, "descend: native calls entered from the callee's cell");
-            check(counts.helper_entries > 0, "descend: the helper entered the callee at first and at the native depth");
+            check(counts.helper_entries > 0, "descend: the helper entered the callee at first and where the stack was spent");
         } else {
             check_equal(counts.cell_entries, std::uint64_t{0}, "no cell entries on the IR interpreter");
         }

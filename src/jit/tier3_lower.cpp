@@ -17,6 +17,7 @@
 // - A spill home (mir::Function::spill_home) is a slot of the physical frame
 //   whose current value the virtual register is wherever it is live (see
 //   assign_homes).
+#include "nvm/tier3_kernels.hpp"
 #include "jit/tier3_lower.hpp"
 #include "jit/tier3_native.hpp"
 
@@ -294,7 +295,7 @@ private:
         }
         if (in.op == Op::Phi || in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call || in.op == Op::Select ||
             in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp || in.op == Op::TextRun ||
-            in.op == Op::Return) {
+            in.op == Op::PureKernel || in.op == Op::Return) {
             for (std::uint32_t i = 0; i < in.count; ++i) f(f_.extras[in.extra + i]);
         } else if (in.op == Op::Gather) {
             for (std::uint32_t i = 0; i < in.count; i += 2) f(f_.extras[in.extra + i]);
@@ -478,6 +479,7 @@ private:
                 case Op::Append:
                 case Op::FastOp:
                 case Op::TextKernel:
+                case Op::PureKernel:
                 case Op::TextRun:
                     expect(in.operands[0]);
                     for (int k = 1; k < 4; ++k) {
@@ -523,7 +525,8 @@ private:
     template <typename F>
     void for_each_extra(const t3::Inst& in, F&& f) const {
         if (in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call || in.op == Op::Select ||
-            in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp || in.op == Op::TextRun) {
+            in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp || in.op == Op::TextRun ||
+            in.op == Op::PureKernel) {
             for (std::uint32_t i = 0; i < in.count; ++i) f(f_.extras[in.extra + i]);
         }
     }
@@ -2143,6 +2146,44 @@ private:
             use(inst, 2);
             def(inst);
             inst.temps_gpr = 2;
+            add_state(inst, in.state);
+            return;
+        }
+        case Op::PureKernel: {
+            // Uses: K with the charge, then the arguments where the calling
+            // convention takes them, a text as its entry and its length.
+            if (in.imm >= kernels::kKernelCount) refuse("a kernel out of range");
+            const auto& info = kernels::kKernels[in.imm];
+            if (!t3::detail::pure_kernel(info) || in.count != t3::detail::pure_kernel_operands(info)) {
+                refuse("a kernel that is not called directly");
+            }
+            static constexpr std::uint8_t gprs[] = {rdi, rsi, rdx, rcx, r8, r9};
+            std::vector<mir::Operand> uses;
+            std::size_t gpr = 0;
+            std::uint8_t xmm = 0;
+            std::uint32_t next = in.extra;
+            for (std::size_t p = 0; p < t3::detail::pure_kernel_arguments(info); ++p) {
+                if (info.params[p] == kernels::Kind::F64) {
+                    uses.push_back(fixed(use_as(f_.extras[next++], mir::RegClass::Xmm), xmm++));
+                    continue;
+                }
+                const auto words = info.params[p] == kernels::Kind::Text ? 2 : 1;
+                for (int w = 0; w < words; ++w) {
+                    uses.push_back(fixed(use_as(f_.extras[next++], mir::RegClass::Gpr), gprs[gpr++]));
+                }
+            }
+            step.kind = Kind::PureKernel;
+            step.index = in.aux;
+            step.imm = in.imm;
+            step.reason = static_cast<std::uint8_t>(t3::Reason::Budget);
+            const auto steps = use_as(in.operands[2], mir::RegClass::Gpr);
+            auto& inst = emit(std::move(step));
+            inst.uses.push_back(reg(steps));
+            inst.uses.insert(inst.uses.end(), uses.begin(), uses.end());
+            inst.defs.push_back(fixed(vreg(id), t3::detail::pure_kernel_result(info) == kernels::Kind::F64 ? 0 : rax));
+            inst.clobbers_gpr = caller_saved_gpr;
+            inst.clobbers_xmm = allocatable_xmm;
+            inst.is_call = true;
             add_state(inst, in.state);
             return;
         }

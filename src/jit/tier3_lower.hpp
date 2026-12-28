@@ -90,6 +90,7 @@ enum class Kind : std::uint8_t {
     AndNot,          // defs[0] = ~uses[0] & uses[1] (Features::bmi)
     ResultWord,      // defs[0] = the context's result word imm (a word after the first of a multi-word result)
     TextEqual,       // defs[0] = 1 iff checked Text entries uses[0] and uses[1] have identical bytes
+    PureKernel,      // defs[0] = kernel imm of the kernel table on uses[1..] (budget uses[0] = K, P=index)
     TextKernel,      // defs[0] = inline pure text kernel imm on checked Text entry uses[0] (budget uses[1], P=index)
     FastOp,          // defs[0] = fast non-throwing allocating helper imm, falling back to exits[index] slow path
     // defs[0] (in the register of uses[0], the counter) = the counter plus the lesser of its distance to

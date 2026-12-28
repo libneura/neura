@@ -151,8 +151,10 @@ struct LoweredBlock {
 // an operation it cannot lower exactly (binary16 and bfloat16 arithmetic, any
 // float operation on a platform without bit-exact IEEE hardware arithmetic),
 // an exit table whose selection the form does not determine, or a graph
-// output lane no exit reads. Compiling does not prove anything: only
-// lift_and_prove() pairs it with the proofs.
+// output lane no exit reads. Compiling does not prove anything:
+// lift_and_prove() proves the form against the graph, and the tests
+// lift-execute, lift-floats, and lift-corpus check the compiled operations
+// against the reference evaluator.
 struct LoweringResult {
     std::optional<LoweredBlock> block;
     std::string failure;

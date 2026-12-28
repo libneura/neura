@@ -31,7 +31,7 @@ hello.nvr --> load --> bind imports --> Execution
 | `src/gpu/` | `neura_gpu` | Optional Vulkan graph evaluator with a dynamically loaded Vulkan loader. |
 | `src/runner/` | `neura_runner` | Shared host setup, trace handling, and run diagnostics. |
 | `src/launcher/` | `neura_launcher`, `neura_launcher_static` | CPU launchers and the executable container. |
-| `src/lift/` | `neura_lift` | Lifted blocks ([NVM](NVM#execution-tiers)): the typed expressions behind a block's graph, the structural search that finds them, the structural and overflow proofs, and the lowering to native 64-bit operations. Tier 1 of the runtime; the executor does not use it yet. |
+| `src/lift/` | `neura_lift` | Lifted blocks ([NVM](NVM#execution-tiers)): the typed expressions behind a block's graph, the structural search that finds them, the structural and overflow proofs, and the lowering to native 64-bit operations. Tier 1 of the runtime. |
 | `src/decompiler/` | `neura_decompiler` | Assembly, the reconstruction form, and the evidence it reports ([Decompiler](Decompiler)). Lifting itself is in `neura_lift`. |
 
 `neura_circuit` links only `neura_nvr` and `neura_compiler` links it, so the circuit library builds without the rest of the compiler. `neura_lift` links only `neura_circuit`, so a runtime can link it without compiler code; `neura_decompiler` links it. `neura_nvm` links only `neura_nvr`, so a runtime-only distribution needs no compiler code. The `neura` executable links both and provides `neura run`.

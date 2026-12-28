@@ -239,9 +239,9 @@ export let Strings = module (
         let k = 1;
         // A few short pieces are joined as texts, three at a time: copying the short text so far again costs less
         // than a list of bytes that grows. The first piece stands for the others here, and each is looked at below:
-        // at one that is too long the list takes over. That can cost at most 20 steps and 4000 heap cells more than
-        // the list alone, whatever the pieces are: at most 42 of them start here, and three leave two texts behind.
-        if ((text.byte_length | sep_len) < 1800 / count / count) {
+        // at one that is too long the list takes over. That can cost at most 20 steps and 1200 heap cells more than
+        // the list alone, whatever the pieces are, because at most nine of them start here.
+        if (count < 10 && (text.byte_length | sep_len) < 100 - count * 10) {
             while (k + 2 < count) {
                 last second = parts[k];
                 last third = parts[k + 1];

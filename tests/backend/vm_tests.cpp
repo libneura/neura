@@ -1809,7 +1809,7 @@ NEURA_TEST(vm, every_heap_limit_of_a_parallel_program_ends_as_the_free_run_did_o
 // number and no length of the pieces raises.
 NEURA_TEST(vm, a_join_costs_at_most_a_constant_more_than_one_in_a_list) {
     constexpr std::uint64_t more_steps = 20;
-    constexpr std::uint64_t more_cells = 4000;
+    constexpr std::uint64_t more_cells = 1200;
     const auto image = build_program({backend_dir(environment) / "joined-texts.nra"});
     std::uint64_t steps = 0;
     std::uint64_t cells = 0;
@@ -1836,9 +1836,9 @@ NEURA_TEST(vm, a_join_costs_at_most_a_constant_more_than_one_in_a_list) {
     };
     // Numbers of pieces up to past the last that starts as texts, with
     // lengths on both sides of each limit, and one long piece at each end.
-    for (const std::size_t count : {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 16, 30, 42, 43}) {
+    for (const std::size_t count : {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 30}) {
         for (const std::size_t separator : {0, 1, 5}) {
-            for (const std::size_t length : {0, 1, 7, 28, 127, 128}) {
+            for (const std::size_t length : {0, 1, 9, 10, 19, 63, 127, 128}) {
                 compare(separator, std::vector<std::size_t>(count, length));
             }
         }
@@ -1852,7 +1852,7 @@ NEURA_TEST(vm, a_join_costs_at_most_a_constant_more_than_one_in_a_list) {
     }
     // The most cells: a text of the greatest length at once, copied again for
     // every three empty pieces, and long ones at the end.
-    for (const std::size_t count : {16, 28, 40, 42, 43, 400}) {
+    for (const std::size_t count : {5, 7, 8, 9, 10, 400}) {
         std::vector<std::size_t> lengths(count, 0);
         lengths[1] = 127;
         lengths[count - 1] = lengths[count - 2] = lengths[count - 3] = 127;
@@ -1861,18 +1861,18 @@ NEURA_TEST(vm, a_join_costs_at_most_a_constant_more_than_one_in_a_list) {
     // The first piece decides on the way, and the others are long.
     for (const std::size_t count : {3, 4, 5, 6, 7, 8, 9}) {
         std::vector<std::size_t> lengths(count, 127);
-        lengths[0] = 1799 / count / count < 127 ? 1799 / count / count : 127;
-        lengths[1] = lengths[0];
+        lengths[0] = 99 - 10 * count;
         compare(0, lengths);
         compare(1, lengths);
     }
+    compare(29, {29, 11, 0, 0, 127, 127, 127});
     compare(0, std::vector<std::size_t>(1000, 0));
     compare(1, {0, 129, 5, 31, 0});
     compare(1, {1, 1, 1, 100000});
     // The bounds are not far from what the worst of these takes.
     check(steps + 5 > more_steps, "steps: " + std::to_string(steps));
-    check(cells + 1000 > more_cells, "cells: " + std::to_string(cells));
-    check(fewer > 200, "fewer steps in " + std::to_string(fewer));
+    check(cells + 500 > more_cells, "cells: " + std::to_string(cells));
+    check(fewer > 100, "fewer steps in " + std::to_string(fewer));
 }
 
 } // namespace neura::testing

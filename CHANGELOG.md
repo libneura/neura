@@ -131,7 +131,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Changed
 
-- `Strings.join` of a few short pieces takes far fewer VM steps. Where a long piece follows short ones it can take at most 20 steps and 4000 heap cells more than before, whatever the number and the length of the pieces are. The text is the same.
+- `Strings.join` of a few short pieces takes far fewer VM steps. Where a long piece follows short ones it can take at most 20 steps and 1200 heap cells more than before, whatever the number and the length of the pieces are. The text is the same.
 - `to_fixed` of every float type, and with it a format such as `{:.2}`, takes fewer VM steps, mostly far fewer for values from 2^-8 up with at most 18 fraction digits. The text is the same. Images of programs that format values are a little smaller.
 - Outside Windows, an HTTP client exchange over plain HTTP with a numeric address or `localhost` runs without a thread of its own, and a run that waits for any exchange sleeps until it can go on. It used to look every millisecond. An exchange without a thread stands still while a host service that does not overlap, such as an SQL statement, holds its run. [HTTP client services](docs/runtime/NVM.md#http-client-services)
 - A program with tasks runs its functions as native programs under the reference scheduler, as a program without tasks does (x86-64 Linux). Steps, the order of tasks, limits, traps and output are unchanged. [Tier 3 with tasks](docs/runtime/NVM.md#tier-3-with-tasks)

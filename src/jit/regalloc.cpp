@@ -1456,11 +1456,25 @@ private:
             int reg = hint_for(want.id);
             if (reg < 0 || !free(static_cast<std::uint8_t>(reg))) {
                 reg = -1;
+                const auto partner = partner_to_move(want.id, loop_end);
                 for (const auto r : regs_mask(cls)) {
-                    if (free(r)) {
-                        reg = r;
-                        break;
-                    }
+                    if (!free(r)) continue;
+                    if (reg < 0) reg = r;
+                    if (partner == kNone) break;
+                    // The scan gave the value of the next turn its register
+                    // while this part had none. One that both can have saves
+                    // the move between them on every turn.
+                    auto& other = intervals_[partner];
+                    if (intersection(taken[r], other.ranges, other.start()) != kNever ||
+                        intersection(ranges, other.ranges, std::max(start, other.start())) != kNever) continue;
+                    auto& old = taken[static_cast<std::size_t>(other.reg)];
+                    std::erase_if(old, [&](const Range& range) {
+                        return std::ranges::any_of(other.ranges, [&](const Range& own) { return own.from == range.from; });
+                    });
+                    taken[r].insert(taken[r].end(), other.ranges.begin(), other.ranges.end());
+                    std::sort(taken[r].begin(), taken[r].end(), by_start);
+                    other.reg = reg = r;
+                    break;
                 }
             }
             if (reg < 0) continue;
@@ -1471,6 +1485,30 @@ private:
             own.insert(own.end(), ranges.begin(), ranges.end());
             std::sort(own.begin(), own.end(), by_start);
         }
+    }
+
+    // The part in a register that feeds the phi of part `id` from inside the
+    // same loop, when it starts in the loop and shares its register with
+    // nothing it is copied to or from; or kNone.
+    std::uint32_t partner_to_move(std::uint32_t id, Pos loop_end) const {
+        const auto& it = intervals_[id];
+        for (const auto& h : hints_[it.vreg]) {
+            if (h.partner == kNone || h.partner_at < it.start() || h.partner_at >= loop_end || !covers(it.ranges, h.at)) continue;
+            for (const auto part : parts_[h.partner]) {
+                const auto& other = intervals_[part];
+                if (other.reg < 0 || other.cls != cls_ || !covers(other.ranges, h.partner_at)) continue;
+                if (other.start() < it.start()) continue;
+                const bool settled = std::ranges::any_of(hints_[h.partner], [&](const Hint& own) {
+                    if (!covers(other.ranges, own.at)) return false;
+                    if (own.partner == kNone) return own.reg == other.reg;
+                    return std::ranges::any_of(parts_[own.partner], [&](std::uint32_t p) {
+                        return intervals_[p].reg == other.reg && covers(intervals_[p].ranges, own.partner_at);
+                    });
+                });
+                if (!settled) return part;
+            }
+        }
+        return kNone;
     }
 
     // A part that only feeds states or deferred copies can stay in memory

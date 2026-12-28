@@ -358,7 +358,8 @@ NEURA_TEST(tier3_tasks, buffered_channel_operations_charge_each_message_before_c
 
 NEURA_TEST(tier3_tasks, waking_a_channel_peer_keeps_fifo_order_and_the_remaining_quantum) {
     const auto image = native_tasks(environment);
-    for (const std::string mode : {"rendezvous", "refill", "cancel-send"}) {
+    for (const std::string mode : {"rendezvous", "refill", "cancel-send",
+                                   "cancel-receive", "close-send", "close-receive"}) {
         Subject subject{image, {mode}, mode};
         for (const auto quantum : {1ULL, 2ULL, 3ULL, 5ULL, 13ULL, 32ULL, 1'024ULL}) {
             const auto name = "with quantum " + std::to_string(quantum);

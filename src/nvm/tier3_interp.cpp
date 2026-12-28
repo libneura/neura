@@ -386,7 +386,9 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 }
                 bool failed = false;
                 const auto result = lift::evaluate(in.lifted, operand(0), operand(1), failed);
-                if (failed && (in.flags & Checked) != 0) return deoptimize(in, Reason::Checks);
+                if (failed && (in.flags & Checked) != 0) {
+                    return deoptimize(in, (in.flags & Kept) != 0 ? Reason::Kept : Reason::Checks);
+                }
                 values[id] = result;
                 break;
             }

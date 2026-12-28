@@ -1123,7 +1123,12 @@ private:
         const auto& step = l_.steps[inst.opcode];
         if (probe_) return failed_probe_;
         if (step.state == t3::none) throw EmitError("a check without a frame state");
-        const auto reason = reason_override ? static_cast<std::uint8_t>(*reason_override) : step.reason;
+        auto reason = reason_override ? static_cast<std::uint8_t>(*reason_override) : step.reason;
+#ifdef NEURA_TEST_FRAME_HOOKS
+        if (step.inst != t3::none && f_.insts[step.inst].op == t3::Op::Lift && (f_.insts[step.inst].flags & t3::Kept) != 0) {
+            reason = static_cast<std::uint8_t>(t3::Reason::Kept);
+        }
+#endif
         // Each value with its location and whether that is an XMM register.
         struct Named {
             mir::Location location;

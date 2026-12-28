@@ -325,6 +325,9 @@ enum Flag : std::uint16_t {
     RefWrite = 64,       // Heap write/append whose target field or element can hold a reference.
     Charged = 128,       // FrameEnter: its call is inlined, so the op stands for the push.
     Unsettled = 256,     // StoreField, StoreElement: writes a deferred float as it is; a Canon further on names it.
+    // A checked Lift that a test keeps beside the operation whose check the range analysis removed. It has
+    // no other purpose than to fail: the process ends then (NEURA_TIER3_TEST_KEEP_CHECKS, test builds only).
+    Kept = 512,
 };
 
 struct Inst {
@@ -576,6 +579,16 @@ constexpr bool fast_calls(Variant variant) {
 #ifdef NEURA_TEST_FRAME_HOOKS
 // The checker can ask generated code to deoptimize at sampled checkpoints.
 std::optional<std::uint64_t> frame_replay_seed();
+// NEURA_TIER3_TEST_KEEP_CHECKS: "1" keeps every check of arithmetic that the
+// range analysis removes, as a Lift marked Kept. "unproved" also removes, and
+// keeps, those of sums, differences and products it cannot prove: a run in
+// which one fails has to end, which shows that a wrong proof is seen.
+// Value numbering merges an operation without its check into its own copy
+// where both have one opcode, so such a build does not run the unchecked form
+// of every operation: it does not replace the plain runs. The bounds checks
+// of lists go without a copy.
+enum class KeepChecks : std::uint8_t { Off, Proved, Unproved };
+KeepChecks keep_checks();
 #endif
 
 struct Function {
@@ -960,8 +973,8 @@ enum class Status : std::uint8_t {
     Left = 4,
 };
 
-enum class Reason : std::uint8_t { Budget, Checks, Selectors, References, StateTraps, Guards, Exits, FrameReplay };
-inline constexpr unsigned reason_count = 8;
+enum class Reason : std::uint8_t { Budget, Checks, Selectors, References, StateTraps, Guards, Exits, FrameReplay, Kept };
+inline constexpr unsigned reason_count = 9;
 
 enum class Outcome : std::uint8_t {
     // The activation returned its value to a native caller.

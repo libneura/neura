@@ -1382,7 +1382,7 @@ include(CTest)
 option(NEURA_TEST_FRAME_HOOKS "Build Tier 3 frame replay and liveness audit hooks for tests" OFF)
 if(BUILD_TESTING AND NEURA_SDK AND NEURA_TEST_FRAME_HOOKS)
     set_property(SOURCE
-        src/nvm/machine.cpp src/nvm/tier3_build.cpp src/jit/tier3_emit.cpp
+        src/nvm/machine.cpp src/nvm/tier3_build.cpp src/nvm/tier3_range.cpp src/jit/tier3_emit.cpp
         tests/backend/tier3_native_tests.cpp
         APPEND PROPERTY COMPILE_DEFINITIONS NEURA_TEST_FRAME_HOOKS=1)
 endif()
@@ -4703,6 +4703,9 @@ if(BUILD_TESTING AND NEURA_SDK)
                 "${CMAKE_CURRENT_SOURCE_DIR}")
             set_tests_properties(backend-tier3-sparse-verify PROPERTIES TIMEOUT 120
                 ENVIRONMENT "NEURA_TIER3_VERIFY=1;NEURA_TIER3_TEST_SPARSE_FRAMES=1")
+            add_test(NAME backend-tier3-kept-checks COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/kept-checks.py" "$<TARGET_FILE:neura>")
+            set_tests_properties(backend-tier3-kept-checks PROPERTIES TIMEOUT 600)
             # With assertions enabled, Tier 3 verification requires full frames.
             get_property(neura_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
             string(TOLOWER "${CMAKE_BUILD_TYPE}" neura_frame_build_type)

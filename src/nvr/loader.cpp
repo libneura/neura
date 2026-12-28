@@ -1584,7 +1584,12 @@ void Validator::state(const Function& function, const Exit& exit,
     case StateOp::ConcatText:
         if (args.size() < 2) invalid(where + ": a text concatenation takes at least two arguments");
         zero_immediate();
-        for (std::size_t i = 0; i < args.size(); ++i) require_kind(i, {TypeKind::Text});
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            require_kind(i, {TypeKind::Text, TypeKind::Unsigned, TypeKind::Signed});
+            if (image_.types[args[i].type].kind != TypeKind::Text && image_.minor_version < number_concat_minor_version)
+                invalid(where + ": a number in a text concatenation requires NVR 1." +
+                        std::to_string(number_concat_minor_version));
+        }
         require_slot_type([&](std::uint32_t slot) { return image_.types[slot].kind == TypeKind::Text; }, "text");
         break;
     case StateOp::HookLeave:

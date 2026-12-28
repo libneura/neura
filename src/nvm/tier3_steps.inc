@@ -885,7 +885,13 @@
             if (count < 2 || count > 16) return 0;
             std::string_view parts[16];
             std::uint64_t total = 0;
+            std::array<IntegerDigits, tier3::concat_number_operands> digits;
             for (std::uint32_t i = 0; i < count; ++i) {
+                if (const auto code = tier3::concat_number(extra, i); code != 0) {
+                    parts[i] = integer_text((code & 8U) != 0, 8U << (code & 3U), arguments[i], digits[i]);
+                    total += parts[i].size();
+                    continue;
+                }
                 const auto ref = self.heap_.find(arguments[i]);
                 if (!ref || self.heap_.kind(ref) != EntryKind::Text) return 0;
                 parts[i] = self.heap_.text(ref);

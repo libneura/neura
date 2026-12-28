@@ -313,6 +313,14 @@ constexpr std::uint64_t byte_place(std::uint64_t spec) { return spec & 0xFFU; }
 constexpr std::uint64_t byte_group(std::uint64_t spec) { return (spec >> 8) & 0xFFU; }
 constexpr std::uint64_t byte_batch(std::uint64_t spec) { return spec >> 16; }
 
+// The packed extra of a ConcatText has four bits for each of its first
+// operands: 0 for a text, else 4 (unsigned) or 8 (signed) and the binary
+// logarithm of the integer's bytes.
+inline constexpr std::uint32_t concat_number_operands = 6;
+constexpr std::uint32_t concat_number(std::uint64_t extra, std::uint32_t operand) {
+    return operand < concat_number_operands ? static_cast<std::uint32_t>(extra >> (4 * operand)) & 15U : 0U;
+}
+
 enum class FastOpKind : std::uint8_t {
     TextSlice = 1,
     IntText = 2,

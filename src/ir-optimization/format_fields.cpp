@@ -453,6 +453,7 @@ IrNode FieldFormatter::field(const Specification& options, std::string_view kind
     };
     const auto value_text = [&](IrNode operand) {
         auto result = make(IrOp::ValueText, string_type, span);
+        result.text = format_field_text;
         result.operands.push_back(std::move(operand));
         return result;
     };

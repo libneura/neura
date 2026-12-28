@@ -1493,8 +1493,9 @@ public:
                             continue;
                         break;
                     case Op::ConcatText:
-                        // Loader checks each operand and the result as Text.
-                        if (detach && exit.arguments.size()>=2 &&
+                        // The result is a Text; a number among the operands
+                        // is no handle to adopt.
+                        if (detach && exit.arguments.size()>=2 && !nvr::concatenates_a_number(image_, exit) &&
                             exit.arguments.size()<=detail::ConcurrentObjectMarkProbe::max_concat_operands) continue;
                         break;
                     default: break;
@@ -5123,7 +5124,8 @@ private:
             // the *fresh* root visit; any root-set change rejects the cut.
             if (scalar_slots && proof.detached_enabled() && exit.kind==nvr::ExitKind::State &&
                 exit.operation==nvr::StateOp::ConcatText &&
-                exit.arguments.size()>=2 && exit.arguments.size()<=ObjectMark::max_concat_operands)
+                exit.arguments.size()>=2 && exit.arguments.size()<=ObjectMark::max_concat_operands &&
+                !nvr::concatenates_a_number(image_, exit))
                 to_soft_cut=true;
             // A single exact scalar overwrite can preserve this ticket.
             // Shape is only a precondition; the actual State handler must
@@ -22285,25 +22287,45 @@ private:
             // checked first, then one block of the final length is reserved
             // with the operands as roots, and only after any collection that
             // causes are the operands' bytes read and copied into place.
+            // A number is no root: its word could be any handle.
+            struct Room {
+                std::array<std::string_view, 8> parts;
+                std::array<std::uint64_t, 8> roots;
+                std::array<IntegerDigits, 8> digits;
+            } local;
+            std::vector<std::string_view> more_parts;
+            std::vector<std::uint64_t> more_roots;
+            std::vector<IntegerDigits> more_digits;
+            auto parts = std::span(local.parts).first(std::min(args.size(), local.parts.size()));
+            auto roots = std::span(local.roots).first(parts.size());
+            auto digits = std::span(local.digits).first(parts.size());
+            if (args.size() > local.parts.size()) {
+                more_parts.resize(args.size());
+                more_roots.resize(args.size());
+                more_digits.resize(args.size());
+                parts = more_parts;
+                roots = more_roots;
+                digits = more_digits;
+            }
+            const auto is_text = [&](std::size_t i) { return type(types[i].type).kind == nvr::TypeKind::Text; };
             std::uint64_t total = 0;
+            std::size_t texts = 0;
             for (std::size_t i = 0; i < args.size(); ++i) {
-                total += heap_.length(typed_entry(args[i], types[i].type));
+                if (is_text(i)) {
+                    total += heap_.length(typed_entry(args[i], types[i].type));
+                    roots[texts++] = args[i];
+                } else {
+                    const auto& number = type(types[i].type);
+                    parts[i] = integer_text(number.kind == nvr::TypeKind::Signed, number.width, args[i], digits[i]);
+                    total += parts[i].size();
+                }
                 if (total > max_text_bytes) fault(TrapKind::InvalidText, "text exceeds the int32 byte length limit");
             }
             if (heap_.last_handle() >= limits_.max_handles) fault(TrapKind::HandleLimit);
             const auto cells = Heap::text_cells(static_cast<std::size_t>(total));
-            ensure_heap_cells(cells, "allocation of ", args);
-            std::array<std::string_view, 8> local;
-            std::vector<std::string_view> extended;
-            std::span<std::string_view> parts;
-            if (args.size() <= local.size()) {
-                parts = std::span(local).first(args.size());
-            } else {
-                extended.resize(args.size());
-                parts = extended;
-            }
+            ensure_heap_cells(cells, "allocation of ", roots.first(texts));
             for (std::size_t i = 0; i < args.size(); ++i)
-                parts[i] = heap_.text(typed_entry(args[i], types[i].type));
+                if (is_text(i)) parts[i] = heap_.text(typed_entry(args[i], types[i].type));
             const auto result_type = image_.functions[frames_.back().function].frame_types[exit.result_slot];
             return insert_allocation(heap_.create_text_parts(result_type, static_cast<std::size_t>(total), parts), cells);
         }

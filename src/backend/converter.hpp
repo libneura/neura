@@ -40,6 +40,9 @@ struct ConversionOptions {
     bool debug_statements = false;
     // Re-prove non-nil receiver uses on this exact executable IR.
     bool elide_nil_checks = false;
+    // Join an integer's text into its string without building it (NVR 1.21),
+    // but not in the standard library's own code or for a format pattern.
+    bool join_numbers = false;
 };
 
 // What an image function implements.

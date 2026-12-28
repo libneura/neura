@@ -131,6 +131,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Changed
 
+- An integer's `to_string()` that is an operand of a string join is written straight into the joined string in an optimized build. The program allocates one text less for each, so its heap use and the point at which it reaches a heap limit change when it is rebuilt; its results do not. Such an image is NVR 1.21, which older runtimes refuse; a program without such a join keeps its image and version. An existing image runs as it did.
 - Recursion deeper than 256 calls stays in native code as deep as the machine stack allows (x86-64 Linux), and no longer returns to the runtime for every frame. Results, traps, steps and the frame limit are the same.
 - A call between native code no longer keeps a count of the calls in progress; the frame limit holds and traps at the same call as before.
 - An interpolated string with format specifications, and `Console.format`, `println` and its relatives, or `formatted` with a literal pattern, is written field by field without the general formatter when its widths and precisions are constants and its presentations are common ones, in an optimized build of a program without tasks. A line or a text with such a pattern takes fewer VM steps, and an image that needs the general formatter nowhere else does not contain it; one that needs it elsewhere is slightly larger. The text, the traps and the order of effects are the same. [`format-fields`](docs/IrOptimization.md#format-fields)

@@ -700,6 +700,40 @@ NEURA_TEST(conversion, source_map_is_optional) {
     check(program_label, "the program's own blocks are labeled computation.nra");
 }
 
+// ConversionOptions::join_numbers: a join the program writes takes the integer itself (NVR 1.21). One of a format
+// pattern or of the library keeps the integer's text, and in the debugger's build every join does.
+NEURA_TEST(conversion, only_the_programs_own_joins_take_integers) {
+    const auto directory = scratch_path("neura-conversion-tests");
+    fs::create_directories(directory);
+    const auto joined = [&](std::string_view statement, bool numbers, bool debug) {
+        const auto path = directory / "join-numbers.nra";
+        std::ofstream(path) << "import Std.Io.Console as console;\nimport Std.Program as program;\n\n"
+                               "export let Main = module : program.Entry (\n"
+                               "    export let main = func(args: string[]) -> program.ExitCode {\n"
+                               "        let n = args.length;\n        "
+                            << statement << "\n        return program.ExitCode.Ok;\n    };\n);\n";
+        auto program = lower_files({path});
+        backend::prepare_for_conversion(program, {});
+        backend::ConversionOptions options;
+        options.join_numbers = numbers;
+        options.debug_statements = debug;
+        const auto image = nvr::load(nvr::encode(backend::convert(program, options).image));
+        std::size_t count = 0;
+        for (const auto& function : image.functions)
+            for (const auto& block : function.blocks)
+                for (const auto& exit : block.exits) count += nvr::concatenates_a_number(image, exit);
+        check_equal(image.minor_version >= nvr::number_concat_minor_version, count != 0, "the version follows the joins");
+        return count;
+    };
+    const std::string_view own = "console.println(\"n\" + n.to_string());";
+    check_equal(joined(own, true, false), std::size_t{1}, "the program's join takes the integer");
+    check_equal(joined("console.println($\"n{n}\");", true, false), std::size_t{1}, "so does an interpolated string");
+    check_equal(joined(own, false, false), std::size_t{0}, "without the option it takes the text");
+    check_equal(joined(own, true, true), std::size_t{0}, "the debugger's build takes the text");
+    check_equal(joined("console.println(\"n{} {}\", n, 7);", true, false), std::size_t{0}, "a format pattern takes the text");
+    check_equal(joined("console.println(\"hello\");", true, false), std::size_t{0}, "the library's joins take the text");
+}
+
 // A payload enum is a run of value words: a uint32 tag, then its payload words pooled by type. Optional and Result
 // over a payload that needs no allocation allocate nothing, a function returns an enum's words, a word that the
 // variant does not use is zero, empty text or the nil collection, and the words carry the binding's name.

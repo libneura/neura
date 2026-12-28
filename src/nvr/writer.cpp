@@ -420,6 +420,10 @@ bool uses_class_hooks(const Image& image) {
 std::uint16_t required_minor_version(const Image& image) {
     for (const auto& function : image.functions)
         for (const auto& block : function.blocks)
+            if (std::ranges::any_of(block.exits, [&](const Exit& exit) { return concatenates_a_number(image, exit); }))
+                return number_concat_minor_version;
+    for (const auto& function : image.functions)
+        for (const auto& block : function.blocks)
             for (const auto& exit : block.exits)
                 if (exit.kind == ExitKind::Scheduler && exit.scheduler == SchedulerOp::ScopeEnter &&
                     !exit.arguments.empty())

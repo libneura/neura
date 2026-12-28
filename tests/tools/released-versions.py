@@ -33,7 +33,7 @@ HOSTS = [argument for argument in OPTIONAL if argument != '--native']
 SERVER_HOST = Path(HOSTS[0]).resolve() if HOSTS else None
 
 NIR_RELEASED = set(range(0, 16)) | {24, 25}
-NVR_RELEASED = set(range(0, 10)) | {18, 19}
+NVR_RELEASED = set(range(0, 10)) | {18, 19, 21}
 NIR_UNRELEASED = range(16, 24)
 NVR_UNRELEASED = range(10, 18)
 NIR_REFUSAL = 'NeuraIR format 1.{} was written by a development build of Neura 0.3.1 and is not supported; ' \
@@ -187,7 +187,8 @@ with tempfile.TemporaryDirectory() as scratch:
 
     # Only examples/comptime/comptime.nra and examples/apps/typed-routes.nra need
     # the additional NeuraIR revisions.
-    # All examples retain released NVR versions.
+    # All examples retain released NVR versions, or 1.21 when they join an
+    # integer into a string themselves (docs/runtime/NVR.md, Version 1.21).
     examples = sorted((ROOT / 'examples').rglob('*.nra'))
     written_examples = 0
     for source in examples:

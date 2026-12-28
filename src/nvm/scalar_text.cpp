@@ -210,6 +210,20 @@ std::string float_text(const nvr::Type& type, std::uint64_t bits) {
 
 } // namespace
 
+std::string_view integer_text(bool is_signed, unsigned width, std::uint64_t bits, IntegerDigits& digits) {
+    const auto mask = width >= 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << width) - 1;
+    auto magnitude = bits & mask;
+    const bool negative = is_signed && ((magnitude >> (width - 1)) & 1U) != 0;
+    if (negative) magnitude = (std::uint64_t{0} - magnitude) & mask;
+    auto* first = digits.data() + digits.size();
+    do {
+        *--first = static_cast<char>('0' + magnitude % 10);
+        magnitude /= 10;
+    } while (magnitude != 0);
+    if (negative) *--first = '-';
+    return {first, static_cast<std::size_t>(digits.data() + digits.size() - first)};
+}
+
 std::string scalar_text(const nvr::Type& type, std::uint64_t bits) {
     switch (type.kind) {
     case nvr::TypeKind::Bool:

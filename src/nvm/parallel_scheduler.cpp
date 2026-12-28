@@ -1832,12 +1832,16 @@ struct ParallelScheduler::Impl {
         case nvr::StateOp::ConcatText: {
             std::vector<std::string> parts(args.size());
             std::size_t total = 0;
-            std::uint32_t text_type = 0;
+            const std::uint32_t text_type = image_.functions[task.frame_stack.current().function].frame_types[exit.result_slot];
             {
                 std::lock_guard<std::mutex> hlock(heap_mutex_);
                 for (std::size_t i = 0; i < args.size(); ++i) {
+                    if (const auto& operand = image_.types[exit.arguments[i].type]; operand.kind != nvr::TypeKind::Text) {
+                        parts[i] = scalar_text(operand, args[i]);
+                        total += parts[i].size();
+                        continue;
+                    }
                     const auto ref = resolve_object_ref_locked(args[i], "concat-text");
-                    if (i == 0) text_type = heap_.type(ref);
                     const auto sv = heap_.text(ref);
                     parts[i].assign(sv);
                     total += sv.size();

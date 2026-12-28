@@ -4165,30 +4165,128 @@ private:
         a_.mov(S64, d, h);
     }
 
+    // Operands may be integers with a magnitude below 2^32: their digits are
+    // written from the last, so the whole is, operand by operand.
     void concat_text(const mir::InstAllocation& ia, const Step& step, Gpr d, Label miss) {
         const Gpr e{ia.temps_gpr.at(0)}, s{ia.temps_gpr.at(1)}, n{ia.temps_gpr.at(2)};
         const Gpr h{ia.temps_gpr.at(3)}, page{ia.temps_gpr.at(4)}, w{ia.temps_gpr.at(5)};
-        // At most four lengths, each of a text: the sum does not wrap.
+        const auto code = [&](std::uint32_t i) { return t3::concat_number(step.imm >> 40, i); };
+        const auto load_int = [&](Gpr to, std::uint32_t i) {
+            load(to, ia.uses[i]);
+            const auto c = code(i);
+            if ((c & 3U) >= 2) return;
+            const auto from = (c & 3U) == 0 ? S8 : S16;
+            if ((c & 8U) != 0) a_.movsx(S32, to, from, to);
+            else a_.movzx(S32, to, from, to);
+        };
+        const auto magnitude = [&](std::uint32_t i) {
+            const auto size = (code(i) & 3U) == 3 ? S64 : S32;
+            load_int(s, i);
+            if ((code(i) & 8U) != 0) {
+                const auto positive = a_.label();
+                a_.test(size, s, s);
+                a_.jcc(Cond::ns, positive);
+                a_.neg(size, s);
+                a_.bind(positive);
+            }
+            if (size == S32) a_.mov(S32, s, s);
+        };
         a_.alu(Alu::xor_, S32, n, n);
         for (std::uint32_t i = 0; i < step.arguments; ++i) {
-            load(s, ia.uses[i]);
-            find_text(s, miss);
-            a_.alu(Alu::add, S64, n, Mem::at(s, static_cast<std::int32_t>(H::length_offset())));
+            if (code(i) == 0) {
+                load(s, ia.uses[i]);
+                find_text(s, miss);
+                a_.alu(Alu::add, S64, n, Mem::at(s, static_cast<std::int32_t>(H::length_offset())));
+                continue;
+            }
+            const bool wide = (code(i) & 3U) == 3;
+            magnitude(i);
+            if (wide) {
+                a_.mov(S64, w, s);
+                a_.shift(Shift::shr, S64, w, Imm8{32});
+                a_.jcc(Cond::ne, miss);
+            }
+            a_.alu(Alu::add, S64, n, Imm32{10});
+            a_.alu(Alu::xor_, S32, w, w);
+            const std::uint64_t limit = (code(i) & 3U) == 0 ? 100 : (code(i) & 3U) == 1 ? 10'000 : 1'000'000'000;
+            std::uint32_t skipped = 9;
+            for (std::uint64_t power = 10; power <= limit; power *= 10, --skipped) {
+                a_.alu(Alu::cmp, S32, s, imm32(power));
+                a_.alu(Alu::adc, S32, w, Imm32{0});
+            }
+            if (skipped != 0) a_.alu(Alu::add, S32, w, imm32(skipped));
+            a_.alu(Alu::sub, S64, n, w);
+            if ((code(i) & 8U) != 0) {
+                load_int(w, i);
+                const auto size = wide ? S64 : S32;
+                a_.shift(Shift::shr, size, w, Imm8{static_cast<std::uint8_t>(wide ? 63 : 31)});
+                a_.alu(Alu::add, S64, n, w);
+            }
         }
         allocate_text(step, e, n, h, page, w, miss);
         count_text(n, page, w);
-        for (std::uint32_t i = 0; i < step.arguments; ++i) {
-            const auto empty = a_.label();
-            load(s, ia.uses[i]);
-            a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::flat_handles));
-            a_.mov(S64, s, Mem::at(scratch, s, 8, 0));
-            a_.mov(S64, w, Mem::at(s, static_cast<std::int32_t>(H::length_offset())));
-            a_.test(S64, w, w);
-            a_.jcc(Cond::e, empty);
-            a_.mov(S64, s, Mem::at(s, static_cast<std::int32_t>(H::data_offset())));
-            copy_bytes(e, s, w);
-            a_.alu(Alu::add, S64, e, w);
-            a_.bind(empty);
+        // e: the end of what is left to write.
+        a_.alu(Alu::add, S64, e, n);
+        for (std::uint32_t i = step.arguments; i-- != 0;) {
+            if (code(i) == 0) {
+                const auto empty = a_.label();
+                load(s, ia.uses[i]);
+                a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::flat_handles));
+                a_.mov(S64, s, Mem::at(scratch, s, 8, 0));
+                a_.mov(S64, w, Mem::at(s, static_cast<std::int32_t>(H::length_offset())));
+                a_.test(S64, w, w);
+                a_.jcc(Cond::e, empty);
+                a_.mov(S64, s, Mem::at(s, static_cast<std::int32_t>(H::data_offset())));
+                a_.alu(Alu::sub, S64, e, w);
+                copy_bytes(e, s, w);
+                a_.bind(empty);
+                continue;
+            }
+            magnitude(i);
+            const auto two = [&](Gpr r) {
+                a_.imul(S32, scratch, r, Imm32{103});
+                a_.shift(Shift::shr, S32, scratch, Imm8{10});
+                a_.imul(S32, scratch, scratch, Imm32{-2559});
+                a_.shift(Shift::shl, S32, r, Imm8{8});
+                a_.lea(S32, r, Mem::at(r, scratch, 1, 0x3030));
+                a_.alu(Alu::sub, S64, e, Imm32{2});
+                a_.mov(S16, Mem::at(e), r);
+            };
+            const auto more = a_.label();
+            const auto last = a_.label();
+            const auto one = a_.label();
+            const auto written = a_.label();
+            a_.bind(more);
+            a_.alu(Alu::cmp, S32, s, Imm32{100});
+            a_.jcc(Cond::b, last);
+            a_.mov_constant(scratch, 0x51EB851FU);
+            a_.mov(S64, w, s);
+            a_.imul(S64, w, scratch);
+            a_.shift(Shift::shr, S64, w, Imm8{37});
+            a_.imul(S32, scratch, w, Imm32{100});
+            a_.alu(Alu::sub, S32, s, scratch);
+            two(s);
+            a_.mov(S32, s, w);
+            a_.jmp(more);
+            a_.bind(last);
+            a_.alu(Alu::cmp, S32, s, Imm32{10});
+            a_.jcc(Cond::b, one);
+            two(s);
+            a_.jmp(written);
+            a_.bind(one);
+            a_.alu(Alu::add, S32, s, Imm32{'0'});
+            a_.alu(Alu::sub, S64, e, Imm32{1});
+            a_.mov(S8, Mem::at(e), s);
+            a_.bind(written);
+            if ((code(i) & 8U) != 0) {
+                const auto positive = a_.label();
+                load_int(w, i);
+                a_.test((code(i) & 3U) == 3 ? S64 : S32, w, w);
+                a_.jcc(Cond::ns, positive);
+                a_.alu(Alu::sub, S64, e, Imm32{1});
+                a_.mov(S8, Mem::at(e), Imm32{'-'});
+                a_.bind(positive);
+            }
         }
         a_.mov(S64, d, h);
     }

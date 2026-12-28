@@ -784,6 +784,10 @@ nvr::Image assemble(std::string_view text) {
                 in.keyword("immediate");
                 exit.immediate = in.index("immediate");
                 arguments();
+                if (image.minor_version < nvr::number_concat_minor_version && nvr::concatenates_a_number(image, exit)) {
+                    in.error("a number in concat-text requires NVR 1." +
+                             std::to_string(nvr::number_concat_minor_version));
+                }
                 if (exit.receiver_non_nil) {
                     if (exit.arguments.empty()) in.error("non-nil-receiver requires an object receiver");
                     receiver_hint_types.emplace_back(number, exit.arguments.front().type);

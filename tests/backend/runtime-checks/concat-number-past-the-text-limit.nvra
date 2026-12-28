@@ -1,0 +1,69 @@
+; expect: 132 text exceeds the int32 byte length limit
+; concat-text whose texts total exactly 2^31 - 1 bytes (every power of two
+; below 2^24, then 127 texts of 2^24) and whose last operand, a one-digit
+; integer, exceeds the limit by one. The digits count like any bytes, before
+; anything is allocated.
+nvr 1.21 profile 1
+entry 0
+
+type 0 text
+type 1 array 0
+type 2 signed 32
+constant 0 type 2 bytes 00000000
+constant 1 type 0 bytes 78 ; "x"
+
+graph 0 inputs 0 outputs [ ]
+
+function 0 parameters 1 result 2 frame [ 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ constant:0:1 constant:0:1 ] result 1 resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 2 resume 2 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:2 slot:0:2 ] result 3 resume 3 assign [ ]
+  block 3 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:3 slot:0:3 ] result 4 resume 4 assign [ ]
+  block 4 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:4 slot:0:4 ] result 5 resume 5 assign [ ]
+  block 5 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:5 slot:0:5 ] result 6 resume 6 assign [ ]
+  block 6 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:6 slot:0:6 ] result 7 resume 7 assign [ ]
+  block 7 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:7 slot:0:7 ] result 8 resume 8 assign [ ]
+  block 8 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:8 slot:0:8 ] result 9 resume 9 assign [ ]
+  block 9 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:9 slot:0:9 ] result 10 resume 10 assign [ ]
+  block 10 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:10 slot:0:10 ] result 11 resume 11 assign [ ]
+  block 11 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:11 slot:0:11 ] result 12 resume 12 assign [ ]
+  block 12 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:12 slot:0:12 ] result 13 resume 13 assign [ ]
+  block 13 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:13 slot:0:13 ] result 14 resume 14 assign [ ]
+  block 14 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:14 slot:0:14 ] result 15 resume 15 assign [ ]
+  block 15 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:15 slot:0:15 ] result 16 resume 16 assign [ ]
+  block 16 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:16 slot:0:16 ] result 17 resume 17 assign [ ]
+  block 17 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:17 slot:0:17 ] result 18 resume 18 assign [ ]
+  block 18 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:18 slot:0:18 ] result 19 resume 19 assign [ ]
+  block 19 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:19 slot:0:19 ] result 20 resume 20 assign [ ]
+  block 20 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:20 slot:0:20 ] result 21 resume 21 assign [ ]
+  block 21 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:21 slot:0:21 ] result 22 resume 22 assign [ ]
+  block 22 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:22 slot:0:22 ] result 23 resume 23 assign [ ]
+  block 23 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:23 slot:0:23 ] result 24 resume 24 assign [ ]
+  block 24 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ constant:0:1 slot:0:1 slot:0:2 slot:0:3 slot:0:4 slot:0:5 slot:0:6 slot:0:7 slot:0:8 slot:0:9 slot:0:10 slot:0:11 slot:0:12 slot:0:13 slot:0:14 slot:0:15 slot:0:16 slot:0:17 slot:0:18 slot:0:19 slot:0:20 slot:0:21 slot:0:22 slot:0:23 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 slot:0:24 constant:2:0 ] result 25 resume 25 assign [ ]
+  block 25 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:0 ] assign [ ]

@@ -287,6 +287,10 @@ inline constexpr std::string_view task_closure = "$task_closure";
 inline constexpr std::string_view region_reference = "$region_reference";
 inline constexpr std::string_view static_reference = "$static_reference";
 
+// The text of a ValueText that writes a field of a format pattern
+// (format_fields): the program did not write the join that takes it.
+inline constexpr std::string_view format_field_text = "field";
+
 struct IrNode {
     IrOp op;
     IrType type;

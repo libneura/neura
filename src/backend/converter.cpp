@@ -390,6 +390,11 @@ public:
         : program_(program), options_(options), value_layouts_(program),
           retained_arrays_(retained_view_arrays(program)) {
         if (options.elide_nil_checks) nil_proof_.emplace(program);
+        if (options.join_numbers) {
+            for (const auto& item : program.symbols) {
+                if (item.kind == SymbolKind::File && !item.library_path.empty()) library_files_.insert(item.name);
+            }
+        }
     }
 
     Conversion run();
@@ -543,6 +548,13 @@ public:
     }
     bool lift_hints() const { return options_.lift_hints; }
     bool debug_statements() const { return options_.debug_statements; }
+    // Whether a join at `span` takes integers (ConversionOptions::join_numbers).
+    // The standard library's own joins never do, nor those the optimizer
+    // makes of a format pattern, so that a program that joins no integer
+    // itself keeps its image and the version it had.
+    bool joins_numbers(const Span& span) const {
+        return options_.join_numbers && !options_.debug_statements && !library_files_.contains(span.file);
+    }
     void add_hint(std::uint32_t function, std::uint32_t block, lift::LiftedForm form) {
         hints_[{function, block}] = std::move(form);
     }
@@ -629,6 +641,7 @@ private:
     std::map<std::pair<std::string, std::uint32_t>, std::uint32_t> kernels_;
     std::map<FunctionOrigin, std::uint32_t> functions_;
     std::vector<FunctionOrigin> origins_;
+    std::set<std::string, std::less<>> library_files_;
     std::size_t next_function_ = 0;
     std::vector<std::vector<std::optional<Span>>> spans_;
     std::vector<std::vector<std::uint32_t>> placeholders_;
@@ -3916,7 +3929,19 @@ Operand FunctionCompiler::expression(const IrNode& node) {
     case IrOp::ConcatText: {
         // A string chain (docs/design/Expressions030.md): the operands in
         // written order, then one NVR 1.9 concat-text.
-        auto arguments = sequence(node.operands);
+        // The text of an integer that only the join uses is not built: the
+        // operation takes the integer (NVR 1.21).
+        const auto number = [&](const IrNode& operand) {
+            return operand.op == IrOp::ValueText && operand.text != format_field_text && operand.operands.size() == 1 &&
+                   operand.operands.front().type.kind == TypeKind::Integer;
+        };
+        if (!c_.joins_numbers(node.span) || std::ranges::none_of(node.operands, number)) {
+            return state(nvr::StateOp::ConcatText, 0, sequence(node.operands), c_.type_of(node.type, node.span),
+                         node.span);
+        }
+        std::vector<IrNode> parts;
+        for (const auto& operand : node.operands) parts.push_back(number(operand) ? operand.operands.front() : operand);
+        auto arguments = sequence(parts);
         return state(nvr::StateOp::ConcatText, 0, std::move(arguments), c_.type_of(node.type, node.span), node.span);
     }
     case IrOp::TextEqual: {
@@ -5868,6 +5893,7 @@ Conversion build(IrProgram program, const BuildOptions& options) {
     conversion.lift_hints = options.lift_hints;
     conversion.debug_statements = options.debug_statements;
     conversion.elide_nil_checks = options.optimize && options.elide_nil_checks;
+    conversion.join_numbers = options.optimize;
     return convert(program, conversion);
 }
 

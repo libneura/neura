@@ -2176,6 +2176,48 @@ export let Main = module : program.Entry (
                     "result slot must have type text");
 }
 
+// Text concatenation, 1.21: an integer may be an argument. The writer selects
+// 1.21 only then, and an older header refuses it.
+NEURA_TEST(format, a_number_in_concat_text_needs_version_1_21) {
+    const auto path = scratch_path("neura-format-tests") / "concat-number.nra";
+    fs::create_directories(path.parent_path());
+    std::ofstream(path) << R"(import Std.Program as program;
+
+const join = func(a: string, b: int16, c: uint64) -> string => a + b.to_string() + c.to_string();
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        if (join("a", -32768, 18446744073709551615) != "a-3276818446744073709551615") { return program.ExitCode.Failure; }
+        return program.ExitCode.Ok;
+    };
+);
+)";
+    const auto image = build_program({path});
+    check_equal(image.minor_version, std::uint16_t{21}, "a joined number declares 1.21");
+    const auto numbers = [](const nvr::Image& of) {
+        std::size_t count = 0;
+        for (const auto& function : of.functions)
+            for (const auto& block : function.blocks)
+                for (const auto& exit : block.exits) count += nvr::concatenates_a_number(of, exit);
+        return count;
+    };
+    check_equal(numbers(image), std::size_t{1}, "one concat-text takes numbers");
+    const auto bytes = nvr::encode(image);
+    check(nvr::encode(nvr::load(bytes)) == bytes, "an image with a joined number round trips");
+    auto declared_old = image;
+    declared_old.minor_version = 20;
+    check(nvr::encode(declared_old) == bytes, "a declared 1.20 image with a joined number is written as 1.21");
+    auto old_header = bytes;
+    old_header[6] = 20;
+    expect_rejected(old_header, Kind::Malformed, "uses NVR 1.21 features but declares 1.20");
+    const auto run = run_captured(nvr::load(bytes));
+    check(run.result.completed && run.result.status == 0, describe_trap(run.result, image));
+    // An unoptimized build keeps the text and the version it had.
+    const auto kept = build_program({path}, {}, false);
+    check_equal(numbers(kept), std::size_t{0}, "no number is joined");
+    check_equal(kept.minor_version, std::uint16_t{9}, "the version stays 1.9");
+}
+
 NEURA_TEST(format, append_run_needs_version_1_10_and_keeps_loop_accounting) {
     const auto path = scratch_path("neura-format-tests") / "append-run.nra";
     fs::create_directories(path.parent_path());

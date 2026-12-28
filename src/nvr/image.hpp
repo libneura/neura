@@ -20,7 +20,7 @@ inline constexpr std::uint32_t absent = 0xffffffffU;
 inline constexpr std::uint16_t major_version = 1;
 // The highest minor version of major version 1 that this code reads and
 // writes.
-inline constexpr std::uint16_t minor_version = 20;
+inline constexpr std::uint16_t minor_version = 21;
 // The last minor version Neura 0.3.0 released. Neura 0.3.1 added 1.10 to
 // 1.18 one feature at a time and released only 1.18: the definitions of
 // 1.10 to 1.17 changed while 0.3.1 was developed, and only its development
@@ -31,6 +31,9 @@ inline constexpr std::uint16_t step_limits_minor_version = 19;
 // The minor version in which scope-enter may carry a step budget operand
 // (docs/runtime/NVR.md, "Scheduler operations"): an endpoint's .MaxSteps.
 inline constexpr std::uint16_t scope_budget_minor_version = 20;
+// The minor version in which ConcatText also takes integers, each as its
+// decimal text (docs/runtime/NVR.md, "Text concatenation").
+inline constexpr std::uint16_t number_concat_minor_version = 21;
 
 // Whether the loader accepts an image of `minor`: a minor that 0.3.0
 // released, or one since 1.18. An image of 1.10 to 1.17 is refused at its
@@ -269,7 +272,8 @@ enum class StateOp : std::uint8_t {
     HookEnter = 33, HookLeave = 34,
     // NVR 1.9 (concat_minor_version). ConcatText(text, text, ...) is the
     // text of its two or more text arguments in order, built with one
-    // allocation of the total length; immediate zero.
+    // allocation of the total length; immediate zero. Since NVR 1.21 an
+    // argument may be an integer, which stands for its decimal text.
     ConcatText = 35,
     // NVR 1.10. Keeps the ordinary append continuation, replacing the
     // current loop index with the last index appended by the run.
@@ -534,6 +538,14 @@ std::uint16_t written_minor_version(const Image& image);
 // Whether the image holds a class hook operation or an extended reference
 // state form, which only images before no_hooks_minor_version may.
 bool uses_class_hooks(const Image& image);
+// Whether `exit` is a concat-text with a number among its arguments (NVR 1.21).
+inline bool concatenates_a_number(const Image& image, const Exit& exit) {
+    if (exit.kind != ExitKind::State || exit.operation != StateOp::ConcatText) return false;
+    for (const auto& argument : exit.arguments) {
+        if (argument.type < image.types.size() && image.types[argument.type].kind != TypeKind::Text) return true;
+    }
+    return false;
+}
 // Whether `exit` is a select with a Request arm (NVR 1.14).
 bool selects_a_request(const Image& image, const Exit& exit);
 

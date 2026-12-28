@@ -42,7 +42,12 @@ export let Main = module : program.Entry (
             let a = spawn read_cells(1099511627776, index);
             let b = spawn read_cells(4, index);
             let c = spawn read_cells(5, index);
-            console.print_line(a.join().to_string() + " " + b.join().to_string() + " " + c.join().to_string());
+            // The texts are named before they are joined. A join that took the numbers would make this an NVR 1.21
+            // image, and verify_nested_hooks in live-read.cpp adds the class hooks of images before 1.16 to it.
+            let first = a.join().to_string();
+            let second = b.join().to_string();
+            let third = c.join().to_string();
+            console.print_line(first + " " + second + " " + third);
         }
         return program.ExitCode.Ok;
     };

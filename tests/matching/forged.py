@@ -328,7 +328,9 @@ def forge_classes(neura: str, directory: Path) -> tuple[int, list[str]]:
 # the last arm reads its binding `b`, which no test stored, and the run
 # traps on the uninitialized slot at that read, the same in every mode.
 ARM_INDEX_TRAP = "read of an uninitialized frame slot"
-ARM_INDEX_AT = "general.nra:10:21"
+# An optimized build's join takes `b` itself, so the read is at the join; an
+# unoptimized one reads it for its to_string() first.
+ARM_INDEX_AT = {"optimized": "general.nra:10:15", "unoptimized": "general.nra:10:21"}
 
 
 def forge_arm_index(neura: str, directory: Path) -> tuple[int, list[str]]:
@@ -357,7 +359,8 @@ def forge_arm_index(neura: str, directory: Path) -> tuple[int, list[str]]:
             if ARM_INDEX_TRAP not in first.stderr:
                 return 0, []
             reason = first.stderr.strip().rsplit(": ", 3)[-3:]
-            if ARM_INDEX_AT not in first.stderr or first.stdout or first.returncode == 0:
+            at = ARM_INDEX_AT["unoptimized" if flags else "optimized"]
+            if not first.stderr.rstrip().endswith(at) or first.stdout or first.returncode == 0:
                 problems.append(f"arm-index offset {offset} {flags}: exited {first.returncode}, "
                                 f"printed {first.stdout!r}: {first.stderr[-300:]}")
             for mode in MODES:

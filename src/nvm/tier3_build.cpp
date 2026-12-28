@@ -2001,7 +2001,18 @@ private:
                 }
             } else if (exit.operation == nvr::StateOp::ConcatText && arguments.size() >= 2 &&
                        arguments.size() <= 16 && exit.result_slot != none && exit.result_slot < fn_types.size()) {
-                fast_spec = pack(FastOpKind::ConcatText, fn_types[exit.result_slot]);
+                std::uint64_t extra = 0;
+                bool fits = true;
+                for (std::uint32_t i = 0; i < exit.arguments.size(); ++i) {
+                    const auto& operand = image_.types[exit.arguments[i].type];
+                    if (operand.kind == nvr::TypeKind::Text) continue;
+                    fits = fits && i < concat_number_operands;
+                    if (!fits) break;
+                    const auto code = (operand.kind == nvr::TypeKind::Signed ? 8U : 4U) |
+                                      static_cast<unsigned>(std::countr_zero(operand.width / 8U));
+                    extra |= std::uint64_t{code} << (4 * i);
+                }
+                if (fits) fast_spec = pack(FastOpKind::ConcatText, fn_types[exit.result_slot], extra);
             } else if (exit.operation == nvr::StateOp::AllocateCollection && arguments.empty() &&
                        exit.immediate < image_.types.size()) {
                 // Aggregate elements too: an empty collection's entry says

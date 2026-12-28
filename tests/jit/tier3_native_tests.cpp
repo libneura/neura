@@ -909,6 +909,8 @@ NEURA_TEST(jit, tier_3_constructor_flags_span_the_header_and_the_first_extra_wor
     if (!native_runs()) return;
     using H = nvm::Heap;
     constexpr std::uint32_t fields = 31;
+    // The second order folds a flag of the extra word with those of the header.
+    for (const auto& order : {std::array{0U, 15U, 16U, 30U}, std::array{30U, 0U, 15U, 16U}}) {
     Builder b(1);
     const auto counter = b.value(0, t3::Op::EntryCounter, 64);
     const auto zero = b.value(0, t3::Op::Const, 64, 0);
@@ -935,7 +937,7 @@ NEURA_TEST(jit, tier_3_constructor_flags_span_the_header_and_the_first_extra_wor
     lookup.operands[0] = handle;
     lookup.state = make.state;
     const auto object = b.add(1, lookup);
-    for (auto i : {0U, 15U, 16U, 30U}) {
+    for (const auto i : order) {
         t3::Inst store;
         store.op = t3::Op::StoreField;
         store.flags = t3::Effect;
@@ -978,6 +980,7 @@ NEURA_TEST(jit, tier_3_constructor_flags_span_the_header_and_the_first_extra_wor
             check(heap.initialized(made, i) == set, "only constructor stores set flags");
             check(heap.field(made, i) == (i == 16 ? 42U : 0U), "the flag words and fields do not overlap");
         }
+    }
     }
 }
 
@@ -1284,6 +1287,51 @@ std::uint64_t entry_of(const nvm::Heap& heap, std::uint64_t handle) {
     std::memcpy(&entry, page + H::page_entries_offset(), sizeof(entry));
     std::memcpy(&entry, reinterpret_cast<const unsigned char*>(entry) + handle * sizeof(entry), sizeof(entry));
     return entry;
+}
+
+// The check of a field tests that field's flag, on both sides of each byte of
+// the header's two and of the words after them: with every other field set it
+// fails, and with no other field set it passes. No program reads a field that
+// has no value, so only objects made here show a check of the wrong flag.
+NEURA_TEST(jit, tier_3_a_field_check_tests_its_own_flag) {
+    if (!native_runs()) return;
+    using H = nvm::Heap;
+    constexpr std::uint32_t fields = 90;
+    for (const auto field : {0U, 7U, 8U, 15U, 16U, 23U, 24U, 31U, 32U, 47U, 48U, 79U, 80U, 89U}) {
+        Builder b(1);
+        const auto object = b.value(0, t3::Op::EntryLoad, 64, 0);
+        b.f.insts[object].type = b.f.slot_types[0] = {t3::Type::Ptr, 0};
+        const auto counter = b.value(0, t3::Op::EntryCounter, 64);
+        t3::Inst jump;
+        jump.op = t3::Op::Jump;
+        b.add(0, jump);
+        t3::Inst check_init;
+        check_init.op = t3::Op::CheckInit;
+        check_init.flags = t3::Checked;
+        check_init.imm = field;
+        check_init.operands[0] = object;
+        check_init.state = b.state(counter, 0);
+        b.add(1, check_init);
+        t3::Inst leave;
+        leave.op = t3::Op::Leave;
+        leave.operands[0] = counter;
+        leave.imm = 9;
+        b.add(1, leave);
+        const auto compiled = compile(std::move(b.f));
+        check(compiled.program != nullptr, "the check compiles: " + compiled.failure);
+        for (const bool alone : {false, true}) {
+            H heap;
+            const auto handle = heap.create_object(7, fields);
+            for (unsigned i = 0; i < fields; ++i) {
+                if ((i == field) == alone) heap.set_field(heap.find(handle), i, ~std::uint64_t{0});
+            }
+            t3::Context context;
+            const auto result = run_with_context(context, *compiled.program, {entry_of(heap, handle)});
+            const auto label = "field " + std::to_string(field) + (alone ? " set alone" : " unset alone");
+            check((result.left_at == 9) == alone, label + ": the check passes only for a set field");
+            check((result.deopt_state == t3::none) == alone, label + ": the check fails only for an unset field");
+        }
+    }
 }
 
 // A text made inline and the turns of a copy loop made at once count their

@@ -86,6 +86,16 @@ let Tier3Floats = module:program.Entry (
             for (let i = 0; i < values.length; i = i + 1) {
                 last x = values[i];
                 console.println("twice {:x} {:x}", (2.0 * x).to_bits(), (x * 2.0).to_bits());
+                // Each right operand here has one use. The next loop
+                // keeps b alive across several operations instead.
+                for (let k = 0; k + 3 < values.length; k = k + 1) {
+                    let sum = x + values[k];
+                    let difference = x - values[k + 1];
+                    let product = x * values[k + 2];
+                    let quotient = x / values[k + 3];
+                    console.println("elements {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
+                                    product.to_bits(), quotient.to_bits());
+                }
                 for (let j = 0; j < values.length; j = j + 1) {
                     let a = values[i];
                     let b = values[j];
@@ -140,6 +150,16 @@ let Tier3Floats = module:program.Entry (
         }
     };
 
+    // A loop with no calls or writes can keep the four-byte storage
+    // check outside the loop and read each operand in its numeric lane.
+    let accumulate_single = func(values: List<float32>, start: float32) -> float32 {
+        let total = start;
+        for (let i = 0; i < values.length; i = i + 1) {
+            total = total + values[i];
+        }
+        return total;
+    };
+
     // Every binary32 operation on every pair of values, and the conversions
     // both ways.
     let narrow = func(rounds: int32) {
@@ -153,7 +173,16 @@ let Tier3Floats = module:program.Entry (
             for (let i = 0; i < values.length; i = i + 1) {
                 last x = values[i];
                 last two = 2.0 as float32;
+                console.println("sum {:x}", accumulate_single(values, x).to_bits());
                 console.println("twice {:x} {:x}", (two * x).to_bits(), (x * two).to_bits());
+                for (let k = 0; k + 3 < values.length; k = k + 1) {
+                    let sum = x + values[k];
+                    let difference = x - values[k + 1];
+                    let product = x * values[k + 2];
+                    let quotient = x / values[k + 3];
+                    console.println("elements {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
+                                    product.to_bits(), quotient.to_bits());
+                }
                 for (let j = 0; j < values.length; j = j + 1) {
                     let a = values[i];
                     let b = values[j];

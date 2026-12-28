@@ -1097,6 +1097,24 @@ private:
         return std::nullopt;
     }
 
+    // A binary32 read from four-byte storage clears the high bits in
+    // XMM. A mask on its way to another XMM operand would copy it into
+    // a general register and back. A widened list must keep that mask.
+    void fold_float_mask(std::uint32_t id) {
+        const auto& mask = f_.insts[id];
+        if (mask.imm != 32 || canon(id) != id || uses_[id] != 1 || user_[id] == t3::none) return;
+        const auto& use = f_.insts[user_[id]];
+        if (use.op != Op::Lift || use.lifted.format != lift::FloatType::Binary32) return;
+        const auto shape = lift_shape(use.lifted, Step{});
+        if (!(shape.a_xmm && use.operands[0] == id) && !(shape.b_xmm && use.operands[1] == id)) return;
+        const auto source = canon(mask.operands[0]);
+        const auto& load = f_.insts[source];
+        if (load.op == Op::LoadElement && load.type.type == t3::Type::F32 && load.imm == 4 &&
+            known(load.operands[2]) && known_value(load.operands[2]) == 4) {
+            canon_[id] = source;
+        }
+    }
+
     // Compares whose only use is the branch that ends their block, and the
     // constants that some operand needs in a register.
     void decide_constants() {
@@ -1121,6 +1139,7 @@ private:
                 }
             }
             for (const auto id : insts) {
+                if (f_.insts[id].op == Op::Mask) fold_float_mask(id);
                 if (const auto r = match_rotate(f_.insts[id])) {
                     if (uses_[r->a] == 1 && block_of_[r->a] == b) fused_[r->a] = 1;
                     if (uses_[r->b] == 1 && block_of_[r->b] == b) fused_[r->b] = 1;

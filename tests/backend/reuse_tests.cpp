@@ -263,6 +263,44 @@ NEURA_TEST(reuse, the_last_step_of_a_reused_run_returns_this_requests_status) {
     }
 }
 
+// Requests that need large buffers, a second chunk of a class, a second page
+// of handles or long texts, before and after ones that need none of them, and
+// cut short: each runs as on a new state.
+NEURA_TEST(reuse, storage_of_a_request_is_gone_for_the_next) {
+    Service service(environment, "storage.nra");
+    const std::string letters = "qweycCptTvx";
+    for (const std::uint8_t level : {0, 1, 2}) {
+        // Every pair on the tier that allocates in native code.
+        for (const char first : level == 2 ? letters : std::string()) {
+            for (const char second : letters) {
+                nvm::ReusableRunner runner;
+                service.check_request("q", runner, "none", level);
+                service.check_request(std::string{first}, runner, "q", level);
+                service.check_request(std::string{second, 'v'}, runner, std::string{first}, level);
+                service.check_request("qev", runner, std::string{first, ',', second}, level);
+            }
+        }
+        std::mt19937 random(level + 26);
+        nvm::ReusableRunner runner;
+        std::string before = "none";
+        for (int request = 0; request < 150; ++request) {
+            std::string line;
+            for (auto length = 1 + random() % 4; length > 0; --length) line += letters[random() % letters.size()];
+            service.interruption = {};
+            switch (random() % 12) {
+            case 0: service.interruption.max_steps = 100 + random() % 5000; break;
+            case 1: service.interruption.cancel_at = 1 + random() % 4; break;
+            case 2: service.interruption.throw_at = 1 + random() % 4; break;
+            case 3: service.interruption.deadline = random() % 4 == 0; break;
+            default: break;
+            }
+            service.check_request(line, runner, before, level);
+            before = line;
+        }
+        service.interruption = {};
+    }
+}
+
 // The arrays of static initializers join the static region while a request
 // runs. The next request makes its own: one that is left from before would
 // take whatever the next request has at its handle for a static array.

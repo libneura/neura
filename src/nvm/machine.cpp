@@ -23111,11 +23111,11 @@ private:
         std::vector<tier3::LoopSite> sites;
         std::size_t compiled_sites = 0;
         // Tier 2 keeps retired regions alive for callers that resume them.
-        // Keep one checked build per region for the current exclusion set.
+        // The cache's checked code of each for the current exclusion set.
         // With deferred proofs off, Tier 2 forms one region plus at most four
         // refreshes. With deferred proofs on, its block count bounds refreshes.
         // No shipped preset enables both deferred proofs and Tier 3.
-        std::map<const tier2::Region*, std::unique_ptr<tier3::Program>> versions;
+        std::map<const tier2::Region*, const tier3::Program*> versions;
     };
     std::map<std::pair<std::uint32_t, tier3::LoopSite>, unsigned> tier3_preflight_failures_;
     std::map<std::uint32_t, CheckedNativeLoops> tier3_checked_loops_;

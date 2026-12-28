@@ -90,17 +90,19 @@
                 if (checked.compiled_sites != checked.sites.size()) {
                     // The failure that adds an exclusion clears the callee
                     // cell and unwinds the entire native chain before the
-                    // next lookup. Its superseded builds can now be freed.
+                    // next lookup.
                     checked.versions.clear();
                     checked.compiled_sites = checked.sites.size();
                 }
                 auto version = checked.versions.find(&program);
                 if (version == checked.versions.end()) {
                     const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
-                    auto replacement = tier_->rebuild_native(program, variant, checked.sites);
-                    version = checked.versions.emplace(&program, std::move(replacement)).first;
+                    const auto checked_code = tier_->checked_native(program, variant, checked.sites);
+                    // Another run is building it: tier 1 goes on until then.
+                    if (!checked_code.ready) return nullptr;
+                    version = checked.versions.emplace(&program, checked_code.code).first;
                 }
-                return version->second.get();
+                return version->second;
             }
         }
         if (const auto* code = tier_->native_code(program, variant)) return code;

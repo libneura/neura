@@ -513,6 +513,45 @@ NEURA_TEST(tier3, a_loop_known_to_start_below_zero_has_no_guard_of_its_start) {
     }
 }
 
+// Runs that share a cache share the program a loop gets after its preflights
+// failed: no run builds it again. A run whose preflights hold keeps them.
+NEURA_TEST(tier3, runs_on_one_cache_share_the_program_without_a_failed_preflight) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "value-ranges.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const std::vector<std::string> holding{"arms", "0", "0", "200", "30"};
+    const std::vector<std::string> failing{"arms", "0", "-4", "90", "30"};
+    const auto held = run_at(image, 0, nullptr, holding, serial);
+    const auto failed = run_at(image, 0, nullptr, failing, serial);
+    check(held.result.completed && failed.result.completed, "both runs end");
+    for (const unsigned threads : {1U, 4U}) {
+        auto options = machine_options();
+        options.native_inlining = false;
+        nvm::TierCache cache(image, options);
+        const auto round = [&] {
+            for (const bool holds : {false, true, false}) {
+                std::vector<Captured> seen(threads);
+                std::vector<std::thread> runs;
+                for (auto& one : seen) {
+                    runs.emplace_back([&] { one = run_at(image, 2, &cache, holds ? holding : failing, serial); });
+                }
+                for (auto& run : runs) run.join();
+                for (const auto& one : seen) check_same(one, holds ? held : failed, holds ? "preflights that hold" : "preflights that fail");
+            }
+        };
+        for (int i = 0; i < 8; ++i) round();
+        const auto settled = cache.statistics();
+        if (!machine_code_runs() || !t3::passes_enabled()) continue;
+        check(settled.native.loop_preflight_backoffs > 0, "a loop got its checks back");
+        for (int i = 0; i < 12; ++i) round();
+        const auto stats = cache.statistics();
+        check(stats.native.loop_preflight_backoffs > settled.native.loop_preflight_backoffs, "in later runs, too");
+        check_equal(stats.native_programs, settled.native_programs, "no later run builds a program");
+        const auto guards = stats.native.guards;
+        check_same(run_at(image, 2, &cache, holding, serial), held, "preflights that hold, last");
+        check_equal(cache.statistics().native.guards, guards, "and no guard fails where they do");
+    }
+}
+
 NEURA_TEST(tier3, the_affine_heap_guard_runs_at_the_int16_limit_and_replays_width_and_length_failures) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "affine-heap-bounds.nra"});
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };

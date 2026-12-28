@@ -286,8 +286,15 @@
         if (exit->operation == nvr::StateOp::AllocateObject) ++self.native_counts_.slow_allocations;
         if (exit->operation == nvr::StateOp::AppendElement) ++self.native_counts_.slow_appends;
         try {
-            self.tier3_copy_arguments(arguments, count);
-            *result = self.state(*exit, self.region_arguments_);
+            if (exit->operation == nvr::StateOp::AllocateObject && count != 0) {
+                // The outcome of a kernel that native code called directly:
+                // an image's own allocation takes no arguments. Its fields
+                // are scalars (detail::kernel_outcome), so there is no root.
+                *result = self.allocate_object(static_cast<std::uint32_t>(exit->immediate), {arguments, count}, {});
+            } else {
+                self.tier3_copy_arguments(arguments, count);
+                *result = self.state(*exit, self.region_arguments_);
+            }
         } catch (const Fault& failure) {
             self.trap(failure);
             ++self.region_counts_.traps;

@@ -163,7 +163,7 @@ void fold_zero_fields(const t3::Function& f, Lowered& l) {
         for (std::size_t n = 0; n < block.insts.size(); ++n) {
             const auto& alloc = block.insts[n];
             auto& made = l.steps[alloc.opcode];
-            if (made.kind != Kind::AllocObject || made.imm == 0 || made.imm > 31 || made.inlined ||
+            if (made.kind != Kind::AllocObject || made.imm == 0 || made.imm > 31 || made.inlined || made.arguments != 0 ||
                 alloc.defs.size() != 1) continue;
             const auto handle = alloc.defs[0].vreg.id;
             std::uint32_t ptr = t3::none, lookup_op = t3::none, mask = 0;
@@ -3437,15 +3437,23 @@ private:
             a_.alu(Alu::add, S64, gpr(ia.uses[use]), imm32(static_cast<std::uint32_t>(H::inline_data_offset())));
             use += 2;
         }
-        const bool status = t3d::kernel_result_pointer(info);
+        const bool outcome = t3d::kernel_outcome(info);
+        const bool status = !outcome && t3d::kernel_result_pointer(info);
         bool pushed = false;
-        if (status) {
+        if (outcome || status) {
             static constexpr Gpr registers[] = {x64::rdi, x64::rsi, x64::rdx, x64::rcx, x64::r8, x64::r9};
             const auto before = static_cast<std::size_t>(
                 std::count_if(inst.uses.begin() + 1, inst.uses.end(),
                               [](const mir::Operand& operand) { return operand.vreg.cls == mir::RegClass::Gpr; }));
             const auto place = Mem::at(context, static_cast<std::int32_t>(offsetof(t3::Context, kernel_result)));
-            if (before < std::size(registers)) {
+            if (outcome) {
+                // Both start as 0, so that neither is an earlier call's.
+                for (std::uint32_t i = 0; i < t3d::outcome_words; ++i) {
+                    const auto word = Mem::at(context, off::result_words + static_cast<std::int32_t>(8 * i));
+                    a_.mov(S64, word, Imm32{0});
+                    a_.lea(S64, registers[before + i], word);
+                }
+            } else if (before < std::size(registers)) {
                 a_.lea(S64, registers[before], place);
             } else {
                 a_.lea(S64, scratch, place);
@@ -3462,6 +3470,16 @@ private:
             // Any status but success is a trap, which tier 1 raises.
             a_.test(S32, x64::rax, x64::rax);
             a_.jcc(Cond::ne, stub(inst, ia, t3::Reason::StateTraps));
+        }
+        if (outcome) {
+            // An error is a result; the other statuses are traps.
+            const auto good = a_.label();
+            a_.test(S32, x64::rax, x64::rax);
+            a_.jcc(Cond::e, good);
+            a_.lea(S32, scratch, Mem::at(x64::rax, -static_cast<std::int32_t>(t3d::first_kernel_error)));
+            a_.alu(Alu::cmp, S32, scratch, imm32(t3d::last_kernel_error - t3d::first_kernel_error));
+            a_.jcc(Cond::ae, stub(inst, ia, t3::Reason::StateTraps));
+            a_.bind(good);
         }
         const auto result = t3d::pure_kernel_result(info);
         if (f_.check_heap && !status && result != kernels::Kind::F64 && kernels::scalar_width(result) < 64) {
@@ -4300,9 +4318,21 @@ private:
         }
         a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::identity_offset())), Imm32{0});
         const auto zeroed = (fields + 63) / 64 + fields;
-        for (std::uint64_t k = 0; k < zeroed; ++k) {
-            a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset() + 8 * k)),
-                   imm32(k == 0 ? step.b_value : 0));
+        if (step.arguments != 0) {
+            // It has all its fields, which are scalars, from the start.
+            a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset())),
+                   imm32((std::uint64_t{1} << step.arguments) - 1));
+            for (std::uint32_t i = 0; i < step.arguments; ++i) {
+                const auto& location = ia.uses.at(i);
+                const auto field = Mem::at(scratch, displacement(H::initialized_offset() + 8 * (1ULL + i)));
+                if (!in_register(location)) a_.mov(S64, t, memory(location));
+                a_.mov(S64, field, in_register(location) ? gpr(location) : t);
+            }
+        } else {
+            for (std::uint64_t k = 0; k < zeroed; ++k) {
+                a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset() + 8 * k)),
+                       imm32(k == 0 ? step.b_value : 0));
+            }
         }
         // Its handle: the page's slot, its counts, the last handle. A
         // small object's allowance is below the flat table's limit.

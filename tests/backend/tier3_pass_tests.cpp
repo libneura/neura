@@ -1703,6 +1703,47 @@ NEURA_TEST(tier3, a_mask_that_drops_nothing_gives_the_registers_of_the_narrower_
     check(ir.checked(signed_subtract), "-56 - 100 overflows 8 signed bits");
 }
 
+NEURA_TEST(tier3, a_signed_difference_used_as_an_index_needs_both_bounds) {
+    enum Form { Direct, Incremented, Half, NegativeIndex, UnsignedLimit, WideLimit, ExtraStep, NegativeDivisor };
+    for (const auto form : {Direct, Incremented, Half, NegativeIndex, UnsignedLimit, WideLimit, ExtraStep, NegativeDivisor}) {
+        Ir ir(2, 8);
+        const auto head = ir.block(1);
+        const auto yes = ir.block(2);
+        const auto no = ir.block(3);
+        const auto entry = ir.entry(1, head);
+        const auto i = form == NegativeIndex ? entry.slot[0] : masked(ir, head, entry.slot[0], 127);
+        const auto last = entry.slot[1];
+        auto bound = last;
+        if (form != Direct)
+            bound = ir.lift(head, Opcode::AddWrapping, true, last, ir.konst(head, form == ExtraStep ? 2 : 1, 2));
+        if (form == Half || form == NegativeDivisor)
+            bound = ir.lift(head, Opcode::Divide, true, bound, ir.konst(head, form == Half ? 2 : 254));
+        const auto test = ir.lift(head, Opcode::Greater, form != UnsignedLimit, bound, i, false, t3::none,
+                                  form == WideLimit ? 16 : 8);
+        ir.branch(head, test, yes, no);
+        const auto check_edge = [&](std::uint32_t block, std::uint32_t origin) {
+            const auto state = ir.state(origin, entry.counter);
+            const auto sub = ir.lift(block, Opcode::Subtract, true, last, i, true, state);
+            const auto index = ir.lift(block, Opcode::Index, true, sub, t3::none, true, state);
+            ir.deopt(block, entry.counter, ir.state(origin, entry.counter, {{0, index}}));
+            return std::pair{sub, index};
+        };
+        const auto [sub, index] = check_edge(yes, 2);
+        const auto [other_sub, other_index] = check_edge(no, 3);
+        ir.finish();
+        ir.expect_valid("signed difference");
+        run_elimination(ir);
+        if (form == Direct || form == Incremented || form == Half) {
+            check(!ir.checked(sub) && !ir.checked(index), "last - i is representable and nonnegative");
+        } else if (form == NegativeIndex) {
+            check(ir.checked(sub), "subtracting a negative i can overflow");
+        } else {
+            check(ir.checked(index), "the guard can admit a negative index");
+        }
+        check(ir.checked(other_sub) && ir.checked(other_index), "the opposite edge has neither guarantee");
+    }
+}
+
 NEURA_TEST(tier3, branch_facts_hold_on_their_own_edge_only) {
     // if (i < n) { i + 1 } else { i + 1 }: only the true edge excludes i = max.
     Ir ir(2);

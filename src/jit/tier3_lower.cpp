@@ -2930,6 +2930,12 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
             shape.clobbers = bit(rdx);
             return shape;
         }
+        if (!in.is_signed && w <= 32 && fits && c && v != 0) {
+            // The range check reads a before the three-operand imul.
+            shape.def = D::Register;
+            shape.b = U::Immediate;
+            return shape;
+        }
         if (!in.is_signed || w == 64 || (w == 32 && fits)) {
             shape.def = D::SameAsA;
             if (c && (w == 32 && in.is_signed ? true : simm32(v))) shape.b = U::Immediate;

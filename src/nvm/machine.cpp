@@ -9375,6 +9375,21 @@ private:
         }
     }
 
+    // The selected task has already tested cancellation and set its
+    // continuation. Publish the wait before handing it to the scheduler.
+    void park_waiter(const ReferenceTurn& turn, std::uint64_t handle, std::uint32_t slot, TaskState state,
+                     std::deque<Waiter>& queue) {
+        turn.task.waiting_for = handle;
+        turn.task.join_slot = slot;
+        const auto generation = resident_channel_mode() ? scheduler_->ticks : 0;
+        if (resident_close_park_) {
+            if (state != TaskState::Receiving) std::terminate();
+            queue.swap(*resident_close_park_);
+            resident_close_park_.reset();
+        } else queue.push_back({turn.id, nvr::absent, generation});
+        park(turn, state);
+    }
+
     void scheduler_exit(const nvr::Exit& exit, const std::vector<std::uint64_t>& arguments) {
         if (!nvr::is_request_operation(exit.scheduler)) {
             scheduler_exit(reference_turn(), exit, arguments);
@@ -9449,15 +9464,7 @@ private:
                 outcome(Outcome::Cancelled);
                 return;
             }
-            task.waiting_for = arguments.front();
-            task.join_slot = exit.result_slot;
-            const auto generation = resident_channel_mode() ? scheduler_->ticks : 0;
-            if (resident_close_park_) {
-                if (state != TaskState::Receiving) std::terminate();
-                queue.swap(*resident_close_park_);
-                resident_close_park_.reset();
-            } else queue.push_back({self, nvr::absent, generation});
-            park(turn, state);
+            park_waiter(turn, arguments.front(), exit.result_slot, state, queue);
         };
         switch (exit.scheduler) {
         case Op::ScopeEnter: {

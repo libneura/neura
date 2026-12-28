@@ -1504,24 +1504,36 @@
     // A run with tasks reads ahead of the dispatcher (tier3_read_ahead).
     // Only the counters of the context are read: native frames may not be in
     // the frame stack yet.
+    // The turns of a TextRun (Context::run_steps) get room of their own beside
+    // the interval, unless another limit is nearer: then the clock is not read.
+    // Their steps count towards the next reading, which is due as if they had
+    // no such room, so the first Budget after them can ask for it.
     static std::uint64_t tier3_native_renew_room(tier3::Context* context) noexcept {
         auto& self = tier3_self(context);
+        const auto run = std::exchange(context->run_steps, 0);
         if (context->allowance_limit == 0 || !self.limits_.request_cancelled || !self.frames_.budgets.empty()) return 0;
         context->region = context->program->ir.region;
         self.tier3_count(*context);
         const bool tasks = self.tier3_tasks_;
+        const auto from = self.tier3_blocks(*context);
+        const auto most = from + std::min(self.limits_.max_steps - std::min(self.steps_, self.limits_.max_steps),
+                                          context->allowance_limit - std::min(from, context->allowance_limit));
+        if (run > most - from) {
+            self.tier3_room(*context);
+            return 0;
+        }
         if (!(tasks ? self.tier3_read_ahead() : self.clock_read_early())) {
             // An append run goes on in the loop's own code.
             self.tier3_room(*context);
             return 0;
         }
         const auto left = tasks ? std::uint64_t{tier3::clock_interval} : self.request_check_at_ - self.steps_;
-        const auto blocks = self.tier3_blocks(*context);
-        const auto next = left > std::numeric_limits<std::uint64_t>::max() - blocks
+        const auto next = left > std::numeric_limits<std::uint64_t>::max() - from
                               ? std::numeric_limits<std::uint64_t>::max()
-                              : blocks + left;
+                              : from + left;
         context->allowance = std::min(context->allowance_limit, next);
         self.tier3_room(*context);
+        if (run != 0) context->room = std::min(most, from + run + tier3::clock_interval);
         ++self.native_counts_.clock_reads;
         return 1;
     }

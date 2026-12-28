@@ -1270,6 +1270,19 @@
         }
     }
 
+    // A call of `callee` ends the chain, because there is no code for it. A
+    // function that is called at the bottom of a deep recursion and inlined
+    // everywhere else would stay cold for long, and end one chain after
+    // another: such a call counts as often as it has callers to go back to.
+    void tier3_chain_lost(std::uint32_t callee) {
+        constexpr std::size_t deep = 64;
+        const auto lost = frames_.size() - std::min(frames_.size(), tier3_chain_base_);
+        if (lost < deep) return;
+        const auto* program = callee < function_programs_.size() ? function_programs_[callee] : nullptr;
+        if (program == nullptr) tier_->credit_region(callee, lost);
+        else if (tier_->native_code(*program, tier3_variant()) == nullptr) tier_->credit_native(program->program_id, lost);
+    }
+
     // The callee's native code, entered by the caller, once its frame is
     // pushed, unless the machine stack is below the chain's floor
     // (tier3::Context::stack_floor) or there is no code: the activation then
@@ -1277,6 +1290,7 @@
     // its address is a bound on the caller's stack pointer.
     static std::uint64_t tier3_native_entry(tier3::Context* context, std::uint32_t callee) {
         const auto* code = tier3_callee_code(context, callee);
+        if (code == nullptr) tier3_self(context).tier3_chain_lost(callee);
         if (code == nullptr || !code->machine || util::stack_bounds::here() < context->stack_floor) {
             tier3_leave(context, 0);
             tier3_native_status(context, tier3::NativeStatus::Left);
@@ -1653,6 +1667,7 @@
             for (;;) {
                 const auto& running = *selected.program;
                 context.native_depth = 1;
+                tier3_chain_base_ = frames_.size();
                 context.status = 0;
                 context.program = &running;
                 context.region = running.ir.region;

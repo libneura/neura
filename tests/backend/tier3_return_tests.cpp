@@ -87,16 +87,24 @@ struct Pair {
     // Tier 0 against machine code and the IR interpreter. Returns the run at
     // tier 0.
     Captured compare(const std::string& label, const Arguments& arguments, const Adjust& adjust = {}) {
-        const auto run = [&](std::uint8_t tier, nvm::TierCache* cache) {
-            auto limits = limits_at(tier, cache);
+        auto limits = limits_at(0);
+        if (adjust) adjust(limits);
+        auto reference = run_captured(image, limits, std::nullopt, arguments);
+        against(reference, label, arguments, adjust);
+        return reference;
+    }
+
+    // The same against a run at tier 0 made before, with the same arguments
+    // and limits.
+    void against(const Captured& reference, const std::string& label, const Arguments& arguments, const Adjust& adjust = {}) {
+        const auto run = [&](nvm::TierCache* cache) {
+            auto limits = limits_at(2, cache);
             if (adjust) adjust(limits);
             return run_captured(image, limits, std::nullopt, arguments);
         };
-        auto reference = run(0, nullptr);
-        same(run(2, &native), reference, label + ", native");
-        same(run(2, &interpreted), reference, label + ", interpreted");
-        same(run(2, &silent), reference, label + ", native without statistics");
-        return reference;
+        same(run(&native), reference, label + ", native");
+        same(run(&interpreted), reference, label + ", interpreted");
+        same(run(&silent), reference, label + ", native without statistics");
     }
 
     nvm::NativeCounts counts() const { return native.statistics().native; }
@@ -1119,12 +1127,12 @@ NEURA_TEST(tier3, calls_nest_as_deep_as_the_machine_stack_allows) {
     for (const auto& arguments : deep_calls("9000")) {
         Pair pair(image);
         const auto label = named(arguments);
-        const auto reference = pair.compare(label, arguments, with_deep_frames()).result;
-        for (int i = 0; i < 2; ++i) pair.compare(label, arguments, with_deep_frames());
+        const auto reference = pair.compare(label, arguments, with_deep_frames());
+        for (int i = 0; i < 2; ++i) pair.against(reference, label, arguments, with_deep_frames());
         const auto before = pair.counts();
-        pair.compare(label + " once more", arguments, with_deep_frames());
+        pair.against(reference, label + " once more", arguments, with_deep_frames());
         const auto continued = pair.counts().continued - before.continued;
-        const bool ends = !reference.completed;  // a trap ends the chain it is in
+        const bool ends = !reference.result.completed;  // a trap ends the chain it is in
         if (goes_on() && !ends) check(continued < 200, label + ": the chain keeps its activations: " + std::to_string(continued) + " went on");
         pair.compare(label + " with concurrent collections", arguments,
                      with_deep_frames([](nvm::RunLimits& limits) { limits.gc = nvm::GCMode::Concurrent; }));
@@ -1138,11 +1146,31 @@ NEURA_TEST(tier3, calls_nest_as_deep_as_the_machine_stack_allows) {
             limits = {257, 4500, 9002, 9100};
             for (std::uint32_t frames = 9305; frames <= 9320; ++frames) limits.push_back(frames);
         }
+        bool enough = false;  // for the run to complete: it is then the run without a limit
         for (const auto frames : limits) {
-            pair.compare(label + " with " + std::to_string(frames) + " frames", arguments,
-                         with_deep_frames([&](nvm::RunLimits& limits) { limits.max_frames = frames; }));
+            const auto adjust = with_deep_frames([&](nvm::RunLimits& limits) { limits.max_frames = frames; });
+            const auto with = label + " with " + std::to_string(frames) + " frames";
+            if (enough) pair.against(reference, with, arguments, adjust);
+            else enough = pair.compare(with, arguments, adjust).result.completed;
         }
-        // Step and cell limits, on the way down and back.
+    }
+    // Deeper than the default frame limit.
+    Pair pair(image);
+    const Arguments deeper{"mutual", "12000", "2"};
+    const auto reference = pair.compare("past the frame limit", deeper, with_deep_frames());
+    check(!reference.result.completed, "the frame limit ends the run");
+    for (int i = 0; i < 2; ++i) pair.against(reference, "past the frame limit", deeper, with_deep_frames());
+}
+
+NEURA_TEST(tier3, step_and_cell_limits_stop_a_deep_chain_where_tier_0_stops) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
+    for (const auto& arguments : deep_calls("9000")) {
+        Pair pair(image);
+        const auto label = named(arguments);
+        const auto whole = pair.compare(label, arguments, with_deep_frames());
+        const auto& reference = whole.result;
+        for (int i = 0; i < 2; ++i) pair.against(whole, label, arguments, with_deep_frames());
+        // On the way down and back.
         for (std::uint64_t part = 1; part < 8; ++part) {
             const auto steps = reference.steps * part / 8 + part;
             pair.compare(label + " with " + std::to_string(steps) + " steps", arguments,
@@ -1152,29 +1180,31 @@ NEURA_TEST(tier3, calls_nest_as_deep_as_the_machine_stack_allows) {
                          with_deep_frames([&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; }));
         }
     }
-    // Deeper than the default frame limit.
-    Pair pair(image);
-    for (int i = 0; i < 3; ++i) {
-        check(!pair.compare("past the frame limit", {"mutual", "12000", "2"}, with_deep_frames()).result.completed, "the frame limit ends the run");
-    }
 }
 
 #ifdef __linux__
-NEURA_TEST(tier3, no_depth_of_calls_overflows_a_small_stack) {
+// The same results as at tier 0 on the stacks of small threads and of requests.
+NEURA_TEST(tier3, deep_calls_run_on_a_small_stack) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
     for (const auto& arguments : deep_calls("9000")) {
         Pair pair(image);
         const auto label = named(arguments);
-        for (int i = 0; i < 3; ++i) pair.compare(label, arguments, with_deep_frames());
+        const auto reference = pair.compare(label, arguments, with_deep_frames());
+        for (int i = 0; i < 2; ++i) pair.against(reference, label, arguments, with_deep_frames());
         const auto compare = [&](const std::string& where) {
             const auto before = pair.counts();
-            const auto run = pair.compare(label + where, arguments, with_deep_frames()).result;
-            return run.completed ? pair.counts().continued - before.continued : 0;
+            pair.against(reference, label + where, arguments, with_deep_frames());
+            return reference.result.completed ? pair.counts().continued - before.continued : 0;
         };
-        for (const std::size_t kib : {std::size_t{256}, std::size_t{512}, std::size_t{1024}}) {
+        std::vector<std::size_t> sizes{256, 512, 1024};
+#ifndef __SANITIZE_ADDRESS__
+        // (The runtime's own frames are several times as large with a sanitizer.)
+        sizes.insert(sizes.begin(), 64);
+#endif
+        for (const auto kib : sizes) {
             on_stack_of(kib << 10, [&] {
                 const auto continued = compare(" on a stack of " + std::to_string(kib) + " KiB");
-                // The widest frames do not fit: the test would show an overflow.
+                // The widest frames do not fit.
                 if (goes_on() && kib == 256 && arguments[0] == "wide") {
                     check(continued > 0, label + ": the chain ends where the stack is spent");
                 }
@@ -1183,7 +1213,71 @@ NEURA_TEST(tier3, no_depth_of_calls_overflows_a_small_stack) {
         if (server::http::RequestStack::supported()) on_request_stack([&] { compare(" on a request's stack"); });
     }
 }
+
+// A run goes on on another thread: its chains nest by the stack they are on
+// now, not by the one of an earlier entry.
+NEURA_TEST(tier3, a_run_that_changes_its_thread_nests_by_the_new_stack) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
+    constexpr std::uint64_t depth = 3000, rounds = 12;
+    const Arguments arguments{"method", std::to_string(depth), std::to_string(rounds)};
+    const auto label = named(arguments);
+    const auto reference = run_captured(image, limits_at(0), std::nullopt, arguments).result;
+    check(reference.completed, label + ": the run completes");
+    nvm::TierCache cache(image, options_for(Tier3::Native));
+    for (int i = 0; i < 3; ++i) run_captured(image, limits_at(2, &cache), std::nullopt, arguments);
+    const auto continued = [&] { return cache.statistics().native.continued; };
+    for (const bool small_first : {false, true}) {
+        const auto before = continued();
+        {
+            nvm::Execution execution(image, arguments, limits_at(2, &cache));
+            const auto until = [&](std::uint64_t steps) {
+                while (execution.steps() < steps) {
+                    const auto event = execution.advance_slice(steps - execution.steps());
+                    if (!event) continue;
+                    if (event->kind != nvm::Event::Kind::HostRequest) break;
+                    execution.complete(nvm::HostCompletion::ok());
+                }
+            };
+            for (std::uint64_t part = 1; part <= 4; ++part) {
+                const auto steps = part == 4 ? reference.steps : reference.steps * part / 4;
+                if ((part % 2 == 1) == small_first) on_stack_of(std::size_t{1} << 20, [&] { until(steps); });
+                else until(steps);
+            }
+            check_equal(execution.steps(), reference.steps, label + ": steps on two threads in turn");
+        }
+        // A slice ends at most one chain. Without a chain on either stack
+        // half of all returns would go on one by one.
+        if (goes_on()) {
+            check(continued() - before < 5 * depth, label + ": each stack holds its chains: " + std::to_string(continued() - before) + " went on");
+        }
+    }
+}
 #endif
+
+// The innermost call is the only one that is not inlined (`value`, `build`),
+// or the only one of its function (`ended`): it is rare, and without code it
+// ends the whole chain. It gets its code after a few chains.
+NEURA_TEST(tier3, a_cold_call_at_the_end_of_deep_chains_gets_its_code) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
+    constexpr std::uint64_t rounds = 60;
+    for (const std::string kind : {"value", "build", "ended"}) {
+        for (const std::uint64_t depth : {2500, 3000, 4000}) {
+            const Arguments arguments{kind, std::to_string(depth), std::to_string(rounds)};
+            const auto label = named(arguments);
+            const auto limits = [](std::uint8_t tier, nvm::TierCache* cache) {
+                auto made = limits_at(tier, cache);
+                with_deep_frames()(made);
+                return made;
+            };
+            const auto reference = run_captured(image, limits(0, nullptr), std::nullopt, arguments);
+            nvm::TierCache cache(image);
+            Pair::same(run_captured(image, limits(2, &cache), std::nullopt, arguments), reference, label);
+            if (!goes_on() || nvm::tier_eager() || nvm::tier3_after() != 0) continue;
+            const auto continued = cache.statistics().native.continued;
+            check(continued < depth * rounds / 4, label + ": the chains keep their activations: " + std::to_string(continued) + " went on");
+        }
+    }
+}
 
 NEURA_TEST(tier3, a_deadline_inside_a_deep_chain_is_seen_in_time) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});

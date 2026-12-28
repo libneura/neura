@@ -1458,7 +1458,8 @@ inline constexpr std::int32_t host_ready = static_cast<std::int32_t>(offsetof(Co
 } // namespace offsets
 
 // How deep activations of the IR interpreter nest. Machine code nests as
-// deep as its stack allows (Context::stack_floor).
+// deep as its stack allows (Context::stack_floor), and so does the IR
+// interpreter up to this number.
 inline constexpr std::uint32_t max_native_depth = 256;
 
 // The least a machine-code activation that makes calls takes of the stack,

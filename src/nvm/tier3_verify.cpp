@@ -861,6 +861,7 @@ private:
                 }
                 for (std::uint32_t j = 0; j < in.count; ++j) operand_bits(f_.extras[in.extra + j], "an argument");
                 if (in.aux >= f_.exits.size()) fail("V2", at(id) + " names an exit that does not exist");
+                else if (f_.exits[in.aux]->kind != nvr::ExitKind::State) fail("V2", at(id) + " names an exit that is no state operation");
                 break;
             case Op::TextEqual:
                 pointer(in.operands[0], "its left text");
@@ -932,6 +933,12 @@ private:
             case Op::StateCall:
             case Op::Helper:
             case Op::Call:
+                if (in.op == Op::Helper && in.aux < f_.exits.size()) {
+                    const auto& exit = *f_.exits[in.aux];
+                    if (exit.kind != nvr::ExitKind::State && exit.kind != nvr::ExitKind::Host && !tier2::scheduler_read(exit)) {
+                        fail("V2", at(id) + " names an exit that no helper runs");
+                    }
+                }
                 if ((in.flags & CheckReference) != 0) {
                     operand_bits(in.operands[0], "the reference");
                 } else {

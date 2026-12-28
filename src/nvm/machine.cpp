@@ -1701,10 +1701,14 @@ public:
         }
         // Choose the write policy before compiling anything. Auto never
         // swaps a live native chain or compiles a second copy on promotion.
-        if (limits_.gc != GCMode::Serial && !diagnostic_gc && !item_ && ordinary_gc_execution(limits_) &&
-            !tier_shadow_enabled() && !tier_check_enabled() && !verify_vm_roots_ && !gc_journal_ &&
-            (limits_.gc == GCMode::Concurrent ||
-             (limits_.gc == GCMode::Auto && auto_gc_candidate() && gc_parallelism_available()))) {
+        // `native_tasks`: native programs run beside this run's scheduler as
+        // long as the collector is the serial one (tier3_tasks_allowed). They
+        // are worth more than the helper, so auto then keeps that collector.
+        const auto choose_collector = [&](bool native_tasks) {
+            if (limits_.gc == GCMode::Serial || diagnostic_gc || item_ || !ordinary_gc_execution(limits_) ||
+                tier_shadow_enabled() || tier_check_enabled() || verify_vm_roots_ || gc_journal_) return;
+            if (limits_.gc == GCMode::Auto &&
+                (native_tasks || !auto_gc_candidate() || !gc_parallelism_available())) return;
             try {
                 concurrent_gc_ = std::make_unique<detail::ConcurrentGC>();
                 auto_waiting_ = limits_.gc == GCMode::Auto;
@@ -1713,13 +1717,16 @@ public:
                 gc_reserve_ = env.gc_reserve;
                 if (gc_reserve_) heap_.enable_chunk_reserve();
             } catch (const std::bad_alloc&) { /* Keep the ordinary collector. */ }
-        }
+        };
 #endif
 #ifdef NEURA_WASM_RUNTIME
         limits_.parallel_workers = 1;
 #endif
         if (limits_.graph_device || std::min(limits_.tier, tier_ceiling()) < 1) {
             limits_.tier_cache = nullptr;
+#ifndef NEURA_WASM_RUNTIME
+            choose_collector(false);
+#endif
             return;
         }
         if (limits_.tier_cache && &limits_.tier_cache->image() != &image_) {
@@ -1766,7 +1773,11 @@ public:
         // beside it only where the run allows its Tasks variant. Elsewhere
         // keep native single-frame regions available, unless the caller
         // explicitly requested function programs.
-        tier3_tasks_ = tier3_ && tier3_tasks_allowed();
+        // The collector is chosen in between: what is asked before is whether
+        // the run would allow the variant with the serial one.
+        const bool programs_run = tier3_ && !(tier_->tier3_implicit() && !jit_);
+        choose_collector(programs_run && tier3_tasks_allowed());
+        tier3_tasks_ = programs_run && tier3_tasks_allowed();
         if (tier3_ && tier_->tier3_implicit() && (!jit_ || (image_.transferable_layouts && !item_ && !tier3_tasks_))) {
             tier3_ = tier3_tasks_ = false;
             programs_ = tier_->programs_without_tier3();
@@ -7570,6 +7581,23 @@ private:
         return earliest;
     }
 
+    // What a scheduler operation that only reads its task's context answers
+    // (tier2::scheduler_read).
+    std::uint64_t task_read(nvr::SchedulerOp operation, std::uint64_t context) const {
+        return operation == nvr::SchedulerOp::TaskCancelled ? std::uint64_t{cancelled(context)}
+                                                            : static_cast<std::uint64_t>(deadline_of(context));
+    }
+
+    // An operation a function program runs as a helper, once its block has
+    // committed: a state operation, or a scheduler operation that only reads,
+    // with the checks commit_materialized_exit and scheduler_exit make of it.
+    std::uint64_t program_helper(const nvr::Exit& exit, const std::vector<std::uint64_t>& arguments) {
+        if (exit.kind != nvr::ExitKind::Scheduler) return state(exit, arguments);
+        if (!scheduler_) fault(TrapKind::InvalidTaskOperation, "a parallel item cannot use tasks");
+        if (!frames_.hooks.empty()) fault(TrapKind::InvalidHook, "a scheduler operation with a class hook event open");
+        return task_read(exit.scheduler, current_task().context);
+    }
+
     bool within(std::uint64_t context, std::uint64_t scope) const {
         for (auto id = context; id != 0; id = scheduler_->scopes.at(id).parent) {
             if (id == scope) return true;
@@ -9428,10 +9456,8 @@ private:
             break;
         }
         case Op::TaskCancelled:
-            write_result(frame, exit.result_slot, cancelled(task.context));
-            break;
         case Op::TaskDeadline:
-            write_result(frame, exit.result_slot, static_cast<std::uint64_t>(deadline_of(task.context)));
+            write_result(frame, exit.result_slot, task_read(exit.scheduler, task.context));
             break;
         case Op::Take: {
             const auto& types = image_.functions[frame.function].frame_types;

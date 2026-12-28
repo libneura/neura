@@ -284,6 +284,12 @@ struct Region {
 // allocate, append or remove on one are not (a program runs them as helpers).
 bool inline_state_operation(const nvr::Exit& exit);
 
+// Whether `exit` is a scheduler operation that only reads what the running
+// task inherited from its scopes: it has no arguments, cannot fail, parks and
+// wakes nobody, and leaves every queue as it is. A function program runs it as
+// a helper, like a state operation.
+bool scheduler_read(const nvr::Exit& exit);
+
 // Whether every slot that `entry` of the function program `program` reads is
 // initialized in the frame and fits its width (Region::slot_widths): what the
 // dispatcher checks before it enters the program there, at tier 2 and in

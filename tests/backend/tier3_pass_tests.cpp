@@ -197,7 +197,7 @@ public:
         }
         if (op == t3::Op::Helper || op == t3::Op::Call || op == t3::Op::Append) {
             in.aux = static_cast<std::uint32_t>(f.exits.size());
-            exit_storage_.emplace_back();
+            exit_storage_.emplace_back().kind = op == t3::Op::Call ? nvr::ExitKind::Call : nvr::ExitKind::State;
             f.exits.push_back(&exit_storage_.back());
         }
         return add(b, in);

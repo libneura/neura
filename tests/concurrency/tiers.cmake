@@ -33,15 +33,17 @@ foreach(backend IN ITEMS interp native)
         set(env_${backend}-after-${after} NEURA_TIER3=${backend} NEURA_TIER3_AFTER=${after})
     endforeach()
 endforeach()
-# Beside a scheduler Tier 3 needs the serial collector. Every mode runs with
-# the automatic choice, which may not change a run, and those of Tier 3 also
-# with that one.
+# Beside a scheduler Tier 3 needs the serial collector, which the automatic
+# choice keeps for it. Every mode runs with that choice, which may not change
+# a run, and those of Tier 3 also with the serial collector by name.
 foreach(mode IN LISTS modes)
     if(mode MATCHES "^(interp|native)-")
         list(APPEND modes ${mode}-serial)
         set(env_${mode}-serial ${env_${mode}})
     endif()
 endforeach()
+# What a user gets who sets nothing, but with native code from the first turn.
+set(env_default-eager NEURA_TIER_EAGER=1)
 set(quanta 1 2 3 7 64 1024)
 
 function(neura label mode check)
@@ -291,6 +293,35 @@ function(run_schedules source status pattern)
     message(STATUS "${name}: schedule exploration agrees across tiers at quanta ${quanta}")
 endfunction()
 
+# Native programs need the serial collector beside a scheduler. The default
+# collector must keep it for an image whose linked objects would otherwise
+# select tracked writes and a helper, and so form the same native programs.
+function(default_collector)
+    set(expected_status 0)
+    build("${sources}/programs/linked-work.nra" linked-work.nvr)
+    file(READ "${sources}/programs/linked-work.expected" expected)
+    foreach(collector IN ITEMS serial default)
+        set(options)
+        if(collector STREQUAL "serial")
+            set(options --gc=serial)
+        endif()
+        neura("linked-work-${collector}" default-eager FALSE run --gpu=off --stats --tier-stats ${options} linked-work.nvr)
+        if(NOT out STREQUAL expected OR
+           NOT err MATCHES "\ntier: (native programs [1-9][^;\n]*; entered [1-9][0-9]*, [^\n]*)")
+            message(FATAL_ERROR "linked-work: no native task entries with the ${collector} collector\n${out}\n${err}")
+        endif()
+        set(programs_${collector} "${CMAKE_MATCH_1}")
+        string(REGEX MATCH "^stats: [^\n]*" stats_${collector} "${err}")
+    endforeach()
+    if(NOT err MATCHES "\ntier: GC auto: serial 1, concurrent 0\n")
+        message(FATAL_ERROR "linked-work: the default collector is not the serial one\n${err}")
+    endif()
+    if(NOT programs_serial STREQUAL programs_default OR NOT stats_serial STREQUAL stats_default)
+        message(FATAL_ERROR "linked-work: the default collector changed the run\n"
+            "${stats_serial}\n${programs_serial}\n${stats_default}\n${programs_default}")
+    endif()
+endfunction()
+
 function(nonvacuity)
     set(expected_status 0)
     set(missing)
@@ -330,6 +361,7 @@ endfunction()
 
 if(SECTION STREQUAL "nonvacuity")
     nonvacuity()
+    default_collector()
 elseif(SECTION STREQUAL "schedules")
     # The monitor remains schedule-independent at each of the six quanta.
     run_schedules("${sources}/monitors/tally-tests.nra" 0

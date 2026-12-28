@@ -180,6 +180,9 @@ public:
     // imul r, r/m (sizes 16, 32, 64), and imul r, r/m, imm.
     void imul(Size size, Gpr to, const Rm& from);
     void imul(Size size, Gpr to, const Rm& from, Imm32 value);
+    // The place of the lowest bit set in `from`; "equal" and no value of its
+    // own in `to` when `from` is 0.
+    void bsf(Size size, Gpr to, const Rm& from);
     // mul, imul1, div, idiv: rdx:rax (edx:eax, dx:ax, ax) by r/m, any size.
     void mul(Size size, const Rm& value);
     void imul1(Size size, const Rm& value);

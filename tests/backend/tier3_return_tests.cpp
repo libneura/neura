@@ -456,7 +456,7 @@ NEURA_TEST(tier3, a_callers_program_formed_again_while_its_callee_runs_still_tak
         const std::uint64_t readings = reference.result.steps / interval;
         std::uint64_t replaced = 0;
         std::uint64_t native = 0;
-        std::uint64_t popped = 0;
+        std::int64_t popped = 0;
         for (std::uint64_t at = 1; at <= readings; ++at) {
             const auto label = named(arguments) + " formed again at reading " + std::to_string(at);
             auto options = options_for(Tier3::Native);
@@ -494,15 +494,17 @@ NEURA_TEST(tier3, a_callers_program_formed_again_while_its_callee_runs_still_tak
             Pair::same(run, reference, label);
             const auto later = cache.statistics();
             native += later.native.clock_reads - earlier.native.clock_reads;
-            popped += later.region_counts.returns - later.native.helper_returns - earlier.region_counts.returns +
-                      earlier.native.helper_returns;
+            // Below 0 when every return goes through the runtime: the one that
+            // ends the run is not among region_counts.returns.
+            popped += static_cast<std::int64_t>(later.region_counts.returns - earlier.region_counts.returns) -
+                      static_cast<std::int64_t>(later.native.helper_returns - earlier.native.helper_returns);
         }
         // Native code read the clock for most of these; the dispatcher made the
         // other readings, between two activations.
         check(replaced > 0 && replaced == readings, name + ": formed again " + std::to_string(replaced) + " times in " +
                                                         std::to_string(readings) + " runs");
         check(native > readings * readings / 2, name + ": readings in native code: " + std::to_string(native));
-        check(popped > 100 * readings, name + ": frames popped in place: " + std::to_string(popped));
+        check(popped > static_cast<std::int64_t>(100 * readings), name + ": frames popped in place: " + std::to_string(popped));
     }
 }
 

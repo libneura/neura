@@ -818,6 +818,43 @@ NEURA_TEST(heap, objects_track_each_field_and_its_flag) {
     check(heap.declared_width(ref) == ElementWidth::W8, "an object's declared width");
 }
 
+NEURA_TEST(heap, object_flags_cross_the_header_and_each_following_word) {
+    Heap heap;
+    for (const auto count : {0U, 1U, 8U, 9U, 15U, 16U, 17U, 79U, 80U, 81U, 144U, 145U}) {
+        const auto object = live(heap, heap.create_object(7, count));
+        auto builder = Heap::Builder::object(7, count);
+        std::vector<std::uint64_t> values, expected, seen;
+        std::vector<std::size_t> plan;
+        for (unsigned i = 0; i < count; ++i) {
+            check(!heap.initialized(object, i), "a preceding store did not set a neighbouring bit");
+            const auto value = std::uint64_t{i} + 100;
+            values.push_back(value);
+            plan.push_back(i);
+            heap.set_field(object, i, value);
+            if (i % 3 == 1) {
+                heap.restore_field(object, i, value, false);
+            } else {
+                builder.set_field(i, value);
+                expected.push_back(value);
+            }
+        }
+        const auto built = live(heap, heap.create(std::move(builder)));
+        check(Heap::same(heap, object, heap, built), "incremental stores and the builder agree");
+        heap.visit_fields(object, plan, [&](auto word) { seen.push_back(word); });
+        check(seen == expected, "traversal skips uninitialized fields on both sides of a boundary");
+        seen.clear();
+        heap.visit_fields_reverse(built, plan, [&](auto word) { seen.push_back(word); });
+        check(std::equal(seen.begin(), seen.end(), expected.rbegin(), expected.rend()), "reverse traversal");
+        const auto full = live(heap, heap.create_object(7, values));
+        for (unsigned i = 0; i < count; ++i) {
+            check(heap.initialized(full, i) && heap.field(full, i) == values[i], "all fields initialized");
+            heap.restore_field(object, i, values[i], true);
+        }
+        check(Heap::same(heap, object, heap, full), "restoring every flag reproduces a full object");
+        check_equal(heap.cells(object), std::uint64_t{1} + count, "the logical charge includes every field");
+    }
+}
+
 NEURA_TEST(heap, arrays_and_lists_hold_exact_bits) {
     Heap heap;
     const std::array<std::uint64_t, 3> values{0, 0x1'0000'0000ULL, std::numeric_limits<std::uint64_t>::max()};
@@ -1808,8 +1845,11 @@ NEURA_TEST(heap, published_layout_matches_the_operations) {
     std::memcpy(&third, list_data + 2 * 4, 4);
     check_equal(third, std::uint32_t{7}, "a list's buffer holds W4 elements");
     check_equal(Heap::first_field_offset(0), std::size_t{24}, "fields of an object without fields");
-    check_equal(Heap::first_field_offset(3), Heap::initialized_offset() + 8, "one initialized word");
-    check_equal(Heap::first_field_offset(130), Heap::initialized_offset() + 24, "three initialized words");
+    check_equal(Heap::first_field_offset(16), std::size_t{24}, "all flags in the header");
+    check_equal(Heap::first_field_offset(17), std::size_t{32}, "one extra flag word");
+    check_equal(Heap::first_field_offset(80), std::size_t{32}, "last bit of the first extra word");
+    check_equal(Heap::first_field_offset(81), std::size_t{40}, "two extra flag words");
+    check_equal(Heap::first_field_offset(145), std::size_t{48}, "three extra flag words");
 }
 
 namespace {

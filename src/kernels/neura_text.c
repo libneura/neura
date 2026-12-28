@@ -497,7 +497,16 @@ neura_bool neura_k_text_ends_with(neura_text s, neura_text suffix) {
 
 neura_i32 neura_k_text_compare(neura_text a, neura_text b) {
     uint64_t shorter = a.len < b.len ? a.len : b.len;
-    for (uint64_t i = 0; i < shorter; i++) {
+    uint64_t i = 0;
+    for (; i + 8 <= shorter; i += 8) {
+        uint64_t x, y;
+        memcpy(&x, a.data + i, sizeof x);
+        memcpy(&y, b.data + i, sizeof y);
+        if (x != y) {
+            break; /* the bytes decide, whatever the byte order */
+        }
+    }
+    for (; i < shorter; i++) {
         if (a.data[i] != b.data[i]) {
             return a.data[i] < b.data[i] ? -1 : 1;
         }

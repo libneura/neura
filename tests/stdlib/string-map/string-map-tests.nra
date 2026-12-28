@@ -126,4 +126,18 @@ let StringMapTests = module (
         let map: mutable_map.MutableMap<string, int> = sample();
         test.assert_equal_int32(2, map.require("b"));
     };
+
+    // "Aa" and "BB" have the same hash_code, so only the text tells them apart.
+    export let test_keys_with_one_hash = func() -> void {
+        test.assert("Aa".hash_code() == "BB".hash_code());
+        last map = string_map.create<int>();
+        map.set("Aa", 1);
+        test.assert(!map.contains_key("BB"));
+        map.set("BB", 2);
+        test.assert_equal_int32(2, map.size());
+        test.assert_equal_int32(1, map.get_or("Aa", -1));
+        test.assert(map.delete("Aa"));
+        test.assert_equal_int32(2, map.get_or("BB", -1));
+        map.validate();
+    };
 );

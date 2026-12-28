@@ -283,11 +283,13 @@
         // Every way out with Ok works out the room, here or in tier3_host.
         self.tier3_count(*context);
         if (exit->kind == nvr::ExitKind::Host) return tier3_host(context, *exit, arguments, count, result);
-        if (exit->operation == nvr::StateOp::AllocateObject) ++self.native_counts_.slow_allocations;
-        if (exit->operation == nvr::StateOp::AppendElement) ++self.native_counts_.slow_appends;
+        if (exit->kind == nvr::ExitKind::State) {
+            if (exit->operation == nvr::StateOp::AllocateObject) ++self.native_counts_.slow_allocations;
+            if (exit->operation == nvr::StateOp::AppendElement) ++self.native_counts_.slow_appends;
+        }
         try {
             self.tier3_copy_arguments(arguments, count);
-            *result = self.state(*exit, self.region_arguments_);
+            *result = self.program_helper(*exit, self.region_arguments_);
         } catch (const Fault& failure) {
             self.trap(failure);
             ++self.region_counts_.traps;

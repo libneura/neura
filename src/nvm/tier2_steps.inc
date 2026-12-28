@@ -861,7 +861,7 @@
                 ++blocks;
                 flush();
                 try {
-                    const auto result = state(exit, arguments);
+                    const auto result = program_helper(exit, arguments);
                     if (op.dst != nvr::absent) {
                         slots[op.dst] = result;
                         init[op.dst] = 1;

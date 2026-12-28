@@ -10,6 +10,7 @@
 #include "graph_test_support.hpp"
 
 #include "jit/tier3_native.hpp"
+#include "nvm/driver.hpp"
 #include "nvm/fleet.hpp"
 #include "nvm/heap.hpp"
 #include "nvm/tier1.hpp"
@@ -19,6 +20,7 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <set>
 
 namespace neura::testing {
 namespace {
@@ -913,6 +915,365 @@ NEURA_TEST(tier3_tasks, tasks_in_a_fleet_stay_out_of_native_code) {
         nvm::TierCache cache(image, native_options(Tier3::Native));
         check_equal(outcome(&cache), outcome(nullptr), "a fleet of tasks with " + std::to_string(cells) + " cells");
         check_equal(cache.statistics().native.entered, std::uint64_t{0}, "native activations in a fleet");
+    }
+}
+
+namespace {
+
+// The monotonic clock of a run that shows its steps, so a deadline passes at
+// the same step in every tier. When every task is parked it goes to the
+// deadline, as virtual time does.
+struct StepClock final : nvm::TaskClock {
+    const nvm::Execution* running = nullptr;
+    std::int64_t ahead = 0;
+    std::int64_t now() override { return (running ? static_cast<std::int64_t>(running->steps()) : 0) + ahead; }
+    void wait_until(std::int64_t deadline) override { ahead += std::max<std::int64_t>(0, deadline - now()); }
+    bool virtual_time() const override { return true; }
+};
+
+struct StepClockService final : nvm::HostService {
+    explicit StepClockService(StepClock& clock) : clock_(clock) {
+        signature_.name = "neura.clock.monotonic";
+        signature_.version = 1;
+        signature_.success = nvm::HostType(nvr::TypeKind::Signed, 64);
+        signature_.error = nvm::HostType(nvr::TypeKind::Unsigned, 32);
+    }
+    const nvm::HostSignature& signature() const override { return signature_; }
+    nvm::HostCompletion invoke(const nvm::HostRequest&) override {
+        nvm::HostValue now;
+        now.bits = static_cast<std::uint64_t>(clock_.now());
+        return nvm::HostCompletion::ok(now);
+    }
+
+private:
+    StepClock& clock_;
+    nvm::HostSignature signature_;
+};
+
+// A run of tier/task-polls.nra: everything of it that must be tier 0's.
+struct PollRun {
+    std::string text;
+    std::string output;
+    std::string events;
+    std::uint64_t steps = 0;
+    std::uint64_t peak_cells = 0;
+    bool completed = false;
+};
+
+PollRun run_polls(const nvr::Image& image, nvm::TierCache* cache, const std::string& mode, std::size_t after, const Adjust& adjust) {
+    StepClock clock;
+    CapturingConsole console;
+    StepClockService monotonic(clock);
+    nvm::HostRegistry registry;
+    registry.add(console);
+    registry.add(monotonic);
+    const auto bindings = nvm::bind(image, registry);
+    Events events;
+    nvm::RunLimits limits;
+    limits.max_steps = 1'000'000;
+    limits.tier = cache ? 2 : 0;
+    limits.tier_cache = cache;
+    limits.observer = &events;
+    if (adjust) adjust(limits);
+    std::vector<std::string> arguments{mode};
+    arguments.resize(after + 1, "x");
+    nvm::Execution execution(image, arguments, limits);
+    clock.running = &execution;
+    nvm::DriveHooks hooks;
+    hooks.serve = [&](const nvm::Event& event) { return bindings.services.at(event.request.import)->invoke(event.request); };
+    const auto last = nvm::drive(execution, bindings, clock, hooks);
+    PollRun run;
+    run.completed = last.kind == nvm::Event::Kind::Completed;
+    run.steps = execution.steps();
+    run.peak_cells = execution.peak_heap_cells();
+    run.output = console.output();
+    run.events = std::move(events.text);
+    run.text = run.completed ? "completed" : std::string(nvm::describe(last.trap.kind)) + ": " + last.trap.detail +
+                                                 " in function " + std::to_string(last.trap.function) + " block " +
+                                                 std::to_string(last.trap.block);
+    return run;
+}
+
+struct PollSubject {
+    const nvr::Image& image;
+    std::string mode;
+    nvm::TierCache machine{image, native_options(Tier3::Native)};
+    nvm::TierCache interpreter{image, native_options(Tier3::Interp)};
+    nvm::TierCache programs{image, native_options(Tier3::Off)};
+
+    PollRun compare(std::size_t after, const std::string& what, const Adjust& adjust) {
+        const auto expected = run_polls(image, nullptr, mode, after, adjust);
+        for (auto* cache : {&machine, &interpreter, &programs}) {
+            const auto name = mode + " after " + std::to_string(after) + ' ' + what +
+                              (cache == &machine ? ", machine code" : cache == &interpreter ? ", IR interpreter" : ", program interpreter");
+            const auto actual = run_polls(image, cache, mode, after, adjust);
+            check_equal(actual.text, expected.text, name + ": the ending");
+            check_equal(actual.output, expected.output, name + ": output");
+            check_equal(actual.steps, expected.steps, name + ": steps");
+            check_equal(actual.peak_cells, expected.peak_cells, name + ": peak cells");
+            check_equal(actual.events, expected.events, name + ": scheduler events");
+        }
+        return expected;
+    }
+};
+
+const char* const poll_modes[] = {"parent", "sibling", "nested", "inherited", "deadline"};
+
+nvr::Image task_polls(const Environment& environment) {
+    return build_program({backend_dir(environment) / "tier" / "task-polls.nra"});
+}
+
+bool asks(const nvr::Exit& exit, nvr::SchedulerOp operation = nvr::SchedulerOp::TaskCancelled) {
+    return exit.kind == nvr::ExitKind::Scheduler && exit.scheduler == operation;
+}
+
+template <typename Accepts>
+bool has_exit(const nvr::Function& function, const Accepts& accepts) {
+    return std::ranges::any_of(function.blocks, [&](const nvr::Block& block) { return std::ranges::any_of(block.exits, accepts); });
+}
+
+// The function `polls` of the program, and `settles`, which never asks.
+std::pair<std::uint32_t, std::uint32_t> polls_and_settles(const nvr::Image& image) {
+    std::uint32_t requested = nvr::absent, polls = nvr::absent, settles = nvr::absent;
+    for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+        if (has_exit(image.functions[f], [](const nvr::Exit& exit) { return asks(exit); })) requested = f;
+    }
+    check(requested != nvr::absent, "the program asks for its cancellation");
+    const auto asks_in = [&](const nvr::Function& function) {
+        return has_exit(function, [&](const nvr::Exit& exit) {
+            return asks(exit) || (exit.kind == nvr::ExitKind::Call && exit.target == requested);
+        });
+    };
+    const auto is_bool = [&](const nvr::Function& function) {
+        return function.parameter_count == 1 && image.types.at(function.result_type).kind == nvr::TypeKind::Bool;
+    };
+    for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+        if (is_bool(image.functions[f]) && asks_in(image.functions[f])) {
+            check(polls == nvr::absent, "one function polls");
+            polls = f;
+        }
+    }
+    check(polls != nvr::absent, "the function that polls");
+    // The one the item calls, which stands before it.
+    for (const auto& function : image.functions) {
+        for (const auto& block : function.blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind != nvr::ExitKind::Call || exit.target == polls || !is_bool(image.functions[exit.target])) continue;
+                const auto& called = image.functions[exit.target];
+                const auto loops = has_exit(called, [](const nvr::Exit& e) { return e.poll; });
+                if (loops && called.frame_types.at(0) == image.functions[polls].frame_types.at(0)) settles = exit.target;
+            }
+        }
+    }
+    check(settles != nvr::absent, "the function that only computes");
+    return {polls, settles};
+}
+
+} // namespace
+
+// Asking whether the task is cancelled, or when its deadline is, stays in
+// native code (tier2::scheduler_read) and sees what tier 0 sees: the parent,
+// a sibling's report, an outer scope or a deadline cancels at every step of
+// the asking tasks, under quanta that end their turns everywhere around it.
+NEURA_TEST(tier3_tasks, a_cancellation_is_seen_in_native_code_where_tier_0_sees_it) {
+    const auto image = task_polls(environment);
+    for (const std::string mode : poll_modes) {
+        PollSubject subject{image, mode};
+        std::set<std::string> answers;
+        const std::size_t step = mode == "deadline" ? 7 : 1;
+        for (std::size_t after = 0; after <= 48 * step; after += step) {
+            for (const std::uint64_t quantum : {1ULL, 2ULL, 3ULL, 5ULL, 7ULL, 16ULL, 61ULL, 1'024ULL, ~0ULL}) {
+                const auto run = subject.compare(after, "with quantum " + std::to_string(quantum), quantum_of(quantum));
+                check(run.completed, mode + ": the run completes: " + run.text);
+                answers.insert(run.output);
+            }
+        }
+        check(answers.size() > 20, mode + ": the cancellation comes at different turns: " + std::to_string(answers.size()));
+        if (nvm::tier_ceiling() < 2) continue;
+        check(subject.interpreter.statistics().native.steps > 0, mode + ": blocks ran in native programs");
+        if (jit::native::supported()) check(subject.machine.statistics().native.steps > 0, mode + ": blocks ran in machine code");
+        for (const auto* cache : {&subject.machine, &subject.interpreter}) {
+            const auto statistics = cache->statistics();
+            check(!statistics.native_inline_refusals.contains("verification"), mode + ": the inlined programs are well formed");
+            for (const auto& [reason, count] : statistics.native_rejections) {
+                check(false, mode + ": a native program was refused " + std::to_string(count) + " times: " + reason);
+            }
+        }
+    }
+}
+
+NEURA_TEST(tier3_tasks, asking_tasks_stop_where_tier_0_does_at_every_limit) {
+    const auto image = task_polls(environment);
+    for (const std::string mode : poll_modes) {
+        PollSubject subject{image, mode};
+        const std::size_t after = mode == "deadline" ? 60 : 9;
+        for (const std::uint64_t quantum : {3ULL, 1'024ULL}) {
+            const auto name = "with quantum " + std::to_string(quantum) + " and ";
+            const auto whole = subject.compare(after, name + "no limit", quantum_of(quantum));
+            for (const auto steps : sample(1, whole.steps + 1, 500)) {
+                subject.compare(after, name + std::to_string(steps) + " steps", [&](nvm::RunLimits& limits) {
+                    limits.task_quantum = quantum;
+                    limits.max_steps = steps;
+                });
+            }
+            for (const auto cells : sample(whole.peak_cells > 250 ? whole.peak_cells - 250 : 1, whole.peak_cells + 2, 260)) {
+                subject.compare(after, name + std::to_string(cells) + " heap cells", [&](nvm::RunLimits& limits) {
+                    limits.task_quantum = quantum;
+                    limits.max_heap_cells = cells;
+                });
+            }
+            for (std::uint32_t frames = 1; frames <= 8; ++frames) {
+                subject.compare(after, name + std::to_string(frames) + " frames", [&](nvm::RunLimits& limits) {
+                    limits.task_quantum = quantum;
+                    limits.max_frames = frames;
+                });
+            }
+        }
+    }
+}
+
+// The question does not end native code: a task that only asks and computes
+// leaves it as seldom as one that only computes.
+NEURA_TEST(tier3_tasks, a_task_that_asks_stays_in_native_code) {
+    if (nvm::tier_ceiling() < 2 || nvm::tier_check_enabled() || nvm::tier_shadow_enabled()) return;
+    const auto image = task_polls(environment);
+    for (const auto tier3 : {Tier3::Native, Tier3::Interp}) {
+        if (tier3 == Tier3::Native && !jit::native::supported()) continue;
+        nvm::TierCache cache(image, native_options(tier3));
+        const auto quantum = quantum_of(1'024);
+        for (int warm = 0; warm < 4; ++warm) run_polls(image, &cache, "root", 0, quantum);
+        const auto before = cache.statistics().native;
+        const auto run = run_polls(image, &cache, "root", 0, quantum);
+        const auto after = cache.statistics().native;
+        // 200 + 40 + 20 questions, and 20 of the deadline.
+        check(after.exits - before.exits <= 4, "exits from native code: " + std::to_string(after.exits - before.exits));
+        check((run.steps - (after.steps - before.steps)) * 10 < run.steps,
+              std::to_string(after.steps - before.steps) + " of " + std::to_string(run.steps) + " steps in native code");
+        // Nor does it count as the state operation its exit does not have.
+        check_equal(after.slow_allocations - before.slow_allocations, std::uint64_t{0}, "allocations through the helper");
+    }
+}
+
+// The oracle runs beside the native code and compares frames and tasks.
+NEURA_TEST(tier3_tasks, the_shadow_finds_no_difference_in_asking_tasks) {
+    const auto image = task_polls(environment);
+    for (const std::string mode : poll_modes) {
+        nvm::TierCache cache(image, native_options(Tier3::Native));
+        for (const std::size_t after : {0U, 5U, 11U, 90U}) {
+            for (const std::uint64_t quantum : {1ULL, 7ULL, 1'024ULL}) {
+                nvm::TierShadowHooks hooks;
+                std::vector<std::string> reports;
+                hooks.every_heap = true;
+                hooks.report = [&](const std::string& text) { reports.push_back(text); };
+                hooks.notice = [&](const std::string& text) { reports.push_back(text); };
+                const auto run = run_polls(image, &cache, mode, after, [&](nvm::RunLimits& limits) {
+                    limits.task_quantum = quantum;
+                    limits.tier_shadow = &hooks;
+                });
+                check(run.completed, mode + ": the run completes: " + run.text);
+                check(reports.empty(), mode + ": the oracle saw no difference" + (reports.empty() ? "" : ": " + reports[0]));
+                if (nvm::tier_ceiling() >= 2) check(hooks.syncs > 0, mode + ": the oracle reached sync points");
+            }
+        }
+    }
+}
+
+// Where tier 0 refuses the question, native code does, with the same trap: in
+// an item of a parallel map and with a class hook event open. The compiler
+// makes neither, so the image is edited.
+NEURA_TEST(tier3_tasks, a_question_that_tier_0_refuses_traps_in_native_code) {
+    const auto program = task_polls(environment);
+    const auto [polls, settles] = polls_and_settles(program);
+    {
+        auto image = program;
+        std::size_t turned = 0;
+        for (auto& function : image.functions) {
+            for (auto& block : function.blocks) {
+                for (auto& exit : block.exits) {
+                    if (exit.kind != nvr::ExitKind::Call || exit.target != settles) continue;
+                    exit.target = polls;
+                    ++turned;
+                }
+            }
+        }
+        check_equal(turned, std::size_t{1}, "the item asks");
+        const auto edited = nvr::load(nvr::encode(image));
+        PollSubject subject{edited, "items"};
+        for (int run = 0; run < 4; ++run) {
+            const auto ended = subject.compare(0, "run " + std::to_string(run), quantum_of(1'024));
+            check(ended.text.find("a parallel item cannot use tasks") != std::string::npos, "the item traps: " + ended.text);
+        }
+    }
+    {
+        auto image = program;
+        // `watched` writes a field and then calls `polls`.
+        const auto word = std::ranges::find_if(image.types, [](const nvr::Type& type) {
+            return type.kind == nvr::TypeKind::Unsigned && type.width == 32;
+        });
+        check(word != image.types.end(), "the type of a policy word");
+        const auto policy = static_cast<std::uint32_t>(image.constants.size());
+        std::size_t opened = 0;
+        for (auto& function : image.functions) {
+            if (!has_exit(function, [&](const nvr::Exit& exit) { return exit.kind == nvr::ExitKind::Call && exit.target == polls; })) continue;
+            for (auto& block : function.blocks) {
+                for (auto& exit : block.exits) {
+                    if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::WriteField) continue;
+                    const auto layout = image.types.at(exit.arguments.at(0).type).reference;
+                    std::vector<std::uint8_t> bytes;
+                    for (int shift = 0; shift < 32; shift += 8) bytes.push_back(static_cast<std::uint8_t>((layout + 1) >> shift));
+                    image.constants.push_back({static_cast<std::uint32_t>(word - image.types.begin()), std::move(bytes)});
+                    nvr::Value constant;
+                    constant.kind = nvr::ValueKind::Constant;
+                    constant.type = static_cast<std::uint32_t>(word - image.types.begin());
+                    constant.index = policy;
+                    exit.operation = nvr::StateOp::HookEnter;
+                    exit.immediate = 0;
+                    exit.arguments = {constant, exit.arguments.at(0)};
+                    ++opened;
+                }
+            }
+        }
+        check_equal(opened, std::size_t{1}, "an event is open where the task asks");
+        const auto edited = nvr::load(nvr::encode(image));
+        PollSubject subject{edited, "watched"};
+        for (int run = 0; run < 4; ++run) {
+            const auto ended = subject.compare(0, "run " + std::to_string(run), quantum_of(1'024));
+            check(ended.text.find("a scheduler operation with a class hook event open") != std::string::npos,
+                  "the question traps: " + ended.text);
+        }
+    }
+}
+
+// The parallel engine runs no native program, so no native code asks beside
+// another thread that cancels. Its tasks still see the cancellation.
+NEURA_TEST(tier3_tasks, asking_tasks_of_the_parallel_engine_stay_out_of_native_code) {
+    const auto image = task_polls(environment);
+    for (const std::string mode : {"parent", "sibling", "nested", "inherited"}) {
+        nvm::TierCache cache(image, native_options(Tier3::Native));
+        for (int round = 0; round < 30; ++round) {
+            for (const std::uint32_t workers : {1U, 2U, 4U}) {
+                nvm::RunLimits limits;
+                limits.tier = 2;
+                limits.tier_cache = &cache;
+                limits.scheduler_mode = nvm::SchedulerMode::Parallel;
+                limits.parallel_config.workers = workers;
+                limits.max_steps = 1'000'000;
+                std::vector<std::string> arguments{mode};
+                arguments.resize(static_cast<std::size_t>(round) + 1, "x");
+                StepClock clock;
+                CapturingConsole console;
+                StepClockService monotonic(clock);
+                nvm::HostRegistry registry;
+                registry.add(console);
+                registry.add(monotonic);
+                const auto result = nvm::run(image, nvm::bind(image, registry), arguments, limits);
+                const auto name = mode + " round " + std::to_string(round) + " with " + std::to_string(workers) + " workers";
+                check(result.completed, name + ": the run completes: " + describe_trap(result, image));
+                check(console.output().find("here true") == std::string::npos, name + ": the outer scope is not cancelled");
+            }
+        }
+        check_equal(cache.statistics().native.entered, std::uint64_t{0}, mode + ": native activations beside threads");
+        check_equal(cache.statistics().native.steps, std::uint64_t{0}, mode + ": native steps beside threads");
     }
 }
 

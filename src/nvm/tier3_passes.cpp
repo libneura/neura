@@ -134,11 +134,10 @@ bool is_effect(const Inst& in) {
     case Op::Widen:
     case Op::AllocObject:
     case Op::Append:
+    case Op::TextRun:
     case Op::FrameEnter:
     case Op::FrameLeave:
     case Op::FastOp: return true;
-    // Without a list it only reads.
-    case Op::TextRun: return in.count != 1;
     case Op::StateCall: return (in.flags & CheckReference) == 0;
     case Op::WriteBack:
     case Op::Helper:
@@ -375,19 +374,6 @@ void drop_call_cells(Function& f) {
     }
 }
 
-void leave_room_for_turns(Function& f) {
-    for (auto& block : f.blocks) {
-        std::uint32_t before = none;
-        for (const auto id : block.insts) {
-            const auto& in = f.insts[id];
-            if (in.op == Op::Budget) before = id;
-            else if (in.op == Op::TextRun && in.count == 1 && before != none) {
-                f.insts[before].imm += turn_room(run_charge(in.imm), task_variant(f.variant));
-            }
-        }
-    }
-}
-
 void compute_budgets(Function& f) {
     const bool tasks = task_variant(f.variant);
     const auto n = f.blocks.size();
@@ -443,7 +429,6 @@ void compute_budgets(Function& f) {
             }
         }
     }
-    leave_room_for_turns(f);
     // A LoopBound (tier3_chunk.cpp): the P of its block's Budget, and the
     // power of two that the run of one turn of its loop fits in.
     for (std::uint32_t b = 0; b < n; ++b) {
@@ -971,7 +956,6 @@ bool spell_literals(const nvr::Image& image, Function& f, Counts& counts) {
             const auto id = block.insts[k];
             if (f.insts[id].op != Op::RunByte) continue;
             const auto run = f.insts[id].operands[0];
-            if (f.insts[run].count != 2) continue;
             const auto text = f.extras[f.insts[run].extra + 1];
             if (f.insts[text].op != Op::RunConst) continue;
             const auto& bytes = f.literals.at(static_cast<std::uint32_t>(f.insts[text].imm));
@@ -1164,8 +1148,7 @@ public:
             }
             break;
         case Op::TextRun:
-            // As an append, but no safepoint. A sum writes nothing.
-            if (in.count == 1) break;
+            // As an append, but no safepoint.
             kill(entries);
             kill(storage);
             for (const std::uint64_t w : {1, 2, 4, 8}) kill(elements(w));

@@ -77,8 +77,8 @@ inline bool changes_lengths(const Inst& in) {
     case Op::Call:
     case Op::AllocObject:
     case Op::Append:
+    case Op::TextRun:
     case Op::FastOp: return true;
-    case Op::TextRun: return in.count != 1;
     case Op::StateCall: return (in.flags & CheckReference) == 0;
     default: return false;
     }

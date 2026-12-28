@@ -572,13 +572,11 @@ private:
         // Places the blocks of `members` in reverse postorder, each inner
         // loop's blocks together when its header comes. A loop that is being
         // placed as part of a larger one with the same header (`header` is
-        // placed already) places only what is left of it. Cold blocks come
-        // after the others: what lives across them only keeps its register in
-        // those.
+        // placed already) places only what is left of it.
         std::function<void(const std::vector<std::uint8_t>*, std::uint32_t)> place =
             [&](const std::vector<std::uint8_t>* members, std::uint32_t header) {
-                for (const bool cold : {false, true}) for (const auto v : cfg.rpo) {
-                    if (placed[v] || (members && !(*members)[v]) || f_.blocks[v].cold != cold) continue;
+                for (const auto v : cfg.rpo) {
+                    if (placed[v] || (members && !(*members)[v])) continue;
                     const auto found = cfg.loops.find(v);
                     if (v != header && found != cfg.loops.end()) {
                         // Loops that share this header: the innermost first,
@@ -1138,7 +1136,6 @@ private:
             mir_of_[b] = static_cast<std::uint32_t>(blocks.size());
             out_.code_order.push_back(mir_of_[b]);
             blocks.emplace_back();
-            blocks.back().cold = f_.blocks[b].cold;
             out_.loop_head.push_back(loop_head_[b] != 0);
             split_of.emplace_back(t3::none, 0);
             const auto& succs = f_.blocks[b].succs;
@@ -1154,7 +1151,6 @@ private:
                 });
                 (in_the_way ? aside : out_.code_order).push_back(edge_target_[b][k]);
                 blocks.emplace_back();
-                blocks.back().cold = f_.blocks[b].cold || f_.blocks[s].cold;
                 out_.loop_head.push_back(false);
                 split_of.emplace_back(b, k);
             }
@@ -2104,19 +2100,6 @@ private:
         }
         case Op::TextRun: {
             // Uses: the index, the end, the list, the text, and K.
-            if (in.count == 1) {
-                step.kind = Kind::SumRun;
-                step.index = in.aux;
-                step.imm = in.imm;
-                auto& inst = emit(std::move(step));
-                use(inst, 2);
-                use(inst, 3);
-                inst.uses.push_back(reg(value(f_.extras[in.extra])));
-                if (in.operands[1] != t3::none) use(inst, 1);
-                def(inst);
-                inst.temps_gpr = 1;
-                return;
-            }
             step.kind = Kind::TextRun;
             step.index = in.aux;
             step.imm = in.imm;
@@ -2142,14 +2125,6 @@ private:
             return;
         }
         case Op::RunCounter: return;
-        case Op::TextSum: {
-            step.kind = Kind::TextSum;
-            step.imm = in.imm;
-            auto& inst = emit(std::move(step));
-            for (unsigned k = 0; k < 4; ++k) use(inst, k);
-            def(inst);
-            return;
-        }
         case Op::RunByte: {
             step.kind = Kind::RunByte;
             step.imm = in.imm;

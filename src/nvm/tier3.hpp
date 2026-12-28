@@ -8,7 +8,6 @@
 #include "tier2.hpp"
 
 #include <atomic>
-#include <bit>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -266,12 +265,6 @@ enum class Op : std::uint8_t {
     // spell_literals): the run is then of a short text constant, whose bytes
     // Function::literals holds, one byte a turn, and its end the constant's
     // length. It makes all turns, and only from index 0.
-    // Without a list (one extra, the text), the loop sums the bytes up
-    // (docs/runtime/NVM.md, "Sums of a text's bytes"): the run changes
-    // nothing but the count, and may make fewer turns than there are, as
-    // the room allows. It stands in a loop of its own beside the program's,
-    // behind a Budget that has room for a turn. TextSum has what they
-    // compute.
     TextRun,
     // C after the TextRun operands[1] of index operands[2]: operands[0] plus
     // the charge of its turns. imm as the TextRun's.
@@ -281,12 +274,6 @@ enum class Op : std::uint8_t {
     // operands[2]; operands[3], the slot's value before, when no turn was
     // made. imm: byte_spec. Pure (a text's bytes never change).
     RunByte,
-    // What the turns of the TextRun operands[0] of index operands[1] over the
-    // text entry operands[2] make of h = operands[3], each of them
-    // h = (h * factor + byte) & mask: imm, a sum_spec, has the factor, the
-    // mask and which value of the last turn it is. h itself when no turn was
-    // made. Pure.
-    TextSum,
 };
 
 // TextRun and RunCounter: the blocks (Variant::Tasks: and polls) of a turn,
@@ -317,27 +304,6 @@ constexpr std::uint64_t byte_spec(std::uint32_t place, std::uint32_t group, std:
 constexpr std::uint64_t byte_place(std::uint64_t spec) { return spec & 0xFFU; }
 constexpr std::uint64_t byte_group(std::uint64_t spec) { return (spec >> 8) & 0xFFU; }
 constexpr std::uint64_t byte_batch(std::uint64_t spec) { return spec >> 16; }
-// How far a run without a list shifts the steps the room has left for the
-// turns that surely fit them, each of `steps` of them (at least 2).
-constexpr unsigned turn_shift(std::uint64_t steps) { return static_cast<unsigned>(std::bit_width(steps - 1)); }
-// TextSum: the factor, 1 to 2^31 - 1, the bits of the mask, 1 to 63, and the
-// value. No value of a turn whose h is within the mask exceeds 64 bits.
-enum class SumPart : std::uint8_t {
-    Sum,      // h after the last turn
-    Before,   // h before it
-    Product,  // that times the factor
-    Total,    // the product plus the last byte
-};
-constexpr std::uint64_t sum_spec(std::uint32_t factor, unsigned bits, SumPart part) {
-    return factor | (std::uint64_t{bits} << 32) | (std::uint64_t{static_cast<std::uint8_t>(part)} << 40);
-}
-constexpr std::uint64_t sum_factor(std::uint64_t spec) { return spec & 0xFFFFFFFFU; }
-constexpr unsigned sum_bits(std::uint64_t spec) { return static_cast<unsigned>((spec >> 32) & 0xFFU); }
-constexpr std::uint64_t sum_mask(std::uint64_t spec) { return (std::uint64_t{1} << sum_bits(spec)) - 1; }
-constexpr SumPart sum_part(std::uint64_t spec) { return static_cast<SumPart>(spec >> 40); }
-// The value of a TextSum over the n >= 1 bytes at `bytes`, many at a time;
-// h is at most the mask.
-std::uint64_t text_sum(const std::uint8_t* bytes, std::uint64_t n, std::uint64_t h, std::uint64_t spec);
 
 enum class FastOpKind : std::uint8_t {
     TextSlice = 1,
@@ -575,12 +541,6 @@ constexpr std::uint64_t run(std::uint64_t first, std::uint64_t rest) {
 }
 static_assert(chain_steps + kernel_steps + 2 * run_steps < guard);
 } // namespace packed
-
-// What the Budget before a TextRun without a list asks for beside its P: a turn, which polls
-// at most once.
-constexpr std::uint64_t turn_room(std::uint64_t charge, bool tasks) {
-    return (std::uint64_t{1} << turn_shift(tasks ? packed::steps(charge) : charge)) + (tasks ? packed::poll : 0);
-}
 
 constexpr bool concurrent_variant(Variant variant) {
     return variant == Variant::Concurrent || variant == Variant::ConcurrentSparse;
@@ -1348,8 +1308,6 @@ struct Context {
     // Large text hashes use the runtime's vectorized implementation.
     // Keep its address out of the generated machine code.
     decltype(&neura_k_hash_string) hash_string = &neura_k_hash_string;
-    // The value of a TextSum over more than a few bytes.
-    decltype(&tier3::text_sum) sum_text = &tier3::text_sum;
     // The kernels by their place in the kernel table, which Op::PureKernel
     // calls, and where one that returns a status leaves its scalar.
     const kernels::Function* kernel_functions = kernels::kKernelFunctions;

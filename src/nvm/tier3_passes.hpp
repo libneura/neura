@@ -137,9 +137,6 @@ void compact(Function& f);
 // Recomputes the P of every Budget on the final graph. Throws when a loop has
 // no Budget.
 void compute_budgets(Function& f);
-// Its last step for a Budget before a TextRun without a list: room for a turn
-// besides P, so that a loop around the run ends.
-void leave_room_for_turns(Function& f);
 // Whether the P of every Budget and TextKernel is one the packed counter of
 // the Tasks variant can hold (packed::run_steps, run_polls); true for the
 // other variants.

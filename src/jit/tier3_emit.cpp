@@ -3216,8 +3216,6 @@ private:
         case Kind::TextKernel: return text_kernel(inst, ia, step);
         case Kind::TextRun: return step.literal ? literal_run(ia, step) : text_run(ia, step);
         case Kind::RunByte: return run_byte(ia, step);
-        case Kind::SumRun: return sum_run(ia, step);
-        case Kind::TextSum: return text_sum(ia, step);
         default: break;
         }
         throw EmitError("an unknown machine instruction");
@@ -4778,123 +4776,6 @@ private:
         a_.bind(done);
     }
 
-    // The turns of a loop that sums a text's bytes up: all that are left, or
-    // as many as surely fit the room. Nothing but the count changes.
-    void sum_run(const mir::InstAllocation& ia, const Step& step) {
-        const auto i = gpr(ia.uses[0]);
-        const auto end = gpr(ia.uses[1]);
-        const auto text = gpr(ia.uses[2]);
-        const auto d = gpr(ia.defs[0]);
-        const Gpr n{ia.temps_gpr.at(0)};
-        const auto charge = t3::run_charge(step.imm);
-        const auto none = a_.label();
-        const auto done = a_.label();
-        // The bytes are in the text.
-        a_.test(S32, i, i);
-        a_.jcc(Cond::s, none);
-        a_.mov(S32, n, end);
-        a_.alu(Alu::cmp, S64, n, Mem::at(text, static_cast<std::int32_t>(H::length_offset())));
-        a_.jcc(Cond::a, none);
-        a_.alu(Alu::sub, S32, n, i);
-        a_.jcc(Cond::le, none);
-        // What the room has left after what follows (as a Budget).
-        const auto after = static_cast<std::uint64_t>(step.index) + pending_;
-        a_.mov_constant(scratch, after);
-        a_.alu(Alu::add, S64, scratch, counter);
-        if (ia.uses.size() > 3) {
-            a_.alu(Alu::add, S64, scratch, gpr(ia.uses[3]));
-            a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::K));
-        }
-        check_room(none);
-        if (t3::task_variant(f_.variant)) {
-            // `scratch` is what follows less the room. Of what is left, the
-            // steps are one less than the low field and a turn polls at most
-            // once: n turns, or as many as surely fit both.
-            a_.neg(S64, scratch);
-            a_.push(scratch);
-            a_.shift(Shift::shr, S64, scratch, Imm8{t3::packed::step_bits});
-            a_.alu(Alu::cmp, S64, n, scratch);
-            a_.cmov(Cond::a, S64, n, scratch);
-            a_.pop(scratch);
-            a_.alu(Alu::and_, S32, scratch, imm32(t3::packed::step_mask));
-            a_.alu(Alu::sub, S32, scratch, Imm32{1});
-            a_.shift(Shift::shr, S32, scratch, Imm8{static_cast<std::uint8_t>(t3::turn_shift(t3::packed::steps(charge)))});
-            a_.alu(Alu::cmp, S64, n, scratch);
-            a_.cmov(Cond::a, S64, n, scratch);
-            a_.test(S64, n, n);
-            a_.jcc(Cond::e, none);
-            a_.imul(S64, scratch, n, imm32(charge));
-            a_.alu(Alu::add, S64, counter, scratch);
-            a_.alu(Alu::add, S32, n, i);
-            a_.mov(S32, d, n);
-            a_.bind(done);
-            cold_.push_back([this, none, done, d, i] {
-                a_.bind(none);
-                if (d != i) a_.mov(S32, d, i);
-                a_.jmp(done);
-            });
-            return;
-        }
-        const auto part = a_.label();
-        a_.neg(S64, scratch);
-        a_.alu(Alu::add, S64, scratch, Mem::at(context, off::room));
-        a_.imul(S64, n, n, imm32(charge));
-        a_.alu(Alu::cmp, S64, n, scratch);
-        a_.jcc(Cond::a, part);
-        a_.alu(Alu::add, S64, counter, n);
-        a_.mov(S32, d, end);
-        a_.bind(done);
-        cold_.push_back([this, none, done, part, d, i, n, charge] {
-            // The room's turns, rounded down to what a shift gives.
-            a_.bind(part);
-            a_.shift(Shift::shr, S64, scratch, Imm8{static_cast<std::uint8_t>(t3::turn_shift(charge))});
-            a_.jcc(Cond::e, none);
-            a_.imul(S64, n, scratch, imm32(charge));
-            a_.alu(Alu::add, S64, counter, n);
-            a_.alu(Alu::add, S32, scratch, i);
-            a_.mov(S32, d, scratch);
-            a_.jmp(done);
-            a_.bind(none);
-            if (d != i) a_.mov(S32, d, i);
-            a_.jmp(done);
-        });
-    }
-
-    // What the turns of a sum_run compute, by the executor's text_sum. It
-    // takes no register of its own, which the values that live across it
-    // would have to leave for memory on every path.
-    void text_sum(const mir::InstAllocation& ia, const Step& step) {
-        const auto run = gpr(ia.uses[0]);
-        const auto i = gpr(ia.uses[1]);
-        const auto text = gpr(ia.uses[2]);
-        const auto before = gpr(ia.uses[3]);
-        const auto d = gpr(ia.defs[0]);
-        const auto made = a_.label();
-        const auto done = a_.label();
-        a_.alu(Alu::cmp, S32, run, i);
-        a_.jcc(Cond::ne, made);
-        if (d != before) a_.mov(S64, d, before);
-        a_.jmp(done);
-        a_.bind(made);
-        preserving_registers([&](std::uint32_t) {
-            // Through the stack: any of them may be another's register.
-            a_.mov(S32, scratch, i);
-            a_.alu(Alu::add, S64, scratch, Mem::at(text, static_cast<std::int32_t>(H::data_offset())));
-            a_.push(scratch);
-            a_.mov(S32, scratch, run);
-            a_.alu(Alu::sub, S32, scratch, i);
-            a_.push(scratch);
-            a_.push(before);
-            a_.pop(x64::rdx);
-            a_.pop(x64::rsi);
-            a_.pop(x64::rdi);
-            a_.mov_constant(x64::rcx, step.imm);
-            a_.call(Mem::at(context, offsetof(t3::Context, sum_text)));
-        });
-        a_.mov(S64, d, scratch);
-        a_.bind(done);
-    }
-
     // ---- lifted operations ------------------------------------------------------
 
     struct Operands {
@@ -5871,8 +5752,8 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
                     "LoadLength", "LoadData", "LoadStorage", "LoadElement", "LoadVersion", "LoadGlobal", "Select",
                     "StoreField", "StoreElement", "StoreGlobal", "Widen", "AllocObject", "Append", "Convert",
                     "KernelLoad", "KernelAdd", "Canon", "Sqrt", "Abs", "RotateRight", "AndNot", "ResultWord", "TextEqual", "PureKernel", "TextKernel",
-                    "FastOp", "LoopBound", "HostReady", "FrameEnter", "FrameLeave", "TextRun", "RunByte", "SumRun", "TextSum"};
-                static_assert(std::size(kind_names) == static_cast<std::size_t>(Kind::TextSum) + 1,
+                    "FastOp", "LoopBound", "HostReady", "FrameEnter", "FrameLeave", "TextRun", "RunByte"};
+                static_assert(std::size(kind_names) == static_cast<std::size_t>(Kind::RunByte) + 1,
                               "one name for every step kind");
                 const auto text = mir::describe(lowered.function, allocation, [&](std::uint32_t op) {
                     const auto& step = lowered.steps[op];

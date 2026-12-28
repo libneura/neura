@@ -547,11 +547,6 @@ private:
             }
         }
 
-        // What a cold block does costs next to nothing, however deep it is.
-        for (std::uint32_t b = 0; b < n_; ++b) {
-            if (blocks[b].cold) depth_[b] = 0;
-        }
-
         // A sparse table over the layout for the shallowest block of a range
         // (the later one on a tie): where spill code goes.
         min_depth_.assign(1, std::vector<std::uint32_t>(n_));

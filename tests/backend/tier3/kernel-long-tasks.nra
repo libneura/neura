@@ -1,0 +1,34 @@
+// A search beside a scheduler whose text is so long that the kernel's steps
+// alone pass what the word of steps and polls has for steps. The arguments are
+// how often 16 bytes are doubled and how many bytes the text then lacks.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+
+const searched = func(doublings: int, less: int, rounds: int) -> int64 {
+    let text = "abcdefghijklmnop";
+    for (let i = 0; i < doublings; i++) {
+        text = text + text;
+    }
+    text = text.substring(0, text.byte_length - less);
+    let last_bytes = text.substring(text.byte_length - 2, text.byte_length);
+    let sum: int64 = 0;
+    for (let round = 0; round < rounds; round++) {
+        sum = (sum * 31 + (strings.last_index_of(text, last_bytes) as int64)) % 1000000007;
+    }
+    return sum;
+};
+
+export let KernelLongTasks = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let doublings = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let less = result.value_or<int32>(int32s.parse(args[1]), 0);
+        scope {
+            let one = spawn searched(doublings, less, 6);
+            console.print_line(one.join().to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

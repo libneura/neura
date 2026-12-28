@@ -1,0 +1,28 @@
+// kernel-clock.nra beside a scheduler, which counts steps and polls in one word.
+import Std.Collections.Sorting as sorting;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const sorted = func(count: int, rounds: int) -> int64 {
+    let values = new List<int64>();
+    for (let i = 0; i < count; i++) {
+        values.append(((i * 7919) % 10007) as int64);
+    }
+    let sum: int64 = 0;
+    for (let round = 0; round < rounds; round++) {
+        values[round % count] = (round * 31) as int64;
+        sorting.sort_ascending(values);
+        sum = (sum * 31 + values[count / 2]) % 1000000007;
+    }
+    return sum;
+};
+
+export let KernelClock = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            let one = spawn sorted(400, 200);
+            console.print_line(one.join().to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

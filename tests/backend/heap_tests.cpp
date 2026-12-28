@@ -29,6 +29,9 @@
 #if !defined(_WIN32)
 #include <unistd.h>
 #endif
+#if defined(__linux__)
+#include <sys/resource.h>
+#endif
 
 namespace neura::testing {
 namespace {
@@ -349,6 +352,66 @@ NEURA_TEST(heap, a_heap_may_outlive_the_caches_of_its_thread) {
         check(after < before + (std::uint64_t{32} << 20),
               "200 threads left " + std::to_string((after - std::min(before, after)) >> 20) + " MB");
     }
+}
+
+// Past util::huge_page_threshold a heap takes its blocks from large pages. It
+// looks the same as any other, gives them back when it ends, and says so when
+// the system has no memory for one more.
+NEURA_TEST(heap, a_large_heap_takes_large_pages_and_gives_them_back) {
+    const auto status = [](const std::string& name) {
+        std::ifstream file("/proc/self/status");
+        for (std::string line; std::getline(file, line);) {
+            if (line.starts_with(name + ":")) return std::stoull(line.substr(name.size() + 1)) << 10;
+        }
+        return 0ULL;
+    };
+    constexpr std::uint64_t fields = 20;
+    constexpr std::uint64_t block = 24 + 8 + 8 * fields;
+    const auto grow = [](Heap& heap, std::uint64_t bytes) {
+        const auto last = heap.last_handle() + bytes / block;
+        while (heap.last_handle() < last) heap.create_object(0, fields);
+    };
+    // Ends inside a small group, at the first large one, and past several.
+    const auto round = [&] {
+        for (const std::uint64_t megabytes : {1, 8, 9, 11, 25}) {
+            Heap heap;
+            const auto baseline = heap.text_counters();
+            const auto kept = heap.create_object(0, fields);
+            grow(heap, megabytes << 20);
+            check_equal(heap.check(), std::string{}, std::to_string(megabytes) + " MB");
+            for (std::uint64_t handle = 2; handle <= heap.last_handle(); handle += 2) heap.free(handle);
+            grow(heap, megabytes << 19);
+            check_equal(heap.check(), std::string{}, std::to_string(megabytes) + " MB, filled again");
+            heap.reset_above(kept, baseline);
+            grow(heap, megabytes << 20);
+            check_equal(heap.check(), std::string{}, std::to_string(megabytes) + " MB after a reset");
+        }
+    };
+    round();
+    const auto mapped = status("VmSize");
+    const auto resident = status("VmRSS");
+    for (int i = 0; i < 6; ++i) round();
+    check(status("VmSize") < mapped + (std::uint64_t{8} << 20), "the mappings go with their heaps");
+    check(status("VmRSS") < resident + (std::uint64_t{8} << 20), "and so does the memory");
+
+    Heap heap;
+    grow(heap, std::uint64_t{10} << 20);
+    rlimit before{};
+    check_equal(::getrlimit(RLIMIT_AS, &before), 0, "getrlimit");
+    auto tight = before;
+    tight.rlim_cur = status("VmSize") + (std::uint64_t{1} << 20);
+    check_equal(::setrlimit(RLIMIT_AS, &tight), 0, "setrlimit");
+    bool refused = false;
+    try {
+        grow(heap, std::uint64_t{64} << 20);
+    } catch (const std::bad_alloc&) {
+        refused = true;
+    }
+    check_equal(::setrlimit(RLIMIT_AS, &before), 0, "setrlimit back");
+    check(refused, "no memory for another group");
+    check_equal(heap.check(), std::string{}, "the heap without memory");
+    grow(heap, std::uint64_t{8} << 20);
+    check_equal(heap.check(), std::string{}, "the heap that goes on");
 }
 #endif
 
@@ -1147,6 +1210,33 @@ NEURA_TEST(heap, objects_keep_initialized_bits_across_words) {
         heap.visit_fields(ref, plan, [&](std::uint64_t bits) { visited.push_back(bits); });
         check(visited.empty(), what + ": nothing initialized to visit");
     }
+}
+
+// A run whose room was made for it at the start can be appended in parts: the
+// list is the one that a run in one piece leaves, its capacity included.
+NEURA_TEST(heap, a_reserved_run_in_parts_leaves_the_list_that_one_in_one_piece_leaves) {
+    std::size_t widened = 0;
+    for (const auto width : {ElementWidth::W1, ElementWidth::W2, ElementWidth::W4, ElementWidth::W8}) {
+        for (const auto value : {std::uint64_t{7}, width == ElementWidth::W8 ? ~std::uint64_t{0} : one_above(width)}) {
+            for (const std::size_t held : {0, 5, 100}) {
+                for (const std::size_t count : {2, 9, 70, 1'001, 7'001}) {
+                    const auto after = [&](const std::vector<std::size_t>& parts) {
+                        Heap heap;
+                        const auto ref = live(heap, heap.create_collection(EntryKind::List, 2, width, std::vector<std::uint64_t>(held, 3)));
+                        const std::array<std::uint64_t, 1> words{value};
+                        if (parts.size() > 1) heap.reserve_run(ref, words, count);
+                        for (const auto part : parts) heap.append_repeated(ref, words, part);
+                        widened += width == ElementWidth::W1 && !heap.bytes_are_packed(ref) ? 1 : 0;
+                        return heap.snapshot();
+                    };
+                    check(after({count}) == after({1, count / 2, count - 1 - count / 2}),
+                          label(EntryKind::List, width) + " of " + std::to_string(held) + " and " + std::to_string(count) + " times " +
+                              std::to_string(value));
+                }
+            }
+        }
+    }
+    check(widened != 0, "some lists are widened");
 }
 
 NEURA_TEST(heap, a_value_wider_than_the_storage_widens_the_collection) {

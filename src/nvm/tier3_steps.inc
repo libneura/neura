@@ -191,6 +191,16 @@
     void tier3_room(tier3::Context& context) {
         const auto left = limits_.max_steps - std::min(steps_, limits_.max_steps);
         const auto base = context.flushed - std::min(context.K, context.flushed);
+        if (limits_.request_cancelled) {
+            // The allowance counts blocks, but the clock is due by steps: those
+            // a kernel charged come off what is left until the next reading.
+            const auto blocks = tier3_tasks_ ? tier3::packed::steps(base) : base;
+            const auto due = request_due_at();
+            const auto until = due - std::min(steps_, due);
+            if (until < std::numeric_limits<std::uint64_t>::max() - blocks) {
+                context.allowance = std::min(context.allowance, blocks + until);
+            }
+        }
         if (tier3_tasks_) {
             namespace packed = tier3::packed;
             const auto steps_room = std::min(packed::steps(base) + std::min(left, packed::chain_steps),
@@ -785,6 +795,8 @@
             return handle;
         };
         switch (kind) {
+        // Native code and the interpreter of the IR do it themselves or go to the helper.
+        case tier3::FastOpKind::RemoveLast: return 0;
         case tier3::FastOpKind::TextSlice: {
             if (count != 3) return 0;
             const auto ref = self.heap_.find(arguments[0]);

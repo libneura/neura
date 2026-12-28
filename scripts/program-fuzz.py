@@ -50,9 +50,10 @@ the reference:
     NEURA_TIER3=interp NEURA_TIER_EAGER=1 NEURA_TIER_CHECK=1      the region check runs tier 3's checkable variant,
                                                and the same with NEURA_TIER3=native
     the shipped variant: no NEURA_TIER3, no verifier, without --profile (against a reference without it), alone,
-                                               with NEURA_TIER_EAGER=1 and with NEURA_TIER3_AFTER=7: the sparse-frame,
-                                               inlining programs a release build runs with --gc=auto (native on x86-64
-                                               Linux); every
+                                               with NEURA_TIER_EAGER=1, also with --gc=serial, and with
+                                               NEURA_TIER3_AFTER=7: the sparse-frame,
+                                               inlining programs a release build runs; all but the
+                                               serial one with --gc=auto (native on x86-64 Linux); every
                                                other tier 3 mode verifies, which forces full frames
 
 and then repeats the comparison under sweeps of limits that land a trap on every
@@ -1109,6 +1110,60 @@ const s${k}_run = func(size: int32, faults: int32) -> int64 {
     p.calls.append(k)
 
 
+def section_float_texts(p, k):
+    """The bits of floats used as integers while the floats are in vector registers: their decimal texts beside
+    those of small integers, with several floats of both formats live across each text and read after it. Every
+    operand is a variable and the texts divide the float operations, so that the loop's blocks lift and run
+    natively."""
+    p.feature("floats", "nan-to-bits", "text")
+    p.use("lists")
+    formats = ["float32"] * p.between(2, 6) + ["float64"] * p.between(1, 3)
+    p.random.shuffle(formats)
+    names = [f"x{i}" for i in range(len(formats))]
+    starts = "\n".join(f"    let {name}: {kind} = {p.pick(['1.5', '0.75', '3.25'])};"
+                       for name, kind in zip(names, formats))
+    body = []
+    for i, (name, kind) in enumerate(zip(names, formats)):
+        body.append(f"{name} = {name} {p.pick('+*')} {'grow' if kind == 'float64' else 'grow32'};")
+        other = p.pick([n for n, f in zip(names, formats) if f == kind])
+        value = f"({name} {p.pick('+*')} {other})" if p.chance(60) else name
+        body.append(f"let t{i} = {value}.to_bits().to_string();")
+        if p.chance(50):
+            body.append(f"let n{i} = (i * {p.between(3, 31)}).to_string();")
+            body.append(f"text = t{i} + n{i};")
+        else:
+            body.append(f"text = t{i};")
+        body.append("check = mix(check, " + p.pick([
+            "text.hash_code() as int64",
+            "(text.byte_length * 256 + (text.byte_at(text.byte_length - 1) as int32)) as int64"]) + ");")
+    reads = [f"{name}.to_bits()" if kind == "float64" else f"({name}.to_bits() as uint64)"
+             for name, kind in zip(names, formats)]
+    p.declarations.append(fill("""const s${k}_floats = func(n: int32, grow: float64, grow32: float32) -> int64 {
+$starts
+    let check: int64 = 0;
+    let text = "";
+    let bits = lists.filled<uint32>(4, 0);
+    for (let i: int32 = 0; i < n; i++) {
+$body
+        bits[i % 4] = $narrow.to_bits();
+        check = mix(check, bits[(i + $a) % 4] as int64);
+    }
+    let folded: uint64 = 0;
+$reads
+    return mix(check, (folded & 1073741823) as int64);
+};
+
+const s${k}_run = func(size: int32, faults: int32) -> int64 {
+    let value = s${k}_floats(size * 2 + 20, 1.0009765625, 1.0009765625);
+    console.println("s$k float texts {}", value);
+    return value;
+};
+""", k=k, starts=starts, body="\n".join(" " * 8 + line for line in body), a=p.between(0, 3),
+                                narrow=names[formats.index("float32")],
+                                reads="\n".join(f"    folded = folded ^ {read};" for read in reads)))
+    p.calls.append(k)
+
+
 SECTIONS = [
     (section_integers, 100),
     (section_loops, 80),
@@ -1277,8 +1332,20 @@ const s${k}_run = func(size: int32, faults: int32) -> int64 {
     return bit
 
 
+def is_float_seed(seed):
+    return isinstance(seed, str) and seed.endswith("f")
+
+
 def build_program(seed, *, any_values=True):
-    """The program for a seed: its source text and the argument list to run it with."""
+    """The program for a seed: its source text and the argument list to run it with. A seed `Nf` is the small
+    program of floats' texts that goes with seed N (section_float_texts)."""
+    if is_float_seed(seed):
+        # A program of its own: with tuples or enums, for example, a program may get the concurrent collector's
+        # variant of native code, which calls a helper for every text.
+        p = Program(f"float texts {seed}")
+        p.use("console", "program", "int32s", "result")
+        section_float_texts(p, 1)
+        return program_source(p, seed, p.between(3, 14), 0)
     p = Program(seed)
     p.use("console", "program", "int32s", "result")
     chosen = [make for make, percent in SECTIONS if p.chance(percent)]
@@ -1357,6 +1424,11 @@ def build_program(seed, *, any_values=True):
         elif p.chance(50):
             faults = 1 << bit
             p.feature("fault-path")
+    return program_source(p, seed, size, faults)
+
+
+def program_source(p, seed, size, faults):
+    """The source text of a program whose sections are made, its arguments, and the program."""
     imports = "\n".join(f"import {IMPORTS[alias]} as {alias};" for alias in p.imports)
     calls = "\n".join(
         f"        check = mix(check, s{k}_run(size, faults));" for k in p.calls)
@@ -1405,6 +1477,8 @@ def parse_seeds(text):
         if ".." in part:
             low, high = part.split("..")
             seeds.extend(range(int(low), int(high) + 1))
+        elif part.endswith("f"):
+            seeds.append(f"{int(part[:-1])}f")
         else:
             seeds.append(int(part))
     return seeds
@@ -1483,6 +1557,9 @@ MODES = [
     ("shipped", [NO_PROFILE, "--jit=on"], {}),
     ("shipped-eager", [NO_PROFILE, "--jit=on"], {"NEURA_TIER_EAGER": "1"}),
     ("shipped-after", [NO_PROFILE, "--jit=on"], {"NEURA_TIER3_AFTER": "7"}),
+    # The serial collector's variant makes short texts, slices and empty lists in machine code. The automatic choice
+    # takes the concurrent one's, which calls helpers for them, for many programs.
+    ("shipped-eager-serial", [NO_PROFILE, "--jit=on", "--gc=serial"], {"NEURA_TIER_EAGER": "1"}),
     # The region check runs the checkable variant, whose heap writes go through the logging helpers.
     ("tier3-interp-check1", ["--jit=on"],
      {"NEURA_TIER3": "interp", "NEURA_TIER_EAGER": "1", "NEURA_TIER3_VERIFY": "1", "NEURA_TIER_CHECK": "1"}),
@@ -1848,13 +1925,16 @@ def run_command(args):
         print("this binary cannot run native code here (--jit=on fails): the jit-on modes are skipped")
         modes = [mode for mode in modes if "--jit=on" not in mode[1]]
     report = Path(args.report).resolve() if args.report else None
+    # Each seed's small program of floats' texts, without the sweeps in a quick run.
+    seeds = seeds + [f"{seed}f" for seed in seeds if not is_float_seed(seed)]
     failures = []
     started = time.monotonic()
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
 
         def one(seed):
-            return check_seed(seed, coarse, Runner(neura, args.timeout), work, modes,
+            points = 0 if args.quick and is_float_seed(seed) else coarse
+            return check_seed(seed, points, Runner(neura, args.timeout), work, modes,
                               any_values=not args.without_any_values)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
@@ -1873,7 +1953,7 @@ def run_command(args):
                                                any_values=not args.without_any_values)
                         print(f"    written to {folder}", flush=True)
                 failures.extend(result.failures)
-    print(f"{len(seeds)} seeds, {len(modes)} modes, {len(failures)} differences, "
+    print(f"{len(seeds)} programs, {len(modes)} modes, {len(failures)} differences, "
           f"{time.monotonic() - started:.1f}s")
     return 1 if failures else 0
 

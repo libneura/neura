@@ -414,6 +414,50 @@ NEURA_TEST(tier_unset, an_answer_in_a_deciding_slot_is_not_known) {
     }
 }
 
+// So does the result of a scheduler operation. This task is not cancelled, so
+// every run goes on to the slot nothing wrote.
+NEURA_TEST(tier_unset, a_scheduler_result_in_a_deciding_slot_is_not_known) {
+    const auto blocks = goes(0, 1, "2 = constant:1:1") +
+                        "  block 1 graph 0 selector 0 inputs [ ]\n"
+                        "    exit scheduler task-cancelled target 0 arguments [ ] result 2 resume 2 assign [ ]\n" +
+                        branches(2, "slot:1:2", 4, 3) + returns(3, "constant:3:3") + returns(4, "slot:3:5");
+    const auto program = program_of(assemble(blocks), 1);
+    // The program does not go on through the operation, so the read belongs to
+    // the entry behind it.
+    const auto* resumed = program->entry_at(2);
+    check(resumed != nullptr, "the operation's resume block is an entry");
+    check(has(resumed->reads, 5) && resumed->unset.empty(), "it reads the slot behind the result");
+    std::size_t traps = 0;
+    run_everywhere(blocks, "a scheduler result in a deciding slot", 1000, &traps);
+    check_equal(std::to_string(traps), std::string("4"), "every choice traps at the slot");
+}
+
+// The second walk of NEURA_TIER3_VERIFY keeps the constants of every slot, also
+// of those nothing reads, which the analysis drops: here it follows too many
+// combinations, and says that it checked nothing.
+NEURA_TEST(tier_unset, a_second_walk_that_gives_up_says_so) {
+    for (const int choices : {2, 16}) {
+        std::string blocks;
+        for (int i = 0; i < choices; ++i) {
+            const auto slot = std::to_string(8 + i);
+            blocks += branches(i, "slot:1:1", i + 1, i + 1, slot + " = constant:1:0", slot + " = constant:1:1");
+        }
+        const int at = choices;
+        blocks += goes(at, at + 1, "2 = constant:1:0") + branches(at + 1, "slot:1:0", at + 3, at + 2) +
+                  goes(at + 2, at + 3, "2 = constant:1:1 5 = constant:3:2") + branches(at + 3, "slot:1:2", at + 5, at + 4) +
+                  returns(at + 4, "slot:3:5") + returns(at + 5, "constant:3:3");
+        const auto image = nvr::load(nvr::encode(decompiler::assemble(image_text(blocks, false, false, choices))));
+        const auto program = program_of(image, 1);
+        check_equal(text_of(program->entries.front().unset), std::string(" 5"), "the analysis follows either function");
+        const bool gives_up = choices > 2;
+        const auto found = nvm::tier2::check_unset_reads(image, *program, [](std::uint32_t, const nvr::Exit*) { return false; });
+        check(!found.refuted && found.gave_up == gives_up, "the second walk, with " + std::to_string(choices) + " choices");
+        using Check = Region::UnsetCheck;
+        const auto expected = !nvm::tier3::verify_enabled() ? Check::None : gives_up ? Check::GaveUp : Check::Agreed;
+        check(program->unset_check == expected, "the program holds what came of it, with " + std::to_string(choices) + " choices");
+    }
+}
+
 // Every entry has the demand of the frames that arrive at its own block. The
 // call's resume block here follows only the arm that has the binding, or both.
 NEURA_TEST(tier_unset, an_entry_behind_a_call_has_its_own_reads) {

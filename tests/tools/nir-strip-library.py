@@ -1,6 +1,6 @@
 """Every library file's copy in a .nir is refused without any of its metadata.
 
-The CTest entry backend-nir runs the test
+A part of the CTest entry backend-nir runs the test
 a_library_copy_without_its_metadata_is_refused_at_any_format_version over a
 fixed list of library files. This script runs the same test over every file
 of the installed library: for each file, every kind of metadata it holds

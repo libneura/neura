@@ -549,7 +549,8 @@ export let Strings = module (
         last pieces: List<string> = new;
         let start = 0;
         last len = s.byte_length;
-        if (n == 1 && len <= 256) {
+        if (n == 1 && len < 16) {
+            // So few bytes are read here sooner than by a call.
             last sep = separator.byte_at(0);
             let rem = limit - 1;
             if (rem != 0) {
@@ -563,6 +564,25 @@ export let Strings = module (
                         }
                     }
                 }
+            }
+        } else if (n == 1 && len <= 256) {
+            // Each call gives the offsets of up to seven separators from
+            // `from` on, a byte each, lowest first; 255 ends them.
+            last sep = separator.byte_at(0) as uint32;
+            let rem = limit - 1;
+            let from = 0;
+            while (rem != 0 && from < len) {
+                let offsets = text_kernels.next_offsets(s, sep, from as int64);
+                let k = 0;
+                while (rem != 0 && (offsets & 255) != 255) {
+                    last found = from + ((offsets & 255) as int);
+                    pieces.append(s.slice(start, found));
+                    start = found + 1;
+                    rem -= 1;
+                    offsets = offsets >> 8;
+                    k += 1;
+                }
+                from = if (k == 7) start else from + 255;
             }
         } else {
             let (offsets, count) = separators(s, separator, limit - 1);

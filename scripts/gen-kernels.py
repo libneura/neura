@@ -724,7 +724,8 @@ the runtime cannot know before the call:
   quadratic work for a linear charge.
 - **No repeated charges.** A library loop never calls a kernel on the same text over and over. `Strings.split`,
   `split_limit`, and `lines` find all separators with `neura.text.split`, one call to count and one to write the
-  offsets; `Strings.index_of` and `index_of_from` call `neura.text.index_of` on windows that start at 128 bytes
+  offsets, or in a short text with `neura.text.next_offsets`, each call from where the last one ended;
+  `Strings.index_of` and `index_of_from` call `neura.text.index_of` on windows that start at 128 bytes
   and double, so the charges of one search add up to about twice the distance it covers, and a loop that calls
   `index_of_from` after each occurrence is charged in proportion to the text.
 

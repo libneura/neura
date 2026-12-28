@@ -1163,6 +1163,73 @@ int text_suite() {
         CHECK_EQ(count, 0);
     }
 
+    // The next offsets of a byte, against a search byte by byte. Every text is a block of its own size, so
+    // that AddressSanitizer sees a read outside it.
+    {
+        const auto next = [](const std::string& t, std::uint32_t byte, std::int64_t from) {
+            const std::unique_ptr<std::uint8_t[]> block(new std::uint8_t[t.size()]);
+            std::copy(t.begin(), t.end(), block.get());
+            return neura_k_text_next_offsets(neura_text{block.get(), t.size()}, byte, from);
+        };
+        const auto agree = [&](const std::string& t, std::uint32_t byte, std::size_t from) {
+            std::uint64_t expected = UINT64_MAX;
+            unsigned found = 0;
+            for (std::size_t i = from; i < t.size() && i - from < 255 && found < 7; ++i) {
+                if (static_cast<std::uint8_t>(t[i]) != byte) continue;
+                expected &= ~(std::uint64_t{255} << (8 * found));
+                expected |= std::uint64_t{i - from} << (8 * found++);
+            }
+            const auto actual = next(t, byte, static_cast<std::int64_t>(from));
+            if (actual == static_cast<std::int64_t>(expected)) return;
+            check(false, "next_offsets of " + std::to_string(t.size()) + " bytes from " + std::to_string(from) + ": " +
+                             std::to_string(actual), __LINE__);
+        };
+        // One occurrence at each place of each length, and from each offset around it.
+        for (std::size_t n = 0; n <= 50; ++n) {
+            agree(std::string(n, 'x'), ',', 0);
+            for (std::size_t at = 0; at < n; ++at) {
+                std::string one(n, 'x');
+                one[at] = ',';
+                for (std::size_t from = 0; from <= n; ++from) agree(one, ',', from);
+            }
+        }
+        // The end of the 255 bytes, in a text that ends there and in longer ones.
+        for (const std::size_t n : {239, 240, 254, 255, 256, 257, 270, 271, 272, 600}) {
+            for (const std::size_t from : {0, 1, 15, 16, 17}) {
+                for (const std::size_t distance : {0, 15, 16, 237, 238, 239, 240, 241, 253, 254, 255, 256}) {
+                    std::string one(n, 'x');
+                    if (from + distance < n) one[from + distance] = ',';
+                    agree(one, ',', from);
+                }
+            }
+        }
+        // Six, seven and eight occurrences, in a row and apart, within a vector and across two.
+        for (const std::size_t gap : {1, 2, 3, 5, 16, 36, 42, 43}) {
+            for (const std::size_t count : {6, 7, 8}) {
+                for (std::size_t before = 0; before < 18; ++before) {
+                    std::string many(before, 'x');
+                    for (std::size_t k = 0; k < count; ++k) many += "," + std::string(gap - 1, 'x');
+                    agree(many, ',', 0);
+                    agree(many, ',', before);
+                }
+            }
+        }
+        // Bytes of longer characters are never a match, nor is a byte above 127 searched for.
+        const std::string wide = "\xc3\xa9,\xe2\x82\xac,\xf0\x9f\x98\x80\xc2\xac,";
+        for (std::size_t from = 0; from <= wide.size(); ++from) {
+            agree(wide, ',', from);
+            agree(wide, 0, from);
+            agree(wide, 127, from);
+        }
+        CHECK_EQ(next(wide, 0xac, 0), -1);
+        CHECK_EQ(next(wide, 0x12c, 0), -1);  // no comma in the low byte
+        CHECK_EQ(next(wide, ',', -1), -1);
+        CHECK_EQ(next(wide, ',', static_cast<std::int64_t>(wide.size())), -1);
+        CHECK_EQ(next(wide, ',', INT64_MAX), -1);
+        CHECK_EQ(next(wide, ',', INT64_MIN), -1);
+        CHECK_EQ(next("", ',', 0), -1);
+    }
+
     // The bounded window of index_of. Candidates start in [from, from + limit), with the end moved past
     // continuation bytes; -2 - end means "none in the window, search on from end".
     const std::string padded = "ab" + euro + "cd" + euro + "ef";  // euro at 2..4 and 7..9
@@ -1675,6 +1742,8 @@ int table_suite() {
         {"neura.text.index_of", {mega, 4, 0, mega, 0}, mega},
         {"neura.text.index_of", {mega, mega / 2, 0, 128, 0}, mega / 2 + 128},  // a long needle is read once
         {"neura.text.last_index_of", {mega, 4}, mega},
+        {"neura.text.next_offsets", {mega, 44, 0}, 255},
+        {"neura.text.next_offsets", {mega, 44, mega - 100}, 100},
         {"neura.text.contains", {mega, mega / 2}, mega},
         {"neura.text.count", {mega, 1, 0}, mega},
         {"neura.text.split", {mega, 1, 2147483646, 0, 0}, mega},

@@ -104,6 +104,16 @@ NEURA_KERNEL_BUFFER("out", "s + min(s / target, limit) * replacement")
 neura_status neura_k_text_replace(neura_text s, neura_text target, neura_text replacement, neura_i64 limit,
                                   neura_out_text* out);
 
+/* The next offsets of an ASCII byte, for Strings.split of a short text: byte
+ * k of the result, counted from the lowest and for k below 7, is the distance
+ * from `from` to occurrence k of `byte` among the 255 bytes from there on, or
+ * 255 when there are fewer. The highest byte is always 255, so a caller that
+ * shifts the result right by eight bits after each offset ends at a 255. The
+ * result is -1, no occurrence, for `from` outside 0 through the length and
+ * for a `byte` above 127. */
+NEURA_KERNEL("neura.text.next_offsets", 1, "1 + min(s - from, 256) / 16")
+neura_i64 neura_k_text_next_offsets(neura_text s, neura_u32 byte, neura_i64 from);
+
 /* Strings.split, split_limit, and lines: the offsets of the first `limit`
  * non-overlapping occurrences of the separator, left to right (none for a
  * limit below 1). The offsets of the first ones are written to `offsets`,

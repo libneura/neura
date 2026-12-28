@@ -612,6 +612,14 @@ inline constexpr Step buffer_text_replace_0[] = {{Op::Arg, 0u}, {Op::Arg, 0u}, {
 inline std::uint64_t compute_buffer_text_replace_0(const std::uint64_t* args) { return formula_add(args[0], formula_mul(formula_min(formula_div(args[0], args[1]), args[3]), args[2])); }
 inline constexpr BufferSize buffers_text_replace[] = {{4u, {"s + min(s / target, limit) * replacement", buffer_text_replace_0, 9u, compute_buffer_text_replace_0}}};
 
+inline void thunk_text_next_offsets(void* const* args, void* result) {
+    *static_cast<neura_i64*>(result) = neura_k_text_next_offsets(*static_cast<neura_text const*>(args[0]), *static_cast<neura_u32 const*>(args[1]), *static_cast<neura_i64 const*>(args[2]));
+}
+inline constexpr Step cost_text_next_offsets[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Arg, 2u}, {Op::Sub, 0u}, {Op::Const, 256u}, {Op::Min, 0u}, {Op::Const, 16u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_text_next_offsets(const std::uint64_t* args) { return formula_add(1u, formula_div(formula_min(formula_sub(args[0], args[2]), 256u), 16u)); }
+inline constexpr Kind params_text_next_offsets[] = {Kind::Text, Kind::U32, Kind::I64};
+inline constexpr const char* param_names_text_next_offsets[] = {"s", "byte", "from"};
+
 inline void thunk_text_split(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_text_split(*static_cast<neura_text const*>(args[0]), *static_cast<neura_text const*>(args[1]), *static_cast<neura_i64 const*>(args[2]), *static_cast<neura_mut_i64 const*>(args[3]), *static_cast<neura_i64* const*>(args[4]));
 }
@@ -761,11 +769,13 @@ inline constexpr KernelInfo kKernels[] = {
      generated::params_text_blank_suffix_start, generated::param_names_text_blank_suffix_start, 1u, Kind::I64, nullptr, 0u, generated::thunk_text_blank_suffix_start},
     {"neura.text.replace", 1u, {"1 + s / 16 + min(s / target, limit) * replacement / 64", generated::cost_text_replace, 15u, generated::compute_cost_text_replace},
      generated::params_text_replace, generated::param_names_text_replace, 5u, Kind::Status, generated::buffers_text_replace, 1u, generated::thunk_text_replace},
+    {"neura.text.next_offsets", 1u, {"1 + min(s - from, 256) / 16", generated::cost_text_next_offsets, 9u, generated::compute_cost_text_next_offsets},
+     generated::params_text_next_offsets, generated::param_names_text_next_offsets, 3u, Kind::I64, nullptr, 0u, generated::thunk_text_next_offsets},
     {"neura.text.split", 1u, {"1 + (s + offsets) / 16", generated::cost_text_split, 7u, generated::compute_cost_text_split},
      generated::params_text_split, generated::param_names_text_split, 5u, Kind::Status, nullptr, 0u, generated::thunk_text_split},
 };
 
-inline constexpr std::size_t kKernelCount = 69;
+inline constexpr std::size_t kKernelCount = 70;
 
 // The kernels themselves, in the order of kKernels, for generated code that
 // calls one as its header declares it.
@@ -838,6 +848,7 @@ inline const Function kKernelFunctions[] = {
     reinterpret_cast<Function>(&neura_k_text_blank_prefix_length),
     reinterpret_cast<Function>(&neura_k_text_blank_suffix_start),
     reinterpret_cast<Function>(&neura_k_text_replace),
+    reinterpret_cast<Function>(&neura_k_text_next_offsets),
     reinterpret_cast<Function>(&neura_k_text_split),
 };
 

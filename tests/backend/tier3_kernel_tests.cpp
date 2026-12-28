@@ -132,7 +132,7 @@ const std::set<std::string> admitted{
     "neura.math.pow", "neura.math.sin", "neura.math.cos", "neura.math.tan", "neura.math.asin", "neura.math.acos",
     "neura.math.atan", "neura.math.atan2", "neura.math.sinh", "neura.math.cosh", "neura.math.tanh",
     "neura.math.to_radians", "neura.math.to_degrees", "neura.text.index_of", "neura.text.last_index_of",
-    "neura.text.contains", "neura.text.starts_with", "neura.text.ends_with", "neura.text.compare", "neura.text.count",
+    "neura.text.next_offsets", "neura.text.contains", "neura.text.starts_with", "neura.text.ends_with", "neura.text.compare", "neura.text.count",
     "neura.text.space_prefix_length", "neura.text.space_suffix_start", "neura.text.blank_prefix_length",
     "neura.text.blank_suffix_start"};
 
@@ -176,7 +176,7 @@ std::vector<std::vector<std::uint8_t>> values_of(kernels::Kind kind) {
         text(std::string(48, '0') + "5");
         break;
     case kernels::Kind::U32:
-        for (const std::uint64_t v : {0ULL, 1ULL, 0x7fffffffULL, 0x80000000ULL, 0xffffffffULL}) values.push_back(le_bytes(v, 4));
+        for (const std::uint64_t v : {0ULL, 1ULL, 0x61ULL, 0x7fffffffULL, 0x80000000ULL, 0xffffffffULL}) values.push_back(le_bytes(v, 4));
         break;
     case kernels::Kind::I64:
         for (const std::int64_t v : {std::int64_t{0}, std::int64_t{1}, std::int64_t{2}, std::int64_t{10}, std::int64_t{36}, std::int64_t{37},

@@ -9,7 +9,8 @@ import Std.Text.Strings as strings;
 import Std.Test as test;
 
 // The kernel oracle (CONTRIBUTING.md, "Kernel oracles"). Std.Text.Strings
-// runs the neura.text (with split, split_limit, and lines on neura.text.split,
+// runs the neura.text (with split, split_limit, and lines on neura.text.split
+// or, of a short text and a one-byte separator, neura.text.next_offsets,
 // and index_of in doubling windows of neura.text.index_of),
 // neura.hash.string, and neura.encoding.utf8_* kernels,
 // and Std.Core.String runs neura.text.compare, ascii_lower, and the blank
@@ -196,6 +197,39 @@ let StringsKernelOracle = module (
             }
             last lines = reference.repeat("é\r\n", count - 1) + "\n";
             test.assert_equal<List<string>>(reference.lines(lines), strings.lines(lines));
+        }
+    };
+
+    // A short text is searched for a one-byte separator in windows of 255
+    // bytes that hold up to seven offsets. The separators lie at the ends of
+    // both, alone and in rows, beside characters of several bytes, in texts
+    // up to and past the longest short one.
+    export let test_split_window_boundaries = func {
+        for (let size in [1, 15, 16, 17, 253, 254, 255, 256, 257, 300]) {
+            for (let row in [0, 1, 2, 6, 7, 8, 14, 15]) {
+                for (let place in [0, 1, 8, 9, 237, 238, 239, 240, 246, 247, 248, 249, 253, 254, 255, 256]) {
+                    if (place + row <= size) {
+                        last head = reference.repeat("é", place / 2) + reference.repeat("a", place % 2);
+                        last rest = size - place - row;
+                        last tail = reference.repeat("b", rest % 3) + reference.repeat("猫", rest / 3);
+                        last s = head + reference.repeat(";", row) + tail;
+                        test.assert_equal_int32(size, s.byte_length);
+                        for (let limit in [1, 2, 7, 8, 9, 15, 2147483647]) {
+                            last expected = reference.split_limit(s, ";", limit);
+                            last actual = strings.split_limit(s, ";", limit);
+                            test.assert_equal<List<string>>(expected, actual);
+                        }
+                    }
+                }
+            }
+        }
+        // Seven separators apart, the eighth at the end of the window after them.
+        for (let gap in [1, 2, 16, 35, 36]) {
+            last s = reference.repeat(reference.repeat("x", gap - 1) + ",", 7);
+            for (let more in [0, 1, 2, 100, 253, 254, 255]) {
+                last long = s + reference.repeat("y", more) + ",z";
+                test.assert_equal<List<string>>(reference.split(long, ","), strings.split(long, ","));
+            }
         }
     };
 

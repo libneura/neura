@@ -4077,6 +4077,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME stdlib-colliding-keys COMMAND "${Python3_EXECUTABLE}" -I
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib-scale/colliding_keys.py" "$<TARGET_FILE:neura>")
     set_tests_properties(stdlib-colliding-keys PROPERTIES TIMEOUT 600)
+    # The order of a sequence's callbacks and of the trap for a changed list
+    # source, against a model (docs/lang/Stdlib.md, section 9.12).
+    add_test(NAME stdlib-sequence-order COMMAND "${Python3_EXECUTABLE}" -I
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/sequence/order/order.py" --neura "$<TARGET_FILE:neura>")
+    set_tests_properties(stdlib-sequence-order PROPERTIES TIMEOUT 300)
     # Std.Reflect (docs/design/Reflect030.md) in every build, from .nir, without
     # names, deterministically, and across a .nir module.
     add_test(NAME reflect-boundary COMMAND "${Python3_EXECUTABLE}"

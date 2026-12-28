@@ -903,13 +903,91 @@ NEURA_TEST(jit, tier_3_packed_float_stores_require_a_narrow_producer) {
     check(raw, "a binary32 array word can still ask the heap to widen");
 }
 
+// The native constructor can fold the first stores, including stores of
+// zero, into the allocation's mask. Exercise both ways of publishing it.
+NEURA_TEST(jit, tier_3_constructor_flags_span_the_header_and_the_first_extra_word) {
+    if (!native_runs()) return;
+    using H = nvm::Heap;
+    constexpr std::uint32_t fields = 31;
+    Builder b(1);
+    const auto counter = b.value(0, t3::Op::EntryCounter, 64);
+    const auto zero = b.value(0, t3::Op::Const, 64, 0);
+    const auto word = b.value(0, t3::Op::Const, 64, 42);
+    t3::Inst jump;
+    jump.op = t3::Op::Jump;
+    b.add(0, jump);
+    nvr::Exit exit;
+    exit.immediate = 7;
+    b.f.exits.push_back(&exit);
+    t3::Inst make;
+    make.op = t3::Op::AllocObject;
+    make.type = {t3::Type::Ref, 64};
+    make.flags = t3::Effect;
+    make.imm = fields;
+    make.aux = 0;
+    make.operands[0] = counter;
+    make.state = b.state(counter, 0);
+    const auto handle = b.add(1, make);
+    t3::Inst lookup;
+    lookup.op = t3::Op::Lookup;
+    lookup.type = {t3::Type::Ptr, 0};
+    lookup.flags = t3::Checked;
+    lookup.operands[0] = handle;
+    lookup.state = make.state;
+    const auto object = b.add(1, lookup);
+    for (auto i : {0U, 15U, 16U, 30U}) {
+        t3::Inst store;
+        store.op = t3::Op::StoreField;
+        store.flags = t3::Effect;
+        store.imm = i;
+        store.aux = H::initialized_words(fields);
+        store.operands[0] = object;
+        store.operands[1] = i == 16 ? word : zero;
+        b.add(1, store);
+    }
+    t3::Inst leave;
+    leave.op = t3::Op::Leave;
+    leave.operands[0] = counter;
+    leave.imm = 9;
+    b.add(1, leave);
+    const auto compiled = compile(std::move(b.f));
+    check(compiled.program != nullptr, "constructor compiles: " + compiled.failure);
+    for (const bool fast : {false, true}) {
+        if (fast && !H::native_allocation()) continue;
+        H heap;
+        // fake_helper returns handle 1000 for the no-argument allocation.
+        // Prime the size class and page, and supply that handle on a miss.
+        for (unsigned i = 1; i < 999; ++i) heap.create_object(0, 0);
+        heap.create_object(7, fields);
+        if (!fast) heap.create_object(7, fields);
+        std::uint64_t live = 998 + 1 + fields, peak = live, next = 4096;
+        t3::Context context;
+        context.handle_table = heap.handle_table();
+        context.allocator = heap.native_allocator();
+        context.live_cells = &live;
+        context.peak_cells = &peak;
+        context.next_collection = &next;
+        context.fast_allocation = fast;
+        context.max_handles = 4096;
+        const auto result = run_with_context(context, *compiled.program, {0});
+        check(result.left_at == 9 && context.fast_allocations == fast, "the expected allocation path ran");
+        const auto made = heap.find(1000);
+        check(made && heap.type(made) == 7 && heap.field_count(made) == fields, "the object header is intact");
+        for (unsigned i = 0; i < fields; ++i) {
+            const bool set = i == 0 || i == 15 || i == 16 || i == 30;
+            check(heap.initialized(made, i) == set, "only constructor stores set flags");
+            check(heap.field(made, i) == (i == 16 ? 42U : 0U), "the flag words and fields do not overlap");
+        }
+    }
+}
+
 // A clean receiver and spare list capacity put each store in the window
 // after capture, before the cut. No helper, allocator or scheduler can
 // supply a missing barrier. Each store has its own invalidation witness.
 NEURA_TEST(jit, tier_3_inline_gc_barriers) {
     if (!native_runs()) return;
     using H = nvm::Heap;
-    const auto exercise = [&](t3::Variant variant, bool reference) {
+    const auto exercise = [&](t3::Variant variant, bool reference, std::uint32_t index) {
         Builder b(4);
         b.f.variant = variant;
         const auto pointer = [&](unsigned slot) {
@@ -928,7 +1006,8 @@ NEURA_TEST(jit, tier_3_inline_gc_barriers) {
         t3::Inst field;
         field.op = t3::Op::StoreField;
         field.flags = reference ? t3::Effect | t3::RefWrite : t3::Effect;
-        field.aux = 1;
+        field.imm = index;
+        field.aux = static_cast<std::uint32_t>(H::initialized_words(index + 1));
         field.operands[0] = object;
         field.operands[1] = value;
         b.add(1, field);
@@ -964,7 +1043,7 @@ NEURA_TEST(jit, tier_3_inline_gc_barriers) {
 
         H heap;
         heap.track_gc_writes();
-        const auto receiver = heap.create_object(0, 1);
+        const auto receiver = heap.create_object(0, index + 1);
         const auto bag = heap.create_collection(nvm::EntryKind::List, 0, nvm::ElementWidth::W8, {});
         heap.append(heap.find(bag), 0);
         heap.remove(heap.find(bag), 0);
@@ -1004,16 +1083,21 @@ NEURA_TEST(jit, tier_3_inline_gc_barriers) {
         // The peak word is brought up to date only where live cells fall
         // (Context::peak_cells): an append leaves it as it was.
         check(peak == 4, "an inline append leaves the peak for the next fall of live cells to settle");
-        check(heap.field(heap.find(receiver), 0) == fresh && slot == fresh &&
+        check(heap.field(heap.find(receiver), index) == fresh && slot == fresh &&
               heap.length(heap.find(bag)) == 1 && heap.element(heap.find(bag), 0) == fresh, "all three stores committed");
+        for (std::uint32_t i = 0; i <= index; ++i) {
+            check(heap.initialized(heap.find(receiver), i) == (i == index), "only the stored field was initialized");
+        }
         const bool tracked = t3::concurrent_variant(variant);
         check(heap.gc_dirty(heap.find(receiver)) == (tracked && reference), "native field barrier");
         check(changed == (tracked && reference), "native element barrier");
         check(heap.gc_dirty(heap.find(bag)) == tracked, "native append barrier");
     };
     for (const auto variant : {t3::Variant::Standard, t3::Variant::Concurrent, t3::Variant::ConcurrentSparse}) {
-        exercise(variant, false);
-        exercise(variant, true);
+        for (auto index : {0U, 7U, 15U, 16U, 79U, 80U}) {
+            exercise(variant, false, index);
+            exercise(variant, true, index);
+        }
     }
 }
 
@@ -1673,14 +1757,14 @@ NEURA_TEST(jit, tier_3_float_heap_field_and_global_moves_preserve_raw_words) {
         t3::Inst field;
         field.op = t3::Op::StoreField;
         field.flags = t3::Effect;
-        field.aux = 1;
+        field.aux = nvm::Heap::initialized_words(1);
         field.operands[0] = object;
         field.operands[1] = word;
         b.add(1, field);
         t3::Inst from_field;
         from_field.op = t3::Op::LoadField;
         from_field.type = load.type;
-        from_field.aux = 1;
+        from_field.aux = nvm::Heap::initialized_words(1);
         from_field.operands[0] = object;
         const auto copy = b.add(1, from_field);
 
@@ -1739,7 +1823,6 @@ NEURA_TEST(jit, tier_3_float_heap_field_and_global_moves_preserve_raw_words) {
                 auto expected = output;
                 std::memcpy(reinterpret_cast<unsigned char*>(input.data()) + bytes, &bits, bytes);
                 std::memcpy(reinterpret_cast<unsigned char*>(expected.data()) + bytes, &bits, bytes);
-                constexpr auto flags_word = nvm::Heap::initialized_offset() / 8;
                 constexpr auto field_word = nvm::Heap::first_field_offset(1) / 8;
                 std::array<std::uint64_t, field_word + 1> fields{};
                 fields[field_word] = ~std::uint64_t{0};
@@ -1751,7 +1834,8 @@ NEURA_TEST(jit, tier_3_float_heap_field_and_global_moves_preserve_raw_words) {
                 const auto computed = lift::evaluate(sum.lifted, raw, raw, failed);
                 check(!failed && fake.globals[1] == computed, "the arithmetic result matches the reference word");
                 check(fields[field_word] == raw && fake.globals[0] == raw, "the field and global copy the full word");
-                check(fields[flags_word] == 1 && fake.global_flags[0] == 1 && fake.global_flags[1] == 1,
+                const auto* header = reinterpret_cast<const unsigned char*>(fields.data());
+                check(header[nvm::Heap::field_flag_offset(0)] == 1 && fake.global_flags[0] == 1 && fake.global_flags[1] == 1,
                       "the stores initialized the field and globals");
                 check_equal(fake.left_at, 9U, "machine code left after the element moves");
                 check(output == expected, "the store preserved the payload and its neighbour");

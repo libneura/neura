@@ -179,6 +179,46 @@ NEURA_TEST(structure, array_owner_identity_comes_from_the_tree_alone) {
     check(outer.encloses(inner) && inner.iteration, "the array built on each pass belongs to that pass");
 }
 
+NEURA_TEST(structure, paths_that_share_steps_compare_like_their_lists_of_steps) {
+    // Every path extends an earlier one by up to three steps, so some paths share steps and others repeat them.
+    std::vector<OwnerPath> paths(1);
+    std::vector<std::vector<OwnerStep>> lists(1);
+    std::uint32_t state = 1;
+    const auto draw = [&](std::uint32_t bound) {
+        state = state * 1664525U + 1013904223U;
+        return (state >> 16) % bound;
+    };
+    while (paths.size() < 160) {
+        const auto from = draw(static_cast<std::uint32_t>(paths.size()));
+        std::vector<OwnerStep> steps(draw(4));
+        for (auto& step : steps) step = {draw(2) == 0 ? Region::Body : Region::Alternative, draw(2)};
+        auto list = lists[from];
+        list.insert(list.end(), steps.begin(), steps.end());
+        paths.push_back(paths[from].then(steps));
+        lists.push_back(std::move(list));
+    }
+    for (std::size_t i = 0; i < paths.size(); ++i) {
+        for (std::size_t j = 0; j < paths.size(); ++j) {
+            const auto& left = lists[i];
+            const auto& right = lists[j];
+            check((paths[i] == paths[j]) == (left == right), "equal steps make equal paths");
+            check((paths[i] < paths[j]) == (left < right), "paths are ordered by their steps");
+            const bool begins = left.size() < right.size() && std::equal(left.begin(), left.end(), right.begin());
+            check(paths[i].leads_into(paths[j]) == (begins ? std::optional(right[left.size()].region) : std::nullopt),
+                  "a path leads into the step that follows it");
+        }
+        check(paths[i].size() == lists[i].size() && paths[i].empty() == lists[i].empty(), "a path counts its steps");
+    }
+    // A scope encloses what its own arm holds, not what the other arm of its node holds.
+    const std::vector<OwnerStep> branch{{Region::Function, 2}, {Region::Body, 1}};
+    const std::vector<OwnerStep> below{{Region::Alternative, 0}, {Region::Body, 3}};
+    const auto at_branch = OwnerPath().then(branch);
+    const StorageOwner deeper{0, at_branch.then(below), Region::Body, false};
+    check(StorageOwner{0, at_branch, Region::Alternative, false}.encloses(deeper), "the arm that holds the scope");
+    check(!StorageOwner{0, at_branch, Region::Body, false}.encloses(deeper), "the other arm");
+    check(!StorageOwner{1, at_branch, Region::Alternative, false}.encloses(deeper), "another function");
+}
+
 // ---- result transfer ---------------------------------------------------------
 
 struct Transfers {

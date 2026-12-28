@@ -4,7 +4,8 @@
 // of both signs, quiet and signalling, through every binary64 and binary32
 // operation, negation, abs, stores, appends, to_bits, hash codes, comparisons,
 // conversions, call arguments and returned values, and kept across a call
-// that destroys the vector registers; a NaN native code made in
+// that destroys the vector registers; the texts of floats' bits
+// (float-text.nra); a NaN native code made in
 // the frame of a deoptimization; an entry refused while a float slot holds
 // a NaN its code takes as canonical; square roots of special values with the
 // kernel's step at every step limit and under --profile; inline square roots
@@ -114,7 +115,7 @@ NEURA_TEST(tier3, nan_payloads_through_every_float_operation_match_tier_0_bit_fo
         for (const auto& arguments : std::vector<std::vector<std::string>>{{"wide", "2"},
                                                                          {"narrow", "2"},
                                                                          {"integers", "2"},
-                                                                         {"spilled", "8"},
+                                                                         {"spilled", "32"},
                                                                          {"appends", "8"},
                                                                          {"kept", "16"}}) {
             nvm::TierCache cache(image, float_options(back));
@@ -197,6 +198,30 @@ NEURA_TEST(tier3, an_entry_whose_float_slot_holds_a_nan_payload_that_code_takes_
         const auto statistics = cache.statistics();
         check(statistics.native.refused > 0, "entries" + on + ": an entry was refused");
         check(statistics.native.entered > 0, "entries" + on + ": the other entries ran");
+    }
+}
+
+// The text of a float's bits is made from the vector register that holds the
+// float, not from the general register of the same number, and again after a
+// helper that keeps no vector register made nothing (a small window of
+// collections makes it refuse).
+NEURA_TEST(tier3, the_text_of_a_floats_bits_is_read_from_its_vector_register) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "float-text.nra"});
+    for (const auto back : {Back::Native, Back::Interp}) {
+        for (const std::vector<std::string>& arguments : {std::vector<std::string>{"joined"}, {"crowded"}, {"paths"}}) {
+            for (const std::uint32_t after : {1U, 3U}) {
+                nvm::TierCache cache(image, float_options(back, after, after));
+                const auto label = arguments[0] + " after " + std::to_string(after) + " on " + name_of(back);
+                compare(image, cache, label, arguments);
+                compare(image, cache, label + " again", arguments);
+                for (const std::uint64_t window : {1ULL, 40ULL, 300ULL}) {
+                    compare(image, cache, label + " with a window of " + std::to_string(window), arguments,
+                            [&](nvm::RunLimits& limits) { limits.soft_heap_window = window; });
+                }
+                compare(image, cache, label + " with concurrent collections", arguments,
+                        [](nvm::RunLimits& limits) { limits.gc = nvm::GCMode::Concurrent; });
+            }
+        }
     }
 }
 
@@ -378,7 +403,7 @@ NEURA_TEST(tier3, inlining_a_first_kernel_into_an_integer_loop_keeps_the_kernel_
         check(resolved.region != nullptr, "the integer loop has a function program");
         const auto* code = cache.native_code(*resolved.region, nvm::tier3::Variant::SparseFrames);
         if (!code) code = cache.native_code(*resolved.region, nvm::tier3::Variant::Standard);
-        check(code && code->ir.inline_kernels && code->ir.pass_counts.contains("inline.kernel_counter"),
+        check(code && code->generic(image).ir.inline_kernels && code->ir.pass_counts.contains("inline.kernel_counter"),
               "inlining the floating callee gave the integer loop a kernel counter");
     }
 }

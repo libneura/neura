@@ -90,6 +90,7 @@ enum class Kind : std::uint8_t {
     AndNot,          // defs[0] = ~uses[0] & uses[1] (Features::bmi)
     ResultWord,      // defs[0] = the context's result word imm (a word after the first of a multi-word result)
     TextEqual,       // defs[0] = 1 iff checked Text entries uses[0] and uses[1] have identical bytes
+    PureKernel,      // defs[0] = kernel imm of the kernel table on uses[1..] (budget uses[0] = K, P=index)
     TextKernel,      // defs[0] = inline pure text kernel imm on checked Text entry uses[0] (budget uses[1], P=index)
     FastOp,          // defs[0] = fast non-throwing allocating helper imm, falling back to exits[index] slow path
     // defs[0] (in the register of uses[0], the counter) = the counter plus the lesser of its distance to
@@ -111,6 +112,9 @@ struct Step {
     Kind kind = Kind::Const;
     // The IR instruction it comes from.
     std::uint32_t inst = nvm::tier3::none;
+    // TextRun: the bytes of the text constant it appends (the function's
+    // literals), when the text is one; its uses are the index, the list and K.
+    const std::string* literal = nullptr;
     // The frame state a stub materializes or a write-back writes.
     std::uint32_t state = nvm::tier3::none;
     // Why its stub deoptimizes (an nvm::tier3::Reason).
@@ -152,6 +156,12 @@ struct Step {
     // use (mir::Inst::state_uses) that holds it: several values can be one
     // virtual register.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> state_values;
+    // Lift: the values of the frame state that are the first operand, whose
+    // register the result has taken (undo_on_overflow). The stub makes the
+    // operand again from the result and the second operand, which is state
+    // use `undo_with`, or b_value.
+    std::vector<std::uint32_t> undone;
+    std::uint32_t undo_with = nvm::tier3::none;
     // The values of the frame state (a check's or a write-back's) whose bits
     // are known: (SSA value, bits). They have no state use.
     std::vector<std::pair<std::uint32_t, std::uint64_t>> state_constants;
@@ -179,6 +189,13 @@ struct Lowered {
 // The code of one unit: the blocks the IR entries `entries` reach, entered
 // at those entries.
 Lowered lower(const nvm::tier3::Function& function, const std::vector<std::uint32_t>& entries);
+
+// `x = x + y` in place. The state of a checked add or subtract names the old
+// x, so that the result would need a register of its own and a move, in a loop
+// often one on its back edge. The wrapped result and y still determine x: the
+// state gives it up, and the overflow's stub computes it (Emitter::stub). An x
+// that is read later is live without the state. Runs before the allocator.
+void undo_on_overflow(const nvm::tier3::Function& function, Lowered& lowered);
 
 // The entries of a function, in units each of whose code the allocator can
 // take: every entry is a unit of its own (the first is entry 0), so that the

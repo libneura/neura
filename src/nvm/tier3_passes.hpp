@@ -74,6 +74,7 @@ void for_each_operand_position(const Inst& in, Visit&& visit) {
     case Op::Append:
     case Op::FastOp:
     case Op::TextRun:
+    case Op::PureKernel:
     case Op::Return:
         for (std::uint32_t i = 0; i < in.count; ++i) visit(operand_slots + i);
         break;
@@ -176,6 +177,9 @@ bool simplify(Function& f, Counts& counts);
 bool simplify_float_scales(Function& f, Counts& counts);
 // Trivial SSA aliases and phis that join identical constants.
 bool copy_phis(Function& f, Counts& counts);
+// Each TextRun to the end of a short text constant as a run of the constant
+// itself (Function::literals).
+bool spell_literals(const nvr::Image& image, Function& f, Counts& counts);
 // Value numbering over pure ops and identical checks.
 bool number_values(Function& f, Counts& counts, bool has_soft_cells = true);
 // An access whose bounds check the range pass removed names no length any
@@ -208,6 +212,13 @@ std::string audit_lift(const lift::Instruction& l, unsigned result_width, unsign
 // intervals that satisfy it.
 std::string audit_refine(lift::Opcode op, bool sense, bool is_signed, unsigned w, unsigned dx, unsigned dy, std::uint64_t x_lo,
                          std::uint64_t x_hi, std::uint64_t y_lo, std::uint64_t y_hi, std::uint64_t samples);
+// A pure op that is safe to run where it did not run before. An op a guard
+// covers stays where the guard dominates it; a division whose check went
+// stays where the check's proof held (a hardware division by zero traps).
+bool hoistable_pure(const Inst& in);
+// A pure op that costs next to nothing where it is not needed: a value read
+// from the constants or from the run's context.
+bool nearly_free(const Inst& in);
 // Preheaders and loop-invariant code motion.
 bool hoist_invariants(const nvr::Image& image, Function& f, Counts& counts,
                       std::span<const LoopSite> checked_loops = {});
@@ -231,6 +242,12 @@ struct Loop {
 };
 // The loops whose header dominates every block of the body, innermost first.
 std::vector<Loop> find_loops(const Function& f, const Cfg& cfg);
+// Whether an exit of the loop tests how far a variable of the loop has come:
+// it compares the variable with a fixed bound in order, or for equality when
+// the variable steps by a fixed amount. Such a loop is expected to take many
+// turns; one that ends only on what it reads or computes, a search, often ends
+// at once.
+bool ends_at_a_bound(const Function& f, const Loop& loop, const Places& places);
 // The state tier 1 resumes with at the entry of the header's image block,
 // for use in the preheader; none when the header is not a checkpoint with an
 // entry state (the loop is then left alone).

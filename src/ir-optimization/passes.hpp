@@ -14,6 +14,9 @@ namespace neura::optimization {
 // bounds the number of rewrites by the size of the program. Inlining runs
 // between rounds and removes one call per rewrite. See
 // docs/IrOptimization.md for each pass's preconditions.
+// Runs once, before the rounds. It replaces calls of the library's formatter
+// and may add nodes.
+std::size_t format_fields(IrProgram& program);
 std::size_t fold_constants(IrProgram& program);
 std::size_t simplify_short_circuits(IrProgram& program);
 std::size_t propagate_copies(IrProgram& program);

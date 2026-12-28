@@ -1,6 +1,6 @@
 // Returns and calls between native activations (State::tier3_go_on;
 // docs/runtime/NVM.md, "Execution tiers"): where an activation ends at a
-// return into a caller that has none, or at a callee past the native depth,
+// return into a caller that has none, or at a callee past the native stack,
 // the run goes on in the native code there without a round of the
 // dispatcher. It is observably the run at tier 0, wherever a limit is
 // reached, a request's deadline passes or a check fails. Part of the `tier3`
@@ -14,6 +14,14 @@
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
 #include "nvr/names.hpp"
+#include "util/stack_bounds.hpp"
+#ifdef __linux__
+#include "server/request_stack.hpp"
+
+#include <pthread.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -22,6 +30,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <utility>
 
 namespace neura::testing {
 namespace {
@@ -81,16 +90,24 @@ struct Pair {
     // Tier 0 against machine code and the IR interpreter. Returns the run at
     // tier 0.
     Captured compare(const std::string& label, const Arguments& arguments, const Adjust& adjust = {}) {
-        const auto run = [&](std::uint8_t tier, nvm::TierCache* cache) {
-            auto limits = limits_at(tier, cache);
+        auto limits = limits_at(0);
+        if (adjust) adjust(limits);
+        auto reference = run_captured(image, limits, std::nullopt, arguments);
+        against(reference, label, arguments, adjust);
+        return reference;
+    }
+
+    // The same against a run at tier 0 made before, with the same arguments
+    // and limits.
+    void against(const Captured& reference, const std::string& label, const Arguments& arguments, const Adjust& adjust = {}) {
+        const auto run = [&](nvm::TierCache* cache) {
+            auto limits = limits_at(2, cache);
             if (adjust) adjust(limits);
             return run_captured(image, limits, std::nullopt, arguments);
         };
-        auto reference = run(0, nullptr);
-        same(run(2, &native), reference, label + ", native");
-        same(run(2, &interpreted), reference, label + ", interpreted");
-        same(run(2, &silent), reference, label + ", native without statistics");
-        return reference;
+        same(run(&native), reference, label + ", native");
+        same(run(&interpreted), reference, label + ", interpreted");
+        same(run(&silent), reference, label + ", native without statistics");
     }
 
     nvm::NativeCounts counts() const { return native.statistics().native; }
@@ -206,15 +223,23 @@ nvr::Image returns_image(const Environment& environment) {
 
 } // namespace
 
-NEURA_TEST(tier3, a_return_past_the_native_depth_goes_on_in_native_code) {
+// How a chain ends early where the machine stack is spent: this much of it
+// holds some 256 calls of `mutual`.
+using util::stack_bounds::Narrow;
+constexpr std::uintptr_t narrow_chain = std::uintptr_t{8} << 10;
+
+NEURA_TEST(tier3, a_return_past_the_native_stack_goes_on_in_native_code) {
     const auto image = returns_image(environment);
     for (const auto& arguments : std::vector<Arguments>{
              {"mutual", "700", "3"}, {"nest", "700", "3"}, {"nest", "3", "40"}, {"mutual", "255", "3"},
              {"mutual", "256", "3"}, {"mutual", "257", "3"}, {"mutual", "258", "3"}, {"fall", "5", "9"},
              {"fall", "6", "9"}, {"hold", "4", "30"}, {"hold", "300", "3"}}) {
-        for (const std::uint32_t native_after : {1U, 3U, 40U}) {
+        for (const auto& [native_after, chain] : std::vector<std::pair<std::uint32_t, std::uintptr_t>>{
+                 {1, narrow_chain}, {3, narrow_chain}, {40, narrow_chain}, {1, UINTPTR_MAX}, {3, UINTPTR_MAX}, {40, UINTPTR_MAX}}) {
+            const Narrow narrow(chain);
             Pair pair(image, native_after);
-            const auto label = named(arguments) + " native after " + std::to_string(native_after);
+            const auto label = named(arguments) + " native after " + std::to_string(native_after) +
+                               (chain == narrow_chain ? " on a narrow stack" : "");
             pair.compare(label, arguments);
             pair.compare(label + " again", arguments);
             // The steps of each function too, which only --profile counts.
@@ -239,8 +264,9 @@ NEURA_TEST(tier3, a_return_past_the_native_depth_goes_on_in_native_code) {
         }
     }
     if (!goes_on()) return;
-    // 700 calls deep: one activation nests 256 calls. The caller of each
-    // call past them has none when the callee returns.
+    // 700 calls deep, on a stack that holds some 256 of them. The caller of
+    // each call past them has no activation when the callee returns.
+    const Narrow narrow(narrow_chain);
     Pair pair(image);
     for (int i = 0; i < 3; ++i) pair.compare("mutual", {"mutual", "700", "3"});
     const auto before = pair.counts();
@@ -501,26 +527,27 @@ NEURA_TEST(tier3, a_slot_with_its_entry_value_again_after_a_write_to_the_frame_i
 
 NEURA_TEST(tier3, the_statistics_say_how_many_callers_an_end_of_native_code_took) {
     if (!goes_on()) return;
-    const auto image = returns_image(environment);
+    const auto image = build_program({backend_dir(environment) / "reuse" / "deep.nra"});
     nvm::TierCache cache(image, options_for(Tier3::Native));
-    const auto run = [&](const Arguments& arguments) {
-        run_captured(image, limits_at(2, &cache), std::nullopt, arguments);
+    const auto run = [&] {
+        run_captured(image, limits_at(2, &cache), std::nullopt, {});
         return cache.statistics().native_exits;
     };
-    auto before = run({"mutual", "700", "3"});
-    for (int i = 0; i < 3; ++i) before = run({"mutual", "700", "3"});
-    // One activation nests 256 calls, so 700 calls end native code twice on
-    // the way down, each time with 256 callers. A return ends it with none.
-    // The program's library calls end it under one caller, at other blocks.
+    auto before = run();
+    for (int i = 0; i < 3; ++i) before = run();
+    // On a new state native code starts in the first call of the chain, and the
+    // call at its bottom ends it under all 201. A return ends it with none.
+    auto after = before;
+    for (int i = 0; i < 3; ++i) after = run();
     std::uint64_t times = 0, callers = 0;
-    for (const auto& [block, exit] : run({"mutual", "700", "3"})) {
+    for (const auto& [block, exit] : after) {
         const auto old = before.contains(block) ? before.at(block) : nvm::NativeExit{};
         if (exit.callers - old.callers <= callers) continue;
         times = exit.times - old.times;
         callers = exit.callers - old.callers;
     }
-    check_equal(times, std::uint64_t{6}, "ends at the native depth in three rounds");
-    check_equal(callers, std::uint64_t{6 * 256}, "the callers they took");
+    check_equal(times, std::uint64_t{3}, "ends at the bottom of the chain in three runs");
+    check_equal(callers, std::uint64_t{3 * 201}, "the callers they took");
     nvm::NativeExits exits;
     exits[{4, 1}] = {9, 9};
     exits[{2, 3}] = {1, 14};
@@ -530,6 +557,37 @@ NEURA_TEST(tier3, the_statistics_say_how_many_callers_an_end_of_native_code_took
                 std::string("tier: native code ended 1 times with 14 callers at function 2 block 3\n"
                             "tier: native code ended 9 times with 9 callers at function 4 block 1\n"),
                 "the most callers come first, and an end without any is left out");
+}
+
+NEURA_TEST(tier3, one_run_counts_every_end_of_its_chains) {
+    if (!goes_on()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "chain-ends.nra"});
+    nvm::TierCache cache(image, options_for(Tier3::Native));
+    const auto run = [&](const Arguments& arguments) {
+        run_captured(image, limits_at(2, &cache), std::nullopt, arguments);
+        return cache.statistics().native_exits;
+    };
+    auto before = run({});
+    for (int i = 0; i < 3; ++i) before = run({});
+    // Three times a chain of 201 activations and, on the way back from it, one
+    // of 61, each with one more activation at its end. The first run with an
+    // argument reaches a function without code there and leaves native code;
+    // the other ends are deoptimizations. An end under one caller belongs to
+    // the library.
+    for (const auto& [label, arguments] : {std::pair<std::string, Arguments>{"a run as before", {}},
+                                           {"a first call at the end of a chain", {"first"}}}) {
+        const auto after = run(arguments);
+        std::uint64_t times = 0, callers = 0;
+        for (const auto& [block, exit] : after) {
+            const auto old = before.contains(block) ? before.at(block) : nvm::NativeExit{};
+            if (exit.callers - old.callers <= exit.times - old.times) continue;
+            times += exit.times - old.times;
+            callers += exit.callers - old.callers;
+        }
+        check_equal(times, std::uint64_t{6}, label + ": ends");
+        check_equal(callers, std::uint64_t{3 * (202 + 62)}, label + ": the callers they took");
+        before = after;
+    }
 }
 
 NEURA_TEST(tier3, native_code_that_goes_on_ends_where_a_limit_does) {
@@ -563,8 +621,9 @@ NEURA_TEST(tier3, native_code_that_goes_on_ends_where_a_limit_does) {
 
 NEURA_TEST(tier3, native_code_does_not_go_on_past_an_open_call_budget) {
     // `limit` runs the chain of `mutual` under a budget that some depths use
-    // up on the way down, some on the way back, past the native depth.
+    // up on the way down, some on the way back, past the native stack.
     const auto image = returns_image(environment);
+    const Narrow narrow(narrow_chain);
     for (const bool warm : {false, true}) {
         Pair pair(image);
         if (warm) {
@@ -586,6 +645,7 @@ NEURA_TEST(tier3, native_code_is_made_for_an_entry_that_runs_often) {
     // code of a block where a return goes on is made then, and not at the
     // first return there.
     if (!goes_on()) return;
+    const Narrow narrow(narrow_chain);
     const auto image = returns_image(environment);
     auto options = options_for(Tier3::Native);
     options.region_after = 200;
@@ -609,7 +669,7 @@ NEURA_TEST(tier3, native_code_is_made_for_an_entry_that_runs_often) {
     for (int i = 0; i < 3; ++i) after.push_back(run({"mutual", "300", "1"}, all));
     const auto went_on = [&](std::size_t i) { return after[i].native.continued - after[i - 1].native.continued; };
     check(after[1].native.entered > after[0].native.entered, "the functions run in native code");
-    // A call can go on too, as the one past the native depth does: that is one
+    // A call can go on too, as the one past the native stack does: that is one
     // or two here, where the returns are some 260.
     check(went_on(1) < 10, "the first returns do not go on: " + std::to_string(went_on(1)));
     check(went_on(2) > went_on(1) + 50 && after[2].native_bytes > after[1].native_bytes,
@@ -1015,6 +1075,418 @@ NEURA_TEST(tier3, the_steps_before_the_last_return_are_counted_once) {
         for (const std::uint64_t steps : {7, 8, 9}) {
             pair.compare(label + " with " + std::to_string(steps) + " steps", {},
                          [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+    }
+}
+
+// --- Where a chain ends: the machine stack ---------------------------------------------------
+
+namespace {
+
+std::vector<Arguments> deep_calls(const std::string& depth) {
+    return {{"mutual", depth, "2"}, {"method", depth, "2"}, {"value", depth, "2"}, {"build", depth, "2"}, {"loop", depth, "2"},
+            {"wide", depth, "2"},   {"read", depth, "2"},   {"fall", depth, "2"},  {"grow", depth, "4"},
+            {"sway", depth, "2"},   {"real", depth, "2"}};
+}
+
+// A collection looks at every frame: with thousands of them, one comes after
+// thousands of cells, not hundreds.
+Adjust with_deep_frames(const Adjust& adjust = {}) {
+    return [adjust](nvm::RunLimits& limits) {
+        limits.soft_heap_window = 8192;
+        if (adjust) adjust(limits);
+    };
+}
+
+#ifdef __linux__
+// Runs `body` on a thread with a stack of `bytes`, and throws here what it throws.
+// (On memory of the caller's, if it gives any.)
+void on_stack_of(std::size_t bytes, const std::function<void()>& body, void* memory = nullptr) {
+    struct Work {
+        const std::function<void()>& body;
+        std::exception_ptr error;
+    } work{body, nullptr};
+    pthread_attr_t attributes;
+    check(::pthread_attr_init(&attributes) == 0 && ::pthread_attr_setstacksize(&attributes, bytes) == 0, "a stack size");
+    if (memory != nullptr) check(::pthread_attr_setstack(&attributes, memory, bytes) == 0, "a stack's place");
+    pthread_t thread{};
+    const int error = ::pthread_create(&thread, &attributes, [](void* argument) -> void* {
+        auto& mine = *static_cast<Work*>(argument);
+        try {
+            mine.body();
+        } catch (...) {
+            mine.error = std::current_exception();
+        }
+        return nullptr;
+    }, &work);
+    ::pthread_attr_destroy(&attributes);
+    check(error == 0, "a thread");
+    ::pthread_join(thread, nullptr);
+    if (work.error) std::rethrow_exception(work.error);
+}
+
+// Runs `body` as a server runs a request that may wait: on a stack of its own.
+void on_request_stack(const std::function<void()>& body) {
+    struct Work {
+        const std::function<void()>& body;
+        std::exception_ptr error;
+    } work{body, nullptr};
+    server::http::RequestStack stack;
+    stack.prepare([](void* argument) noexcept {
+        auto& mine = *static_cast<Work*>(argument);
+        try {
+            mine.body();
+        } catch (...) {
+            mine.error = std::current_exception();
+        }
+    }, &work);
+    check(stack.resume(), "the call ends");
+    if (work.error) std::rethrow_exception(work.error);
+}
+#endif
+
+} // namespace
+
+NEURA_TEST(tier3, a_chain_takes_at_most_half_of_the_stack_it_runs_on) {
+    namespace bounds = util::stack_bounds;
+    constexpr std::uintptr_t kib = 1024, mib = 1024 * kib;
+    const std::uintptr_t low = 512 * mib;
+    const bounds::Bounds none, thread{low, low + 8 * mib}, request{low * 2, low * 2 + 8 * mib};
+    check_equal(bounds::floor_of(low + 8 * mib - 64, none, thread), low + 4 * mib - 32, "half of a thread's stack");
+    check_equal(bounds::floor_of(low + 100 * kib, none, thread), low + 50 * kib, "half of what is left of it");
+    check_equal(bounds::floor_of(low + 6 * mib, none, {low - 100 * mib, low + 8 * mib}), low + 2 * mib, "no more of a large one");
+    check_equal(bounds::floor_of(low * 2 + 8 * mib - 64, request, thread), low * 2 + 7 * mib - 64, "a request's stack");
+    check_equal(bounds::floor_of(low * 2 + 64 * kib, request, thread), low * 2 + 32 * kib, "the end of a request's stack");
+    check_equal(bounds::floor_of(low * 3, request, thread), low * 3 - 256 * kib, "a stack nobody knows");
+    // Chains inside chains, as the callbacks of host services make them,
+    // never reach the end.
+    auto here = low + 8 * mib;
+    for (int i = 0; i < 100; ++i) {
+        const auto next = bounds::floor_of(here - 1, none, thread);
+        check(next > low && next < here, "a chain inside " + std::to_string(i) + " others has a floor above the stack's end");
+        here = next + 1;
+        if (here - low < 4) break;
+    }
+    // The stack this runs on: its bounds are known, and hold a chain.
+    if (!jit::native::supported()) return;
+    const auto mine = reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0));
+    const auto floor = bounds::chain_floor();
+    check(floor < mine && mine - floor > 512 * kib && mine - floor <= 4 * mib + 4 * kib,
+          "a chain of this thread has " + std::to_string(mine - floor) + " bytes");
+#ifdef __linux__
+    for (const std::uintptr_t size : {256 * kib, 1 * mib, 64 * mib}) {
+        on_stack_of(size, [&] {
+            const auto top = reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0));
+            const auto room = top - bounds::chain_floor();
+            check(room > size / 4 || room > 3 * mib, "a small thread's chain: " + std::to_string(room) + " bytes of " + std::to_string(size));
+            check(room <= size / 2 + 4 * kib && room <= 4 * mib + 4 * kib, "it leaves half: " + std::to_string(room));
+        });
+    }
+    if (!server::http::RequestStack::supported()) return;
+    on_request_stack([&] {
+        const auto top = reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0));
+        const auto room = top - bounds::chain_floor();
+        check(room > 512 * kib && room <= mib + 4 * kib, "a request's chain: " + std::to_string(room) + " bytes");
+    });
+    check(bounds::chain_floor() <= mine && mine - bounds::chain_floor() > 512 * kib, "the thread's own bounds are back");
+#endif
+}
+
+NEURA_TEST(tier3, calls_nest_as_deep_as_the_machine_stack_allows) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
+    for (const auto& arguments : deep_calls("9000")) {
+        Pair pair(image);
+        const auto label = named(arguments);
+        const auto reference = pair.compare(label, arguments, with_deep_frames());
+        for (int i = 0; i < 2; ++i) pair.against(reference, label, arguments, with_deep_frames());
+        const auto before = pair.counts();
+        pair.against(reference, label + " once more", arguments, with_deep_frames());
+        const auto continued = pair.counts().continued - before.continued;
+        const bool ends = !reference.result.completed;  // a trap ends the chain it is in
+        if (goes_on() && !ends) check(continued < 200, label + ": the chain keeps its activations: " + std::to_string(continued) + " went on");
+        pair.compare(label + " with concurrent collections", arguments,
+                     with_deep_frames([](nvm::RunLimits& limits) { limits.gc = nvm::GCMode::Concurrent; }));
+        pair.compare(label + " profiled", arguments, with_deep_frames([](nvm::RunLimits& limits) { limits.profile = true; }));
+        // The frame limit, inside the chain, at its end and past it.
+        std::vector<std::uint32_t> limits{257, 4500, 8999, 9000, 9001, 9002, 9003};
+        if (arguments[0] == "sway") {
+            // The chains of small calls take 9,306 to 9,312 frames in the
+            // first round and 9,314 to 9,320 in the second, when nothing has
+            // to grow: the limit is met in each of them.
+            limits = {257, 4500, 9002, 9100};
+            for (std::uint32_t frames = 9305; frames <= 9320; ++frames) limits.push_back(frames);
+        }
+        bool enough = false;  // for the run to complete: it is then the run without a limit
+        for (const auto frames : limits) {
+            const auto adjust = with_deep_frames([&](nvm::RunLimits& limits) { limits.max_frames = frames; });
+            const auto with = label + " with " + std::to_string(frames) + " frames";
+            if (enough) pair.against(reference, with, arguments, adjust);
+            else enough = pair.compare(with, arguments, adjust).result.completed;
+        }
+    }
+    // Deeper than the default frame limit.
+    Pair pair(image);
+    const Arguments deeper{"mutual", "12000", "2"};
+    const auto reference = pair.compare("past the frame limit", deeper, with_deep_frames());
+    check(!reference.result.completed, "the frame limit ends the run");
+    for (int i = 0; i < 2; ++i) pair.against(reference, "past the frame limit", deeper, with_deep_frames());
+}
+
+// An activation holds the frames of what is inlined in it as well (`nested`),
+// and may be no larger than its return address and a word (`bare`): every
+// frame limit up to and past the depth of the innermost frame.
+NEURA_TEST(tier3, the_frame_limit_counts_the_frames_inlined_in_a_chain) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
+    for (const std::string kind : {"nested", "bare"}) {
+        const Arguments arguments{kind, "40", "12"};
+        Pair pair(image);
+        for (int i = 0; i < 3; ++i) check(pair.compare(kind, arguments).result.completed, "the run completes");
+        if (goes_on() && kind == "nested") check(pair.native.statistics().native_inlined > 0, "functions are inlined");
+        std::uint32_t completed = 0;
+        for (std::uint32_t frames = 1; frames <= 64; ++frames) {
+            completed += pair.compare(kind + " with " + std::to_string(frames) + " frames", arguments,
+                                      [&](nvm::RunLimits& limits) { limits.max_frames = frames; }).result.completed;
+        }
+        check(completed > 5 && completed < 25, "limits on both sides of the depth: " + std::to_string(completed));
+    }
+}
+
+// The caches as the runs of a program leave them: short chains bring the
+// arrivals, the deep one, which is the reference, the rest. That a deep chain
+// repeated is still the same run, calls_nest_as_deep_as_the_machine_stack_allows
+// shows. (A sway's second chain starts only deep, in the last run.)
+static Captured compare_prepared(Pair& pair, Arguments arguments) {
+    const auto depth = std::exchange(arguments[1], "9");
+    for (int i = 0; i < 3; ++i) pair.compare(named(arguments), arguments, with_deep_frames());
+    arguments[1] = depth;
+    return pair.compare(named(arguments), arguments, with_deep_frames());
+}
+
+NEURA_TEST(tier3, step_and_cell_limits_stop_a_deep_chain_where_tier_0_stops) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
+    for (const auto& arguments : deep_calls("9000")) {
+        Pair pair(image);
+        const auto label = named(arguments);
+        const auto whole = compare_prepared(pair, arguments);
+        const auto& reference = whole.result;
+        // On the way down and back.
+        for (std::uint64_t part = 1; part < 8; ++part) {
+            const auto steps = reference.steps * part / 8 + part;
+            pair.compare(label + " with " + std::to_string(steps) + " steps", arguments,
+                         with_deep_frames([&](nvm::RunLimits& limits) { limits.max_steps = steps; }));
+            const auto cells = reference.peak_heap_cells * part / 8 + part;
+            pair.compare(label + " with " + std::to_string(cells) + " cells", arguments,
+                         with_deep_frames([&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; }));
+        }
+    }
+}
+
+#ifdef __linux__
+// The same results as at tier 0 on the stacks of small threads and of requests.
+NEURA_TEST(tier3, deep_calls_run_on_a_small_stack) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
+    for (const auto& arguments : deep_calls("9000")) {
+        Pair pair(image);
+        const auto label = named(arguments);
+        const auto reference = compare_prepared(pair, arguments);
+        const auto compare = [&](const std::string& where) {
+            const auto before = pair.counts();
+            pair.against(reference, label + where, arguments, with_deep_frames());
+            return reference.result.completed ? pair.counts().continued - before.continued : 0;
+        };
+        std::vector<std::size_t> sizes{256, 512, 1024};
+#ifndef __SANITIZE_ADDRESS__
+        // (The runtime's own frames are several times as large with a sanitizer.)
+        sizes.insert(sizes.begin(), 64);
+#endif
+        for (const auto kib : sizes) {
+            on_stack_of(kib << 10, [&] {
+                const auto continued = compare(" on a stack of " + std::to_string(kib) + " KiB");
+                // The widest frames do not fit.
+                if (goes_on() && kib == 256 && arguments[0] == "wide") {
+                    check(continued > 0, label + ": the chain ends where the stack is spent");
+                }
+            });
+        }
+        if (server::http::RequestStack::supported()) on_request_stack([&] { compare(" on a request's stack"); });
+    }
+}
+
+// A run goes on on another thread: its chains nest by the stack they are on
+// now, not by the one of an earlier entry.
+NEURA_TEST(tier3, a_run_that_changes_its_thread_nests_by_the_new_stack) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
+    constexpr std::uint64_t depth = 3000, rounds = 12;
+    const Arguments arguments{"method", std::to_string(depth), std::to_string(rounds)};
+    const auto label = named(arguments);
+    const auto reference = run_captured(image, limits_at(0), std::nullopt, arguments).result;
+    check(reference.completed, label + ": the run completes");
+    nvm::TierCache cache(image, options_for(Tier3::Native));
+    // Two stacks, one below the other: a floor of the upper one leaves the
+    // lower one no room. The first native code runs on the upper one.
+    constexpr std::size_t size = std::size_t{1} << 20;
+    void* const memory = ::mmap(nullptr, 2 * size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    check(memory != MAP_FAILED, "two stacks");
+    const auto on = [&](bool upper, const std::function<void()>& body) {
+        on_stack_of(size, body, static_cast<char*>(memory) + (upper ? size : 0));
+    };
+    on(true, [&] {
+        for (int i = 0; i < 3; ++i) run_captured(image, limits_at(2, &cache), std::nullopt, arguments);
+    });
+    const auto continued = [&] { return cache.statistics().native.continued; };
+    for (const bool upper_first : {false, true}) {
+        const auto before = continued();
+        {
+            nvm::Execution execution(image, arguments, limits_at(2, &cache));
+            const auto until = [&](std::uint64_t steps) {
+                while (execution.steps() < steps) {
+                    const auto event = execution.advance_slice(steps - execution.steps());
+                    if (!event) continue;
+                    if (event->kind != nvm::Event::Kind::HostRequest) break;
+                    execution.complete(nvm::HostCompletion::ok());
+                }
+            };
+            for (std::uint64_t part = 1; part <= 4; ++part) {
+                const auto steps = part == 4 ? reference.steps : reference.steps * part / 4;
+                on((part % 2 == 1) == upper_first, [&] { until(steps); });
+            }
+            check_equal(execution.steps(), reference.steps, label + ": steps on two threads in turn");
+        }
+        // A slice ends at most one chain. Without a chain on either stack
+        // half of all returns would go on one by one.
+        if (goes_on()) {
+            check(continued() - before < 5 * depth, label + ": each stack holds its chains: " + std::to_string(continued() - before) + " went on");
+        }
+    }
+    ::munmap(memory, 2 * size);
+}
+#endif
+
+namespace {
+// One run at tier 2 with a cache of its own, against tier 0.
+nvm::TierStatistics in_a_fresh_cache(const nvr::Image& image, const Arguments& arguments) {
+    const auto limits = [](std::uint8_t tier, nvm::TierCache* cache) {
+        auto made = limits_at(tier, cache);
+        with_deep_frames()(made);
+        return made;
+    };
+    const auto reference = run_captured(image, limits(0, nullptr), std::nullopt, arguments);
+    check(reference.result.completed, named(arguments) + ": the run completes");
+    nvm::TierCache cache(image);
+    Pair::same(run_captured(image, limits(2, &cache), std::nullopt, arguments), reference, named(arguments));
+    return cache.statistics();
+}
+} // namespace
+
+// The innermost call is the only one that is not inlined (`value`, `build`),
+// or the only one of its function (`ended`): it is rare, and without code it
+// ends the whole chain. It gets its code once the chains have lost enough.
+NEURA_TEST(tier3, a_cold_call_at_the_end_of_deep_chains_gets_its_code) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
+    constexpr std::uint64_t depth = 4000;
+    // The rounds of a run, and those by which the code is there: `ended`, whose
+    // cold function is one more, takes longest. More rounds would only repeat
+    // chains that have it, at tier 0 and under the verifier at some cost.
+    struct Case {
+        std::string kind;
+        std::uint64_t rounds, within;
+    };
+    for (const auto& [kind, rounds, within] : std::vector<Case>{{"value", 100, 75}, {"build", 100, 75}, {"ended", 200, 150}}) {
+        const Arguments arguments{kind, std::to_string(depth), std::to_string(rounds)};
+        const auto counts = in_a_fresh_cache(image, arguments).native;
+        if (!goes_on() || nvm::tier_eager() || nvm::tier3_after() != 0) continue;
+        check(counts.continued < depth * within,
+              named(arguments) + ": the chains keep their activations: " + std::to_string(counts.continued) + " went on");
+    }
+}
+
+// Many cold functions, each called at the end of a few chains: their code
+// would cost more than the chains lose.
+NEURA_TEST(tier3, many_cold_calls_at_the_ends_of_deep_chains_are_not_compiled_at_once) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls-many-ends.nra"});
+    for (const std::string depth : {"200", "1000", "4000"}) {
+        const Arguments arguments{depth, "10"};
+        const auto counts = in_a_fresh_cache(image, arguments);
+        if (!goes_on() || nvm::tier_eager() || nvm::tier3_after() != 0) continue;
+        check(counts.native_programs <= 2, named(arguments) + ": " + std::to_string(counts.native_programs) + " functions were compiled");
+        check(counts.native.continued > 0, named(arguments) + ": chains end at cold calls");
+    }
+}
+
+#ifdef __linux__
+NEURA_TEST(tier3, a_request_stack_gives_back_the_memory_of_a_deep_call) {
+    using server::http::RequestStack;
+    if (!RequestStack::supported()) return;
+    const auto resident = [](const void* low, std::size_t bytes) {
+        const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+        const auto from = reinterpret_cast<std::uintptr_t>(low) / page * page;
+        std::vector<unsigned char> pages(bytes / page);
+        check(::mincore(reinterpret_cast<void*>(from), pages.size() * page, pages.data()) == 0, "the pages of a stack");
+        return static_cast<std::size_t>(std::count_if(pages.begin(), pages.end(), [](auto state) { return (state & 1U) != 0; })) * page;
+    };
+    struct Work {
+        std::size_t depth;
+        const char* top;
+    } work{0, nullptr};
+    // As a chain of native calls: a return address at least every 2 KiB.
+    static const std::function<int(std::size_t)> down = [](std::size_t depth) -> int {
+        volatile char frame[1024];
+        frame[0] = static_cast<char>(depth);
+        return depth == 0 ? 0 : down(depth - 1) + frame[0];
+    };
+    RequestStack stack;
+    const auto call = [&](std::size_t depth) {
+        work.depth = depth;
+        stack.prepare([](void* argument) noexcept {
+            auto& mine = *static_cast<Work*>(argument);
+            mine.top = static_cast<const char*>(__builtin_frame_address(0));
+            (void)down(mine.depth);
+        }, &work);
+        check(stack.resume(), "the call ends");
+    };
+    // (The page that is looked at counts, though it takes no memory.)
+    constexpr std::size_t kib = 1024, seen = 1024 * kib, few = 8 * kib;
+    const auto below = [&] { return resident(work.top - RequestStack::kept_bytes - seen, seen); };
+    for (int i = 0; i < 3; ++i) {
+        call(10);
+        stack.trim();
+        check(below() <= few, "a flat call: " + std::to_string(below()));
+        call(700);
+        check(below() > 400 * kib, "a deep call: " + std::to_string(below()));
+        stack.trim();
+        check(below() <= few, "after a deep call: " + std::to_string(below()));
+        check(resident(work.top - 8 * kib, 8 * kib) > 0, "the top is kept");
+    }
+}
+#endif
+
+NEURA_TEST(tier3, a_deadline_inside_a_deep_chain_is_seen_in_time) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
+    for (const auto& arguments : std::vector<Arguments>{{"mutual", "9000", "2"}, {"loop", "5000", "2"}, {"build", "9000", "2"}}) {
+        const auto label = named(arguments);
+        nvm::TierCache cache(image, options_for(Tier3::Native));
+        for (int i = 0; i < 3; ++i) run_captured(image, limits_at(2, &cache), std::nullopt, arguments);
+        Watched whole;
+        whole.run(image, limits_at(2, &cache), arguments);
+        check(whole.finished && whole.reads.size() > 10, label + ": the clock is read all along the chain: " + std::to_string(whole.reads.size()));
+        for (std::size_t i = 1; i < whole.reads.size(); ++i) {
+            check(whole.reads[i] - whole.reads[i - 1] <= interval, label + ": an interval at most between two readings");
+        }
+        for (std::uint64_t at = interval / 2; at < whole.steps; at += whole.steps / 7) {
+            Watched late;
+            late.run(image, limits_at(2, &cache), arguments, static_cast<std::int64_t>(at));
+            check_equal(late.error, std::string("request deadline passed"), label + ": the run stops at its deadline");
+            check(late.steps >= at && late.steps - at <= interval, label + ": it stops within an interval: " + std::to_string(late.steps) +
+                                                                      " for " + std::to_string(at));
+            // Every frame and the heap are those of a run at tier 0 stopped there.
+            Watched reference;
+            reference.stop(image, limits_at(0), arguments, late.steps);
+            check(late.frames.size() == reference.frames.size() && late.heap == reference.heap, label + ": the state at its end");
+            for (std::size_t i = 0; i < late.frames.size(); ++i) {
+                check(late.frames[i].function == reference.frames[i].function && late.frames[i].block == reference.frames[i].block &&
+                          late.frames[i].return_block == reference.frames[i].return_block,
+                      label + ": frame " + std::to_string(i));
+            }
         }
     }
 }

@@ -2,6 +2,8 @@
 
 #include "heap.hpp"
 #include "lift/evaluate.hpp"
+#include "util/stack_bounds.hpp"
+#include "tier3_kernels.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -278,15 +280,17 @@ bool append_words_inline(Context& context, std::uint64_t entry, std::span<const 
 
 // The turns of the copy loop `in` (Op::TextRun) from `index`, all at once: the
 // index after them, or `index` when it makes none. `used`: C + (K -
-// context.K) + P.
-std::uint64_t text_run_inline(Context& context, const Inst& in, std::uint64_t list, std::uint64_t text, std::uint64_t index,
-                              std::uint64_t end, std::uint64_t used, bool tasks, bool* failed) {
+// context.K) + P. `literal`: the bytes, when the text is a constant (`text` is
+// no entry then), whose turns are made only from index 0.
+std::uint64_t text_run_inline(Context& context, const Inst& in, std::uint64_t list, std::uint64_t text,
+                              const std::string* literal, std::uint64_t index, std::uint64_t end, std::uint64_t used, bool tasks, bool* failed) {
 #if defined(NEURA_HEAP_ANNOTATE_LISTS)
     // As append_inline.
     static_cast<void>(context);
     static_cast<void>(in);
     static_cast<void>(list);
     static_cast<void>(text);
+    static_cast<void>(literal);
     static_cast<void>(end);
     static_cast<void>(used);
     static_cast<void>(tasks);
@@ -301,7 +305,7 @@ std::uint64_t text_run_inline(Context& context, const Inst& in, std::uint64_t li
     const auto n = turns * group;
     if (n == 0) return index;
     const auto start = static_cast<std::uint64_t>(first);
-    if (start + n > load(text + Heap::length_offset(), 8)) return index;
+    if (literal ? first != 0 || n != literal->size() : start + n > load(text + Heap::length_offset(), 8)) return index;
     if ((load(list + Heap::flags_offset(), 1) & Heap::region_entry_flag()) != 0) return index;
     if (load(list + Heap::storage_width_offset(), 1) != 1) return index;
     const auto live = *context.live_cells;
@@ -322,7 +326,8 @@ std::uint64_t text_run_inline(Context& context, const Inst& in, std::uint64_t li
         }
     }
     std::memcpy(reinterpret_cast<void*>(load(list + Heap::data_offset(), 8) + count),
-                reinterpret_cast<const void*>(load(text + Heap::data_offset(), 8) + start), static_cast<std::size_t>(n));
+                literal ? literal->data() : reinterpret_cast<const char*>(load(text + Heap::data_offset(), 8) + start),
+                static_cast<std::size_t>(n));
     store(list + Heap::count_offset(), 8, count + n);
     store(list + Heap::list_version_offset(), 8, load(list + Heap::list_version_offset(), 8) + n);
     *context.live_cells = live + n;
@@ -334,8 +339,8 @@ std::uint64_t text_run_inline(Context& context, const Inst& in, std::uint64_t li
 // The IR interpreter (docs/runtime/NVM.md, "Execution tiers"). It does for
 // each op what native code does, through the same helpers: values are in an
 // array, the frame is written only by WriteBack, Return and the endings.
-// `values` is one array per native depth, so a nested activation never moves
-// its caller's.
+// `values` is one array per depth of activations, so a nested activation
+// never moves its caller's.
 Result interpret(Context& context, const Program& program, std::uint32_t entry_index, bool from_native) {
     const auto& fn = program.ir;
     const auto dirty_row = [&](std::uint64_t entry) {
@@ -346,6 +351,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
     };
     const auto& helpers = *context.helpers;
     if (context.pool.empty()) context.pool.resize(max_native_depth + 2);
+    if (!from_native) context.stack_floor = util::stack_bounds::chain_floor();
     const Activation activation(context, fn.region);
     auto& values = context.pool[context.native_depth - 1];
     values.assign(fn.insts.size(), 0);
@@ -519,7 +525,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                                                  static_cast<std::uint32_t>(arguments.size()), fn.programs[0]);
                 if (status == Status::Trapped) return {Outcome::Trapped, 0};
                 const auto* code = helpers.callee_code(&context, callee);
-                if (!code || context.native_depth >= max_native_depth) {
+                if (!code || context.native_depth >= max_native_depth || util::stack_bounds::here() < context.stack_floor) {
                     // The callee's frame is pushed and the call has completed:
                     // the dispatcher runs the callee from its first block.
                     helpers.leave(&context, 0);
@@ -734,7 +740,11 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 const auto list = values[fn.extras[in.extra]];
                 const auto kernel = in.operands[1] == none ? 0 : operand(1) - context.K;
                 bool failed = false;
-                values[id] = text_run_inline(context, in, list, values[fn.extras[in.extra + 1]], operand(2), operand(3),
+                const auto source = fn.extras[in.extra + 1];
+                const auto* literal = fn.insts[source].op == Op::RunConst
+                                          ? &fn.literals.at(static_cast<std::uint32_t>(fn.insts[source].imm))
+                                          : nullptr;
+                values[id] = text_run_inline(context, in, list, values[source], literal, operand(2), operand(3),
                                              operand(0) + kernel + in.aux, task_variant(fn.variant), &failed);
                 if (failed) return {Outcome::Exception, 0};
                 if (values[id] != operand(2)) {
@@ -778,6 +788,21 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 const auto* pa = reinterpret_cast<const void*>(a + Heap::inline_data_offset());
                 const auto* pb = reinterpret_cast<const void*>(b + Heap::inline_data_offset());
                 values[id] = (len == 0 || std::memcmp(pa, pb, static_cast<std::size_t>(len)) == 0) ? 1 : 0;
+                break;
+            }
+            case Op::PureKernel: {
+                const auto kernel_steps = operand(2) - context.K;
+                const auto total = operand(0) + kernel_steps + in.aux;
+                if (task_variant(fn.variant)
+                        ? kernel_steps > packed::kernel_steps || !packed::fits(total, context.room)
+                        : total > context.room) {
+                    return deoptimize(in, Reason::Budget);
+                }
+                if (!detail::call_pure_kernel(kernels::kKernels[in.imm], [&](std::uint32_t i) {
+                        return values[fn.extras[in.extra + i]];
+                    }, values[id])) {
+                    return deoptimize(in, Reason::StateTraps);
+                }
                 break;
             }
             case Op::TextKernel: {

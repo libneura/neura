@@ -19,7 +19,9 @@
 #include "block_plan.hpp"
 #include "tier1.hpp"
 #include "tier2.hpp"
+#include "released_handles.hpp"
 #include "tier3.hpp"
+#include "util/stack_bounds.hpp"
 #include "ui_layouts.hpp"
 
 #ifndef NEURA_WASM_RUNTIME
@@ -1775,6 +1777,7 @@ public:
         // and native code is enabled, else the IR interpreter.
         if (tier3_) {
             tier3_native_ = jit_ && tier_->machine_code();
+            tier3_run_ = tier_->next_run();
             std::string off;
             if (tier_->options().tier3 == TierOptions::Tier3::Native && !tier3_native_) {
                 off = !tier_->machine_code() ? tier_->machine_code_off() : "native code is off (--jit=off or NEURA_JIT=off)";
@@ -2205,12 +2208,14 @@ public:
         // A fleet's member has no shadow (NEURA_TIER_CHECK=2).
         if (shadow_) shadow_leave_fleet();
         fleet_heap_ = &heap;
+#ifndef NEURA_WASM_RUNTIME
         // Native code adds a frame's cells to the run's count alone.
         tier3_tasks_ = false;
         if (tier3_ && tier_->tier3_implicit() && image_.transferable_layouts && !item_) {
             tier3_ = false;
             programs_ = tier_->programs_without_tier3();
         }
+#endif
         // A member starts with the fleet's window.
         soft_window_floor_ = std::min(soft_window_floor_, fleet_soft_window);
         next_collection_ = std::min<std::uint64_t>(soft_window_floor_, limits_.max_heap_cells);
@@ -2588,6 +2593,9 @@ public:
              [&] { return image_.imports[pending.import].name; });
         try {
             apply_completion(frames_, pending, completion);
+#ifdef NEURA_TEST_FRAME_HOOKS
+            tier3_poison_request(false);
+#endif
         } catch (const Fault& fault) {
             trap(fault);
         }
@@ -2940,9 +2948,9 @@ private:
         // live beside the frames, not in a frame's header, which native code
         // indexes; they move with the stack when the task parks, and native
         // code never touches them: it pops a frame in place only for a
-        // function without EnterRegion (tier3::Function::enters_region), and
-        // every other return goes through the return helper, which releases
-        // them as commit_exit does.
+        // function whose returns find no region of their frame open
+        // (tier3::Function::returns_open), and every other return goes
+        // through the return helper, which releases them as commit_exit does.
         std::vector<StorageRegion> regions;
         // The task's open class hook events, oldest first
         // (docs/design/Hooks030.md, Recursion). Native code never touches
@@ -3888,32 +3896,6 @@ private:
 
     // --- Storage regions (NVR 1.7) ---------------------------------------
 
-    bool region_released(std::uint64_t handle) const {
-        if (released_handles_.empty()) return false;
-        auto at = released_handles_.upper_bound(handle);
-        if (at == released_handles_.begin()) return false;
-        --at;
-        return handle <= at->second;
-    }
-
-    void note_released(std::uint64_t handle) {
-        auto next = released_handles_.lower_bound(handle);
-        if (next != released_handles_.end() && next->first == handle + 1) {
-            const auto last = next->second;
-            next = released_handles_.erase(next);
-            next = released_handles_.emplace_hint(next, handle, last);
-        } else {
-            next = released_handles_.emplace_hint(next, handle, handle);
-        }
-        if (next != released_handles_.begin()) {
-            auto before = std::prev(next);
-            if (before->second + 1 == next->first) {
-                before->second = next->second;
-                released_handles_.erase(next);
-            }
-        }
-    }
-
     void ensure_stack_cells(std::uint64_t cells, std::string_view action) const {
         if (cells > limits_.max_stack_cells || live_stack_cells_ > limits_.max_stack_cells - cells) {
             fault(TrapKind::StackLimit, std::string(action) + std::to_string(cells) + " cells");
@@ -3938,6 +3920,20 @@ private:
         auto handles = std::move(frames.regions[index].handles);
         frames.regions.erase(frames.regions.begin() + static_cast<std::ptrdiff_t>(index));
         release_region_entries(handles);
+        keep_region_handles(std::move(handles));
+    }
+
+    void keep_region_handles(std::vector<std::uint64_t>&& handles) noexcept {
+        if (spare_regions_ == spare_region_handles_.size() || handles.capacity() > 64) return;
+        handles.clear();
+        spare_region_handles_[spare_regions_++] = std::move(handles);
+    }
+
+    std::uint64_t enter_region() {
+        std::vector<std::uint64_t> handles;
+        if (spare_regions_ != 0) handles = std::move(spare_region_handles_[--spare_regions_]);
+        frames_.regions.push_back({region_serial_ + 1, frames_.size(), std::move(handles)});
+        return ++region_serial_;
     }
 
     void release_region_entries(const std::vector<std::uint64_t>& handles) {
@@ -3956,7 +3952,7 @@ private:
 #endif
             remove_stack_cells(heap_.cells(item));
             heap_.free(handle);
-            note_released(handle);
+            released_handles_.add(handle);
         }
     }
 
@@ -5370,6 +5366,14 @@ private:
                nvr::is_reference(type(type(heap_.type(item)).reference).kind);
     }
 
+    // A marked old entry waits for its edges to be visited. One without any
+    // is visited as it is: an empty list can be given a white element later,
+    // and a written entry gives its white referents only once it is visited.
+    NEURA_HEAP_INLINE void queue_old(std::uint64_t handle, Heap::Ref item) {
+        if (heap_.leaf(item)) heap_.set_scanned(item);
+        else major_work_.push_back(handle);
+    }
+
     // An edge out of an entry: a younger referent is marked for this
     // collection, and with `major` a white old one for the major collection.
     // With `black` the edge is a black entry's, and its younger referents
@@ -5388,13 +5392,13 @@ private:
                 if (black) state.black_referents_.push_back(handle);
                 if (!state.heap_.mark(child)) return;
                 state.young_cells_ += state.heap_.cells(child);
-                if (!state.heap_.leaf(child)) {
-                    state.mark_work_.push_back(child);
-                    if (state.heap_.kind(child) != EntryKind::Object) state.young_sequences_.push_back(handle);
-                }
+                if (!state.heap_.leaf(child)) state.mark_work_.push_back(child);
+                // An empty list too: it can be given elements once it is old.
+                const auto kind = state.heap_.kind(child);
+                if (kind == EntryKind::Array || kind == EntryKind::List) state.young_sequences_.push_back(handle);
             } else if (major && state.heap_.mark(child)) {
                 state.black_cells_ += state.heap_.cells(child);
-                if (!state.heap_.leaf(child)) state.major_work_.push_back(handle);
+                state.queue_old(handle, child);
             }
         }
     };
@@ -5413,7 +5417,7 @@ private:
             const auto child = state.heap_.find(handle);
             if (!child || !state.heap_.mark(child)) return;
             state.black_cells_ += state.heap_.cells(child);
-            if (!state.heap_.leaf(child)) state.major_work_.push_back(handle);
+            state.queue_old(handle, child);
         }
     };
 
@@ -5476,7 +5480,7 @@ private:
     void rebuild_old_sequences() {
         old_sequences_.clear();
         heap_.for_each_through(heap_.last_handle(), [&](std::uint64_t handle, Heap::Ref item) {
-            if (!heap_.leaf(item) && holds_reference_elements(item)) old_sequences_.push_back(handle);
+            if (holds_reference_elements(item)) old_sequences_.push_back(handle);
         });
     }
 
@@ -5627,6 +5631,69 @@ private:
     }
 #endif
 
+#if defined(NEURA_TEST_HEAP_TRACE) && !defined(NEURA_WASM_RUNTIME)
+    // Between the marks of a collection and its sweep, in a build with
+    // NEURA_TEST_HEAP_TRACE: a trace of the whole heap from the same roots,
+    // with a set of its own, must reach no entry above `frontier` that has no
+    // mark. An entry with a mark that it does not reach is counted. The
+    // environment variable of the same name set to 1 writes the counts at
+    // the end of the process.
+    struct HeapTrace {
+        std::uint64_t whole = 0, minor = 0, concurrent = 0, kept = 0;
+        ~HeapTrace() {
+            const char* report = std::getenv("NEURA_TEST_HEAP_TRACE");
+            if (!report || std::string_view(report) != "1") return;
+            std::fprintf(stderr, "neura: heap traces: whole %llu, minor %llu, concurrent %llu; unreachable entries "
+                         "kept %llu\n", static_cast<unsigned long long>(whole), static_cast<unsigned long long>(minor),
+                         static_cast<unsigned long long>(concurrent), static_cast<unsigned long long>(kept));
+        }
+    };
+    static HeapTrace& heap_trace() {
+        static HeapTrace counts;
+        return counts;
+    }
+
+    void trace_before_sweep(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
+                            const PublishedRoots* published, bool in_pages, std::uint64_t frontier) {
+        std::vector<bool> seen(static_cast<std::size_t>(heap_.last_handle()) + 1);
+        std::vector<std::pair<std::uint64_t, Heap::Ref>> work;
+        std::uint64_t from = 0;
+        const auto marked = [&](std::uint64_t handle, Heap::Ref ref) {
+            return in_pages ? heap_.marked_in_page(handle) : heap_.marked(handle, ref);
+        };
+        const auto visit = [&](std::uint64_t handle) {
+            if (handle == 0 || handle >= seen.size() || seen[static_cast<std::size_t>(handle)]) return;
+            const auto ref = heap_.find(handle);
+            if (!ref) return;
+            seen[static_cast<std::size_t>(handle)] = true;
+            if (handle > frontier && !marked(handle, ref)) {
+                std::fprintf(stderr, "neura: a collection would free reachable handle %llu (referred to by %llu, "
+                             "frontier %llu)\n", static_cast<unsigned long long>(handle),
+                             static_cast<unsigned long long>(from), static_cast<unsigned long long>(frontier));
+                std::abort();
+            }
+            work.emplace_back(handle, ref);
+        };
+        if (published) {
+            for (const auto& root : published->worker) visit(root.handle);
+            for (const auto& root : published->other) visit(root.handle);
+        } else {
+            visit_roots(temporary_roots, allocation, visit, [&](auto handle, WorkerRootSource) { visit(handle); },
+                        [&](auto, auto handle, TaskRootSource) { visit(handle); });
+        }
+        while (!work.empty()) {
+            const auto [handle, ref] = work.back();
+            work.pop_back();
+            from = handle;
+            visit_heap_edges(ref, visit);
+            visit_scheduler_edges(handle, visit);
+        }
+        for (auto handle = heap_.next_live(frontier); handle != 0; handle = heap_.next_live(handle)) {
+            if (!seen[static_cast<std::size_t>(handle)] && marked(handle, heap_.find(handle))) ++heap_trace().kept;
+        }
+    }
+#endif
+
     void collect_live(std::span<const std::uint64_t> temporary_roots,const Heap::Builder* allocation,
                       const PublishedRoots* published=nullptr,[[maybe_unused]] bool soft_allocation=false) {
         const TierTimes::Scope timing(times_, TierTimes::Category::Collection);
@@ -5692,6 +5759,7 @@ private:
             if (!gen_capable) {
                 gen_active_ = false;
                 heap_.old_free_is_write(true);
+                heap_.keeps_marks(false);
             }
         }
         bool gen_swept = false;
@@ -5729,6 +5797,10 @@ private:
                     mark_work_.pop_back();
                     visit_heap_edges(item, mark_young);
                 }
+#ifdef NEURA_TEST_HEAP_TRACE
+                trace_before_sweep(temporary_roots, allocation, nullptr, true, frontier);
+                ++heap_trace().minor;
+#endif
                 if (verify_minor_) {
                     verify_minor_trace(temporary_roots, allocation, frontier);
                     ++minor_verified_;
@@ -5922,6 +5994,10 @@ private:
                 mark_reachable(temporary_roots, allocation, published, in_pages);
         }
         if (times_) times_->collection_mark(TierTimes::Clock::now() - phase_start);
+#if defined(NEURA_TEST_HEAP_TRACE) && !defined(NEURA_WASM_RUNTIME)
+        trace_before_sweep(temporary_roots, allocation, published, in_pages || page_sweep, 0);
+        ++(installed_rooted_cut ? heap_trace().concurrent : heap_trace().whole);
+#endif
 #ifndef NEURA_WASM_RUNTIME
         if (rolling_final_) [[unlikely]] {
             auto& observer=*rolling_final_;
@@ -6053,6 +6129,7 @@ private:
             old_gen_roots_.clear();
         }
         heap_.old_free_is_write(!gen_active_);
+        heap_.keeps_marks(gen_active_);
         if (gen_active_) {
             // What a whole collection leaves is reachable: old and black.
             heap_.flag_old_marked();
@@ -6593,7 +6670,7 @@ private:
     Heap::Ref entry(std::uint64_t handle) {
         const auto found = heap_.find(handle);
         if (!found) {
-            if (region_released(handle)) fault(TrapKind::ReleasedStorage, "handle " + std::to_string(handle));
+            if (released_handles_.contains(handle)) fault(TrapKind::ReleasedStorage, "handle " + std::to_string(handle));
             fault(TrapKind::InvalidHandle, "handle " + std::to_string(handle));
         }
         return found;
@@ -6780,6 +6857,7 @@ private:
         frames_.regions.clear();
 #ifndef NEURA_WASM_RUNTIME
         log_native_counts();
+        if (tier3_) tier3_run_ = tier_->next_run();
 #endif
         initialize_globals();
         region_serial_ = 0;
@@ -7453,8 +7531,12 @@ private:
     }
 
     // Every object reachable from a value given to another task must have a
-    // marked layout (docs/runtime/NVR.md, "Scheduler operations").
+    // marked layout (docs/runtime/NVR.md, "Scheduler operations"). The search
+    // ends at a reference whose static type proves that for all behind it.
     void check_transferred(std::vector<std::pair<std::uint64_t, std::uint32_t>> references) {
+        const bool cached = limits_.tier_cache && &limits_.tier_cache->image() == &image_;
+        if (!cached && !own_proven_transfers_) own_proven_transfers_ = nvr::proven_transfers(image_);
+        const auto& proven = cached ? limits_.tier_cache->proven_transfers() : *own_proven_transfers_;
         // The first object needs no set.
         std::uint64_t only = 0;
         std::unordered_set<std::uint64_t> visited;
@@ -7468,7 +7550,8 @@ private:
             references.pop_back();
             if (handle == 0 && type(expected).kind == nvr::TypeKind::Object) continue;
             const auto value = typed_entry(handle, expected);
-            if (heap_.kind(value) != EntryKind::Object || !first_visit(handle)) continue;
+            if (heap_.kind(value) != EntryKind::Object || proven[type(expected).reference] ||
+                !first_visit(handle)) continue;
             const auto& layouts = *image_.transferable_layouts;
             // ConstPointer can retain a Cell without giving its mutable
             // handle to another task. Validate the retained value word by
@@ -21374,6 +21457,9 @@ private:
                 return event;
             }
             pending_ = pending;
+#ifdef NEURA_TEST_FRAME_HOOKS
+            tier3_poison_request(true);
+#endif
             return event;
         }
         case nvr::ExitKind::Trap:
@@ -21852,6 +21938,7 @@ private:
         if (start >= static_cast<std::uint64_t>(end)) return single();
         auto remaining_steps = std::min(frames_.remaining_steps(),
                                         limits_.max_steps - std::min(steps_, limits_.max_steps));
+        if (shadow_role_) remaining_steps = std::min(remaining_steps, shadow_run_steps());
         const auto threshold = std::min(next_collection_, limits_.max_heap_cells);
         const auto heap_room = threshold - std::min(live_cells_, threshold);
         const auto storage_limit = Heap::max_elements();
@@ -21875,18 +21962,54 @@ private:
             if (count <= group) return single();
         }
         const auto iterations = (count - 1) / group;
-        count = iterations * group + 1;
-        if (copy) {
-            heap_.append_byte_run(item, source, static_cast<std::size_t>(start), static_cast<std::uint8_t>(words.front()),
-                                  static_cast<std::size_t>(count));
-        } else {
-            heap_.append_repeated(item, words, static_cast<std::size_t>(count));
+        // A request's clock is due by steps, those of a run included: the run
+        // stops where a reading is due inside it, makes it, and goes on while
+        // time is left. Otherwise the loop's next block ends the request.
+        std::uint64_t made = 0;
+        std::uint64_t appended = 0;
+        while (made != iterations) {
+            const auto turns = std::min(iterations - made, append_run_turns(iteration_steps));
+            if (turns == 0) {
+                if (shadow_) shadow_run_stopped();
+                break;
+            }
+            // The first turns come with the append of the current block.
+            const auto elements = turns * group + (made == 0 ? 1 : 0);
+            // Room for the whole run at once: where the clock divides it must
+            // not show in the list's capacity.
+            if (made == 0) heap_.reserve_run(item, words, static_cast<std::size_t>(iterations * group + 1));
+            if (copy) {
+                const auto from = static_cast<std::size_t>(start + appended);
+                const auto first = made == 0 ? words.front() : heap_.byte_at(source, from);
+                heap_.append_byte_run(item, source, from, static_cast<std::uint8_t>(first), static_cast<std::size_t>(elements));
+            } else {
+                heap_.append_repeated(item, words, static_cast<std::size_t>(elements));
+            }
+            made += turns;
+            appended += elements;
+            add_live_cells(elements * words.size());
+            const auto cost = turns * iteration_steps;
+            charge_auxiliary_steps(cost);
+            tier_steps_.list_run += cost;
         }
-        add_live_cells(count * words.size());
-        const auto cost = iterations * iteration_steps;
-        charge_auxiliary_steps(cost);
-        tier_steps_.list_run += cost;
-        return static_cast<std::uint64_t>(index) + count - 1;
+        if (made == 0) return single();
+        return static_cast<std::uint64_t>(index) + appended - 1;
+    }
+
+    // The turns of `steps` steps each that an append run may make before a
+    // request's clock is read again: an interval of its own after the last
+    // reading. What it charged counts towards the next reading outside it.
+    std::uint64_t append_run_turns(std::uint64_t steps) {
+        if (!limits_.request_cancelled) return std::numeric_limits<std::uint64_t>::max();
+        const auto turns = [&] {
+            constexpr std::uint64_t longer = tier3::append_run_clock_interval - tier3::clock_interval;
+            const auto end = request_check_at_ + std::min(longer, UINT64_MAX - request_check_at_);
+            return (end - std::min(steps_, end)) / steps;
+        };
+#ifndef NEURA_WASM_RUNTIME
+        if (turns() == 0 && !clock_read_early()) return 0;
+#endif
+        return turns();
     }
 
     WriterProvenanceProbe* writer_timeline() const noexcept {
@@ -22194,9 +22317,7 @@ private:
         case nvr::StateOp::EnterRegion: {
             if (region_serial_ == nvr::static_region_token - 1)
                 fault(TrapKind::InvalidRegion, "region token limit exceeded");
-            const auto token = ++region_serial_;
-            frames_.regions.push_back({token, frames_.size(), {}});
-            return token;
+            return enter_region();
         }
         case nvr::StateOp::ReleaseRegion: {
             const auto index = region_index(args[0]);
@@ -22204,6 +22325,7 @@ private:
                 fault(TrapKind::InvalidRegion, "region " + std::to_string(args[0]) +
                                                    " is released by the frame that entered it");
             }
+            released_handles_.make_room();
             // Regions entered after it, in the same frame, end with it.
             while (frames_.regions.size() > index) release_region(frames_, frames_.regions.size() - 1);
             return 0;
@@ -22414,9 +22536,9 @@ private:
             return heap_.version(typed_entry(args[0], types[0].type));
         case nvr::StateOp::ConstructText: {
             const auto source = typed_entry(args[0], types[0].type);
-            auto item = Heap::Builder::text(
-                type(exit.immediate).kind == nvr::TypeKind::Text ? EntryKind::Text : EntryKind::Bytes, exit.immediate);
-            item.append_elements(heap_, source);
+            auto item = Heap::Builder::text_of_elements(
+                type(exit.immediate).kind == nvr::TypeKind::Text ? EntryKind::Text : EntryKind::Bytes, exit.immediate,
+                heap_, source);
             if (item.kind() == EntryKind::Text && !nvr::valid_utf8(item.bytes())) {
                 fault(TrapKind::InvalidText);
             }
@@ -22475,7 +22597,7 @@ private:
                 auto text = Heap::Builder::text(EntryKind::Text, text_type);
                 valid = heap_.length(source) <= max_text_bytes;
                 if (valid) {
-                    text.append_elements(heap_, source);
+                    text = Heap::Builder::text_of_elements(EntryKind::Text, text_type, heap_, source);
                     valid = nvr::valid_utf8(text.bytes());
                     if (!valid) text.clear_bytes();
                 }
@@ -22601,6 +22723,8 @@ private:
 
     const nvr::Image& image_;
     std::optional<nvr::TypeSystem> own_types_;
+    // nvr::proven_transfers, once needed in a run without a tier cache.
+    std::optional<std::vector<char>> own_proven_transfers_;
     const nvr::TypeSystem& types_;
     // Whether any type is an aggregate (NVR 1.7), so that an image without
     // one pays nothing for the checks on its collections.
@@ -22716,7 +22840,10 @@ private:
     std::uint64_t soft_evictions_ = 0;
     std::uint64_t collections_ = 0;
     mutable std::optional<std::vector<std::string>> policy_names_;
-    std::map<std::uint64_t, std::uint64_t> released_handles_;
+    ReleasedHandles released_handles_;
+    // Emptied lists of regions, for the next ones: most own a few entries.
+    std::array<std::vector<std::uint64_t>, 4> spare_region_handles_;
+    std::size_t spare_regions_ = 0;
     FleetHeapCells* fleet_heap_ = nullptr;
     // The largest live heap size the run reached, in cells.
     std::uint64_t peak_cells_ = 0;
@@ -22917,7 +23044,12 @@ private:
     // Whether they run their machine code (else the IR interpreter), and
     // the values a deoptimization stub stores, by SSA value.
     bool tier3_native_ = false;
+    std::uint64_t tier3_run_ = 0;
     std::vector<std::uint64_t> tier3_values_;
+    // The native frames whose number is known, by address (tier3_native_count).
+    std::deque<tier3::CountedFrame> tier3_counted_;
+    // The frames of the run when the outermost activation began.
+    std::size_t tier3_chain_base_ = 0;
     // The native callee cells (tier3::CalleeCell), by function, sized when a
     // native activation starts (tier3_publish).
     std::vector<tier3::CalleeCell> tier3_cells_;
@@ -22997,11 +23129,14 @@ private:
     // records, and whether this state is itself a shadow. The shadow is
     // destroyed before the tier cache it shares.
     bool shadow_role_ = false;
+    // The steps at which a request's clock stopped append runs of its run.
+    std::deque<std::uint64_t> shadow_run_stops_;
     std::unique_ptr<Shadow> shadow_;
 #ifndef NEURA_WASM_RUNTIME
     bool tier3_full_frames_ = true;
     // By function, made when an entry first asks (tier3_dead_slot).
     std::map<std::uint32_t, tier3::detail::FrameLiveness> tier3_liveness_;
+    std::map<std::uint32_t, std::set<std::uint32_t>> tier3_scheduler_slots_;
 #ifdef NEURA_TEST_FRAME_HOOKS
     bool frame_replay_ = false;
     unsigned frame_replay_reports_ = 0;
@@ -24196,10 +24331,10 @@ ReusableRunner& ReusableRunner::operator=(ReusableRunner&&) noexcept = default;
 
 void ReusableRunner::reset() noexcept { cached_.reset(); }
 
-ReusableRunner::Held ReusableRunner::held() const noexcept {
+ReusableRunner::Held ReusableRunner::held() const {
     if (!cached_ || !cached_->execution) return {};
     const auto& state = *cached_->execution->state_;
-    return {state.heap_.last_handle(), state.static_handles_.size(), state.region_serial_, state.released_handles_.size()};
+    return {state.heap_.last_handle(), state.static_handles_.size(), state.region_serial_, state.released_handles_.ranges().size()};
 }
 
 std::string ReusableRunner::check_held() const {

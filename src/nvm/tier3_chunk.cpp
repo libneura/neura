@@ -68,6 +68,7 @@ bool leaves_chunk(Op op) {
     case Op::TextRun:
     case Op::RunCounter:
     case Op::TextKernel:
+    case Op::PureKernel:
     case Op::FastOp: return true;
     default: return false;
     }

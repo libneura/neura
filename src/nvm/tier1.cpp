@@ -179,7 +179,7 @@ std::string describe(const TierStatistics& s) {
                std::to_string(n.osr_entries) + "\n";
         out += "tier: native heap: allocations fast " + std::to_string(n.fast_allocations) + ", slow " +
                std::to_string(n.slow_allocations) + "; appends fast " + std::to_string(n.fast_appends) + ", slow " +
-               std::to_string(n.slow_appends) + "; checks removed:";
+               std::to_string(n.slow_appends) + "; region operations " + std::to_string(n.fast_regions) + "; checks removed:";
         if (s.native_heap_checks.empty()) out += " none";
         const char* separator = " ";
         for (const auto& [kind, count] : s.native_heap_checks) {
@@ -416,7 +416,8 @@ TierCache::TierCache(const TierCache& proofs, TierOptions options)
 }
 
 TierCache::TierCache(const nvr::Image& image, TierOptions options, lift::HintTable hints)
-    : image_(image), types_(image), options_(options), hints_(std::move(hints)) {
+    : image_(image), types_(image), proven_transfers_(nvr::proven_transfers(image)), options_(options),
+      hints_(std::move(hints)) {
     for (const auto& t : image_.types) {
         if (t.kind == nvr::TypeKind::Aggregate) {
             has_aggregates_ = true;
@@ -542,6 +543,8 @@ void TierCache::await_proofs(std::uint32_t function) {
 void TierCache::proof_helper() {
     std::unique_lock lock(mutex_);
     for (;;) {
+        // The last helper to run out of proofs leaves no buffers behind.
+        if (proof_queue_.empty() && idle_helpers_ + 1 == helpers_.size()) graph_proofs_.release_buffers();
         ++idle_helpers_;
         proof_queued_.wait(lock, [&] { return stopping_ || !proof_queue_.empty(); });
         --idle_helpers_;
@@ -655,6 +658,8 @@ std::size_t TierCache::prove_hints(std::chrono::steady_clock::time_point deadlin
         if (function >= image_.functions.size() || block >= image_.functions[function].blocks.size()) continue;
         if (resolve_now(function, block, options_.hint_after).settled) ++settled;
     }
+    // The caller hands the cache on by forking, or runs what is now proven.
+    graph_proofs_.release_buffers();
     return settled;
 }
 

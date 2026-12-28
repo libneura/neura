@@ -3,8 +3,8 @@
 // Usage: neura_platform_tests <suite> [test-name]
 //        neura_platform_tests --child <mode> [arguments...]
 //
-// The suites are text, process, file, console, socket, dynlib, environment
-// and dirs. Tests that need a second process run this executable again with
+// The suites are text, process, file, console, socket, dynlib, environment,
+// dirs and pages. Tests that need a second process run this executable again with
 // --child and a mode.
 
 #include "platform/console.hpp"
@@ -13,6 +13,7 @@
 #include "platform/environment.hpp"
 #include "platform/error.hpp"
 #include "platform/file.hpp"
+#include "platform/pages.hpp"
 #include "platform/process.hpp"
 #include "platform/self.hpp"
 #include "platform/socket.hpp"
@@ -30,6 +31,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -118,6 +120,74 @@ std::string hex(std::string_view bytes) {
         text += digits[byte & 0x0F];
     }
     return text;
+}
+
+// ---------------------------------------------------------------------------
+// Pages.
+
+PLATFORM_TEST(pages, blocks_of_every_size_are_whole_and_apart) {
+    constexpr auto huge = platform::Pages::huge;
+    auto* const pages = platform::pages();
+    std::vector<std::pair<unsigned char*, std::size_t>> blocks;
+    for (const std::size_t bytes : {std::size_t{1}, std::size_t{4096}, huge - 1, huge, huge + 1, 2 * huge, 3 * huge - 5}) {
+        for (int twice = 0; twice < 2; ++twice) {
+            auto* block = static_cast<unsigned char*>(pages->allocate(bytes, 16));
+            check(reinterpret_cast<std::uintptr_t>(block) % 16 == 0, "aligned as asked");
+#if defined(__linux__) && defined(MADV_HUGEPAGE)
+            if (bytes >= huge) check(reinterpret_cast<std::uintptr_t>(block) % huge == 0, "a large block starts at a huge page");
+#endif
+            std::memset(block, static_cast<int>(blocks.size() + 1), bytes);
+            blocks.emplace_back(block, bytes);
+        }
+    }
+    for (std::size_t i = 0; i < blocks.size(); ++i) {
+        const auto [block, bytes] = blocks[i];
+        for (const auto at : {std::size_t{0}, bytes / 2, bytes - 1}) {
+            check(block[at] == i + 1, "block " + std::to_string(i) + " keeps byte " + std::to_string(at));
+        }
+    }
+    // Each goes alone: the others stay as they are.
+    while (!blocks.empty()) {
+        pages->deallocate(blocks.front().first, blocks.front().second, 16);
+        blocks.erase(blocks.begin());
+        for (const auto& [block, bytes] : blocks) check(block[0] == block[bytes - 1], "a block outlives its neighbours");
+    }
+}
+
+#if defined(__linux__) && defined(MADV_HUGEPAGE)
+PLATFORM_TEST(pages, a_freed_block_is_unmapped_to_its_end) {
+    constexpr auto huge = platform::Pages::huge;
+    const auto mapped = [](const unsigned char* at) { return ::msync(const_cast<unsigned char*>(at), 4096, MS_ASYNC) == 0; };
+    const auto bytes = 2 * huge + 1;
+    auto* block = static_cast<unsigned char*>(platform::pages()->allocate(bytes, 16));
+    check(mapped(block) && mapped(block + 3 * huge - 4096), "whole huge pages");
+    platform::pages()->deallocate(block, bytes, 16);
+    for (std::size_t at = 0; at < 3 * huge; at += huge / 2) check(!mapped(block + at), "unmapped at " + std::to_string(at));
+}
+#endif
+
+PLATFORM_TEST(pages, sizes_no_system_has_are_refused) {
+    for (const auto bytes : {std::numeric_limits<std::size_t>::max(), std::numeric_limits<std::size_t>::max() / 2}) {
+        bool refused = false;
+        try {
+            (void)platform::pages()->allocate(bytes, 16);
+        } catch (const std::bad_alloc&) {
+            refused = true;
+        }
+        check(refused, "refused with bad_alloc");
+    }
+}
+
+PLATFORM_TEST(pages, page_bytes_keep_their_contents_as_they_grow) {
+    platform::PageBytes bytes;
+    std::size_t length = 0;
+    for (const std::size_t size : {std::size_t{100}, std::size_t{70000}, platform::Pages::huge + 3, 3 * platform::Pages::huge}) {
+        bytes.resize(size);
+        for (; length < size; ++length) bytes[length] = static_cast<std::uint8_t>(length * 31 >> 5);
+        for (std::size_t i = 0; i < size; i += 997) {
+            check(bytes[i] == static_cast<std::uint8_t>(i * 31 >> 5), "byte " + std::to_string(i) + " of " + std::to_string(size));
+        }
+    }
 }
 
 // A fresh directory under the temporary directory, removed at the end.

@@ -189,8 +189,9 @@ public:
             if (kind == EntryKind::Object) {
                 const std::uint32_t layout_id = heap.type(ref);
                 if (layout_id < image.layouts.size()) {
-                    const auto field_types = collect_layout_fields(image, layout_id);
-                    for (std::uint32_t i = 0; i < field_types.size(); ++i) {
+                    // A layout lists its inherited fields too.
+                    const auto& field_types = image.layouts[layout_id].fields;
+                    for (std::uint32_t i = 0; i < field_types.size() && i < heap.field_count(ref); ++i) {
                         if (!heap.initialized(ref, i)) {
                             continue;
                         }
@@ -302,24 +303,6 @@ public:
         if (OwnershipEntry* e = find_entry_mut(handle)) {
             *e = OwnershipEntry{};
         }
-    }
-
-    static std::vector<std::uint32_t> collect_layout_fields(const nvr::Image& image,
-                                                            std::uint32_t layout_id) {
-        std::vector<std::uint32_t> chain;
-        std::uint32_t cur = layout_id;
-        std::size_t guard = 0;
-        while (cur != nvr::absent && cur < image.layouts.size() && guard < image.layouts.size()) {
-            chain.push_back(cur);
-            cur = image.layouts[cur].parent;
-            ++guard;
-        }
-        std::vector<std::uint32_t> fields;
-        for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-            const auto& f = image.layouts[*it].fields;
-            fields.insert(fields.end(), f.begin(), f.end());
-        }
-        return fields;
     }
 
 private:

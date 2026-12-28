@@ -1,0 +1,188 @@
+// Text constants of 1 to 33 bytes appended to a list byte by byte, for the
+// copy loops of tier 3 whose text is a constant (docs/runtime/NVM.md, "Copy
+// loops"), with characters of two to four bytes at every place of a machine
+// word, and loops over a constant that do not append it whole. The first
+// argument is the mode, the second a number of rounds. It prints only sums:
+// tests/backend/tier3_heap_tests.cpp also compares the heaps the runs leave,
+// word for word.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+
+let Tier3LiteralRuns = module:program.Entry (
+    let kept: List<List<uint8>> = new;
+
+    let sum_of = func(values: List<uint8>) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < values.length; i++) {
+            total = (total * 31 + (values[i] as int64)) % 1000003;
+        }
+        return total;
+    };
+
+    // The loop's index and its last byte are read after it.
+    let put = func(out: List<uint8>, text: string, start: int32) -> int64 {
+        last count = text.byte_length;
+        let i = start;
+        let byte: uint8 = 7;
+        while (i < count) {
+            byte = text.byte_at(i);
+            out.append(byte);
+            i += 1;
+        }
+        return (i as int64) * 256 + (byte as int64);
+    };
+
+    let put_part = func(out: List<uint8>, text: string, end: int32) -> int64 {
+        let i = 0;
+        while (i < end) {
+            out.append(text.byte_at(i));
+            i += 1;
+        }
+        return i as int64;
+    };
+
+    // The list is new in each round, so it grows in every constant of some
+    // round, and stays the only thing a round keeps.
+    let short_ones = func(rounds: int32) -> int64 {
+        let total: int64 = 0;
+        for (let round = 0; round < rounds; round++) {
+            last out: List<uint8> = new;
+            kept.append(out);
+            for (let k = 0; k <= round; k++) {
+                out.append((k % 251) as uint8);
+            }
+            total = (total * 31 + put(out, "a", 0)) % 1000003;
+            total = (total * 31 + put(out, "é", 0)) % 1000003;
+            total = (total * 31 + put(out, "€", 0)) % 1000003;
+            total = (total * 31 + put(out, "😀", 0)) % 1000003;
+            total = (total * 31 + put(out, "abcdé", 0) - put(out, "", 0)) % 1000003;
+            total = (total * 31 + put(out, "abc€", 0)) % 1000003;
+            total = (total * 31 + put(out, "abc😀", 0)) % 1000003;
+            total = (total * 31 + put(out, "abcdefé", 0)) % 1000003;
+            total = (total * 31 + sum_of(out)) % 1000003;
+        }
+        return total;
+    };
+
+    let long_ones = func(rounds: int32) -> int64 {
+        let total: int64 = 0;
+        for (let round = 0; round < rounds; round++) {
+            last out: List<uint8> = new;
+            kept.append(out);
+            for (let k = 0; k <= round; k++) {
+                out.append((k % 251) as uint8);
+            }
+            total = (total * 31 + put(out, "abcdefgé", 0)) % 1000003;
+            total = (total * 31 + put(out, "abcdefg€", 0)) % 1000003;
+            total = (total * 31 + put(out, "abcdefg😀", 0)) % 1000003;
+            total = (total * 31 + put(out, "abcdefghijé", 0)) % 1000003;
+            total = (total * 31 + put(out, "abcdefghij€", 0)) % 1000003;
+            total = (total * 31 + put(out, "abcdefghij😀", 0)) % 1000003;
+            total = (total * 31 + put(out, "abcdefghijklm€", 0)) % 1000003;
+            total = (total * 31 + put(out, "abcdefghijklm😀", 0)) % 1000003;
+            total = (total * 31 + sum_of(out)) % 1000003;
+        }
+        return total;
+    };
+
+    let longest_ones = func(rounds: int32) -> int64 {
+        let total: int64 = 0;
+        for (let round = 0; round < rounds; round++) {
+            last out: List<uint8> = new;
+            kept.append(out);
+            for (let k = 0; k <= round; k++) {
+                out.append((k % 251) as uint8);
+            }
+            total = (total * 31 + put(out, "abcdefghijklmnopqrstu€", 0)) % 1000003;
+            total = (total * 31 + put(out, "abcdefghijklmnopqrstuvwxyzABCé", 0)) % 1000003;
+            total = (total * 31 + put(out, "abcdefghijklmnopqrstuvwxyzAB😀", 0)) % 1000003;
+            total = (total * 31 + put(out, "abcdefghijklmnopqrstuvwxyzABC😀", 0)) % 1000003;
+            total = (total * 31 + put(out, "\u{0}\u{7f}\u{80}\u{7ff}\u{800}\u{ffff}\u{10000}\u{10ffff}", 0)) % 1000003;
+            total = (total * 31 + sum_of(out)) % 1000003;
+        }
+        return total;
+    };
+
+    // The builder's loop: from 16 bytes on the reference appends all but the
+    // first at once, which decides how the list grows.
+    let built = func(rounds: int32) -> int64 {
+        let total: int64 = 0;
+        for (let round = 0; round < rounds; round++) {
+            last out = builders.create();
+            out.append("€, ").append("abcdefghijklmno").append("abcdefghijklmnop");
+            out.append("abcdefghijklmnopq").append(";").append("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123é");
+            out.append("ABCDEFGHIJKLMNOPQRSTUVWXYZ01234é");
+            last text = out.to_string();
+            total = (total * 31 + (text.byte_length as int64) + ((strings.hash(text) as int64) % 997)) % 1000003;
+        }
+        return total;
+    };
+
+    // Runs that start inside the constant or end before it does.
+    let parts = func(rounds: int32) -> int64 {
+        let total: int64 = 0;
+        for (let round = 0; round < rounds; round++) {
+            last out: List<uint8> = new;
+            kept.append(out);
+            total = (total * 31 + put(out, "abcdefgh€", round % 13)) % 1000003;
+            total = (total * 31 + put(out, "ABCDEFGH€", 2)) % 1000003;
+            total = (total * 31 + put_part(out, "01234567€", round % 12)) % 1000003;
+            total = (total * 31 + put_part(out, "+-*/<>()€", 5)) % 1000003;
+            total = (total * 31 + sum_of(out)) % 1000003;
+        }
+        return total;
+    };
+
+    // The list is made a storage region's by the test.
+    let owned = func() {
+        last out: List<uint8> = new;
+        put(out, "abcdefghijk", 0);
+        put(out, "é", 0);
+        put_part(out, "0123456789", 9);
+    };
+
+    let owners = func(rounds: int32) -> int64 {
+        for (let round = 0; round < rounds; round++) {
+            owned();
+        }
+        return rounds as int64;
+    };
+
+    let shared = func(rounds: int32) -> int64 {
+        let total: int64 = 0;
+        scope {
+            let a = spawn built(rounds);
+            let b = spawn built(rounds + 1);
+            total = short_ones(rounds) + parts(rounds);
+            total += a.join() + b.join();
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last mode = args[0];
+        last rounds = result.value_or<int32>(int32s.parse(args[1]), 0);
+        let total: int64 = 0;
+        if (mode == "short") {
+            total = short_ones(rounds);
+        } else if (mode == "long") {
+            total = long_ones(rounds);
+        } else if (mode == "longest") {
+            total = longest_ones(rounds);
+        } else if (mode == "built") {
+            total = built(rounds);
+        } else if (mode == "parts") {
+            total = parts(rounds);
+        } else if (mode == "owners") {
+            total = owners(rounds);
+        } else {
+            total = shared(rounds);
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

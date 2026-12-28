@@ -2,8 +2,8 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 // `report` has a step budget of its own, so native code never calls it: the
-// call leaves from `show`, inlined into the loop, and the console sees the
-// loop's frame while it is suspended at its call.
+// call leaves from `show`, inlined into the loop, and the console is asked
+// while the loop's frame is suspended at its call.
 let ShownCaller = module:program.Entry (
     .MaxSteps(steps: 100000)
     let report = func(value: uint32) {

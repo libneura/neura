@@ -32,6 +32,7 @@ struct Region;
 }
 namespace tier3 {
 struct Program;
+struct EntryWork;
 struct WaitingGraphs;
 struct DispatchRecord;
 struct LoopSite;
@@ -242,6 +243,9 @@ struct NativeCounts {
     std::uint64_t fast_appends = 0;
     std::uint64_t slow_allocations = 0;
     std::uint64_t slow_appends = 0;
+    // Storage region operations made without the frames
+    // (tier3::Context::HeapFunctions::region_op).
+    std::uint64_t fast_regions = 0;
     // Calls native code made into native callees: entered by the enter
     // helper, and from the callee's cell (tier3::CalleeCell).
     std::uint64_t helper_entries = 0;
@@ -386,7 +390,10 @@ public:
     TierCache& operator=(const TierCache&) = delete;
 
     const nvr::Image& image() const { return image_; }
+    // A number for a run that uses the cache, from 1.
+    std::uint64_t next_run() { return runs_.fetch_add(1, std::memory_order_relaxed) + 1; }
     const nvr::TypeSystem& type_system() const { return types_; }
+    const std::vector<char>& proven_transfers() const { return proven_transfers_; }
     bool has_aggregates() const { return has_aggregates_; }
     const std::vector<std::size_t>& ref_const_indices() const { return ref_const_indices_; }
     const std::vector<std::size_t>& ref_global_indices() const { return ref_global_indices_; }
@@ -530,8 +537,8 @@ public:
     // interpreter, for `off` when machine code was asked for.
     void note_native(bool machine, const std::string& off);
     // A run made the code of an entry made on first use (tier3::Program::
-    // entry): its bytes, or why it could not.
-    void note_native_entry(std::uint64_t bytes, const std::string& failure, bool osr);
+    // entry), or could not.
+    void note_native_entry(const tier3::EntryWork& work, bool osr);
     void add_native_events(const NativeCounts& counts,
                            const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts,
                            const NativeExits& exits);
@@ -539,6 +546,15 @@ public:
         return region_count_of(first_entry_[function] + block).fetch_add(1, std::memory_order_relaxed) + 1;
     }
     std::uint64_t region_threshold(std::uint32_t function, std::uint32_t block) const;
+    // A call from native code found none of `function` and ended a deep chain,
+    // whose activations then return one by one: for that loss the call counts
+    // as `arrivals` more than its own (State::tier3_chain_lost).
+    void credit_region(std::uint32_t function, std::uint64_t arrivals) {
+        region_count_of(first_entry_[function]).fetch_add(arrivals, std::memory_order_relaxed);
+    }
+    // The same for a function whose program has no native code yet, up to the
+    // next arrival native_ready looks at.
+    void credit_native(std::uint32_t program_id, std::uint64_t arrivals);
     // One block's region steps, deoptimizations and leaves since the last
     // report, for the statistics.
     struct RegionEvents {
@@ -593,6 +609,7 @@ private:
 
     const nvr::Image& image_;
     nvr::TypeSystem types_;
+    std::vector<char> proven_transfers_;
     bool has_aggregates_ = false;
     std::vector<std::size_t> ref_const_indices_;
     std::vector<std::size_t> ref_global_indices_;
@@ -720,6 +737,8 @@ private:
     std::chrono::steady_clock::duration search_spent_{};
     std::chrono::steady_clock::duration hint_spent_{};
     TierStatistics statistics_;
+    std::atomic<std::uint64_t> runs_ = 0;
+    void note_passes(const std::map<std::string, std::uint64_t>& pass_counts);
 };
 
 // The diagnostic lines of `neura run --tier-stats`: blocks lifted and steps

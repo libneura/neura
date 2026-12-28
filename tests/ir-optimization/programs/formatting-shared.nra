@@ -1,0 +1,15 @@
+// A pattern whose text the program also uses as a plain text. The constant
+// stays in the image, so the texts of its pieces would be added to it, and
+// the pattern keeps the general formatter (tests/ir-optimization/cli.cmake
+// compares the heap both builds need).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let App = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        console.print_line("a long piece of text {:>30} and one more");
+        console.print_line(console.format("a long piece of text {:>30} and one more", args.length));
+        console.print_line(console.format("{:a}", args.length as float64));
+        return program.ExitCode.Ok;
+    };
+);

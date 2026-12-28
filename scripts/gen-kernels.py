@@ -407,6 +407,12 @@ def generate_table(root: Path, kernels: list[Kernel]) -> str:
     out.append("")
     out.append(f"inline constexpr std::size_t kKernelCount = {len(kernels)};")
     out.append("")
+    out.append("// The kernels themselves, in the order of kKernels, for generated code that")
+    out.append("// calls one as its header declares it.")
+    out.append("inline const Function kKernelFunctions[] = {")
+    out += [f"    reinterpret_cast<Function>(&{kernel.function})," for kernel in kernels]
+    out.append("};")
+    out.append("")
     out.append("}  // namespace neura::kernels")
     out.append("")
     return "\n".join(out)
@@ -715,7 +721,9 @@ the runtime cannot know before the call:
   suite `table`, checks representative charges against the elements touched).
 - **Linear work.** A kernel's worst case must be linear in what it is charged for. The text searches use the
   two-way algorithm, linear in the text read plus the needle, so a pathological needle cannot make a search do
-  quadratic work for a linear charge.
+  quadratic work for a linear charge. A forward search first rules places out by the needle's first and last
+  bytes, many at a step, and compares the places left; those comparisons have a budget linear in the text
+  passed, after which the two-way scan goes on from there.
 - **No repeated charges.** A library loop never calls a kernel on the same text over and over. `Strings.split`,
   `split_limit`, and `lines` find all separators with `neura.text.split`, one call to count and one to write the
   offsets; `Strings.index_of` and `index_of_from` call `neura.text.index_of` on windows that start at 128 bytes

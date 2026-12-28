@@ -9,6 +9,7 @@
 #include "nvm/tier2.hpp"
 #include "nvm/heap.hpp"
 #include "nvm/tier3.hpp"
+#include "util/stack_bounds.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -1754,17 +1755,18 @@ NEURA_TEST(tier3, an_interpreted_loop_is_handed_to_native_code_when_its_count_re
     check(statistics.region_counts.leaves > 0, "the interpreter left at a checkpoint for native code");
 }
 
-NEURA_TEST(tier3, native_calls_nest_to_a_fixed_depth_and_leave_past_it) {
+NEURA_TEST(tier3, native_calls_nest_as_the_stack_allows_and_leave_past_it) {
     if (!programs_run()) return;
     const auto image = build_program({program_in(environment, "tier3", "shapes")});
     // 100 levels of calls nest in one native activation chain.
     nvm::TierCache shallow(image, native_options());
-    compare_with_tier_0(image, shallow, "recursion within the native depth", {"descend", "100"});
-    // 700 levels cannot nest: native code leaves at the callee past 256, the
+    compare_with_tier_0(image, shallow, "recursion within the native stack", {"descend", "100"});
+    // 700 levels do not fit a stack of some 256: native code leaves there, the
     // dispatcher enters native code again, and the returns that unwind the
     // frames leave at their caller's resume block, one dispatcher entry each.
+    const util::stack_bounds::Narrow narrow(std::uintptr_t{8} << 10);
     nvm::TierCache deep(image, native_options());
-    compare_with_tier_0(image, deep, "recursion past the native depth", {"descend", "700"});
+    compare_with_tier_0(image, deep, "recursion past the native stack", {"descend", "700"});
     const auto entered_shallow = shallow.statistics().native.entered;
     const auto entered_deep = deep.statistics().native.entered;
     check(entered_deep >= entered_shallow + 3, "the dispatcher entered native code again after each depth limit: " +

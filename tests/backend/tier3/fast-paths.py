@@ -99,3 +99,23 @@ with tempfile.TemporaryDirectory() as directory:
     compare(image, ["utf8", "1200"])
     for cells in (304, 307, 308, 309, 311, 312, 400, 4095, 4096):
         compare(image, ["utf8", "1200"], ["--max-heap-cells", str(cells)])
+
+    # Storage regions in native code: every way they are entered, made and
+    # released, then a trap with some open, and each limit in the middle.
+    image = build("region-paths")
+    for depth in ("8", "9", "60"):
+        steps = compare(image, ["100", depth, "-1"])
+    compare(image, ["100", "9", "99"], trap=b"bounds")
+    for limit in range(steps // 2, steps // 2 + 80, 11):
+        compare(image, ["100", "60", "-1"], ["--max-steps", str(limit)])
+    for cells in (3, 4, 9, 20, 38, 39, 182, 183):
+        compare(image, ["100", "60", "-1"], ["--max-stack-cells", str(cells)])
+    for frames in (14, 61, 62):
+        compare(image, ["100", "60", "-1"], ["--max-frames", str(frames)])
+    if "--check-paths" in sys.argv:
+        stats = run(image, ["3000", "9", "-1"], 2, ["--tier-stats"])[2]
+        made = int(re.search(rb"region operations (\d+)", stats)[1])
+        # About sixty operations a turn,
+        # less those before the code is native.
+        if made < 50000:
+            raise AssertionError(("region-paths", "the region operations left native code", stats))

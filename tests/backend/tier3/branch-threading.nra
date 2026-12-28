@@ -78,6 +78,66 @@ let Tier3BranchThreading = module:program.Entry (
         return less * 10000 + more * 100 + same % 100;
     };
 
+    // Something else is asked between the comparison and the tests of what it
+    // gave, and answered with yes in one of the calls: a word the loop gets, ...
+    let asked = func(data: List<int32>, stop: bool) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = 0; i < data.length; i = i + 1) {
+            for (let j: int32 = 0; j < data.length; j = j + 1) {
+                let way: int32 = compared(data[i], data[j]);
+                if (stop) {
+                    return total * 100 + (way * 10 + j) as int64;
+                }
+                if (way < 0) {
+                    total = total * 3 + (j as int64);
+                } else {
+                    total = (total + (i as int64)) % 1000003;
+                }
+            }
+        }
+        return total;
+    };
+
+    // ... the list's length, which the loop reads each time, ...
+    let checked = func(data: List<int32>, size: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = 0; i < size; i = i + 1) {
+            let low: int32 = 0;
+            let high: int32 = size;
+            while (low < high) {
+                let middle: int32 = low + (high - low) / 2;
+                let way: int32 = compared(data[middle], i);
+                if (data.length != size) {
+                    return total * 100 + (way * 10 + middle) as int64;
+                }
+                if (way == -1) {
+                    low = middle + 1;
+                } else {
+                    high = middle;
+                }
+            }
+            total = total * 5 + (low as int64);
+        }
+        return total;
+    };
+
+    // ... and something that differs from turn to turn.
+    let varied = func(data: List<int32>, stop: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = 0; i < data.length * 3; i = i + 1) {
+            let way: int32 = compared(data[i % data.length], 3);
+            if (i == stop) {
+                return total * 100 + (way * 10 + i) as int64;
+            }
+            if (way == 1) {
+                total = total * 2 + 1;
+            } else {
+                total = total + (way + 2) as int64;
+            }
+        }
+        return total;
+    };
+
     // A parser's check of a digit: tests joined by ||, the last one an &&,
     // each of which ends the loop for one of the calls.
     let digits = func(data: List<int32>, bad: int32) -> int64 {
@@ -186,6 +246,12 @@ let Tier3BranchThreading = module:program.Entry (
                 total = total + either(size + call);
             } else if (args[0] == "order") {
                 total = total + order(data);
+            } else if (args[0] == "asked") {
+                total = total * 7 + asked(data, call == 3) % 1000003;
+            } else if (args[0] == "checked") {
+                total = total * 7 + checked(data, size - call / 3) % 1000003;
+            } else if (args[0] == "varied") {
+                total = total * 7 + varied(data, call * 11) % 1000003;
             } else if (args[0] == "digits") {
                 total = total + digits(data, call * 9 - 18);
                 data[0] = 1;

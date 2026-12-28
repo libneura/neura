@@ -868,10 +868,16 @@ private:
             a_.jmp(store);
             a_.bind(grow);
             if (total != 1) return;
+            // The first buffer, when a block is at hand. Either way `count` has
+            // been written over.
+            const auto grown = a_.label();
+            first_list_buffer(e, count, storage, width, grown);
             call_saving(o3::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
             a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-            a_.jcc(Cond::e, refresh);
-            a_.jmp(exception_exit_);
+            a_.jcc(Cond::ne, exception_exit_);
+            a_.bind(grown);
+            a_.mov(S64, count, Mem::at(e, displacement(H::count_offset())));
+            a_.jmp(refresh);
         });
     }
 

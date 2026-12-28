@@ -16,7 +16,6 @@
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
 #include "nvm/tier3_frame_liveness.hpp"
-#include "nvm/tier3_passes.hpp"
 #include "nvr/names.hpp"
 
 #include <algorithm>
@@ -897,7 +896,7 @@ NEURA_TEST(tier3, the_graph_with_every_entry_is_made_when_an_entry_needs_it) {
 // of its entry has run for long, and serves the entry only when it costs less.
 NEURA_TEST(tier3, a_loop_without_a_preflight_is_replaced_once_its_code_has_run_for_long) {
     if (!machine_code_runs() || !t3::passes_enabled()) return;
-    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-divides.nra"});
+    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-deferred.nra"});
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
     const auto reference = run_at(image, 0, nullptr, {"2000"}, serial);
     check(reference.result.completed, "tier 0 completes");
@@ -1091,7 +1090,7 @@ NEURA_TEST(tier3, a_refused_entry_leaves_the_other_entries_their_code) {
 // generic code.
 NEURA_TEST(tier3, graphs_that_wait_for_their_code_stay_within_the_limit) {
     if (!machine_code_runs() || !t3::passes_enabled()) return;
-    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-divides.nra"});
+    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-deferred.nra"});
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
     const auto reference = run_at(image, 0, nullptr, {"2000"}, serial);
     // What waits after three runs, and what the cache says it holds.
@@ -1134,115 +1133,6 @@ NEURA_TEST(tier3, graphs_that_wait_for_their_code_stay_within_the_limit) {
     replaced = 0;
     waiting(std::uint64_t{1} << 15, 100);
     check(replaced > 0, "a graph that got its code waits no more");
-}
-
-// A run that enters at the head of an inner loop comes back to it from the
-// loops around it as well. The specialization keeps the loops apart, so that
-// what does not change in the inner one leaves it.
-NEURA_TEST(tier3, a_loop_entered_inside_another_is_a_loop_of_its_own) {
-    if (!machine_code_runs() || nvm::tier_eager() || !t3::passes_enabled()) return;
-    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
-    // A program, its arguments and the loops of its nest.
-    struct Nest {
-        std::string name;
-        std::vector<std::string> arguments;
-        std::size_t loops;
-    };
-    for (const auto& [name, arguments, nest] : std::vector<Nest>{
-             {"osr-deferred.nra", {"50"}, 2}, {"osr-nested.nra", {"40", "3", "0", "0"}, 3},
-             {"osr-nested.nra", {"40", "32", "0", "0"}, 3}}) {
-        const auto image = build_program({backend_dir(environment) / "tier3" / name});
-        const bool traps = arguments.size() > 1 && arguments[1] == "32";
-        const auto label = name + (traps ? " with a trap" : "");
-        const auto reference = run_at(image, 0, nullptr, arguments, serial);
-        check_equal(reference.result.completed, !traps, label + ": tier 0");
-        std::size_t entered = 0;
-        for (const std::uint32_t native_after : {7U, 30U, 200U}) {
-            auto options = machine_options();
-            options.native_after = native_after;
-            nvm::TierCache cache(image, options);
-            for (int run = 0; run < 3; ++run) check_same(run_at(image, 2, &cache, arguments, serial), reference, label);
-            for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
-                const auto* region = cache.program(f, 0).region;
-                if (!region) continue;
-                for (unsigned v = 0; v < t3::variant_count; ++v) {
-                    const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
-                    if (!code) continue;
-                    // The function's start and the head of each of its loops.
-                    if (code->ir.entries.size() <= nest) continue;
-                    // The specializations, those that wait for a comparison
-                    // with the generic code among them.
-                    std::vector<const t3::Program*> graphs;
-                    for (const auto& osr : code->osr_programs) graphs.push_back(osr.get());
-                    for (std::size_t e = 0; code->lazy_entries && e < code->entry_code.size(); ++e) {
-                        if (const auto* graph = code->lazy_entries[e].candidate.get()) graphs.push_back(graph);
-                    }
-                    for (const auto* osr : graphs) {
-                        const auto loops = t3::detail::find_loops(osr->ir, t3::detail::Cfg(osr->ir)).size();
-                        ++entered;
-                        check(loops >= nest, label + ": the loops are apart, " + std::to_string(loops));
-                        const auto moved = osr->ir.pass_counts.find("licm.lookup");
-                        check(moved != osr->ir.pass_counts.end() && moved->second > 0, label + ": the list's lookup left the loop");
-                    }
-                }
-            }
-        }
-        check(entered > 0, label + ": a run entered the nest");
-    }
-}
-
-// The block before an entered inner loop holds the loop's guards. One fails
-// at the entry itself, or in a later turn of the loop around it: the run goes
-// on at the loop's head with the values it came with, at every step limit.
-NEURA_TEST(tier3, a_guard_before_an_entered_inner_loop_fails_from_both_ways_in) {
-    if (!machine_code_runs() || nvm::tier_eager() || !t3::passes_enabled()) return;
-    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-nested.nra"});
-    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
-    auto options = machine_options();
-    options.native_after = 7;
-    // Whether a specialization of `reach`, the function with two loops, has
-    // a guard outside its inner loop.
-    const auto guarded = [&](nvm::TierCache& cache) {
-        for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
-            const auto* region = cache.program(f, 0).region;
-            if (!region) continue;
-            for (unsigned v = 0; v < t3::variant_count; ++v) {
-                const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
-                if (!code || code->ir.entries.size() != 3) continue;
-                for (const auto& osr : code->osr_programs) {
-                    const auto loops = t3::detail::find_loops(osr->ir, t3::detail::Cfg(osr->ir));
-                    for (std::uint32_t b = 0; b < osr->ir.blocks.size(); ++b) {
-                        const auto inside = std::ranges::count_if(loops, [&](const auto& loop) { return loop.in_body[b] != 0; });
-                        if (inside != 1) continue;
-                        for (const auto id : osr->ir.blocks[b].insts) {
-                            if (osr->ir.insts[id].op == t3::Op::Guard) return true;
-                        }
-                    }
-                }
-            }
-        }
-        return false;
-    };
-    const std::vector<std::string> holds{"0", "3", "200", "20"};
-    for (const std::string first : {"40", "30"}) {
-        const std::vector<std::string> arguments{"0", "3", "200", first};
-        const auto label = "first " + first;
-        const auto reference = run_at(image, 0, nullptr, arguments, serial);
-        check(!reference.result.completed, label + ": tier 0 reads past the list");
-        // Code from a run whose guards hold.
-        nvm::TierCache cache(image, options);
-        check(run_at(image, 2, &cache, holds, serial).result.completed, label + ": the guards hold");
-        check(guarded(cache), label + ": a guard stands before the inner loop");
-        // Limits throughout the run, and each one in the last turns.
-        const auto steps = reference.result.steps;
-        for (std::uint64_t limit = 1; limit <= steps + 1; limit += limit + 400 < steps ? 397 : 1) {
-            compare(image, cache, label + " with " + std::to_string(limit) + " steps", arguments,
-                    [&](nvm::RunLimits& limits) { serial(limits); limits.max_steps = limit; });
-        }
-        // And code that the failing run makes itself.
-        nvm::TierCache fresh(image, options);
-        for (int run = 0; run < 3; ++run) check_same(run_at(image, 2, &fresh, arguments, serial), reference, label);
-    }
 }
 
 NEURA_TEST(tier3_osr, specialised_heap_preheaders_replay_and_back_off) {

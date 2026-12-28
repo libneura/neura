@@ -2803,7 +2803,6 @@ static std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Functi
     auto entry = std::make_unique<Program>();
     auto& ir = entry->ir;
     const auto selected = original.entries[index];
-    detail::separate_entered_loop(original, index);
     ir = std::move(original);
     ir.entries.assign(1, selected);
     ir.blocks[ir.entries.front().ir_block].entry = 0;

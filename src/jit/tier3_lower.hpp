@@ -6,6 +6,7 @@
 #include "nvm/tier3.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -226,6 +227,18 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step);
 // a divide instruction: by zero (it always fails), and unsigned by a power of
 // two, or signed by 1, -1 or a positive power of two (of its width).
 bool constant_divisor(const lift::Instruction& in, std::uint64_t value);
+
+// A divisor d that is no power of two, of a dividend x of at most 32 bits:
+// the quotient is x * multiplier >> shift, in 64 bits, and one more for a
+// negative x. The multiplier is 2^shift / d rounded up, (2^shift + excess) / d.
+// The quotient is right while |x| * excess < 2^shift: the product, over
+// 2^shift, is then off from x / d by less than 1 / d.
+struct ShortReciprocal {
+    std::uint64_t divisor;
+    std::uint64_t multiplier;
+    unsigned shift;
+};
+std::optional<ShortReciprocal> short_reciprocal(const lift::Instruction& in, const Step& step);
 
 // The arity of a lifted instruction (0, 1 or 2).
 unsigned lift_arity(const lift::Instruction& in);

@@ -982,8 +982,10 @@ private:
     std::vector<IrType> constructor_arguments(const IrType& type, SymbolId constructor) const;
     bool type_covers(const IrType& earlier, const IrType& later) const;
     std::string unlisted_literal(const IrType& type, const std::set<std::string>& present) const;
-    bool useful(const std::vector<std::vector<CoverPattern>>& matrix, const std::vector<CoverPattern>& row,
-                const std::vector<IrType>& types, std::vector<CoverPattern>& witness);
+    struct CoverRow;
+    struct CoverTypes;
+    bool useful(const std::vector<const CoverRow*>& matrix, const CoverRow* row, const CoverTypes* types,
+                std::size_t columns, std::vector<CoverPattern>& witness);
     bool subsumes(const CoverPattern& general, const CoverPattern& specific) const;
     // The coverage engine's work on the match being checked, in calls of
     // `useful`, and the match (E0810 past coverage_step_limit).

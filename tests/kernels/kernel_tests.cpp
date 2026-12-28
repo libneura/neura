@@ -1138,15 +1138,18 @@ int text_suite() {
     CHECK_EQ(replaced(run, tail_needle, "x"), run);
     CHECK_EQ(split(run, tail_needle).size(), 1u);
     CHECK_EQ(split(run, "a").size(), run.size() + 1);
-    // Every place agrees with these at both ends and differs in the middle only, so the first and last bytes
-    // rule out none of them.
+    // Every place agrees with these at both ends and differs between them only, in the middle and in the last
+    // eight bytes, so the first and last bytes rule out none of them.
     const std::string middle = std::string(1u << 14, 'a') + "b" + std::string(1u << 14, 'a');
+    const std::string late = std::string(1u << 14, 'a') + "baaa";
     const auto before = std::chrono::steady_clock::now();
     for (int i = 0; i < 8; ++i) {
-        CHECK(neura_k_text_contains(text(run), text(middle)) == 0);
-        CHECK_EQ(index_of(run, middle), -1);
-        CHECK_EQ(count_of(run, middle), 0);
-        CHECK_EQ(replaced(run, middle, "x"), run);
+        for (const auto& needle : {middle, late}) {
+            CHECK(neura_k_text_contains(text(run), text(needle)) == 0);
+            CHECK_EQ(index_of(run, needle), -1);
+            CHECK_EQ(count_of(run, needle), 0);
+            CHECK_EQ(replaced(run, needle, "x"), run);
+        }
     }
     // Milliseconds each. Comparing every place takes minutes.
     CHECK(std::chrono::steady_clock::now() - before < std::chrono::seconds(20));

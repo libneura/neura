@@ -3039,7 +3039,7 @@ private:
     // tag, the length, the data pointer, the storage width, a list's version) names a Lookup that
     // deoptimizes for nil, and a CheckKind on that entry dominates it whose test admits only
     // entries that have those words: objects whose every accepted layout has the field (and, for
-    // a field access with a constant offset, the initialized-word count the offset assumes), a
+    // a field access with a constant offset, the number of extra flag words the offset assumes), a
     // collection for the length, data and storage, a list for the version.
 
     bool kind_admits(Op op, const TypeTest& test, std::uint64_t field, std::uint32_t words) const {
@@ -3053,7 +3053,7 @@ private:
                 if (layout >= image_.layouts.size()) return false;
                 const auto count = image_.layouts[layout].fields.size();
                 if (field >= count) return false;
-                if (words != none && op != Op::CheckInit && (count + 63) / 64 != words) return false;
+                if (words != none && op != Op::CheckInit && Heap::initialized_words(count) != words) return false;
             }
             return true;
         case Op::LoadLength:

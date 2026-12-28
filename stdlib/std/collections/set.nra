@@ -299,7 +299,7 @@ export let Set = module (
             let step = 0;
             let free = -1;
             loop {
-                last held = slots[slot];
+                let held = slots[slot];
                 if (held < 0) {
                     if (free < 0) {
                         free = slot;
@@ -308,11 +308,21 @@ export let Set = module (
                         return -free - 1;
                     }
                 } else {
-                    // HashCore.EntryBits, and below HashCore.Passed, both as literals.
+                    // HashCore.EntryBits, and below Passed and Tombstone, as literals.
                     last entry = held & 1073741823;
                     if (cached[entry] == hash) {
-                        if (same(value, elements[entry])) {
-                            return entry;
+                        last equal = same(value, elements[entry]);
+                        // The comparison may have changed this collection, so
+                        // read the slot again. A slot that lost its entry gives
+                        // a number no entry has, which is a bounds failure
+                        // where it is used.
+                        held = hash_table.index[slot];
+                        if (equal) {
+                            return held & 1073741823;
+                        }
+                        if (held == -2) {
+                            // Other walks may go on past this slot.
+                            held = 1073741824;
                         }
                     }
                     if (held < 1073741824) {

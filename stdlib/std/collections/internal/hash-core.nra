@@ -126,15 +126,10 @@ export let HashCore = module (
             return size;
         };
 
-        /// @brief The slot that holds a live entry. Traps with a bounds failure for a
-        /// removed one.
+        /// @brief The slot that holds a live entry.
         .Pure
         export let slot_of = func(entry: int) -> int {
-            // No slot holds a removed entry, so a walk for it would not end.
-            // An owner's key comparison may have removed the entry it was
-            // asked about.
-            last held = if (live[entry]) entry else -1;
-            return slot_holding(index, hashes[held], entry);
+            return slot_holding(index, hashes[entry], entry);
         };
 
         /// @brief Stores a new entry in `slot`, which the owner's search chose, or, when

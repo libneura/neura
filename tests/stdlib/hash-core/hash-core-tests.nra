@@ -3,6 +3,7 @@ import Std.Collections.Map as hash_map;
 import Std.Collections.MutableMap as mutable_map;
 import Std.Collections.Set as hash_set;
 import Std.Collections.StringMap as string_map;
+import Std.Core.Cell as cells;
 import Std.Test as test;
 
 // The shared hash core (Stdlib.md section 9.6), exercised through its
@@ -281,6 +282,48 @@ let HashCoreTests = module (
             set.validate();
             test.assert_equal_int32(n, set.size());
             n = n + 1;
+        }
+    };
+
+    // A key comparison that adds the searched key itself and says "unequal":
+    // the search goes on past that entry and finds the key, so it is not
+    // added a second time.
+    export let test_comparison_adds_the_key = func() -> void {
+        for (let removes in [false, true]) {
+            last armed = cells.of<bool>(false);
+            last maps: List<hash_map.Map<int, int>> = new;
+            last sets: List<hash_set.Set<int>> = new;
+            last hash = new func(key: int) -> uint32 => 3;
+            maps.append(hash_map.with_keys<int, int>(hash, new func(a: int, b: int) -> bool {
+                if (armed.value) {
+                    armed.value = false;
+                    maps[0].set(a, 50);
+                    if (removes) {
+                        maps[0].delete(b);
+                    }
+                }
+                return a == b;
+            }));
+            sets.append(hash_set.with_keys<int>(hash, new func(a: int, b: int) -> bool {
+                if (armed.value) {
+                    armed.value = false;
+                    sets[0].add(a);
+                    if (removes) {
+                        sets[0].remove(b);
+                    }
+                }
+                return a == b;
+            }));
+            maps[0].set(1, 10);
+            sets[0].add(1);
+            armed.value = true;
+            maps[0].set(2, 20);
+            armed.value = true;
+            test.assert(!sets[0].add(2));
+            maps[0].validate();
+            sets[0].validate();
+            test.assert_equal_string(if (removes) "{2: 20}" else "{1: 10, 2: 20}", maps[0].to_string());
+            test.assert_equal_string(if (removes) "{2}" else "{1, 2}", sets[0].to_string());
         }
     };
 

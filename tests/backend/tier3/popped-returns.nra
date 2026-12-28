@@ -1,8 +1,9 @@
 // Results returned through a frame of the runtime's stack to native code
 // (docs/runtime/NVM.md, "Execution tiers"). At the bottom of each recursion
-// remove_at calls the runtime, writing every frame to the stack. It undoes
-// the append just before it. The caller's first append to a fresh list can
-// stay entirely in native code, so that append alone cannot force a write.
+// the removal of an element that is not the last calls the runtime, writing
+// every frame to the stack. The two removals undo the two appends before them.
+// The caller's first append to a fresh list and the removal of a last element
+// can stay entirely in native code, so those alone cannot force a write.
 // The list is kept in `kept` and `tell` does the printing, because a function
 // with a storage region of its own returns through the runtime instead. The
 // pattern `tell` prints with is one no pass knows, so that it stays a call.
@@ -28,6 +29,8 @@ let Tier3PoppedReturns = module:program.Entry (
     let one = func(depth: int32, seed: int64, then: int32, rare: int64, kept: List<List<int64>>) -> int64 {
         if (depth == 0) {
             kept[0].append(seed);
+            kept[0].append(seed);
+            kept[0].remove_at(kept[0].length - 2);
             kept[0].remove_at(kept[0].length - 1);
             return seed * 3 + 1;
         }
@@ -46,6 +49,8 @@ let Tier3PoppedReturns = module:program.Entry (
     let three = func(depth: int32, seed: int64, then: int32, rare: int64, kept: List<List<int64>>) -> (int64, string, int64) {
         if (depth == 0) {
             kept[0].append(seed);
+            kept[0].append(seed);
+            kept[0].remove_at(kept[0].length - 2);
             kept[0].remove_at(kept[0].length - 1);
             return (seed * 3 + 1, "s" + seed.to_string(), seed + 2);
         }
@@ -65,6 +70,8 @@ let Tier3PoppedReturns = module:program.Entry (
     let ten = func(depth: int32, seed: int64, then: int32, rare: int64, kept: List<List<int64>>) -> (int64, string, int32, float64, int64, string, int8, int64, bool, int64) {
         if (depth == 0) {
             kept[0].append(seed);
+            kept[0].append(seed);
+            kept[0].remove_at(kept[0].length - 2);
             kept[0].remove_at(kept[0].length - 1);
             return (seed, "a" + seed.to_string(), 3, 2.5, seed + 4, "b", 6, seed + 7, true, seed + 9);
         }

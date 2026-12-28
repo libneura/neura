@@ -6,6 +6,7 @@
 #include "nvm/tier3.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -36,6 +37,7 @@ enum class Kind : std::uint8_t {
     Budget,          // deoptimizes when C + imm > room
     SwitchCheck,     // deoptimizes when uses[0] >= imm
     Guard,           // deoptimizes when uses[0] & 1 is 0
+    GuardCompare,    // deoptimizes when the integer compare Lift `inst` does not hold
     StateCall,       // inline state operation exits[index] of the uses
     CheckReference,  // reference check of uses[0] against type `index`
     WriteBack,       // writes the physical frame from frame state `state`
@@ -80,7 +82,8 @@ enum class Kind : std::uint8_t {
     Convert,         // defs[0] = uses[0] moved to the other register file (`width` 32: the low 32 bits)
     KernelLoad,      // defs[0] = the context's K
     KernelAdd,       // defs[0] = uses[0] + imm (K, in a function with inline kernels)
-    Canon,           // defs[0] = uses[0] with a NaN of `width` bits replaced by the canonical NaN
+    Canon,           // defs[0] = uses[0] with a NaN of `width` bits replaced by the canonical NaN; `settles`:
+                     // the store of uses[1] at uses[2] (and uses[3]) again if that is a NaN
     Sqrt,            // defs[0] = the binary64 square root of uses[0]; canonical unless `checked` is false
     Abs,             // defs[0] = uses[0] with the sign bit of `width` bits cleared
     RotateRight,     // defs[0] = ror(uses[0], imm) at `width` bits (32 or 64)
@@ -108,6 +111,9 @@ struct Step {
     Kind kind = Kind::Const;
     // The IR instruction it comes from.
     std::uint32_t inst = nvm::tier3::none;
+    // TextRun: the bytes of the text constant it appends (the function's
+    // literals), when the text is one; its uses are the index, the list and K.
+    const std::string* literal = nullptr;
     // The frame state a stub materializes or a write-back writes.
     std::uint32_t state = nvm::tier3::none;
     // Why its stub deoptimizes (an nvm::tier3::Reason).
@@ -137,6 +143,10 @@ struct Step {
     // AllocObject, Append: the uses that are the helper's arguments (the
     // write-back's values follow them).
     std::uint32_t arguments = 0;
+    // Canon: the IR's Unsettled store it settles, or none.
+    std::uint32_t settles = nvm::tier3::none;
+    // Append of an aggregate element: its words, the arguments after the list.
+    std::uint32_t words = 0;
     // AllocObject, Append inside inlined code: the slow path stores the
     // values of every level of `state` (its state uses) and materializes the
     // frames instead of writing the physical frame back.
@@ -192,6 +202,10 @@ void undo_on_overflow(const nvm::tier3::Function& function, Lowered& lowered);
 // allocator takes no loop entered other than at its header.
 std::vector<std::vector<std::uint32_t>> entry_units(const nvm::tier3::Function& function);
 
+// Whether one conversion instruction makes the float of an integer from its own
+// register: no sign to extend, and no unsigned value of 2^63 or more.
+bool converts_in_place(const lift::Instruction& in, const Step& step);
+
 // How a Lift (or the compare of a CompareBranch) is compiled: where its
 // operands are, where its result goes, and what it needs besides.
 struct LiftShape {
@@ -229,6 +243,18 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step);
 // a divide instruction: by zero (it always fails), and unsigned by a power of
 // two, or signed by 1, -1 or a positive power of two (of its width).
 bool constant_divisor(const lift::Instruction& in, std::uint64_t value);
+
+// A divisor d that is no power of two, of a dividend x of at most 32 bits:
+// the quotient is x * multiplier >> shift, in 64 bits, and one more for a
+// negative x. The multiplier is 2^shift / d rounded up, (2^shift + excess) / d.
+// The quotient is right while |x| * excess < 2^shift: the product, over
+// 2^shift, is then off from x / d by less than 1 / d.
+struct ShortReciprocal {
+    std::uint64_t divisor;
+    std::uint64_t multiplier;
+    unsigned shift;
+};
+std::optional<ShortReciprocal> short_reciprocal(const lift::Instruction& in, const Step& step);
 
 // The arity of a lifted instruction (0, 1 or 2).
 unsigned lift_arity(const lift::Instruction& in);

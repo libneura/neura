@@ -35,7 +35,18 @@ stdlib-crypto-enclave 1061  # measured: Tier 1 Windows shards, run 46216583896 (
 decompiler-lift 1011  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 decompiler-behavior-trace-replay 1010  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-crypto-asymmetric-hpke-x 942  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-backend-tier3 913  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+backend-tier3-1 66  # estimate: the whole suite took 913 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier3-2 67  # estimate: the whole suite took 913 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier3-3 52  # estimate: the whole suite took 913 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier3-4 118  # estimate: the whole suite took 913 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier3-5 21  # estimate: the whole suite took 913 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier3-6 73  # estimate: the whole suite took 913 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier3-7 138  # estimate: the whole suite took 913 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier3-8 103  # estimate: the whole suite took 913 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier3-9 89  # estimate: the whole suite took 913 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier3-10 26  # estimate: the whole suite took 913 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier3-11 106  # estimate: the whole suite took 913 s in run 46216583896 (a664b732), divided by the Release times on Linux
+backend-tier3-12 54  # estimate: the whole suite took 913 s in run 46216583896 (a664b732), divided by the Release times on Linux
 lifetime-programs-region-return-cleanup 799  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifetime-programs-iterator-owned 789  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-reference-library-5 750  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

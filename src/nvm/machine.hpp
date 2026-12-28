@@ -1458,6 +1458,9 @@ private:
 
 struct RunResult {
     bool completed = false;
+    // What the program returned. Only a completed run has it, and the engines
+    // leave different values here after a trap: exit_status(trap) is the
+    // status of a run that trapped.
     std::int32_t status = 0;
     Trap trap;
     std::uint64_t steps = 0;
@@ -1544,7 +1547,7 @@ public:
         std::uint64_t regions = 0;         // the regions its last run entered
         std::uint64_t released = 0;        // the ranges of handles they released
     };
-    Held held() const noexcept;
+    Held held() const;
     // Test-only: Heap::check() of the kept state; empty without one.
     std::string check_held() const;
 

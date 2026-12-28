@@ -47,21 +47,41 @@ class Cancellation {
     std::function<void()> wake_;
 };
 
+// The addresses of `localhost` or of a numeric host; empty for a name. It
+// connects to nothing: only Candidates does, which takes the filter with it.
+class NumericHost {
+  public:
+    NumericHost() noexcept;
+    NumericHost(const std::string& host, std::int32_t port);
+    NumericHost(NumericHost&&) noexcept;
+    NumericHost& operator=(NumericHost&&) noexcept;
+    ~NumericHost();
+
+    explicit operator bool() const { return addresses_ != nullptr; }
+    // Whether it has the addresses of this very host and port.
+    bool is_of(const std::string& host, std::int32_t port) const;
+
+  private:
+    friend class Candidates;
+    // The addresses point at each other, so they stay where they were made.
+    struct Addresses;
+    std::unique_ptr<const Addresses> addresses_;
+};
+
 // Connects to the addresses of one host in their order, one step at a time and
 // without waiting. With allowed_address, each address is checked before its
-// attempt.
+// attempt; an empty one allows every address.
 class Candidates {
   public:
     // Waiting: call settle() once descriptor() can be written to.
     enum class Step { Connected, Waiting, Failed };
 
-    explicit Candidates(AddressFilter allowed_address = {});
+    // The addresses of a numeric host, or none before resolved().
+    Candidates(AddressFilter allowed_address, NumericHost numeric);
     ~Candidates();
     Candidates(const Candidates&) = delete;
     Candidates& operator=(const Candidates&) = delete;
 
-    // The addresses of `localhost` or of a numeric host; false for a name.
-    bool numeric(const std::string& host, std::int32_t port);
     // The addresses of a name. They must outlive the attempts.
     void resolved(const addrinfo* addresses);
 
@@ -80,9 +100,8 @@ class Candidates {
     std::uint32_t error() const;
 
   private:
-    struct Numeric;
     AddressFilter allowed_address_;
-    std::unique_ptr<Numeric> numeric_;
+    NumericHost numeric_;
     const addrinfo* next_ = nullptr;
     NativeSocket descriptor_ = invalid_native_socket;
     std::uint32_t error_ = host_error::connection_refused;

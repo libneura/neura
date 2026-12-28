@@ -2,6 +2,7 @@
 // origins"). The resolver, socket and connect of this executable are wrapped: names
 // resolve to fixed answers, and the one simulated public address connects to
 // this process's loopback listener. No test reaches the public network.
+#include "nvm/client_socket.hpp"
 #include "nvm/http_fetch_provider.hpp"
 
 #include <arpa/inet.h>
@@ -26,6 +27,8 @@ std::atomic<int> changing_answers{0};
 std::atomic<int> connects{0};
 // The last IPv6 address attempted. The attempt is refused here.
 sockaddr_in6 attempted_v6{};
+// The last IPv4 address and port attempted.
+sockaddr_in attempted_v4{};
 constexpr std::uint32_t public_address = 0x5db8d822; // 93.184.216.34
 }
 
@@ -88,6 +91,7 @@ extern "C" int __wrap_connect(int fd, const sockaddr* address, socklen_t length)
     const auto ip = ntohl(local.sin_addr.s_addr);
     assert(ip == public_address || ip == INADDR_LOOPBACK);
     ++connects;
+    attempted_v4 = local;
     local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     return __real_connect(fd, reinterpret_cast<const sockaddr*>(&local), length);
 }
@@ -142,7 +146,7 @@ int main() {
     const auto fetch = [](const std::string& url, std::optional<std::vector<std::string>> origins,
                           unsigned version = 2) { return Service(std::move(origins), version).fetch(url); };
     // Serves one response per accepted connection, `count` connections.
-    const auto serve = [&](std::vector<std::string> responses) {
+    const auto serve_at = [](int listener, std::vector<std::string> responses) {
         return std::jthread([listener, responses = std::move(responses)] {
             for (const auto& response : responses) {
                 pollfd readable{listener, POLLIN, 0};
@@ -164,6 +168,7 @@ int main() {
             }
         });
     };
+    const auto serve = [&](std::vector<std::string> responses) { return serve_at(listener, std::move(responses)); };
     // As `serve`, for a response the client may stop reading part way.
     const auto serve_partly = [&](std::string response) {
         return std::jthread([listener, response = std::move(response)] {
@@ -328,6 +333,252 @@ int main() {
         assert(done.success && done.value.elements[0].bits == 0);
         assert(done.value.elements[3].bytes == origin("changing.test"));
         assert(connects == previous_connects + 1);
+    }
+    // Kept addresses are those of one host, as it was written, and one port. A
+    // moved one is of none.
+    {
+        client_socket::NumericHost kept("127.0.0.1", 80);
+        assert(kept && kept.is_of("127.0.0.1", 80));
+        assert(!kept.is_of("127.0.0.1", 81) && !kept.is_of("127.0.0.2", 80) && !kept.is_of("localhost", 80));
+        const auto taken = std::move(kept);
+        assert(taken.is_of("127.0.0.1", 80) && !kept && !kept.is_of("127.0.0.1", 80));
+        assert(client_socket::NumericHost("localhost", 80).is_of("localhost", 80));
+        assert(!client_socket::NumericHost("public.test", 80) && !client_socket::NumericHost("010.0.0.1", 80));
+        assert(!client_socket::NumericHost().is_of("", 0));
+    }
+    // Each request of an exchange connects to the address and the port of its
+    // own URL, with a list of origins and without one.
+    {
+        const auto second = ::socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in second_address{};
+        second_address.sin_family = AF_INET;
+        second_address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        assert(second >= 0 && ::bind(second, reinterpret_cast<sockaddr*>(&second_address), sizeof second_address) == 0);
+        assert(::listen(second, 4) == 0);
+        socklen_t size = sizeof second_address;
+        assert(::getsockname(second, reinterpret_cast<sockaddr*>(&second_address), &size) == 0);
+        const auto second_port = second_address.sin_port;
+        const auto at_second = [&](std::string_view host) {
+            return "http://" + std::string(host) + ":" + std::to_string(ntohs(second_port));
+        };
+        const auto to = [](const std::string& url) {
+            return "HTTP/1.1 302 Found\r\nLocation: " + url + "/next\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        };
+        // From `host` at the first listener to `url`, which has the listener
+        // `last` and is attempted at `address`.
+        const auto follows = [&](const std::string& host, const std::string& url, int last, in_port_t last_port,
+                                 std::uint32_t address, std::optional<std::vector<std::string>> origins) {
+            const auto previous_connects = connects.load();
+            const auto done = [&] {
+                if (last == listener) {
+                    const auto server = serve({to(url), ok});
+                    return fetch(origin(host), std::move(origins));
+                }
+                const auto server = serve({to(url)});
+                const auto next = serve_at(last, {ok});
+                return fetch(origin(host), std::move(origins));
+            }();
+            assert(done.success && done.value.elements[0].bits == 200 && done.value.elements[2].bytes == "ok");
+            assert(connects == previous_connects + 2);
+            assert(ntohl(attempted_v4.sin_addr.s_addr) == address && attempted_v4.sin_port == last_port);
+        };
+        const auto stops = [&](const std::string& host, const std::string& url, std::vector<std::string> origins) {
+            const auto previous_connects = connects.load();
+            const auto server = serve({to(url)});
+            const auto done = fetch(origin(host), std::move(origins));
+            assert(done.success && done.value.elements[0].bits == 0 && done.value.elements[3].bytes == url);
+            assert(connects == previous_connects + 1);
+        };
+        const auto first_port = bind_address.sin_port;
+        const std::string public_host = "93.184.216.34";
+        // The same address and another port.
+        follows("127.0.0.1", at_second("127.0.0.1"), second, second_port, INADDR_LOOPBACK, std::nullopt);
+        follows("127.0.0.1", at_second("127.0.0.1"), second, second_port, INADDR_LOOPBACK,
+                std::vector{origin("127.0.0.1"), at_second("127.0.0.1")});
+        stops("127.0.0.1", at_second("127.0.0.1"), {origin("127.0.0.1")});
+        // Another address and the same port.
+        follows("127.0.0.1", origin(public_host), listener, first_port, public_address, std::nullopt);
+        follows("127.0.0.1", origin(public_host), listener, first_port, public_address,
+                std::vector{origin("127.0.0.1"), origin(public_host)});
+        stops("127.0.0.1", origin(public_host), {origin("127.0.0.1")});
+        // The same host again, and between an address and a name for it.
+        follows("127.0.0.1", origin("127.0.0.1"), listener, first_port, INADDR_LOOPBACK, std::nullopt);
+        follows(public_host, origin("localhost"), listener, first_port, INADDR_LOOPBACK, std::nullopt);
+        follows("localhost", origin(public_host), listener, first_port, public_address, std::nullopt);
+        // The absolute name of an address is that address.
+        follows("localhost", origin("127.0.0.1."), listener, first_port, INADDR_LOOPBACK, std::nullopt);
+        // An IPv4-mapped address must be listed as it is written.
+        const auto mapped = origin("[::ffff:127.0.0.1]");
+        stops(public_host, mapped, {origin(public_host)});
+        stops(public_host, mapped, {origin(public_host), origin("127.0.0.1")});
+        {
+            const auto previous_connects = connects.load();
+            attempted_v6 = {};
+            const auto server = serve({to(mapped)});
+            const auto done = fetch(origin(public_host), std::vector{origin(public_host), mapped});
+            assert(!done.success && done.value.bits == host_error::connection_refused);
+            assert(connects == previous_connects + 2 && IN6_IS_ADDR_V4MAPPED(&attempted_v6.sin6_addr));
+            assert(attempted_v6.sin6_port == first_port);
+        }
+        // From an exchange without a thread to one that needs it.
+        follows("127.0.0.1", origin("public.test"), listener, first_port, public_address, std::nullopt);
+        // An https address gets a TLS handshake or nothing, also after a
+        // redirect: never the request itself.
+        for (const bool redirect : {false, true}) {
+            const auto secure = "https://127.0.0.1:" + std::to_string(ntohs(second_port));
+            std::string first_bytes;
+            HostCompletion done;
+            {
+                const auto next = std::jthread([second, &first_bytes](std::stop_token stop) {
+                    pollfd readable{second, POLLIN, 0};
+                    while (::poll(&readable, 1, 10) == 0)
+                        if (stop.stop_requested()) return;
+                    const auto stream = ::accept(second, nullptr, nullptr);
+                    assert(stream >= 0);
+                    readable = {stream, POLLIN, 0};
+                    char block[16];
+                    if (::poll(&readable, 1, 2500) == 1) {
+                        const auto count = ::recv(stream, block, sizeof block, 0);
+                        if (count > 0) first_bytes.assign(block, static_cast<std::size_t>(count));
+                    }
+                    ::close(stream);
+                });
+                if (redirect) {
+                    const auto server = serve({to(secure)});
+                    done = fetch(origin("127.0.0.1"), std::nullopt);
+                } else {
+                    done = fetch(secure, std::nullopt);
+                }
+            }
+            assert(!done.success && (first_bytes.empty() || first_bytes[0] == 0x16));
+        }
+        ::close(second);
+        // Both addresses of `localhost` are attempted: nobody listens now.
+        auto previous_connects = connects.load();
+        attempted_v6 = {};
+        auto done = fetch(at_second("localhost"), std::nullopt);
+        assert(!done.success && done.value.bits == host_error::connection_refused);
+        assert(connects == previous_connects + 2 && attempted_v4.sin_port == second_port);
+        assert(IN6_IS_ADDR_LOOPBACK(&attempted_v6.sin6_addr) && attempted_v6.sin6_port == second_port);
+        // A padded address is none, and is not looked up as a name either.
+        previous_connects = connects.load();
+        done = fetch(origin("0127.0.0.1"), std::nullopt);
+        assert(!done.success && done.value.bits == host_error::not_found && connects == previous_connects);
+    }
+    // The bytes of a request, and the limit of its head, without a thread and
+    // with one.
+    {
+        const auto own = ::socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        assert(own >= 0 && ::bind(own, reinterpret_cast<sockaddr*>(&address), sizeof address) == 0);
+        assert(::listen(own, 4) == 0);
+        socklen_t size = sizeof address;
+        assert(::getsockname(own, reinterpret_cast<sockaddr*>(&address), &size) == 0);
+        const auto at = ":" + std::to_string(ntohs(address.sin_port));
+        using Fields = std::vector<std::pair<std::string, std::string>>;
+        struct Sent {
+            HostCompletion done;
+            std::string bytes;
+        };
+        // What arrives of one request, up to the length expected of it.
+        const auto send = [&](const std::string& method, const std::string& url, const Fields& fields,
+                              const std::string& body, std::size_t expected) {
+            Service service(std::nullopt);
+            HostValue headers;
+            for (const auto& [name, value] : fields) {
+                headers.elements.push_back(bytes_value(name));
+                headers.elements.push_back(bytes_value(value));
+            }
+            Sent sent;
+            auto server = std::jthread([&](std::stop_token stop) {
+                pollfd readable{own, POLLIN, 0};
+                while (::poll(&readable, 1, 10) == 0)
+                    if (stop.stop_requested()) return;
+                const auto stream = ::accept(own, nullptr, nullptr);
+                assert(stream >= 0);
+                char block[4096];
+                while (sent.bytes.size() < expected) {
+                    readable = {stream, POLLIN, 0};
+                    assert(::poll(&readable, 1, 2500) == 1);
+                    const auto count = ::recv(stream, block, sizeof block, 0);
+                    if (count <= 0) break;
+                    sent.bytes.append(block, static_cast<std::size_t>(count));
+                }
+                (void)::send(stream, ok.data(), ok.size(), MSG_NOSIGNAL);
+                // Anything after it.
+                readable = {stream, POLLIN, 0};
+                if (::poll(&readable, 1, 20) == 1) {
+                    const auto count = ::recv(stream, block, sizeof block, MSG_DONTWAIT);
+                    if (count > 0) sent.bytes.append(block, static_cast<std::size_t>(count));
+                }
+                ::close(stream);
+            });
+            sent.done = service.call(HostRequest{0, 0,
+                                                 {bytes_value(method), bytes_value(url), std::move(headers),
+                                                  bytes_value(body), int64_value(2000000000), scalar(0)}});
+            server.request_stop();
+            server.join();
+            return sent;
+        };
+        for (const std::string host : {"127.0.0.1", "local.test"}) {
+            const auto authority = host + at;
+            const auto expected = "POST /a/b?c=d HTTP/1.1\r\nHost: " + authority +
+                                  "\r\nConnection: close\r\nx-first: one two\r\naccept: text/plain\r\n"
+                                  "x-first: \xe9\r\nx-empty: \r\nContent-Length: 4\r\n\r\nping";
+            const auto [done, bytes] =
+                send("post", "http://" + authority + "/a/b?c=d#part",
+                     {{"X-First", "one two"}, {"Accept", "text/plain"}, {"x-first", "\xc3\xa9"}, {"X-Empty", ""}}, "ping",
+                     expected.size());
+            assert(done.success && done.value.elements[0].bits == 200 && bytes == expected);
+            // The limit counts each byte of the values. What is around them:
+            constexpr std::size_t limit = 16384;
+            const auto head = [&](std::size_t values) {
+                return "GET / HTTP/1.1\r\nHost: " + authority + "\r\nConnection: close\r\na: " +
+                       std::string(8000, 'v') + "\r\nb: " + std::string(values - 8000, 'w') +
+                       "\r\nContent-Length: 0\r\n\r\n";
+            };
+            const auto fits = limit - (head(8000).size() - 8000);
+            for (const std::size_t values : {fits, fits + 1}) {
+                const auto [answer, arrived] =
+                    send("GET", "http://" + authority + "/",
+                         {{"a", std::string(8000, 'v')}, {"b", std::string(values - 8000, 'w')}}, "",
+                         values == fits ? limit : 1);
+                if (values == fits) {
+                    assert(answer.success && arrived.size() == limit && arrived == head(values));
+                } else {
+                    assert(!answer.success && answer.value.bits == 16 && arrived.empty());
+                }
+            }
+            // Fields that are too large by themselves open no connection.
+            for (const Fields& fields : {Fields{{"a", std::string(8000, 'v')}, {"b", std::string(limit - 8000, 'w')}},
+                                         Fields{{std::string(8000, 'n'), "v"}, {std::string(limit - 8000, 'o'), "w"}}}) {
+                const auto previous_connects = connects.load();
+                const auto [answer, arrived] = send("GET", "http://" + authority + "/", fields, "", 1);
+                assert(!answer.success && answer.value.bits == 16 && arrived.empty());
+                assert(connects == previous_connects);
+            }
+        }
+        ::close(own);
+    }
+    // Every field of a reply, in its order, also those outside ASCII, which
+    // become UTF-8.
+    {
+        std::string fields;
+        for (int i = 0; i < 20; ++i) fields += "X-Field-" + std::to_string(i) + ": value \xe9 " + std::to_string(i) + "\r\n";
+        for (const unsigned version : {1U, 2U}) {
+            const auto server = serve({"HTTP/1.1 201 Created\r\n" + fields + "Content-Length: 2\r\n\r\nok"});
+            const auto done = fetch(origin("127.0.0.1"), std::nullopt, version);
+            assert(done.success && done.value.elements.size() == (version == 1 ? 3 : 4));
+            assert(done.value.elements[0].bits == 201 && done.value.elements[2].bytes == "ok");
+            const auto& got = done.value.elements[1].elements;
+            assert(got.size() == 42);
+            for (int i = 0; i < 20; ++i) {
+                assert(got[2 * i].bytes == "x-field-" + std::to_string(i));
+                assert(got[2 * i + 1].bytes == "value \xc3\xa9 " + std::to_string(i));
+            }
+        }
     }
     // Chunked framing is bounded by the body it frames (docs/runtime/NVM.md,
     // "HTTP client services"): ordinary chunking of any count is accepted,

@@ -1,0 +1,137 @@
+import Std.Collections.Sequence as sequence;
+import Std.Core.Int32 as int32;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+/// One case of order.py: a pipeline over a list of five elements in which a
+/// callback changes the list. It prints every call of a callback and the
+/// result, so that order.py can compare the order with its model.
+/// Arguments: STAGE END AT HOW, the names as in order.py and two numbers.
+export let Order = module:program.Entry (
+    let first_of = func(items: List<int>) -> int => items[0];
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last stage = args[0];
+        last end = args[1];
+        // The element whose callback changes the lists, by appending to them
+        // or, with HOW 1, by removing their first element.
+        last at = result.value_or<int32>(int32.parse(args[2]), 0);
+        last how = result.value_or<int32>(int32.parse(args[3]), 0);
+        last items: List<int> = new([0, 1, 2, 3, 4]);
+        last shared: List<int> = new([7, 8, 9]);
+        let change = new func() {
+            if (how == 0) {
+                items.append(5);
+                shared.append(6);
+            } else {
+                items.remove_at(0);
+                if (shared.length > 0) {
+                    shared.remove_at(0);
+                }
+            }
+        };
+        let s = sequence.from_list<int>(items);
+        if (stage == "take-0") {
+            s = s.take(0);
+        }
+        if (stage == "changed-before" || stage == "take-0") {
+            items.append(9);
+        }
+        s = s.peek(new func(v: int) {
+            console.print_line($"see {v}");
+            if (v == at) {
+                change();
+            }
+        });
+        match (stage) {
+            "filter" => {
+                s = s.filter(func(v) => v % 2 == 0);
+            },
+            "take" => {
+                s = s.take(at + 1);
+            },
+            "take-chunked" => {
+                s = s.take(3).chunked(2).map<int>(first_of);
+            },
+            "chunked" => {
+                s = s.chunked(2).map<int>(first_of);
+            },
+            "windowed" => {
+                s = s.windowed(2).map<int>(first_of);
+            },
+            "flat-map" => {
+                s = s.flat_map<int>(new func(v: int) -> List<int> => shared);
+            },
+            "skip" => {
+                s = s.skip(2);
+            },
+            "take-while" => {
+                s = s.take_while(func(v) => v < 3);
+            },
+            "take-while-chunked" => {
+                s = s.take_while(func(v) => v < 3).chunked(2).map<int>(first_of);
+            },
+            "skip-while" => {
+                s = s.skip_while(func(v) => v < 2);
+            },
+            "sorted" => {
+                s = s.sorted(int32.compare);
+            },
+            "reversed" => {
+                s = s.reversed();
+            },
+            "distinct" => {
+                s = s.map<int>(func(v) => v / 2).distinct();
+            },
+            "chain" => {
+                s = s.chain(sequence.range(10, 13));
+            },
+            _ => {},
+        }
+        match (end) {
+            "for-each" => {
+                s.for_each(new func(v: int) {
+                    console.print_line($"each {v}");
+                    if (v == at - 10) {
+                        change();
+                    }
+                });
+            },
+            "any" => {
+                last found = s.any(new func(v: int) -> bool {
+                    console.print_line($"test {v}");
+                    return v == at;
+                });
+                console.print_line($"any {found}");
+            },
+            "find" => {
+                last found = s.find(new func(v: int) -> bool {
+                    change();
+                    return v == 0;
+                });
+                console.print_line($"find {found}");
+            },
+            "first" => {
+                console.print_line($"first {s.first()}");
+            },
+            "count" => {
+                console.print_line($"count {s.count()}");
+            },
+            "take-2" => {
+                console.print_line($"list {s.take(2).to_list()}");
+            },
+            "iterator" => {
+                last found = s.iterator();
+                while (found.has_next() && found.has_next()) {
+                    console.print_line($"next {found.next()}");
+                }
+            },
+            _ => {
+                trap_with_message("unknown end");
+            },
+        }
+        console.print_line("done");
+        return program.ExitCode.Ok;
+    };
+);

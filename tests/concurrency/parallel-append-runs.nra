@@ -8,7 +8,10 @@ let AppendRuns = module:program.Entry (
         last parts = lists.filled<string>(3, "12345678901234567890");
         parts.append("abcdefghijklmnopq");
         parts.remove_at(1);
-        console.println("{} {}", parts.version, strings.join(parts, "----"));
+        // A pattern that no pass knows: the general formatter, whose storage
+        // regions have the stack cells that the limits of the test are for.
+        last pattern = if (args.length == 0) "{} {}" else "{1} {0}";
+        console.println(pattern, parts.version, strings.join(parts, "----"));
         return program.ExitCode.Ok;
     };
 );

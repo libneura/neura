@@ -172,8 +172,13 @@ inline std::uint32_t chunk_shift(std::uint64_t turn) {
 
 // Constant folding, trivial phis, and unreachable blocks, to a fixed point.
 bool simplify(Function& f, Counts& counts);
+// A float times two as a sum, a float over a power of two as a product.
+bool simplify_float_scales(Function& f, Counts& counts);
 // Trivial SSA aliases and phis that join identical constants.
 bool copy_phis(Function& f, Counts& counts);
+// Each TextRun to the end of a short text constant as a run of the constant
+// itself (Function::literals).
+bool spell_literals(const nvr::Image& image, Function& f, Counts& counts);
 // Value numbering over pure ops and identical checks.
 bool number_values(Function& f, Counts& counts, bool has_soft_cells = true);
 // An access whose bounds check the range pass removed names no length any
@@ -181,6 +186,10 @@ bool number_values(Function& f, Counts& counts, bool has_soft_cells = true);
 void forget_lengths(Function& f);
 // Pure values nothing reads.
 bool remove_dead(Function& f, Counts& counts);
+// Frame states whose slot holds one value or was never written name the value
+// itself, not the phis that join the two. remove_dead has to follow: a phi that
+// only its own loop reads counts as a reference that no frame holds (V7).
+bool name_written_values(Function& f, Counts& counts);
 // Clears RefWrite barriers on StoreFields to freshly allocated objects with no intervening safepoint.
 bool elide_fresh_ref_writes(Function& f, Counts& counts);
 // Whether any function in `image` registers a soft cell (which GC may clear at a safepoint).
@@ -202,9 +211,20 @@ std::string audit_lift(const lift::Instruction& l, unsigned result_width, unsign
 // intervals that satisfy it.
 std::string audit_refine(lift::Opcode op, bool sense, bool is_signed, unsigned w, unsigned dx, unsigned dy, std::uint64_t x_lo,
                          std::uint64_t x_hi, std::uint64_t y_lo, std::uint64_t y_hi, std::uint64_t samples);
+// A pure op that is safe to run where it did not run before. An op a guard
+// covers stays where the guard dominates it; a division whose check went
+// stays where the check's proof held (a hardware division by zero traps).
+bool hoistable_pure(const Inst& in);
+// A pure op that costs next to nothing where it is not needed: a value read
+// from the constants or from the run's context.
+bool nearly_free(const Inst& in);
 // Preheaders and loop-invariant code motion.
 bool hoist_invariants(const nvr::Image& image, Function& f, Counts& counts,
                       std::span<const LoopSite> checked_loops = {});
+// Guards in an innermost loop's preheader that the values from outside it that
+// its sums and products rest on are small enough for none of them to overflow,
+// where that removes more checks from a turn than it adds guards to an entry.
+bool guard_value_ranges(Function& f, Counts& counts, std::span<const LoopSite> checked_loops);
 // Bounds checks covered by stable heap metadata and a preheader guard.
 bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> checked_loops = {});
 // Storage-width guards in loop preheaders for invariant narrow collections.
@@ -221,6 +241,12 @@ struct Loop {
 };
 // The loops whose header dominates every block of the body, innermost first.
 std::vector<Loop> find_loops(const Function& f, const Cfg& cfg);
+// Whether an exit of the loop tests how far a variable of the loop has come:
+// it compares the variable with a fixed bound in order, or for equality when
+// the variable steps by a fixed amount. Such a loop is expected to take many
+// turns; one that ends only on what it reads or computes, a search, often ends
+// at once.
+bool ends_at_a_bound(const Function& f, const Loop& loop, const Places& places);
 // The state tier 1 resumes with at the entry of the header's image block,
 // for use in the preheader; none when the header is not a checkpoint with an
 // entry state (the loop is then left alone).
@@ -231,7 +257,7 @@ std::uint32_t make_preheader(Function& f, const Loop& loop);
 // A copy of the header's entry state, in the preheader: the header's phis
 // replaced by what the preheader gives them.
 std::uint32_t preheader_state(Function& f, const Loop& loop, std::uint32_t preheader);
-bool loop_preflight_disabled(const Function& f, const Loop& loop, std::span<const LoopSite> checked_loops);
+bool loop_preflight_disabled(const Function& f, const Loop& loop, std::span<const LoopSite> checked_loops, bool inputs = false);
 // The value the preheader gives the header's phi `phi`.
 std::uint32_t entry_operand(const Function& f, const Loop& loop, std::uint32_t phi);
 
@@ -316,5 +342,25 @@ std::uint32_t abs_operand(const Function& f, const Inst& in);
 std::vector<unsigned> value_positions(const Inst& in);
 // How `in` reads its operand at `position`.
 BitsUse bits_use(const Function& f, const Inst& in, unsigned position);
+
+// Unsettled stores (join_stores of tier3_float.cpp, rule V9). The position of
+// the value a StoreField or a StoreElement writes.
+constexpr unsigned stored_position(const Inst& in) { return in.op == Op::StoreField ? 1U : 3U; }
+// Another thread may read a cell before the Canon has settled it.
+bool joins_stores(Variant variant);
+// Whether `in` is a store of a float that native code can make again: it
+// writes no reference, and its address is an offset or an index and a width
+// known now.
+bool may_be_unsettled(const Function& f, const Inst& in);
+// What an op between an Unsettled store and its Canon means for the pair.
+enum class Between : std::uint8_t {
+    Keeps, // It neither leaves the code nor reads or writes the cell.
+    Reads, // It may read the cell as a float: no use may see a NaN's bits.
+    Ends,
+};
+Between between_stores(const Inst& in);
+// By value: whether some use or frame state may tell two NaNs of the value's
+// own format apart.
+std::vector<std::uint8_t> seen_nans(const Function& f);
 
 } // namespace neura::nvm::tier3::detail

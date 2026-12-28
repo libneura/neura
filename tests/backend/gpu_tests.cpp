@@ -130,7 +130,7 @@ NEURA_TEST(gpu_storage_limits, oversized_graphs_leave_other_graphs_eligible) {
     nvr::Image image;
     image.graphs = {
         {words - 5, {constant}, {words - 5}},                  // IO too large, WIRES fits
-        {words - 6, std::vector<nvr::Node>(7, constant), {}}, // WIRES too large, IO fits
+        {words - 6, std::pmr::vector<nvr::Node>(7, constant), {}}, // WIRES too large, IO fits
         {near_lanes, {constant}, {near_lanes}},               // both fit above 1 MiB
         {0, {constant}, {0}},
     };

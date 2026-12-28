@@ -28,7 +28,9 @@ namespace neura::lift {
 // - overflow: reference evaluation of the graph cannot overflow for any 0/1
 //   input, and every output lane an exit can read (the selector and each
 //   value) is exactly 0 or 1 (overflow.hpp).
-// The lowering must also exist: every operation has an exact native form.
+// The lowering must also exist: lower() refuses an operation without an exact
+// native form. The proofs do not cover the lowering. The tests lift-execute,
+// lift-floats, and lift-corpus check it against the reference evaluator.
 struct LiftResult {
     std::shared_ptr<const LoweredBlock> block;
     // When `block` is empty: why the block stays on the reference evaluator.
@@ -70,8 +72,18 @@ public:
                         std::uint64_t work = std::numeric_limits<std::uint64_t>::max(), double* progress = nullptr,
                         const ProofAdvice* advice = nullptr);
 
+    // Frees what no verdict under way uses. A later proof makes it anew.
+    void release_buffers() {
+        std::vector<std::unique_ptr<OverflowScratch>> freed;
+        const std::lock_guard lock(mutex_);
+        freed.swap(scratches_);
+    }
+
 private:
     std::mutex mutex_;
+    // Lent to one verdict at a time each, so that the proofs of an image's
+    // graphs share buffers and enumerations (overflow.hpp).
+    std::vector<std::unique_ptr<OverflowScratch>> scratches_;
 #ifdef __EMSCRIPTEN__
     struct Idle {
         const nvr::Block* block;

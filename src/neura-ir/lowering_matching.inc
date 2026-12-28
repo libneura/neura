@@ -137,6 +137,24 @@ struct Lowering::CoverPattern {
         result.type = std::move(type);
         return result;
     }
+    // The wildcard that every row can name.
+    static const CoverPattern& any() {
+        static const CoverPattern pattern{};
+        return pattern;
+    }
+};
+
+// The columns of a row that coverage checks, from the left, and the type of
+// each column. They refer to patterns and types that an outer call or the
+// match keeps, and rows share the columns to their right: a step into a
+// pattern adds its arguments in front and copies nothing else.
+struct Lowering::CoverRow {
+    const CoverPattern* pattern;
+    const CoverRow* rest;
+};
+struct Lowering::CoverTypes {
+    const IrType* type;
+    const CoverTypes* rest;
 };
 
 namespace {
@@ -291,9 +309,8 @@ bool Lowering::subsumes(const CoverPattern& general, const CoverPattern& specifi
         if (general.constructor != specific.constructor) return false;
         const auto count = std::max(general.arguments.size(), specific.arguments.size());
         for (std::size_t i = 0; i < count; ++i) {
-            const CoverPattern any{};
-            const auto& left = i < general.arguments.size() ? general.arguments[i] : any;
-            const auto& right = i < specific.arguments.size() ? specific.arguments[i] : any;
+            const auto& left = i < general.arguments.size() ? general.arguments[i] : CoverPattern::any();
+            const auto& right = i < specific.arguments.size() ? specific.arguments[i] : CoverPattern::any();
             if (!subsumes(left, right)) return false;
         }
         return true;
@@ -304,121 +321,120 @@ bool Lowering::subsumes(const CoverPattern& general, const CoverPattern& specifi
     }
 }
 
-// Whether `row` is useful after the rows of `matrix`, all of the column
-// types `types`: some value matches `row` and no row of the matrix. The
-// witness is such a value, as a pattern, when the result is true.
-bool Lowering::useful(const std::vector<std::vector<CoverPattern>>& matrix, const std::vector<CoverPattern>& row,
-                      const std::vector<IrType>& types, std::vector<CoverPattern>& witness) {
+// Whether `row` is useful after the rows of `matrix`, all of `columns`
+// columns of the types `types`: some value matches `row` and no row of the
+// matrix. The witness is such a value, as a pattern for each column from the
+// right, when the result is true.
+bool Lowering::useful(const std::vector<const CoverRow*>& matrix, const CoverRow* row, const CoverTypes* types,
+                      std::size_t columns, std::vector<CoverPattern>& witness) {
     // Coverage can take time exponential in the columns of a match (deciding
     // it is NP-hard), so the engine counts its steps and stops at a limit
     // that is the same on every machine.
-    coverage_steps_ += 1 + matrix.size() * std::max<std::size_t>(row.size(), 1);
+    coverage_steps_ += 1 + matrix.size() * std::max<std::size_t>(columns, 1);
     if (coverage_steps_ > coverage_step_limit && coverage_match_)
         throw Diagnostic(coverage_match_->span, "checking the coverage of this match takes more than " +
                                                     grouped(coverage_step_limit) + " steps")
             .with_code("E0810").label("the arms of this match are too many and too entangled to check")
             .help("split it into nested matches on fewer values at a time");
-    if (row.empty()) {
+    if (columns == 0) {
         witness.clear();
         return matrix.empty();
     }
     // A row of the matrix that matches every value the row matches leaves
     // it useless: no search needed. This keeps repeated and covered rows,
     // and a final `_`, linear in the columns.
-    for (const auto& line : matrix) {
-        bool all = line.size() == row.size();
-        for (std::size_t i = 0; all && i < row.size(); ++i) all = subsumes(line[i], row[i]);
-        if (all) return false;
+    for (const auto* line : matrix) {
+        const auto* left = line;
+        const auto* right = row;
+        while (right && subsumes(*left->pattern, *right->pattern)) {
+            left = left->rest;
+            right = right->rest;
+        }
+        if (!right) return false;
     }
     // Alternatives in the row: useful when one of them is.
-    if (row.front().kind == CoverPattern::Kind::Or) {
-        for (const auto& alternative : row.front().arguments) {
-            auto line = row;
-            line.front() = alternative;
-            if (useful(matrix, line, types, witness)) return true;
+    const auto& head = *row->pattern;
+    if (head.kind == CoverPattern::Kind::Or) {
+        for (const auto& alternative : head.arguments) {
+            const CoverRow line{&alternative, row->rest};
+            if (useful(matrix, &line, types, columns, witness)) return true;
         }
         return false;
     }
     // Alternatives in the matrix: one row each.
-    if (std::ranges::any_of(matrix, [](const auto& line) { return line.front().kind == CoverPattern::Kind::Or; })) {
-        std::vector<std::vector<CoverPattern>> expanded;
-        const std::function<void(const std::vector<CoverPattern>&)> expand = [&](const std::vector<CoverPattern>& line) {
-            if (line.front().kind != CoverPattern::Kind::Or) {
+    if (std::ranges::any_of(matrix, [](const auto* line) { return line->pattern->kind == CoverPattern::Kind::Or; })) {
+        std::deque<CoverRow> rows;
+        std::vector<const CoverRow*> expanded;
+        const std::function<void(const CoverRow*)> expand = [&](const CoverRow* line) {
+            if (line->pattern->kind != CoverPattern::Kind::Or) {
                 expanded.push_back(line);
                 return;
             }
-            for (const auto& alternative : line.front().arguments) {
-                auto copy = line;
-                copy.front() = alternative;
-                expand(copy);
-            }
+            for (const auto& alternative : line->pattern->arguments)
+                expand(&rows.emplace_back(CoverRow{&alternative, line->rest}));
         };
-        for (const auto& line : matrix) expand(line);
-        return useful(expanded, row, types, witness);
+        for (const auto* line : matrix) expand(line);
+        return useful(expanded, row, types, columns, witness);
     }
-    const auto& type = types.front();
-    const std::vector<IrType> rest_types(types.begin() + 1, types.end());
-    const auto tail = [](const std::vector<CoverPattern>& line) {
-        return std::vector<CoverPattern>(line.begin() + 1, line.end());
-    };
-    const auto specialize = [&](const std::vector<CoverPattern>& line, SymbolId constructor, std::size_t arity,
-                                std::vector<CoverPattern>& out) {
-        const auto& head = line.front();
-        if (head.kind != CoverPattern::Kind::Wildcard &&
-            (head.kind != CoverPattern::Kind::Constructor || head.constructor != constructor))
-            return false;
-        out.clear();
-        if (head.kind == CoverPattern::Kind::Wildcard) out.resize(arity);
-        else out = head.arguments;
-        out.insert(out.end(), line.begin() + 1, line.end());
-        return true;
-    };
+    const auto& type = *types->type;
     const auto try_constructor = [&](SymbolId constructor) {
         const auto arguments = constructor_arguments(type, constructor);
-        std::vector<IrType> inner = arguments;
-        inner.insert(inner.end(), types.begin() + 1, types.end());
-        std::vector<std::vector<CoverPattern>> specialized;
-        std::vector<CoverPattern> line;
-        for (const auto& item : matrix)
-            if (specialize(item, constructor, arguments.size(), line)) specialized.push_back(line);
-        std::vector<CoverPattern> query;
-        if (!specialize(row, constructor, arguments.size(), query)) return false;
-        std::vector<CoverPattern> found;
-        if (!useful(specialized, query, inner, found)) return false;
-        auto head = CoverPattern::of(constructor);
-        head.arguments.assign(found.begin(), found.begin() + static_cast<std::ptrdiff_t>(arguments.size()));
-        witness.clear();
-        witness.push_back(std::move(head));
-        witness.insert(witness.end(), found.begin() + static_cast<std::ptrdiff_t>(arguments.size()), found.end());
+        const auto arity = arguments.size();
+        std::deque<CoverTypes> inner;
+        const auto* inner_types = types->rest;
+        for (auto i = arity; i-- > 0;) inner_types = &inner.emplace_back(CoverTypes{&arguments[i], inner_types});
+        // A row with its head's arguments in front, or none when the head
+        // matches no value of the constructor.
+        std::deque<CoverRow> rows;
+        const auto specialize = [&](const CoverRow* line, const CoverRow*& out) {
+            const auto& item = *line->pattern;
+            const bool wildcard = item.kind == CoverPattern::Kind::Wildcard;
+            if (!wildcard && (item.kind != CoverPattern::Kind::Constructor || item.constructor != constructor))
+                return false;
+            out = line->rest;
+            for (auto i = arity; i-- > 0;)
+                out = &rows.emplace_back(CoverRow{wildcard ? &CoverPattern::any() : &item.arguments[i], out});
+            return true;
+        };
+        std::vector<const CoverRow*> specialized;
+        const CoverRow* line = nullptr;
+        for (const auto* item : matrix)
+            if (specialize(item, line)) specialized.push_back(line);
+        if (!specialize(row, line)) return false;
+        if (!useful(specialized, line, inner_types, columns - 1 + arity, witness)) return false;
+        auto found = CoverPattern::of(constructor);
+        found.arguments.reserve(arity);
+        for (std::size_t i = 0; i < arity; ++i) {
+            found.arguments.push_back(std::move(witness.back()));
+            witness.pop_back();
+        }
+        witness.push_back(std::move(found));
         return true;
     };
     // The rows that a head `kept` keeps, without their heads, and the
     // query's own tail.
-    const auto narrowed = [&](const std::function<bool(const CoverPattern&)>& kept, const CoverPattern& head) {
-        std::vector<std::vector<CoverPattern>> specialized;
-        for (const auto& item : matrix)
-            if (item.front().kind == CoverPattern::Kind::Wildcard || kept(item.front())) specialized.push_back(tail(item));
-        std::vector<CoverPattern> found;
-        if (!useful(specialized, tail(row), rest_types, found)) return false;
-        witness.clear();
+    const auto narrowed = [&](const std::function<bool(const CoverPattern&)>& kept) {
+        std::vector<const CoverRow*> specialized;
+        for (const auto* item : matrix)
+            if (item->pattern->kind == CoverPattern::Kind::Wildcard || kept(*item->pattern))
+                specialized.push_back(item->rest);
+        if (!useful(specialized, row->rest, types->rest, columns - 1, witness)) return false;
         witness.push_back(head);
-        witness.insert(witness.end(), found.begin(), found.end());
         return true;
     };
-    const auto& head = row.front();
     switch (head.kind) {
     case CoverPattern::Kind::Constructor:
         return try_constructor(head.constructor);
     case CoverPattern::Kind::Literal:
         return narrowed([&](const CoverPattern& item) {
             return item.kind == CoverPattern::Kind::Literal && item.literal == head.literal;
-        }, head);
+        });
     case CoverPattern::Kind::Type:
         return narrowed([&](const CoverPattern& item) {
             return item.kind == CoverPattern::Kind::Type && type_covers(item.type, head.type);
-        }, head);
+        });
     case CoverPattern::Kind::Opaque:
-        return narrowed([](const CoverPattern&) { return false; }, head);
+        return narrowed([](const CoverPattern&) { return false; });
     case CoverPattern::Kind::Wildcard: case CoverPattern::Kind::Or:
         break;
     }
@@ -431,9 +447,9 @@ bool Lowering::useful(const std::vector<std::vector<CoverPattern>>& matrix, cons
     else if (type.kind == TypeKind::Bool) literals = {"true", "false"};
     std::set<SymbolId> present;
     std::set<std::string> listed;
-    for (const auto& item : matrix) {
-        if (item.front().kind == CoverPattern::Kind::Constructor) present.insert(item.front().constructor);
-        if (item.front().kind == CoverPattern::Kind::Literal) listed.insert(item.front().literal);
+    for (const auto* item : matrix) {
+        if (item->pattern->kind == CoverPattern::Kind::Constructor) present.insert(item->pattern->constructor);
+        if (item->pattern->kind == CoverPattern::Kind::Literal) listed.insert(item->pattern->literal);
     }
     // A record column has the one constructor its rows name.
     if ((type.kind == TypeKind::Object || type.kind == TypeKind::Record) && present.size() == 1 &&
@@ -448,17 +464,16 @@ bool Lowering::useful(const std::vector<std::vector<CoverPattern>>& matrix, cons
     }
     if (!literals.empty() && std::ranges::all_of(literals, [&](const auto& item) { return listed.contains(item); })) {
         for (const auto& literal : literals) {
-            auto query = row;
-            query.front() = CoverPattern::of_literal(literal);
-            if (useful(matrix, query, types, witness)) return true;
+            const auto known = CoverPattern::of_literal(literal);
+            const CoverRow query{&known, row->rest};
+            if (useful(matrix, &query, types, columns, witness)) return true;
         }
         return false;
     }
-    std::vector<std::vector<CoverPattern>> rest;
-    for (const auto& item : matrix)
-        if (item.front().kind == CoverPattern::Kind::Wildcard) rest.push_back(tail(item));
-    std::vector<CoverPattern> found;
-    if (!useful(rest, tail(row), rest_types, found)) return false;
+    std::vector<const CoverRow*> rest;
+    for (const auto* item : matrix)
+        if (item->pattern->kind == CoverPattern::Kind::Wildcard) rest.push_back(item->rest);
+    if (!useful(rest, row->rest, types->rest, columns - 1, witness)) return false;
     // A missing constructor or literal, or `_` when the column names none.
     CoverPattern missing{};
     for (const auto constructor : present.empty() ? std::vector<SymbolId>{} : constructors) {
@@ -476,9 +491,7 @@ bool Lowering::useful(const std::vector<std::vector<CoverPattern>>& matrix, cons
         if (missing.kind == CoverPattern::Kind::Wildcard)
             if (auto text = unlisted_literal(type, listed); !text.empty()) missing = CoverPattern::of_literal(std::move(text));
     }
-    witness.clear();
     witness.push_back(std::move(missing));
-    witness.insert(witness.end(), found.begin(), found.end());
     return true;
 }
 
@@ -1624,9 +1637,13 @@ IrNode Lowering::general_match(const Statement& stmt, Context& context, bool pro
     std::vector<IrNode> declarations;
     std::vector<IrNode> tests;
     std::vector<Names> arm_scopes;
-    std::vector<std::vector<CoverPattern>> covered;
+    // The patterns of the unguarded arms, at addresses that stay, and each as
+    // a row of one column.
+    std::deque<CoverPattern> covering;
+    std::deque<CoverRow> covering_rows;
+    std::vector<const CoverRow*> covered;
     std::vector<std::size_t> covering_arms;
-    const std::vector<IrType> column{subject_type};
+    const CoverTypes column{&subject_type, nullptr};
     bool last_unconditional = false;
     for (std::size_t index = 0; index < stmt.arms.size(); ++index) {
         const auto& arm = stmt.arms[index];
@@ -1634,7 +1651,7 @@ IrNode Lowering::general_match(const Statement& stmt, Context& context, bool pro
         std::vector<PatternStep> steps;
         const auto subject_value = load_local(temporary, subject_type, arm.pattern->span);
         std::optional<std::size_t> by;
-        const auto cover = lower_pattern(*arm.pattern, subject_value, steps, declarations, context, owner);
+        auto cover = lower_pattern(*arm.pattern, subject_value, steps, declarations, context, owner);
         if (optional_payload(subject_type)) {
             const auto none = library_variant(subject_type.symbol, "None", arm.pattern->span);
             const auto some = library_variant(subject_type.symbol, "Some", arm.pattern->span);
@@ -1648,9 +1665,10 @@ IrNode Lowering::general_match(const Statement& stmt, Context& context, bool pro
                                cover.kind == CoverKind::Constructor && cover.constructor == some, context);
         }
         std::vector<CoverPattern> witness;
-        const bool reachable = useful(covered, {cover}, column, witness);
+        const CoverRow query{&cover, nullptr};
+        const bool reachable = useful(covered, &query, &column, 1, witness);
         for (std::size_t i = 0; !reachable && i < covered.size() && !by; ++i)
-            if (std::vector<CoverPattern> unused; !useful({covered[i]}, {cover}, column, unused)) by = i;
+            if (std::vector<CoverPattern> unused; !useful({covered[i]}, &query, &column, 1, unused)) by = i;
         if (!reachable) {
             auto error = Diagnostic(arm.pattern->span, "unreachable match arm").with_code("E0491")
                 .label("no value reaches this arm");
@@ -1678,7 +1696,8 @@ IrNode Lowering::general_match(const Statement& stmt, Context& context, bool pro
             branch.body.push_back(std::move(finish));
             finish = std::move(branch);
         } else {
-            covered.push_back({cover});
+            const auto& kept = covering.emplace_back(std::move(cover));
+            covered.push_back(&covering_rows.emplace_back(CoverRow{&kept, nullptr}));
             covering_arms.push_back(index);
         }
         std::vector<IrNode> region{std::move(finish)};
@@ -1705,7 +1724,8 @@ IrNode Lowering::general_match(const Statement& stmt, Context& context, bool pro
         arm_scopes.push_back(std::move(context.scopes.back()));
         context.scopes.pop_back();
     }
-    if (std::vector<CoverPattern> witness; useful(covered, {CoverPattern{}}, column, witness))
+    const CoverRow anything{&CoverPattern::any(), nullptr};
+    if (std::vector<CoverPattern> witness; useful(covered, &anything, &column, 1, witness))
         throw non_exhaustive_match(stmt, subject_type, witness.front(), produces_value, lexical_owner(context));
     for (auto& item : declarations) result.body.push_back(std::move(item));
     const auto tests_at = result.body.size();

@@ -27,7 +27,10 @@ export let Main = module : program.Entry (
             nodes.remove_at(2);
             checksum += (box.child.id + box.scalar) as int64;
         }
-        console.println("journal {} {}", checksum, nodes.length);
+        // A pattern that no pass knows: the general formatter, which needs
+        // more cells than the loop leaves under the tighter limit.
+        last pattern = if (nodes.length == 2) "journal {} {}" else "journal {1} {0}";
+        console.println(pattern, checksum, nodes.length);
         return program.ExitCode.Ok;
     };
 );

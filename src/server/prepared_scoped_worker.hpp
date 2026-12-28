@@ -370,6 +370,7 @@ private:
             else if (!scopes_.settle(*receipt)) scopes_.expire();
             return;
         }
+        case Receipt::Kind::Lookup: throw std::logic_error("a scoped App profile has no lookup");
         }
     }
 

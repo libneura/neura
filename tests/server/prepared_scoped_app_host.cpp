@@ -2,6 +2,7 @@
 #include "server/prepared_scoped_supervisor_core.hpp"
 #include "http_writer_mailbox_fixture.hpp"
 #include "prepared_scoped_permits_matrix.hpp"
+#include "worker_exit_status.hpp"
 #include "util/sha256.hpp"
 
 #include <csignal>
@@ -381,6 +382,7 @@ void crashes(const PreparedMuxImage& image) {
         check(tcp::reply(held.value).first == 502, "loss of whole worker did not fail its independent owned HTTP scope");
     }
     child.exited(false);
+    neura::testing::expect_trapped_worker(child.original_pid, "/?trap beside a held scope");
     Child replacement(image);
     {
         auto next = tcp::connect(at, listener.value, "/?restart", replacement.mailbox, responders);
@@ -651,6 +653,7 @@ void reviewed_app(const char* path, const std::array<const char*, 4>& refused) {
                   "hard work or cleanup limit exposed a staged success or unreaped failure");
         }
         limited.exited(false);
+        neura::testing::expect_trapped_worker(limited.original_pid, target.data());
     };
     fails_and_reaps("/?over-budget");
     fails_and_reaps("/?soft-ignore");

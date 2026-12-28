@@ -473,6 +473,45 @@ void spilled_at_the_head_test() {
     expect(loads == 1, "spilled at the head: the loop loads the value " + std::to_string(loads) + " times and reads it once");
 }
 
+// A value read behind an inner loop, whose blocks have a block between them
+// that leaves both loops and names the value in a frame state: the value
+// gives up its register in the loop's head and must not come back on the way
+// to the next turn.
+void a_leaving_block_between_the_turns_test() {
+    Builder b(bit(rax) | bit(rcx) | bit(rdx));
+    const auto entry = b.block(0), outer = b.block(1), head = b.block(2), leaving = b.block(0), rest = b.block(2),
+               latch = b.block(2), behind = b.block(1), turn = b.block(1), exit = b.block(0);
+    for (const auto& [from, to] : {std::pair{entry, outer}, {outer, head}, {head, leaving}, {head, rest}, {rest, latch},
+                                   {rest, behind}, {latch, head}, {behind, turn}, {behind, exit}, {turn, outer}}) {
+        b.edge(from, to);
+    }
+    const auto v = b.gpr(), x = b.gpr(), y = b.gpr(), x0 = b.gpr(), x1 = b.gpr();
+    b.inst(entry, {reg(v)}, {});
+    b.inst(outer, {reg(x0)}, {});
+    b.phi(head, x, {x0, x1});
+    b.inst(head, {reg(y)}, {reg(x)}).temps_gpr = 1;
+    b.inst(head, {}, {reg(y)}).temps_gpr = 1;
+    b.inst(leaving, {}, {}, {any(v)});
+    b.inst(rest, {reg(x1)}, {reg(x)});
+    b.inst(behind, {}, {reg(v)});
+    const auto a = verified(b.f, "a leaving block between the turns");
+    bool gave_up = false;
+    for (const auto& [id, location] : a.blocks[latch].entry) gave_up |= id == v.id && location.kind == LocKind::Stack;
+    expect(gave_up, "a leaving block between the turns: the value is in memory in the latch");
+    const auto moved = [&](const std::vector<Move>& moves) {
+        return std::any_of(moves.begin(), moves.end(), [&](const Move& m) { return m.vreg == v.id; });
+    };
+    bool any_move = false;
+    for (const auto block : {head, rest, latch}) {
+        for (const auto& i : a.blocks[block].insts) any_move |= moved(i.before) || moved(i.after);
+        for (std::size_t k = 0; k < b.f.blocks[block].succs.size(); ++k) {
+            const auto to = b.f.blocks[block].succs[k];
+            if (to == head || to == rest || to == latch) any_move |= moved(a.blocks[block].edges[k]);
+        }
+    }
+    expect(!any_move, "a leaving block between the turns: no turn moves the value");
+}
+
 // Values that only a frame state and the code after a loop read must not take
 // registers that the values the loop computes with need: eight state-only phis
 // and one phi the body reads through a memory operand (so it has no register
@@ -2428,6 +2467,7 @@ int main(int argc, char** argv) {
     loop_carried_test();
     stored_once_test();
     spilled_at_the_head_test();
+    a_leaving_block_between_the_turns_test();
     state_only_phis_leave_the_loop_registers_test();
     phis_in_memory_share_a_slot_test(RegClass::Gpr);
     phis_in_memory_share_a_slot_test(RegClass::Xmm);

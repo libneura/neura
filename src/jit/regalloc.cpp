@@ -946,6 +946,18 @@ private:
         return it.cursor < it.ranges.size() && it.ranges[it.cursor].from <= pos;
     }
 
+    // The layout can put a block that leaves a loop between the blocks of the
+    // loop, and it is shallower than they are. A part that starts there for a
+    // use behind the loop holds its register in the loop's later blocks too,
+    // and every turn loads it. Returns the block behind the outermost loop
+    // that `c` lies so inside of and the use in block `last` is behind, or `c`.
+    std::uint32_t behind_loops(std::uint32_t c, std::uint32_t last) const {
+        for (const auto& loop : loops_) {  // outer loops first
+            if (loop.header < c && c <= loop.body.back() && loop.body.back() < last) return loop.body.back() + 1;
+        }
+        return c;
+    }
+
     // Where to split between `lo` (exclusive) and `hi` (inclusive): the
     // latest split position, unless a block entry in between lies in a
     // shallower loop, or the block of `lo` does, whose last gap serves then:
@@ -959,7 +971,10 @@ private:
         const auto first_block = static_cast<std::uint32_t>(
             std::upper_bound(start_.begin(), start_.begin() + n_, lo) - start_.begin());
         if (first_block <= last_block) {
-            const auto c = shallowest(first_block, last_block);
+            auto c = shallowest(first_block, last_block);
+            for (auto next = behind_loops(c, last_block); next != c; next = behind_loops(c, last_block)) {
+                c = shallowest(next, last_block);
+            }
             if (depth_[c] < depth_[last_block]) best = start_[c];
             const Pos before = start_[first_block] - kStride;
             if (before > lo && depth_[first_block - 1] < std::min(depth_[c], depth_[last_block])) best = before;

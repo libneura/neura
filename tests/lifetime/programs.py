@@ -11,6 +11,8 @@ off, interpreted and native, with programs formed without tier 3
 (NEURA_TIER_PROGRAMS=1), with every run checked against a shadow run at
 tier 1 (NEURA_TIER_CHECK=2), with native tier 3 checked by its verifier
 (NEURA_TIER3_VERIFY=1), and with native code off (NEURA_JIT=off).
+The native and the verified modes of tier 3 take --gc=auto, the others the
+serial collector.
 
 Every image round-trips through disassemble and assemble byte for byte,
 and decompiles with and without provenance. A program with a generator
@@ -119,10 +121,10 @@ MODES = [
     ('tier2-jit-on', {'NEURA_TIER3': 'off'}, ['--tier=2', '--jit=on']),
     ('eager-tier3-off', {'NEURA_TIER_EAGER': '1', 'NEURA_TIER3': 'off'}, ['--jit=on']),
     ('eager-tier3-interp', {'NEURA_TIER_EAGER': '1', 'NEURA_TIER3': 'interp'}, ['--jit=on']),
-    ('eager-tier3-native', {'NEURA_TIER_EAGER': '1', 'NEURA_TIER3': 'native'}, ['--jit=on']),
+    ('eager-tier3-native', {'NEURA_TIER_EAGER': '1', 'NEURA_TIER3': 'native'}, ['--jit=on', '--gc=auto']),
     ('eager-programs', {'NEURA_TIER_EAGER': '1', 'NEURA_TIER_PROGRAMS': '1'}, ['--jit=on']),
     ('eager-check2', {'NEURA_TIER_EAGER': '1', 'NEURA_TIER_CHECK': '2'}, ['--jit=on']),
-    ('eager-verify', {'NEURA_TIER_EAGER': '1', 'NEURA_TIER3': 'native', 'NEURA_TIER3_VERIFY': '1'}, ['--jit=on']),
+    ('eager-verify', {'NEURA_TIER_EAGER': '1', 'NEURA_TIER3': 'native', 'NEURA_TIER3_VERIFY': '1'}, ['--jit=on', '--gc=auto']),
     ('eager-jit-env-off', {'NEURA_TIER_EAGER': '1', 'NEURA_JIT': 'off'}, []),
 ]
 STATS = re.compile(r'^stats: steps (\d+), peak heap cells (\d+)', re.M)

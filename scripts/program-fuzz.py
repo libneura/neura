@@ -25,9 +25,10 @@ inside a character, a NaN converted to an integer, a negative value converted to
 an unsigned type, a division by zero, a recursion past the frame limit, a trap
 in a task), so that the run ends in that trap after the work before it.
 
-`run` builds each program once, runs it at `--tier=0` for the reference
-(`--stats`, `--profile`, exit status, standard output and error), and compares
-every mode against the reference:
+`run` builds each program once, runs it at `--tier=0 --gc=serial` for the
+reference (`--stats`, `--profile`, exit status, standard output and error), and
+compares every mode, with `--gc=auto` unless it names another collector, against
+the reference:
 
     jit off, jit on                            the default tier, regions interpreted or native
     NEURA_TIER_EAGER=1, jit off and on         every block lifted and every region formed at once
@@ -50,7 +51,8 @@ every mode against the reference:
                                                and the same with NEURA_TIER3=native
     the shipped variant: no NEURA_TIER3, no verifier, without --profile (against a reference without it), alone,
                                                with NEURA_TIER_EAGER=1 and with NEURA_TIER3_AFTER=7: the sparse-frame,
-                                               inlining programs a release build runs (native on x86-64 Linux); every
+                                               inlining programs a release build runs with --gc=auto (native on x86-64
+                                               Linux); every
                                                other tier 3 mode verifies, which forces full frames
 
 and then repeats the comparison under sweeps of limits that land a trap on every
@@ -1433,7 +1435,9 @@ TIER_VARIABLES = ["NEURA_TIER", "NEURA_TIER_EAGER", "NEURA_TIER_CHECK", "NEURA_T
                   "NEURA_TIER_DUMP", "NEURA_JIT", "NEURA_RUN_OPTIONS", "NEURA_TIER3", "NEURA_TIER3_VERIFY",
                   "NEURA_TIER3_AFTER", "NEURA_TIER3_PASSES"]
 
-REFERENCE_OPTIONS = ["--tier=0"]
+# The reference has the serial collector, the modes the automatic choice: an error of that choice, whose tracked
+# writes and helper every tier can have, then differs from the reference at each tier.
+REFERENCE_OPTIONS = ["--tier=0", "--gc=serial"]
 
 # A mode option, not passed to neura: the mode and its reference run without --profile.
 NO_PROFILE = "no-profile"
@@ -1485,6 +1489,9 @@ MODES = [
     ("tier3-native-check1", ["--jit=on"],
      {"NEURA_TIER3": "native", "NEURA_TIER_EAGER": "1", "NEURA_TIER3_VERIFY": "1", "NEURA_TIER_CHECK": "1"}),
 ]
+# A mode that names no collector asks for the automatic choice.
+MODES = [(name, options if any(option.startswith("--gc=") for option in options) else [*options, "--gc=auto"], environment)
+         for name, options, environment in MODES]
 
 QUICK_SEEDS = [1, 2, 5]
 

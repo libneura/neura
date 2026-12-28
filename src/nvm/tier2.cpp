@@ -1413,6 +1413,14 @@ private:
                          region_.function, refuted.slot, refuted.block, refuted.entry);
             std::abort();
         }
+        if (std::ranges::all_of(region_.entries, [](const auto& entry) { return entry.unset.empty(); })) return;
+        region_.unset_check = refuted.gave_up ? Region::UnsetCheck::GaveUp : Region::UnsetCheck::Agreed;
+        if (refuted.gave_up) {
+            std::fprintf(stderr,
+                         "neura: NEURA_TIER3_VERIFY: function %u has too many combinations for the second walk over its unset "
+                         "reads; the entry analysis is not checked there\n",
+                         region_.function);
+        }
     }
 
     // The bits of a constant that every run gives the same word: not a text,

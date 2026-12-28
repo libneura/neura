@@ -264,12 +264,13 @@ unsigned bits_of(std::uint64_t value) {
 }
 
 // How the operands of a test reach the operation.
-enum class Operands { Fitting, Wide, ConstantB };
+enum class Operands { Fitting, Wide, ConstantB, WideConstantB };
 
 const char* name_of(Operands mode) {
     switch (mode) {
     case Operands::Fitting: return "fitting";
     case Operands::Wide: return "wide";
+    case Operands::WideConstantB: return "wide, constant";
     default: return "constant";
     }
 }
@@ -384,27 +385,35 @@ void compare_case(const t3::Program& program, const lift::Instruction& instructi
     }
 }
 
-// Every pair of boundary values for `instruction`, in the three operand
-// modes.
+// Every pair of boundary values for `instruction`, in each operand mode. A
+// constant beside a wide operand is one of the width itself.
 void sweep(const lift::Instruction& instruction, const std::vector<std::uint64_t>& b_values_extra, Tally& tally,
            const std::string& label, bool unchecked = false) {
     const unsigned w = instruction.width;
-    for (const auto mode : {Operands::Fitting, Operands::Wide, Operands::ConstantB}) {
-        if (mode == Operands::Wide && w == 64) continue;
-        if (mode == Operands::ConstantB && jit::native::lift_arity(instruction) < 2) continue;
-        const bool wide = mode == Operands::Wide;
+    for (const auto mode : {Operands::Fitting, Operands::Wide, Operands::ConstantB, Operands::WideConstantB}) {
+        const bool wide = mode == Operands::Wide || mode == Operands::WideConstantB;
+        const bool constant = mode == Operands::ConstantB || mode == Operands::WideConstantB;
+        if (wide && w == 64) continue;
+        if (constant && jit::native::lift_arity(instruction) < 2) continue;
+        const bool wide_b = wide && !constant;
         const auto a_values = boundary_values(w, wide);
-        auto b_values = boundary_values(w, wide);
-        for (const auto v : b_values_extra) b_values.push_back(wide ? v : v & lift::mask_of(w));
+        auto b_values = boundary_values(w, wide_b);
+        for (const auto v : b_values_extra) b_values.push_back(wide_b ? v : v & lift::mask_of(w));
         const unsigned operand_width = wide ? 64 : w;
         const auto here = label + " (" + name_of(mode) + ")";
-        if (mode == Operands::ConstantB) {
+        if (constant) {
             for (const auto b : b_values) {
                 const auto compiled =
                     compile(lift_function(instruction, operand_width, operand_width, true, b, unchecked));
                 check(compiled.program != nullptr, here + " compiles: " + compiled.failure);
                 for (const auto a : a_values) {
                     compare_case(*compiled.program, instruction, a, b, true, tally, here, unchecked);
+                }
+                // The multiples of a divisor nearest 0, where a quotient
+                // changes, on both sides.
+                if (instruction.op != Opcode::Divide && instruction.op != Opcode::Remainder) continue;
+                for (const auto a : {b - 1, b, b + 1, 0 - b, 1 - b, 0 - b - 1}) {
+                    compare_case(*compiled.program, instruction, wide ? a : a & lift::mask_of(w), b, true, tally, here, unchecked);
                 }
             }
             continue;

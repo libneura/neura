@@ -173,8 +173,7 @@ the runtime cannot know before the call:
   quadratic work for a linear charge.
 - **No repeated charges.** A library loop never calls a kernel on the same text over and over. `Strings.split`,
   `split_limit`, and `lines` find all separators with `neura.text.split`, one call to count and one to write the
-  offsets, or in a short text with `neura.text.next_offsets`, each call from where the last one ended;
-  `Strings.index_of` and `index_of_from` call `neura.text.index_of` on windows that start at 128 bytes
+  offsets; `Strings.index_of` and `index_of_from` call `neura.text.index_of` on windows that start at 128 bytes
   and double, so the charges of one search add up to about twice the distance it covers, and a loop that calls
   `index_of_from` after each occurrence is charged in proportion to the text.
 
@@ -351,7 +350,6 @@ buffer sizes. The notes under each table come from the comments in the header.
 | `neura.text.blank_prefix_length` | 1 | `s` (text view) | i64 | `1 + s / 64` | none |
 | `neura.text.blank_suffix_start` | 1 | `s` (text view) | i64 | `1 + s / 64` | none |
 | `neura.text.replace` | 1 | `s` (text view), `target` (text view), `replacement` (text view), `limit` (i64), `out` (text output) | status | `1 + s / 16 + min(s / target, limit) * replacement / 64` | `out`: `s + min(s / target, limit) * replacement` |
-| `neura.text.next_offsets` | 1 | `s` (text view), `byte` (u32), `from` (i64) | i64 | `1 + min(s - from, 256) / 16` | none |
 | `neura.text.split` | 1 | `s` (text view), `separator` (text view), `limit` (i64), `offsets` (writable i64 view), `result` (i64 result) | status | `1 + (s + offsets) / 16` | none |
 
 - `neura.text.index_of`: One window of Strings.index_of_from (and index_of with from = 0): the first occurrence that starts in the window, at or after `from` and before `from + limit` (a limit below 1 counts as 1) moved forward to a character boundary. The result is the occurrence, or -1 when there is none in the rest of the text, or -2 - e when there is none in the window and later candidates remain, where e is the window's end, a boundary to search on from. An empty needle matches at `from`. `from` outside 0 through the length gives NEURA_TRAP_OFFSET_OUT_OF_RANGE and one on a continuation byte NEURA_TRAP_NOT_CHARACTER_BOUNDARY. The wrapper doubles the window on each call, so a search is charged in proportion to the distance it covers.
@@ -368,5 +366,4 @@ buffer sizes. The notes under each table come from the comments in the header.
 - `neura.text.blank_prefix_length`: The number of leading bytes up to 32 (String.trim's set: every code point through U+0020). With e = blank_suffix_start: String.trim is [this, max(e, this)).
 - `neura.text.blank_suffix_start`: The offset after the last byte above 32, or 0.
 - `neura.text.replace`: Strings.replace (limit 2147483647) and replace_first (limit 1): replaces up to `limit` non-overlapping occurrences, left to right; a limit below 1 replaces nothing, as Strings.replace_up_to does. An empty target gives NEURA_TRAP_EMPTY_TARGET.
-- `neura.text.next_offsets`: The next offsets of an ASCII byte, for Strings.split of a short text: byte k of the result, counted from the lowest and for k below 7, is the distance from `from` to occurrence k of `byte` among the 255 bytes from there on, or 255 when there are fewer. The highest byte is always 255, so a caller that shifts the result right by eight bits after each offset ends at a 255. The result is -1, no occurrence, for `from` outside 0 through the length and for a `byte` above 127.
 - `neura.text.split`: Strings.split, split_limit, and lines: the offsets of the first `limit` non-overlapping occurrences of the separator, left to right (none for a limit below 1). The offsets of the first ones are written to `offsets`, as many as it holds, and the result is the number found. The wrapper calls it with an empty list to count, then with a list of that length. An empty separator gives NEURA_TRAP_EMPTY_SEPARATOR.

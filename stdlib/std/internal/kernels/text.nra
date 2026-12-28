@@ -76,15 +76,6 @@ export let Text = module (
     export let replace = func(s: string, target: string, replacement: string, limit: int64) -> string
         kernel("neura.text.replace", 1);
 
-    /// @brief The next offsets of an ASCII byte, for Strings.split of a short text: byte k of the result,
-    /// counted from the lowest and for k below 7, is the distance from `from` to occurrence k of `byte` among
-    /// the 255 bytes from there on, or 255 when there are fewer. The highest byte is always 255, so a caller
-    /// that shifts the result right by eight bits after each offset ends at a 255. The result is -1, no
-    /// occurrence, for `from` outside 0 through the length and for a `byte` above 127.
-    /// Step charge: `1 + min(s - from, 256) / 16`.
-    export let next_offsets = func(s: string, byte: uint32, from: int64) -> int64
-        kernel("neura.text.next_offsets", 1);
-
     /// @brief Strings.split, split_limit, and lines: the offsets of the first `limit` non-overlapping
     /// occurrences of the separator, left to right (none for a limit below 1). The offsets of the first ones
     /// are written to `offsets`, as many as it holds, and the result is the number found. The wrapper calls it

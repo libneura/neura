@@ -383,7 +383,7 @@ std::optional<nvr::Block> replay_into(ImageTables& tables, const nvr::Image& ima
         return std::nullopt;
     }
     block.graph = original.graph;
-    if (advice) *advice = synth.circuit().gadget_advice();
+    if (advice) *advice = synth.circuit().gadget_lists();
     return block;
 }
 

@@ -72,6 +72,9 @@ public:
 
 private:
     std::mutex mutex_;
+    // Lent to one verdict at a time each, so that the proofs of an image's
+    // graphs share buffers and enumerations (overflow.hpp).
+    std::vector<std::unique_ptr<OverflowScratch>> scratches_;
 #ifdef __EMSCRIPTEN__
     struct Idle {
         const nvr::Block* block;

@@ -518,6 +518,13 @@ NEURA_TEST(concurrency, only_types_that_reach_no_unmarked_layout_are_proven) {
     check(proven({{object_type(0), object_type(1), object_type(2), object_type(3)},
                   {{absent, {}}, {0, {}}, {1, {}}, {1, {}}}, {0, 1}, {0}, {}}) == flags({0, 0, 0, 0}),
           "two unmarked classes with the same ancestors");
+    // Layout 2 has the interfaces 0 and 1, and each of them extends another,
+    // 3 and 4, which are the types of the fields of 5 and 6.
+    check(proven({{object_type(0), object_type(1), object_type(2), object_type(3), object_type(4), object_type(5),
+                   object_type(6)},
+                  {{absent, {}, {3}}, {absent, {}, {4}}, {absent, {}, {0, 1}}, {absent, {}}, {absent, {}},
+                   {absent, {10}}, {absent, {11}}}, {0, 1, 3, 4, 5, 6}, {0}, {}}) == flags({0, 0, 0, 0, 0, 0, 0}),
+          "every interface of an unmarked class, and what each extends");
 
     // Operations after which a reference may be stale, nil, or a Cell's.
     auto image = transfer_image({two, {{absent, {2}}, {absent, {7}}}, {0, 1}, {0}, {}});

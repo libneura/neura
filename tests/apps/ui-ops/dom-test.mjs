@@ -422,6 +422,33 @@ function attributes() {
     });
 }
 
+function siblingMoves() {
+    const move = (id, parent, before) => ({ op: "move", id, parent, before });
+    fixture((root, adapter, page) => {
+        adapter.apply([element(1, "div"), element(2, "div"), text(3, "a", 1), text(4, "b", 1),
+                       text(5, "c", 1), text(6, "d", 2)]);
+        const [left, right] = root.children;
+        const [a, b, c] = left.childNodes;
+        const d = right.firstChild;
+        adapter.apply([move(6, 1, 3), move(5, 1, 3), move(4, 1, 3)]);
+        equal(left.textContent, "dcba", "a move from another parent can start a run");
+        assert(left.firstChild === d && left.lastChild === a, "sibling moves retain the nodes");
+        const observer = new MutationObserver(() => {});
+        observer.observe(root, { subtree: true, childList: true });
+        for (const last of [move(3, 1, 3), move(99, 1, 3), move(4, 2, 3), move(4, 1, 2), move(1, 1, 3)]) {
+            throws(() => adapter.apply([move(6, 1, 3), last]), InvalidBatch, "check the next move in full");
+            equal(observer.takeRecords().length, 0, "a bad last move prevents every earlier move");
+        }
+        observer.disconnect();
+        page.append(b);
+        throws(() => adapter.apply([move(6, 1, 3), move(4, 1, 3)]), InvalidBatch, "check each moving node");
+        let reads = 0;
+        const later = { op: "move", id: 5, parent: 1, get before() { ++reads; page.append(a); return 3; } };
+        throws(() => adapter.apply([move(6, 1, 3), later]), InvalidBatch, "a getter detached the shared anchor");
+        assert(reads === 1 && left.firstChild === d && left.lastChild === c, "getters finish before validation");
+    });
+}
+
 // Each field is read once: a value that changes between reads cannot pass validation and then be applied.
 function snapshots() {
     fixture((root, adapter) => {
@@ -908,8 +935,9 @@ function assets() {
     });
 }
 
-const tests = [batches, validation, snapshots, sharedCases, presentationFetches, formAncestor, labelClicks, attributes, namedAccess, namedAccessServices, pageRoutes, adoptServerPage, shadowTree, handlers, controls, hostFailure,
-               postCommit, assets, clickPositions];
+const tests = [batches, validation, snapshots, siblingMoves, sharedCases, presentationFetches, formAncestor,
+               labelClicks, attributes, namedAccess, namedAccessServices, pageRoutes, adoptServerPage, shadowTree,
+               handlers, controls, hostFailure, postCommit, assets, clickPositions];
 let report;
 try {
     for (const test of tests) await test();

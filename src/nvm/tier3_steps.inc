@@ -795,6 +795,8 @@
             return handle;
         };
         switch (kind) {
+        // Native code and the interpreter of the IR do it themselves or go to the helper.
+        case tier3::FastOpKind::RemoveLast: return 0;
         case tier3::FastOpKind::TextSlice: {
             if (count != 3) return 0;
             const auto ref = self.heap_.find(arguments[0]);

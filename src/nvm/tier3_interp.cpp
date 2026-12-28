@@ -221,6 +221,28 @@ bool append_inline(Context& context, std::uint64_t entry, std::uint64_t value, b
     return true;
 }
 
+// The removal of the last element of a list, of `words` words. False, with
+// nothing changed, for any other index and where the helper has to do it.
+bool remove_last_inline(Context& context, std::uint64_t entry, std::uint64_t index, std::uint64_t words) {
+#if defined(NEURA_HEAP_ANNOTATE_LISTS)
+    // As append_inline.
+    static_cast<void>(context);
+    static_cast<void>(entry);
+    static_cast<void>(index);
+    static_cast<void>(words);
+    return false;
+#endif
+    if (context.fast_allocation == 0) return false;
+    if ((load(entry + Heap::flags_offset(), 1) & Heap::region_entry_flag()) != 0) return false;
+    const auto count = load(entry + Heap::count_offset(), 8);
+    if (count < words || index >= count || index * words != count - words) return false;
+    store(entry + Heap::count_offset(), 8, count - words);
+    store(entry + Heap::list_version_offset(), 8, load(entry + Heap::list_version_offset(), 8) + 1);
+    if (*context.peak_cells < *context.live_cells) *context.peak_cells = *context.live_cells;
+    *context.live_cells -= words;
+    return true;
+}
+
 bool append_words_inline(Context& context, std::uint64_t entry, std::span<const std::uint64_t> words, bool* failed) {
 #if defined(NEURA_HEAP_ANNOTATE_LISTS)
     // As append_inline.
@@ -655,7 +677,16 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                     context.fast_allocations += fast ? 1 : 0;
                 } else if (in.op == Op::FastOp) {
                     gather_arguments();
-                    if (context.heap_functions.fast_op != nullptr) {
+                    if (removes_last(in.imm)) {
+                        fast = remove_last_inline(context, operand(1), arguments[1], removed_words(in.imm));
+                        if (fast) {
+                            dirty_row(operand(1));
+                            if ((in.flags & RefWrite) != 0 && context.old_gen_dirty != nullptr &&
+                                (load(operand(1) + Heap::flags_offset(), 1) & Heap::old_gen_flag_mask()) != 0) {
+                                Heap::log_old_write(context.old_gen_dirty, operand(1));
+                            }
+                        }
+                    } else if (context.heap_functions.fast_op != nullptr) {
                         result = context.heap_functions.fast_op(&context, in.imm, arguments.data(),
                                                                 static_cast<std::uint32_t>(arguments.size()));
                         fast = result != 0;

@@ -2026,6 +2026,20 @@ NEURA_TEST(tier3, remainders_by_1_and_shifts_by_the_width_match_tier_0_with_an_o
     }
 }
 
+// Branches on some bits of a value, which one instruction tests.
+NEURA_TEST(tier3, branches_on_bits_match_tier_0) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "bit-tests.nra"});
+    const std::vector<std::string> arguments{"200"};
+    const auto adjust = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const auto reference = run_at(image, 0, nullptr, arguments, adjust);
+    nvm::TierCache cache(image, machine_options());
+    for (int i = 0; i < 4; ++i) check_same(run_at(image, 2, &cache, arguments, adjust), reference, "run " + std::to_string(i));
+    if (machine_code_runs()) {
+        check(cache.statistics().native.steps > 0, "steps ran in machine code");
+        check_equal(cache.statistics().native_failed, std::uint64_t{0}, "every program got its machine code");
+    }
+}
+
 // One division for a quotient and a remainder: every order, sign and width,
 // with a divisor of 0 and an overflow in the last round.
 NEURA_TEST(tier3, a_quotient_and_a_remainder_from_one_division_match_tier_0) {

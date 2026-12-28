@@ -44,7 +44,7 @@ public:
                     return true;
 
                 // Operands read the old frame. A parallel assignment takes
-                // effect before a poll, callee or host can observe this word.
+                // effect before a poll or a callee can observe this word.
                 if (std::ranges::any_of(exit.assignments, [slot](const auto& assignment) { return assignment.slot == slot; }))
                     continue;
                 if (exit.poll) return true;
@@ -68,6 +68,11 @@ public:
                 case nvr::ExitKind::MessageTrap:
                     break;
                 case nvr::ExitKind::Host:
+                    // The service sees the arguments only. The answer goes
+                    // to one block and an error to the other.
+                    if (slot != exit.result_slot) work.push_back(exit.resume);
+                    if (slot != exit.error_slot) work.push_back(exit.error_resume);
+                    break;
                 case nvr::ExitKind::Scheduler:
                 default:
                     return true;
@@ -96,8 +101,7 @@ private:
             visited[current] = true;
             for (const auto& block : image_.functions[current].blocks) {
                 for (const auto& exit : block.exits) {
-                    if (exit.poll || exit.kind == nvr::ExitKind::Host || exit.kind == nvr::ExitKind::Scheduler)
-                        return true;
+                    if (exit.poll || exit.kind == nvr::ExitKind::Scheduler) return true;
                     if (exit.kind == nvr::ExitKind::Call) work.push_back(exit.target);
                 }
             }

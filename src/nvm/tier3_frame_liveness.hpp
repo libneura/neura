@@ -15,6 +15,12 @@ namespace neura::nvm::tier3::detail {
 // Liveness at the entry to each original image block, before it reads any
 // input or charges a step. Only scalar payloads can be omitted: reference
 // payloads are roots even when no later image instruction reads them.
+//
+// A poll and a scheduler step read the whole frame. A host request does not:
+// only a run whose driver owns it from start to end has sparse frames
+// (State::allow_sparse_frames), and there the service gets the request's
+// arguments and a way to call back into the image, never the frames
+// (docs/runtime/NVM.md, "Sparse frames").
 class FrameLiveness {
 public:
     FrameLiveness(const nvr::Image& image, std::uint32_t function) {
@@ -85,9 +91,7 @@ public:
                     follow(exit.resume, exit.result_slot);
                     break;
                 case nvr::ExitKind::Host:
-                    // The caller still exists when the driver receives the
-                    // request, before either host result word is written.
-                    observe();
+                    // The run goes on at either block, with that block's word.
                     follow(exit.resume, exit.result_slot);
                     follow(exit.error_resume, exit.error_slot);
                     break;
@@ -140,7 +144,8 @@ public:
 
     // Whether something can read this function's frame between a step through
     // `exit` and its resume block. An observer edge does not count the slots
-    // the step assigns as needed, so `dead_scalar` does not answer this.
+    // the step assigns as needed, so `dead_scalar` does not answer this. A
+    // state at a host request itself stays complete.
     bool observed(const nvr::Exit& exit) const {
         if (exit.poll) return true;
         if (exit.kind == nvr::ExitKind::State) return false;
@@ -185,8 +190,8 @@ private:
         }
     }
 
-    // A host request or scheduler boundary in any transitive callee can
-    // expose the suspended caller frame. The image's call exits include
+    // A poll or scheduler boundary in any transitive callee can expose the
+    // suspended caller frame. The image's call exits include
     // every possible direct, closure and dispatch target.
     static std::vector<std::uint8_t> observing_functions(const nvr::Image& image) {
         std::vector<std::uint8_t> result(image.functions.size());
@@ -200,7 +205,7 @@ private:
         for (std::size_t function = 0; function < image.functions.size(); ++function) {
             for (const auto& block : image.functions[function].blocks) {
                 for (const auto& exit : block.exits) {
-                    if (exit.poll || exit.kind == nvr::ExitKind::Host || exit.kind == nvr::ExitKind::Scheduler) {
+                    if (exit.poll || exit.kind == nvr::ExitKind::Scheduler) {
                         mark(function);
                     }
                     if (exit.kind != nvr::ExitKind::Call) continue;
@@ -229,6 +234,7 @@ inline bool precommit_deopt(const Inst& inst) {
     case Op::Guard:
     case Op::Budget:
     case Op::TextKernel:
+    case Op::PureKernel:
     case Op::SwitchCheck:
     case Op::CheckNotNil:
     case Op::Lookup:

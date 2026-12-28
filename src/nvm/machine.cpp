@@ -2593,6 +2593,9 @@ public:
              [&] { return image_.imports[pending.import].name; });
         try {
             apply_completion(frames_, pending, completion);
+#ifdef NEURA_TEST_FRAME_HOOKS
+            tier3_poison_request(false);
+#endif
         } catch (const Fault& fault) {
             trap(fault);
         }
@@ -5363,6 +5366,14 @@ private:
                nvr::is_reference(type(type(heap_.type(item)).reference).kind);
     }
 
+    // A marked old entry waits for its edges to be visited. One without any
+    // is visited as it is: an empty list can be given a white element later,
+    // and a written entry gives its white referents only once it is visited.
+    NEURA_HEAP_INLINE void queue_old(std::uint64_t handle, Heap::Ref item) {
+        if (heap_.leaf(item)) heap_.set_scanned(item);
+        else major_work_.push_back(handle);
+    }
+
     // An edge out of an entry: a younger referent is marked for this
     // collection, and with `major` a white old one for the major collection.
     // With `black` the edge is a black entry's, and its younger referents
@@ -5381,13 +5392,13 @@ private:
                 if (black) state.black_referents_.push_back(handle);
                 if (!state.heap_.mark(child)) return;
                 state.young_cells_ += state.heap_.cells(child);
-                if (!state.heap_.leaf(child)) {
-                    state.mark_work_.push_back(child);
-                    if (state.heap_.kind(child) != EntryKind::Object) state.young_sequences_.push_back(handle);
-                }
+                if (!state.heap_.leaf(child)) state.mark_work_.push_back(child);
+                // An empty list too: it can be given elements once it is old.
+                const auto kind = state.heap_.kind(child);
+                if (kind == EntryKind::Array || kind == EntryKind::List) state.young_sequences_.push_back(handle);
             } else if (major && state.heap_.mark(child)) {
                 state.black_cells_ += state.heap_.cells(child);
-                if (!state.heap_.leaf(child)) state.major_work_.push_back(handle);
+                state.queue_old(handle, child);
             }
         }
     };
@@ -5406,7 +5417,7 @@ private:
             const auto child = state.heap_.find(handle);
             if (!child || !state.heap_.mark(child)) return;
             state.black_cells_ += state.heap_.cells(child);
-            if (!state.heap_.leaf(child)) state.major_work_.push_back(handle);
+            state.queue_old(handle, child);
         }
     };
 
@@ -5469,7 +5480,7 @@ private:
     void rebuild_old_sequences() {
         old_sequences_.clear();
         heap_.for_each_through(heap_.last_handle(), [&](std::uint64_t handle, Heap::Ref item) {
-            if (!heap_.leaf(item) && holds_reference_elements(item)) old_sequences_.push_back(handle);
+            if (holds_reference_elements(item)) old_sequences_.push_back(handle);
         });
     }
 
@@ -5620,6 +5631,69 @@ private:
     }
 #endif
 
+#if defined(NEURA_TEST_HEAP_TRACE) && !defined(NEURA_WASM_RUNTIME)
+    // Between the marks of a collection and its sweep, in a build with
+    // NEURA_TEST_HEAP_TRACE: a trace of the whole heap from the same roots,
+    // with a set of its own, must reach no entry above `frontier` that has no
+    // mark. An entry with a mark that it does not reach is counted. The
+    // environment variable of the same name set to 1 writes the counts at
+    // the end of the process.
+    struct HeapTrace {
+        std::uint64_t whole = 0, minor = 0, concurrent = 0, kept = 0;
+        ~HeapTrace() {
+            const char* report = std::getenv("NEURA_TEST_HEAP_TRACE");
+            if (!report || std::string_view(report) != "1") return;
+            std::fprintf(stderr, "neura: heap traces: whole %llu, minor %llu, concurrent %llu; unreachable entries "
+                         "kept %llu\n", static_cast<unsigned long long>(whole), static_cast<unsigned long long>(minor),
+                         static_cast<unsigned long long>(concurrent), static_cast<unsigned long long>(kept));
+        }
+    };
+    static HeapTrace& heap_trace() {
+        static HeapTrace counts;
+        return counts;
+    }
+
+    void trace_before_sweep(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
+                            const PublishedRoots* published, bool in_pages, std::uint64_t frontier) {
+        std::vector<bool> seen(static_cast<std::size_t>(heap_.last_handle()) + 1);
+        std::vector<std::pair<std::uint64_t, Heap::Ref>> work;
+        std::uint64_t from = 0;
+        const auto marked = [&](std::uint64_t handle, Heap::Ref ref) {
+            return in_pages ? heap_.marked_in_page(handle) : heap_.marked(handle, ref);
+        };
+        const auto visit = [&](std::uint64_t handle) {
+            if (handle == 0 || handle >= seen.size() || seen[static_cast<std::size_t>(handle)]) return;
+            const auto ref = heap_.find(handle);
+            if (!ref) return;
+            seen[static_cast<std::size_t>(handle)] = true;
+            if (handle > frontier && !marked(handle, ref)) {
+                std::fprintf(stderr, "neura: a collection would free reachable handle %llu (referred to by %llu, "
+                             "frontier %llu)\n", static_cast<unsigned long long>(handle),
+                             static_cast<unsigned long long>(from), static_cast<unsigned long long>(frontier));
+                std::abort();
+            }
+            work.emplace_back(handle, ref);
+        };
+        if (published) {
+            for (const auto& root : published->worker) visit(root.handle);
+            for (const auto& root : published->other) visit(root.handle);
+        } else {
+            visit_roots(temporary_roots, allocation, visit, [&](auto handle, WorkerRootSource) { visit(handle); },
+                        [&](auto, auto handle, TaskRootSource) { visit(handle); });
+        }
+        while (!work.empty()) {
+            const auto [handle, ref] = work.back();
+            work.pop_back();
+            from = handle;
+            visit_heap_edges(ref, visit);
+            visit_scheduler_edges(handle, visit);
+        }
+        for (auto handle = heap_.next_live(frontier); handle != 0; handle = heap_.next_live(handle)) {
+            if (!seen[static_cast<std::size_t>(handle)] && marked(handle, heap_.find(handle))) ++heap_trace().kept;
+        }
+    }
+#endif
+
     void collect_live(std::span<const std::uint64_t> temporary_roots,const Heap::Builder* allocation,
                       const PublishedRoots* published=nullptr,[[maybe_unused]] bool soft_allocation=false) {
         const TierTimes::Scope timing(times_, TierTimes::Category::Collection);
@@ -5685,6 +5759,7 @@ private:
             if (!gen_capable) {
                 gen_active_ = false;
                 heap_.old_free_is_write(true);
+                heap_.keeps_marks(false);
             }
         }
         bool gen_swept = false;
@@ -5722,6 +5797,10 @@ private:
                     mark_work_.pop_back();
                     visit_heap_edges(item, mark_young);
                 }
+#ifdef NEURA_TEST_HEAP_TRACE
+                trace_before_sweep(temporary_roots, allocation, nullptr, true, frontier);
+                ++heap_trace().minor;
+#endif
                 if (verify_minor_) {
                     verify_minor_trace(temporary_roots, allocation, frontier);
                     ++minor_verified_;
@@ -5915,6 +5994,10 @@ private:
                 mark_reachable(temporary_roots, allocation, published, in_pages);
         }
         if (times_) times_->collection_mark(TierTimes::Clock::now() - phase_start);
+#if defined(NEURA_TEST_HEAP_TRACE) && !defined(NEURA_WASM_RUNTIME)
+        trace_before_sweep(temporary_roots, allocation, published, in_pages || page_sweep, 0);
+        ++(installed_rooted_cut ? heap_trace().concurrent : heap_trace().whole);
+#endif
 #ifndef NEURA_WASM_RUNTIME
         if (rolling_final_) [[unlikely]] {
             auto& observer=*rolling_final_;
@@ -6046,6 +6129,7 @@ private:
             old_gen_roots_.clear();
         }
         heap_.old_free_is_write(!gen_active_);
+        heap_.keeps_marks(gen_active_);
         if (gen_active_) {
             // What a whole collection leaves is reachable: old and black.
             heap_.flag_old_marked();
@@ -21373,6 +21457,9 @@ private:
                 return event;
             }
             pending_ = pending;
+#ifdef NEURA_TEST_FRAME_HOOKS
+            tier3_poison_request(true);
+#endif
             return event;
         }
         case nvr::ExitKind::Trap:

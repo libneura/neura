@@ -32,6 +32,7 @@
 #include "jit/tier3_lower.hpp"
 #include "jit/x64.hpp"
 #include "lift/evaluate.hpp"
+#include "nvm/tier3_kernels.hpp"
 #include "nvm/environment.hpp"
 #include "nvm/heap.hpp"
 #include "nvm/tier3.hpp"
@@ -1129,6 +1130,30 @@ private:
                std::optional<t3::Reason> reason_override = std::nullopt) {
         const auto& step = l_.steps[inst.opcode];
         if (probe_) return failed_probe_;
+        if (!step.undone.empty()) {
+            // The result's register holds its first operand again before the
+            // stub proper stores it.
+            const auto again = state_stub(inst, ia, reason_override);
+            const auto label = a_.label();
+            const auto& in = f_.insts[step.inst].lifted;
+            const auto inverse = in.op == lift::Opcode::Add ? Alu::sub : Alu::add;
+            const auto size = in.width == 64 ? S64 : S32;
+            const auto d = gpr(ia.defs[0]);
+            const auto y = step.undo_with == t3::none ? std::nullopt : std::optional(ia.state_uses.at(step.undo_with));
+            cold_.push_back([this, label, again, inverse, size, d, y, b = step.b_value] {
+                a_.bind(label);
+                if (!y) a_.alu(inverse, size, d, imm32(b));
+                else if (in_register(*y)) a_.alu(inverse, size, d, gpr(*y));
+                else a_.alu(inverse, size, d, memory(*y));
+                a_.jmp(again);
+            });
+            return label;
+        }
+        return state_stub(inst, ia, reason_override);
+    }
+
+    Label state_stub(const mir::Inst& inst, const mir::InstAllocation& ia, std::optional<t3::Reason> reason_override) {
+        const auto& step = l_.steps[inst.opcode];
         if (step.state == t3::none) throw EmitError("a check without a frame state");
         auto reason = reason_override ? static_cast<std::uint8_t>(*reason_override) : step.reason;
 #ifdef NEURA_TEST_FRAME_HOOKS
@@ -1146,6 +1171,7 @@ private:
         for (const auto& [use, value] : step.state_values) {
             values.push_back({ia.state_uses.at(use), value, inst.state_uses.at(use).vreg.cls == mir::RegClass::Xmm});
         }
+        for (const auto value : step.undone) values.push_back({ia.defs[0], value, false});
         std::vector<std::uint64_t> key{step.state, reason, pending_};
         for (const auto& named : values) {
             key.push_back(named.value);
@@ -3334,6 +3360,7 @@ private:
             return append(inst, ia, step);
         case Kind::FastOp: return fast_op(inst, ia, step);
         case Kind::TextEqual: return text_equal(ia);
+        case Kind::PureKernel: return pure_kernel(inst, ia, step);
         case Kind::TextKernel: return text_kernel(inst, ia, step);
         case Kind::TextRun: return step.literal ? literal_run(ia, step) : text_run(ia, step);
         case Kind::RunByte: return run_byte(ia, step);
@@ -3394,12 +3421,9 @@ private:
         a_.bind(done);
     }
 
-    void text_kernel(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
-        const auto e = gpr(ia.uses[0]);
-        const auto k_next = gpr(ia.uses[1]);
-        const auto d = gpr(ia.defs[0]);
-        const Gpr t1{ia.temps_gpr.at(0)}, t2{ia.temps_gpr.at(1)};
-        const auto fail = stub(inst, ia);
+    // Leaves by `fail` unless C, the kernel steps charged up to `k_next` and
+    // the blocks that follow fit the room.
+    void check_kernel_steps(Gpr k_next, const Step& step, Label fail) {
         if (t3::task_variant(f_.variant)) {
             // The kernel's own steps, which may be many, must not carry into
             // the polls.
@@ -3418,6 +3442,83 @@ private:
         }
         a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::K));
         check_room(fail);
+    }
+
+    // The kernel is called as C calls it: the allocator put the arguments
+    // where the convention takes them and keeps nothing else in a register
+    // the call destroys. It touches neither the frame nor the heap, so
+    // nothing is written back for it.
+    void pure_kernel(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
+        namespace t3d = t3::detail;
+        const auto& info = kernels::kKernels[step.imm];
+        check_kernel_steps(gpr(ia.uses[0]), step, stub(inst, ia));
+        // A text is its entry so far.
+        std::size_t use = 1;
+        for (std::size_t p = 0; p < t3d::pure_kernel_arguments(info); ++p) {
+            if (info.params[p] != kernels::Kind::Text) {
+                ++use;
+                continue;
+            }
+            a_.alu(Alu::add, S64, gpr(ia.uses[use]), imm32(static_cast<std::uint32_t>(H::inline_data_offset())));
+            use += 2;
+        }
+        const bool status = t3d::kernel_result_pointer(info);
+        bool pushed = false;
+        if (status) {
+            static constexpr Gpr registers[] = {x64::rdi, x64::rsi, x64::rdx, x64::rcx, x64::r8, x64::r9};
+            const auto before = static_cast<std::size_t>(
+                std::count_if(inst.uses.begin() + 1, inst.uses.end(),
+                              [](const mir::Operand& operand) { return operand.vreg.cls == mir::RegClass::Gpr; }));
+            const auto place = Mem::at(context, static_cast<std::int32_t>(offsetof(t3::Context, kernel_result)));
+            if (before < std::size(registers)) {
+                a_.lea(S64, registers[before], place);
+            } else {
+                a_.lea(S64, scratch, place);
+                a_.alu(Alu::sub, S64, x64::rsp, Imm32{16});
+                a_.mov(S64, Mem::at(x64::rsp), scratch);
+                pushed = true;
+            }
+        }
+        a_.mov(S64, scratch, Mem::at(context, static_cast<std::int32_t>(offsetof(t3::Context, kernel_functions))));
+        a_.call(Mem::at(scratch, static_cast<std::int32_t>(step.imm * sizeof(kernels::Function))));
+        if (pushed) a_.alu(Alu::add, S64, x64::rsp, Imm32{16});
+        const auto place = Mem::at(context, static_cast<std::int32_t>(offsetof(t3::Context, kernel_result)));
+        if (status) {
+            // Any status but success is a trap, which tier 1 raises.
+            a_.test(S32, x64::rax, x64::rax);
+            a_.jcc(Cond::ne, stub(inst, ia, t3::Reason::StateTraps));
+        }
+        const auto result = t3d::pure_kernel_result(info);
+        if (f_.check_heap && !status && result != kernels::Kind::F64 && kernels::scalar_width(result) < 64) {
+            // NEURA_TIER3_VERIFY=1: the convention leaves the bits above a
+            // narrow result open, whatever this kernel's compiler put there.
+            a_.mov_constant(scratch, ~std::uint64_t{0} << kernels::scalar_width(result));
+            a_.alu(Alu::or_, S64, x64::rax, scratch);
+        }
+        switch (result) {
+        case kernels::Kind::F64: return;
+        case kernels::Kind::Bool:
+            if (status) a_.movzx(S32, x64::rax, S8, place);
+            else a_.movzx(S32, x64::rax, S8, x64::rax);
+            return;
+        case kernels::Kind::I32:
+        case kernels::Kind::U32:
+            // The bits above are the convention's to leave as they are.
+            if (status) a_.mov(S32, x64::rax, place);
+            else a_.mov(S32, x64::rax, x64::rax);
+            return;
+        default:
+            if (status) a_.mov(S64, x64::rax, place);
+            return;
+        }
+    }
+
+    void text_kernel(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
+        const auto e = gpr(ia.uses[0]);
+        const auto k_next = gpr(ia.uses[1]);
+        const auto d = gpr(ia.defs[0]);
+        const Gpr t1{ia.temps_gpr.at(0)}, t2{ia.temps_gpr.at(1)};
+        check_kernel_steps(k_next, step, stub(inst, ia));
         const auto base_off = static_cast<std::int32_t>(H::inline_data_offset());
         const auto loop = a_.label();
         const auto done = a_.label();
@@ -3551,6 +3652,7 @@ private:
     }
 
     void fast_op(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
+        if (t3::removes_last(step.imm)) return remove_last(inst, ia, step);
         namespace o3 = nvm::tier3::offsets;
         const auto d = gpr(ia.defs[0]);
         const Gpr t{ia.temps_gpr.at(0)};
@@ -3561,6 +3663,18 @@ private:
         // path reads the arguments and the frame's values again: those that are
         // in vector registers wait on the stack.
         std::vector<Xmm> waiting;
+#ifdef NEURA_TEST_FRAME_HOOKS
+        // For tests: two registers that need not wait do too, before the
+        // others, and the helper's caller overwrites them all below. In plain
+        // code more values stay in registers than under NEURA_TIER3_VERIFY=1.
+        const bool more = std::getenv("NEURA_TIER3_TEST_WAITING") != nullptr;
+        for (std::uint8_t r = 0; more && r < 15 && waiting.size() < 2; ++r) {
+            const auto used = [&](const mir::Location& use) { return in_register(use) && use.file == mir::RegClass::Xmm && xmm(use) == Xmm{r}; };
+            if (std::ranges::none_of(ia.uses, used)) waiting.push_back(Xmm{r});
+        }
+#else
+        constexpr bool more = false;
+#endif
         for (std::size_t i = 0; i < ia.uses.size(); ++i) {
             if (!in_register(ia.uses[i]) || inst.uses[i].vreg.cls != mir::RegClass::Xmm) continue;
             const auto value = xmm(ia.uses[i]);
@@ -3576,7 +3690,7 @@ private:
                 a_.jmp(slow);
             });
         }
-        const auto call = [this, inst, ia, step, slow, refused, waiting, held, d] {
+        const auto call = [this, inst, ia, step, slow, refused, waiting, held, d, more] {
             store_arguments(inst, ia, 0, step.arguments);
             if (held != 0) {
                 a_.alu(Alu::sub, S64, x64::rsp, imm32(held));
@@ -3587,9 +3701,10 @@ private:
                 a_.lea(S64, x64::rdx, Mem::at(x64::rsp, static_cast<std::int32_t>(64 + held)));
                 a_.mov(S32, x64::rcx, imm32(step.arguments));
             });
-            if (f_.check_heap) {
-                // NEURA_TIER3_VERIFY=1: a call keeps no vector register, whichever
-                // the helper happened to leave alone.
+            if (f_.check_heap || more) {
+                // NEURA_TIER3_VERIFY=1 (not =code, whose code is that of a plain
+                // run): a call keeps no vector register, whichever the helper
+                // happened to leave alone.
                 for (std::uint8_t r = 0; r < 15; ++r) a_.movs(Prec::dbl, Xmm{r}, constant(canonical_nan64));
             }
             a_.test(S64, scratch, scratch);
@@ -4375,6 +4490,46 @@ private:
         if (step.ref_write) mark_old_dirty(e);
         count_cells(1, live, keep_live_ptr ? storage : scratch);
         if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), Imm32{1});
+        check_heap();
+        a_.bind(done);
+    }
+
+    // The removal of a list's last element (FastOpKind::RemoveLast): what
+    // Heap::remove or remove_words writes when no element follows, and the
+    // cells as the executor takes them off, the peak first. The element's
+    // bytes stay behind the count, as they do there.
+    void remove_last(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
+        namespace o3 = nvm::tier3::offsets;
+        const auto e = gpr(ia.uses[0]);
+        const Gpr count{ia.temps_gpr.at(0)}, index{ia.temps_gpr.at(1)};
+        const auto words = t3::removed_words(step.imm);
+        const auto slow = a_.label();
+        const auto done = a_.label();
+        slow_path(inst, ia, step, 1, slow, done, nullptr, count);
+        a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
+        a_.jcc(Cond::e, slow);
+        // A region list (NVR 1.7) counts stack cells.
+        a_.test(S8, Mem::at(e, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::region_entry_flag()});
+        a_.jcc(Cond::ne, slow);
+        // The bits of a float may still be in its vector register.
+        if (in_register(ia.uses[2]) && inst.uses[2].vreg.cls == mir::RegClass::Xmm) a_.movq(index, xmm(ia.uses[2]));
+        else load(index, ia.uses[2]);
+        a_.mov(S64, count, Mem::at(e, static_cast<std::int32_t>(H::count_offset())));
+        if (words != 1) {
+            // Below the count first: then the product cannot wrap.
+            a_.alu(Alu::cmp, S64, index, count);
+            a_.jcc(Cond::ae, slow);
+            a_.imul(S64, index, index, imm32(words));
+        }
+        a_.alu(Alu::sub, S64, count, imm32(words));
+        a_.jcc(Cond::b, slow);
+        a_.alu(Alu::cmp, S64, count, index);
+        a_.jcc(Cond::ne, slow);
+        a_.mov(S64, Mem::at(e, static_cast<std::int32_t>(H::count_offset())), count);
+        a_.alu(Alu::add, S64, Mem::at(e, static_cast<std::int32_t>(H::list_version_offset())), Imm32{1});
+        dirty_row(e);
+        if (step.ref_write) mark_old_dirty(e);
+        leave_cells(words);
         check_heap();
         a_.bind(done);
     }
@@ -5851,6 +6006,38 @@ bool supported() {
 #endif
 }
 
+void undo_on_overflow(const t3::Function& f, Lowered& l) {
+    for (auto& block : l.function.blocks) {
+        for (auto& inst : block.insts) {
+            auto& step = l.steps[inst.opcode];
+            if (step.kind != Kind::Lift || !step.checked || step.sign_index || step.state == t3::none) continue;
+            const auto& in = f.insts[step.inst].lifted;
+            if (in.op != lift::Opcode::Add && in.op != lift::Opcode::Subtract) continue;
+            // The widths at which the result is x op y of the processor, so
+            // that the inverse op gives the exact old word.
+            if (in.width != 64 && (in.width != 32 || step.a_width > 32 || step.b_width > 32)) continue;
+            const auto shape = lift_shape(in, step);
+            if (shape.evaluate || shape.a_xmm || shape.def != LiftShape::Def::SameAsA) continue;
+            const auto x = inst.uses.at(0).vreg.id;
+            if (inst.uses.size() > 1 && inst.uses[1].vreg.id == x) continue;
+            const auto named = std::ranges::find_if(inst.state_uses, [&](const auto& use) { return use.vreg.id == x; });
+            if (named == inst.state_uses.end()) continue;
+            const auto gone = static_cast<std::uint32_t>(named - inst.state_uses.begin());
+            inst.state_uses.erase(named);
+            for (auto& [use, value] : step.state_values) {
+                if (use == gone) step.undone.push_back(value);
+            }
+            std::erase_if(step.state_values, [&](const auto& entry) { return entry.first == gone; });
+            for (auto& [use, value] : step.state_values) use -= use > gone ? 1 : 0;
+            if (inst.uses.size() == 1) continue;
+            const auto y = inst.uses[1].vreg;
+            const auto held = std::ranges::find_if(inst.state_uses, [&](const auto& use) { return use.vreg.id == y.id; });
+            step.undo_with = static_cast<std::uint32_t>(held - inst.state_uses.begin());
+            if (held == inst.state_uses.end()) inst.state_uses.push_back({y, mir::Constraint::Any, 0, 0});
+        }
+    }
+}
+
 namespace {
 
 // Code::cost of one unit. Its blocks are in reverse postorder and its loops
@@ -5906,6 +6093,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
         for (const auto& unit : units) {
             auto lowered = lower(function, unit);
             fold_zero_fields(function, lowered);
+            undo_on_overflow(function, lowered);
             mir::Allocation allocation;
             try {
                 allocation = mir::allocate(lowered.function);
@@ -5921,7 +6109,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
                     "CheckKind", "CheckInit", "CheckIndex", "CheckGlobalInit", "TestKind", "LoadTag", "LoadField",
                     "LoadLength", "LoadData", "LoadStorage", "LoadElement", "LoadVersion", "LoadGlobal", "Select",
                     "StoreField", "StoreElement", "StoreGlobal", "Widen", "AllocObject", "Append", "Convert",
-                    "KernelLoad", "KernelAdd", "Canon", "Sqrt", "Abs", "RotateRight", "AndNot", "ResultWord", "TextEqual", "TextKernel",
+                    "KernelLoad", "KernelAdd", "Canon", "Sqrt", "Abs", "RotateRight", "AndNot", "ResultWord", "TextEqual", "PureKernel", "TextKernel",
                     "FastOp", "LoopBound", "HostReady", "FrameEnter", "FrameLeave", "TextRun", "RunByte"};
                 static_assert(std::size(kind_names) == static_cast<std::size_t>(Kind::RunByte) + 1,
                               "one name for every step kind");

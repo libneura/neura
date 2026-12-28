@@ -14,8 +14,10 @@
 #include "nvm/providers.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
+#include "nvm/tier3_frame_liveness.hpp"
 #include "nvm/trace.hpp"
 #include "nvm/trace_file.hpp"
+#include "nvr/names.hpp"
 
 #include <atomic>
 #include <cfenv>
@@ -1140,6 +1142,251 @@ NEURA_TEST(tier3, loops_around_requests_in_place_keep_their_references_over_coll
                           [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
         }
     }
+}
+
+// --- Frames while a request is made --------------------------------------------------
+
+// Under NEURA_TIER3_TEST_POISON_REQUESTS=1 the runs have overwritten slots.
+void check_poisoned([[maybe_unused]] const std::string& label) {
+#ifdef NEURA_TEST_FRAME_HOOKS
+    if (std::getenv("NEURA_TIER3_TEST_POISON_REQUESTS") == nullptr || !native_runs() || nvm::tier3::verify_enabled()) return;
+    check(nvm::tier3::poisoned_slots().exchange(0) != 0, label + ": slots are overwritten around requests");
+#endif
+}
+
+// How the run can read `slot` of `function` from `block` on before it writes
+// it: through every way on, or through every one but those of a kind.
+enum class Without { Nothing, Arguments, Answers, Errors, Both };
+
+bool read_later(const nvr::Function& function, std::uint32_t block, std::uint32_t slot, Without without) {
+    const auto reads = [&](const nvr::Value& value) { return value.kind == nvr::ValueKind::Slot && value.index == slot; };
+    std::vector<bool> seen(function.blocks.size());
+    std::vector<std::uint32_t> work{block};
+    while (!work.empty()) {
+        const auto at = work.back();
+        work.pop_back();
+        if (seen[at]) continue;
+        seen[at] = true;
+        if (std::ranges::any_of(function.blocks[at].inputs, reads)) return true;
+        for (const auto& exit : function.blocks[at].exits) {
+            const bool request = exit.kind == nvr::ExitKind::Host;
+            if (!(request && without == Without::Arguments) && std::ranges::any_of(exit.arguments, reads)) return true;
+            if (std::ranges::any_of(exit.assignments, [&](const auto& a) { return reads(a.value); })) return true;
+            if (std::ranges::any_of(exit.assignments, [&](const auto& a) { return a.slot == slot; })) continue;
+            if (request) {
+                if (slot != exit.result_slot && without != Without::Answers && without != Without::Both) work.push_back(exit.resume);
+                if (slot != exit.error_slot && without != Without::Errors && without != Without::Both) work.push_back(exit.error_resume);
+            } else if (exit.kind == nvr::ExitKind::Continue || exit.kind == nvr::ExitKind::State || exit.kind == nvr::ExitKind::Call) {
+                if (slot != exit.result_slot) work.push_back(exit.resume);
+            }
+        }
+    }
+    return false;
+}
+
+// frames.nra with one request whose error has a way of its own: it returns a
+// local that nothing else reads after the request. The library joins both ways
+// of a request again before the program sees its outcome, so compiled code has
+// no slot that only one of them reads.
+nvr::Image with_error_way(const Environment& environment) {
+    auto image = native_host(environment, true, "frames.nra", false);
+    // The shape of a block that selects nothing.
+    std::optional<nvr::Block> plain;
+    for (const auto& function : image.functions) {
+        for (const auto& block : function.blocks) {
+            if (block.inputs.empty() && block.exits.size() == 1 && !plain) plain = block;
+        }
+    }
+    check(plain.has_value(), "a block without inputs");
+    for (auto& function : image.functions) {
+        for (std::uint32_t b = 0; b < function.blocks.size(); ++b) {
+            if (function.blocks[b].exits.size() != 1 || function.blocks[b].exits[0].kind != nvr::ExitKind::Host) continue;
+            const auto exit = function.blocks[b].exits[0];
+            for (std::uint32_t slot = 0; slot < function.frame_types.size(); ++slot) {
+                const auto reads = [&](const nvr::Value& value) { return value.kind == nvr::ValueKind::Slot && value.index == slot; };
+                const bool computed_with = std::ranges::any_of(function.blocks, [&](const auto& block) {
+                    return std::ranges::any_of(block.inputs, reads);
+                });
+                if (function.frame_types[slot] != function.result_type || !function.more_results.empty() || !computed_with ||
+                    image.types[function.result_type].kind != Kind::Signed || slot == exit.result_slot ||
+                    read_later(function, b, slot, Without::Nothing)) {
+                    continue;
+                }
+                auto way = *plain;
+                nvr::Exit leave;
+                leave.kind = nvr::ExitKind::Return;
+                nvr::Value value;
+                value.kind = nvr::ValueKind::Slot;
+                value.type = function.result_type;
+                value.index = slot;
+                leave.arguments = {value};
+                way.exits = {leave};
+                function.blocks[b].exits[0].error_resume = static_cast<std::uint32_t>(function.blocks.size());
+                function.blocks.push_back(way);
+                return nvr::load(nvr::encode(image));
+            }
+        }
+    }
+    check(false, "a request over a local that nothing reads later");
+    return image;
+}
+
+// A request reads its arguments and nothing else of a frame, so a sparse run
+// leaves out every scalar that no way on from it reads
+// (tier3_frame_liveness.hpp). fixtures/native-host/frames.nra has a local for
+// each way on, and the runs end in every way a request can.
+NEURA_TEST(tier3, a_request_needs_only_the_slots_its_ways_on_read) {
+    std::atomic<bool> cancelled{false};
+    for (const std::string mode : {"paths", "caller", "visited", "error way"}) {
+        const bool own_way = mode == "error way";
+        Bench bench(own_way ? with_error_way(environment) : native_host(environment, true, "frames.nra"));
+        bench.arguments = {own_way ? "paths" : mode, "9"};
+        bench.warm();
+        bench.prepare = [&] { cancelled = false; };
+        const auto whole = bench.compare(mode);
+        const auto count = whole.requests.size();
+        check(count > 1, mode + " makes requests");
+        for (std::uint64_t steps = 1; steps <= whole.result.steps + 1; steps += 1 + steps / 40) {
+            bench.compare(mode + ", " + std::to_string(steps) + " steps",
+                          [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+        for (std::uint64_t cells = 1; cells <= whole.result.peak_heap_cells + 1; cells += 1 + cells / 20) {
+            bench.compare(mode + ", " + std::to_string(cells) + " cells",
+                          [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
+        }
+        bench.compare(mode + ", profiled", [](nvm::RunLimits& limits) { limits.profile = true; });
+        for (std::size_t at = 0; at < count; ++at) {
+            const auto label = mode + ", request " + std::to_string(at);
+            const auto replaced = [&](std::function<std::optional<HostCompletion>()> answer) {
+                bench.host.before = [&, answer = std::move(answer)](std::uint64_t request, const HostRequest&) {
+                    return request == at ? answer() : std::nullopt;
+                };
+            };
+            replaced([] { return HostCompletion::failed(word(7)); });
+            bench.compare(label + " fails");
+            replaced([] { return HostCompletion::ok(HostValue{0, {}, {word(1), word(1), word(1)}}); });
+            const auto refused = bench.compare(label + " has a refused answer");
+            check_equal(static_cast<int>(refused.result.trap.kind), static_cast<int>(nvm::TrapKind::InvalidCompletion),
+                        label + " traps");
+            replaced([&]() -> std::optional<HostCompletion> { cancelled = true; return std::nullopt; });
+            check_equal(bench.compare(label + " cancels", [&](nvm::RunLimits& limits) { limits.request_cancelled = &cancelled; }).error,
+                        std::string("request cancelled"), label + " stops the run");
+            replaced([]() -> std::optional<HostCompletion> { throw std::runtime_error("the service failed"); });
+            check_equal(bench.compare(label + " throws").error, std::string("the service failed"), label + " ends the run");
+        }
+        bench.host.before = {};
+        check_poisoned(mode);
+    }
+}
+
+// A callback runs over the frames that wait at the request, makes requests of
+// its own, and leaves those frames as they were.
+NEURA_TEST(tier3, a_callback_runs_over_frames_that_wait_at_a_request) {
+    auto image = native_host(environment, true, "frames.nra");
+    const auto names = nvr::decode_names(image);
+    check(names.has_value(), "the image has names");
+    const auto visited = static_cast<std::uint32_t>(
+        std::ranges::find_if(names->functions, [](const auto& name) { return name.ends_with(".visited"); }) - names->functions.begin());
+    check(visited < image.functions.size(), "the callback is a function of the image");
+    image.callbacks.push_back({"neura.test.visit", 1, visited});
+    image = nvr::load(nvr::encode(image));
+    for (const auto* mode : {"paths", "caller"}) {
+        Bench bench(image);
+        bench.arguments = {mode, "9"};
+        int depth = 0;
+        std::vector<std::uint64_t> results;
+        bench.prepare = [&] { depth = 0; results.clear(); };
+        bench.host.before = [&](std::uint64_t, const HostRequest& request) -> std::optional<HostCompletion> {
+            if (depth >= 2) return std::nullopt;
+            ++depth;
+            const auto result = request.callbacks->call("neura.test.visit", 1, {word(bench.host.requests.size())});
+            --depth;
+            results.push_back(result ? result->bits : ~std::uint64_t{0});
+            return std::nullopt;
+        };
+        bench.warm();
+        const auto compare = [&](const std::string& label, const Adjust& adjust = {}) {
+            const auto reference = bench.run(0, nullptr, false, adjust);
+            const auto expected = results;
+            check_same(bench.run(2, &bench.native, false, adjust), reference, label);
+            check(results == expected, label + ": the callbacks' results");
+            return reference;
+        };
+        const auto whole = compare(std::string(mode) + " with callbacks");
+        check(results.size() > 8, "requests call back");
+        for (std::uint64_t steps = 1; steps <= whole.result.steps + 1; steps += 1 + steps / 60) {
+            compare(std::string(mode) + " with callbacks, " + std::to_string(steps) + " steps",
+                    [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+        for (const std::uint64_t window : {1, 16, 64}) {
+            compare(std::string(mode) + " with callbacks, window " + std::to_string(window),
+                    [&](nvm::RunLimits& limits) { limits.soft_heap_window = window; });
+        }
+        check_poisoned(mode);
+    }
+}
+
+// The states of both images omit what no way on reads, and the verifier
+// refuses each kind of slot that one does read.
+NEURA_TEST(tier3, the_verifier_refuses_a_state_without_a_slot_read_after_a_request) {
+    if (!native_runs() || !nvm::tier3::passes_enabled() || nvm::tier3::verify_enabled()) return;
+    namespace t3 = nvm::tier3;
+    std::map<std::string, std::size_t> refused;
+    std::size_t omitted = 0;
+    for (const auto& image : {native_host(environment, true, "frames.nra"), with_error_way(environment)}) {
+        Bench bench(image);
+        bench.arguments = {"paths", "9"};
+        bench.warm();
+        for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+            const auto resolved = bench.native.program(function, std::uint64_t{1} << 40);
+            if (!resolved.region) continue;
+            const auto* code = bench.native.native_code(*resolved.region, t3::Variant::SparseFrames);
+            if (!code || !code->function_entry) continue;
+            const auto& ir = code->function_entry->ir;
+            const auto violations = t3::verify(image, ir);
+            check(violations.empty(), violations.empty() ? "" : violations.front());
+            std::vector<bool> seen(ir.states.size());
+            for (const auto& block : ir.blocks) {
+                for (const auto id : block.insts) {
+                    const auto s = ir.insts[id].state;
+                    // The other steps write a complete frame.
+                    if (s == t3::none || seen[s] || ir.states[s].caller != t3::none || !t3::detail::precommit_deopt(ir.insts[id])) {
+                        continue;
+                    }
+                    seen[s] = true;
+                    const auto& state = ir.states[s];
+                    const auto& body = image.functions[state.function];
+                    for (std::uint32_t slot = 0; slot < state.slots.size(); ++slot) {
+                        const auto needed = [&](Without without) { return read_later(body, state.block, slot, without); };
+                        if (state.slots[slot].kind == t3::StateSlot::Kind::Dead) {
+                            ++omitted;
+                            check(!needed(Without::Nothing), "slot " + std::to_string(slot) + " is omitted and read later");
+                            continue;
+                        }
+                        const auto kind = image.types[body.frame_types[slot]].kind;
+                        if ((kind != Kind::Bool && kind != Kind::Unsigned && kind != Kind::Signed) || !needed(Without::Nothing)) continue;
+                        const char* reader = !needed(Without::Arguments) ? "the request"
+                                           : !needed(Without::Answers)   ? "the answer's way on"
+                                           : !needed(Without::Errors)    ? "the error's way on"
+                                           : !needed(Without::Both)      ? "both ways on"
+                                                                         : "neither";
+                        ++refused[reader];
+                        auto dropped = ir;
+                        dropped.states[s].slots[slot] = {t3::StateSlot::Kind::Dead, 0};
+                        dropped.states[s].flags[slot] = {};
+                        const auto at = "V3: %" + std::to_string(id) + " ";
+                        check(std::ranges::any_of(t3::verify(image, dropped), [&](const std::string& violation) {
+                                  return violation.starts_with(at) && violation.ends_with("omits a scalar needed at its frame continuation");
+                              }), "slot " + std::to_string(slot) + ", read by " + reader);
+                    }
+                }
+            }
+        }
+    }
+    for (const auto* reader : {"the request", "the answer's way on", "the error's way on", "both ways on"}) {
+        check(refused[reader] != 0, std::string("a state has a slot read only by ") + reader);
+    }
+    check(omitted != 0, "a state omits a slot");
 }
 
 // --- Going on after a return, around requests ------------------------------------------------

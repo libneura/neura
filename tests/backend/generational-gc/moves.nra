@@ -1,0 +1,93 @@
+// Elements that move between long-lived lists, many of which are empty when a
+// major collection marks them: with generational collections each must stay.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let Main = module:program.Entry (
+    let Node = class (
+        export let next: Node? = nil;
+        export let bag: List<Node?> = new;
+        export let id: int = 0;
+    );
+
+    let make = func(id: int, depth: int) -> Node {
+        last node = new Node();
+        node.id = id;
+        if (depth > 0) {
+            node.next = make(id + 1, depth - 1);
+        }
+        return node;
+    };
+
+    let sum = func(node: Node?) -> int64 {
+        if (node == nil) {
+            return 0;
+        }
+        last here = node as Node;
+        let total = here.id as int64;
+        for (let i = 0; i < here.bag.length; i += 1) {
+            total += sum(here.bag[i]);
+        }
+        return total + sum(here.next);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last n = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let seed: int64 = result.value_or<int32>(int32s.parse(args[1]), 1) as int64;
+        last lists: List<List<Node?>> = new;
+        for (let i = 0; i < 40; i += 1) {
+            last one: List<Node?> = new;
+            lists.append(one);
+        }
+        last objects: List<Node?> = new;
+        for (let i = 0; i < 60; i += 1) {
+            objects.append(make(i, 0));
+        }
+        let checksum: int64 = 0;
+        for (let i = 0; i < n; i += 1) {
+            seed = (seed * 1103515245 + 12345) % 2147483648;
+            last r = (seed / 65536) as int;
+            last from = lists[r % 40];
+            last to = lists[(r / 40) % 40];
+            last what = (r / 1600) % 8;
+            if (what < 3 && from.length > 0) {
+                last taken = from[from.length - 1];
+                from.remove_at(from.length - 1);
+                to.append(taken);
+            } else if (what == 3) {
+                to.append(make(i % 1000, r % 4));
+            } else if (what == 4 && from.length > 0) {
+                last taken = from[from.length - 1];
+                from.remove_at(from.length - 1);
+                (objects[r % 60] as Node).bag.append(taken);
+            } else if (what == 5) {
+                last bag = (objects[r % 60] as Node).bag;
+                if (bag.length > 0) {
+                    last taken = bag[bag.length - 1];
+                    bag.remove_at(bag.length - 1);
+                    to.append(taken);
+                }
+            } else if (what == 6 && from.length > 3) {
+                checksum += sum(from[0]);
+                from.remove_at(0);
+            } else if (what == 7 && i % 16 == 0) {
+                objects[r % 60] = make(i % 1000, 0);
+                lists[(r / 40) % 40] = new List<Node?>();
+            }
+            last junk = make(i % 100, r % 3);
+            checksum += junk.id as int64;
+        }
+        for (let i = 0; i < 40; i += 1) {
+            for (let j = 0; j < lists[i].length; j += 1) {
+                checksum += sum(lists[i][j]);
+            }
+        }
+        for (let i = 0; i < 60; i += 1) {
+            checksum += sum(objects[i]);
+        }
+        console.println("moves {}", checksum);
+        return program.ExitCode.Ok;
+    };
+);

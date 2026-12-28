@@ -3,6 +3,7 @@
 #include "addressable.hpp"
 #include "nvr/image.hpp"
 #include "sweep_reclaimer.hpp"
+#include "util/huge_pages.hpp"
 
 #include <algorithm>
 #include <array>
@@ -298,6 +299,9 @@ public:
     // Whether freeing an old entry counts as a write (it does for the minor
     // collections that keep an exact old generation).
     void old_free_is_write(bool on) noexcept { old_free_is_write_ = on; }
+    // Whether old entries carry their marks from one collection to the next
+    // (an incremental major mark); check() allows marks only then.
+    void keeps_marks(bool on) noexcept { keeps_marks_ = on; }
     // Each logged object, in the order they were written, with its flag back.
     template <typename Visit>
     void take_old_log(Visit&& visit) {
@@ -2045,8 +2049,9 @@ public:
                                     (item->storage == item->declared || item->storage == ElementWidth::W8);
                 if (static_cast<unsigned>(item->kind) > static_cast<unsigned>(EntryKind::Bytes) || !widths ||
                     (item->flags & ~(marked_flag | inline_flag | region_flag | adopted_wide_flag |
-                                     published_storage_flag | gc_dirty_flag | old_gen_flag)) != 0 ||
-                    (item->flags & marked_flag) != 0) {
+                                     published_storage_flag | gc_dirty_flag | old_gen_flag | gc_scanned_flag)) != 0 ||
+                    ((item->flags & (marked_flag | gc_scanned_flag)) != 0 && !keeps_marks_) ||
+                    ((item->flags & gc_scanned_flag) != 0 && (item->flags & marked_flag) == 0)) {
                     return "the header of handle " + std::to_string(handle);
                 }
                 if ((item->flags & adopted_wide_flag) != 0 &&
@@ -2563,6 +2568,9 @@ private:
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
             if (pooled) {
                 auto* tls = detail::thread_cache<TlsGroupCache>();
+#ifdef NEURA_HEAP_FLAT_TABLE
+                for (; groups_.size() > small_groups; groups_.pop_back()) util::unmap_huge_page(groups_.back());
+#endif
                 for (auto* group : groups_) {
                     if (tls && tls->count < tls->groups.size()) tls->groups[tls->count++] = group;
                     else delete_group(group);
@@ -2858,6 +2866,8 @@ private:
         // one, an aligned chunk costs a mapping of its own and two page
         // faults for the allocator's words around it. WebAssembly's memory
         // is not provided on first touch, so a group there is one chunk.
+        // On Linux a heap that already has small_groups takes each further
+        // group as one large page (util::huge_page_threshold).
 #if defined(NEURA_WASM_RUNTIME)
         static constexpr std::size_t group_chunks = 1;
 #else
@@ -2869,7 +2879,23 @@ private:
         static void delete_group(unsigned char* group) noexcept {
             ::operator delete(group, std::align_val_t{chunk_bytes});
         }
+        static constexpr std::size_t small_groups =
+            (util::huge_page_threshold + group_chunks * chunk_bytes - 1) / (group_chunks * chunk_bytes);
         void add_group() {
+#ifdef NEURA_HEAP_FLAT_TABLE
+            if (groups_.size() >= small_groups) {
+                groups_.push_back(nullptr);
+                auto* page = static_cast<unsigned char*>(util::map_huge_page());
+                if (page == nullptr) {
+                    groups_.pop_back();
+                    throw std::bad_alloc();
+                }
+                groups_.back() = page;
+                group_next_ = page;
+                group_end_ = page + util::huge_page_bytes;
+                return;
+            }
+#endif
             ChunkReserve group;
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
             if (auto* tls = detail::thread_cache<TlsGroupCache>(); tls && tls->count != 0)
@@ -3654,6 +3680,7 @@ private:
     std::unique_ptr<Entry*[]> old_log_ = std::make_unique<Entry*[]>(old_log_capacity);
     OldWrites old_writes_{0, 0, old_log_.get(), old_log_.get() + old_log_capacity};
     bool old_free_is_write_ = true;
+    bool keeps_marks_ = false;
     TextCounters text_counters_{};
 #ifndef NEURA_WASM_RUNTIME
     std::unique_ptr<detail::SweepReclaimer> sweep_reclaimer_;

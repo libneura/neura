@@ -671,7 +671,7 @@ NEURA_TEST(tier3, inline_allocations_and_appends_leave_the_heap_the_reference_le
     }
 }
 
-// A program of tests/backend/tier3 whose empty arrays come from the heap: the
+// A program of tests/backend/tier3 whose arrays come from the heap: the
 // compiler gives an array to a storage region, but an image may allocate one
 // as it allocates a list.
 nvr::Image with_heap_arrays(const Environment& environment, const std::string& program) {
@@ -679,10 +679,9 @@ nvr::Image with_heap_arrays(const Environment& environment, const std::string& p
     for (auto& function : image.functions) {
         for (auto& block : function.blocks) {
             for (auto& exit : block.exits) {
-                if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::RegionCollection ||
-                    exit.arguments.size() != 1) continue;
+                if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::RegionCollection) continue;
                 exit.operation = nvr::StateOp::AllocateCollection;
-                exit.arguments.clear();
+                exit.arguments.erase(exit.arguments.begin());
             }
         }
     }
@@ -736,8 +735,42 @@ NEURA_TEST(tier3, inline_integer_texts_and_joins_leave_the_heap_the_reference_le
 // some and where the heap ends the run.
 NEURA_TEST(tier3, inline_empty_collections_of_aggregates_leave_the_heap_the_reference_leaves_word_for_word) {
     // 4,000 cells: the run ends after collections. 2,000: it runs out.
-    small_texts_leave_the_heap_of_tier_0(environment, "empty-aggregates.nra", 4000, 4000);
+    // The lists alone are fewer than 17,000: the arrays took the fast path.
+    small_texts_leave_the_heap_of_tier_0(environment, "empty-aggregates.nra", 4000, 17000);
     small_texts_leave_the_heap_of_tier_0(environment, "empty-aggregates.nra", 2000, 1000);
+}
+
+// And a list or array made with elements (tests/backend/tier3/literals.nra).
+NEURA_TEST(tier3, collections_made_with_elements_leave_the_heap_the_reference_leaves_word_for_word) {
+    // 50,000 cells: the run ends after collections. 20,000: it runs out.
+    small_texts_leave_the_heap_of_tier_0(environment, "literals.nra", 50000, 12000);
+    small_texts_leave_the_heap_of_tier_0(environment, "literals.nra", 20000, 1000);
+}
+
+// An element wider than the declared width makes the whole collection's
+// storage eight bytes wide: that one is the reference operation's.
+NEURA_TEST(tier3, a_collection_made_with_an_element_wider_than_its_width_is_the_references) {
+    for (const bool array : {false, true}) {
+        auto image = widening_image(array);
+        // The three uint8 elements are made twice, the second time with the
+        // uint16 value 300 for the last, which the program does not store
+        // to. The first time leaves free blocks of the narrow size.
+        auto& blocks = image.functions[1].blocks;
+        auto wide = blocks[0];
+        wide.exits[0].arguments[2] = {nvr::ValueKind::Constant, 4, 4};
+        blocks[0].exits[0].resume = static_cast<std::uint32_t>(blocks.size());
+        blocks.push_back(std::move(wide));
+        in_each_mode([&] {
+            const auto label = std::string(array ? "array" : "list") + ", " +
+                               (heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
+            nvm::TierCache cache(image, heap_options());
+            check_equal(same_as_tier_0(image, cache, label, {}).result.status, 300, label + ": the stored element reads back");
+            check(heap_after(image, heap_limits(2, &cache)) == heap_after(image, heap_limits(0)), label + ": the heap is tier 0's");
+            if (nvm::Heap::native_allocation() && nvm::tier_ceiling() >= 2) {
+                check(cache.statistics().native.fast_allocations > 0, label + ": the narrow one took the fast path");
+            }
+        });
+    }
 }
 
 // The handle an inline allocation takes is the last one the limit allows and
@@ -780,6 +813,37 @@ NEURA_TEST(tier3, inline_texts_stop_at_every_limit_of_handles_where_the_referenc
 
 NEURA_TEST(tier3, inline_empty_collections_of_aggregates_stop_at_every_limit_of_handles_where_the_reference_does) {
     stops_at_every_limit_of_handles(environment, "empty-aggregate-handles.nra");
+}
+
+NEURA_TEST(tier3, collections_made_with_elements_stop_at_every_limit_of_handles_where_the_reference_does) {
+    stops_at_every_limit_of_handles(environment, "literal-limits.nra");
+}
+
+// A limit of cells that falls inside a literal ends the run at the literal,
+// with none of it in the heap: a run of tests/backend/tier3/literal-limits.nra
+// ends at every number of cells with tier 0's trap and heap.
+NEURA_TEST(tier3, collections_made_with_elements_stop_at_every_limit_of_cells_where_the_reference_does) {
+    const auto image = with_heap_arrays(environment, "literal-limits.nra");
+    in_each_mode([&] {
+        const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
+        nvm::TierCache cache(image, heap_options());
+        const auto adjust = [](std::uint64_t cells) {
+            return [cells](nvm::RunLimits& limits) { limits.max_heap_cells = cells; };
+        };
+        // The first run, which no limit stops, makes the native programs.
+        same_as_tier_0(image, cache, mode + ": no limit", {}, adjust(std::uint64_t{1} << 26));
+        bool completed = false;
+        for (std::uint64_t cells = 1; !completed; ++cells) {
+            const auto label = mode + ", " + std::to_string(cells) + " cells";
+            completed = same_as_tier_0(image, cache, label, {}, adjust(cells)).result.completed;
+            const auto after = [&](nvm::RunLimits limits) {
+                adjust(cells)(limits);
+                return heap_after(image, limits);
+            };
+            check(after(heap_limits(2, &cache)) == after(heap_limits(0)), label + ": the heap is tier 0's");
+            check(cells < 2000, label + ": the program needs fewer cells");
+        }
+    });
 }
 
 // --- Copy loops ---------------------------------------------------------------------------

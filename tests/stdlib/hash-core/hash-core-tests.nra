@@ -411,4 +411,78 @@ let HashCoreTests = module (
         map.validate();
         test.assert_equal_string("{7: 7}", map.to_string());
     };
+
+    // The step of a walk comes from the high bits of the mixed hash. Here
+    // they are all zero, and the first three slots of the key are taken in
+    // a table of 16: the walk still goes on.
+    export let test_walk_with_the_smallest_step = func() -> void {
+        last key = 1272715252;
+        last map = hash_map.with_capacity<int, int>(8);
+        last set = hash_set.with_capacity<int>(8);
+        last numbers = int_map.with_capacity<int>(8);
+        for (let taken in [4, 5, 8]) {
+            map.set(taken, taken);
+            set.add(taken);
+            numbers.set(taken, taken);
+        }
+        for (let _ in 0 .. 2) {
+            test.assert(!map.contains_key(key));
+            test.assert(!set.contains(key));
+            test.assert(!numbers.contains_key(key));
+            map.set(key, 1);
+            test.assert(set.add(key));
+            numbers.set(key, 1);
+            map.validate();
+            set.validate();
+            numbers.validate();
+            test.assert_equal_int32(1, map.get_or(key, 0));
+            test.assert(set.contains(key));
+            test.assert_equal_int32(1, numbers.get_or(key, 0));
+            test.assert(map.delete(key));
+            test.assert(set.remove(key));
+            test.assert(numbers.delete(key));
+        }
+
+        last text = "37461";
+        last texts = string_map.with_capacity<int>(8);
+        for (let taken in ["k", "j", "f"]) {
+            texts.set(taken, 0);
+        }
+        for (let _ in 0 .. 2) {
+            test.assert(!texts.contains_key(text));
+            texts.set(text, 1);
+            texts.validate();
+            test.assert_equal_int32(1, texts.get_or(text, 0));
+            test.assert(texts.delete(text));
+        }
+    };
+
+    // An insertion takes the first removed slot that its search went past,
+    // also when a key and another removed slot follow. All keys share one
+    // hash, so the comparisons of a later search count the keys before it.
+    export let test_insertion_takes_the_first_removed_slot = func() -> void {
+        last calls = cells.of<int>(0);
+        last hash = func(key: int) -> uint32 => 5;
+        last same = new func(a: int, b: int) -> bool {
+            calls.value += 1;
+            return a == b;
+        };
+        last map = hash_map.with_keys_and_capacity<int, int>(hash, same, 8);
+        last set = hash_set.with_keys_and_capacity<int>(hash, same, 8);
+        for (let key in 0 .. 4) {
+            map.set(key, key);
+            set.add(key);
+        }
+        for (let key in [0, 2]) {
+            map.delete(key);
+            set.remove(key);
+        }
+        map.set(4, 4);
+        set.add(4);
+        calls.value = 0;
+        test.assert(map.contains_key(4));
+        test.assert_equal_int32(1, calls.value);
+        test.assert(set.contains(4));
+        test.assert_equal_int32(2, calls.value);
+    };
 );

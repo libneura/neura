@@ -10,6 +10,7 @@
 #include "nvm/driver.hpp"
 #include "nvm/heap.hpp"
 #include "nvm/kernel_call.hpp"
+#include "nvm/loop_program.hpp"
 #include "nvm/parallel_item.hpp"
 #include "nvm/mutator_rendezvous.hpp"
 #include "nvm/parallel_frame_stack.hpp"
@@ -424,6 +425,11 @@ struct ParallelScheduler::Impl {
         const jit::Program* native = nullptr;
         std::uint64_t threshold = 0;
         std::uint32_t retry = 0;
+        // What the cache keeps of the loop, its program once one is seen
+        // there, and the blocks not yet counted there.
+        TierCache::LoopRecord* record = nullptr;
+        const tier3::LoopProgram* program = nullptr;
+        std::uint64_t blocks = 0;
     };
 
     struct PathSlot {
@@ -441,6 +447,8 @@ struct ParallelScheduler::Impl {
         std::vector<ChannelContinuation::Step> sample;
         std::array<LoopPlan, 64> loops{};
         std::vector<std::uint8_t> flags;
+        tier3::LoopRunner loop_runner;
+        std::uint64_t loop_program_blocks = 0;
         std::array<BlockPlan, 256> plans{};
         std::vector<std::uint64_t> arguments;
         std::uint64_t pending_steps = 0;
@@ -577,6 +585,7 @@ struct ParallelScheduler::Impl {
                 const auto available = jit::availability(jit::combine(limits_.jit, jit::environment_mode()));
                 if (!available.error.empty()) throw std::invalid_argument(available.error);
                 native_loops_ = available.enabled;
+                loop_programs_ = native_loops_ && tier_cache_->loop_programs();
             }
         }
 
@@ -913,8 +922,12 @@ struct ParallelScheduler::Impl {
                 plan.region = result.region;
                 plan.native = nullptr;
                 plan.retry = 0;
+                plan.record = nullptr;
+                plan.program = nullptr;
+                plan.blocks = 0;
                 if (plan.region && !plan.region->program) {
                     plan.native = tier_cache_->native(*plan.region);
+                    if (plan.native && loop_programs_) plan.record = &tier_cache_->loop_record(*plan.region);
                 }
             }
         }
@@ -943,6 +956,7 @@ struct ParallelScheduler::Impl {
         ctx.registers = regs.data();
         ctx.initialized = init.data();
         ctx.region = &region;
+        ctx.next_block = b;
         ctx.lift = jit::evaluate_helper;
         // A loop may reach a state exit (e.g. reading a field after
         // the last iteration). Leave *before* that block commits.
@@ -963,6 +977,26 @@ struct ParallelScheduler::Impl {
         std::uint64_t done = 0;
         const auto target = turns * ctx.allowance;
         const auto attempts = turns > 1 ? turns + 1 : 1;
+        if (plan.record && !plan.program) {
+            // Counted together now and then: every worker writes the count.
+            const auto after = tier_cache_->loop_program_after() * region.blocks.size();
+            if (plan.blocks >= std::min<std::uint64_t>(after, 4096)) {
+                const auto total = plan.record->blocks.fetch_add(plan.blocks, std::memory_order_relaxed) + plan.blocks;
+                plan.blocks = 0;
+                if (total >= after) tier_cache_->build_loop_program(region, *plan.record);
+            }
+            // Settled is stored after the program.
+            const bool settled = plan.record->settled.load(std::memory_order_acquire);
+            plan.program = plan.record->program.load(std::memory_order_acquire);
+            if (settled && !plan.program) plan.record = nullptr;
+        }
+        if (plan.program) {
+            const auto ran = run_loop_program(scratch, fs, *plan.program, region, target, attempts);
+            done = ran.steps;
+            // The region's code goes on where the program stopped for want of
+            // room: it ends a batch on the block the turn ends at.
+            if (done && !ran.region) return {&region, done, ran.next};
+        }
         for (unsigned turn = 0; turn < attempts && done < target; ++turn) {
             // A budget checkpoint can leave a short remainder on each
             // invocation. Finish that tail in private scratch too if it
@@ -978,6 +1012,7 @@ struct ParallelScheduler::Impl {
             if (limits_.interrupted() || !ctx.done || ctx.next_block != b || ctx.outcome != static_cast<unsigned>(jit::Outcome::Budget) ||
                 gc_requests_.load(std::memory_order_relaxed) || finished_run()) break;
         }
+        plan.blocks += done;
         if (!done) {
             if (ctx.outcome == static_cast<std::uint32_t>(jit::Outcome::StateTraps) ||
                 ctx.outcome == static_cast<std::uint32_t>(jit::Outcome::References))
@@ -987,6 +1022,43 @@ struct ParallelScheduler::Impl {
             return {};
         }
         return {&region, done, ctx.next_block};
+    }
+
+    // The sections of a batch in the loop's program (loop_program.hpp), on a
+    // copy of the frame, whose slots then go to the region's registers. The
+    // result names the region when its code may go on from there.
+    PreparedLoop run_loop_program(WorkerScratch& scratch, const ParallelFrameStack& fs,
+                                  const tier3::LoopProgram& program, const tier2::Region& region,
+                                  std::uint64_t target, unsigned attempts) {
+        auto& runner = scratch.loop_runner;
+        const auto count = fs.current().slot_count;
+        const auto entry = fs.current().current_block;
+        runner.size(count);
+        for (std::uint32_t s = 0; s < count; ++s) {
+            runner.flags()[s] = fs.is_initialized(s);
+            runner.slots()[s] = runner.flags()[s] ? fs.read_slot(s) : 0;
+        }
+        std::uint64_t done = 0;
+        auto next = entry;
+        bool more = true;
+        for (unsigned turn = 0; more && turn < attempts && done < target; ++turn) {
+            // A section can end at a loop inside this one: go on from there.
+            const auto* part = program.at(next);
+            if (!part || !runner.admits(program, *part)) break;
+            const auto section = runner.run(program, *part, const_values_.data(), std::min<std::uint64_t>(1024, target - done));
+            done += section.blocks;
+            next = section.next;
+            more = section.budget && !limits_.interrupted() && !gc_requests_.load(std::memory_order_relaxed) &&
+                   !finished_run();
+            if (!section.blocks) break;
+        }
+        if (!done) return {};
+        for (std::size_t r = 0; r < region.slots.size(); ++r) {
+            scratch.flags[r] = runner.flags()[region.slots[r]];
+            scratch.registers[r] = runner.slots()[region.slots[r]];
+        }
+        scratch.loop_program_blocks += done;
+        return {more && next == entry ? &region : nullptr, done, next};
     }
 
     std::uint64_t commit_loop(std::size_t worker_id, ParallelTask& task, const PreparedLoop& prepared) {
@@ -5726,6 +5798,11 @@ struct ParallelScheduler::Impl {
         }
 
         for (std::size_t w = 0; w < worker_count_; ++w) flush_step_metrics(w);
+        if (tier_cache_) {
+            std::uint64_t blocks = 0;
+            for (const auto& scratch : worker_scratches_) blocks += scratch.loop_program_blocks;
+            tier_cache_->note_loop_program_blocks(blocks);
+        }
 
         // Traps and process.exit can leave live or parked tasks behind.
         // Remove this run's remaining contribution from shared server gauges.
@@ -5893,6 +5970,7 @@ struct ParallelScheduler::Impl {
     std::unique_ptr<TierCache> owned_tier_cache_;
     TierCache* tier_cache_ = nullptr;
     bool native_loops_ = false;
+    bool loop_programs_ = false;
 
     ParallelTraceRecorder* recorder_ = nullptr;
     ParallelTraceReplayer* replayer_ = nullptr;

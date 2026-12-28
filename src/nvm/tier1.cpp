@@ -3,6 +3,7 @@
 
 #ifndef NEURA_WASM_RUNTIME
 #include "tier3.hpp"
+#include "loop_program.hpp"
 #include "jit/tier3_native.hpp"
 #endif
 
@@ -144,6 +145,13 @@ std::string describe(const TierStatistics& s) {
                "; steps in programs " + std::to_string(r.program_steps) + "\n";
         for (const auto& [reason, count] : s.program_rejections) {
             out += "tier: no program " + std::to_string(count) + ": " + reason + "\n";
+        }
+    }
+    if (s.loop_programs != 0 || !s.loop_program_refusals.empty()) {
+        out += "tier: loop programs " + std::to_string(s.loop_programs) + " (" + std::to_string(s.loop_program_bytes) +
+               " bytes of code); blocks computed in them " + std::to_string(s.loop_program_blocks) + "\n";
+        for (const auto& [reason, count] : s.loop_program_refusals) {
+            out += "tier: no loop program " + std::to_string(count) + ": " + reason + "\n";
         }
     }
     if (!s.native_mode.empty()) {
@@ -454,6 +462,7 @@ TierCache::TierCache(const nvr::Image& image, TierOptions options, lift::HintTab
         options_.search_budget = std::chrono::milliseconds(60'000);
         options_.region_after = 1;
         options_.native_after = tier3_after() != 0 ? tier3_after() : 1;
+        options_.loop_program_after = options_.native_after;
     }
 #endif
     first_entry_.reserve(image.functions.size());

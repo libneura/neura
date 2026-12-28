@@ -660,6 +660,7 @@ private:
         // of the code that selects among its exits.
         std::map<std::uint32_t, std::uint32_t> label_block;
         for (std::uint32_t image_block = 0; image_block < region_.block_labels.size(); ++image_block) {
+            if (region_.block_labels[image_block] == none) continue;  // form_loop
             label_block.emplace(region_.block_labels[image_block], image_block);
         }
         for (std::uint32_t b = entry_count; b < f_->blocks.size(); ++b) {
@@ -2774,9 +2775,8 @@ static std::vector<std::uint32_t> osr_candidate_entries(const Function& f) {
     return entries;
 }
 
-static std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Function original,
-                                                 std::uint32_t index, bool verify,
-                                                 std::span<const LoopSite> checked_loops) {
+std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Function original, std::uint32_t index, bool verify,
+                                          std::span<const LoopSite> checked_loops) {
     auto entry = std::make_unique<Program>();
     auto& ir = entry->ir;
     const auto selected = original.entries[index];

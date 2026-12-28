@@ -29,9 +29,11 @@ namespace neura::nvm {
 
 namespace tier2 {
 struct Region;
+struct BlockForm;
 }
 namespace tier3 {
 struct Program;
+struct LoopProgram;
 struct WaitingGraphs;
 struct DispatchRecord;
 struct LoopSite;
@@ -139,6 +141,10 @@ struct TierOptions {
     enum class Tier3 : std::uint8_t { Environment, Off, Interp, Native };
     Tier3 tier3 = Tier3::Environment;
     std::uint32_t native_after = 1000;
+    // The parallel scheduler's loop programs: the blocks computed in a loop's
+    // region, by every worker and run of the cache, before the loop gets one,
+    // for each block of the loop: a larger one takes longer to compile.
+    std::uint64_t loop_program_after = 1000000;
     // The most IR instructions the specialized loop graphs of a cache may
     // hold while they wait for their machine code (tier3::WaitingGraphs):
     // about 256 bytes each.
@@ -344,6 +350,12 @@ struct TierStatistics {
     // The counted loops of those programs that got a bound in place of their
     // head's Budget (TierOptions::loop_bounds).
     std::uint64_t native_loop_bounds = 0;
+    // The parallel scheduler's loop programs, the bytes of their code, the
+    // blocks computed in them, and why other loops kept their region.
+    std::uint64_t loop_programs = 0;
+    std::uint64_t loop_program_bytes = 0;
+    std::uint64_t loop_program_blocks = 0;
+    std::map<std::string, std::uint64_t> loop_program_refusals;
 };
 
 class CompileObserver;
@@ -542,6 +554,26 @@ public:
     // runs on the interpreter). Published code is immutable and lives as
     // long as the cache.
     const jit::Program* native(const tier2::Region& region);
+    // What the runs of this cache know of the loop of one region: the blocks
+    // they computed in it, and its loop program (tier3::LoopProgram), null
+    // until it is built and for good when `settled` says so without one.
+    // Lives as long as the cache; published programs are immutable.
+    struct LoopRecord {
+        std::atomic<std::uint64_t> blocks{0};
+        std::atomic<const tier3::LoopProgram*> program{nullptr};
+        std::atomic<bool> settled{false};
+        std::atomic<bool> claimed{false};
+        std::unique_ptr<tier3::LoopProgram> owned;
+    };
+    LoopRecord& loop_record(const tier2::Region& region);
+    // Builds the loop program, unless another worker does or did.
+    void build_loop_program(const tier2::Region& region, LoopRecord& record);
+    // The blocks a finished run computed in loop programs.
+    void note_loop_program_blocks(std::uint64_t blocks);
+    // Whether loops get programs, and after how many blocks in the region for
+    // each block it has.
+    bool loop_programs() const { return native_enabled() && machine_code_; }
+    std::uint64_t loop_program_after() const { return options_.loop_program_after; }
     // Records the native-code mode of a run at tier 2, for the statistics.
     void note_jit(jit::Mode mode, const jit::Availability& availability);
 
@@ -576,6 +608,7 @@ private:
     using Key = std::pair<std::uint32_t, std::string>;
 
     Entry& entry(std::uint32_t function, std::uint32_t block);
+    tier2::BlockForm block_form(std::uint32_t function, std::uint32_t block);
     const Entry& entry(std::uint32_t function, std::uint32_t block) const;
     Resolution resolve_now(std::uint32_t function, std::uint32_t block, std::uint64_t runs);
 
@@ -676,6 +709,7 @@ private:
 #ifndef NEURA_WASM_RUNTIME
     // Native code by region; null where compilation failed.
     std::map<const tier2::Region*, std::unique_ptr<jit::Program>> native_;
+    std::map<const tier2::Region*, LoopRecord> loop_programs_;
     // Tier 3, by program number: arrivals at its checkpoints, and its state:
     // null (not tried), `forming`, `failed`, or the published program.
     std::unique_ptr<std::atomic<std::uint64_t>[]> native_arrivals_;

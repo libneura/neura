@@ -372,6 +372,7 @@ set(neura_nvm_common_sources
     src/nvm/tier1.cpp
     src/nvm/block_plan.cpp
     src/nvm/tier2.cpp
+    src/nvm/loop_program.cpp
     src/nvm/tier3_build.cpp
     src/nvm/tier3_float.cpp
     src/nvm/tier3_inline.cpp
@@ -4508,6 +4509,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         tests/backend/tier3_pass_tests.cpp
         tests/backend/tier3_return_tests.cpp
         tests/backend/tier3_task_tests.cpp
+        tests/backend/loop_program_tests.cpp
         tests/backend/vm_tests.cpp
         tests/jit/jit_tests.cpp
         tests/jit/tier3_native_tests.cpp
@@ -4638,6 +4640,9 @@ if(BUILD_TESTING AND NEURA_SDK)
     # Native programs beside a task scheduler (docs/runtime/NVM.md, "Tier 3 with tasks").
     add_test(NAME backend-tier3-tasks COMMAND neura_backend_tests tier3_tasks "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(backend-tier3-tasks PROPERTIES TIMEOUT 900)
+    # The parallel scheduler's loop programs (docs/runtime/NVM.md, "Parallel execution").
+    add_test(NAME backend-loop-programs COMMAND neura_backend_tests loop_programs "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(backend-loop-programs PROPERTIES TIMEOUT 600)
     add_test(NAME backend-tier2-portable-fallback COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/check-tier2-fallback.py" "$<TARGET_FILE:neura>")
     set_tests_properties(backend-tier2-portable-fallback PROPERTIES TIMEOUT 120)

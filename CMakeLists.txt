@@ -4580,7 +4580,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         set_tests_properties(gpu-device gpu-cli PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu TIMEOUT 1800)
     endif()
 
-    set(backend_suites circuits floats format vm heap reuse host nir boundary conversion generics layered fleet placement concurrency tier tier3 jit)
+    set(backend_suites circuits floats format vm heap reuse host nir boundary conversion generics layered fleet placement concurrency tier jit)
     if(WIN32)
         # tests/backend/host_tests.cpp drives the host with POSIX sockets,
         # processes and files and holds no case on Windows; see "Tests that
@@ -4613,11 +4613,35 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME nir-absent-reference-forges COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/absent-reference-forges.py" "$<TARGET_FILE:neura>"
         "$<TARGET_FILE:neura_backend_tests>" "${CMAKE_CURRENT_SOURCE_DIR}")
-    # The sanitizer jobs raise it: backend-tier3 took 5,419 s of its 9,000 there (Tier 2 run 46275845565)
-    # and reached the limit when it shared a shard with pointer-qualification (run 46302333378).
+    # Suites in parts: a long suite outgrows its time limit, and AddressSanitizer keeps the call stack of every
+    # allocation until a process ends, so it outgrows the sanitizer jobs' runners too. `name` becomes the entries
+    # name-1 to name-<parts>, and each test of the suite is in exactly one of them. backend-<suite>-parts checks that.
+    # Without --part the program runs the suite whole.
+    function(neura_divide_suite name suite parts)
+        foreach(part RANGE 1 ${parts})
+            add_test(NAME ${name}-${part} COMMAND neura_backend_tests ${suite}
+                "${CMAKE_CURRENT_SOURCE_DIR}" --part=${part}/${parts})
+            if(ARGN)
+                set_tests_properties(${name}-${part} PROPERTIES ${ARGN})
+            endif()
+        endforeach()
+    endfunction()
+    function(neura_check_parts suite parts)
+        set(arguments)
+        foreach(part RANGE 1 ${parts})
+            list(APPEND arguments --part=${part}/${parts})
+        endforeach()
+        add_test(NAME backend-${suite}-parts COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/tooling/suite-parts.py" "$<TARGET_FILE:neura_backend_tests>"
+            "${CMAKE_CURRENT_SOURCE_DIR}" ${suite} ${arguments})
+    endfunction()
+    # The sanitizer jobs raise the limit, which is the one the whole suite had: it took 5,419 s there as one
+    # entry (Tier 2 run 46275845565).
     set(NEURA_BACKEND_TIER3_TEST_TIMEOUT 1500 CACHE STRING
-        "Time limit in seconds of the backend-tier3 test, before NEURA_TEST_TIMEOUT_SCALE")
-    set_tests_properties(backend-tier3 PROPERTIES TIMEOUT "${NEURA_BACKEND_TIER3_TEST_TIMEOUT}")
+        "Time limit in seconds of each part of the tier3 suite, before NEURA_TEST_TIMEOUT_SCALE")
+    set(tier3_parts 12)
+    neura_divide_suite(backend-tier3 tier3 ${tier3_parts} TIMEOUT "${NEURA_BACKEND_TIER3_TEST_TIMEOUT}")
+    neura_check_parts(tier3 ${tier3_parts})
     # The sanitizer jobs raise them. Under ThreadSanitizer backend-fleet and backend-placement took 2,976 s and
     # 3,872 s of their 9,000 in Tier 2 run 46932915132; in run 47451310522 backend-fleet took 7,460 s and
     # backend-placement reached the limit, and under the address sanitizer backend-placement took 8,369 s. Both
@@ -5509,7 +5533,8 @@ if(BUILD_TESTING)
     # The longest tests start first under ctest --parallel, so they overlap
     # the many short ones instead of running alone at the end. The costs are
     # their seconds on the x86_64 Linux CI runner (release trial 16); a
-    # split area's parts share its cost by their step counts, and the three
+    # split area's parts share its cost by their step counts, those of the
+    # tier3 suite by the times of their tests in a Release build, and the three
     # parts of the former stdlib-crypto-pqc-slh-dsa-sign-shake-small by
     # SHAKE-128s's measured share of its steps and an estimate for the others.
     # pointer-qualification to backend-heap-semantic-limit are the long tests
@@ -5522,7 +5547,9 @@ if(BUILD_TESTING)
         decompiler-behavior-trace-replay 290 decompiler-behavior-scalar-equivalence 112
         stdlib-crypto-asymmetric-rsa 150 stdlib-crypto-asymmetric-ecdsa 130 stdlib-crypto-asymmetric-hpke-p 110
         stdlib-crypto-asymmetric 70 app-ui-reconcile 450 stdlib-character-names 230 stdlib-character-exhaustive 160
-        backend-tier3 380
+        backend-tier3-1 27 backend-tier3-2 28 backend-tier3-3 21 backend-tier3-4 49 backend-tier3-5 9
+        backend-tier3-6 30 backend-tier3-7 57 backend-tier3-8 43 backend-tier3-9 37 backend-tier3-10 11
+        backend-tier3-11 44 backend-tier3-12 22
         pointer-qualification 100 backend-heap-atomic-pointer 45 backend-concurrency 44
         backend-heap-soft-window 43 concurrency-tiers-monitors 41
         backend-heap-semantic-limit 30

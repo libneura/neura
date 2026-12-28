@@ -487,7 +487,7 @@ Each gap has a number, a kind (**bug**, **missing test**, **missing check**, **a
      - `pointer-qualification` and `pointer-unused-import`;
      - `service-isolation` and `backend-concurrency`.
 
-     That is about 20 minutes of build and 895 s of tests one at a time, about 35 minutes. `backend-tier3` (5,373 s) and `program-fuzz` (3,878 s) stay in the six shards. The VMClock shim entries, which `8f65acea` drops from sanitized builds, are not in it. The maintainer makes the job required after its first green run.
+     That is about 20 minutes of build and 895 s of tests one at a time, about 35 minutes. `backend-tier3` (5,373 s; its suite is `backend-tier3-1` to `backend-tier3-12` now, and `backend-tier3` in this document means all of them) and `program-fuzz` (3,878 s) stay in the six shards. The VMClock shim entries, which `8f65acea` drops from sanitized builds, are not in it. The maintainer makes the job required after its first green run.
 8. **No ThreadSanitizer run, and no audit of shared C++ state across threads.**
    - *Kind:* argued only.
    - *Location:*

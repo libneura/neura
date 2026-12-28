@@ -207,6 +207,14 @@
         request_ahead_at_ = steps_;
         return true;
     }
+
+    // The step at which native code owes the next reading of a request's clock:
+    // tier 0's, or an interval after a reading that came on top of those.
+    std::uint64_t request_due_at() const {
+        if (!request_read_ahead_) return request_check_at_;
+        const auto ahead = request_ahead_at_ + std::min<std::uint64_t>(tier3::clock_interval, UINT64_MAX - request_ahead_at_);
+        return std::max(request_check_at_, ahead);
+    }
 #endif
 
     // Runs regions from the current block while there are any, at most
@@ -687,7 +695,11 @@
                 const auto charged = used - initial_steps;
                 const bool allowed = charged <= allowance && allowance - charged >= checkpoint.steps;
 #else
-                const bool allowed = allowance - blocks >= checkpoint.steps;
+                // The allowance counts blocks; a request's clock is due by
+                // steps, those that a kernel charged included.
+                const bool allowed = allowance - blocks >= checkpoint.steps &&
+                                     (!limits_.request_cancelled ||
+                                      request_check_at_ - std::min(used, request_check_at_) >= checkpoint.steps);
 #endif
                 const bool polls_fit = !scheduler_ || checkpoint.polls == 0 ||
                                        scheduler_->polls + checkpoint.polls < limits_.task_quantum;

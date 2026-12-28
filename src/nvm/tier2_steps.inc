@@ -181,9 +181,12 @@
     // with time left goes on: past its deadline, or cancelled, it stops at
     // the step it would have stopped at without this. False also when the
     // clock was read at this step already, so another limit is the nearer.
-    bool clock_read_early() {
+    bool clock_read_early() { return clock_read_early(steps_); }
+
+    // With the next read due an interval after step `from`.
+    bool clock_read_early(std::uint64_t from) {
         if (!limits_.request_cancelled || limits_.interrupted()) return false;
-        const auto next = steps_ + std::min<std::uint64_t>(tier3::clock_interval, UINT64_MAX - steps_);
+        const auto next = from + std::min<std::uint64_t>(tier3::clock_interval, UINT64_MAX - from);
         if (next <= request_check_at_) return false;
         if (request_now() >= limits_.request_deadline) return false;
         request_check_at_ = next;

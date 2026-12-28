@@ -668,6 +668,13 @@ public:
         return list(ref).array.head.storage == ElementWidth::W1;
     }
 
+    // A byte of a text or of a list whose bytes are packed. The caller checks
+    // the bounds.
+    std::uint8_t byte_at(Ref source, std::size_t index) const {
+        return kind(source) == EntryKind::List ? list(source).array.data[index]
+                                               : static_cast<std::uint8_t>(text(source)[index]);
+    }
+
     // The caller checks list storage widths and bounds in the source list
     // or text.
     // The first byte was read by the circuit; the remaining bytes are read

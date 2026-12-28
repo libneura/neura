@@ -2,9 +2,10 @@
 // they run on does (docs/runtime/NVM.md, "Recursive calls"): two functions
 // that call each other, a method, a function value, calls that allocate on the
 // way back, a loop in each call, a call with many values live across it, a
-// read-only recursion, a trap on the way back and an overflow that only the
-// innermost call meets, from the fourth round on. The first argument picks the case, the second the
-// depth, the third the rounds.
+// read-only recursion, a trap on the way back, an overflow that only the
+// innermost call meets, from the fourth round on, large frames of which some
+// call a chain of small ones on the way back, and floating-point arguments. The first argument picks the
+// case, the second the depth, the third the rounds.
 // tests/backend/tier3_return_tests.cpp runs it at every tier.
 import Std.Core.Int32 as int32s;
 import Std.Core.Result as result;
@@ -101,6 +102,26 @@ let DeepCalls = module:program.Entry (
         return (below + a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p) & 1048575;
     };
 
+    // Small functions that call each other, which one activation can hold at
+    // once: its frames are more than itself.
+    let small_1 = func(a: int64, b: int64) -> int64 => (a ^ b) + b & 1048575;
+    let small_2 = func(a: int64, b: int64) -> int64 => small_1(a + 1, b) + b & 1048575;
+    let small_3 = func(a: int64, b: int64) -> int64 => small_2(a + 1, b) + b & 1048575;
+    let small_4 = func(a: int64, b: int64) -> int64 => small_3(a + 1, b) + b & 1048575;
+    let small_5 = func(a: int64, b: int64) -> int64 => small_4(a + 1, b) + b & 1048575;
+    let small_6 = func(a: int64, b: int64) -> int64 => small_5(a + 1, b) + b & 1048575;
+    let small_7 = func(a: int64, b: int64) -> int64 => small_6(a + 1, b) + b & 1048575;
+    let small_8 = func(a: int64, b: int64) -> int64 => small_7(a + 1, b) + b & 1048575;
+
+    let nested = func(depth: int32, a: int64) -> int64 {
+        if (depth == 0) {
+            return small_8(a, 5);
+        }
+        let x = small_8(a, depth as int64);
+        let y = nested(depth - 1, x);
+        return small_8(y, a) + nested(0, y) & 1048575;
+    };
+
     let accumulate = func(depth: int32, term: int64) -> int64 {
         if (depth <= 0) {
             return term;
@@ -122,6 +143,34 @@ let DeepCalls = module:program.Entry (
             return by * 2147483;
         }
         return grow(depth - 1, by) % 1009 + 1;
+    };
+
+    let real = func(depth: int32, by: float64, a: int64, b: float64) -> float64 {
+        if (depth == 0) {
+            return by + b;
+        }
+        // Every sum is exact, so a wrong argument at any depth shows.
+        let c = by + 1.0;
+        let d = b - 0.25;
+        return real(depth - 1, c, a + 1, d) + by * 3.0 + b + c + d + (a as float64);
+    };
+
+    // On the way back every 2,048th call starts a chain of smaller ones, which
+    // goes deeper than any before it: by `more` frames than this one, and two
+    // for each such call.
+    let sway = func(depth: int32, by: int64, a: int64, b: int64, more: int32) -> int64 {
+        if (depth == 0) {
+            return by;
+        }
+        let c = a + b;
+        let d = b + c;
+        let e = c + d;
+        let f = d + e;
+        let below = sway(depth - 1, by + 1, b & 1023, a + 1, more);
+        if (depth % 2048 == 0) {
+            below = below + left(depth + depth / 1024 + more, a);
+        }
+        return (below + c + d + e + f) & 1048575;
     };
 
     export let main = func(args: string[]) -> program.ExitCode {
@@ -152,6 +201,12 @@ let DeepCalls = module:program.Entry (
                 total = total + wide(depth, i as int64);
             } else if (kind == "read") {
                 total = total + accumulate(depth, i as int64);
+            } else if (kind == "nested") {
+                total = total + nested(depth, i as int64);
+            } else if (kind == "real") {
+                total = total + (real(depth, i as float64, 1, 2.5) as int64);
+            } else if (kind == "sway") {
+                total = total + sway(depth, i as int64, 1, 2, 300 + i * 8);
             } else if (kind == "fall") {
                 total = total + (fall(items, depth) as int64);
             } else {

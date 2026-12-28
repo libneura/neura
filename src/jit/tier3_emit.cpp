@@ -124,6 +124,7 @@ x64::Label trampoline(Assembler& a) {
     a.mov(S64, counter, Mem::at(context, off::C));
     a.mov(S64, frame, Mem::at(context, off::slots));
     a.mov(S64, scratch, Mem::at(context, off::program));
+    a.mov(S64, Mem::at(context, off::native_base), x64::rsp);
     a.call(Rm(x64::rsi));
     a.mov(S32, Mem::at(context, off::outcome), x64::rcx);
     a.alu(Alu::add, S64, x64::rsp, Imm32{8});
@@ -237,6 +238,9 @@ public:
 #endif
         if (probe_) need += 8 * f_.slot_count;
         if (need % 16 != 8) need += 8;
+        if (std::ranges::any_of(l_.steps, [](const auto& s) { return s.kind == Kind::Call; })) {
+            need = std::max(need, t3::activation_bytes - 8);
+        }
         if (need + 8 > max_frame_bytes) throw EmitError("a stack frame over 2 KiB");
         frame_bytes_ = static_cast<std::uint32_t>(need);
 
@@ -501,25 +505,20 @@ private:
             step.imm * t3::cell_offsets::size + t3::cell_offsets::entry)));
         a_.jcc(Cond::ne, fallback);
         // What the machine stack holds above the chain's floor, in frames of
-        // the probe rounded up to a power of two.
-        a_.mov(S64, x64::r8, Mem::at(context, off::native_frames));
+        // the probe rounded up to a power of two, and what the frame limit
+        // leaves (t3::Context::call_floor).
         a_.mov(S64, x64::rax, x64::rsp);
         a_.alu(Alu::sub, S64, x64::rax, Mem::at(context, off::stack_floor));
         a_.jcc(Cond::be, fallback);
         a_.shift(Shift::shr, S64, x64::rax, Imm8{static_cast<std::uint8_t>(std::bit_width(probe_bytes_ + 7))});
         a_.jcc(Cond::e, fallback);
-        a_.mov(S64, x64::rcx, Mem::at(context, off::frames));
-        a_.alu(Alu::add, S64, x64::r8, Mem::at(x64::rcx, frame_off::size));
-        a_.mov(S64, x64::rdx, Mem::at(context, off::max_frames));
-        a_.alu(Alu::sub, S64, x64::rdx, x64::r8);
+        a_.mov(S64, x64::rdx, x64::rsp);
+        a_.alu(Alu::sub, S64, x64::rdx, Mem::at(context, off::call_floor));
         a_.jcc(Cond::be, fallback);
+        a_.shift(Shift::shr, S64, x64::rdx, Imm8{std::countr_zero(t3::activation_bytes)});
+        a_.jcc(Cond::e, fallback);
         a_.alu(Alu::cmp, S64, x64::rax, x64::rdx);
         a_.cmov(Cond::a, S64, x64::rax, x64::rdx);
-        if (f_.max_inline_depth != 0) {
-            // The deepest activation has room for its inlined frames too.
-            a_.alu(Alu::sub, S64, x64::rax, imm32(f_.max_inline_depth));
-            a_.jcc(Cond::be, fallback);
-        }
         a_.movq(x64::xmm10, frame);
         a_.mov(S64, frame, x64::rax);
         a_.mov(S64, scratch, Mem::at(context, off::cell_entries));
@@ -936,6 +935,7 @@ private:
     // high-water mark also protects the null-table fallback.
     void memo_start() {
         a_.mov(S64, x64::rdi, context);
+        a_.lea(S64, x64::rsi, Mem::at(x64::rsp, static_cast<std::int32_t>(frame_bytes_) + 8));
         a_.call(Mem::at(context, offsetof(t3::Context, reserve_trips)));
         a_.mov(S64, book(1), x64::rax);
         a_.mov(S64, book(4), Imm32{0});
@@ -2341,10 +2341,9 @@ private:
             a_.ret();
             a_.bind(stacked);
             // A written native frame returns to native code too.
-            a_.mov(S32, x64::rcx, Mem::at(context, off::native_depth));
-            a_.alu(Alu::add, S64, x64::rcx, Mem::at(context, off::native_frames));
-            a_.alu(Alu::cmp, S64, x64::rcx, Imm32{1});
-            a_.jcc(Cond::be, slow);
+            a_.lea(S64, x64::rcx, Mem::at(x64::rsp, static_cast<std::int32_t>(frame_bytes_) + 8));
+            a_.alu(Alu::cmp, S64, x64::rcx, Mem::at(context, off::native_base));
+            a_.jcc(Cond::ae, slow);
         } else {
             a_.alu(Alu::cmp, S32, Mem::at(context, off::native_depth), Imm32{1});
             a_.jcc(Cond::be, slow);
@@ -2385,17 +2384,6 @@ private:
         a_.bind(slow);
     }
 
-    // The context's native_limit for its frame stack (tier3::native_limit),
-    // with `a` and `b`.
-    void native_limit(Gpr a, Gpr b) {
-        a_.mov(S64, a, Mem::at(context, off::frames));
-        a_.mov(S64, b, Mem::at(context, off::max_frames));
-        a_.alu(Alu::sub, S64, b, Mem::at(a, frame_off::size));
-        a_.mov(S32, a, Imm32{0});
-        a_.cmov(Cond::b, S64, b, a);
-        a_.mov(S64, Mem::at(context, off::native_limit), b);
-    }
-
     // The entry of the callee's native code from its cell, once its frame is
     // pushed: what the enter helper (State::tier3_native_entry) decides from
     // the call, done here, with the helper as the way for everything the cell
@@ -2405,8 +2393,8 @@ private:
     // or a floating-point callee can no longer run in the new chain's
     // environment. Goes to `helper_path` (the frame stays
     // pushed) when the cell is empty, an argument does not fit its
-    // parameter, the machine stack is spent, or the callee's frames would pass
-    // the frame limit; else the activation depth is one more, the frame
+    // parameter, or the stack pointer is past the call floor
+    // (t3::Context::call_floor); else the activation depth is one more, the frame
     // register is the callee's, the scratch register its program, rax its
     // entry, and the code continues at `entered`.
     void enter_from_cell(const Step& step, std::uint32_t count, Label helper_path, Label entered) {
@@ -2427,19 +2415,49 @@ private:
         a_.mov(S64, x64::rax, cell(t3::cell_offsets::entry));
         a_.test(S64, x64::rax, x64::rax);
         a_.jcc(Cond::e, helper_path);
-        a_.alu(Alu::cmp, S64, x64::rsp, Mem::at(context, off::stack_floor));
+        a_.alu(Alu::cmp, S64, x64::rsp, Mem::at(context, off::call_floor));
         a_.jcc(Cond::b, helper_path);
-        a_.mov(S64, x64::rcx, Mem::at(context, off::frames));
-        a_.mov(S64, x64::rcx, Mem::at(x64::rcx, frame_off::size));
-        a_.alu(Alu::add, S64, x64::rcx, cell(t3::cell_offsets::frames));
-        a_.alu(Alu::cmp, S64, x64::rcx, Mem::at(context, off::max_frames));
-        a_.jcc(Cond::a, helper_path);
         a_.mov(S64, scratch, cell(t3::cell_offsets::program));
         a_.alu(Alu::add, S32, Mem::at(context, off::native_depth), Imm32{1});
-        native_limit(x64::rcx, x64::rdx);
         if (counting()) a_.alu(Alu::add, S64, Mem::at(context, off::cell_entries), Imm32{1});
         a_.mov(S64, frame, Mem::at(context, off::slots));
+        save_call_floor();
         a_.jmp(entered);
+    }
+
+    // The call floor holds while the activation that calls runs, or one below
+    // it. A callee whose frames were counted may have a lower one, for itself.
+    void save_call_floor() {
+        a_.mov(S64, x64::rdx, Mem::at(context, off::call_floor));
+        a_.push(x64::rdx);
+        a_.push(x64::rdx);
+    }
+    // The bound that `call_room` leaves an activation called from here.
+    void own_call_floor() {
+        a_.mov(S64, x64::rdx, x64::rsp);
+        a_.alu(Alu::sub, S64, x64::rdx, Mem::at(context, off::call_room));
+        a_.alu(Alu::cmp, S64, x64::rdx, Mem::at(context, off::stack_floor));
+        a_.cmov(Cond::b, S64, x64::rdx, Mem::at(context, off::stack_floor));
+        a_.mov(S64, Mem::at(context, off::call_floor), x64::rdx);
+    }
+    // Stands between a native call and its callee (`call_entry`), which gets
+    // a call floor of its own.
+    Label lowering_{};
+    void lower_call_floor() {
+        a_.align(16);
+        a_.bind(lowering_);
+        a_.mov(S64, x64::rdx, Mem::at(context, off::call_floor));
+        a_.push(x64::rdx);
+        own_call_floor();
+        a_.call(Mem::at(context, off::call_entry));
+        a_.pop(x64::rdx);
+        a_.mov(S64, Mem::at(context, off::call_floor), x64::rdx);
+        a_.ret();
+    }
+    void restore_call_floor() {
+        a_.pop(x64::rdx);
+        a_.pop(x64::rdx);
+        a_.mov(S64, Mem::at(context, off::call_floor), x64::rdx);
     }
 
     void call(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
@@ -2508,11 +2526,14 @@ private:
         if (in_place) a_.bind(pushed);
         check_status(Label{}, false);
         a_.mov(S64, scratch, Mem::at(context, off::program));
+        // The helper counted the frames: the callee's own call floor.
+        save_call_floor();
+        own_call_floor();
         a_.bind(entered);
         a_.call(Rm(x64::rax));
+        restore_call_floor();
         // The callee's activation is over: the frame arenas may have moved.
         a_.alu(Alu::sub, S32, Mem::at(context, off::native_depth), Imm32{1});
-        native_limit(x64::rdx, x64::rsi);
         a_.mov(S64, frame, Mem::at(context, off::slots));
         a_.test(S32, x64::rcx, x64::rcx);
         a_.jcc(Cond::ne, ret_outcome_);
@@ -2575,7 +2596,7 @@ private:
         const auto& call = f_.insts[step.inst];
         const auto [entry, frames, cells, t, live] =
             temps.value_or(CallTemps{x64::rax, x64::rcx, x64::rdx, x64::rsi, x64::rdi});
-        const auto cell = [&, cells = cells](std::int32_t field) {
+        const auto cell = [callee, cells = cells](std::int32_t field) {
             return Mem::at(cells, displacement(std::uint64_t{callee} * static_cast<std::uint32_t>(t3::cell_offsets::size) +
                                                static_cast<std::uint32_t>(field)));
         };
@@ -2600,16 +2621,47 @@ private:
             a_.alu(Alu::cmp, S64, entry, scratch);
             a_.jcc(Cond::ne, fallback);
         }
-        // The machine stack, and the frame limit (t3::Context::native_limit):
-        // the native frames in progress (written or not) and the callee's
-        // inlined ones.
-        a_.alu(Alu::cmp, S64, x64::rsp, Mem::at(context, off::stack_floor));
-        a_.jcc(Cond::b, fallback);
-        a_.mov(S64, frames, Mem::at(context, off::native_frames));
-        a_.mov(S64, t, cell(t3::cell_offsets::frames));
-        a_.alu(Alu::add, S64, t, frames);
-        a_.alu(Alu::cmp, S64, t, Mem::at(context, off::native_limit));
-        a_.jcc(Cond::ae, fallback);
+        // The machine stack and the frame limit (t3::Context::call_floor).
+        const auto low = a_.label(), nests = a_.label();
+        a_.alu(Alu::cmp, S64, x64::rsp, Mem::at(context, off::call_floor));
+        a_.jcc(Cond::b, low);
+        a_.bind(nests);
+        cold_.push_back([=, this, in_place = temps.has_value(), entry = entry, cells = cells] {
+            // Past the call floor: with the frames counted, the call goes
+            // through lower_call_floor.
+            a_.bind(low);
+            const auto arguments = [&](const auto& each) {
+                for (std::uint32_t i = 0; in_place && i < count; ++i) {
+                    if (in_register(ia.uses[i])) {
+                        each(Mem::at(x64::rsp, static_cast<std::int32_t>(8 * i)), ia.uses[i],
+                             inst.uses[i].vreg.cls == mir::RegClass::Xmm);
+                    }
+                }
+            };
+            arguments([&](const Mem& at, const mir::Location& from, bool real) {
+                if (real) a_.movs(Prec::dbl, at, xmm(from));
+                else a_.mov(S64, at, gpr(from));
+            });
+            a_.mov(S64, Mem::at(context, off::native_frame), frame);
+            a_.mov(S64, x64::rdi, context);
+            a_.call(Mem::at(context, off::count_frames));
+            a_.mov(S64, scratch, x64::rax);
+            arguments([&](const Mem& at, const mir::Location& to, bool real) {
+                if (real) a_.movs(Prec::dbl, xmm(to), at);
+                else a_.mov(S64, gpr(to), at);
+            });
+            a_.test(S64, scratch, scratch);
+            a_.jcc(Cond::e, fallback);
+            a_.mov(S64, cells, Mem::at(context, off::callee_cells));
+            a_.mov(S64, entry, cell(t3::cell_offsets::entry));
+            a_.mov(S64, Mem::at(context, off::call_entry), entry);
+            if (lowering_.id == Label{}.id) {
+                lowering_ = a_.label();
+                data_.push_back([this] { lower_call_floor(); });
+            }
+            a_.lea(S64, entry, Mem::rip_relative(lowering_));
+            a_.jmp(nests);
+        });
         // The arena, with room for the flags' last store to pass the frame.
         std::vector<std::uint8_t> flags(slots <= 1 ? slots : slots <= 4 ? 4 : std::max(slots, 8U), 0);
         std::fill_n(flags.begin(), count, std::uint8_t{1});
@@ -2618,8 +2670,6 @@ private:
         a_.alu(Alu::cmp, S64, t, Mem::at(context, off::slot_end));
         a_.jcc(Cond::a, fallback);
         if (t3::task_variant(f_.variant)) enter_cells(std::uint64_t{slots} + 1, t, live, fallback);
-        a_.alu(Alu::add, S64, frames, Imm32{1});
-        a_.mov(S64, Mem::at(context, off::native_frames), frames);
         // The links.
         const auto link = a_.label();
         a_.lea(S64, t, Mem::rip_relative(link));
@@ -2656,7 +2706,6 @@ private:
         a_.mov(S64, scratch, cell(t3::cell_offsets::program));
         a_.call(Rm(entry));
         // The callee's activation is over: the frame register is ours again.
-        a_.alu(Alu::sub, S64, Mem::at(context, off::native_frames), Imm32{1});
         a_.test(S32, x64::rcx, x64::rcx);
         a_.jcc(Cond::ne, ret_outcome_);
     }

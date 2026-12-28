@@ -2981,8 +2981,8 @@ void Program::enter(Context& context, const std::uint8_t* address) const {
     // Anonymous pages are zero on first touch. A narrow working set need
     // touch only its own pages. A failed reservation disables this fast path.
     constexpr auto bytes = Context::trip_capacity * sizeof(std::uint16_t);
-    context.reserve_trips = [](Context* c) -> std::uint16_t* {
-        if (c->trips || c->native_depth > 1 || c->native_frames) return nullptr;
+    context.reserve_trips = [](Context* c, std::uint64_t outer) -> std::uint16_t* {
+        if (c->trips || outer < c->native_base) return nullptr;
         void* data = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
         if (data == MAP_FAILED) return nullptr;
         if (!data) {
@@ -2995,6 +2995,9 @@ void Program::enter(Context& context, const std::uint8_t* address) const {
 #endif
     context.probe_failed = 0;
     context.stack_floor = util::stack_bounds::chain_floor();
+    // (This frame is above the trampoline's.)
+    const auto room = call_room(context.max_frames, context.frames ? context.frames->size : 0);
+    context.call_floor = std::max<std::uint64_t>(context.stack_floor, util::stack_bounds::here() - room);
     trampoline_code(&context, address);
 #if defined(__linux__) && defined(__x86_64__)
     if (context.trips) {

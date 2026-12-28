@@ -22927,6 +22927,8 @@ private:
     bool tier3_native_ = false;
     std::uint64_t tier3_run_ = 0;
     std::vector<std::uint64_t> tier3_values_;
+    // The native frames whose number is known, by address (tier3_native_count).
+    std::deque<tier3::CountedFrame> tier3_counted_;
     // The native callee cells (tier3::CalleeCell), by function, sized when a
     // native activation starts (tier3_publish).
     std::vector<tier3::CalleeCell> tier3_cells_;

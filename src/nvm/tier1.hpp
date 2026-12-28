@@ -538,6 +538,10 @@ public:
     bool native_ready(const tier2::Region& program, std::uint64_t arrivals);
     const tier3::Program* native_code(const tier2::Region& program, tier3::Variant variant) const;
     const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant);
+    // The code that replaces a program whose left-out calls run often, for
+    // every run of this cache: it keeps them as calls. Null when the program
+    // has no native code. Runs in the replaced code go on in it.
+    const tier3::Program* retire_call_exits(const tier2::Region& program, tier3::Variant variant);
     // The native code of `program` without the preflights of `failed`, which
     // failed too often in the calling run (at least one). The cache builds and
     // keeps it for every run, with the checks of all the sites that failed in
@@ -720,6 +724,9 @@ private:
         // since; and whether form_open was tried.
         bool open = false;
         bool open_tried = false;
+        // Whether code of this function has left out a call that then ran
+        // often: no build of it leaves out calls again.
+        bool keeps_rare_calls = false;
         // The functions whose own code has this one inlined, while it is open.
         std::vector<std::uint32_t> inlined_in;
     };

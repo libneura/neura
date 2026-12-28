@@ -324,8 +324,8 @@ NEURA_TEST(tier3, a_rare_inlined_call_resumes_before_the_call_and_backs_off_if_i
     const auto update = function_named(image, "update");
     const auto bonus = function_named(image, "bonus");
     auto options = inline_options(256);
-    // Keep the hot run shorter than settlement. It must exercise
-    // execution-local back-off before a shared rebuild can help it.
+    // Keep the hot run shorter than settlement. The back-off must help it
+    // before a rebuild for the settled callee can.
     options.region_after = 128;
     nvm::TierCache cache(image, options);
     compare_with_tier_0(image, cache, "one early call and one late call", {});
@@ -355,13 +355,19 @@ NEURA_TEST(tier3, a_rare_inlined_call_resumes_before_the_call_and_backs_off_if_i
     if (off != nvr::absent) {
         const auto hits = exits() - before;
         check(hits != 0 && hits < 64, "the run stopped repeatedly deoptimizing at the hot edge");
-        check(native_ir(cache, caller) == ir, "the private rebuild left shared code intact");
+        const auto* kept = native_ir(cache, caller);
+        check(kept && kept != ir && std::ranges::none_of(kept->states, [](const auto& state) { return state.outlined_call; }),
+              "every run has code without that exit from now on");
+        const auto after = exits();
+        compare_with_tier_0(image, cache, "a later run", {"hot"});
+        check_equal(exits(), after, "a later run does not stop at the edge again");
     }
     compare_with_tier_0(image, cache, "overflow in the resumed call", {"overflow"});
     compare_with_tier_0(image, cache, "settlement during a later run", {"hot"});
     if (off != nvr::absent) {
         const auto* next = native_ir(cache, caller);
         check(next && next != ir && inlines(*next, update), "the warm callee can use the shared rebuild");
+        check(next && inlines(*next, bonus), "and is inlined itself, though its call was kept before");
         check(inlines(*ir, update), "the original code is still valid");
     }
     for (const unsigned limit : {4U, 8U, 16U, 24U, 32U, 64U, 144U, 1024U}) {
@@ -372,6 +378,36 @@ NEURA_TEST(tier3, a_rare_inlined_call_resumes_before_the_call_and_backs_off_if_i
         compare_with_tier_0(image, cache, "stack limit through the cold call", {"hot"},
                             [&](nvm::RunLimits& limits) { limits.max_frames = frames; });
     }
+}
+
+// The exits that retire a left-out call are fewer here than the runs that
+// make its target count as warm: the new code still keeps the call.
+NEURA_TEST(tier3, a_call_that_was_left_out_once_too_often_is_not_left_out_again) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "cold-call.nra"}, {}, false);
+    const auto caller = function_named(image, "accumulate");
+    auto options = inline_options(1024);
+    options.region_after = 512;
+    nvm::TierCache cache(image, options);
+    const auto leaves_out = [&] {
+        const auto* ir = native_ir(cache, caller);
+        return ir && std::ranges::any_of(ir->states, [](const auto& state) { return state.outlined_call; });
+    };
+    for (int i = 0; i < 2; ++i) compare_with_tier_0(image, cache, "one early call and one late call", {});
+    const bool compiled = thresholds_kept() && cache.machine_code();
+    if (compiled) check(leaves_out(), "the call is left out at first");
+    const auto exits = [&] {
+        std::uint64_t all = 0;
+        for (const auto& [at, count] : cache.statistics().native_deopts) {
+            if (at.first == function_named(image, "update")) all += count;
+        }
+        return all;
+    };
+    const auto before = exits();
+    compare_with_tier_0(image, cache, "the rare call becomes hot", {"hot"});
+    if (!compiled) return;
+    check(!leaves_out(), "the new code keeps the call");
+    check(exits() - before >= 32 && exits() - before < 48, "one round of exits is enough: " + std::to_string(exits() - before));
 }
 
 NEURA_TEST(tier3, a_rare_call_of_a_small_function_is_inlined_rather_than_left_out) {

@@ -278,6 +278,22 @@ NEURA_TEST(tier3, small_objects_after_a_request_take_nothing_allowed_before_it) 
     if (native_runs()) check(bench.native.statistics().native.steps > 0, "native code ran");
 }
 
+// Native code counts the steps of a hash itself. After a request it goes on
+// with what the step limit leaves, those steps taken off: a limit in the loop
+// that follows is met at its step.
+NEURA_TEST(tier3, a_step_limit_after_a_request_counts_the_kernel_steps_before_it) {
+    Bench bench(native_host(environment, true, "kernels.nra"));
+    bench.rounds = 4;
+    bench.warm();
+    const auto served = bench.served();
+    const auto whole = bench.run(0, nullptr, false);
+    check_equal(whole.requests.size(), bench.rounds, "a request each round");
+    for (auto steps = whole.result.steps * 3 / 4; steps <= whole.result.steps + 2; ++steps) {
+        bench.compare(std::to_string(steps) + " steps", [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+    }
+    if (native_runs()) check(bench.served() > served, "requests are served in place");
+}
+
 // Requests of tasks are served in place too, and change nothing the scheduler
 // decides: the same turns, counts and outcomes at every quantum.
 NEURA_TEST(tier3, host_requests_of_tasks_are_served_in_place) {

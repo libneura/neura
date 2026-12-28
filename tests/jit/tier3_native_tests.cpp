@@ -197,9 +197,8 @@ Fake run_with_context(t3::Context& c, const t3::Program& program, const std::vec
     c.functions = {&fake_state, &fake_check_reference, &fake_helper,     &fake_call,
                    &fake_return, &fake_leave,          &fake_deoptimize, &fake_evaluate,
                    nullptr};
-    std::uint64_t bytes = 0;
-    std::string failure;
-    program.enter(c, program.entry(nvr::Image{}, 0, bytes, failure).address);
+    t3::EntryWork work;
+    program.enter(c, program.entry(nvr::Image{}, 0, work).address);
     return fake;
 }
 

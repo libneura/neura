@@ -1473,15 +1473,14 @@
         const auto& initial = published.for_entry(entry_index);
         selected = {&initial, nullptr, entry_index};
         if (tier3_native_ && initial.machine) {
-            std::uint64_t bytes = 0;
-            std::string failure;
+            tier3::EntryWork work;
             if (initial.entry_code.at(entry_index) == jit::native::lazy) {
                 const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
-                selected = initial.entry(image_, entry_index, bytes, failure);
+                selected = initial.entry(image_, entry_index, work);
             } else {
-                selected = initial.entry(image_, entry_index, bytes, failure);
+                selected = initial.entry(image_, entry_index, work);
             }
-            if (bytes != 0 || !failure.empty()) tier_->note_native_entry(bytes, failure, selected.program != &initial);
+            if (work.bytes != 0 || !work.failure.empty()) tier_->note_native_entry(work, selected.osr);
         }
         const auto& code = *selected.program;
         const auto& entered = *code.ir.region;
@@ -1602,12 +1601,11 @@
             ++native_counts_.refused;
             return {0, true};
         }
-        const auto& initial = published.for_entry(entry_index);
         const auto& code = *selected.program;
         const auto& entered = *code.ir.region;
         ++region_counts_.entries;
         ++native_counts_.entered;
-        if (selected.program != &initial) ++native_counts_.osr_entries;
+        if (selected.osr) ++native_counts_.osr_entries;
         auto& context = tier3_context_;
         context.owner = this;
         context.helpers = &tier3_helpers_;

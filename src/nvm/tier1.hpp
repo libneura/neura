@@ -32,6 +32,7 @@ struct Region;
 }
 namespace tier3 {
 struct Program;
+struct EntryWork;
 struct WaitingGraphs;
 struct DispatchRecord;
 struct LoopSite;
@@ -521,8 +522,8 @@ public:
     // interpreter, for `off` when machine code was asked for.
     void note_native(bool machine, const std::string& off);
     // A run made the code of an entry made on first use (tier3::Program::
-    // entry): its bytes, or why it could not.
-    void note_native_entry(std::uint64_t bytes, const std::string& failure, bool osr);
+    // entry), or could not.
+    void note_native_entry(const tier3::EntryWork& work, bool osr);
     void add_native_events(const NativeCounts& counts,
                            const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts);
     std::uint64_t count_region(std::uint32_t function, std::uint32_t block) {
@@ -712,6 +713,7 @@ private:
     std::chrono::steady_clock::duration hint_spent_{};
     TierStatistics statistics_;
     std::atomic<std::uint64_t> runs_ = 0;
+    void note_passes(const std::map<std::string, std::uint64_t>& pass_counts);
 };
 
 // The diagnostic lines of `neura run --tier-stats`: blocks lifted and steps

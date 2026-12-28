@@ -415,7 +415,7 @@ NEURA_TEST(tier3, the_affine_heap_guard_runs_at_the_int16_limit_and_replays_widt
         auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
         if (!code) code = cache.native_code(*resolved.region, t3::Variant::Standard);
         check(code && code->function_entry && code->function_entry->ir.pass_counts.contains("guard.heap_affine") &&
-                  !code->ir.pass_counts.contains("guard.heap_affine"), "grid guards only at its direct entry");
+                  !code->generic(image).ir.pass_counts.contains("guard.heap_affine"), "grid guards only at its direct entry");
         if (!code || !code->function_entry) continue;
         const auto& states = code->function_entry->ir.states;
         const auto header = std::ranges::find_if(states, [](const auto& state) { return state.loop_preflight; });
@@ -570,8 +570,9 @@ NEURA_TEST(tier3, joined_values_that_no_state_names_share_a_frame_slot) {
             for (unsigned v = 0; v < t3::variant_count; ++v) {
                 const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
                 if (!code) continue;
-                for (std::uint32_t e = 0; e < code->ir.entries.size(); ++e) {
-                    const auto lowered = jit::native::lower(code->ir, {e});
+                const auto& ir = code->generic(image).ir;
+                for (std::uint32_t e = 0; e < ir.entries.size(); ++e) {
+                    const auto lowered = jit::native::lower(ir, {e});
                     const auto& homes = lowered.function.spill_home;
                     for (const auto& block : lowered.function.blocks) {
                         for (const auto& phi : block.phis) {
@@ -656,6 +657,86 @@ NEURA_TEST(tier3, a_loop_entry_gets_code_once_its_arrivals_pay_for_it) {
     check(code->wants_entry(0, 1), "the function's entry has its code");
 }
 
+// The graph with every entry is optimized when an entry needs its code, once:
+// a program whose loops all run in specialized code does without it.
+NEURA_TEST(tier3, the_graph_with_every_entry_is_made_when_an_entry_needs_it) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    std::size_t without = 0;
+    std::size_t with = 0;
+    std::size_t specialized = 0;
+    std::size_t general = 0;
+    std::uint64_t of_generic = 0;
+    for (const auto& [name, arguments] : std::vector<std::pair<std::string, std::vector<std::string>>>{
+             {"osr-preheader.nra", {"late"}}, {"osr-deferred.nra", {"50"}}}) {
+        const auto image = build_program({backend_dir(environment) / "tier3" / name});
+        const auto reference = run_at(image, 0, nullptr, arguments, serial);
+        auto options = machine_options();
+        options.native_after = 7;
+        nvm::TierCache cache(image, options);
+        check_same(run_at(image, 2, &cache, arguments, serial), reference, name);
+        // The checks the passes removed, in the statistics and in the graphs.
+        const auto removed = [](const t3::Program& program) {
+            std::uint64_t count = 0;
+            for (const char* pass : {"gvn.", "elim."}) {
+                for (const char* kind : {"nil", "lookup", "kind", "init", "bounds", "global"}) {
+                    const auto found = program.ir.pass_counts.find(std::string(pass) + kind);
+                    if (found != program.ir.pass_counts.end()) count += found->second;
+                }
+            }
+            return count;
+        };
+        std::uint64_t reported = 0;
+        for (const auto& [kind, count] : cache.statistics().native_heap_checks) reported += count;
+        std::uint64_t in_graphs = 0;
+        for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+            const auto* region = cache.program(f, 0).region;
+            if (!region) continue;
+            for (unsigned v = 0; v < t3::variant_count; ++v) {
+                const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+                if (!code) continue;
+                in_graphs += removed(*code);
+                if (code->function_entry) in_graphs += removed(*code->function_entry);
+                if (code->generic_program) {
+                    in_graphs += removed(*code->generic_program);
+                    of_generic += removed(*code->generic_program);
+                }
+                if (!code->function_entry) continue;
+                bool needed = false;
+                for (std::size_t e = 0; e < code->entry_code.size(); ++e) {
+                    const auto& slot = code->lazy_entries[e];
+                    const auto* made = slot.address.load();
+                    needed = needed || (made && slot.program == code->generic_program.get());
+                    // What later arrivals find: a specialization has the one entry.
+                    if (!made || slot.waiting.load() || slot.replacement.load()) continue;
+                    t3::EntryWork work;
+                    const auto found = code->entry(image, static_cast<std::uint32_t>(e), work);
+                    const bool osr = slot.program->ir.entries.size() == 1;
+                    check(found.program == slot.program && found.address == made && work.bytes == 0, name + ": the code made before");
+                    check(found.osr == osr && found.index == (osr ? 0 : e), name + ": at its index");
+                    ++(osr ? specialized : general);
+                }
+                check_equal(code->generic_program != nullptr, needed, name + ": made for the entries that run in it");
+                ++(needed ? with : without);
+                const auto& generic = code->generic(image);
+                check(&generic == &code->generic(image) && &generic == code->generic_program.get(), name + ": made once");
+                check(&generic != code && generic.generic_of == code && generic.machine == code->machine,
+                      name + ": it enters code as its program does");
+                check(t3::verify(image, generic.ir).empty(), name + ": the graph verifies");
+                check_equal(generic.ir.entries.size(), code->ir.entries.size(), name + ": it has every entry");
+                for (std::size_t e = 0; e < generic.ir.entries.size(); ++e) {
+                    check_equal(generic.ir.entries[e].block, code->ir.entries[e].block, name + ": index for index");
+                }
+            }
+        }
+        check_equal(reported, in_graphs, name + ": the statistics count the passes of every graph once");
+    }
+    check(without > 0, "a program did without the graph");
+    check(with > 0, "a program made the graph");
+    check(of_generic > 0, "passes changed that graph");
+    check(specialized > 0 && general > 0, "entries of both kinds were found again");
+}
+
 // An OSR graph without a heap preflight is compiled only once the generic code
 // of its entry has run for long, and serves the entry only when it costs less.
 NEURA_TEST(tier3, a_loop_without_a_preflight_is_replaced_once_its_code_has_run_for_long) {
@@ -693,7 +774,7 @@ NEURA_TEST(tier3, a_loop_without_a_preflight_is_replaced_once_its_code_has_run_f
                 if (slot.waiting) ++waiting;
                 if (!better) continue;
                 ++replaced;
-                check(!slot.waiting && !slot.candidate && slot.program == &code, label + ": the replacement is final");
+                check(!slot.waiting && !slot.candidate && slot.program == &code.generic(image), label + ": the replacement is final");
                 check(std::ranges::none_of(better->ir.states, &t3::FrameState::loop_preflight),
                       label + ": a loop with a preflight does not wait");
                 const auto generated = jit::native::generate(better->ir, false);
@@ -850,11 +931,11 @@ NEURA_TEST(tier3_osr, specialised_heap_preheaders_replay_and_back_off) {
     const auto index = static_cast<std::uint32_t>(header - region->entries.begin());
     const auto* parent = fallback_cache.native_code(*region, sparse ? t3::Variant::SparseFrames : t3::Variant::Standard);
     check(parent && parent->osr_attempts == 1 && parent->osr_programs.empty(), "the child was tried and refused");
-    check(!parent->osr_template, "the final attempt released the template");
-    std::uint64_t bytes = 0;
-    std::string failure;
-    const auto fallback = parent->entry(image, index, bytes, failure);
-    check(fallback.program == parent && fallback.address && fallback.index == index && bytes == 0 && failure.empty(),
+    check(parent->generic_program != nullptr, "the entry made the graph with every entry");
+    t3::EntryWork work;
+    const auto fallback = parent->entry(image, index, work);
+    check(fallback.program == &parent->generic(image) && fallback.address && fallback.index == index && !fallback.osr &&
+              work.bytes == 0 && work.failure.empty(),
           "the loop used its cached generic entry");
     check_equal(fallback_cache.statistics().native_osr_programs, std::uint64_t{0}, "the refusal published no OSR code");
 

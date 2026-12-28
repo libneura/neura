@@ -45,7 +45,8 @@ def statistics(result):
 
 def check_moves(compiler, runner, env, temp):
     """Old elements that move into lists which a major collection marked while
-    they were empty, for a few seeds of the moves."""
+    they were empty, for a few seeds of the moves; at tier 2 also with the
+    consistency checks of NEURA_TIER3_VERIFY."""
     image = Path(temp) / "moves.nvr"
     subprocess.run([compiler, "build", str(Path(__file__).with_name("moves.nra")), "-o", str(image)],
                    env=env, timeout=60, check=True)
@@ -58,7 +59,7 @@ def check_moves(compiler, runner, env, temp):
     for seed in (1, 2, 3):
         whole = run(2, seed, {"NEURA_EXPERIMENT_OLD_GEN": "0"})
         check(whole.returncode == 0 and whole.stdout.startswith(b"moves "), (seed, whole.stdout, whole.stderr))
-        for tier, extra in ((0, {}), (2, {}), (2, {"NEURA_TIER3": "interp"})):
+        for tier, extra in ((0, {}), (2, {}), (2, {"NEURA_TIER3": "interp"}), (2, {"NEURA_TIER3_VERIFY": "1"})):
             moved = run(tier, seed, dict(generations, **extra))
             check(moved.returncode == 0 and moved.stdout == whole.stdout, (tier, extra, seed, moved.stdout, moved.stderr))
             counts = verified.search(moved.stderr)

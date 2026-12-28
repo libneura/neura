@@ -5696,6 +5696,7 @@ private:
             if (!gen_capable) {
                 gen_active_ = false;
                 heap_.old_free_is_write(true);
+                heap_.keeps_marks(false);
             }
         }
         bool gen_swept = false;
@@ -6057,6 +6058,7 @@ private:
             old_gen_roots_.clear();
         }
         heap_.old_free_is_write(!gen_active_);
+        heap_.keeps_marks(gen_active_);
         if (gen_active_) {
             // What a whole collection leaves is reachable: old and black.
             heap_.flag_old_marked();

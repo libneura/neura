@@ -1944,8 +1944,9 @@ private:
                        arguments.size() <= 16 && exit.result_slot != none && exit.result_slot < fn_types.size()) {
                 fast_spec = pack(FastOpKind::ConcatText, fn_types[exit.result_slot]);
             } else if (exit.operation == nvr::StateOp::AllocateCollection && arguments.empty() &&
-                       exit.immediate < image_.types.size() &&
-                       nvr::collection_components(image_, exit.immediate) == nullptr) {
+                       exit.immediate < image_.types.size()) {
+                // Aggregate elements too: an empty collection's entry says
+                // nothing of its elements but their width, eight bytes there.
                 const auto& col_t = image_.types[exit.immediate];
                 if (col_t.kind == nvr::TypeKind::Array || col_t.kind == nvr::TypeKind::List) {
                     const std::uint64_t is_list = col_t.kind == nvr::TypeKind::List ? 1U : 0U;

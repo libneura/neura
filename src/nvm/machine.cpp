@@ -1101,6 +1101,13 @@ std::optional<std::size_t> evaluate_outputs(const nvr::Graph& graph, std::span<c
 #define NEURA_SHADOW_PATH
 #endif
 
+// Kept out of line for the callers that do not take it.
+#if defined(__GNUC__) || defined(__clang__)
+#define NEURA_OUT_OF_LINE [[gnu::noinline]]
+#else
+#define NEURA_OUT_OF_LINE
+#endif
+
 class Execution::State {
     friend class ReusableRunner;
     class FrameStack;

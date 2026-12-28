@@ -1385,7 +1385,7 @@ option(NEURA_TEST_FRAME_HOOKS "Build Tier 3 frame replay and liveness audit hook
 if(BUILD_TESTING AND NEURA_SDK AND NEURA_TEST_FRAME_HOOKS)
     set_property(SOURCE
         src/nvm/machine.cpp src/nvm/tier3_build.cpp src/nvm/tier3_range.cpp src/jit/tier3_emit.cpp
-        tests/backend/tier3_native_tests.cpp
+        tests/backend/tier3_native_tests.cpp tests/backend/tier3_host_tests.cpp
         APPEND PROPERTY COMPILE_DEFINITIONS NEURA_TEST_FRAME_HOOKS=1)
 endif()
 
@@ -4744,6 +4744,14 @@ if(BUILD_TESTING AND NEURA_SDK)
             add_test(NAME backend-tier3-kept-checks COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/kept-checks.py" "$<TARGET_FILE:neura>")
             set_tests_properties(backend-tier3-kept-checks PROPERTIES TIMEOUT 600)
+            # What a sparse frame leaves out is overwritten around every host
+            # request: a reader the liveness does not know changes the run.
+            add_test(NAME backend-tier3-poisoned-requests COMMAND neura_backend_tests tier3
+                "${CMAKE_CURRENT_SOURCE_DIR}" a_request_needs_only_the_slots_its_ways_on_read)
+            add_test(NAME backend-tier3-poisoned-callbacks COMMAND neura_backend_tests tier3
+                "${CMAKE_CURRENT_SOURCE_DIR}" a_callback_runs_over_frames_that_wait_at_a_request)
+            set_tests_properties(backend-tier3-poisoned-requests backend-tier3-poisoned-callbacks PROPERTIES
+                TIMEOUT 120 ENVIRONMENT NEURA_TIER3_TEST_POISON_REQUESTS=1)
             # With assertions enabled, Tier 3 verification requires full frames.
             get_property(neura_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
             string(TOLOWER "${CMAKE_BUILD_TYPE}" neura_frame_build_type)

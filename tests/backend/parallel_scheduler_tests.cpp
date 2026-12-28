@@ -1719,6 +1719,15 @@ struct FunctionBuilder {
         state(nvr::StateOp::WriteField, field, {slot(container_type, container), slot(8 + leaf_layout, leaf)});
         state(nvr::StateOp::AllocateObject, leaf_layout, {}, leaf);
     }
+    // The same with the number before that field, in one write of two fields
+    // (NVR 1.8): the first of them holds no reference.
+    void link_with_number(std::uint32_t container_type, std::uint32_t container, std::uint32_t field, std::uint32_t number) {
+        const auto leaf = object(1);
+        state(nvr::StateOp::WriteField, 0, {slot(9, leaf), constant(2, number)});
+        state(nvr::StateOp::WriteField, field - 1,
+              {slot(container_type, container), constant(2, number), slot(9, leaf)});
+        state(nvr::StateOp::AllocateObject, 1, {}, leaf);
+    }
     // A container with every field set; `hidden` gets the unmarked leaf.
     std::uint32_t container(std::uint32_t layout, std::uint32_t hidden = nvr::absent) {
         const auto type = 8 + layout;
@@ -1857,8 +1866,9 @@ void test_scheduler_subclass_fields() {
                          ("reference collection: " + name).c_str());
         }
 
-        // A task writes a new object into a container that it was given.
-        {
+        // A task writes a new object into a container that it was given,
+        // alone or with the field before it.
+        for (const bool together : {false, true}) {
             auto image = subclass_image();
             auto root = root_builder();
             const auto container = root.object(layout);
@@ -1874,10 +1884,14 @@ void test_scheduler_subclass_fields() {
             writer.function.parameter_count = 1;
             writer.function.result_type = 2;
             writer.function.frame_types = {type};
-            writer.link(type, 0, field, 4);
+            // Only images before class hooks were removed write several fields at once.
+            if (together) image.minor_version = nvr::hooks_minor_version;
+            if (together) writer.link_with_number(type, 0, field, 4);
+            else writer.link(type, 0, field, 4);
             writer.function.blocks.push_back(return_block(constant(2, 0)));
             image.functions.push_back(std::move(writer.function));
-            check_subclass_result(image, 23, "a field write outlives its task: " + name);
+            check_subclass_result(image, 23, (together ? "a write of two fields outlives its task: "
+                                                       : "a field write outlives its task: ") + name);
         }
 
         // A task returns a container that it built.

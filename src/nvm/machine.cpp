@@ -22997,6 +22997,7 @@ private:
     bool tier3_full_frames_ = true;
     // By function, made when an entry first asks (tier3_dead_slot).
     std::map<std::uint32_t, tier3::detail::FrameLiveness> tier3_liveness_;
+    std::map<std::uint32_t, std::set<std::uint32_t>> tier3_scheduler_slots_;
 #ifdef NEURA_TEST_FRAME_HOOKS
     bool frame_replay_ = false;
     unsigned frame_replay_reports_ = 0;

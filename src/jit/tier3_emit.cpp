@@ -1050,6 +1050,47 @@ private:
         check_room(scalar);
     }
 
+    // Whether one scalar turn after a group leaves every value as the group's
+    // own turns would have. A group keeps the index and the value `exact`;
+    // any other phi has to come from that turn alone: from what it computes,
+    // from the index or the value at its start (a local of an inlined
+    // callee), or from itself. During that turn such a phi is still that of
+    // the turn before the group. The turn's Budget has room and its other
+    // checks hold, so only code after a loop that tests at its end can read
+    // it, which then leaves without another turn.
+    bool restored_by_a_turn(const CountedLoop& loop, std::uint32_t index, std::uint32_t exact = t3::none) const {
+        const auto& bs = l_.function.blocks;
+        const auto& head = bs[loop.head];
+        std::vector<std::uint32_t> stale;
+        for (const auto& phi : head.phis) {
+            const auto from = phi.inputs[loop.edge].id;
+            if (phi.def.id == index || phi.def.id == exact || from == phi.def.id) continue;
+            stale.push_back(phi.def.id);
+            if (from == index || (exact != t3::none && from == exact)) continue;
+            for (const auto& other : head.phis) {
+                if (from == other.def.id) return false;
+            }
+        }
+        if (loop.tested == index || stale.empty()) return true;
+        const auto read = [&stale](const auto& operands, auto id) {
+            return std::any_of(operands.begin(), operands.end(), [&](const auto& o) {
+                return std::find(stale.begin(), stale.end(), id(o)) != stale.end();
+            });
+        };
+        const auto of_operand = [](const mir::Operand& o) { return o.vreg.id; };
+        const auto of_input = [](const auto& v) { return v.id; };
+        for (std::uint32_t b = 0; b < bs.size(); ++b) {
+            if (b >= loop.head && b <= loop.back) continue;
+            for (const auto& phi : bs[b].phis) {
+                if (read(phi.inputs, of_input)) return false;
+            }
+            for (const auto& i : bs[b].insts) {
+                if (read(i.uses, of_operand) || read(i.state_uses, of_operand)) return false;
+            }
+        }
+        return true;
+    }
+
     // Write the same primitive value at a positive stride. Only the
     // induction variable may change at the loop header. No read, helper,
     // mutable bound, reference barrier or change of storage is allowed.
@@ -1183,10 +1224,8 @@ private:
         for (const auto& phi : head.phis) {
             if (phi.def.id == loop.limit || phi.def.id == data) return;
             if (phi.def.id == index) carried = phi.inputs[loop.edge].id == next;
-            for (const auto& other : head.phis)
-                if (phi.inputs[loop.edge].id == other.def.id) return;
         }
-        if (!carried) return;
+        if (!carried || !restored_by_a_turn(loop, index)) return;
         const auto i = loop_register(loop, index), n = loop_register(loop, loop.limit), p = loop_register(loop, data);
         if (i == scratch || n == scratch || p == scratch || i == n || i == p) return;
         const auto needle = l_.steps[loop.match->opcode].b_value;
@@ -1224,48 +1263,6 @@ private:
             a_.jmp(again);
         });
         scalar_tails_.emplace(loop.back, scalar);
-    }
-
-    // Whether one scalar turn after a group leaves every value as the group's
-    // own turns would have. A group keeps the index and the value `exact`;
-    // any other phi has to come from that turn alone: from what it computes,
-    // from the index or the value at its start (a local of an inlined
-    // callee), or from itself. During that turn such a phi is still that of
-    // the turn before the group. The turn's Budget has room and its other
-    // checks hold, so only code after a loop that tests at its end can read
-    // it, which then leaves without another turn.
-    bool restored_by_a_turn(std::uint32_t h, std::uint32_t back, std::uint32_t edge, std::uint32_t tested,
-                            std::uint32_t index, std::uint32_t exact = t3::none) const {
-        const auto& bs = l_.function.blocks;
-        const auto& head = bs[h];
-        std::vector<std::uint32_t> stale;
-        for (const auto& phi : head.phis) {
-            const auto from = phi.inputs[edge].id;
-            if (phi.def.id == index || phi.def.id == exact || from == phi.def.id) continue;
-            stale.push_back(phi.def.id);
-            if (from == index || (exact != t3::none && from == exact)) continue;
-            for (const auto& other : head.phis) {
-                if (from == other.def.id) return false;
-            }
-        }
-        if (tested == index || stale.empty()) return true;
-        const auto read = [&stale](const auto& operands, auto id) {
-            return std::any_of(operands.begin(), operands.end(), [&](const auto& o) {
-                return std::find(stale.begin(), stale.end(), id(o)) != stale.end();
-            });
-        };
-        const auto of_operand = [](const mir::Operand& o) { return o.vreg.id; };
-        const auto of_input = [](const auto& v) { return v.id; };
-        for (std::uint32_t b = 0; b < bs.size(); ++b) {
-            if (b >= h && b <= back) continue;
-            for (const auto& phi : bs[b].phis) {
-                if (read(phi.inputs, of_input)) return false;
-            }
-            for (const auto& i : bs[b].insts) {
-                if (read(i.uses, of_operand) || read(i.state_uses, of_operand)) return false;
-            }
-        }
-        return true;
     }
 
     // An affine reduction x = (x * a + bytes[i]) & (2^k - 1).
@@ -1326,8 +1323,7 @@ private:
             if (p.def.id == index) carried_index = p.inputs[prev].id == next;
             if (p.def.id == value) carried_value = p.inputs[prev].id == result;
         }
-        if (!carried_index || !carried_value ||
-            !restored_by_a_turn(loop.head, loop.back, loop.edge, loop.tested, index, value)) return;
+        if (!carried_index || !carried_value || !restored_by_a_turn(loop, index, value)) return;
         const auto i = loop_register(loop, index), n = loop_register(loop, limit);
         const auto x = loop_register(loop, value), p = loop_register(loop, data);
         if (i == scratch || n == scratch || x == scratch || p == scratch) return;

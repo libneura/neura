@@ -2208,6 +2208,77 @@ bool is_transferable(const Image& image, std::uint32_t type) {
     return false;
 }
 
+std::vector<char> proven_transfers(const Image& image) {
+    const auto count = image.layouts.size();
+    std::vector<char> proven(count, 0);
+    if (!image.transferable_layouts) return proven;
+    for (const auto& function : image.functions) {
+        for (const auto& block : function.blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind != ExitKind::State) continue;
+                switch (exit.operation) {
+                case StateOp::FreeObject:
+                case StateOp::EnterRegion:
+                case StateOp::ReleaseRegion:
+                case StateOp::RegionObject:
+                case StateOp::RegionCollection:
+                case StateOp::RegionRepeat:
+                case StateOp::MoveToRegion:
+                case StateOp::RetainCellStorage:
+                case StateOp::RetainObjectStorage:
+                case StateOp::RegisterSoftCell:
+                    return proven;
+                default:
+                    break;
+                }
+            }
+        }
+    }
+    // Start from the layouts whose own objects fail, and withdraw every
+    // static type that can hold one, then every layout with such a field.
+    std::ranges::fill(proven, 1);
+    std::vector<std::vector<std::uint32_t>> users(count);
+    std::vector<char> failed(count, 0);
+    std::vector<std::uint32_t> pending;
+    const auto fail_layout = [&](std::uint32_t layout) {
+        if (failed[layout]) return;
+        failed[layout] = 1;
+        pending.push_back(layout);
+    };
+    for (std::uint32_t layout = 0; layout < count; ++layout) {
+        if (!std::ranges::binary_search(*image.transferable_layouts, layout)) fail_layout(layout);
+        for (const auto field : image.layouts[layout].fields) {
+            const auto& type = image.types[field];
+            if (type.kind == TypeKind::Object) users[type.reference].push_back(layout);
+            else if (!is_transferable(image, field)) fail_layout(layout);
+        }
+    }
+    std::vector<std::uint32_t> seen(count, absent), above;
+    while (!pending.empty()) {
+        const auto layout = pending.back();
+        pending.pop_back();
+        // Its ancestors, as TypeSystem::derives finds them, and itself.
+        above.push_back(layout);
+        seen[layout] = layout;
+        while (!above.empty()) {
+            const auto type = above.back();
+            above.pop_back();
+            if (proven[type]) {
+                proven[type] = 0;
+                for (const auto user : users[type]) fail_layout(user);
+            }
+            const auto climb = [&](std::uint32_t next) {
+                if (next == absent || seen[next] == layout) return;
+                seen[next] = layout;
+                above.push_back(next);
+            };
+            climb(image.layouts[type].parent);
+            for (const auto base : image.layouts[type].interfaces) climb(base);
+        }
+    }
+    return proven;
+}
+
 TypeSystem::TypeSystem(const Image& image) : image_(&image), canonical_(image.types.size(), absent) {
     std::map<std::tuple<TypeKind, std::uint8_t, std::uint32_t>, std::uint32_t> representatives;
     const auto collection = [](TypeKind kind) { return kind == TypeKind::Array || kind == TypeKind::List; };

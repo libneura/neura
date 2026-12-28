@@ -6,8 +6,11 @@
 #include "nvm/trace_file.hpp"
 #include "decompiler/assembly.hpp"
 
+#include <array>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
+#include <optional>
 #include <stdexcept>
 
 namespace neura::testing {
@@ -292,6 +295,194 @@ NEURA_TEST(concurrency, spawn_checks_every_object_a_transferred_object_reaches) 
     check_equal(spawn({0, 0}, {{0, 1}, {1, 0}}).result.status, 0, "two objects that hold each other");
     check_equal(spawn({0, 0, 0}, {{0, 1}, {1, 2}, {2, 1}}).result.status, 0, "a cycle behind the first object");
     check_equal(spawn({0, 0, 0}, {{0, 1}, {1, 2}, {2, 0}}).result.status, 0, "a cycle of three objects");
+}
+
+// An image whose root allocates one object per entry of `objects` (a layout
+// each), writes the links (from object, field, to object) and spawns a child
+// with object 0, whose static type is layout 0. `types` follow the seven of
+// tasks_model: type 7 + i. Without a proof (nvr::proven_transfers) the
+// scheduler visits every object, which an unreachable release of an object
+// brings about, so each case runs with and without one.
+namespace {
+
+struct Transfer {
+    std::vector<nvr::Type> types;
+    std::vector<Layout> layouts;
+    std::vector<std::uint32_t> marked;
+    std::vector<std::uint32_t> objects;
+    std::vector<std::array<std::uint32_t, 3>> links;
+    // Object that the root frees before the spawn.
+    std::optional<std::uint32_t> freed = std::nullopt;
+    SchedulerOp hand_over = SchedulerOp::Spawn;
+};
+
+Image transfer_image(const Transfer& given, bool other_release = false) {
+    auto image = tasks_model();
+    image.types.insert(image.types.end(), given.types.begin(), given.types.end());
+    image.layouts = given.layouts;
+    image.transferable_layouts = given.marked;
+    const auto type_of = [&](std::uint32_t layout) {
+        for (std::uint32_t t = 7; t < image.types.size(); ++t) {
+            if (image.types[t].kind == nvr::TypeKind::Object && image.types[t].reference == layout) return t;
+        }
+        throw std::logic_error("no type names the layout");
+    };
+    auto& root = image.functions.front();
+    root.blocks = {scheduler(SchedulerOp::ScopeEnter, 0, {}, absent, 1)};
+    const auto next = [&] { return static_cast<std::uint32_t>(root.blocks.size()) + 1; };
+    const auto state = [&](StateOp operation, std::uint32_t immediate, std::vector<Value> arguments,
+                           std::uint32_t result = absent) {
+        Exit exit;
+        exit.kind = ExitKind::State;
+        exit.operation = operation;
+        exit.immediate = immediate;
+        exit.arguments = std::move(arguments);
+        exit.result_slot = result;
+        exit.resume = next();
+        root.blocks.push_back(step(std::move(exit)));
+    };
+    // The value's slot has the static type; the others that of their object.
+    const auto slot_type = [&](std::uint32_t index) { return index == 0 ? 7 : type_of(given.objects[index]); };
+    const auto object = [&](std::uint32_t index) { return slot(slot_type(index), 7 + index); };
+    for (std::uint32_t index = 0; index < given.objects.size(); ++index) {
+        root.frame_types.push_back(slot_type(index));
+        state(StateOp::AllocateObject, given.objects[index], {}, 7 + index);
+    }
+    for (const auto& [from, field, to] : given.links) state(StateOp::WriteField, field, {object(from), object(to)});
+    if (given.freed) state(StateOp::FreeObject, 0, {object(*given.freed)});
+    if (given.hand_over == SchedulerOp::Spawn) {
+        root.blocks.push_back(scheduler(SchedulerOp::Spawn, 3, {object(0)}, 2, next()));
+    } else {
+        // tasks_model has no channel type: a fieldless layout names one.
+        const auto channel = static_cast<std::uint32_t>(root.frame_types.size());
+        image.layouts.push_back({});
+        image.types.push_back({nvr::TypeKind::Object, 0, static_cast<std::uint32_t>(image.layouts.size() - 1)});
+        const auto channel_type = static_cast<std::uint32_t>(image.types.size() - 1);
+        root.frame_types.push_back(channel_type);
+        image.types.push_back({nvr::TypeKind::Unsigned, 32});
+        root.frame_types.push_back(static_cast<std::uint32_t>(image.types.size() - 1));
+        state(StateOp::AllocateObject, static_cast<std::uint32_t>(image.layouts.size() - 1), {}, channel);
+        image.types.push_back({nvr::TypeKind::Signed, 64});
+        const auto int64 = static_cast<std::uint32_t>(image.types.size() - 1);
+        image.constants.push_back({int64, {4, 0, 0, 0, 0, 0, 0, 0}});
+        const auto four = static_cast<std::uint32_t>(image.constants.size() - 1);
+        root.blocks.push_back(scheduler(SchedulerOp::ChannelOpen, 7, {slot(channel_type, channel), constant(int64, four)},
+                                        absent, next()));
+        root.blocks.push_back(scheduler(given.hand_over, 0, {slot(channel_type, channel), object(0)},
+                                        channel + 1, next()));
+    }
+    root.blocks.push_back(scheduler(SchedulerOp::ScopeExit, 0, {}, absent, next()));
+    root.blocks.push_back(returning(constant(2, 0)));
+    Function child;
+    child.parameter_count = 1;
+    child.frame_types = {7};
+    Exit done;
+    done.kind = ExitKind::Return;
+    child.blocks = {step(done)};
+    image.functions.push_back(child);
+    if (other_release) {
+        Exit release;
+        release.kind = ExitKind::State;
+        release.operation = StateOp::FreeObject;
+        release.arguments = {slot(7, 0)};
+        release.resume = 1;
+        child.blocks = {step(std::move(release)), step(std::move(done))};
+        image.functions.push_back(std::move(child));
+    }
+    return nvr::load(nvr::encode(image));
+}
+
+nvr::Type object_type(std::uint32_t layout) { return {nvr::TypeKind::Object, 0, layout}; }
+
+} // namespace
+
+NEURA_TEST(concurrency, transfers_trap_for_every_way_to_hide_an_unmarked_object) {
+    constexpr auto list = nvr::TypeKind::List;
+    struct Case {
+        const char* what;
+        Transfer transfer;
+        nvm::TrapKind trap = nvm::TrapKind::InvalidTaskOperation;
+    };
+    // In each case layout 0 is marked and is the static type of the value.
+    const std::vector<Case> cases{
+        {"an unmarked subclass", {{object_type(0), object_type(1)}, {{absent, {2}}, {0, {2}}}, {0}, {1}, {}}},
+        {"an unmarked subclass of a subclass",
+         {{object_type(0), object_type(1), object_type(2)}, {{absent, {}}, {0, {}}, {1, {}}}, {0, 1}, {2}, {}}},
+        {"an unmarked class behind an interface",
+         {{object_type(0), object_type(1)}, {{absent, {}}, {absent, {2}, {0}}}, {0}, {1}, {}}},
+        {"an unmarked class behind an interface of an interface",
+         {{object_type(0), object_type(1), object_type(2)},
+          {{absent, {}}, {absent, {}, {0}}, {absent, {2}, {1}}}, {0, 1}, {2}, {}}},
+        {"a closure whose captures hold a list, behind a function type",
+         {{object_type(0), object_type(1), {list, 0, 2}}, {{absent, {}}, {0, {9}}}, {0}, {1}, {}}},
+        {"a box of a root class, in a field of the value",
+         {{object_type(0), object_type(1), object_type(2)}, {{absent, {8}}, {absent, {}}, {1, {2}}}, {0, 1}, {0, 2},
+          {{0, 0, 1}}}},
+        {"an unmarked object three references away, past a cycle",
+         {{object_type(0), object_type(1), object_type(2), object_type(3)},
+          {{absent, {7, 8}}, {absent, {9}}, {absent, {2}}, {2, {2}}}, {0, 1, 2}, {0, 0, 1, 3},
+          {{0, 0, 1}, {1, 0, 0}, {1, 1, 2}, {2, 0, 3}}}},
+        {"a freed object behind a marked field",
+         {{object_type(0), object_type(1)}, {{absent, {8}}, {absent, {2}}}, {0, 1}, {0, 1}, {{0, 0, 1}}, 1},
+         nvm::TrapKind::InvalidHandle},
+    };
+    for (const auto& [what, given, trap] : cases) {
+        for (const auto hand_over : {SchedulerOp::Spawn, SchedulerOp::ChannelSend, SchedulerOp::ChannelTrySend}) {
+            auto transfer = given;
+            transfer.hand_over = hand_over;
+            const auto actual = run_captured(transfer_image(transfer)).result;
+            const auto searched = run_captured(transfer_image(transfer, true)).result;
+            check(actual.trap.kind == trap, std::string(what) + " traps, not: " + actual.trap.detail);
+            check(actual.trap.kind == searched.trap.kind && actual.trap.detail == searched.trap.detail &&
+                      actual.trap.function == searched.trap.function && actual.trap.block == searched.trap.block &&
+                      actual.steps == searched.steps,
+                  std::string(what) + " traps where the full search does");
+        }
+    }
+}
+
+NEURA_TEST(concurrency, only_types_that_reach_no_unmarked_layout_are_proven) {
+    const auto proven = [](const Transfer& given) {
+        const auto result = nvr::proven_transfers(transfer_image(given));
+        return std::string(result.begin(), result.end());
+    };
+    const auto flags = [](std::initializer_list<int> values) { return std::string(values.begin(), values.end()); };
+    const std::vector<nvr::Type> two{object_type(0), object_type(1)};
+    const std::vector<nvr::Type> three{object_type(0), object_type(1), object_type(2)};
+    check(proven({two, {{absent, {2, 3, 7, 8}}, {absent, {7}}}, {0, 1}, {0}, {}}) == flags({1, 1}),
+          "marked layouts that hold each other, scalars and text");
+    check(proven({two, {{absent, {}}, {0, {7}}}, {0, 1}, {0}, {}}) == flags({1, 1}), "a marked subclass");
+    check(proven({two, {{absent, {}}, {0, {}}}, {0}, {0}, {}}) == flags({0, 0}), "an unmarked subclass");
+    check(proven({three, {{absent, {}}, {0, {}}, {0, {}}}, {0, 1}, {0}, {}}) == flags({0, 1, 0}),
+          "a sibling of an unmarked subclass stays proven");
+    check(proven({three, {{absent, {8}}, {absent, {}}, {absent, {}, {1}}}, {0, 1}, {0}, {}}) == flags({0, 0, 0}),
+          "a field whose interface has an unmarked class");
+    check(proven({{object_type(0), object_type(1), object_type(2), object_type(3)},
+                  {{absent, {}}, {0, {9}}, {absent, {}}, {2, {}}}, {0, 1, 2}, {0}, {}}) == flags({0, 0, 0, 0}),
+          "a field of a subclass counts for its parent");
+
+    // Operations after which a reference may be stale, nil, or a Cell's.
+    auto image = transfer_image({two, {{absent, {2}}, {absent, {7}}}, {0, 1}, {0}, {}});
+    check(nvr::proven_transfers(image) == std::vector<char>{1, 1}, "the image without such an operation");
+    auto& operation = image.functions.front().blocks[1].exits.front();
+    check(operation.kind == ExitKind::State, "the block allocates");
+    for (const auto released : {StateOp::FreeObject, StateOp::EnterRegion, StateOp::ReleaseRegion,
+                                StateOp::RegionObject, StateOp::RegionCollection, StateOp::RegionRepeat,
+                                StateOp::MoveToRegion, StateOp::RetainCellStorage, StateOp::RetainObjectStorage,
+                                StateOp::RegisterSoftCell}) {
+        operation.operation = released;
+        check(nvr::proven_transfers(image) == std::vector<char>{0, 0}, "nothing is proven in an image that uses it");
+    }
+    operation.operation = StateOp::WriteField;
+    check(nvr::proven_transfers(image) == std::vector<char>{1, 1}, "an ordinary operation keeps the proof");
+    // The loader refuses a marked layout that holds a collection; the proof
+    // does not rely on it.
+    auto holder = image;
+    holder.types.push_back({nvr::TypeKind::List, 0, 2});
+    holder.layouts[0].fields[0] = static_cast<std::uint32_t>(holder.types.size() - 1);
+    check(nvr::proven_transfers(holder) == std::vector<char>{0, 0}, "a marked layout that holds a list");
+    image.transferable_layouts.reset();
+    check(nvr::proven_transfers(image) == std::vector<char>{0, 0}, "nor in one without tasks");
 }
 
 NEURA_TEST(concurrency, nested_scope_chain_parks_until_the_task_limit) {

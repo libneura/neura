@@ -67,6 +67,15 @@ bool valid_utf8(std::string_view bytes);
 // Static transferability in an image with validated types and TRNS marking.
 bool is_transferable(const Image& image, std::uint32_t type);
 
+// For each layout of a loaded image, 1 when a reference of that static type
+// can only reach live objects of marked layouts, so that a hand-over between
+// tasks has nothing left to check behind it: every layout that derives from
+// it is marked, and so on for every object field of those. A layout may be
+// missing (0) although it would do. Every layout is 0 in an image that can
+// release an object early, clear a field, or give out another name for an
+// object's storage, because a reference may then be stale, nil or a Cell's.
+std::vector<char> proven_transfers(const Image& image);
+
 // Structural type identity and the subtype relation of an image whose type
 // and layout tables have been validated.
 class TypeSystem {

@@ -375,6 +375,7 @@ public:
 
     const nvr::Image& image() const { return image_; }
     const nvr::TypeSystem& type_system() const { return types_; }
+    const std::vector<char>& proven_transfers() const { return proven_transfers_; }
     bool has_aggregates() const { return has_aggregates_; }
     const std::vector<std::size_t>& ref_const_indices() const { return ref_const_indices_; }
     const std::vector<std::size_t>& ref_global_indices() const { return ref_global_indices_; }
@@ -580,6 +581,7 @@ private:
 
     const nvr::Image& image_;
     nvr::TypeSystem types_;
+    std::vector<char> proven_transfers_;
     bool has_aggregates_ = false;
     std::vector<std::size_t> ref_const_indices_;
     std::vector<std::size_t> ref_global_indices_;

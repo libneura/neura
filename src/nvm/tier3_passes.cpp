@@ -1179,6 +1179,8 @@ bool number_pure(Function& f, Counts& counts, bool has_soft_cells) {
     const Cfg cfg(f);
     Replacements repl(f.insts.size());
     std::map<Key, std::uint32_t> table;
+    bool reads_tags = false;
+    bool folded_tag = false;
     std::vector<std::uint32_t> removed;
     struct Frame {
         std::uint32_t block;
@@ -1192,6 +1194,7 @@ bool number_pure(Function& f, Counts& counts, bool has_soft_cells) {
     for (const auto b : cfg.rpo) {
         auto& classes = writes[b];
         for (const auto id : f.blocks[b].insts) {
+            if (f.insts[id].op == Op::LoadTag) reads_tags = true;
             Memory::writes(f.insts[id], has_soft_cells, [&](std::uint64_t cls) { classes.push_back(cls); });
         }
         std::sort(classes.begin(), classes.end());
@@ -1243,6 +1246,30 @@ bool number_pure(Function& f, Counts& counts, bool has_soft_cells) {
                     removed.push_back(id);
                     ++counts["gvn.nil"];
                     continue;
+                }
+            }
+            // A receiver can have a precise layout at its initialization
+            // and a wider static type at dispatch. Remember the former for
+            // this entry, only as long as the lookup itself can be reused.
+            if (reads_tags && (in.op == Op::CheckKind || in.op == Op::LoadTag)) {
+                const auto entry = repl.find(in.operands[0]);
+                const auto& lookup = f.insts[entry];
+                // CheckKind also accepts null. Require a strict lookup.
+                if (lookup.op == Op::Lookup && (lookup.imm & 1U) == 0) {
+                    // A separate key from any read or check. A tag fact
+                    // never replaces the type check that establishes it.
+                    Key tag{0x200, entry, memory.version(Memory::identity)};
+                    if (in.op == Op::CheckKind) {
+                        const auto& test = f.type_tests[in.imm];
+                        if (!test.any_type && test.types.size() == 1 && table.emplace(tag, id).second) {
+                            frame.added.push_back(std::move(tag));
+                        }
+                    } else if (const auto fixed = table.find(tag); fixed != table.end()) {
+                        const auto& check = f.insts[fixed->second];
+                        make_constant(f.insts[id], f.type_tests[check.imm].types.front());
+                        ++counts["gvn.tag"];
+                        folded_tag = true;
+                    }
                 }
             }
             Key own;
@@ -1320,7 +1347,7 @@ bool number_pure(Function& f, Counts& counts, bool has_soft_cells) {
             stack.pop_back();
         }
     }
-    if (removed.empty()) return false;
+    if (removed.empty()) return folded_tag;
     repl.apply(f);
     std::vector<std::uint8_t> gone(f.insts.size(), 0);
     for (const auto id : removed) gone[id] = 1;
@@ -1610,19 +1637,20 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
     run("fold and propagate", [&] { simplify(f, counts); });
     run("loop-invariant code motion", [&] { hoist_invariants(image, f, counts, checked_loops); });
     run("value numbering", [&] {
-        // Hoisting can expose two reads of the same collection version.
-        // Once they merge, fold the iterator test and remove the dead
-        // edge before looking for loop bounds. Avoid another fixed point
-        // when no such identity was exposed.
+        // Hoisting can expose two reads of the same collection version,
+        // or a constant dispatch tag. Remove the dead edge before looking
+        // for loop bounds. Avoid another fixed point in other cases.
         if (!number_values(f, counts, has_soft_cells)) return;
         std::uint64_t folded = 0;
+        bool dispatch = false;
         for (const auto& block : f.blocks) {
             for (const auto id : block.insts) folded += fold_same_operands(f.insts[id]);
+            if (block.insts.empty()) continue;
+            const auto& last = f.insts[block.insts.back()];
+            if (last.op == Op::Dispatch && is_const(f, last.operands[0])) dispatch = true;
         }
-        if (folded) {
-            counts["fold.same"] += folded;
-            simplify(f, counts);
-        }
+        if (folded) counts["fold.same"] += folded;
+        if (folded || dispatch) simplify(f, counts);
     });
     bool heap_guarded = false;
     run("guarded heap bounds", [&] { heap_guarded = guard_heap_bounds(f, counts, checked_loops); });

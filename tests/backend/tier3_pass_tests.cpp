@@ -1284,6 +1284,73 @@ NEURA_TEST(tier3, a_bounds_check_on_an_invariant_length_is_repeated_after_a_poss
     }
 }
 
+NEURA_TEST(tier3, an_exact_kind_check_pins_the_tag_of_the_same_live_entry) {
+    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
+        Straight s(2, 64);
+        auto& ir = s.ir;
+        make_reference(ir, 0, {s.entry.slot[0]});
+        make_reference(ir, 1, {s.entry.slot[1]});
+        t3::TypeTest exact;
+        exact.types = {7};
+        ir.f.type_tests.push_back(exact);
+        auto wide = exact;
+        wide.types = {7, 8};
+        ir.f.type_tests.push_back(wide);
+        const auto entry = lookup_of(ir, s.body, s.entry.slot[0], s.state);
+        const auto check_id = kind_check_of(ir, s.body, entry, 0, s.state);
+        ir.effect(s.body, op, s.state, op == t3::Op::StateCall ? t3::none : s.entry.counter);
+        const auto next = ir.block(2);
+        ir.jump(s.body, next);
+        const auto read = [&](unsigned slot) {
+            const auto ptr = lookup_of(ir, next, s.entry.slot[slot], s.state);
+            kind_check_of(ir, next, ptr, 1, s.state);
+            return entry_read(ir, next, t3::Op::LoadTag, {t3::Type::Int, 32}, ptr);
+        };
+        const auto same = read(0);
+        const auto other = read(1);
+        ir.deopt(next, s.entry.counter, s.state);
+        ir.finish();
+        d3::number_values(ir.f, ir.counts);
+        check(ir.present(check_id), "the check establishing the layout stays");
+        check_equal(ir.f.insts[same].op == t3::Op::Const, keeps_entries(op), effect_name(op));
+        if (keeps_entries(op)) check_equal(ir.f.insts[same].imm, std::uint64_t{7}, "the tag is the checked layout");
+        check(ir.f.insts[other].op == t3::Op::LoadTag, "another entry has only its own broad check");
+    }
+}
+
+NEURA_TEST(tier3, a_checked_tag_requires_a_strict_lookup_and_dominance) {
+    for (const bool nullable : {false, true}) {
+        Straight s(2, 64);
+        auto& ir = s.ir;
+        make_reference(ir, 0, {s.entry.slot[0]});
+        t3::TypeTest exact;
+        exact.types = {5};
+        ir.f.type_tests.push_back(exact);
+        const auto entry = lookup_of(ir, s.body, s.entry.slot[0], s.state);
+        const auto left = ir.block(2);
+        const auto right = ir.block(3);
+        const auto join = ir.block(4);
+        const auto cond = ir.lift(s.body, Opcode::Less, true, s.entry.slot[1], s.entry.counter);
+        ir.branch(s.body, cond, left, right);
+        ir.f.insts[entry].imm = nullable;
+        kind_check_of(ir, left, entry, 0, s.state);
+        // A load requires a strict lookup, even when an earlier cast allowed nil.
+        const auto strict = lookup_of(ir, left, s.entry.slot[0], s.state);
+        const auto tag = entry_read(ir, left, t3::Op::LoadTag, {t3::Type::Int, 32}, strict);
+        ir.jump(left, join);
+        ir.jump(right, join);
+        const auto joined = lookup_of(ir, join, s.entry.slot[0], s.state);
+        const auto after = entry_read(ir, join, t3::Op::LoadTag, {t3::Type::Int, 32}, joined);
+        ir.deopt(join, s.entry.counter, s.state);
+        ir.finish();
+        ir.expect_valid("before numbering tags");
+        d3::number_values(ir.f, ir.counts);
+        ir.expect_valid("after numbering tags");
+        check_equal(ir.f.insts[tag].op == t3::Op::Const, !nullable, "a null entry also passes the kind check");
+        check(ir.f.insts[after].op == t3::Op::LoadTag, "the join is also reachable without the kind check");
+    }
+}
+
 // An entry never moves and its kind and type are written once, and an
 // inline allocation, append or fast op frees no entry a frame names: a
 // lookup, a kind check and a tag read made before one hold after it. Its

@@ -732,6 +732,48 @@ NEURA_TEST(heap, builders_create_what_they_hold) {
     check(heap.text(live(heap, heap.create(std::move(cleared)))).empty(), "an emptied text");
 }
 
+// A builder writes a large text into the block of its entry and a short one
+// beside the heap: around the change, both hold the same bytes and count the
+// same, and creating the large one copies nothing.
+NEURA_TEST(heap, a_built_text_of_every_size_is_its_elements) {
+    for (const std::size_t length : {std::size_t{0}, std::size_t{1}, std::size_t{2000}, std::size_t{2023},
+                                     std::size_t{2024}, std::size_t{2025}, std::size_t{2047}, std::size_t{2048},
+                                     std::size_t{2049}, std::size_t{70000}, std::size_t{5000000}}) {
+        const auto label = std::to_string(length) + " bytes: ";
+        std::string expected(length, 0);
+        for (std::size_t i = 0; i < length; ++i) expected[i] = static_cast<char>(i * 131 + (i >> 8));
+        for (const auto width : {ElementWidth::W1, ElementWidth::W8}) {
+            Heap heap;
+            std::vector<std::uint64_t> values(expected.size());
+            for (std::size_t i = 0; i < length; ++i) values[i] = static_cast<unsigned char>(expected[i]);
+            if (width == ElementWidth::W8 && length != 0) values[0] |= 0x100; // An element wider than a byte.
+            const auto source = heap.create_collection(EntryKind::List, 8, ElementWidth::W1, values);
+            auto text = Heap::Builder::text_of_elements(EntryKind::Bytes, 5, heap, heap.find(source));
+            check(text.bytes() == expected, label + "what the builder holds");
+            check_equal(text.size(), length, label + "its size");
+            check_equal(text.cells(), std::uint64_t{1} + length, label + "its cells");
+            // The source need not live until the text is made.
+            const auto old = live(heap, source);
+            while (heap.length(old) != 0) heap.remove(old, heap.length(old) - 1);
+            const auto* made = text.bytes().data();
+            const auto before = heap.text_counters();
+            const auto t = live(heap, heap.create(std::move(text)));
+            check(heap.kind(t) == EntryKind::Bytes && heap.type(t) == 5 && heap.text(t) == expected, label + "the entry");
+            check_equal(heap.cells(t), std::uint64_t{1} + length, label + "the entry's cells");
+            check_equal(heap.text_counters().allocations - before.allocations, std::uint64_t{1}, label + "texts made");
+            check_equal(heap.text_counters().bytes_copied - before.bytes_copied, std::uint64_t{length}, label + "bytes");
+            if (width == ElementWidth::W1 && length > 4096) check(heap.text(t).data() == made, label + "made in place");
+
+            auto cleared = Heap::Builder::text_of_elements(EntryKind::Text, 5, heap, t);
+            cleared.clear_bytes();
+            check(cleared.bytes().empty() && cleared.cells() == 1, label + "cleared");
+            check(heap.text(live(heap, heap.create(std::move(cleared)))).empty(), label + "an emptied text");
+            // One that never becomes an entry frees its block.
+            (void)Heap::Builder::text_of_elements(EntryKind::Text, 5, heap, t);
+        }
+    }
+}
+
 NEURA_TEST(heap, same_compares_everything_but_marks) {
     Heap a;
     Heap b;

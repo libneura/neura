@@ -2526,12 +2526,20 @@ private:
         // block that holds nothing, so that no element pointer is null.
         void* allocate(std::size_t bytes) {
             if (bytes == 0) return empty_;
-            if (!pooled || bytes > largest) {
+            if (unpooled(bytes)) {
                 auto* block = detail::allocate_unpooled(bytes);
-                if (reserve_enabled_ && bytes > largest) ++stats_.large_blocks;
+                note_unpooled(bytes);
                 return block;
             }
             return allocate_in(class_of(bytes));
+        }
+
+        // Whether a block of `bytes` bytes comes from no size class, so that
+        // detail::allocate_unpooled() can make it before the heap takes it.
+        static constexpr bool unpooled(std::size_t bytes) { return !pooled || bytes > largest; }
+        // Counts such a block, made outside, as allocate() would.
+        void note_unpooled(std::size_t bytes) {
+            if (reserve_enabled_ && bytes > largest) ++stats_.large_blocks;
         }
 
         // The block of a list's entry.
@@ -3746,11 +3754,31 @@ public:
         return b;
     }
 
+    // A text or bytes entry of the low byte of every element of array or
+    // list `source` of `heap`, to which nothing is appended. The bytes of a
+    // large one are written into the block its entry will use, so that
+    // Heap::create() copies nothing.
+    static Builder text_of_elements(EntryKind kind, std::uint32_t type, const Heap& heap, Ref source) {
+        auto b = text(kind, type);
+        const auto view = heap.elements(source);
+        if (view.width == ElementWidth::W1) {
+            const auto bytes = inline_bytes(view.length, ElementWidth::W1);
+            if (Blocks::unpooled(bytes)) {
+                b.block_.reset(static_cast<unsigned char*>(detail::allocate_unpooled(bytes)));
+                b.block_length_ = view.length;
+                if (view.length != 0) std::memcpy(b.block_.get() + sizeof(ArrayEntry), view.data, view.length);
+                return b;
+            }
+        }
+        b.append_elements(heap, source);
+        return b;
+    }
+
     EntryKind kind() const { return kind_; }
     std::uint32_t type() const { return type_; }
 
     // The cells the entry will count for (Heap::cells()).
-    std::uint64_t cells() const { return 1 + cells_.size() + bytes_.size(); }
+    std::uint64_t cells() const { return 1 + cells_.size() + size(); }
 
     // Objects: stores a field and marks it initialized.
     void set_field(std::uint32_t field, std::uint64_t bits) {
@@ -3770,7 +3798,7 @@ public:
     std::span<const std::uint64_t> references() const { return cells_; }
 
     // Text and bytes.
-    std::size_t size() const { return bytes_.size(); }
+    std::size_t size() const { return block_ ? block_length_ : bytes_.size(); }
     void reserve_bytes(std::size_t bytes) { bytes_.reserve(bytes); }
     void append(std::string_view bytes) { bytes_.append(bytes); }
     void push_byte(unsigned char byte) { bytes_.push_back(static_cast<char>(byte)); }
@@ -3790,9 +3818,15 @@ public:
         }
     }
     // Empties the bytes and releases their storage.
-    void clear_bytes() { std::string{}.swap(bytes_); }
+    void clear_bytes() {
+        std::string{}.swap(bytes_);
+        block_.reset();
+    }
     // The bytes so far, valid until the builder changes.
-    std::string_view bytes() const { return bytes_; }
+    std::string_view bytes() const {
+        if (block_) return {reinterpret_cast<const char*>(block_.get()) + sizeof(ArrayEntry), block_length_};
+        return bytes_;
+    }
 
     // As Heap::visit_fields() and Heap::visit_elements(), for the entry
     // being built: what a collection marks through the allocation in flight.
@@ -3835,6 +3869,13 @@ private:
     std::vector<std::uint64_t> cells_;
     std::vector<std::uint8_t> initialized_;
     std::string bytes_;
+    // The block of the entry of text_of_elements(), if it is made already:
+    // its bytes are in place, its header is not written.
+    struct FreeBlock {
+        void operator()(unsigned char* block) const { std::free(block); }
+    };
+    std::unique_ptr<unsigned char, FreeBlock> block_;
+    std::size_t block_length_ = 0;
 };
 
 inline std::uint64_t Heap::create(Builder&& built) {
@@ -3856,6 +3897,17 @@ inline std::uint64_t Heap::create(Builder&& built) {
     case EntryKind::Text:
     case EntryKind::Bytes:
         break;
+    }
+    if (built.block_) {
+        reserve_handle();
+        const auto length = built.block_length_;
+        blocks_.note_unpooled(inline_bytes(length, ElementWidth::W1));
+        auto* item = new (built.block_.release()) ArrayEntry{};
+        item->head = {built.kind_, inline_flag, ElementWidth::W1, ElementWidth::W1, built.type_, length};
+        item->data = reinterpret_cast<unsigned char*>(item + 1);
+        ++text_counters_.allocations;
+        text_counters_.bytes_copied += length;
+        return store_new(&item->head);
     }
     return create_text(built.kind_, built.type_, built.bytes_);
 }

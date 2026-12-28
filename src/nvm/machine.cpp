@@ -22407,9 +22407,9 @@ private:
             return heap_.version(typed_entry(args[0], types[0].type));
         case nvr::StateOp::ConstructText: {
             const auto source = typed_entry(args[0], types[0].type);
-            auto item = Heap::Builder::text(
-                type(exit.immediate).kind == nvr::TypeKind::Text ? EntryKind::Text : EntryKind::Bytes, exit.immediate);
-            item.append_elements(heap_, source);
+            auto item = Heap::Builder::text_of_elements(
+                type(exit.immediate).kind == nvr::TypeKind::Text ? EntryKind::Text : EntryKind::Bytes, exit.immediate,
+                heap_, source);
             if (item.kind() == EntryKind::Text && !nvr::valid_utf8(item.bytes())) {
                 fault(TrapKind::InvalidText);
             }
@@ -22468,7 +22468,7 @@ private:
                 auto text = Heap::Builder::text(EntryKind::Text, text_type);
                 valid = heap_.length(source) <= max_text_bytes;
                 if (valid) {
-                    text.append_elements(heap_, source);
+                    text = Heap::Builder::text_of_elements(EntryKind::Text, text_type, heap_, source);
                     valid = nvr::valid_utf8(text.bytes());
                     if (!valid) text.clear_bytes();
                 }

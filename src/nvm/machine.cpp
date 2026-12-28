@@ -2862,6 +2862,7 @@ private:
         FrameStack() = default;
         FrameStack(FrameStack&& other) noexcept { *this = std::move(other); }
         FrameStack& operator=(FrameStack&& other) noexcept {
+            initial_ = std::move(other.initial_);
             headers_ = std::move(other.headers_);
             slots_ = std::move(other.slots_);
             initialized_ = std::move(other.initialized_);
@@ -2875,22 +2876,35 @@ private:
         FrameStack(const FrameStack&) = delete;
         FrameStack& operator=(const FrameStack&) = delete;
 
+        // Most spawned tasks need only a few frames. Give a fresh
+        // continuation one small allocation for all three arrays. A
+        // wider entry starts on the ordinary growth path immediately.
+        void prepare_child(std::size_t slots) {
+            if (slots > Initial::slots_per_task || record_.capacity || record_.slot_capacity) return;
+            initial_ = std::make_unique_for_overwrite<Initial>();
+            record_.headers = initial_->headers;
+            record_.capacity = std::size(initial_->headers);
+            record_.slots = initial_->slots;
+            record_.initialized = initial_->initialized;
+            record_.slot_capacity = std::size(initial_->slots);
+        }
+
         std::size_t size() const { return record_.size; }
         bool empty() const { return record_.size == 0; }
         std::size_t slot_count() const noexcept { return record_.slot_size; }
-        const FrameHeader& header(std::size_t index) const { return headers_[index]; }
+        const FrameHeader& header(std::size_t index) const { return frame_headers()[index]; }
         // The innermost frame's FrameHeader::called_from.
-        void set_called_from(const void* program) { headers_[record_.size - 1].called_from = program; }
+        void set_called_from(const void* program) { frame_headers()[record_.size - 1].called_from = program; }
 
         Frame operator[](std::size_t index) {
-            auto& header = headers_[index];
+            auto& header = frame_headers()[index];
             return Frame{header.function, header.block, header.return_slot, header.return_block, header.boundary,
-                         slots_.get() + header.base, initialized_.get() + header.base};
+                         record_.slots + header.base, record_.initialized + header.base};
         }
         Frame back() { return (*this)[record_.size - 1]; }
         // Slot values and flags of a frame, for reading in const contexts.
-        const std::uint64_t* slots(std::size_t index) const { return slots_.get() + headers_[index].base; }
-        const std::uint8_t* initialized(std::size_t index) const { return initialized_.get() + headers_[index].base; }
+        const std::uint64_t* slots(std::size_t index) const { return record_.slots + frame_headers()[index].base; }
+        const std::uint8_t* initialized(std::size_t index) const { return record_.initialized + frame_headers()[index].base; }
 
         // Pushes a frame of `slot_count` slots whose first slots hold the
         // arguments. The other slots are zero and uninitialized.
@@ -2901,11 +2915,11 @@ private:
             const auto frames = detail::add_elements(record_.size, 1, frame_limit);
             const auto slots = detail::add_elements(base, slot_count, max_slots);
             reserve(frames, slots, frame_limit);
-            headers_[record_.size] = FrameHeader{function, 0, return_slot, return_block, base, false, nullptr};
-            std::fill_n(slots_.get() + base, slot_count, std::uint64_t{0});
-            std::fill_n(initialized_.get() + base, slot_count, std::uint8_t{0});
-            std::ranges::copy(arguments, slots_.get() + base);
-            std::fill_n(initialized_.get() + base, arguments.size(), std::uint8_t{1});
+            frame_headers()[record_.size] = FrameHeader{function, 0, return_slot, return_block, base, false, nullptr};
+            std::fill_n(record_.slots + base, slot_count, std::uint64_t{0});
+            std::fill_n(record_.initialized + base, slot_count, std::uint8_t{0});
+            std::ranges::copy(arguments, record_.slots + base);
+            std::fill_n(record_.initialized + base, arguments.size(), std::uint8_t{1});
             record_.size = frames;
             record_.slot_size = slots;
         }
@@ -2921,7 +2935,7 @@ private:
             reserve(detail::add_elements(record_.size, count, frame_limit), record_.slot_size, frame_limit);
         }
         void set_native(std::size_t ahead, const tier3::NativeLink& link, std::size_t base, std::uint32_t block) {
-            headers_[record_.size - 1 + ahead] =
+            frame_headers()[record_.size - 1 + ahead] =
                 FrameHeader{link.callee, block, link.return_slot, link.return_block, base, false, link.called_from};
         }
         void add_native(std::size_t count, std::size_t slot_size) {
@@ -2932,7 +2946,7 @@ private:
         void pop_back() {
             if (!budgets.empty() && budgets.back().depth == record_.size) budgets.pop_back();
             --record_.size;
-            record_.slot_size = headers_[record_.size].base;
+            record_.slot_size = frame_headers()[record_.size].base;
         }
 
         void clear() {
@@ -2980,6 +2994,17 @@ private:
         std::vector<HookEvent> hooks;
 
     private:
+        struct Initial {
+            static constexpr std::size_t slots_per_task = 64;
+            FrameHeader headers[4];
+            std::uint64_t slots[slots_per_task];
+            std::uint8_t initialized[slots_per_task];
+        };
+
+        // The record always names the live arrays. The headers can
+        // outgrow the initial block independently of the slot arenas.
+        FrameHeader* frame_headers() const { return static_cast<FrameHeader*>(record_.headers); }
+
         static constexpr std::size_t max_slots = detail::addressable_bytes / sizeof(std::uint64_t);
 
         // Room for `frames` headers and `slots` slots, keeping what is there.
@@ -2987,7 +3012,7 @@ private:
             if (frames > record_.capacity) {
                 const auto capacity = detail::grow_capacity(record_.capacity, frames, 16, frame_limit);
                 auto grown = std::make_unique<FrameHeader[]>(capacity);
-                std::copy_n(headers_.get(), record_.size, grown.get());
+                std::copy_n(frame_headers(), record_.size, grown.get());
                 headers_ = std::move(grown);
                 record_.headers = headers_.get();
                 record_.capacity = capacity;
@@ -2996,16 +3021,18 @@ private:
                 const auto capacity = detail::grow_capacity(record_.slot_capacity, slots, 256, max_slots);
                 auto grown_slots = std::make_unique_for_overwrite<std::uint64_t[]>(capacity);
                 auto grown_flags = std::make_unique_for_overwrite<std::uint8_t[]>(capacity);
-                std::copy_n(slots_.get(), record_.slot_size, grown_slots.get());
-                std::copy_n(initialized_.get(), record_.slot_size, grown_flags.get());
+                std::copy_n(record_.slots, record_.slot_size, grown_slots.get());
+                std::copy_n(record_.initialized, record_.slot_size, grown_flags.get());
                 slots_ = std::move(grown_slots);
                 initialized_ = std::move(grown_flags);
                 record_.slots = slots_.get();
                 record_.initialized = initialized_.get();
                 record_.slot_capacity = capacity;
             }
+            if (initial_ && headers_ && slots_) initial_.reset();
         }
 
+        std::unique_ptr<Initial> initial_;
         std::unique_ptr<FrameHeader[]> headers_;
         std::unique_ptr<std::uint64_t[]> slots_;
         std::unique_ptr<std::uint8_t[]> initialized_;
@@ -9360,6 +9387,9 @@ private:
         child.spawn_function = function;
         child.spawn_block = block;
         child.result_type = image_.functions[exit.target].result_type;
+#ifndef NEURA_WASM_RUNTIME
+        child.continuation.suspended().prepare_child(image_.functions[exit.target].frame_types.size());
+#endif
         make_frame(child.continuation.suspended(), exit.target, arguments, nvr::absent, 0);
         child.state = TaskState::Runnable;
         child.since_tick = scheduler_->ticks;

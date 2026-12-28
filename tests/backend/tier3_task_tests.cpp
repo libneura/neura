@@ -254,6 +254,34 @@ NEURA_TEST(tier3_tasks, a_return_with_a_scope_open_traps_in_native_code) {
     }
 }
 
+// The recursive children outgrow the first few headers. Pad their entry
+// frames so that the slot arenas grow first, or start out wider than the
+// small stack. Keep the same observable work while forcing relocation.
+NEURA_TEST(tier3_tasks, a_spawned_frame_survives_growth_of_each_part_of_its_stack) {
+    const auto original = native_tasks(environment);
+    const auto expected = run_tasks(original, nullptr, {"recursion"}, {}).captured;
+    check(expected.result.completed && expected.result.status == 0, "recursive tasks completed");
+    for (const unsigned width : {64U, 65U}) {
+        auto image = original;
+        for (const auto& function : image.functions) {
+            for (const auto& block : function.blocks) {
+                for (const auto& exit : block.exits) {
+                    if (exit.kind != nvr::ExitKind::Scheduler || exit.scheduler != nvr::SchedulerOp::Spawn) continue;
+                    auto& slots = image.functions.at(exit.target).frame_types;
+                    if (!slots.empty() && slots.size() < width) slots.resize(width, slots.front());
+                }
+            }
+        }
+        const auto edited = nvr::load(nvr::encode(image));
+        Subject subject{edited, {"recursion"}, "child with " + std::to_string(width) + " slots"};
+        const auto whole = subject.compare("recursion", quantum_of(2)).captured;
+        check(whole.result.completed && whole.result.status == 0, "wide tasks completed");
+        check_equal(whole.output, expected.output, "values across child stack growth");
+        check(whole.result.peak_heap_cells > expected.result.peak_heap_cells, "the larger frames count as live cells");
+        subject.compare("bounded recursion", [](nvm::RunLimits& limits) { limits.max_frames = 4; });
+    }
+}
+
 // The loader accepts a Take with any destination type. A receipt is typed
 // dynamically, including in the inlined body of a channel operation.
 NEURA_TEST(tier3_tasks, a_task_cannot_take_an_integer_as_a_boolean) {

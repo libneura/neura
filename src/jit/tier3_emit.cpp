@@ -280,12 +280,11 @@ public:
     std::vector<x64::Label> run(bool initial, bool verify, bool probe = false) {
         probe_ = probe;
         if (initial && !probe && can_probe()) {
-            if (std::getenv("NEURA_TIER_DUMP")) std::fprintf(stderr, "read-only recursion f%u\n", f_.function);
             std::optional<Lowered> unit;
-            if (std::ranges::any_of(l_.steps, [](const auto& s) { return s.kind == Kind::Lookup; }))
+            if (probe_fields_ || std::ranges::any_of(l_.steps, [](const auto& s) { return s.kind == Kind::Lookup; }))
                 unit.emplace(l_);
             mir::Allocation allocation;
-            bool reuse = unit && reuse_probe_lookups(*unit);
+            bool reuse = unit && (probe_fields_ ? prepare_build(*unit) : reuse_probe_lookups(*unit));
             if (reuse) {
                 try {
                     allocation = mir::allocate(unit->function);
@@ -296,10 +295,18 @@ public:
                     reuse = false;
                 }
             }
-            if (reuse && std::getenv("NEURA_TIER_DUMP")) std::fprintf(stderr, "read-only reuse f%u\n", f_.function);
-            Emitter other(f_, reuse ? *unit : l_, reuse ? allocation : alloc_, a_);
-            probe_entry_ = other.run(true, verify, true).front();
-            probe_bytes_ = other.frame_bytes();
+            // The private allocation path must never use the original
+            // lookups: its handles are not in the table until it returns.
+            if (!probe_fields_ || reuse) {
+                if (std::getenv("NEURA_TIER_DUMP")) {
+                    std::fprintf(stderr, "%s recursion f%u\n", probe_fields_ ? "allocating" : "read-only", f_.function);
+                    if (reuse && !probe_fields_) std::fprintf(stderr, "read-only reuse f%u\n", f_.function);
+                }
+                Emitter other(f_, reuse ? *unit : l_, reuse ? allocation : alloc_, a_);
+                other.probe_fields_ = probe_fields_;
+                probe_entry_ = other.run(true, verify, true).front();
+                probe_bytes_ = other.frame_bytes();
+            }
         }
         if (initial) own_entry_ = true;
         const auto& blocks = l_.function.blocks;
@@ -546,16 +553,21 @@ private:
         return Mem::rip_relative(found->second);
     }
 
-    // A second machine entry for read-only self recursion. Its only writes
-    // outside its own stack are C (r12) and a call count, both recoverable
-    // at the parent. A failed check unwinds to the ordinary call site.
+    // A second machine entry for self recursion. It can read the heap
+    // or build objects in unused blocks, never modify an existing object.
+    // A failed check unwinds to the original call site. Only the counters
+    // need restoring there.
     bool probe_ = false;
+    std::uint32_t probe_fields_ = 0; // zero for a read-only probe
+    // Live across every call of an allocating probe. These three are
+    // removed from its register pool in prepare_build().
+    static constexpr Gpr build_last = x64::r14, build_next = x64::rbp, build_limit = x64::rbx;
     Label probe_entry_, failed_probe_;
     bool probe_fits(const mir::Allocation& allocation) const {
         return std::uint64_t{8} * (l_.argument_words + allocation.stack_slots + f_.slot_count) + 32 <= max_frame_bytes;
     }
 
-    bool can_probe() const {
+    bool can_probe() {
 #ifdef NEURA_TEST_FRAME_HOOKS
         return false;
 #endif
@@ -568,10 +580,19 @@ private:
             return false;
         for (const auto c : l_.function.classes) if (c != mir::RegClass::Gpr) return false;
         for (bool loop : l_.loop_head) if (loop) return false;
-        bool recursive = false;
+        bool recursive = false, reads = false, stores = false, locals = false;
+        std::uint32_t fields = 0;
         for (const auto& s : l_.steps) {
             switch (s.kind) {
-            case Kind::EntryLoad: if (s.index >= f_.parameter_count) return false; break;
+            case Kind::EntryLoad:
+                if (s.index >= f_.parameter_count) locals = true;
+                break;
+            case Kind::AllocObject:
+                // One size class, one page, one charge per object.
+                if (!s.imm || s.imm > 3 || (fields && fields != s.imm) || s.arguments) return false;
+                fields = static_cast<std::uint32_t>(s.imm);
+                break;
+            case Kind::StoreField: stores = true; break;
             case Kind::Call:
                 if (s.imm != f_.function || f_.insts[s.inst].count != f_.parameter_count) return false;
                 recursive = true;
@@ -584,13 +605,75 @@ private:
                 break;
             case Kind::Const: case Kind::CounterAdd: case Kind::Mask: case Kind::Budget:
             case Kind::Guard: case Kind::WriteBack: case Kind::Deopt: case Kind::Branch:
-            case Kind::Lookup: case Kind::CheckNotNil: case Kind::CheckKind: case Kind::CheckInit:
+            case Kind::Lookup: case Kind::CheckNotNil: break;
+            case Kind::CheckKind: case Kind::CheckInit:
             case Kind::LoadField: case Kind::LoadLength: case Kind::LoadTag: case Kind::CheckIndex:
+                reads = true;
                 break;
             default: return false;
             }
         }
-        return recursive;
+        if (!recursive) return false;
+        if (!fields) return !stores && !locals;
+        // Use an integer depth argument to skip large subtrees. The
+        // estimate is only for profitability. Each allocation is guarded.
+        if (reads || f_.parameter_count != 1 || f_.slot_types.empty() || f_.slot_types[0].type != t3::Type::Int)
+            return false;
+        probe_fields_ = fields;
+        return true;
+    }
+
+    // Every write must name an object we have just made. The probe calls
+    // no helper and has no safepoint. Its private raw pointers live through
+    // nested calls. Give all lookups of such a handle the second result of
+    // the allocation instead of installing an entry in the handle table.
+    bool prepare_build(Lowered& unit) const {
+        auto& fn = unit.function;
+        fn.allocatable_gpr &= ~((1ULL << build_last.n) | (1ULL << build_next.n) | (1ULL << build_limit.n));
+        // Allocation operands describe the helper's recovery state.
+        // The private path uses neither the helper nor these operands.
+        std::vector<mir::Inst*> objects(fn.vreg_count);
+        std::vector<std::uint32_t> pointer(fn.vreg_count, t3::none);
+        for (auto& b : fn.blocks) for (auto& i : b.insts) {
+            const auto& s = unit.steps[i.opcode];
+            if (s.kind != Kind::AllocObject) continue;
+            if (i.defs.empty() || i.defs.size() > 2) return false;
+            objects[i.defs.front().vreg.id] = &i;
+            if (i.defs.size() == 2) {
+                const auto p = i.defs.back().vreg.id;
+                pointer[p] = p;
+            }
+            i.uses.clear();
+            i.temps_gpr = 0;
+        }
+        // Require an exact SSA definition, even for the receiver of a
+        // store after another recursive call. A parameter or phi may
+        // name an object outside this range.
+        for (auto& b : fn.blocks) for (auto& i : b.insts) {
+            if (unit.steps[i.opcode].kind != Kind::Lookup) continue;
+            auto* a = objects[i.uses.front().vreg.id];
+            if (!a) return false;
+            if (a->defs.size() == 1) a->defs.push_back(i.defs.front());
+            pointer[i.defs.front().vreg.id] = a->defs.back().vreg.id;
+        }
+        const auto rename = [&](mir::VReg& v) {
+            if (pointer[v.id] != t3::none) v.id = pointer[v.id];
+        };
+        for (auto& b : fn.blocks) {
+            std::erase_if(b.insts, [&](const auto& i) {
+                const auto k = unit.steps[i.opcode].kind;
+                return k == Kind::Lookup || k == Kind::WriteBack;
+            });
+            for (auto& phi : b.phis) for (auto& in : phi.inputs) rename(in);
+            for (auto& i : b.insts) {
+                const auto& s = unit.steps[i.opcode];
+                if (s.kind == Kind::StoreField && (pointer[i.uses.front().vreg.id] == t3::none ||
+                    s.imm >= probe_fields_ || s.index != 1)) return false;
+                i.state_uses.clear();
+                for (auto& u : i.uses) rename(u.vreg);
+            }
+        }
+        return true;
     }
 
     void argument_widths(Label fail) {
@@ -610,6 +693,7 @@ private:
         a_.alu(Alu::cmp, S8, Mem::at(context, offsetof(t3::Context, probe_failed)), Imm32{0});
         a_.jcc(Cond::ne, fallback);
         argument_widths(fallback);
+        if (probe_fields_) begin_build(fallback);
         a_.mov(S64, x64::rdx, Mem::at(context, off::callee_cells));
         a_.lea(S64, scratch, Mem::rip_relative(block_labels_.at(l_.entry_blocks.front())));
         a_.alu(Alu::cmp, S64, scratch, Mem::at(x64::rdx, displacement(
@@ -640,7 +724,9 @@ private:
         a_.test(S32, x64::rcx, x64::rcx);
         const auto success = a_.label();
         a_.jcc(Cond::e, success);
-        a_.mov(S8, Mem::at(context, offsetof(t3::Context, probe_failed)), Imm32{1});
+        // Exhausting the current chunk is local to this allocation
+        // attempt. The ordinary call may immediately refill it.
+        if (!probe_fields_) a_.mov(S8, Mem::at(context, offsetof(t3::Context, probe_failed)), Imm32{1});
         a_.mov(S64, Mem::at(context, off::cell_entries), scratch);
         a_.mov(S64, counter, Mem::at(context, off::C));
         a_.jmp(fallback);
@@ -651,6 +737,7 @@ private:
             a_.alu(Alu::add, S64, Mem::at(context, off::inline_calls), x64::rdx);
             a_.alu(Alu::add, S64, Mem::at(context, off::inline_returns), x64::rdx);
         }
+        if (probe_fields_) finish_build();
         // The result is in rax only (native_call says why that is enough).
         a_.jmp(done);
     }
@@ -2727,9 +2814,16 @@ private:
             return;
         }
         case Kind::EntryLoad: {
-            // In read-only recursion the caller's argument array remains
-            // intact until return. Load it directly and initialize a private
-            // spill home only if the allocator put this value in memory.
+            // A recursive probe only enters a fresh frame. Its nonparameter
+            // slots are uninitialized and have no caller argument word.
+            if (probe_ && step.index >= f_.parameter_count) {
+                const auto& out = ia.defs.front();
+                if (in_register(out)) a_.alu(Alu::xor_, S32, gpr(out), gpr(out));
+                else a_.mov(S64, memory(out), Imm32{0});
+                return;
+            }
+            // The caller's argument array remains intact until return.
+            // Initialize a private spill home only for a value in memory.
             const auto from = probe_ ? Mem::at(x64::rsp, displacement(frame_bytes_ + 8 + 8ULL * step.index))
                                      : slot(step.index);
             const auto& to = ia.defs[0];
@@ -4185,9 +4279,11 @@ private:
             const auto e = gpr(ia.uses[0]);
             store_heap_payload(inst.uses[1].vreg.cls, ia.uses[1], field(e, step.imm, step.index), 8);
             // The snapshot records outgoing handles, not scalar payloads.
+            // An allocating probe stores only into its own new objects,
+            // which cannot be old, but still need the snapshot barrier.
             if (step.ref_write) {
                 dirty_row(e);
-                mark_old_dirty(e);
+                if (!probe_) mark_old_dirty(e);
             }
             set_bit(Mem::at(e, displacement(H::initialized_offset() + 8 * (step.imm / 64))), static_cast<unsigned>(step.imm % 64));
             return;
@@ -5185,6 +5281,87 @@ private:
         }
     }
 
+    // Only the owner's active bump range is available. No refill, free
+    // chain or new page can be needed. The existing small-object permit
+    // covers the page, the flat table, handle and collection limits, and
+    // at least four cells for every remaining handle.
+    void begin_build(Label fallback) {
+        a_.alu(Alu::cmp, S64, Mem::at(x64::rsp), imm32(H::handle_page_bits() - 1));
+        a_.jcc(Cond::a, fallback);
+        const auto c = H::allocator_class_of(H::object_block_bytes(probe_fields_));
+        const auto size = H::allocator_class_size(c);
+        const auto alloc = x64::rcx, h = x64::rdx, next = x64::r8, count = x64::r9;
+        a_.mov(S64, scratch, Mem::at(context, off::object_limit));
+        a_.test(S64, scratch, scratch);
+        a_.jcc(Cond::e, fallback);
+        a_.mov(S64, alloc, Mem::at(context, off::allocator));
+        a_.mov(S64, h, Mem::at(alloc, displacement(offsetof(H::NativeAllocator, last))));
+        a_.alu(Alu::cmp, S64, h, scratch);
+        a_.jcc(Cond::ae, fallback);
+        a_.mov(S64, next, Mem::at(alloc, displacement(offsetof(H::NativeAllocator, next) + 8 * c)));
+        a_.mov(S64, count, Mem::at(alloc, displacement(offsetof(H::NativeAllocator, end) + 8 * c)));
+        a_.alu(Alu::sub, S64, count, next);
+        a_.jcc(Cond::be, fallback);
+        // Round the stride up for a conservative limit without division.
+        a_.shift(Shift::shr, S64, count, Imm8{static_cast<std::uint8_t>(std::bit_width(size - 1))});
+        a_.alu(Alu::add, S64, count, h);
+        a_.alu(Alu::cmp, S64, count, scratch);
+        a_.cmov(Cond::a, S64, count, scratch);
+        // Estimate a binary tree of the given depth. An underestimate
+        // is harmless: allocate() checks the actual cursor on every step.
+        a_.mov(S64, x64::rcx, Mem::at(x64::rsp));
+        a_.mov(S32, scratch, Imm32{2});
+        a_.shift_cl(Shift::shl, S64, scratch);
+        a_.lea(S64, scratch, Mem::at(scratch, h, 1, -1));
+        a_.alu(Alu::cmp, S64, count, scratch);
+        a_.jcc(Cond::b, fallback);
+        a_.mov(S64, build_limit, count);
+        a_.mov(S64, build_last, h);
+        a_.mov(S64, build_next, next);
+    }
+
+    // After a successful return nothing can fail. Publish the objects
+    // in allocation order and charge the single page and the heap once.
+    // Until here neither the allocator nor the handle table was changed.
+    void finish_build() {
+        const auto c = H::allocator_class_of(H::object_block_bytes(probe_fields_));
+        const auto size = H::allocator_class_size(c);
+        const auto words = x64::rdi, n = x64::rsi, h = x64::r8, p = x64::r9, table = x64::rcx, limit = x64::rdx;
+        const auto last = Mem::at(words, displacement(offsetof(H::NativeAllocator, last)));
+        const auto next = Mem::at(words, displacement(offsetof(H::NativeAllocator, next) + 8 * c));
+        const auto loop = a_.label(), empty = a_.label();
+        a_.mov(S64, words, Mem::at(context, off::allocator));
+        a_.mov(S64, h, last);
+        a_.mov(S64, limit, build_last);
+        a_.mov(S64, n, limit);
+        a_.alu(Alu::sub, S64, n, h);
+        a_.jcc(Cond::e, empty);
+        a_.mov(S64, p, next);
+        a_.mov(S64, table, Mem::at(context, off::flat_handles));
+        a_.bind(loop);
+        a_.alu(Alu::add, S64, h, Imm32{1});
+        a_.mov(S64, Mem::at(table, h, 8), p);
+        a_.alu(Alu::add, S64, p, imm32(size));
+        a_.alu(Alu::cmp, S64, h, limit);
+        a_.jcc(Cond::ne, loop);
+        a_.mov(S64, last, limit);
+        a_.mov(S64, next, p);
+        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, off::fast_allocations), n);
+        a_.mov(S64, p, Mem::at(context, off::object_page));
+        a_.imul(S64, h, n, imm32(H::page_count(1 + probe_fields_)));
+        a_.alu(Alu::add, S64, Mem::at(p, displacement(H::page_counts_offset())), h);
+        if (t3::concurrent_variant(f_.variant)) {
+            a_.imul(S64, h, n, imm32(H::page_charge(1 + probe_fields_)));
+            a_.alu(Alu::add, S64, Mem::at(p, displacement(H::page_charge_offset())), h);
+        }
+        a_.mov(S64, p, Mem::at(context, off::live_cells));
+        a_.imul(S64, h, n, imm32(1 + probe_fields_));
+        a_.alu(Alu::add, S64, h, Mem::at(p));
+        a_.mov(S64, Mem::at(p), h);
+        raise_most_cells(h);
+        a_.bind(empty);
+    }
+
     // AllocObject (design 6.7): inline when the pool is in use and the
     // reference would allocate without a collection, a limit, a new window,
     // a new page or a new chunk; every condition is decided before the first
@@ -5193,12 +5370,24 @@ private:
     void allocate(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
         namespace o3 = nvm::tier3::offsets;
         const auto d = gpr(ia.defs[0]);
-        const Gpr words{ia.temps_gpr.at(0)}, h{ia.temps_gpr.at(1)}, t{ia.temps_gpr.at(2)}, page{ia.temps_gpr.at(3)};
         const auto fields = step.imm;
         const auto layout = std::uint64_t{f_.exits.at(step.index)->immediate};
+        const auto bytes = H::object_block_bytes(static_cast<std::size_t>(fields));
+        if (probe_) {
+            const auto size = H::allocator_class_size(H::allocator_class_of(bytes));
+            a_.alu(Alu::cmp, S64, build_last, build_limit);
+            a_.jcc(Cond::ae, failed_probe_);
+            a_.alu(Alu::add, S64, build_last, Imm32{1});
+            a_.mov(S64, scratch, build_next);
+            a_.alu(Alu::add, S64, build_next, imm32(size));
+            a_.prefetch(Mem::at(scratch, H::allocator_prefetch_distance()));
+            initialize_object(ia, step, fields, layout, d);
+            a_.mov(S64, d, build_last);
+            return;
+        }
+        const Gpr words{ia.temps_gpr.at(0)}, h{ia.temps_gpr.at(1)}, t{ia.temps_gpr.at(2)}, page{ia.temps_gpr.at(3)};
         const auto slow = a_.label();
         const auto done = a_.label();
-        const auto bytes = H::object_block_bytes(static_cast<std::size_t>(fields));
         slow_path(inst, ia, step, 0, slow, done, &d, words);
         if (bytes > H::allocator_largest()) {
             a_.jmp(slow);
@@ -5230,7 +5419,35 @@ private:
             check_allocation(h, page, t, slow, fields, false);
         }
         take_block(words, c, t, slow);
-        // The object: header, identity 0, no field initialized, every field 0.
+        initialize_object(ia, step, fields, layout, t);
+        // Its handle: the page's slot, its counts, the last handle. A
+        // small object's allowance is below the flat table's limit.
+        if (small) {
+            a_.mov(S64, t, Mem::at(context, o3::flat_handles));
+            a_.mov(S64, Mem::at(t, h, 8, 0), scratch);
+        } else {
+            store_page_slot(h, page, t);
+        }
+        a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_counts_offset())),
+               imm32(H::page_count(1 + fields)));
+        if (t3::concurrent_variant(f_.variant))
+            a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_charge_offset())),
+                   imm32(H::page_charge(1 + fields)));
+        a_.mov(S64, last_at, h);
+        // The cells.
+        a_.mov(S64, page, Mem::at(context, o3::live_cells));
+        a_.mov(S64, t, Mem::at(page));
+        count_cells(1 + fields, t, page);
+        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_allocations), Imm32{1});
+        check_heap();
+        a_.mov(S64, d, h);
+        a_.bind(done);
+    }
+
+    // The object: header, identity 0, the folded stores' mask, every field 0.
+    // Its address is in scratch, which stays; `t` and the flags are written.
+    void initialize_object(const mir::InstAllocation& ia, const Step& step, std::uint64_t fields, std::uint64_t layout,
+                           Gpr t) {
         const std::uint64_t dirty_flag =
             (t3::concurrent_variant(f_.variant) && step.b_value != 0)
                 ? (static_cast<std::uint64_t>(H::gc_dirty_flag_mask()) << 8)
@@ -5261,28 +5478,7 @@ private:
                        imm32(k == 0 ? step.b_value : 0));
             }
         }
-        // Its handle: the page's slot, its counts, the last handle. A
-        // small object's allowance is below the flat table's limit.
-        if (small) {
-            a_.mov(S64, t, Mem::at(context, o3::flat_handles));
-            a_.mov(S64, Mem::at(t, h, 8, 0), scratch);
-        } else {
-            store_page_slot(h, page, t);
-        }
-        a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_counts_offset())),
-               imm32(H::page_count(1 + fields)));
-        if (t3::concurrent_variant(f_.variant))
-            a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_charge_offset())),
-                   imm32(H::page_charge(1 + fields)));
-        a_.mov(S64, last_at, h);
-        // The cells.
-        a_.mov(S64, page, Mem::at(context, o3::live_cells));
-        a_.mov(S64, t, Mem::at(page));
-        count_cells(1 + fields, t, page);
-        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_allocations), Imm32{1});
-        check_heap();
-        a_.mov(S64, d, h);
-        a_.bind(done);
+        if (ia.defs.size() == 2) a_.mov(S64, gpr(ia.defs[1]), scratch);
     }
 
     void dirty_row(Gpr entry) {

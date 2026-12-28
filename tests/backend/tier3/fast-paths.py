@@ -84,6 +84,7 @@ with tempfile.TemporaryDirectory() as directory:
         ("recursive-read", ["300"], b"read-only recursion"),
         ("recursive-inputs", [], b"read-only recursion"),
         ("recursive-fields", [], b"read-only recursion"),
+        ("recursive-build", [], b"allocating recursion"),
         ("recursive-write", [], None),
         ("zero-fields", [], b"zero constructor"),
     )
@@ -94,9 +95,11 @@ with tempfile.TemporaryDirectory() as directory:
             compare(image, args, ["--max-steps", str(limit)])
         if "--check-paths" in sys.argv:
             dump = run(image, args, 2, NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
-            for marker in (b"scalar suffix table", b"read-only recursion", b"zero constructor", b"byte reduction", b"byte search",
-                           b"strided fill"):
-                if (marker in dump) != (feature == marker):
+            for marker in (b"scalar suffix table", b"read-only recursion", b"allocating recursion", b"zero constructor",
+                           b"byte reduction", b"byte search", b"strided fill"):
+                # Its objects are also made with their zeros.
+                both = name == "recursive-build" and marker == b"zero constructor"
+                if (marker in dump) != (feature == marker or both):
                     raise AssertionError((name, marker, feature))
             if (b"read-only reuse" in dump) != (name == "recursive-fields"):
                 raise AssertionError((name, "read-only reuse"))
@@ -141,7 +144,7 @@ with tempfile.TemporaryDirectory() as directory:
             compare(image, ["-1"], trap=b"arithmetic")
             for frames in (25, 255, 256, 257):
                 compare(image, args, ["--max-frames", str(frames)])
-        if name in ("recursive-inputs", "recursive-fields"):
+        if name in ("recursive-inputs", "recursive-fields", "recursive-build"):
             compare(image, ["overflow"], trap=b"arithmetic")
             compare(image, args, ["--max-frames", "30"])
 
@@ -246,6 +249,23 @@ with tempfile.TemporaryDirectory() as directory:
             if made if address_sanitizer() else made < 50000:
                 raise AssertionError(("region-paths", "region operations in native code", stats))
         sys.exit()
+
+    # An allocation can use the rest of a page only when the whole call
+    # succeeds. Check the retry with unequal branches, a collection, and
+    # limits that interrupt construction. The counters must match as well.
+    image = build("leaf-path")
+    for args in (["grow", "10"], ["staggered", "24"]):
+        for gc in ("--gc=serial", "--gc=concurrent"):
+            steps = compare(image, args, [gc])
+            compare(image, args, [gc, "--max-steps", str(steps * 4 // 5)], trap=b"step limit")
+            compare(image, args, [gc, "--max-heap-cells", "5000"], trap=b"heap limit")
+            compare(image, args, [gc, "--max-frames", "8"], trap=b"frame depth limit")
+            if compare(image, args, [gc, "--max-heap-cells", "18000"]) != steps:
+                raise AssertionError((args, gc, "collection changed steps"))
+            if "--check-paths" in sys.argv:
+                dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
+                if b"allocating recursion" not in dump:
+                    raise AssertionError((args, gc, "allocating recursion"))
 
     # Counters that start below zero, in loops hot enough for the default
     # settings: a guard the range pass took out again proves nothing.

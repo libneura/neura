@@ -34,8 +34,8 @@ foreach(backend IN ITEMS interp native)
     endforeach()
 endforeach()
 # Beside a scheduler Tier 3 needs the serial collector, which the automatic
-# choice keeps for it. Every mode runs with that choice, which may not change
-# a run, and those of Tier 3 also with the serial collector by name.
+# choice keeps for it. Every mode asks for that choice, which may not change
+# a run, and those of Tier 3 also run with the serial collector.
 foreach(mode IN LISTS modes)
     if(mode MATCHES "^(interp|native)-")
         list(APPEND modes ${mode}-serial)
@@ -57,6 +57,8 @@ function(neura label mode check)
     list(POP_FRONT ARGN command)
     if(mode MATCHES "-serial$")
         list(APPEND options --gc=serial)
+    elseif(mode STREQUAL "reference" OR mode IN_LIST modes)
+        list(APPEND options --gc=auto)
     endif()
     execute_process(
         COMMAND "${CMAKE_COMMAND}" -E env ${environment} ${env_${mode}} ${shadow}
@@ -293,17 +295,18 @@ function(run_schedules source status pattern)
     message(STATUS "${name}: schedule exploration agrees across tiers at quanta ${quanta}")
 endfunction()
 
-# Native programs need the serial collector beside a scheduler. The default
-# collector must keep it for an image whose linked objects would otherwise
-# select tracked writes and a helper, and so form the same native programs.
-function(default_collector)
+# Native programs need the serial collector beside a scheduler. The automatic
+# choice must keep it for an image whose linked objects would otherwise select
+# tracked writes and a helper, and so form the same native programs. A run
+# without --gc has the serial collector and makes no choice.
+function(collectors)
     set(expected_status 0)
     build("${sources}/programs/linked-work.nra" linked-work.nvr)
     file(READ "${sources}/programs/linked-work.expected" expected)
-    foreach(collector IN ITEMS serial default)
-        set(options)
-        if(collector STREQUAL "serial")
-            set(options --gc=serial)
+    foreach(collector IN ITEMS serial default auto)
+        set(options --gc=${collector})
+        if(collector STREQUAL "default")
+            set(options)
         endif()
         neura("linked-work-${collector}" default-eager FALSE run --gpu=off --stats --tier-stats ${options} linked-work.nvr)
         if(NOT out STREQUAL expected OR
@@ -312,14 +315,18 @@ function(default_collector)
         endif()
         set(programs_${collector} "${CMAKE_MATCH_1}")
         string(REGEX MATCH "^stats: [^\n]*" stats_${collector} "${err}")
+        if(NOT programs_${collector} STREQUAL programs_serial OR NOT stats_${collector} STREQUAL stats_serial)
+            message(FATAL_ERROR "linked-work: the ${collector} collector changed the run\n"
+                "${stats_serial}\n${programs_serial}\n${stats_${collector}}\n${programs_${collector}}")
+        endif()
+        if(collector STREQUAL "auto")
+            if(NOT err MATCHES "\ntier: GC auto: serial 1, concurrent 0\n")
+                message(FATAL_ERROR "linked-work: the automatic choice is not the serial collector\n${err}")
+            endif()
+        elseif(err MATCHES "\ntier: (GC auto|concurrent GC):")
+            message(FATAL_ERROR "linked-work: the ${collector} collector made a choice or had a helper\n${err}")
+        endif()
     endforeach()
-    if(NOT err MATCHES "\ntier: GC auto: serial 1, concurrent 0\n")
-        message(FATAL_ERROR "linked-work: the default collector is not the serial one\n${err}")
-    endif()
-    if(NOT programs_serial STREQUAL programs_default OR NOT stats_serial STREQUAL stats_default)
-        message(FATAL_ERROR "linked-work: the default collector changed the run\n"
-            "${stats_serial}\n${programs_serial}\n${stats_default}\n${programs_default}")
-    endif()
 endfunction()
 
 function(nonvacuity)
@@ -361,7 +368,7 @@ endfunction()
 
 if(SECTION STREQUAL "nonvacuity")
     nonvacuity()
-    default_collector()
+    collectors()
 elseif(SECTION STREQUAL "schedules")
     # The monitor remains schedule-independent at each of the six quanta.
     run_schedules("${sources}/monitors/tally-tests.nra" 0

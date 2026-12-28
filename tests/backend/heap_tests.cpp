@@ -1019,6 +1019,33 @@ NEURA_TEST(heap, objects_keep_initialized_bits_across_words) {
     }
 }
 
+// A run whose room was made for it at the start can be appended in parts: the
+// list is the one that a run in one piece leaves, its capacity included.
+NEURA_TEST(heap, a_reserved_run_in_parts_leaves_the_list_that_one_in_one_piece_leaves) {
+    std::size_t widened = 0;
+    for (const auto width : {ElementWidth::W1, ElementWidth::W2, ElementWidth::W4, ElementWidth::W8}) {
+        for (const auto value : {std::uint64_t{7}, width == ElementWidth::W8 ? ~std::uint64_t{0} : one_above(width)}) {
+            for (const std::size_t held : {0, 5, 100}) {
+                for (const std::size_t count : {2, 9, 70, 1'001, 7'001}) {
+                    const auto after = [&](const std::vector<std::size_t>& parts) {
+                        Heap heap;
+                        const auto ref = live(heap, heap.create_collection(EntryKind::List, 2, width, std::vector<std::uint64_t>(held, 3)));
+                        const std::array<std::uint64_t, 1> words{value};
+                        if (parts.size() > 1) heap.reserve_run(ref, words, count);
+                        for (const auto part : parts) heap.append_repeated(ref, words, part);
+                        widened += width == ElementWidth::W1 && !heap.bytes_are_packed(ref) ? 1 : 0;
+                        return heap.snapshot();
+                    };
+                    check(after({count}) == after({1, count / 2, count - 1 - count / 2}),
+                          label(EntryKind::List, width) + " of " + std::to_string(held) + " and " + std::to_string(count) + " times " +
+                              std::to_string(value));
+                }
+            }
+        }
+    }
+    check(widened != 0, "some lists are widened");
+}
+
 NEURA_TEST(heap, a_value_wider_than_the_storage_widens_the_collection) {
     // Each narrow width, each writer, with one bit above the width and with
     // every bit set. A Boolean collection is a W1 collection to the heap.

@@ -268,11 +268,13 @@ struct InspectedValue {
     // give it (an optional: `T?`).
     std::string type{};
     // The parts of a folded value that has several words, shown as its
-    // children.
-    std::vector<std::pair<std::string, InspectedValue>> members{};
+    // children, each with its name.
+    std::vector<InspectedValue> members{};
     // A record read through its descriptor, or a present `T?` of one:
     // `members` are its components, which a watch reads by name.
     bool record = false;
+    // The name of this value among the `members` of another.
+    std::string name{};
 };
 
 using DebugWords = std::span<const nvm::DebugValue>;
@@ -320,7 +322,7 @@ private:
         nvm::DebugValue value;
         // The value is an array or list of characters (InspectedValue).
         std::string characters{};
-        std::vector<std::pair<std::string, InspectedValue>> members{};
+        std::vector<InspectedValue> members{};
     };
     enum class Step { Continue, Into, Over, Out };
 
@@ -893,10 +895,11 @@ InspectedValue Adapter::inspect_optional(DebugWords words, WordNames names, std:
             auto value = inspect(payload_words.subspan(i), payload_names.subspan(i), part);
             if (!inner.members.empty()) text += ", ";
             text += value.raw.text;
-            inner.members.emplace_back(std::move(child), std::move(value));
+            value.name = std::move(child);
+            inner.members.push_back(std::move(value));
         });
         inner.raw = {nvr::absent, 0, true, text + ")", inner.members.size()};
-        const auto& first = inner.members.front().first;
+        const auto& first = inner.members.front().name;
         inner.type = !first.empty() && std::isdigit(static_cast<unsigned char>(first.front())) ? "tuple" : "enum";
     }
     const auto type = type_text(inner) + "?";
@@ -958,7 +961,8 @@ InspectedValue Adapter::record_value(DebugWords words, std::uint32_t record, boo
                     auto word = character(offset + w) ? character_value(words[offset + w])
                                                       : InspectedValue{words[offset + w]};
                     value.raw.text += (w ? ", " : "") + word.raw.text;
-                    value.members.emplace_back(std::to_string(w), std::move(word));
+                    word.name = std::to_string(w);
+                    value.members.push_back(std::move(word));
                 }
                 value.raw.text += ")";
                 value.raw.children = value.members.size();
@@ -984,7 +988,8 @@ InspectedValue Adapter::record_value(DebugWords words, std::uint32_t record, boo
         }
         if (!value.raw.initialized) return uninitialized;
         shown += (result.members.empty() ? "" : ", ") + component.name + ": " + value.raw.text;
-        result.members.emplace_back(component.name, std::move(value));
+        value.name = component.name;
+        result.members.push_back(std::move(value));
         offset += width;
     }
     result.raw.text = shown + ")";
@@ -1771,7 +1776,7 @@ Json Adapter::variables(const Json& arguments) {
                std::pair{nvr::NullableKind::Global, std::uint32_t{0}});
     } else if (reference.kind == Variables::Kind::Members) {
         for (std::size_t i = start; i < reference.members.size() && i - start < count; ++i)
-            result.push_back(variable(reference.members[i].first, reference.members[i].second));
+            result.push_back(variable(reference.members[i].name, reference.members[i]));
     } else {
         // Fetch raw neighbors before paginating logical object fields.
         const bool named = reference.value.layout != nvr::absent && names_ && reference.value.layout < names_->fields.size();
@@ -2287,11 +2292,10 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     }
                     if (result.record) {
                         // A record's component, by name.
-                        const auto component = std::ranges::find(result.members, field,
-                                                                  &std::pair<std::string, InspectedValue>::first);
+                        const auto component = std::ranges::find(result.members, field, &InspectedValue::name);
                         if (component == result.members.end())
                             throw std::runtime_error(result.type + " has no component " + field);
-                        result = InspectedValue(component->second);
+                        result = InspectedValue(*component);
                         continue;
                     }
                     result = stored_field(result, field);

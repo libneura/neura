@@ -77,6 +77,22 @@ with tempfile.TemporaryDirectory() as directory:
             for frames in (25, 255, 256, 257):
                 compare(image, args, ["--max-frames", str(frames)])
 
+    # A full list, a four-byte run that straddles a grow, and an
+    # alternating destination that cannot keep a bound across turns.
+    image = build("append-room")
+    for gc in ("--gc=serial", "--gc=concurrent"):
+        args = ["256"]
+        steps = compare(image, args, [gc])
+        compare(image, args, [gc, "--max-steps", str(steps * 3 // 4)], trap=b"step limit")
+        for cells in (1198, 1199, 1200, 1201):
+            compare(image, args, [gc, "--max-heap-cells", str(cells)], trap=b"heap limit")
+        if compare(image, args, [gc, "--max-heap-cells", "1750"]) != steps:
+            raise AssertionError((args, gc, "collection changed steps"))
+        if "--check-paths" in sys.argv:
+            dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1")[2]
+            if b"append room " not in dump:
+                raise AssertionError((args, gc, "append room"))
+
     # Counters that start below zero, in loops hot enough for the default
     # settings: a guard the range pass took out again proves nothing.
     image = build("guard-facts")

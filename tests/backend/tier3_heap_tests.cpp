@@ -1072,6 +1072,50 @@ NEURA_TEST(tier3, text_constants_stop_where_the_reference_does_at_every_limit) {
     });
 }
 
+// A text that does not fit before the next collection is built outside the
+// heap, above the largest size class in the block of its entry; one that fits
+// is copied from the list. With a small soft window every text here takes the
+// first way and with a large one the second, and the two agree on the output,
+// the steps and the trap, for texts on both sides of the largest class, valid
+// or not, whether the list is garbage at the collection or not, also where the
+// heap limit lets no text in, or only after a collection. The peak depends on
+// when the heap was collected; each way has that of tier 0.
+NEURA_TEST(tier3, large_texts_built_outside_the_heap_are_those_copied_into_it) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "large-texts.nra"});
+    const auto window = [](std::uint64_t cells, std::uint64_t limit) {
+        return [=](nvm::RunLimits& limits) {
+            limits.soft_heap_window = cells;
+            limits.max_heap_cells = limit;
+        };
+    };
+    for (const std::string mode : {"valid", "invalid", "kept"}) {
+        for (const std::uint64_t n : {2, 2023, 2024, 2025, 5000}) {
+            nvm::TierCache cache(image, heap_options());
+            const std::vector<std::string> arguments{mode, std::to_string(n)};
+            const auto label = mode + " " + std::to_string(n);
+            const auto copied = same_as_tier_0(image, cache, label + ", copied", arguments, window(1U << 20, 1U << 20));
+            const auto built = same_as_tier_0(image, cache, label + ", built", arguments, window(1024, 1U << 20));
+            check(copied.result.completed, label + ": " + describe_trap(copied.result, image));
+            const auto same = [&](const Captured& a, const Captured& b, const std::string& at) {
+                check_equal(a.output, b.output, at + ": output");
+                check_equal(a.result.steps, b.result.steps, at + ": steps");
+                check_equal(a.result.completed, b.result.completed, at + ": completed");
+                check_equal(describe_trap(a.result, image), describe_trap(b.result, image), at + ": trap");
+            };
+            same(built, copied, label);
+            const auto peak = built.result.peak_heap_cells;
+            std::vector<std::uint64_t> limits{n, n + 2, 2 * n, 2 * n + 1, 3 * n - 1};
+            for (std::uint64_t cells = 0; cells < 6; ++cells) limits.push_back(2 * n + 32 * cells);
+            for (std::uint64_t less = 0; less < 3 && less < peak; ++less) limits.push_back(peak - less);
+            for (const auto limit : limits) {
+                const auto at = label + " with " + std::to_string(limit) + " cells";
+                const auto wide = same_as_tier_0(image, cache, at + ", copied", arguments, window(1U << 20, limit));
+                same(same_as_tier_0(image, cache, at + ", built", arguments, window(1024, limit)), wide, at);
+            }
+        }
+    }
+}
+
 // A request's clock read that falls into the turns over a constant is made
 // there, as in any copy loop, and the recorded run is one tier 0 replays.
 NEURA_TEST(tier3, a_clock_read_in_the_turns_over_a_text_constant_is_made_there) {

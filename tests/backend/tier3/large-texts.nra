@@ -1,0 +1,53 @@
+// A list of n bytes made into a text, where the list is garbage or needed
+// afterwards and its bytes are UTF-8 or not, for the texts that the heap
+// writes into the block of their entry (docs/runtime/NVM.md, "Heap"). The
+// first argument is the mode, the second n. Another list of n bytes, garbage
+// before the text is made, lets a heap limit force a collection there.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let LargeTexts = module:program.Entry (
+    let filled = func(n: int32) -> List<uint8> {
+        last bytes: List<uint8> = new;
+        for (let i = 0; i < n; i++) {
+            bytes.append((97 + i % 26) as uint8);
+        }
+        return bytes;
+    };
+
+    // The list is not read after the text is made.
+    let made = func(n: int32, broken: bool) -> string {
+        last bytes = filled(n);
+        if (broken) {
+            bytes[n - 1] = 195; // The first byte of a character of two.
+        } else {
+            bytes[n - 2] = 195;
+            bytes[n - 1] = 169;
+        }
+        let (valid, text) = string.from_utf8(bytes);
+        return if (valid) text else "invalid" + text;
+    };
+
+    // The list is read and changed after the text is made.
+    let kept = func(n: int32) -> string {
+        last bytes = filled(n);
+        let (valid, text) = string.from_utf8(bytes);
+        bytes[0] = 65;
+        return if (valid && bytes[0] == 65 && bytes.length == n) text else "wrong";
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last mode = args[0];
+        last n = result.value_or<int32>(int32s.parse(args[1]), 2);
+        let sum = 0;
+        for (let round = 0; round < 3; round++) {
+            sum += filled(n).length;
+            last text = if (mode == "valid") made(n, false) else if (mode == "invalid") made(n, true) else kept(n);
+            sum += text.byte_length + (text.byte_at(text.byte_length - 1) as int);
+        }
+        console.println("{} {}", mode, sum);
+        return program.ExitCode.Ok;
+    };
+);

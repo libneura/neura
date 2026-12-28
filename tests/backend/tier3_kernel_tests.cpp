@@ -132,7 +132,7 @@ std::vector<Arguments> text_pairs() {
 // by its row in the kernel table: docs/runtime/NVM.md names them.
 const std::set<std::string> admitted{
     "neura.encoding.utf8_scalar_count", "neura.hash.string", "neura.hash.combine", "neura.hash.spread",
-    "neura.hash.i64", "neura.hash.u64", "neura.hash.f64", "neura.math.sqrt", "neura.math.cbrt", "neura.math.hypot",
+    "neura.hash.i64", "neura.hash.u64", "neura.hash.f64", "neura.integer.parse_i64", "neura.integer.parse_u64", "neura.math.sqrt", "neura.math.cbrt", "neura.math.hypot",
     "neura.math.exp", "neura.math.expm1", "neura.math.log", "neura.math.log1p", "neura.math.log10", "neura.math.log2",
     "neura.math.pow", "neura.math.sin", "neura.math.cos", "neura.math.tan", "neura.math.asin", "neura.math.acos",
     "neura.math.atan", "neura.math.atan2", "neura.math.sinh", "neura.math.cosh", "neura.math.tanh",
@@ -171,12 +171,21 @@ std::vector<std::vector<std::uint8_t>> values_of(kernels::Kind kind) {
         text(letters(63));
         text(letters(64) + "a");
         text(std::string(70, ' '));
+        // Integers: signs alone, the ends of both ranges and the numbers
+        // beside them, digits of every radix, and digits before others.
+        for (const auto* s : {"+", "-", "7", "-0", "+42", "1f", "zZ", "12\xc3\xa9", "9223372036854775807", "9223372036854775808",
+                              "-9223372036854775808", "-9223372036854775809", "18446744073709551615", "18446744073709551616"}) {
+            text(s);
+        }
+        text(std::string(47, '0') + "5");
+        text(std::string(48, '0') + "5");
         break;
     case kernels::Kind::U32:
         for (const std::uint64_t v : {0ULL, 1ULL, 0x7fffffffULL, 0x80000000ULL, 0xffffffffULL}) values.push_back(le_bytes(v, 4));
         break;
     case kernels::Kind::I64:
-        for (const std::int64_t v : {std::int64_t{0}, std::int64_t{1}, std::int64_t{2}, std::int64_t{64}, std::int64_t{-1}, Signed::min(), Signed::max()}) {
+        for (const std::int64_t v : {std::int64_t{0}, std::int64_t{1}, std::int64_t{2}, std::int64_t{10}, std::int64_t{36}, std::int64_t{37},
+                                     std::int64_t{64}, std::int64_t{-1}, Signed::min(), Signed::max()}) {
             values.push_back(le_bytes(static_cast<std::uint64_t>(v), 8));
         }
         break;
@@ -207,12 +216,14 @@ struct KernelImage {
 
 // For every admitted kernel and arguments: a function that calls the kernel
 // with constants and returns its result, and one that calls that function
-// three times, whose first call makes its program.
+// three times or in turn with another, whose first calls make the programs. Of a kernel with an
+// outcome, one such pair for each field of the object, read in one of the ways
+// of `Use` below.
 KernelImage every_kernel() {
     using Kind = nvr::TypeKind;
     KernelImage built;
     auto& image = built.image;
-    // 0 void, then scalar_kinds, 8 text[]
+    // 0 void, then scalar_kinds, 8 text[], then the outcomes
     image.types = {{Kind::Void},         {Kind::Text},      {Kind::Signed, 32}, {Kind::Unsigned, 32}, {Kind::Signed, 64},
                    {Kind::Unsigned, 64}, {Kind::Float, 64}, {Kind::Bool},       {Kind::Array, 0, 1}};
     image.graphs = {nvr::Graph{}};
@@ -236,8 +247,16 @@ KernelImage every_kernel() {
     for (const auto& info : kernels::kKernels) {
         if (!t3::detail::pure_kernel(info)) continue;
         const auto parameters = t3::detail::pure_kernel_arguments(info);
-        const auto result = type_of(t3::detail::pure_kernel_result(info));
-        nvr::KernelEntry entry{info.name, info.version, {}, result};
+        const bool outcome = t3::detail::kernel_outcome(info);
+        const auto status = type_of(t3::detail::pure_kernel_result(info));
+        const auto returned = outcome ? static_cast<std::uint32_t>(image.types.size()) : status;
+        std::vector<std::uint32_t> fields;
+        if (outcome) {
+            fields = {status, type_of(kernels::Kind::I64), type_of(kernels::element_kind(info.params[info.param_count - 2]))};
+            image.types.push_back({Kind::Object, 0, static_cast<std::uint32_t>(image.layouts.size())});
+            image.layouts.push_back({nvr::absent, fields});
+        }
+        nvr::KernelEntry entry{info.name, info.version, {}, returned};
         std::size_t combinations = 1;
         for (std::size_t p = 0; p < parameters; ++p) {
             entry.parameter_types.push_back(type_of(info.params[p]));
@@ -248,7 +267,12 @@ KernelImage every_kernel() {
         // Of many combinations, a sample at a step that shares no factor with
         // the pools' sizes.
         const std::size_t step = combinations > 400 ? 17 : 1;
-        for (std::size_t c = 0; c < combinations; c += step) {
+        // The last function that ended without a trap, by its field and use:
+        // its outcome comes between those of the next one, so that a word it
+        // left behind would show.
+        std::map<std::size_t, std::uint32_t> others;
+        for (std::size_t c = 0; c < combinations; c += step) for (std::size_t field = 0; field < std::max<std::size_t>(fields.size(), 1); ++field) {
+            const auto result = outcome ? fields[field] : returned;
             nvr::Exit call;
             call.kind = nvr::ExitKind::State;
             call.operation = nvr::StateOp::Kernel;
@@ -263,24 +287,75 @@ KernelImage every_kernel() {
             }
             KernelCase one;
             one.label = std::string(info.name) + " with arguments " + std::to_string(c);
+            const auto state = [](nvr::StateOp operation, std::uint32_t resume, std::vector<nvr::Value> arguments) {
+                nvr::Exit exit;
+                exit.kind = nvr::ExitKind::State;
+                exit.operation = operation;
+                exit.arguments = std::move(arguments);
+                exit.resume = resume;
+                return exit;
+            };
+            const nvr::Value object{ValueKind::Slot, returned, 0};
+            const auto read = [&](std::uint32_t resume) {
+                auto exit = state(nvr::StateOp::ReadField, resume, {object});
+                exit.immediate = static_cast<std::uint32_t>(field);
+                exit.result_slot = 1;
+                return one_exit(std::move(exit));
+            };
+            // What happens to an outcome: its field is read, or written and
+            // read, or it is freed and read, or its caller reads it.
+            enum class Use { Read, Written, Freed, Escaped };
+            const auto use = outcome ? static_cast<Use>((c + field) % 4) : Use::Escaped;
+            if (outcome) one.label += " field " + std::to_string(field) + " use " + std::to_string(static_cast<int>(use));
             nvr::Function callee;
-            callee.result_type = result;
-            callee.frame_types = {result};
-            callee.blocks = {one_exit(std::move(call)), leave({ValueKind::Slot, result, 0})};
+            callee.result_type = use == Use::Escaped ? returned : result;
+            callee.frame_types = {returned, result};
+            callee.blocks = {one_exit(std::move(call))};
+            if (use == Use::Written) {
+                const auto kind = field == 0 ? kernels::Kind::U32 : field == 1 ? kernels::Kind::I64
+                                                                                : kernels::element_kind(info.params[info.param_count - 2]);
+                auto write = state(nvr::StateOp::WriteField, 2, {object, {ValueKind::Constant, result, pools.at(kind).first + 2}});
+                write.immediate = static_cast<std::uint32_t>(field);
+                callee.blocks.push_back(one_exit(std::move(write)));
+            } else if (use == Use::Freed) {
+                callee.blocks.push_back(one_exit(state(nvr::StateOp::FreeObject, 2, {object})));
+            }
+            if (use == Use::Escaped) {
+                callee.blocks.push_back(leave(object));
+            } else {
+                callee.blocks.push_back(read(static_cast<std::uint32_t>(callee.blocks.size()) + 1));
+                callee.blocks.push_back(leave({ValueKind::Slot, result, 1}));
+            }
             one.callee = static_cast<std::uint32_t>(image.functions.size());
+            const auto given = callee.result_type;
             image.functions.push_back(std::move(callee));
             nvr::Function caller;
             caller.result_type = result;
-            caller.frame_types = {result};
-            for (std::uint32_t i = 0; i < 3; ++i) {
+            caller.frame_types = {given, result};
+            std::vector<std::uint32_t> called(3, one.callee);
+            if (outcome) {
+                const auto same = field * 4 + static_cast<std::size_t>(use);
+                if (const auto other = others.find(same); other != others.end()) {
+                    called = {other->second, one.callee, other->second, one.callee};
+                }
+                // Radix 2, 10 and 36.
+                const auto radix = c / pools.at(info.params[0]).second;
+                if (radix >= 2 && radix <= 4) others[same] = one.callee;
+            }
+            for (const auto target : called) {
                 nvr::Exit next;
                 next.kind = nvr::ExitKind::Call;
-                next.target = one.callee;
+                next.target = target;
                 next.result_slot = 0;
-                next.resume = i + 1;
+                next.resume = static_cast<std::uint32_t>(caller.blocks.size()) + 1;
                 caller.blocks.push_back(one_exit(std::move(next)));
             }
-            caller.blocks.push_back(leave({ValueKind::Slot, result, 0}));
+            if (outcome && use == Use::Escaped) {
+                caller.blocks.push_back(read(static_cast<std::uint32_t>(caller.blocks.size()) + 1));
+                caller.blocks.push_back(leave({ValueKind::Slot, result, 1}));
+            } else {
+                caller.blocks.push_back(leave({ValueKind::Slot, result, 0}));
+            }
             one.caller = static_cast<std::uint32_t>(image.functions.size());
             image.functions.push_back(std::move(caller));
             built.cases.push_back(std::move(one));
@@ -299,9 +374,11 @@ KernelImage every_kernel() {
 }
 
 // How a run from `function` ends, with everything that counts.
-std::string ending(const nvr::Image& image, std::uint32_t function, nvm::TierCache* cache, std::uint64_t max_steps) {
+std::string ending(const nvr::Image& image, std::uint32_t function, nvm::TierCache* cache, std::uint64_t max_steps,
+                   std::uint64_t max_cells = 0) {
     auto limits = kernel_limits(cache);
     limits.max_steps = max_steps;
+    if (max_cells != 0) limits.max_heap_cells = max_cells;
     nvm::Execution execution(image, function, std::span<const std::uint64_t>{}, limits);
     const auto event = execution.advance();
     std::string text = std::to_string(static_cast<int>(event.kind)) + " result " + std::to_string(event.result) + " steps " +
@@ -326,7 +403,7 @@ KernelIr kernel_ir(const Environment& environment, t3::Variant variant) {
     KernelIr all;
     all.image = kernels_image(environment);
     nvm::TierCache cache(all.image, kernel_options(Tier3::Native));
-    for (const auto& arguments : std::vector<Arguments>{{"texts", "3", "abc", "b"}, {"offsets", "1", "hello", "l"},
+    for (const auto& arguments : std::vector<Arguments>{{"texts", "3", "abc", "b"}, {"offsets", "1", "hello", "l"}, {"parsed", "3", "-12", "10"},
                                                         {"crowded", "3", "abc", "b"}, {"floats", "3"}, {"made", "3"}}) {
         run_captured(all.image, kernel_limits(&cache), std::nullopt, arguments);
     }
@@ -401,12 +478,20 @@ NEURA_TEST(tier3, every_kernel_native_code_calls_directly_gives_what_its_helper_
         nvm::Execution execution(built.image, c.caller, std::span<const std::uint64_t>{}, kernel_limits(nullptr));
         execution.advance();
         const auto steps = execution.steps();
+        // An outcome is allocated: where that is refused, native code stops
+        // with the steps the reference has.
+        const auto cells = execution.peak_heap_cells();
         for (auto* cache : {&machine, &interpreter}) {
             const auto name = c.label + (cache == &machine ? ", machine code" : ", IR interpreter");
             check_equal(ending(built.image, c.caller, cache, 20'000'000), whole, name);
             for (std::uint64_t limit = steps > 12 ? steps - 12 : 1; limit <= steps + 1; ++limit) {
                 check_equal(ending(built.image, c.caller, cache, limit), ending(built.image, c.caller, nullptr, limit),
                             name + " with " + std::to_string(limit) + " steps");
+            }
+            if (c.label.find(" field ") == std::string::npos) continue;
+            for (std::uint64_t limit = 1; limit <= cells + 1; ++limit) {
+                check_equal(ending(built.image, c.caller, cache, 20'000'000, limit),
+                            ending(built.image, c.caller, nullptr, 20'000'000, limit), name + " with " + std::to_string(limit) + " cells");
             }
         }
     }
@@ -487,6 +572,20 @@ NEURA_TEST(tier3, direct_kernel_calls_match_tier_0_for_texts_of_every_shape) {
         }
     }
     for (const auto* mode : {"floats", "made"}) subject.compare(mode, {mode, "300"});
+    for (const auto* mode : {"parsed", "parsing"}) {
+        for (const auto& number : {std::string{}, std::string("-"), std::string("+7"), std::string("-9223372036854775808"),
+                                   std::string("18446744073709551616"), std::string("12caf\xc3\xa9 34"), std::string(63, '0') + "81"}) {
+            for (const auto* radix : {"2", "10", "36"}) {
+                const Arguments arguments{mode, "4", number, radix};
+                subject.compare(named(arguments), arguments);
+            }
+        }
+        for (const auto* radix : {"0", "1", "37"}) {
+            const Arguments arguments{mode, "1", "12", radix};
+            const auto run = subject.compare(named(arguments), arguments);
+            check(describe_trap(run.result, image).find("radix outside 2 through 36") != std::string::npos, named(arguments) + ": the kernel traps");
+        }
+    }
     if (!machine_code_runs()) return;
     const auto native = subject.machine.statistics().native;
     check(native.steps > 0, "machine code ran");
@@ -503,6 +602,10 @@ NEURA_TEST(tier3, direct_kernel_calls_stop_where_tier_0_does_at_every_limit) {
                                                         {"crowded", "3", letters(130), "none"},
                                                         {"floats", "3"},
                                                         {"made", "12"},
+                                                        {"parsed", "3", "-12x", "16"},
+                                                        {"parsed", "2", std::string(40, '0') + "9", "10"},
+                                                        {"parsed", "1", "5", "1"},
+                                                        {"parsing", "2", "123", "10"},
                                                         {"tasks", "3", letters(130), letters(66)}}) {
         Kernels subject{image};
         const auto label = named(arguments);
@@ -867,7 +970,7 @@ NEURA_TEST(tier3, the_verifier_rejects_a_direct_kernel_call_that_is_not_the_tabl
         };
         const std::string compare = "neura.text.compare";
         const std::string search = "neura.text.index_of";
-        rejects(compare, "V17", "the table does not allow", "a kernel that allocates or writes", [](t3::Function& ir, std::uint32_t id) {
+        rejects("neura.math.hypot", "V17", "the table does not allow", "a kernel that allocates or writes", [](t3::Function& ir, std::uint32_t id) {
             // One with as many operands, so that nothing but its row is wrong.
             for (std::uint32_t k = 0; k < kernels::kKernelCount; ++k) {
                 const auto& info = kernels::kKernels[k];
@@ -931,6 +1034,49 @@ NEURA_TEST(tier3, the_verifier_rejects_a_direct_kernel_call_that_is_not_the_tabl
             sum.operands[0] = sum.operands[1] = before(ir, id, constant(1));
             const auto bits = before(ir, id, sum);
             ir.extras[ir.insts[id].extra] = bits;
+        });
+        // A kernel with an outcome: its words, and the object made of them.
+        const std::string parse = "neura.integer.parse_i64";
+        const auto next = [](const t3::Function& ir, std::uint32_t id, t3::Op op) {
+            for (const auto& block : ir.blocks) {
+                const auto place = std::find(block.insts.begin(), block.insts.end(), id);
+                if (place == block.insts.end()) continue;
+                const auto found = std::find_if(place, block.insts.end(), [&](std::uint32_t other) { return ir.insts[other].op == op; });
+                if (found != block.insts.end()) return *found;
+            }
+            check(false, "the outcome's code follows its call");
+            return id;
+        };
+        rejects(parse, "V2", "of a kernel's outcome", "a third word", [&](t3::Function& ir, std::uint32_t id) {
+            ir.insts[next(ir, id, t3::Op::ResultWord)].imm = 3;
+        });
+        rejects(parse, "V2", "which may write the words", "a second call before the words are read", [&](t3::Function& ir, std::uint32_t id) {
+            const auto again = ir.insts[id];
+            before(ir, next(ir, id, t3::Op::ResultWord), again);
+        });
+        rejects(compare, "V2", "is not the word of a call", "a word of a kernel without an outcome", [&](t3::Function& ir, std::uint32_t id) {
+            t3::Inst word;
+            word.op = t3::Op::ResultWord;
+            word.operands[0] = id;
+            word.imm = 1;
+            word.type = {t3::Type::Int, 64};
+            for (auto& block : ir.blocks) {
+                const auto place = std::find(block.insts.begin(), block.insts.end(), id);
+                if (place == block.insts.end()) continue;
+                ir.insts.push_back(word);
+                block.insts.insert(place + 1, static_cast<std::uint32_t>(ir.insts.size() - 1));
+                return;
+            }
+        });
+        rejects(parse, "V2", "does not give every field a value", "an object with a field short", [&](t3::Function& ir, std::uint32_t id) {
+            --ir.insts[next(ir, id, t3::Op::AllocObject)].count;
+        });
+        rejects(parse, "V2", "gives field 0 a", "the fields in another order", [&](t3::Function& ir, std::uint32_t id) {
+            const auto& made = ir.insts[next(ir, id, t3::Op::AllocObject)];
+            std::swap(ir.extras[made.extra], ir.extras[made.extra + 2]);
+        });
+        rejects(parse, "V17", "does not charge", "no charge for a parse", [](t3::Function& ir, std::uint32_t id) {
+            ir.insts[id].operands[2] = ir.states[ir.insts[id].state].kernel_steps;
         });
         rejects(search, "V8", "(purekernel)", "a room for no block", [](t3::Function& ir, std::uint32_t id) { ir.insts[id].aux = 0; });
         rejects(compare, "V3", "(purekernel)", "no frame state", [](t3::Function& ir, std::uint32_t id) { ir.insts[id].state = t3::none; });

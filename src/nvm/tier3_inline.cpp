@@ -200,6 +200,9 @@ struct LeafPath {
     std::uint32_t bound = 0;
 };
 
+// Why a callee is refused that still has a call or a helper.
+constexpr const char* needs_a_frame = "callee requires a frame or helper";
+
 struct PreparedCallee {
     std::optional<Callee> callee;
     const char* refusal = nullptr;
@@ -646,6 +649,58 @@ private:
     // The callee `function`'s IR after its own inlining at `level`, when it
     // passes the rules; `max_blocks` is the most blocks it may have. The
     // program of an open callee is used, and formed, only when `wanted`.
+    // The blocks of a loop-free callee that call a function which has run,
+    // but far too little to be compiled. The checkpoint of such an exit
+    // precedes the call's assignments, counter update and poll.
+    std::vector<std::uint32_t> cold_calls(const tier2::Region& program) const {
+        std::vector<std::uint32_t> blocks;
+        if (std::ranges::any_of(program.entries, [](const auto& e) { return e.loop_header; })) return blocks;
+        const auto& function = image_.functions[program.function];
+        for (const auto& op : program.code) {
+            if (op.code != tier2::Code::Call || op.a == program.function || op.a >= image_.functions.size() ||
+                op.block >= function.blocks.size()) continue;
+            if (std::ranges::all_of(function.blocks[op.block].exits, [&](const auto& exit) {
+                    return exit.kind == nvr::ExitKind::Trap || (exit.kind == nvr::ExitKind::Call && exit.target == op.a);
+                }) && source_.program(op.a, program.function).cold) {
+                blocks.push_back(op.block);
+            }
+        }
+        return blocks;
+    }
+
+    // The graph of a callee with its own calls inlined, or the reason why it
+    // has none. The calls of `cold_blocks` are exits in it; they stay so if
+    // the kernel counter forces a second SSA build.
+    void prepare_body(const tier2::Region& program, std::vector<std::uint32_t>& chain, std::uint32_t level, const Size& base,
+                      bool settled, std::span<const std::uint32_t> cold_blocks, PreparedCallee& prepared) {
+        prepared.refusal = nullptr;
+        auto built = build_inline_callee(image_, program, variant_, false, cold_blocks);
+        if (!built.program) {
+            prepared.refusal = "callee could not be lowered";
+            return;
+        }
+        auto& ir = built.program->ir;
+        restrict_to_function_entry(ir);
+        const bool outlines_helper = ir.outlined_helper_exits != 0;
+        chain.push_back(program.function);
+        auto own = inline_into(ir, chain, level, base, cold_blocks);
+        chain.pop_back();
+        if (!settled) own.open = own.ops;
+        prepared.refusal = inlining_refusal(ir, own);
+        const auto most = settled ? max_opened_ops : level == 1 ? max_root_open_ops : max_callee_ops;
+        if (!prepared.refusal && own.open != 0 && own.ops > most) {
+            prepared.refusal = "open callees make the callee large";
+        }
+        if (prepared.refusal) return;
+        detail::remove_unreachable(ir);
+        detail::compact(ir);
+        if (!cold_blocks.empty() && std::ranges::none_of(ir.insts, [](const Inst& in) { return in.op == Op::Return; })) {
+            prepared.refusal = "no return without an outlined call";
+            return;
+        }
+        prepared.callee = Callee{std::make_shared<const Function>(std::move(ir)), own, outlines_helper};
+    }
+
     std::optional<Callee> prepare(std::uint32_t function, std::vector<std::uint32_t>& chain, std::uint32_t level,
                                   std::uint64_t max_blocks, bool wanted = false) {
         const auto reject = [&](const char* reason) -> std::optional<Callee> {
@@ -685,50 +740,13 @@ private:
         const auto [found, inserted] = prepared_.try_emplace(std::move(key));
         auto& prepared = found->second;
         if (inserted) {
-            // Outline only direct calls on a side path of a loop-free
-            // callee. Preserve that choice if the kernel counter forces
-            // a second SSA build. The checkpoint precedes the call's
-            // assignments, counter update and poll.
-            std::vector<std::uint32_t> cold_blocks;
-            if (level == 1 && std::ranges::none_of(program->entries, [](const auto& e) { return e.loop_header; })) {
-                for (const auto& op : program->code) {
-                    if (op.code != tier2::Code::Call || op.a == function || op.a >= image_.functions.size() ||
-                        op.block >= image_.functions[function].blocks.size()) continue;
-                    const auto& exits = image_.functions[function].blocks[op.block].exits;
-                    if (std::ranges::all_of(exits, [&](const auto& exit) {
-                            return exit.kind == nvr::ExitKind::Trap ||
-                                   (exit.kind == nvr::ExitKind::Call && exit.target == op.a);
-                        }) && source_.program(op.a, function).cold) {
-                        cold_blocks.push_back(op.block);
-                    }
-                }
-            }
-            auto built = build_inline_callee(image_, *program, variant_, false, cold_blocks);
-            if (!built.program) {
-                prepared.refusal = "callee could not be lowered";
-            } else {
-                auto& ir = built.program->ir;
-                restrict_to_function_entry(ir);
-                const bool outlines_helper = ir.outlined_helper_exits != 0;
-                chain.push_back(function);
-                auto own = inline_into(ir, chain, level, base, cold_blocks);
-                chain.pop_back();
-                if (!found_program.settled) own.open = own.ops;
-                prepared.refusal = inlining_refusal(ir, own);
-                const auto most = found_program.settled ? max_opened_ops : level == 1 ? max_root_open_ops : max_callee_ops;
-                if (!prepared.refusal && own.open != 0 && own.ops > most) {
-                    prepared.refusal = "open callees make the callee large";
-                }
-                if (!prepared.refusal) {
-                    detail::remove_unreachable(ir);
-                    detail::compact(ir);
-                    if (!cold_blocks.empty() && std::ranges::none_of(ir.insts, [](const Inst& in) {
-                            return in.op == Op::Return;
-                        })) {
-                        prepared.refusal = "no return without an outlined call";
-                    } else {
-                        prepared.callee = Callee{std::make_shared<const Function>(std::move(ir)), own, outlines_helper};
-                    }
+            prepare_body(*program, chain, level, base, found_program.settled, {}, prepared);
+            // A call that is left on a side path need not keep the callee
+            // out: where it hardly ever runs it becomes an exit instead.
+            if (prepared.refusal == needs_a_frame && level == 1) {
+                const auto cold_blocks = cold_calls(*program);
+                if (!cold_blocks.empty()) {
+                    prepare_body(*program, chain, level, base, found_program.settled, cold_blocks, prepared);
                 }
             }
         }
@@ -950,7 +968,7 @@ private:
     static const char* inlining_refusal(const Function& f, const Size& size) {
         if (size.blocks > max_callee_blocks) return "callee block limit after nested inlining";
         if (size.ops > max_callee_ops) return "callee operation limit after nested inlining";
-        if (!inlinable(f)) return "callee requires a frame or helper";
+        if (!inlinable(f)) return needs_a_frame;
         return nullptr;
     }
 

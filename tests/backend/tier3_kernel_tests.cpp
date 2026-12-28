@@ -526,6 +526,52 @@ NEURA_TEST(tier3, direct_kernel_calls_stop_where_tier_0_does_at_every_limit) {
     }
 }
 
+// With tasks, native code counts steps and polls in one word. A kernel whose
+// steps would carry into the polls runs outside it.
+NEURA_TEST(tier3, a_direct_kernel_calls_steps_do_not_carry_into_the_polls) {
+    Kernels subject{build_program({backend_dir(environment) / "tier3" / "kernel-long-tasks.nra"})};
+    const auto room = [](nvm::RunLimits& limits) {
+        limits.max_steps = std::uint64_t{1} << 32;
+        limits.max_heap_cells = std::uint64_t{1} << 28;
+    };
+    for (const Arguments& arguments : std::vector<Arguments>{{"6", "0"}, {"16", "0"}, {"20", "17"}, {"20", "0"}}) {
+        const auto label = "doubled " + arguments[0] + " times less " + arguments[1];
+        const auto whole = subject.compare(label, arguments, room);
+        check(whole.result.completed, label + " completes");
+        subject.compare(label + ", again", arguments, room);
+    }
+}
+
+// The rule for a step charge that the IR computes, on rows the table does not
+// have: a division is by a power of two and no sum can wrap.
+NEURA_TEST(tier3, a_charge_that_can_wrap_or_divides_otherwise_keeps_a_kernel_out) {
+    using kernels::Kind;
+    using kernels::Op;
+    const Kind params[] = {Kind::I64, Kind::I64, Kind::Text};
+    const auto admits = [&](const std::vector<kernels::Step>& steps) {
+        kernels::KernelInfo info{};
+        info.name = "test";
+        info.cost = {"", steps.data(), steps.size()};
+        info.params = params;
+        info.param_count = 3;
+        info.result = Kind::I64;
+        return t3::detail::pure_kernel(info);
+    };
+    const kernels::Step first{Op::Arg, 0}, second{Op::Arg, 1}, text{Op::Arg, 2};
+    const auto number = [](std::uint64_t value) { return kernels::Step{Op::Const, value}; };
+    const kernels::Step add{Op::Add, 0}, divide{Op::Div, 0};
+    check(admits({number(1), text, number(16), divide, add}), "a division by a power of two");
+    for (const std::uint64_t by : {0ULL, 3ULL, 12ULL, 17ULL}) {
+        check(!admits({number(1), text, number(by), divide, add}), "a division by " + std::to_string(by));
+    }
+    check(!admits({text, text, divide}), "a division by an argument");
+    // Each integer argument is at most 2^63 once the IR has taken its size.
+    check(admits({first, number((std::uint64_t{1} << 63) - 1), add}), "a sum that just fits");
+    check(!admits({first, second, add}), "a sum of two integers that wraps");
+    check(!admits({first, number(std::uint64_t{1} << 63), add}), "a sum with a constant that wraps");
+    check(admits({first, number(2), divide, second, number(2), divide, add}), "a sum of two halves");
+}
+
 // The steps between the readings of a request's clock, with a deadline and
 // without one: no more than tier 0's interval and `most`, the steps of the
 // longest operation that charges more than its block. A deadline stops the run

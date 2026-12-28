@@ -3,6 +3,7 @@
 #include "heap.hpp"
 #include "lift/evaluate.hpp"
 #include "util/stack_bounds.hpp"
+#include "tier3_kernels.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -756,6 +757,21 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 const auto* pa = reinterpret_cast<const void*>(a + Heap::inline_data_offset());
                 const auto* pb = reinterpret_cast<const void*>(b + Heap::inline_data_offset());
                 values[id] = (len == 0 || std::memcmp(pa, pb, static_cast<std::size_t>(len)) == 0) ? 1 : 0;
+                break;
+            }
+            case Op::PureKernel: {
+                const auto kernel_steps = operand(2) - context.K;
+                const auto total = operand(0) + kernel_steps + in.aux;
+                if (task_variant(fn.variant)
+                        ? kernel_steps > packed::kernel_steps || !packed::fits(total, context.room)
+                        : total > context.room) {
+                    return deoptimize(in, Reason::Budget);
+                }
+                if (!detail::call_pure_kernel(kernels::kKernels[in.imm], [&](std::uint32_t i) {
+                        return values[fn.extras[in.extra + i]];
+                    }, values[id])) {
+                    return deoptimize(in, Reason::StateTraps);
+                }
                 break;
             }
             case Op::TextKernel: {

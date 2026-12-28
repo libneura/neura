@@ -407,6 +407,12 @@ def generate_table(root: Path, kernels: list[Kernel]) -> str:
     out.append("")
     out.append(f"inline constexpr std::size_t kKernelCount = {len(kernels)};")
     out.append("")
+    out.append("// The kernels themselves, in the order of kKernels, for generated code that")
+    out.append("// calls one as its header declares it.")
+    out.append("inline const Function kKernelFunctions[] = {")
+    out += [f"    reinterpret_cast<Function>(&{kernel.function})," for kernel in kernels]
+    out.append("};")
+    out.append("")
     out.append("}  // namespace neura::kernels")
     out.append("")
     return "\n".join(out)

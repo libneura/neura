@@ -374,6 +374,25 @@ NEURA_TEST(tier3, a_rare_inlined_call_resumes_before_the_call_and_backs_off_if_i
     }
 }
 
+NEURA_TEST(tier3, a_rare_call_of_a_small_function_is_inlined_rather_than_left_out) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "rare-call.nra"}, {}, false);
+    const auto caller = function_named(image, "accumulate");
+    const auto bonus = function_named(image, "bonus");
+    auto options = inline_options(256);
+    options.region_after = 128;
+    nvm::TierCache cache(image, options);
+    compare_with_tier_0(image, cache, "one early call and one late call", {});
+    if (thresholds_kept() && cache.machine_code()) {
+        const auto* ir = native_ir(cache, caller);
+        check(ir && inlines(*ir, function_named(image, "update")), "the ordinary update is inline");
+        check(ir && inlines(*ir, bonus), "and so is what it rarely calls");
+        check(ir && std::ranges::none_of(ir->states, [](const auto& state) { return state.outlined_call; }),
+              "no call is left out");
+    }
+    compare_with_tier_0(image, cache, "the rare call becomes hot", {"hot"});
+}
+
 NEURA_TEST(tier3, property_dispatch_through_adapters_accessors_and_overrides_is_inlined_like_a_method) {
     // docs/design/Records030.md, Lowering and artifacts: an interface property
     // read is a dispatch site of the hidden getter, a generated field adapter

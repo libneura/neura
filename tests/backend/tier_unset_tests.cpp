@@ -136,6 +136,14 @@ std::string asks(int block, int import, int answer, int resume, int failure, int
            std::to_string(failure) + " error-resume " + std::to_string(failed) + " assign [ ]\n";
 }
 
+// A question of the task about itself ("task-cancelled", a Boolean, or
+// "task-deadline", an int64), which a program answers without leaving.
+std::string questions(int block, const std::string& operation, int answer, int resume, const std::string& assignments = "") {
+    return "  block " + std::to_string(block) + " graph 0 selector 0 inputs [ ]\n    exit scheduler " + operation +
+           " target 0 arguments [ ] result " + std::to_string(answer) + " resume " + std::to_string(resume) + " assign [ " +
+           assignments + " ]\n";
+}
+
 std::shared_ptr<const Region> program_of(const nvr::Image& image, std::uint32_t function) {
     auto formation = nvm::tier2::form_program(image, function, [&](std::uint32_t block) {
         nvm::tier2::BlockForm form;
@@ -415,18 +423,19 @@ NEURA_TEST(tier_unset, an_answer_in_a_deciding_slot_is_not_known) {
 }
 
 // So does the result of a scheduler operation. This task is not cancelled, so
-// every run goes on to the slot nothing wrote.
+// every run goes on to the slot nothing wrote. The exit copies the constant, so
+// that something reads it until there.
 NEURA_TEST(tier_unset, a_scheduler_result_in_a_deciding_slot_is_not_known) {
     const auto blocks = goes(0, 1, "2 = constant:1:1") +
                         "  block 1 graph 0 selector 0 inputs [ ]\n"
-                        "    exit scheduler task-cancelled target 0 arguments [ ] result 2 resume 2 assign [ ]\n" +
+                        "    exit scheduler task-cancelled target 0 arguments [ ] result 2 resume 2 assign [ 3 = slot:1:2 ]\n" +
                         branches(2, "slot:1:2", 4, 3) + returns(3, "constant:3:3") + returns(4, "slot:3:5");
     const auto program = program_of(assemble(blocks), 1);
-    // The program does not go on through the operation, so the read belongs to
-    // the entry behind it.
-    const auto* resumed = program->entry_at(2);
-    check(resumed != nullptr, "the operation's resume block is an entry");
-    check(has(resumed->reads, 5) && resumed->unset.empty(), "it reads the slot behind the result");
+    // The program goes on through the operation, so the read belongs to the
+    // function's entry.
+    check(program->entry_at(2) == nullptr, "the operation's resume block is no entry");
+    const auto& entry = program->entries.front();
+    check(has(entry.reads, 5) && entry.unset.empty(), "the entry reads the slot behind the result");
     std::size_t traps = 0;
     run_everywhere(blocks, "a scheduler result in a deciding slot", 1000, &traps);
     check_equal(std::to_string(traps), std::string("4"), "every choice traps at the slot");
@@ -455,6 +464,57 @@ NEURA_TEST(tier_unset, a_second_walk_that_gives_up_says_so) {
         using Check = Region::UnsetCheck;
         const auto expected = !nvm::tier3::verify_enabled() ? Check::None : gives_up ? Check::GaveUp : Check::Agreed;
         check(program->unset_check == expected, "the program holds what came of it, with " + std::to_string(choices) + " choices");
+    }
+}
+
+// The program goes on behind a question of the task about itself with the
+// answer and the exit's assignments written: neither is a read of the entry,
+// which would keep the function out of native code for good.
+NEURA_TEST(tier_unset, what_a_question_writes_is_no_read_of_the_entry) {
+    const std::vector<std::pair<std::string, std::string>> programs{
+        {"the answer decides", questions(0, "task-cancelled", 2, 1) + branches(1, "slot:1:2", 2, 3) + returns(2, "constant:3:3") +
+                                   returns(3, "constant:3:2")},
+        {"the answer is returned", questions(0, "task-deadline", 5, 1) + returns(1, "slot:3:5")},
+        {"the exit assigns too", questions(0, "task-cancelled", 2, 1, "6 = constant:3:2") + returns(1, "slot:3:6")},
+        {"a loop asks in each turn", goes(0, 1, "3 = constant:1:0") + questions(1, "task-cancelled", 2, 2, "4 = slot:1:3 3 = constant:1:1") +
+                                         branches(2, "slot:1:2", 3, 4) + branches(3, "slot:1:4", 1, 4) + returns(4, "constant:3:3")},
+    };
+    for (const auto& [label, blocks] : programs) {
+        const auto image = assemble(blocks);
+        const auto program = program_of(image, 1);
+        const auto& entry = program->entries.front();
+        check_equal(text_of(entry.reads), std::string(), label + ": the reads of the function's entry");
+        check_equal(text_of(entry.unset), std::string(), label + ": the slots that may be unset there");
+        std::size_t traps = 0;
+        std::uint64_t entered = 0;
+        run_everywhere(blocks, label, 2000, &traps, &entered);
+        check_equal(traps, std::size_t{0}, label + ": no run traps");
+        if (machine_code_runs()) check(entered > 0, label + ": the program runs in machine code");
+    }
+}
+
+// A slot that a question does not write on every way to its reader is read
+// unset by some run: the entry keeps the read, and the run traps as at tier 0.
+NEURA_TEST(tier_unset, a_question_does_not_set_what_it_does_not_write) {
+    const std::vector<std::pair<std::string, std::string>> programs{
+        {"another slot is read", questions(0, "task-cancelled", 2, 1) + returns(1, "slot:3:5")},
+        {"one arm asks and the other does not", branches(0, "slot:1:0", 2, 1) + questions(1, "task-deadline", 5, 2) + returns(2, "slot:3:5")},
+        {"one arm's question assigns", branches(0, "slot:1:0", 2, 1) + questions(1, "task-cancelled", 2, 2, "5 = constant:3:2") +
+                                           returns(2, "slot:3:5")},
+        {"the exit reads the slot it writes", questions(0, "task-cancelled", 2, 1, "5 = slot:3:5") + returns(1, "slot:3:5")},
+        // The exit copies the slot, so that its old value counts until there.
+        {"the answer takes the place of a known arm",
+         goes(0, 1, "2 = constant:1:1") + questions(1, "task-cancelled", 2, 2, "3 = slot:1:2") + branches(2, "slot:1:2", 4, 3) +
+             returns(3, "constant:3:3") + returns(4, "slot:3:5")},
+    };
+    for (const auto& [label, blocks] : programs) {
+        const auto image = assemble(blocks);
+        const auto program = program_of(image, 1);
+        const auto& entry = program->entries.front();
+        check(has(entry.reads, 5) && !has(entry.unset, 5), label + ": the entry reads the slot");
+        std::size_t traps = 0;
+        run_everywhere(blocks, label, 2000, &traps);
+        check(traps > 0, label + ": some choice traps at the slot");
     }
 }
 

@@ -10,6 +10,8 @@
 #include "app/project.hpp"
 #include "app/standalone.hpp"
 #include "neura/version.hpp"
+#include "platform/dirs.hpp"
+#include "platform/error.hpp"
 #include "platform/file.hpp"
 #include "cli/tool.hpp"
 #include "project/files.hpp"
@@ -31,6 +33,39 @@ namespace {
 namespace fs = std::filesystem;
 using namespace neura;
 using namespace neura::project;
+
+// The package for an output that is written in place: a device, FIFO or
+// socket, or a descriptor such as /dev/stdout. It is made and digested as a
+// file in a private directory and then written into `target`, which nothing
+// reads back.
+class InPlaceOutput {
+public:
+    explicit InPlaceOutput(fs::path target) : target_(std::move(target)) {
+        std::error_code error;
+        const auto parent = platform::temp_directory(error);
+        if (error) throw std::system_error(error, "cannot locate the temporary directory");
+        directory_ = fs::absolute(parent / platform::unique_name("neura-package-"));
+        if (!platform::make_private_directory(directory_, error))
+            throw std::system_error(error, "cannot create a private directory for the package");
+    }
+    InPlaceOutput(const InPlaceOutput&) = delete;
+    InPlaceOutput& operator=(const InPlaceOutput&) = delete;
+    ~InPlaceOutput() {
+        std::error_code ignored;
+        platform::remove_tree(directory_, ignored);
+    }
+
+    fs::path file() const { return directory_ / target_.filename(); }
+    const fs::path& target() const { return target_; }
+    void publish(std::string_view bytes) const {
+        std::error_code error;
+        if (!platform::write_in_place(target_, bytes, error))
+            throw std::runtime_error("cannot write " + app::display_path(target_) + ": " + platform::error_message(error));
+    }
+
+private:
+    fs::path target_, directory_;
+};
 
 constexpr std::string_view usage =
     "usage: neura package [--project <manifest>] --target <name> [--format <format>] [--bundle <directory>]\n"
@@ -612,6 +647,11 @@ int package(const std::vector<std::string>& arguments) {
             cannot_package(target.kind.span, "the bundle in " + app::display_path(bundle) + " is not this target's");
         }
         const auto& identity = loaded.manifest.project;
+        std::optional<InPlaceOutput> in_place;
+        if (output) {
+            const auto out = fs::absolute(detail::path_from_text(*output));
+            if (platform::is_written_in_place(out)) output = detail::path_text(in_place.emplace(out).file());
+        }
         fs::path result;
         const bool service = target.kind.value == TargetKind::Server || target.kind.value == TargetKind::Fullstack;
         if (service && format && *format == "standalone") {
@@ -653,7 +693,14 @@ int package(const std::vector<std::string>& arguments) {
                                                                        "-" + *target_name + "." + chosen);
             result = package_desktop(loaded, target, *target_name, bundle, chosen, out, false);
         }
-        std::cout << app::display_path(result) << ": package " << app::sha256_of(app::read_file(result)).hex()
+        const auto bytes = app::read_file(result);
+        if (in_place) {
+            in_place->publish(bytes);
+            result = in_place->target();
+        }
+        // The report does not mix with a package that goes to standard output.
+        const bool mixes = in_place && platform::named_descriptor(in_place->target()) == 1;
+        (mixes ? std::cerr : std::cout) << app::display_path(result) << ": package " << app::sha256_of(bytes).hex()
                   << " of bundle " << verified.digest().hex() << " (unsigned)\n";
         return 0;
     } catch (const Diagnostic& diagnostic) {

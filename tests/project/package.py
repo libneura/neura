@@ -15,6 +15,7 @@ usage: package.py <neura> <source directory> <scratch directory>
 
 import filecmp
 import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -153,6 +154,27 @@ def standalone_files(executable):
         return files
 
 
+def special_output(project, executable):
+    """A FIFO that -o names gets the package and stays a FIFO; the digest is the package's."""
+    fifo = SCRATCH / 'package fifo'
+    os.mkfifo(fifo)
+    received = SCRATCH / 'from the fifo'
+    with open(received, 'wb') as sink, subprocess.Popen(['cat', fifo], stdout=sink) as reader:
+        result = run('package', '--target', 'fullstack', '--format', 'standalone', '-o', fifo, cwd=project)
+        if result.returncode:
+            reader.kill()
+        reader.wait(timeout=60)
+    digest = hashlib.sha256(executable.read_bytes()).hexdigest()
+    check(result.returncode == 0 and fifo.is_fifo() and filecmp.cmp(executable, received, shallow=False)
+          and digest in result.stdout, 'a package is written into a FIFO that -o names')
+    if sys.platform == 'linux':
+        with open(received, 'wb') as sink:
+            piped = subprocess.run([NEURA, 'package', '--target', 'fullstack', '--format', 'standalone', '-o',
+                                    '/dev/fd/1'], cwd=project, stdout=sink, stderr=subprocess.PIPE, text=True)
+        check(piped.returncode == 0 and filecmp.cmp(executable, received, shallow=False) and digest in piped.stderr,
+              'a package goes to standard output alone, and its report to standard error')
+
+
 def standalone_package(project, env):
     result = run('build', '--target', 'fullstack', cwd=project, env=env)
     check(result.returncode == 0, 'build the paired bundle')
@@ -179,6 +201,8 @@ def standalone_package(project, env):
     repeated = run('package', '--target', 'fullstack', '--format', 'standalone', '-o', again, cwd=project)
     check(repeated.returncode == 0 and filecmp.cmp(executable, again, shallow=False),
           'two standalone packages are byte-identical')
+    if not WINDOWS:
+        special_output(project, executable)
     # No SDK, interpreter or archive extractor on PATH. The bundled host,
     # runner, libraries and page must suffice. Keep the platform environment.
     clean_env = dict(os.environ, PATH='', TMPDIR=str(clean), TMP=str(clean), TEMP=str(clean))

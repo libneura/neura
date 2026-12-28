@@ -358,6 +358,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Fixed
 
+- `-o` of `neura build`, `emit-ir`, `disassemble`, `package` and the other commands that make a file writes into a device, FIFO or socket that the path names. The commands replaced it with a regular file, so `neura build -o /dev/null` run as root removed the null device. So do `/dev/stdout`, `/dev/stderr` and `/dev/fd/N`, into the descriptor. Any other symbolic link is still replaced, not followed.
 - The steps of a library operation and those of filling or joining lists and texts count towards the interval at which a request checks its deadline, in compiled code as in the reference.
 - `x.to_bits().to_string()` in a hot loop could give the digits of another number in native code, where the float was still in a vector register.
 - A client that closed its HTTP/2 connection as soon as it had a response without a body, such as the answer to a `HEAD`, could have the worker killed before it finished; with `--record-dir` the request's trace was then missing. The worker now finishes, as [Server host](docs/runtime/ServerHost.md) says.

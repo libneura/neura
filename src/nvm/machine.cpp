@@ -3325,6 +3325,13 @@ private:
         std::unordered_map<std::uint64_t, Channel> channels;
         std::unordered_map<std::uint64_t, Timer> timers;
         std::unordered_map<std::uint64_t, Guard> guards;
+        // Only channels and guards opened for references can add edges
+        // to the heap graph. A clear bit rules out both map lookups.
+        // Never clear a bit on release, since handles can share a bit.
+        std::uint64_t reference_owners = 0;
+        static constexpr std::uint64_t owner_bit(std::uint64_t handle) {
+            return std::uint64_t{1} << (handle & 63);
+        }
         std::uint64_t next_channel = 1;
         std::uint64_t next_timer = 1;
         std::uint64_t next_guard = 1;
@@ -4242,7 +4249,8 @@ private:
             }
             // A reachable channel keeps the values buffered in it, and a
             // reachable guard the value it owns.
-            if (scheduler_ && (scheduler_->channels.contains(handle) || scheduler_->guards.contains(handle))) {
+            if (scheduler_ && (scheduler_->reference_owners & Scheduler::owner_bit(handle)) != 0 &&
+                (scheduler_->channels.contains(handle) || scheduler_->guards.contains(handle))) {
                 channel_work_.push_back(handle);
             }
         }
@@ -4492,7 +4500,7 @@ private:
 #endif
         // The root scan still visits every task. Only channels and guards
         // add edges from heap objects back into scheduler storage.
-        const bool scheduler_edges = scheduler_ && (!scheduler_->channels.empty() || !scheduler_->guards.empty());
+        const bool scheduler_edges = scheduler_ && scheduler_->reference_owners != 0;
         if (!scheduler_edges && !heap_.has_storage_aliases()) {
             const PlainMark mark_child{*this};
             while (!mark_work_.empty()) {
@@ -9533,6 +9541,9 @@ private:
             opened.number = scheduler_->next_channel++;
             opened.type = exit.target;
             opened.capacity = arguments[1];
+            if (nvr::is_reference(type(opened.type).kind)) {
+                scheduler_->reference_owners |= Scheduler::owner_bit(arguments[0]);
+            }
             add_live_cells(channel_record_cells);
             break;
         }
@@ -9601,6 +9612,9 @@ private:
             opened.number = scheduler_->next_guard++;
             opened.value = arguments[1];
             opened.type = exit.arguments[1].type;
+            if (nvr::is_reference(type(opened.type).kind)) {
+                scheduler_->reference_owners |= Scheduler::owner_bit(arguments[0]);
+            }
             add_live_cells(guard_record_cells);
             break;
         }

@@ -69,7 +69,7 @@ TaskRun run_tasks(const nvr::Image& image, nvm::TierCache* cache, const std::vec
 
 // What the heap and the scheduler came to at the end of a run.
 std::string heap_ending(const nvr::Image& image, nvm::TierCache* cache, const std::vector<std::string>& arguments,
-                        const Adjust& adjust) {
+                        const Adjust& adjust, std::uint64_t* collections = nullptr) {
     CapturingConsole console;
     nvm::RunLimits limits;
     limits.max_steps = 20'000'000;
@@ -85,6 +85,7 @@ std::string heap_ending(const nvr::Image& image, nvm::TierCache* cache, const st
             break;
         }
     }
+    if (collections) *collections = execution.collections();
     return "collections " + std::to_string(execution.collections()) + " live " +
            std::to_string(execution.live_heap_cells()) + " peak " + std::to_string(execution.peak_heap_cells()) +
            " next " + std::to_string(execution.next_collection()) + " tick " + std::to_string(execution.tick());
@@ -313,6 +314,21 @@ NEURA_TEST(tier3_tasks, a_scalar_receipt_can_be_taken_only_once) {
         check(reason.find("no received value of the slot's type to take") != std::string::npos,
               "only the first Take succeeds: " + reason);
     }
+}
+
+NEURA_TEST(tier3_tasks, a_closed_channel_and_a_guard_keep_their_values_across_collections) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "message-roots.nra"});
+    Subject subject{image, {}, "messages and guarded data"};
+    const auto limited = [](nvm::RunLimits& limits) {
+        limits.max_heap_cells = 2'048;
+        limits.observer = nullptr;
+    };
+    const auto run = subject.compare("collecting discarded channels", limited).captured.result;
+    check(run.completed && run.status == 0 && run.peak_heap_cells <= 2'048,
+          "the live guard and messages survive while the discarded channels are reclaimed");
+    std::uint64_t collections = 0;
+    heap_ending(image, &subject.machine, {}, limited, &collections);
+    check(collections > 1, "the fixture collects repeatedly with the messages buffered");
 }
 
 NEURA_TEST(tier3_tasks, buffered_channel_operations_charge_each_message_before_committing) {

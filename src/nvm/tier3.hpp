@@ -691,9 +691,10 @@ struct WaitingGraphs {
     };
 };
 
-// Tests: the code of every function entry built from now on is refused, as if
-// the generator had refused its graph.
-void set_function_entry_failure_for_testing(bool fail);
+// Tests: every function entry built from now on is refused, as if its graph
+// were too large to count its polls, or as if the generator had refused it.
+enum class EntryFailure : std::uint8_t { None, Size, Code };
+void set_function_entry_failure_for_testing(EntryFailure failure);
 
 // What making the code of an entry took (Program::entry): the size of the
 // code, why none could be made, and what the passes did to the generic graph

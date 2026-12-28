@@ -34,9 +34,9 @@ export let Build = module (
             descriptor = view.descriptor;
             expanded = view;
             if (view.last_slot is value: storage.Payload<ui.View> && value.next == nil &&
-                value.value.last_slot is child: storage.Payload<ui.Component>) {
+                value.value.slotted != nil) {
                 slot = value.value;
-                direct = child.value;
+                direct = value.value.slotted;
             } else {
                 slot = nil;
                 direct = nil;
@@ -45,10 +45,10 @@ export let Build = module (
             instance.key = key;
             instance.fragment = fragment;
             instance.descriptor = descriptor;
-            if (child.last_slot is value: storage.Payload<ui.Component>) {
+            if (child.slotted != nil) {
                 expanded = nil;
                 slot = child;
-                direct = value.value;
+                direct = child.slotted;
             } else {
                 expanded = new ui.View(descriptor, fragment, new storage.Payload<ui.View>(0, child));
                 slot = nil;
@@ -141,23 +141,29 @@ export let Build = module (
     let retain_view = func(before: ui.View, next: ui.View) {
         if (before !== next && next.owner == nil && before.fragment == next.fragment &&
             before.descriptor == next.descriptor) {
+            retain_children(before, next);
+        }
+    };
+
+    export let retain_children = func(before: ui.View, next: ui.View) {
+        last prior = before.slotted;
+        last proposed = next.slotted;
+        if (prior != nil && proposed != nil) {
+            if (prior.mount_signature != "" && prior.mount_signature == proposed.mount_signature &&
+                proposed.owner == nil && same_sources(prior.mount_sources, proposed.mount_sources)) {
+                next.slotted = prior;
+            }
+        } else {
             retain(before.last_slot, next.last_slot);
         }
     };
 
-    export let retain = func(before: storage.Slot?, next: storage.Slot?) {
+    let retain = func(before: storage.Slot?, next: storage.Slot?) {
         let old = before;
         let fresh = next;
         while (old != nil && fresh != nil) {
             if (old.index == fresh.index && old !== fresh) {
-                if (old is storage.Payload<ui.Component> && fresh is storage.Payload<ui.Component>) {
-                    last prior = (old as storage.Payload<ui.Component>).value;
-                    last proposed = fresh as storage.Payload<ui.Component>;
-                    if (prior.mount_signature != "" && prior.mount_signature == proposed.value.mount_signature &&
-                        proposed.value.owner == nil && same_sources(prior.mount_sources, proposed.value.mount_sources)) {
-                        proposed.value = prior;
-                    }
-                } else if (old is storage.Payload<ui.View> && fresh is storage.Payload<ui.View>) {
+                if (old is storage.Payload<ui.View> && fresh is storage.Payload<ui.View>) {
                     retain_view((old as storage.Payload<ui.View>).value, (fresh as storage.Payload<ui.View>).value);
                 } else if (old is storage.Payload<Builder> && fresh is storage.Payload<Builder>) {
                     retain((old as storage.Payload<Builder>).value.last_slot, (fresh as storage.Payload<Builder>).value.last_slot);
@@ -175,7 +181,7 @@ export let Build = module (
                             keyed.set(item.key, -1);
                             retain_view(prior.full_view(), item.full_view());
                             if (let slot = item.slot; slot != nil) {
-                                item.direct = (slot.last_slot as storage.Payload<ui.Component>).value;
+                                item.direct = slot.slotted;
                             }
                         }
                     }

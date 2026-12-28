@@ -307,11 +307,21 @@ export let Sequence = module (
                 if (window.length == n) {
                     return unless (more(Pull.Next)) false;
                     window.remove_at(0);
-                    window.append(pull(Pull.Next));
+                    last value = pull(Pull.Next);
+                    // A callback that asked this sequence for elements has
+                    // filled the window in the meantime.
+                    if (window.length == n) {
+                        window.remove_at(0);
+                    }
+                    window.append(value);
                 } else {
                     while (window.length < n) {
                         return unless (more(Pull.Next)) false;
-                        window.append(pull(Pull.Next));
+                        last value = pull(Pull.Next);
+                        if (window.length == n) {
+                            window.remove_at(0);
+                        }
+                        window.append(value);
                     }
                 }
                 last copy: List<T> = new;

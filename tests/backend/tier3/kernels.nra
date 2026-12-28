@@ -2,6 +2,10 @@
 // direct kernel calls"). The first argument chooses a mode, the second a
 // number of rounds. tests/backend/tier3_kernel_tests.cpp runs it at every
 // tier.
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Core.UInt64 as uint64s;
+import Std.Core.Result as result;
 import Std.Io.Console as console;
 import Std.Math.Math as math;
 import Std.Program as program;
@@ -109,6 +113,33 @@ const made = func(rounds: int) -> string {
     return total.to_string();
 };
 
+// Integers read from every end of `s`, with others live across the calls.
+const parsed = func(s: string, radix: int, rounds: int) -> string {
+    let total: int64 = 7;
+    let high: uint64 = 11;
+    let failures = 0;
+    let weight = 0.5;
+    for (let i = 0; i < rounds; i++) {
+        for (let from = 0; from <= s.byte_length; from++) {
+            if (!strings.is_boundary(s, from)) {
+                continue;
+            }
+            let part = s.slice(from, s.byte_length);
+            let read = int64s.parse_radix(part, radix);
+            if (result.is_ok<int64>(read)) {
+                total = (total * 31 + result.value_or<int64>(read, 0) % 1000003) % 1000003;
+            } else {
+                failures = failures + from + 1;
+            }
+            high = high ^ result.value_or<uint64>(uint64s.parse_radix(s.slice(0, from), radix), high >> 1);
+            weight = weight * 0.5 + (result.value_or<int32>(int32s.parse_radix(part, radix), -1) as float64);
+        }
+    }
+    return result.to_string<int64>(int64s.parse_radix(s, radix)) + " " +
+        result.to_string<uint64>(uint64s.parse_radix(s, radix)) + " " + total.to_string() + " " + high.to_string() + " " +
+        failures.to_string() + " " + weight.to_bits().to_string();
+};
+
 // Two tasks whose loops call kernels between their polls.
 const tasks = func(a: string, b: string, rounds: int) -> string {
     let joined = "";
@@ -143,6 +174,14 @@ export let Kernels = module:program.Entry (
             console.print_line(crowded(args[2], args[3], rounds));
         } else if (mode == "floats") {
             console.print_line(floats(rounds));
+        } else if (mode == "parsed") {
+            console.print_line(parsed(args[2], number(args[3]), rounds));
+        } else if (mode == "parsing") {
+            scope {
+                let one = spawn parsed(args[2], number(args[3]), rounds);
+                let two = spawn parsed(args[2] + "7", number(args[3]), rounds);
+                console.print_line(made(rounds) + " " + one.join() + " " + two.join());
+            }
         } else if (mode == "made") {
             console.print_line(made(rounds));
         } else {

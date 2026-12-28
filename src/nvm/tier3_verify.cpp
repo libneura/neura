@@ -700,6 +700,32 @@ private:
         return in.op == Op::Helper && in.aux < f_.exits.size() && f_.exits[in.aux]->kind == nvr::ExitKind::Host;
     }
 
+    // An object allocated with its fields: all of them, in order, scalars of
+    // the layout's types, for it marks every field as initialized and tells
+    // the collector of no reference.
+    void object_fields(std::uint32_t id, const Inst& in) {
+        if (in.aux >= f_.exits.size() || f_.exits[in.aux]->immediate >= image_.layouts.size()) return;
+        const auto& fields = image_.layouts[f_.exits[in.aux]->immediate].fields;
+        if (in.count != in.imm || in.count != fields.size() || in.count > 31) {
+            fail("V2", at(id) + " does not give every field a value");
+            return;
+        }
+        for (std::uint32_t i = 0; i < in.count; ++i) {
+            const auto v = f_.extras[in.extra + i];
+            const auto& type = image_.types[fields[i]];
+            if (type.kind != nvr::TypeKind::Signed && type.kind != nvr::TypeKind::Unsigned) {
+                fail("V2", at(id) + " gives field " + std::to_string(i) + ", which is no integer, a value");
+            } else if (v != none && (f_.insts[v].type.type != Type::Int || f_.insts[v].type.width > type.width)) {
+                fail("V2", at(id) + " gives field " + std::to_string(i) + " a " + type_name(f_.insts[v].type));
+            }
+        }
+    }
+
+    // A direct kernel call that leaves words for ResultWord.
+    static bool outcome_call(const Inst& in) {
+        return in.op == Op::PureKernel && in.imm < kernels::kKernelCount && detail::kernel_outcome(kernels::kKernels[in.imm]);
+    }
+
     // The first op with an effect between two ops of one block, or none; `to`
     // itself when it does not follow `from`.
     std::uint32_t effect_between(std::uint32_t from, std::uint32_t to) const {
@@ -707,7 +733,7 @@ private:
         if (block_of_[to] != block_of_[from] || position_[to] < position_[from]) return to;
         const auto& insts = f_.blocks[block_of_[from]].insts;
         for (auto k = position_[from] + 1; k < position_[to]; ++k) {
-            if (effect(f_.insts[insts[k]])) return insts[k];
+            if (effect(f_.insts[insts[k]]) || outcome_call(f_.insts[insts[k]])) return insts[k];
         }
         return none;
     }
@@ -767,7 +793,8 @@ private:
                 // Word `imm` of the call it follows: the Call is its operand,
                 // or the Helper of a host request.
                 if (in.operands[0] >= f_.insts.size() ||
-                    (f_.insts[in.operands[0]].op != Op::Call && !host_request(f_.insts[in.operands[0]]))) {
+                    (f_.insts[in.operands[0]].op != Op::Call && !host_request(f_.insts[in.operands[0]]) &&
+                     !outcome_call(f_.insts[in.operands[0]]))) {
                     fail("V2", at(id) + " is not the word of a call");
                 } else if (block_of_[in.operands[0]] != block_of_[id]) {
                     fail("V2", at(id) + " is not in the block of its call");
@@ -776,6 +803,8 @@ private:
                     fail("V2", at(id) + " is behind " + at(between) + ", which may write the words of its call");
                 } else if (host_request(f_.insts[in.operands[0]]) && (in.imm == 0 || in.imm > 2)) {
                     fail("V2", at(id) + " names word " + std::to_string(in.imm) + " of a host request");
+                } else if (outcome_call(f_.insts[in.operands[0]]) && (in.imm == 0 || in.imm > detail::outcome_words)) {
+                    fail("V2", at(id) + " names word " + std::to_string(in.imm) + " of a kernel's outcome");
                 } else if (in.imm == 0 || in.imm >= Context::max_result_words) {
                     fail("V2", at(id) + " names word " + std::to_string(in.imm));
                 }
@@ -866,6 +895,7 @@ private:
                 }
                 for (std::uint32_t j = 0; j < in.count; ++j) operand_bits(f_.extras[in.extra + j], "an argument");
                 if (in.aux >= f_.exits.size()) fail("V2", at(id) + " names an exit that does not exist");
+                if (in.op == Op::AllocObject && in.count != 0) object_fields(id, in);
                 break;
             case Op::TextEqual:
                 pointer(in.operands[0], "its left text");
@@ -2907,7 +2937,7 @@ private:
                         seen.push_back(nvm::detail::formula_scalar(info.params[p], value(f_.extras[next++])));
                     }
                 }
-                seen.push_back(0);  // the place of the result
+                seen.resize(info.param_count);  // the places of the results
                 if (value(in.operands[2]) - value(state.kernel_steps) != info.cost.compute(seen.data())) {
                     fail("V17", at(id) + " does not charge what " + info.name + " costs");
                     break;

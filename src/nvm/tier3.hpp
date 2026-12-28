@@ -181,7 +181,8 @@ enum class Op : std::uint8_t {
     // threshold, nor take a new page or chunk; otherwise the helper itself
     // under R3 (Helper), after writing back the frame of `state` (the state
     // after the block's commit). operands[0] = C with the block's step.
-    AllocObject,      // a new object of exits[aux] (layout: the exit's immediate; imm: its field count)
+    AllocObject,      // a new object of exits[aux] (layout: the exit's immediate; imm: its field count). With extras,
+                      // the values of all its fields, which are scalars, it starts out with them
     Append,           // the list entry operands[1] (checked) gets operands[2]; extras: the helper's arguments; imm:
                       // the list's declared element width in bytes
     // Floats (design 7). Canon: operands[0] with a NaN of the value's format
@@ -193,7 +194,8 @@ enum class Op : std::uint8_t {
     Canon,
     Sqrt,
     // Word `imm` (above 0) of the result of the Call operands[0], which follows it in its block: the callee's
-    // Return left it in Context::result_words, and nothing else runs between the two. The value of a call's
+    // Return left it in Context::result_words, and nothing else runs between the two (a PureKernel likewise
+    // leaves its outcome's value, 1, and error offset, 2, there). The value of a call's
     // first word is the Call itself. Of a Helper of a Host exit: its answer (1) or its error (2), likewise.
     ResultWord,
     // Inline text equality: compares two checked EntryKind::Text entries (operands[0], operands[1]), returning 0/1.
@@ -207,7 +209,9 @@ enum class Op : std::uint8_t {
     // entry and its length, or a scalar's bits; aux as TextKernel's. Its value
     // is the kernel's scalar. It deoptimizes before the call when the steps do
     // not fit the room, and after it when the kernel's status is a trap, which
-    // tier 1 then raises: nothing has been charged or written by then.
+    // tier 1 then raises: nothing has been charged or written by then. Of a
+    // kernel with an outcome (detail::kernel_outcome) the value is the status,
+    // and ResultWord 1 and 2 of it are the kernel's value and error offset.
     PureKernel,
     // Fast-path allocating helper (same slow-path contract as AllocObject): operands[0] = C, extras = helper arguments,
     // aux = exit index, imm = packed FastOpKind + type metadata.
@@ -585,6 +589,9 @@ struct Function {
     std::vector<std::uint32_t> extras;
     std::vector<Entry> entries;
     std::vector<const nvr::Exit*> exits;
+    // Those of them that no region has: the allocation of a direct kernel
+    // call's outcome (AllocObject with its fields as arguments).
+    std::vector<std::shared_ptr<const nvr::Exit>> own_exits;
     std::vector<tier2::Region::DispatchTable> dispatch_tables;
     // The tests of CheckKind and TestKind.
     std::vector<TypeTest> type_tests;

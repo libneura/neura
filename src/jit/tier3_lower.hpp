@@ -128,6 +128,9 @@ struct Step {
     std::uint8_t b_width = 64;
     bool b_constant = false;
     std::uint64_t b_value = 0;
+    // CompareBranch: the bits of its use that the compare looks at, where it
+    // compares them with 0 (Lowering::match_bit_test); otherwise 0.
+    std::uint64_t test = 0;
     // Lift: whether the operation is checked. An unchecked Multiply, Negate,
     // Divide, Remainder, ShiftLeft, ShiftRight, Index or ConvertInteger (the
     // passes proved that lift::evaluate reports no failure for its operands)

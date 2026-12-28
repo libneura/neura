@@ -298,6 +298,13 @@ enum class FastOpKind : std::uint8_t {
     TextFromUtf8 = 6,
 };
 
+// Whether machine code tries Context::HeapFunctions::region_op for a state
+// operation before its helper.
+inline constexpr bool is_fast_region_operation(nvr::StateOp operation) {
+    return operation == nvr::StateOp::EnterRegion || operation == nvr::StateOp::ReleaseRegion ||
+           operation == nvr::StateOp::RegionObject || operation == nvr::StateOp::RegionCollection;
+}
+
 enum class TextKernelKind : std::uint8_t {
     SpacePrefix = 0,
     SpaceSuffix = 1,
@@ -633,11 +640,14 @@ struct Function {
     bool inline_kernels = false;
     // Whether the function has an EnterRegion exit (NVR 1.7; from the image,
     // lifted or not, tier2::Region::enters_region): its frame may own storage
-    // regions, so its Return goes through the return helper, which releases
-    // them, and native code never pops its frame in place. In the Tasks variant
-    // also a function with a scope-enter exit: the helper refuses a return
-    // with a scope open.
+    // regions, which the return helper releases. In the Tasks variant also a
+    // function with a scope-enter exit: the helper refuses a return with a
+    // scope open.
     bool enters_region = false;
+    // Whether a Return of the function may find one of these open
+    // (tier2::returns_in_region). When not, native code pops its frame in
+    // place as it does any other.
+    bool returns_open = false;
     // By SSA value, after place_canons (tier3_float.cpp): 32 or 64 for a
     // value whose bits a frame write canonicalizes in that format (a
     // Deferred result, or a value of only such results and canonical ones);
@@ -1245,6 +1255,13 @@ struct Context {
         std::uint64_t (*renew_room)(Context*) = [](Context*) -> std::uint64_t { return 0; };
         // Stops the process with a report that the peak is below `most_cells`.
         void (*check_peak)(Context*);
+        // The storage region operation (NVR 1.7) of exits[exit], when it needs
+        // no memory of its own, cannot fail, and nothing watches the heap: the
+        // handle or the token, 1 for a release. Otherwise 0, and nothing has
+        // changed. `frame` is the running frame's slots: native frames that
+        // are not in the frame stack yet stay as they are.
+        std::uint64_t (*region_op)(Context*, std::uint32_t exit, const std::uint64_t* arguments, std::uint32_t count,
+                                   const std::uint64_t* frame);
     } heap_functions{};
 
     // Execution-local counts. Only instrumented machine code writes them.
@@ -1422,6 +1439,8 @@ inline constexpr std::int32_t renew_room =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, renew_room));
 inline constexpr std::int32_t check_peak =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, check_peak));
+inline constexpr std::int32_t region_op =
+    static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, region_op));
 inline constexpr std::int32_t native_frame = static_cast<std::int32_t>(offsetof(Context, native_frame));
 inline constexpr std::int32_t flag_bias = static_cast<std::int32_t>(offsetof(Context, flag_bias));
 inline constexpr std::int32_t slot_end = static_cast<std::int32_t>(offsetof(Context, slot_end));

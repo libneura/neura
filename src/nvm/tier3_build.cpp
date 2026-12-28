@@ -398,12 +398,14 @@ private:
         f_->parameter_count = region_.parameter_count;
         f_->uses_float = region_.uses_float;
         f_->enters_region = region_.enters_region;
+        f_->returns_open = region_.returns_open;
         if (task_variant(variant_)) {
             // A return with a scope open is tier 1's to refuse. Only a frame
             // that entered a scope can hold one.
             for (const auto& block : fn.blocks) {
                 for (const auto& exit : block.exits) {
-                    f_->enters_region |= exit.kind == nvr::ExitKind::Scheduler && exit.scheduler == nvr::SchedulerOp::ScopeEnter;
+                    if (exit.kind != nvr::ExitKind::Scheduler || exit.scheduler != nvr::SchedulerOp::ScopeEnter) continue;
+                    f_->enters_region = f_->returns_open = true;
                 }
             }
         }
@@ -3328,6 +3330,7 @@ void TierCache::add_native_events(const NativeCounts& counts,
     total.fast_appends += counts.fast_appends;
     total.slow_allocations += counts.slow_allocations;
     total.slow_appends += counts.slow_appends;
+    total.fast_regions += counts.fast_regions;
     total.helper_entries += counts.helper_entries;
     total.helper_returns += counts.helper_returns;
     total.cell_entries += counts.cell_entries;

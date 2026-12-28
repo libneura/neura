@@ -960,6 +960,68 @@
         return 0;
     }
 
+    // Context::HeapFunctions::region_op: what state() does for the operation,
+    // for the running task's innermost region and frame.
+    static std::uint64_t tier3_native_region_op(tier3::Context* context, std::uint32_t index,
+                                                const std::uint64_t* arguments, std::uint32_t count,
+                                                const std::uint64_t* frame) noexcept {
+        if (context->fast_allocation == 0) return 0;
+        auto& self = tier3_self(context);
+#ifndef NEURA_WASM_RUNTIME
+        if (self.concurrent_object_probe_ || self.rolling_final_ || self.gc_journal_) return 0;
+#endif
+        const auto& exit = *context->program->ir.exits[index];
+        auto& regions = self.frames_.regions;
+        // The frames of the task: a native frame links to its caller's slots.
+        const auto depth = [&]() -> std::size_t {
+            auto size = self.frames_.size();
+            const auto limit = size + 8;
+            for (; frame != context->slots; ++size) {
+                if (size == limit) return 0;
+                frame = reinterpret_cast<const std::uint64_t*>(frame[-2]);
+            }
+            return size;
+        };
+        if (exit.operation == nvr::StateOp::EnterRegion) {
+            const auto at = depth();
+            if (at == 0 || self.spare_regions_ == 0 || regions.size() == regions.capacity() ||
+                self.region_serial_ == nvr::static_region_token - 1) {
+                return 0;
+            }
+            regions.push_back({++self.region_serial_, at, std::move(self.spare_region_handles_[--self.spare_regions_])});
+            ++self.native_counts_.fast_regions;
+            return self.region_serial_;
+        }
+        if (regions.empty() || regions.back().token != arguments[0]) return 0;
+        auto& region = regions.back();
+        auto& handles = region.handles;
+        if (exit.operation == nvr::StateOp::ReleaseRegion) {
+            if (region.depth != depth() || !self.released_handles_.has_room(handles.size())) return 0;
+            self.release_region_entries(handles);
+            self.keep_region_handles(std::move(handles));
+            regions.pop_back();
+            ++self.native_counts_.fast_regions;
+            return 1;
+        }
+        if (self.heap_.last_handle() >= self.limits_.max_handles || handles.size() == handles.capacity()) return 0;
+        const bool object = exit.operation == nvr::StateOp::RegionObject;
+        const auto fields = object ? self.image_.layouts[exit.immediate].fields.size() : std::size_t{count} - 1;
+        const auto cells = object ? Heap::object_cells(fields) : fields + 1;
+        if (cells > self.limits_.max_stack_cells || self.live_stack_cells_ > self.limits_.max_stack_cells - cells) return 0;
+        std::uint64_t handle = 0;
+        if (object) {
+            handle = self.heap_.try_fast_create_object(exit.immediate, fields);
+        } else if (self.type(exit.immediate).kind == nvr::TypeKind::Array) {
+            handle = self.heap_.try_fast_create_array(exit.immediate, self.collection_width(exit.immediate),
+                                                      {arguments + 1, fields});
+        }
+        if (handle == 0) return 0;
+        self.adopt(handles, handle);
+        self.record_stack_cells(cells);
+        ++self.native_counts_.fast_regions;
+        return handle;
+    }
+
     static void tier3_native_check_heap(tier3::Context* context) {
         tier3_check_heap(context);
         tier3_native_status(context, tier3::NativeStatus::Ok);
@@ -1006,7 +1068,8 @@
         context.heap_functions = {&State::tier3_native_set_element, &State::tier3_native_check_heap,
                                   &State::tier3_native_inlined_helper, &State::tier3_native_grow_list,
                                   &State::tier3_native_grow_run, &State::tier3_native_fast_op,
-                                  &State::tier3_native_renew_room, &State::tier3_native_check_peak};
+                                  &State::tier3_native_renew_room, &State::tier3_native_check_peak,
+                                  &State::tier3_native_region_op};
     }
 
     // The statistics of the inline allocations and appends of an activation.
@@ -1058,8 +1121,8 @@
         if (self.tier3_tasks_) self.remove_live_cells(self.frame_cells(header.function));
         // The storage regions the frame entered and did not release (NVR
         // 1.7), as commit_exit's Return releases them. Native code pops a
-        // frame in place only for a function without EnterRegion
-        // (tier3::Function::enters_region), so every such frame comes here.
+        // frame in place only for a function whose returns find none of them
+        // open (tier3::Function::returns_open), so every other comes here.
         if (!self.frames_.regions.empty()) self.release_regions_from(self.frames_, depth);
         self.frames_.pop_back();
         auto caller = self.frames_.back();

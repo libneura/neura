@@ -1584,12 +1584,152 @@ NEURA_TEST(tier3, aggregate_components_are_inline_heap_accesses_in_native_progra
 
 // --- Storage regions (NVR 1.7) ------------------------------------------------------
 
+// tests/backend/tier3/region-paths.nra: regions in native frames that the frame stack does not hold
+// yet, up to a depth where the operations need it, left by returns, breaks, failures and traps.
+// Every limit ends the run where the reference ends it, at each step in the middle of the run:
+// between entering a region, making its entries, releasing it and returning.
+NEURA_TEST(tier3, storage_regions_in_native_frames_end_where_the_reference_ends_them) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "region-paths.nra"});
+    const std::vector<std::string> arguments{"40", "30", "-1"};
+    const auto reference = run_captured(image, limits_at(0), std::nullopt, arguments);
+    check(reference.result.completed && reference.result.live_stack_cells == 0, "the program runs at tier 0");
+    nvm::TierCache cache(image, inline_options(1));
+    for (int run = 0; run < 6; ++run) {
+        check_same(run_captured(image, limits_at(2, &cache), std::nullopt, arguments), reference, "run " + std::to_string(run));
+    }
+    if (thresholds_kept() && jit::native::supported() && cache.statistics().native_mode == "native") {
+        check((cache.statistics().native.fast_regions > 1000) == nvm::Heap::native_allocation(),
+              "the region operations stay in native code");
+    }
+    const auto at = [&](const std::string& what, std::uint64_t value, auto nvm::RunLimits::* limit) {
+        compare_with_tier_0(image, cache, what + " " + std::to_string(value), arguments, [&](nvm::RunLimits& limits) {
+            limits.*limit = static_cast<std::remove_reference_t<decltype(limits.*limit)>>(value);
+        });
+    };
+    const auto steps = reference.result.steps;
+    for (const auto from : {steps / 3, steps / 2, steps - 150}) {
+        for (std::uint64_t step = 0; step <= 150; ++step) at("steps", from + step, &nvm::RunLimits::max_steps);
+    }
+    for (std::uint64_t cells = 1; cells <= reference.result.peak_stack_cells + 1; ++cells) {
+        at("stack cells", cells, &nvm::RunLimits::max_stack_cells);
+    }
+    for (std::uint64_t cells = 200; cells <= 420; cells += 1) at("heap cells", cells, &nvm::RunLimits::max_heap_cells);
+    for (std::uint64_t handles = 150; handles <= 450; ++handles) at("handles", handles, &nvm::RunLimits::max_handles);
+    for (std::uint64_t frames = 1; frames <= 34; ++frames) at("frames", frames, &nvm::RunLimits::max_frames);
+    // Collections as often as the window allows, with regions open.
+    for (const std::uint64_t window : {1, 8, 64}) at("window", window, &nvm::RunLimits::soft_heap_window);
+    for (const auto* const end : {"0", "17", "39"}) {
+        const std::vector<std::string> past{"40", "3", end};
+        const auto expected = run_captured(image, limits_at(0), std::nullopt, past);
+        check(!expected.result.completed && expected.result.live_stack_cells == 0, "a read past the end traps");
+        for (int run = 0; run < 3; ++run) compare_with_tier_0(image, cache, std::string("end ") + end, past);
+    }
+    nvm::TierShadowHooks hooks;
+    std::vector<std::string> reports;
+    hooks.report = [&](const std::string& text) { reports.push_back(text); };
+    hooks.notice = [&](const std::string& text) { reports.push_back(text); };
+    auto limits = limits_at(2, &cache);
+    limits.tier_shadow = &hooks;
+    check_same(run_captured(image, limits, std::nullopt, arguments), reference, "under the oracle");
+    check(reports.empty(), "the oracle saw no difference" + (reports.empty() ? "" : ": " + reports[0]));
+}
+
+// Which functions may return with a region of their frame open: those return through the helper.
+NEURA_TEST(tier3, a_return_with_a_storage_region_open_is_known_from_the_blocks) {
+    const auto images = {region_tiers_image(environment), region_image(environment)};
+    std::vector<std::set<std::uint32_t>> open;
+    for (const auto& image : images) {
+        auto& functions = open.emplace_back();
+        for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+            if (nvm::tier2::returns_in_region(image, image.functions[f])) functions.insert(f);
+        }
+    }
+    check(open[0] == std::set<std::uint32_t>{3, 7, 9}, "region-tiers: the functions that leave a region to their return");
+    check(open[1] == std::set<std::uint32_t>{8, 9, 12, 21, 22, 23, 24, 25, 26, 27}, "region-storage: the same");
+
+    // Blocks of single exits: E(slot, next), R(slot, next), C(next...), H(next, error, error slot).
+    using Exits = std::vector<nvr::Exit>;
+    const auto state = [](nvr::StateOp operation, std::uint32_t slot, std::uint32_t next) {
+        nvr::Exit exit;
+        exit.kind = nvr::ExitKind::State;
+        exit.operation = operation;
+        if (operation == nvr::StateOp::EnterRegion) exit.result_slot = slot;
+        else exit.arguments = {{nvr::ValueKind::Slot, 0, slot}};
+        exit.resume = next;
+        return exit;
+    };
+    const auto enter = [&](std::uint32_t slot, std::uint32_t next) { return state(nvr::StateOp::EnterRegion, slot, next); };
+    const auto release = [&](std::uint32_t slot, std::uint32_t next) {
+        return state(nvr::StateOp::ReleaseRegion, slot, next);
+    };
+    const auto go = [](std::uint32_t next, std::vector<nvr::Assignment> assignments = {}) {
+        nvr::Exit exit;
+        exit.resume = next;
+        exit.assignments = std::move(assignments);
+        return exit;
+    };
+    const auto host = [](std::uint32_t next, std::uint32_t result, std::uint32_t failed, std::uint32_t error) {
+        nvr::Exit exit;
+        exit.kind = nvr::ExitKind::Host;
+        exit.resume = next;
+        exit.result_slot = result;
+        exit.error_resume = failed;
+        exit.error_slot = error;
+        return exit;
+    };
+    const auto call = [](std::uint32_t next, std::uint32_t result) {
+        nvr::Exit exit;
+        exit.kind = nvr::ExitKind::Call;
+        exit.resume = next;
+        exit.result_slot = result;
+        return exit;
+    };
+    nvr::Exit back, trap;
+    back.kind = nvr::ExitKind::Return;
+    trap.kind = nvr::ExitKind::Trap;
+    nvr::Image image;
+    image.functions.resize(1);
+    image.functions[0].more_results = {0, 0};  // The callee: three words.
+    const auto may = [&](std::vector<Exits> blocks) {
+        nvr::Function function;
+        function.frame_types.resize(8);
+        for (auto& exits : blocks) {
+            nvr::Block block;
+            block.exits = std::move(exits);
+            function.blocks.push_back(std::move(block));
+        }
+        return nvm::tier2::returns_in_region(image, function);
+    };
+    const nvr::Value other{nvr::ValueKind::Slot, 0, 5};
+    check(!may({{back}}), "no region");
+    check(may({{enter(0, 1)}, {back}}), "never released");
+    check(!may({{enter(0, 1)}, {release(0, 2)}, {back}}), "released");
+    check(!may({{enter(0, 1)}, {release(0, 2), trap}, {back}}), "released, or a trap that ends the run");
+    check(may({{enter(0, 1)}, {release(0, 2), back}, {back}}), "an early return");
+    check(!may({{enter(0, 1)}, {enter(1, 2)}, {release(0, 3)}, {back}}), "the outer one ends the inner one");
+    check(may({{enter(0, 1)}, {enter(1, 2)}, {release(1, 3)}, {back}}), "the outer one stays");
+    check(!may({{enter(0, 1)}, {enter(1, 2)}, {release(1, 3)}, {release(0, 4)}, {back}}), "one after the other");
+    check(!may({{enter(0, 1)}, {release(0, 2)}, {go(0), go(3)}, {back}}), "one for each turn of a loop");
+    check(may({{enter(0, 1)}, {go(0), go(2)}, {release(0, 3)}, {back}}), "a turn that keeps the last one's");
+    check(may({{enter(0, 1), go(2)}, {go(2)}, {go(3)}, {back}}), "open on one path of two");
+    check(may({{enter(0, 1)}, {release(5, 2)}, {back}}), "a token from elsewhere");
+    check(may({{enter(0, 1)}, {go(2, {{0, other}})}, {release(0, 3)}, {back}}), "the token's slot assigned");
+    check(!may({{enter(0, 1)}, {go(2, {{1, other}})}, {release(0, 3)}, {back}}), "another slot assigned");
+    check(may({{enter(2, 1)}, {call(2, 0)}, {release(2, 3)}, {back}}), "the token's slot under a third result word");
+    check(!may({{enter(3, 1)}, {call(2, 0)}, {release(3, 3)}, {back}}), "a slot after the result words");
+    check(!may({{enter(0, 1)}, {host(2, 1, 2, 2)}, {release(0, 3)}, {back}}), "a request that can fail");
+    check(may({{enter(0, 1)}, {host(2, 1, 3, 2)}, {release(0, 3)}, {back}}), "whose failure returns");
+    check(may({{enter(0, 1)}, {host(2, 1, 2, 0)}, {release(0, 3)}, {back}}), "whose error is written to the token's slot");
+    check(may({{enter(0, 1)}, {host(2, 0, 2, 1)}, {release(0, 3)}, {back}}), "whose result is");
+}
+
 NEURA_TEST(tier3, storage_regions_run_as_helpers_and_their_callees_are_not_inlined) {
     // tests/backend/tier/region-tiers.nvra: region operations are helpers of the native programs,
     // which run them through the reference state; a callee that enters a region (F3, F7, F9) is
     // called, never inlined, though F3 is small enough, while F2 is inlined beside an open region;
-    // and a program of a function with EnterRegion returns through the return helper, which
-    // releases its regions, instead of popping its frame in place.
+    // and a program whose return may find a region open returns through the return helper, which
+    // releases it, instead of popping its frame in place.
     if (!programs_run()) return;
     const auto image = region_tiers_image(environment);
     const auto reference = run_captured(image, limits_at(0));
@@ -1616,6 +1756,8 @@ NEURA_TEST(tier3, storage_regions_run_as_helpers_and_their_callees_are_not_inlin
             if (ir == nullptr) continue;
             check(region_helpers(*ir) > 0, "F" + std::to_string(function) + " runs its region operations as helpers");
             check(ir->enters_region, "F" + std::to_string(function) + " is marked as entering a region");
+            check(ir->returns_open == (function == 3 || function == 7 || function == 9),
+                  "F" + std::to_string(function) + " is marked as returning with one open or not");
             check(t3::verify(image, *ir).empty(), "F" + std::to_string(function) + " passes the verifier");
         }
         const auto* loop = native_ir(cache, 4);
@@ -1637,9 +1779,21 @@ NEURA_TEST(tier3, storage_regions_run_as_helpers_and_their_callees_are_not_inlin
             check_equal(statistics.native_mode, std::string("native"), "machine code ran");
             check(statistics.region_counts.helpers > 0 && statistics.region_counts.returns > 0,
                   "helpers and returns ran in machine code");
+            check((statistics.native.fast_regions > 0) == nvm::Heap::native_allocation(),
+                  "region operations ran without the frames where the heap allows it");
         }
-        // V11: a program that enters a region and is not marked, or runs a region operation inside
-        // an inlined frame, is refused.
+        // V11: a program that enters a region and is not marked, may return with one open and is
+        // not marked so, or runs a region operation inside an inlined frame, is refused.
+        for (const std::uint32_t function : {3U, 7U, 9U}) {
+            const auto* ir = native_ir(cache, function);
+            if (ir == nullptr) continue;
+            auto unmarked = *ir;
+            unmarked.returns_open = false;
+            const auto violations = t3::verify(image, unmarked);
+            check(std::any_of(violations.begin(), violations.end(),
+                              [](const std::string& v) { return v.starts_with("V11") && v.find("with a region open") != std::string::npos; }),
+                  "the verifier finds the region F" + std::to_string(function) + " leaves to its return");
+        }
         if (const auto* ir = native_ir(cache, 3)) {
             auto unmarked = *ir;
             unmarked.enters_region = false;
@@ -1678,6 +1832,26 @@ NEURA_TEST(tier3, storage_regions_run_as_helpers_and_their_callees_are_not_inlin
             // The overflow is in add, inlined into the loop that holds the region.
             const auto* loop = native_ir(trapping, 12);
             check(loop != nullptr && inlines(*loop, 2), "case 2: add is inlined into the loop with the open region");
+        }
+    }
+    // The trap cases of region-storage.nvra, by argument count, once their functions are native:
+    // among them a read of an entry that outlived its region, a second release, an entry of a
+    // region freed as an object, and a move to a region that does not enclose it. The kind, the
+    // place and the text are the reference's.
+    const auto storage = region_image(environment);
+    for (std::size_t count = 0; count <= 9; ++count) {
+        const std::vector<std::string> arguments(count, "x");
+        const auto expected = run_captured(storage, limits_at(0), std::nullopt, arguments);
+        check(expected.result.completed == (count == 0), "region-storage case " + std::to_string(count));
+        nvm::TierCache trapping(storage, inline_options(1));
+        for (int run = 0; run < 8; ++run) {
+            const auto label = "region-storage case " + std::to_string(count) + " run " + std::to_string(run);
+            const auto actual = run_captured(storage, limits_at(2, &trapping), std::nullopt, arguments);
+            check_same(actual, expected, label);
+            check_equal(describe_trap(actual.result, storage), describe_trap(expected.result, storage), label + ": the trap");
+        }
+        if (thresholds_kept() && jit::native::supported() && nvm::Heap::native_allocation()) {
+            check(trapping.statistics().native.fast_regions > 0, "case " + std::to_string(count) + " ran in native code");
         }
     }
     nvm::TierShadowHooks hooks;

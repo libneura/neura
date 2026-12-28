@@ -7,6 +7,7 @@ import Std.Program as program;
 
 let Tier3LiteralLimits = module:program.Entry (
     let lists: List<List<int32>> = new;
+    let pairs: List<List<(int32, string)>> = new;
     let total: int32 = 0;
 
     let literals = func(rounds: int32) {
@@ -17,6 +18,8 @@ let Tier3LiteralLimits = module:program.Entry (
             total += array[0] + array.length;
             lists.append(first);
             lists.append(second);
+            last third: List<string> = new(["a", "b"]);
+            pairs.append(new([(i, third[1]), (i + 1, "c")]));
         }
     };
 

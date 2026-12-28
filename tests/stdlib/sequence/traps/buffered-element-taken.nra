@@ -1,0 +1,23 @@
+// status: 134
+// stderr: explicit program failure \(trap reason 3\): no such element
+import Std.Program as program;
+import Std.Collections.Sequence as sequence;
+import * from Std.Collections.Iterator;
+
+// The only element is taken between the buffer's has_next and its next.
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let holder: List<Iterator<(int, int)>> = new;
+        let calls: List<int> = new;
+        let items = sequence.range(0, 1).reversed().zip<int>(new sequence.Sequence<int>(new func() -> bool {
+            calls.append(0);
+            if (calls.length == 1) {
+                holder[0].next();
+            }
+            return true;
+        }, func() -> int => 7)).iterator();
+        holder.append(items);
+        items.next();
+        return program.ExitCode.Ok;
+    };
+);

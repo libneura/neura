@@ -3,6 +3,7 @@ import Std.Core.Float64 as floats;
 import Std.Core.Ordering as ordering;
 import Std.Core.Result as result;
 import Std.Test as test;
+import Std.Text.Strings as strings;
 
 // Float64 against vectors from an exact Fraction model of Stdlib.md
 // sections 5.2, 5.3, 7.3, and 7.5 (generated with Python; the corpus holds
@@ -37,6 +38,7 @@ let Float64Tests = module (
         9912576510449375645, 1817048541636734780, 4609741383280020777, 8439511324524791140, 630961949913377312, 11675924017172196640,
         12560531274872540881, 6583070094242641789
     ];
+
     let is_nan_values: bool[] = [
         false, false, false, false, true, true, true, true, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false,
@@ -52,6 +54,7 @@ let Float64Tests = module (
         false, false, false, false, false, false, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false
     ];
+
     let is_infinite_values: bool[] = [
         false, false, true, true, false, false, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false, false, false,
@@ -67,6 +70,7 @@ let Float64Tests = module (
         false, false, false, false, false, false, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false
     ];
+
     let is_negative_values: bool[] = [
         false, true, false, true, false, true, false, false, false, false, false, false,
         false, false, false, false, false, false, false, true, true, true, false, false,
@@ -82,6 +86,7 @@ let Float64Tests = module (
         false, false, true, false, true, true, true, false, false, false, true, false,
         true, false, false, false, false, true, true, false
     ];
+
     let hash_values: uint32[] = [
         0, 2147483648, 2146435072, 4293918720, 2146959360, 2146959360,
         2146959360, 2146959360, 1, 2, 3, 4293918720,
@@ -110,6 +115,7 @@ let Float64Tests = module (
         3148337740, 1724996409, 1730927220, 2771447729, 3818801836, 2382961192,
         4072257140, 428848162
     ];
+
     let text_values: string[] = [
         "0.0", "-0.0", "Infinity", "-Infinity",
         "NaN", "NaN", "NaN", "NaN",
@@ -150,6 +156,7 @@ let Float64Tests = module (
         "-1.3136541164805483e-262", "3.3688756269383287e-187", "1.5682042569795362", "1.4624326073671913e256",
         "1.708346462278091e-266", "-1.0096492413044278e-144", "-1.2857341423245633e-85", "1.2316497039952781e132"
     ];
+
     let floor_values: uint64[] = [
         0, 9223372036854775808, 9218868437227405312, 18442240474082181120, 9221120237041090560, 9221120237041090560,
         9221120237041090560, 9221120237041090560, 0, 0, 0, 0,
@@ -178,6 +185,7 @@ let Float64Tests = module (
         13830554455654793216, 0, 4607182418800017408, 8439511324524791140, 0, 13830554455654793216,
         13830554455654793216, 6583070094242641789
     ];
+
     let ceil_values: uint64[] = [
         0, 9223372036854775808, 9218868437227405312, 18442240474082181120, 9221120237041090560, 9221120237041090560,
         9221120237041090560, 9221120237041090560, 4607182418800017408, 4607182418800017408, 4607182418800017408, 4607182418800017408,
@@ -206,6 +214,7 @@ let Float64Tests = module (
         9223372036854775808, 4607182418800017408, 4611686018427387904, 8439511324524791140, 4607182418800017408, 9223372036854775808,
         9223372036854775808, 6583070094242641789
     ];
+
     let trunc_values: uint64[] = [
         0, 9223372036854775808, 9218868437227405312, 18442240474082181120, 9221120237041090560, 9221120237041090560,
         9221120237041090560, 9221120237041090560, 0, 0, 0, 0,
@@ -234,6 +243,7 @@ let Float64Tests = module (
         9223372036854775808, 0, 4607182418800017408, 8439511324524791140, 0, 9223372036854775808,
         9223372036854775808, 6583070094242641789
     ];
+
     let round_values: uint64[] = [
         0, 9223372036854775808, 9218868437227405312, 18442240474082181120, 9221120237041090560, 9221120237041090560,
         9221120237041090560, 9221120237041090560, 0, 0, 0, 0,
@@ -262,6 +272,7 @@ let Float64Tests = module (
         9223372036854775808, 0, 4611686018427387904, 8439511324524791140, 0, 9223372036854775808,
         9223372036854775808, 6583070094242641789
     ];
+
     let round_even_values: uint64[] = [
         0, 9223372036854775808, 9218868437227405312, 18442240474082181120, 9221120237041090560, 9221120237041090560,
         9221120237041090560, 9221120237041090560, 0, 0, 0, 0,
@@ -290,6 +301,7 @@ let Float64Tests = module (
         9223372036854775808, 0, 4611686018427387904, 8439511324524791140, 0, 9223372036854775808,
         9223372036854775808, 6583070094242641789
     ];
+
     let order_values: uint64[] = [
         0, 9223372036854775808, 9218868437227405312, 18442240474082181120, 1, 2,
         3, 4503599627370495, 4503599627370496, 4503599627370497, 4607182418800017407, 4607182418800017408,
@@ -297,6 +309,7 @@ let Float64Tests = module (
         238690780250636288, 472877960873902080, 707065141497167872, 941252322120433664, 1175439502743699456, 1409626683366965248,
         1643813863990231040, 1878001044613496832, 2112188225236762624, 2346375405860028416, 9221120237041090560, 18444492273895866373
     ];
+
     let order_expected: int[] = [
         1, 2, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -329,6 +342,7 @@ let Float64Tests = module (
         2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1,
         2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1
     ];
+
     let fixed_values: uint64[] = [
         0, 9223372036854775808, 9218868437227405312, 18442240474082181120, 9221120237041090560, 18444492273895866368,
         9221120237041090561, 9218868437227405313, 1, 2, 3, 4503599627370495,
@@ -341,9 +355,11 @@ let Float64Tests = module (
         6327557476455546880, 6561744657078812672, 6795931837702078464, 7030119018325344256, 7264306198948610048, 7498493379571875840,
         7732680560195141632, 7966867740818407424, 8201054921441673216, 8435242102064939008, 8669429282688204800, 8903616463311470592
     ];
+
     let fixed_digits: int[] = [
         0, 1, 2, 5, 17
     ];
+
     let fixed_texts: string[] = [
         "0", "0.0", "0.00",
         "0.00000", "0.00000000000000000", "-0",
@@ -446,9 +462,11 @@ let Float64Tests = module (
         "33810849992682575766549746234657062817206228866311777416189485377707129763630391006362704376810060025259161279568456235448470243808171874384034494621628132922136747775936325386798817131291292227393550906125516057865473810736099951285657401521090334495330469177455231893504.00000000000000000", "152270531428124985630521599810549817357441044649921992607311038393952323293225407851025235404406410300395389316115760440366549529143798344477781051504885209680176214061819891091731088367032088255512493648112787169901337467584294921027286931491702587700433418798504336673153571718623657984", "152270531428124985630521599810549817357441044649921992607311038393952323293225407851025235404406410300395389316115760440366549529143798344477781051504885209680176214061819891091731088367032088255512493648112787169901337467584294921027286931491702587700433418798504336673153571718623657984.0",
         "152270531428124985630521599810549817357441044649921992607311038393952323293225407851025235404406410300395389316115760440366549529143798344477781051504885209680176214061819891091731088367032088255512493648112787169901337467584294921027286931491702587700433418798504336673153571718623657984.00", "152270531428124985630521599810549817357441044649921992607311038393952323293225407851025235404406410300395389316115760440366549529143798344477781051504885209680176214061819891091731088367032088255512493648112787169901337467584294921027286931491702587700433418798504336673153571718623657984.00000", "152270531428124985630521599810549817357441044649921992607311038393952323293225407851025235404406410300395389316115760440366549529143798344477781051504885209680176214061819891091731088367032088255512493648112787169901337467584294921027286931491702587700433418798504336673153571718623657984.00000000000000000"
     ];
+
     let exponential_digits: int[] = [
         0, 1, 3, 8, 16, 30
     ];
+
     let exponential_texts: string[] = [
         "0e0", "0.0e0", "0.000e0",
         "0.00000000e0", "0.0000000000000000e0", "0.000000000000000000000000000000e0",
@@ -571,9 +589,11 @@ let Float64Tests = module (
         "2e287", "1.5e287", "1.523e287",
         "1.52270531e287", "1.5227053142812499e287", "1.522705314281249856305215998105e287"
     ];
+
     let wide_values: uint64[] = [
         1, 9218868437227405311, 4607182418800017408, 4591870180066957722, 9223372036854775811
     ];
+
     let wide_fixed_texts: string[] = [
         "0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
         "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
@@ -581,6 +601,7 @@ let Float64Tests = module (
         "0.1000000000000000055511151231257827021181583404541015625000000000000000000000000000000000000000000000",
         "-0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
     ];
+
     let wide_exponential_texts: string[] = [
         "4.9406564584124654417656879286822137236505980261432476442558568250067550727020875186529983636163599238e-324",
         "1.7976931348623157081452742373170435679807056752584499659891747680315726078002853876058955863276687817e308",
@@ -588,6 +609,7 @@ let Float64Tests = module (
         "1.0000000000000000555111512312578270211815834045410156250000000000000000000000000000000000000000000000e-1",
         "-1.4821969375237396325297063786046641170951794078429742932767570475020265218106262555958995090849079771e-323"
     ];
+
     let parse_inputs: string[] = [
         "0.0", "-0.0",
         "Infinity", "-Infinity",
@@ -754,6 +776,7 @@ let Float64Tests = module (
         "é", "1e5.0",
         "--1", "+-1"
     ];
+
     let parse_ok: bool[] = [
         true, true, true, true, true, true, true, true, true, true, true, true,
         true, true, true, true, true, true, true, true, true, true, true, true,
@@ -784,6 +807,7 @@ let Float64Tests = module (
         false, false, false, false, false, false, false, false, false, false, false, false,
         false, false, false, false
     ];
+
     let parse_bits: uint64[] = [
         0, 9223372036854775808, 9218868437227405312, 18442240474082181120, 9221120237041090560, 1,
         2, 3, 4503599627370495, 4503599627370496, 4503599627370497, 4607182418800017407,
@@ -841,6 +865,7 @@ let Float64Tests = module (
         0, 0, 0, 0, 0, 0,
         0, 0, 0, 0
     ];
+
     let parse_kinds: int[] = [
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -860,6 +885,7 @@ let Float64Tests = module (
         0, 0, 0, 0, 3, 3, 3, 3, 1, 1, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1,
         1, 1, 1, 1, 1, 1, 1, 1
     ];
+
     let parse_offsets: int[] = [
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -879,6 +905,7 @@ let Float64Tests = module (
         0, 0, 0, 0, 1, 1, 1, 2, 0, 1, 2, 3, 3, 3, 1, 0, 1, 0, 0, 1,
         1, 0, 0, 1, 0, 3, 1, 1
     ];
+
     let parse_messages: string[] = [
         "", "", "",
         "", "", "",
@@ -1100,6 +1127,92 @@ let Float64Tests = module (
         for (let k = 0; k < values.length; k = k + 1) {
             check(floats.to_string(floats.from_bits(values[k])) == text_values[k], "to_string", k);
         }
+    };
+
+    // The text of `exact`, a nonnegative number with every digit of its
+    // fraction, rounded to `digits` fraction digits on the text alone.
+    let rounded_text = func(exact: string, digits: int) -> string {
+        last point = strings.index_of(exact, ".");
+        last all = exact.slice(0, point) + exact.slice(point + 1, exact.byte_length);
+        last kept = point + digits;
+        let up = false;
+        if (all.byte_at(kept) == 53) {
+            let rest = false;
+            for (let i = kept + 1; i < all.byte_length; i++) {
+                rest = rest || all.byte_at(i) != 48;
+            }
+            up = rest || (all.byte_at(kept - 1) & 1) == 1;
+        } else {
+            up = all.byte_at(kept) > 53;
+        }
+        let text = "";
+        for (let i = kept - 1; i >= 0; i -= 1) {
+            let digit = all.slice(i, i + 1);
+            if (up) {
+                up = digit == "9";
+                digit = if (up) "0" else (all.byte_at(i) - 47).to_string();
+            }
+            text = digit + text;
+        }
+        if (up) {
+            text = "1" + text;
+        }
+        last split = text.byte_length - digits;
+        return if (digits == 0) text else text.slice(0, split) + "." + text.slice(split, text.byte_length);
+    };
+
+    // Every number of fraction digits, for values whose fraction has up to 60
+    // bits, on both sides of the change to big integers. A fraction of so few
+    // bits ends within 100 digits, so to_fixed(value, 100) is exact.
+    export let test_to_fixed_rounds_the_exact_text = func() -> void {
+        let bits: List<uint64> = new;
+        for (let value in [0.5, 1.5, 2.5, 0.125, 0.375, 0.995, 9.995, 9.9999999, 99.5, 0.05, 0.3, 1.005, 249.75,
+            4503599627370495.5, 4503599627370496.5, 9007199254740991.0, 9007199254740992.0, 0.999999999999999888978]) {
+            bits.append(value.to_bits());
+        }
+        let state: uint64 = 88172645463325252;
+        for (let exponent = 1013; exponent <= 1076; exponent++) {
+            for (let i = 0; i < 3; i++) {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                let fraction = state >> 12;
+                if (i == 1) {
+                    fraction = fraction & (4503599627370495 - 4398046511103); // Ten bits: exact ties.
+                } else if (i == 2) {
+                    fraction = 4503599627370495 - (fraction & 3); // Carries through every digit.
+                }
+                bits.append((exponent as uint64 << 52) | fraction);
+            }
+        }
+        for (let pattern in bits) {
+            last value = float64.from_bits(pattern);
+            last exact = floats.to_fixed(value, 100);
+            for (let digits = 0; digits <= 20; digits++) {
+                last expected = rounded_text(exact, digits);
+                test.assert_equal_string(expected, floats.to_fixed(value, digits));
+                test.assert_equal_string("-" + expected, floats.to_fixed(-value, digits));
+            }
+        }
+    };
+
+    // The last set bit on both sides of the places where the significands of a
+    // float16 and of a float32 end: a value goes on in the shorter form only
+    // when nothing is lost.
+    export let test_values_that_almost_fit_a_shorter_format = func() -> void {
+        check_shortened(1.0 + 1.0 / 1024.0, 10, "1.0009765625");
+        check_shortened(1.0 + 1.0 / 2048.0, 11, "1.00048828125");
+        check_shortened(1.0 + 1.0 / 4096.0, 12, "1.000244140625");
+        check_shortened(1.0 + 1.0 / 8388608.0, 23, "1.00000011920928955078125");
+        check_shortened(1.0 + 1.0 / 16777216.0, 24, "1.000000059604644775390625");
+        check_shortened(1.0 + 1.0 / 33554432.0, 25, "1.0000000298023223876953125");
+        check_shortened(1.0 + 1.0 / 4503599627370496.0, 52, "1.0000000000000002220446049250313080847263336181640625");
+    };
+
+    let check_shortened = func(value: float64, digits: int, text: string) -> void {
+        test.assert_equal_string(text, floats.to_fixed(value, digits));
+        test.assert_equal_string(text + "e0", floats.to_exponential(value, digits));
+        test.assert_equal_string(text + "0", floats.to_fixed(value, digits + 1));
     };
 
     export let test_to_fixed = func() -> void {

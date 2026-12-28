@@ -801,6 +801,26 @@ NEURA_TEST(heap, writable_kernel_views_are_copied_and_written_back_on_success_on
     check_equal(failed.in_place, std::uint64_t{2}, "the two texts are passed in place, the offsets are copied");
 }
 
+// A run of appends may read the list that it appends to, whose buffer it moves.
+NEURA_TEST(heap, a_byte_run_of_a_list_onto_itself_reads_the_buffer_it_grew) {
+    for (const std::size_t length : {64, 100, 5'000, 300'000}) {
+        nvm::Heap heap;
+        auto bytes = nvm::Heap::Builder::collection(nvm::EntryKind::List, 1, nvm::ElementWidth::W1);
+        for (std::size_t i = 0; i < length; ++i) bytes.push((i * 7 + i / 256) & 0xffU);
+        const auto list = heap.find(heap.create(std::move(bytes)));
+        // Twice, so that a buffer with room to spare grows too.
+        for (int round = 0; round < 2; ++round) {
+            const auto before = heap.length(list);
+            heap.append_byte_run(list, list, 0, static_cast<std::uint8_t>(heap.element(list, 0)), before);
+            check_equal(heap.length(list), 2 * before, "the list's length");
+            for (std::size_t i = 0; i < before; ++i) {
+                check_equal(heap.element(list, before + i), heap.element(list, i), "byte " + std::to_string(i) + " of " + std::to_string(before));
+                check_equal(heap.element(list, i), std::uint64_t{(i % length * 7 + i % length / 256) & 0xffU}, "the bytes before it");
+            }
+        }
+    }
+}
+
 namespace {
 
 // A kernel call outside a run: what it asks of its caller, in order.

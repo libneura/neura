@@ -207,6 +207,14 @@
         request_ahead_at_ = steps_;
         return true;
     }
+
+    // The step at which native code owes the next reading of a request's clock:
+    // tier 0's, or an interval after a reading that came on top of those.
+    std::uint64_t request_due_at() const {
+        if (!request_read_ahead_) return request_check_at_;
+        const auto ahead = request_ahead_at_ + std::min<std::uint64_t>(tier3::clock_interval, UINT64_MAX - request_ahead_at_);
+        return std::max(request_check_at_, ahead);
+    }
 #endif
 
     // Runs regions from the current block while there are any, at most
@@ -271,6 +279,9 @@
             // have one, else on the interpreter.
             const auto* native = jit_ && !region->program ? native_code(plan) : nullptr;
             const auto* code = region->program ? tier3_code(*region, false) : nullptr;
+            // An entry that has no code yet runs on the interpreter until it
+            // has been reached often enough to pay for it.
+            if (code && tier3_native_ && !tier_check_ && !code->wants_entry(plan.program_entry, tier3_run_)) code = nullptr;
             time_as(TierTimes::Category::Regions);
             const auto outcome = tier_check_ ? checked_region(*region, allowance - total, native, plan.program_entry, code)
                                  : code      ? run_native_program(*code, plan.program_entry, allowance - total, limit - total)
@@ -614,6 +625,7 @@
                 ++region_counts_.refused;
                 return {0, true};
             }
+            tier2::clear_unset_slots(entry, frame.slots, frame.initialized);
         }
         ++region_counts_.entries;
         const bool float_default = lift::float_environment_is_default();
@@ -676,7 +688,14 @@
                 // just reached the threshold for it): the frame is canonical
                 // here, so the activation ends as a Leave at this block, and
                 // the dispatcher enters the native program there.
-                if (tier3_ && tier3_code(*program, true)) return end(op.block, false, region_counts_.leaves);
+                // An entry whose code is not made is only counted until it
+                // is worth it.
+                if (const auto* native = tier3_ ? tier3_code(*program, true) : nullptr) {
+                    const auto* at = tier3_native_ && !tier_check_ ? program->entry_at(op.block) : nullptr;
+                    if (!at || native->wants_entry(static_cast<std::uint32_t>(at - program->entries.data()), tier3_run_)) {
+                        return end(op.block, false, region_counts_.leaves);
+                    }
+                }
 #endif
                 const auto& checkpoint = program->checkpoints[op.a];
                 const auto used = steps_ + done;
@@ -687,7 +706,11 @@
                 const auto charged = used - initial_steps;
                 const bool allowed = charged <= allowance && allowance - charged >= checkpoint.steps;
 #else
-                const bool allowed = allowance - blocks >= checkpoint.steps;
+                // The allowance counts blocks; a request's clock is due by
+                // steps, those that a kernel charged included.
+                const bool allowed = allowance - blocks >= checkpoint.steps &&
+                                     (!limits_.request_cancelled ||
+                                      request_check_at_ - std::min(used, request_check_at_) >= checkpoint.steps);
 #endif
                 const bool polls_fit = !scheduler_ || checkpoint.polls == 0 ||
                                        scheduler_->polls + checkpoint.polls < limits_.task_quantum;

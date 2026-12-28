@@ -525,6 +525,71 @@ NEURA_TEST(tier3, a_slot_with_its_entry_value_again_after_a_write_to_the_frame_i
     }
 }
 
+NEURA_TEST(tier3, the_statistics_say_how_many_callers_an_end_of_native_code_took) {
+    if (!goes_on()) return;
+    const auto image = build_program({backend_dir(environment) / "reuse" / "deep.nra"});
+    nvm::TierCache cache(image, options_for(Tier3::Native));
+    const auto run = [&] {
+        run_captured(image, limits_at(2, &cache), std::nullopt, {});
+        return cache.statistics().native_exits;
+    };
+    auto before = run();
+    for (int i = 0; i < 3; ++i) before = run();
+    // On a new state native code starts in the first call of the chain, and the
+    // call at its bottom ends it under all 201. A return ends it with none.
+    auto after = before;
+    for (int i = 0; i < 3; ++i) after = run();
+    std::uint64_t times = 0, callers = 0;
+    for (const auto& [block, exit] : after) {
+        const auto old = before.contains(block) ? before.at(block) : nvm::NativeExit{};
+        if (exit.callers - old.callers <= callers) continue;
+        times = exit.times - old.times;
+        callers = exit.callers - old.callers;
+    }
+    check_equal(times, std::uint64_t{3}, "ends at the bottom of the chain in three runs");
+    check_equal(callers, std::uint64_t{3 * 201}, "the callers they took");
+    nvm::NativeExits exits;
+    exits[{4, 1}] = {9, 9};
+    exits[{2, 3}] = {1, 14};
+    exits[{7, 0}] = {5, 0};
+    exits[{5, 5}] = {2, 3};
+    check_equal(nvm::describe_native_exits(exits, 2),
+                std::string("tier: native code ended 1 times with 14 callers at function 2 block 3\n"
+                            "tier: native code ended 9 times with 9 callers at function 4 block 1\n"),
+                "the most callers come first, and an end without any is left out");
+}
+
+NEURA_TEST(tier3, one_run_counts_every_end_of_its_chains) {
+    if (!goes_on()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "chain-ends.nra"});
+    nvm::TierCache cache(image, options_for(Tier3::Native));
+    const auto run = [&](const Arguments& arguments) {
+        run_captured(image, limits_at(2, &cache), std::nullopt, arguments);
+        return cache.statistics().native_exits;
+    };
+    auto before = run({});
+    for (int i = 0; i < 3; ++i) before = run({});
+    // Three times a chain of 201 activations and, on the way back from it, one
+    // of 61, each with one more activation at its end. The first run with an
+    // argument reaches a function without code there and leaves native code;
+    // the other ends are deoptimizations. An end under one caller belongs to
+    // the library.
+    for (const auto& [label, arguments] : {std::pair<std::string, Arguments>{"a run as before", {}},
+                                           {"a first call at the end of a chain", {"first"}}}) {
+        const auto after = run(arguments);
+        std::uint64_t times = 0, callers = 0;
+        for (const auto& [block, exit] : after) {
+            const auto old = before.contains(block) ? before.at(block) : nvm::NativeExit{};
+            if (exit.callers - old.callers <= exit.times - old.times) continue;
+            times += exit.times - old.times;
+            callers += exit.callers - old.callers;
+        }
+        check_equal(times, std::uint64_t{6}, label + ": ends");
+        check_equal(callers, std::uint64_t{3 * (202 + 62)}, label + ": the callers they took");
+        before = after;
+    }
+}
+
 NEURA_TEST(tier3, native_code_that_goes_on_ends_where_a_limit_does) {
     const auto image = returns_image(environment);
     struct Case {

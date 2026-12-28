@@ -21,14 +21,22 @@ using PassFunction = std::size_t (*)(IrProgram&);
 struct RegisteredPass {
     OptimizationPass info;
     PassFunction run;
-    // Runs once each time the other passes reach a fixed point, instead of
-    // in the rounds.
-    bool between_rounds = false;
+    enum class When {
+        Rounds,
+        // Once each time the other passes reach a fixed point, instead of
+        // in the rounds.
+        BetweenRounds,
+        // Once, before the first round. Such a pass may add nodes.
+        First,
+    };
+    When when = When::Rounds;
 };
 
 const std::vector<RegisteredPass>& registry() {
     using namespace optimization;
     static const std::vector<RegisteredPass> passes{
+        {{"format-fields", "write the fields of a constant format pattern without the general formatter"},
+         format_fields, RegisteredPass::When::First},
         {{"fold-constants",
           "fold !, unary -, arithmetic, and comparisons of bool and fixed-width integer literals"},
          fold_constants},
@@ -50,7 +58,7 @@ const std::vector<RegisteredPass>& registry() {
         {{"remove-pure-discards", "remove discarded expressions, and unused calls of pure and total functions, that cannot fail"},
          remove_pure_discards},
         {{"inline-calls", "inline small calls of functions that cannot trap, call, allocate, or touch the heap"},
-         inline_calls, true},
+         inline_calls, RegisteredPass::When::BetweenRounds},
     };
     return passes;
 }
@@ -158,6 +166,13 @@ OptimizationReport optimize(IrProgram& program, const OptimizationOptions& optio
     require_valid_ir(program, "before optimization");
     if (std::ranges::any_of(enabled, [](const RegisteredPass* pass) { return pass->info.name == "inline-calls"; }))
         report_inline_refusals(program);
+    for (std::size_t i = 0; i < enabled.size(); ++i) {
+        if (enabled[i]->when != RegisteredPass::When::First) continue;
+        progress::report(progress::Stage::Optimize, "Run", enabled[i]->info.name, nullptr, progress::Kind::Pass);
+        report.passes[i].rewrites = enabled[i]->run(program);
+        if (report.passes[i].rewrites != 0)
+            require_valid_ir(program, "after pass '" + report.passes[i].name + "' before the first round");
+    }
     // Every rewrite in a round removes at least one node, or keeps the node
     // count and moves nodes out of a loop, so each round that changes the
     // program strictly decreases (nodes, loop weight) lexicographically.
@@ -173,7 +188,7 @@ OptimizationReport optimize(IrProgram& program, const OptimizationOptions& optio
             changed = false;
             ++report.rounds;
             for (std::size_t i = 0; i < enabled.size(); ++i) {
-                if (enabled[i]->between_rounds) continue;
+                if (enabled[i]->when != RegisteredPass::When::Rounds) continue;
                 progress::report(progress::Stage::Optimize, "Run", enabled[i]->info.name, nullptr, progress::Kind::Pass);
                 const auto rewrites = enabled[i]->run(program);
                 if (rewrites == 0) {
@@ -194,7 +209,7 @@ OptimizationReport optimize(IrProgram& program, const OptimizationOptions& optio
         }
         inlined = false;
         for (std::size_t i = 0; i < enabled.size(); ++i) {
-            if (!enabled[i]->between_rounds) continue;
+            if (enabled[i]->when != RegisteredPass::When::BetweenRounds) continue;
             progress::report(progress::Stage::Optimize, "Run", enabled[i]->info.name, nullptr, progress::Kind::Pass);
             const auto rewrites = enabled[i]->run(program);
             if (rewrites == 0) {

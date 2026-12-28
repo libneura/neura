@@ -1,0 +1,131 @@
+import Std.Core.Optional as optional;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// Functions whose match reads a binding in one arm and leaves it unset on the
+// way to another: the compiled match writes the number of the arm it chose and
+// the binding together, and tests the number before it reads the binding.
+let MatchBindings = module:program.Entry (
+    const Shape = enum (Dot(int64), Box(int64, int64), Name(string), Row(List<int64>), Empty);
+
+    let shape_of = func(i: int32) -> Shape? {
+        if (i % 11 == 6) {
+            return optional.Optional<Shape>.None;
+        }
+        if (i % 5 == 0) {
+            return optional.Optional<Shape>.Some(Shape.Dot(i as int64));
+        }
+        if (i % 5 == 1) {
+            return optional.Optional<Shape>.Some(Shape.Name("n" + i.to_string()));
+        }
+        if (i % 5 == 2) {
+            let row: List<int64> = new List<int64>();
+            for (let k = 0; k < i % 4; k++) {
+                row.append((k * i) as int64);
+            }
+            return optional.Optional<Shape>.Some(Shape.Row(row));
+        }
+        if (i % 5 == 3) {
+            return optional.Optional<Shape>.Some(Shape.Empty);
+        }
+        return optional.Optional<Shape>.Some(Shape.Box(i as int64, 2));
+    };
+
+    // Two scalars in one arm.
+    let area = func(shape: Shape?, scale: int64) -> int64 {
+        match (shape) {
+            optional.Optional.Some(Shape.Box(width, height)) => {
+                return width * height * scale;
+            },
+            _ => {
+                return scale;
+            },
+        }
+    };
+
+    // Text and a list, which the collector follows, in two arms.
+    let measure = func(shape: Shape?) -> int64 {
+        match (shape) {
+            optional.Optional.Some(Shape.Name(text)) => {
+                return (text + "!").byte_length as int64;
+            },
+            optional.Optional.Some(Shape.Row(row)) => {
+                let total: int64 = 0;
+                for (let k = 0; k < row.length; k++) {
+                    total += row[k];
+                }
+                return total;
+            },
+            _ => {
+                return -1;
+            },
+        }
+    };
+
+    // The match stands in a loop: a binding of an earlier turn stays in its
+    // slot, and the first turns have none. The loop allocates, and its head
+    // finds either of two constants in `first`.
+    let survey = func(count: int32, kept: List<string>) -> int64 {
+        let total: int64 = 0;
+        let first = true;
+        for (let i = 0; i < count; i++) {
+            if (first) {
+                total += 5;
+                first = false;
+            }
+            match (shape_of(i)) {
+                optional.Optional.Some(Shape.Name(text)) => {
+                    if (i % 3 == 0) {
+                        kept.append(text + "?");
+                    }
+                    total += text.byte_length as int64;
+                },
+                optional.Optional.Some(Shape.Dot(at)) => {
+                    total = (total + at) % 1000003;
+                },
+                _ => {
+                    total += 1;
+                },
+            }
+        }
+        return total;
+    };
+
+    // The loop is hot before any turn binds a value.
+    let late = func(count: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < count; i++) {
+            let shape = optional.Optional<Shape>.None;
+            if (i > count - 5) {
+                shape = shape_of(i);
+            }
+            match (shape) {
+                optional.Optional.Some(Shape.Box(width, height)) => {
+                    total += width + height;
+                },
+                _ => {
+                    total += 1;
+                },
+            }
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let total: int64 = 0;
+        for (let i = 0; i < 600; i++) {
+            total = (total + area(shape_of(i), (i % 5) as int64)) % 1000003;
+            total += measure(shape_of(i));
+        }
+        console.println("{}", total);
+        let kept: List<string> = new List<string>();
+        console.println("{} {}", survey(900, kept), kept.length);
+        console.println("{}", late(900));
+        let letters: int64 = 0;
+        for (let i = 0; i < kept.length; i++) {
+            letters += kept[i].byte_length as int64;
+        }
+        console.println("{}", letters);
+        return program.ExitCode.Ok;
+    };
+);

@@ -3,7 +3,8 @@
 // appends to a new list after the call, which goes to the runtime and writes
 // every frame to the stack, so its own return takes a frame off that stack.
 // The list is kept in `kept` and `tell` does the printing, because a function
-// with a storage region of its own returns through the runtime instead.
+// with a storage region of its own returns through the runtime instead. The
+// pattern `tell` prints with is one no pass knows, so that it stays a call.
 // The caller then has one, three or ten result words that only the registers
 // and the run's result words hold. It allocates, so a collection can run, and
 // by the third argument `then` it goes on (0), makes a host request (1),
@@ -19,7 +20,8 @@ import Std.Program as program;
 
 let Tier3PoppedReturns = module:program.Entry (
     let tell = func(text: string) {
-        console.println("{}", text);
+        last pattern = if (text.byte_length == 0) "" else "{}";
+        console.println(pattern, text);
     };
 
     let one = func(depth: int32, seed: int64, then: int32, rare: int64, kept: List<List<int64>>) -> int64 {

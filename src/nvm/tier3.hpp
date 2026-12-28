@@ -1,11 +1,13 @@
 #pragma once
 
 #include "jit/jit.hpp"
+#include "kernels/kernel_table.hpp"
 #include "kernels/neura_hash.h"
 #include "lift/lowered_block.hpp"
 #include "nvr/image.hpp"
 #include "tier2.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <compare>
 #include <cstddef>
@@ -182,13 +184,16 @@ enum class Op : std::uint8_t {
     // after the block's commit). operands[0] = C with the block's step.
     AllocObject,      // a new object of exits[aux] (layout: the exit's immediate; imm: its field count)
     Append,           // the list entry operands[1] (checked) gets operands[2]; extras: the helper's arguments; imm:
-                      // the list's declared element width in bytes
+                      // the list's declared element width in bytes. Without operands[2] it gets the aggregate
+                      // element whose words are the arguments after the list, at most max_append_words
     // Floats (design 7). Canon: operands[0] with a NaN of the value's format
     // (F32 or F64) replaced by the format's canonical quiet NaN; no other
     // value changes. Sqrt: the square root of the binary64 operands[0]
     // rounded to nearest even, a NaN for a negative or NaN operand; with
     // Deferred, the NaN is the hardware's (the kernel neura.math.sqrt gives
-    // Canon of it). Both pure.
+    // Canon of it). Both pure, but for a Canon whose aux names an Unsettled
+    // store: when the value that store wrote is a NaN, it writes the
+    // canonical NaN over it. Nothing between the two can tell (rule V9).
     Canon,
     Sqrt,
     // Word `imm` (above 0) of the result of the Call operands[0], which follows it in its block: the callee's
@@ -200,6 +205,14 @@ enum class Op : std::uint8_t {
     // Inline pure text kernel with variable step cost (1 + len/64): operands[0] = C, operands[1] = checked Text entry,
     // operands[2] = K_next; imm = TextKernelKind; aux = remaining block budget P from compute_budgets.
     TextKernel,
+    // A call of kernel `imm` of the kernel table, one that detail::pure_kernel
+    // (tier3_kernels.hpp) admits: operands[0] = C, operands[2] = K with the
+    // kernel's step charge added; extras: for each argument a text's checked
+    // entry and its length, or a scalar's bits; aux as TextKernel's. Its value
+    // is the kernel's scalar. It deoptimizes before the call when the steps do
+    // not fit the room, and after it when the kernel's status is a trap, which
+    // tier 1 then raises: nothing has been charged or written by then.
+    PureKernel,
     // Fast-path allocating helper (same slow-path contract as AllocObject): operands[0] = C, extras = helper arguments,
     // aux = exit index, imm = packed FastOpKind + type metadata.
     FastOp,
@@ -252,6 +265,10 @@ enum class Op : std::uint8_t {
     // loop's own code makes them. It is no safepoint and commits nothing:
     // it leaves the frame at a later arrival at the same head. A
     // RunCounter follows it at once.
+    // The text may be a RunConst instead of an entry (passes,
+    // spell_literals): the run is then of a short text constant, whose bytes
+    // Function::literals holds, one byte a turn, and its end the constant's
+    // length. It makes all turns, and only from index 0.
     TextRun,
     // C after the TextRun operands[1] of index operands[2]: operands[0] plus
     // the charge of its turns. imm as the TextRun's.
@@ -279,6 +296,9 @@ constexpr std::uint64_t run_batch(std::uint64_t spec) { return spec >> 40; }
 constexpr std::uint64_t run_singles(std::uint64_t spec, std::uint64_t n) {
     return run_batch(spec) != 0 && n >= run_batch(spec) ? run_group(spec) - 1 : n;
 }
+// The longest text constant a TextRun appends without reading its entry: four
+// stores of machine code.
+constexpr std::uint64_t literal_bytes = 32;
 // RunByte: the byte's place in its turn, the bytes of a turn, and the length
 // from which the reference makes the turns as one append-run, which reads the
 // first turn's bytes only (0: it never does).
@@ -296,7 +316,24 @@ enum class FastOpKind : std::uint8_t {
     AllocEmptyCollection = 4,
     ConstructText = 5,
     TextFromUtf8 = 6,
+    // The removal of a list's last element: operands[1] is the checked list
+    // entry, the extras are the list and the index, the packed extra is the
+    // words of an element. Its value stands for nothing. Any other index, a
+    // list in a storage region, and what the variant must record go to the
+    // helper, which may move elements.
+    RemoveLast = 7,
 };
+constexpr bool removes_last(std::uint64_t spec) {
+    return (spec & 0xFFU) == static_cast<std::uint64_t>(FastOpKind::RemoveLast);
+}
+constexpr std::uint64_t removed_words(std::uint64_t spec) { return spec >> 40; }
+
+// Whether machine code tries Context::HeapFunctions::region_op for a state
+// operation before its helper.
+inline constexpr bool is_fast_region_operation(nvr::StateOp operation) {
+    return operation == nvr::StateOp::EnterRegion || operation == nvr::StateOp::ReleaseRegion ||
+           operation == nvr::StateOp::RegionObject || operation == nvr::StateOp::RegionCollection;
+}
 
 enum class TextKernelKind : std::uint8_t {
     SpacePrefix = 0,
@@ -320,6 +357,10 @@ enum Flag : std::uint16_t {
     BoundsProven = 32,   // Element access whose bounds were proved without a guard.
     RefWrite = 64,       // Heap write/append whose target field or element can hold a reference.
     Charged = 128,       // FrameEnter: its call is inlined, so the op stands for the push.
+    Unsettled = 256,     // StoreField, StoreElement: writes a deferred float as it is; a Canon further on names it.
+    // A checked Lift that a test keeps beside the operation whose check the range analysis removed. It has
+    // no other purpose than to fail: the process ends then (NEURA_TIER3_TEST_KEEP_CHECKS, test builds only).
+    Kept = 512,
 };
 
 struct Inst {
@@ -420,6 +461,9 @@ struct FrameState {
     // A speculative heap preflight can fail even when the original loop
     // succeeds. Its state names the original loop header for back-off.
     bool loop_preflight = false;
+    // The preflight compares the loop's inputs (guard_value_ranges). It is
+    // backed off by itself: the loop keeps its other preflights.
+    bool input_preflight = false;
     // The slots whose word or flag recovery writes (state_writes), in
     // ascending order: the only ones a write-back or a deoptimization visits,
     // so that it does not walk a large frame's unchanged slots. Filled by
@@ -440,6 +484,8 @@ inline bool state_writes(const FrameState& state, std::size_t index) {
 struct LoopSite {
     std::uint32_t function;
     std::uint32_t block;
+    // Which of the loop's preflights: FrameState::input_preflight.
+    bool inputs = false;
     auto operator<=>(const LoopSite&) const = default;
 };
 
@@ -545,6 +591,20 @@ constexpr bool inline_overwrites(Variant variant) {
     return standard_variant(variant) || concurrent_variant(variant) || task_variant(variant);
 }
 
+// The words of an aggregate element that Op::Append writes itself.
+inline constexpr std::size_t max_append_words = 8;
+
+// The most words of an element that Op::FastOp removes itself.
+inline constexpr std::size_t max_remove_words = 1024;
+
+// Whether an element of the list type `list` can hold a reference (RefWrite).
+inline bool appends_reference(const nvr::Image& image, std::uint32_t list) {
+    const auto reference = [&](std::uint32_t type) { return nvr::is_reference(image.types[type].kind); };
+    const auto* components = nvr::collection_components(image, list);
+    return components != nullptr ? std::any_of(components->begin(), components->end(), reference)
+                                 : reference(image.types[list].reference);
+}
+
 // A fresh object and the new last element of a list have no old edge to log.
 // This does not authorize inline stores into existing fields or elements.
 constexpr bool inline_insertions(Variant variant) {
@@ -560,6 +620,20 @@ constexpr bool fast_calls(Variant variant) {
 #ifdef NEURA_TEST_FRAME_HOOKS
 // The checker can ask generated code to deoptimize at sampled checkpoints.
 std::optional<std::uint64_t> frame_replay_seed();
+// NEURA_TIER3_TEST_KEEP_CHECKS: "1" keeps every check of arithmetic that the
+// range analysis removes, as a Lift marked Kept. "unproved" also removes, and
+// keeps, those of sums, differences and products it cannot prove: a run in
+// which one fails has to end, which shows that a wrong proof is seen.
+// Value numbering merges an operation without its check into its own copy
+// where both have one opcode, so such a build does not run the unchecked form
+// of every operation: it does not replace the plain runs. The bounds checks
+// of lists go without a copy.
+enum class KeepChecks : std::uint8_t { Off, Proved, Unproved };
+KeepChecks keep_checks();
+
+// NEURA_TIER3_TEST_POISON_REQUESTS: how many slots the runs of this process
+// have overwritten around host requests (State::tier3_poison_request).
+std::atomic<std::uint64_t>& poisoned_slots();
 #endif
 
 struct Function {
@@ -607,6 +681,9 @@ struct Function {
     std::uint64_t class_tested_dispatches = 0;
     // AppendRun edges lowered to precommit exits for inlining.
     std::uint64_t outlined_helper_exits = 0;
+    // The bytes of the text constants that a TextRun appends without reading
+    // their entries, by image constant index.
+    std::map<std::uint32_t, std::string> literals;
     // The variant it is built for. Machine code with fast_calls
     // pushes and pops the frames of its calls itself where there is room;
     // the profile variant leaves them to the helpers, which add the steps
@@ -633,11 +710,14 @@ struct Function {
     bool inline_kernels = false;
     // Whether the function has an EnterRegion exit (NVR 1.7; from the image,
     // lifted or not, tier2::Region::enters_region): its frame may own storage
-    // regions, so its Return goes through the return helper, which releases
-    // them, and native code never pops its frame in place. In the Tasks variant
-    // also a function with a scope-enter exit: the helper refuses a return
-    // with a scope open.
+    // regions, which the return helper releases. In the Tasks variant also a
+    // function with a scope-enter exit: the helper refuses a return with a
+    // scope open.
     bool enters_region = false;
+    // Whether a Return of the function may find one of these open
+    // (tier2::returns_in_region). When not, native code pops its frame in
+    // place as it does any other.
+    bool returns_open = false;
     // By SSA value, after place_canons (tier3_float.cpp): 32 or 64 for a
     // value whose bits a frame write canonicalizes in that format (a
     // Deferred result, or a value of only such results and canonical ones);
@@ -691,6 +771,20 @@ struct WaitingGraphs {
     };
 };
 
+// Tests: every function entry built from now on is refused, as if its graph
+// were too large to count its polls, or as if the generator had refused it.
+enum class EntryFailure : std::uint8_t { None, Size, Code };
+void set_function_entry_failure_for_testing(EntryFailure failure);
+
+// What making the code of an entry took (Program::entry): the size of the
+// code, why none could be made, and what the passes did to the generic graph
+// if that was made for it (the graph's own counts, else null).
+struct EntryWork {
+    std::uint64_t bytes = 0;
+    std::string failure;
+    const std::map<std::string, std::uint64_t>* pass_counts = nullptr;
+};
+
 // A native program: the IR of one function program and, where tier 3 has a
 // code generator (x86-64 Linux, src/jit/tier3_native.hpp), its machine code.
 // Without code the IR interpreter runs the IR.
@@ -704,6 +798,13 @@ struct Program {
     const Program& for_entry(std::uint32_t index) const {
         return index == 0 && function_entry ? *function_entry : *this;
     }
+    // With a function entry, `ir` is the graph as it was built and inlined,
+    // from which the other entries' graphs are specialized. What serves the
+    // entries without one, the optimized graph with every entry (index for
+    // index those of `ir`), is made here, once, when one needs its code: many
+    // programs run in their specialized code alone. Without a function entry
+    // `ir` itself is optimized, and this is the program.
+    const Program& generic(const nvr::Image& image) const;
     // The offset in `machine` of each IR entry's code (Function::entries),
     // or jit::native::lazy for an entry whose code is made when a run first
     // enters there; and the offset of the stub a run calls to enter code.
@@ -719,11 +820,13 @@ struct Program {
         const Program* program;
         const std::uint8_t* address;
         std::uint32_t index;
+        // Whether `program` is a specialization of the entry.
+        bool osr = false;
     };
     // A lazy entry can have its own single-entry program. Its IR, address,
     // and local entry index always travel together. A null address means
-    // code could not be made. `bytes` and `failure` report work done here.
-    EntryCode entry(const nvr::Image& image, std::uint32_t index, std::uint64_t& bytes, std::string& failure) const;
+    // code could not be made. `work` reports what was done here.
+    EntryCode entry(const nvr::Image& image, std::uint32_t index, EntryWork& work) const;
     // Runs the code at `address` (an entry's) with `context` filled as
     // run_native_program fills it; the context's `outcome` says how it ended.
     // The chain ends at `stack_floor` (Context::stack_floor), which has to
@@ -751,22 +854,52 @@ struct Program {
         std::atomic<bool> waiting = false;
         std::atomic<std::uint64_t> ran = 0;
         std::atomic<const Program*> replacement = nullptr;
+        // The arrivals counted while the entry had no code (wants_entry).
+        std::atomic<std::uint64_t> arrivals = 0;
+        // The run that arrived last, 0 before the first.
+        std::atomic<std::uint64_t> last_run = 0;
     };
     // Counts blocks run in the generic code of a lazy entry.
     void count_lazy(std::uint32_t index, std::uint64_t blocks) const {
-        if (!lazy_entries) return;
-        auto& slot = lazy_entries[index];
+        auto* entries = generic_of ? generic_of->lazy_entries.get() : lazy_entries.get();
+        if (!entries) return;
+        auto& slot = entries[index];
         if (slot.waiting.load(std::memory_order_relaxed)) slot.ran.fetch_add(blocks, std::memory_order_relaxed);
     }
+    // Whether an activation at entry `index` should go on in native code:
+    // the entry's code is made, could not be made, or is worth making now.
+    // Counts one arrival at an entry whose code is not made. Until they pay
+    // for it, the program interpreter runs from there. The first arrival of
+    // each further run (`run`, TierCache::next_run) pays a quarter: an entry
+    // that every run of a shared cache reaches is worth its code even when
+    // each does so once, on the way into a long loop.
+    bool wants_entry(std::uint32_t index, std::uint64_t run) const {
+        const auto& code = for_entry(index);
+        return !code.machine || !code.lazy_entries || code.entry_code[index] != jit::native::lazy ||
+               code.lazy_entries[index].address.load(std::memory_order_relaxed) != nullptr || code.count_arrival(index, run);
+    }
+    bool count_arrival(std::uint32_t index, std::uint64_t run) const;
+    // The arrivals that make the code of a lazy entry worth its compilation.
+    // They grow with the graph, as what the compilation costs does, and with
+    // TierOptions::native_after.
+    std::uint64_t entry_arrivals = 0;
     mutable std::mutex lazy_mutex;
     mutable std::unique_ptr<LazyEntry[]> lazy_entries;
     mutable std::vector<std::unique_ptr<jit::Program>> lazy_code;
-    // Keep the unoptimized, already inlined IR only when an OSR entry can
-    // reach a bounds check. The last eligible attempt consumes the template.
+    // The entries that may be specialized, of which at most max_osr_attempts
+    // are, and the original loops whose checks stay in place, in them and in
+    // the generic graph.
     static constexpr unsigned max_osr_attempts = 8;
     std::vector<std::uint32_t> osr_entries;
-    mutable std::unique_ptr<Function> osr_template;
-    std::vector<LoopSite> osr_checked_loops;
+    // The graph they are specialized from where it is not `ir`: without the
+    // code of a function entry, `ir` is optimized in place and its canons are
+    // placed, and no pass may run on it again.
+    std::unique_ptr<Function> osr_template;
+    std::vector<LoopSite> checked_loops;
+    // generic(), under lazy_mutex, and in that program the one it belongs to.
+    const Program& make_generic(const nvr::Image& image) const;
+    mutable std::unique_ptr<Program> generic_program;
+    const Program* generic_of = nullptr;
     // The code of a specialization without a heap preflight is made once the
     // entry's generic code has run this many blocks for each instruction of
     // the graph, so that a short run does not pay for a second compilation.
@@ -902,8 +1035,8 @@ enum class Status : std::uint8_t {
     Left = 4,
 };
 
-enum class Reason : std::uint8_t { Budget, Checks, Selectors, References, StateTraps, Guards, Exits, FrameReplay };
-inline constexpr unsigned reason_count = 8;
+enum class Reason : std::uint8_t { Budget, Checks, Selectors, References, StateTraps, Guards, Exits, FrameReplay, Kept };
+inline constexpr unsigned reason_count = 9;
 
 enum class Outcome : std::uint8_t {
     // The activation returned its value to a native caller.
@@ -1257,6 +1390,13 @@ struct Context {
         std::uint64_t (*renew_room)(Context*) = [](Context*) -> std::uint64_t { return 0; };
         // Stops the process with a report that the peak is below `most_cells`.
         void (*check_peak)(Context*);
+        // The storage region operation (NVR 1.7) of exits[exit], when it needs
+        // no memory of its own, cannot fail, and nothing watches the heap: the
+        // handle or the token, 1 for a release. Otherwise 0, and nothing has
+        // changed. `frame` is the running frame's slots: native frames that
+        // are not in the frame stack yet stay as they are.
+        std::uint64_t (*region_op)(Context*, std::uint32_t exit, const std::uint64_t* arguments, std::uint32_t count,
+                                   const std::uint64_t* frame);
     } heap_functions{};
 
     // Execution-local counts. Only instrumented machine code writes them.
@@ -1315,6 +1455,10 @@ struct Context {
     // Large text hashes use the runtime's vectorized implementation.
     // Keep its address out of the generated machine code.
     decltype(&neura_k_hash_string) hash_string = &neura_k_hash_string;
+    // The kernels by their place in the kernel table, which Op::PureKernel
+    // calls, and where one that returns a status leaves its scalar.
+    const kernels::Function* kernel_functions = kernels::kKernelFunctions;
+    std::uint64_t kernel_result = 0;
     // A failed speculation can otherwise repeat in materialized callees.
     std::uint8_t probe_failed = 0;
     // By import of the image: 1 when this run serves the import's requests
@@ -1456,6 +1600,8 @@ inline constexpr std::int32_t renew_room =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, renew_room));
 inline constexpr std::int32_t check_peak =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, check_peak));
+inline constexpr std::int32_t region_op =
+    static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, region_op));
 inline constexpr std::int32_t native_frame = static_cast<std::int32_t>(offsetof(Context, native_frame));
 inline constexpr std::int32_t flag_bias = static_cast<std::int32_t>(offsetof(Context, flag_bias));
 inline constexpr std::int32_t slot_end = static_cast<std::int32_t>(offsetof(Context, slot_end));
@@ -1494,6 +1640,8 @@ inline std::uint64_t call_room(std::uint64_t max_frames, std::uint64_t frames) {
 // The steps between two clock readings of a request: how much room a reading
 // gives (Context::HeapFunctions::renew_room).
 inline constexpr std::uint32_t clock_interval = 1024;
+// The same inside an append run, whose steps take a fraction of a block's time.
+inline constexpr std::uint32_t append_run_clock_interval = 16 * clock_interval;
 
 struct Result {
     Outcome outcome = Outcome::Leave;
@@ -1521,5 +1669,13 @@ bool allocate_inline(Context& context, std::uint32_t layout, std::uint64_t field
 // (Context::heap_functions); `failed` is set when that fails (the status of
 // the context says how).
 bool append_inline(Context& context, std::uint64_t entry, std::uint64_t value, bool* failed = nullptr);
+// The same for the words of one aggregate element, which a list holds at eight
+// bytes each.
+bool append_words_inline(Context& context, std::uint64_t entry, std::span<const std::uint64_t> words,
+                         bool* failed = nullptr);
+// The removal of element `index`, of `words` words, when it is the last of its
+// list (FastOpKind::RemoveLast); false, having changed nothing, for any other
+// and where the helper has to do it.
+bool remove_last_inline(Context& context, std::uint64_t entry, std::uint64_t index, std::uint64_t words);
 
 } // namespace neura::nvm::tier3

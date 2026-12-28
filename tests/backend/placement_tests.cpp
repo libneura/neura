@@ -46,7 +46,7 @@ void check_near(double actual, double expected, double tolerance, const char* la
 nvr::Graph wide_graph() {
     // L=1, E=N=1024, C=16, W=7. Under the fixed optimistic and
     // nominal models a 512-job call adds 1124.80376 microseconds of gain.
-    return {1, std::vector<nvr::Node>(1024, {nvr::Activation::Identity, 0, {{0, 1}}}), {1}};
+    return {1, std::pmr::vector<nvr::Node>(1024, {nvr::Activation::Identity, 0, {{0, 1}}}), {1}};
 }
 
 nvr::Graph chain_graph(std::uint32_t count) {

@@ -1,7 +1,8 @@
 // Small objects made before and after a copy loop, all counted toward one
 // collection threshold (docs/runtime/NVM.md, "Copy loops"). A program with
 // tasks counts the frames of its calls there too, which hides what a copy
-// must do, so this one spawns none. The argument is a number of rounds.
+// must do, so this one spawns none. The argument is a number of rounds; with a second
+// one the copies are of a text constant.
 import Std.Core.Int32 as int32s;
 import Std.Core.Result as result;
 import Std.Io.Console as console;
@@ -46,9 +47,36 @@ let Tier3CopyBetweenObjects = module:program.Entry (
         return total;
     };
 
+    let append_all = func(out: List<uint8>, text: string) {
+        last count = text.byte_length;
+        for (let i = 0; i < count; i++) {
+            out.append(text.byte_at(i));
+        }
+    };
+
+    let between_constants = func(rounds: int32) -> int64 {
+        let total: int64 = 0;
+        for (let round = 0; round < rounds; round++) {
+            last out: List<uint8> = new;
+            for (let part = 0; part < 12; part++) {
+                last before = new Three();
+                before.a = round as int64;
+                append_all(out, "abcdefghijklmnopqrstuvwxyzABCDEF");
+                for (let k = 0; k < 20 + (round * 7 + part) % 9; k++) {
+                    last after = new Three();
+                    after.c = k as int64;
+                    total += after.c + before.a;
+                }
+            }
+            total += out.length as int64;
+        }
+        return total;
+    };
+
     export let main = func(args: string[]) -> program.ExitCode {
         last number = result.value_or<int32>(int32s.parse(args[0]), 0);
-        console.print_line(between(number).to_string());
+        last total = if (args.length > 1) between_constants(number) else between(number);
+        console.print_line(total.to_string());
         return program.ExitCode.Ok;
     };
 );

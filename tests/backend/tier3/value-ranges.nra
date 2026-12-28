@@ -1,0 +1,169 @@
+// Loops whose sums and products rest on values the loop does not change
+// (guard_value_ranges in src/nvm/tier3_range.cpp): `size` and `row` from the
+// arguments, small enough for a preheader's guards or not, negative, and large
+// enough that a sum or a product traps. Run by
+// tests/backend/tier3_native_tests.cpp.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Core.Result as result;
+import Std.Program as program;
+
+let Tier3ValueRanges = module:program.Entry (
+    // Every operation of a turn rests on `row`, `size` and the counter.
+    let triangle = func(row: int32, from: int32, size: int32) -> int64 {
+        let mixed: int64 = 0;
+        for (let i = from; i < size; i = i + 1) {
+            mixed = mixed ^ (((row + i) * (row + i + 1) / 2 + row + 1) as int64);
+        }
+        return mixed;
+    };
+
+    let triangle_wide = func(row: int64, from: int64, size: int64) -> int64 {
+        let mixed: int64 = 0;
+        for (let i = from; i < size; i = i + 1) {
+            mixed = mixed ^ ((row + i) * (row + i + 1) + row);
+        }
+        return mixed;
+    };
+
+    // Sums alone: larger values pass.
+    let sums = func(row: int32, from: int32, size: int32) -> int64 {
+        let mixed: int64 = 0;
+        for (let i = from; i < size; i = i + 1) {
+            mixed = mixed ^ ((row + i + 1 + row + i) as int64);
+        }
+        return mixed;
+    };
+
+    // As many checks a turn as guards an entry.
+    let even = func(row: int32, from: int32, size: int32) -> int64 {
+        let mixed: int64 = 0;
+        for (let i = from; i < size; i = i + 1) {
+            mixed = mixed ^ ((row + i + 1 + row) as int64);
+        }
+        return mixed;
+    };
+
+    // What these two rest on comes from the loop itself: a sum it keeps, and
+    // words it loads.
+    let kept = func(row: int32, from: int32, size: int32) -> int64 {
+        let sum = 0;
+        let product = 1;
+        for (let i = from; i < size; i = i + 1) {
+            sum = sum + row;
+            product = (product + sum) % 1000;
+        }
+        return (sum + product) as int64;
+    };
+
+    // The loop is entered from both arms, with other values on each.
+    let arms = func(from: int32, size: int32) -> int64 {
+        let mixed: int64 = 0;
+        let last_one = size;
+        let i = from;
+        if (from % 2 == 1) {
+            last_one = size - 1;
+            i = from + 1;
+        }
+        while (i < last_one) {
+            mixed = mixed ^ ((i * i + i * 3 + i + 7) as int64);
+            i = i + 1;
+        }
+        return mixed;
+    };
+
+    // One arm enters with a constant.
+    let arms_constant = func(from: int32, size: int32) -> int64 {
+        let mixed: int64 = 0;
+        let i = 2;
+        if (from % 2 == 0) {
+            i = from;
+        }
+        while (i < size) {
+            mixed = mixed ^ ((i * i + i * 3 + i + 7) as int64);
+            i = i + 1;
+        }
+        return mixed;
+    };
+
+    // Both arms enter with a constant, which no other pass guards, so the loop
+    // has no preheader yet; its end is another value on each arm.
+    let arms_end = func(from: int32, size: int32) -> int64 {
+        let mixed: int32 = 0;
+        let end = size;
+        let i = 3;
+        if (from % 2 == 1) {
+            end = size - 1;
+            i = 4;
+        }
+        while (i < end) {
+            mixed = mixed ^ (i * i + i * 3 + i + 7);
+            i = i + 1;
+        }
+        return mixed as int64;
+    };
+
+    // One arm enters with a constant and with an end of its own.
+    let arms_mixed = func(from: int32, size: int32) -> int32 {
+        let mixed: int32 = 0;
+        let end = size;
+        let i = from;
+        if (from == 1) {
+            end = size - 1;
+            i = 2;
+        }
+        while (i < end) {
+            mixed = mixed ^ (i * i + i * 3 + i + 7);
+            i = i + 1;
+        }
+        return mixed;
+    };
+
+    let loaded = func(values: List<int32>, row: int32) -> int64 {
+        let newest = 0;
+        for (let i = 0; i < values.length; i = i + 1) {
+            newest = values[i] * values[i] + values[i] - row;
+        }
+        return newest as int64;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let mode = args[0];
+        let row = result.value_or<int32>(int32s.parse(args[1]), 0);
+        let from = result.value_or<int32>(int32s.parse(args[2]), 0);
+        let size = result.value_or<int32>(int32s.parse(args[3]), 0);
+        let rounds = result.value_or<int32>(int32s.parse(args[4]), 0);
+        let values: List<int32> = new;
+        for (let i = 0; i < 40; i = i + 1) {
+            values.append(i + size % 100);
+        }
+        let mixed: int64 = 0;
+        for (let round = 0; round < rounds; round = round + 1) {
+            if (mode == "triangle") {
+                mixed = mixed ^ triangle(row, from, size);
+            } else if (mode == "wide") {
+                mixed = mixed ^ triangle_wide(row as int64 * 65536, from as int64 * 65536, from as int64 * 65536 + ((size - from) as int64));
+            } else if (mode == "sums") {
+                mixed = mixed ^ sums(row, from, size);
+            } else if (mode == "even") {
+                mixed = mixed ^ even(row, from, size);
+            } else if (mode == "kept") {
+                mixed = mixed ^ kept(row, from, size);
+            } else if (mode == "arms") {
+                // The arm changes from round to round.
+                mixed = mixed ^ arms(from + round % 2, size);
+            } else if (mode == "arms-end") {
+                mixed = mixed ^ arms_end(from + round % 2, size);
+            } else if (mode == "arms-mixed") {
+                mixed = mixed ^ arms_mixed(from + round % 2, size) as int64;
+            } else if (mode == "arms-constant") {
+                mixed = mixed ^ arms_constant(from + round % 2, size);
+            } else {
+                mixed = mixed ^ loaded(values, row);
+            }
+            console.println("{}", mixed);
+        }
+        return program.ExitCode.Ok;
+    };
+);

@@ -234,28 +234,47 @@ Host::Host(const nvm::Capabilities& capabilities, nvm::ServerExchange* exchange,
     modules.register_all(registry);
 }
 
-std::vector<std::uint8_t> read_file(const fs::path& path) {
+namespace {
+
+template <typename Bytes>
+Bytes read_whole(const fs::path& path) {
     std::ifstream input(path, std::ios::binary);
     if (!input) {
         throw std::runtime_error("cannot read " + path.string());
     }
-    // A size hint avoids growing the buffer as ordinary images arrive. Cap
+    // Ordinary images arrive in one read of the size the file has. Cap
     // speculative storage and always read the open stream to EOF: the path
     // may have changed, and a pipe or virtual file may have no useful size.
-    std::vector<std::uint8_t> bytes;
+    Bytes bytes;
     std::error_code error;
     const auto size = fs::file_size(path, error);
-    if (!error && size <= 64 * 1024 * 1024) bytes.reserve(static_cast<std::size_t>(size));
+    std::size_t length = 0;
     // Keep the stream buffer's read errors and accept partial final chunks.
-    char chunk[4096];
-    while (const auto n = input.rdbuf()->sgetn(chunk, sizeof chunk)) {
-        bytes.insert(bytes.end(), chunk, chunk + n);
+    const auto read = [&](std::size_t room) {
+        bytes.resize(length + room);
+        const auto n = input.rdbuf()->sgetn(reinterpret_cast<char*>(bytes.data() + length), static_cast<std::streamsize>(room));
+        length += static_cast<std::size_t>(n);
+        return n != 0;
+    };
+    bool more = true;
+    if (!error && size != 0 && size <= 64 * 1024 * 1024) {
+        // Room for the read that finds the end of the file.
+        bytes.reserve(static_cast<std::size_t>(size) + 4096);
+        more = read(static_cast<std::size_t>(size));
     }
+    while (more) more = read(4096);
+    bytes.resize(length);
     if (input.bad()) {
         throw std::runtime_error("error reading " + path.string());
     }
     return bytes;
 }
+
+} // namespace
+
+std::vector<std::uint8_t> read_file(const fs::path& path) { return read_whole<std::vector<std::uint8_t>>(path); }
+
+platform::PageBytes read_image_file(const fs::path& path) { return read_whole<platform::PageBytes>(path); }
 
 #ifdef _WIN32
 // Writes a uniquely named temporary file in the destination directory

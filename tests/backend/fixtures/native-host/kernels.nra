@@ -1,0 +1,27 @@
+// A request after kernels whose steps native code counts itself (a hash of a
+// text), and a loop after it: the steps of the kernels are part of what a step
+// limit leaves for the loop. The number of arguments is the number of rounds.
+// tests/backend/tier3_host_tests.cpp serves the services of probe/ and runs it
+// at every tier.
+import Std.Probe.NativeHost as native;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let text = "a text that is longer than sixty-four bytes, so that its hash makes more than one step.";
+        let total: uint64 = 0;
+        for (let round = 0; round < args.length; round = round + 1) {
+            for (let i = 0; i < 12; i = i + 1) {
+                total = (total >> 1) + (text.hash_code() as uint64);
+            }
+            total = total + match (native.write(text, round % 2 == 0)) {
+                native.DoneOutcome.Ok => 1 as uint64,
+                native.DoneOutcome.Error(code) => code as uint64,
+            };
+            for (let i = 0; i < 40; i = i + 1) {
+                total = (total >> 1) + (i as uint64);
+            }
+        }
+        return if (total % 2 == 0) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

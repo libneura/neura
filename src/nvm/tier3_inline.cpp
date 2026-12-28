@@ -750,8 +750,11 @@ private:
         return returns;
     }
 
+    // A kernel called directly needs none, but takes most of the time of the
+    // function around it: copies of that function would cost more to compile
+    // than the frames they save.
     static bool needs_frame(Op op) {
-        return op == Op::Call || op == Op::Helper || op == Op::Leave || op == Op::WriteBack;
+        return op == Op::Call || op == Op::Helper || op == Op::Leave || op == Op::WriteBack || op == Op::PureKernel;
     }
 
     // The leaf path of a function that calls itself: from the entry the code
@@ -849,8 +852,8 @@ private:
         });
     }
 
-    // The callee's code from entry 0 never writes a frame, never calls, and
-    // reads only the counters at entry.
+    // The callee's code from entry 0 never writes a frame, never calls, also
+    // no kernel (needs_frame), and reads only the counters at entry.
     static bool inlinable(const Function& g) {
         std::vector<std::uint8_t> seen(g.blocks.size(), 0);
         std::vector<std::uint32_t> work{g.entries.front().ir_block};
@@ -864,7 +867,8 @@ private:
                 case Op::Call:
                 case Op::Helper:
                 case Op::Leave:
-                case Op::WriteBack: return false;
+                case Op::WriteBack:
+                case Op::PureKernel: return false;
                 case Op::EntryCounter:
                     if (b != g.entries.front().ir_block || in.imm > 1) return false;
                     break;

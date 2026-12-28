@@ -1,0 +1,75 @@
+// The functions of Std.Io.Console that format and write, with constant patterns
+// (tests/ir-optimization/cli.cmake compares both builds).
+import Std.Io.Console as console;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import Std.Program as program;
+
+const Loud = class (
+    export override const to_string = func -> string {
+        console.println("to_string runs");
+        return "loud";
+    };
+);
+
+export let App = module:program.Entry (
+    let noted = func(n: int) -> int {
+        console.print_line($"value {n}");
+        return n;
+    };
+
+    // Patterns without arguments are their own text, also when the program has
+    // the same constant elsewhere.
+    let plain = func {
+        console.println("a line");
+        console.println("a line");
+        console.print_line("a line");
+        console.println("");
+        console.println("{{braces}} \u{65e5}");
+        console.print("no line feed");
+        console.print("\n");
+        console.eprintln("to stderr");
+        console.eprint("also {{}}\n");
+    };
+
+    let fields = func {
+        console.println("{} and {:>5}|", noted(1), noted(2));
+        console.print("{:.2f}\n", 1.0 / 3.0);
+        console.eprintln("{:03}", noted(7));
+        console.eprint("{:^9}|\n", new Loud());
+        console.println("{} {}", new Loud(), noted(8));
+    };
+
+    let tell = func(written: Result<Unit>) => console.print_line(match (written) {
+        Result.Ok(_) => "written",
+        Result.Err(_) => "not written",
+    });
+
+    let results = func {
+        tell(console.try_println("tried {}", 1));
+        tell(console.try_print("tried {:>3}\n", 2));
+        tell(console.try_eprintln("tried"));
+        tell(console.try_eprint("tried {}\n", 4));
+        // An invalid pattern keeps its error.
+        tell(console.try_println("{", 5));
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last which = args[0];
+        if (which == "plain") {
+            plain();
+        } else if (which == "fields") {
+            fields();
+        } else if (which == "results") {
+            results();
+        } else if (which == "alone") {
+            // Nothing else writes, so only this call can report a failure.
+            console.println("only {}", args.length);
+        } else if (which == "invalid") {
+            console.println("{}, {}", noted(1));
+        } else {
+            console.println("{:>4}", noted(1) / (args.length - 1));
+        }
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,0 +1,114 @@
+// Fields whose value can fail before it is written, specifications that look
+// like others, and fields whose text must not outlive the call or take more
+// room than in the general formatter, which the program keeps for its last
+// line. The first argument selects a case, and each has its own place where
+// the program needs the most heap. Optimized and unoptimized builds have to
+// agree, and the optimized one may need no more steps or heap
+// (tests/ir-optimization/cli.cmake).
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+
+export let App = module:program.Entry (
+    let large = func(bytes: int) -> string => strings.repeat("ab\"", bytes / 3);
+
+    let burden = func(count: int) -> int => large(count).byte_length;
+
+    // A conversion the program writes traps where the field is written, also
+    // where the field itself would convert to the same type.
+    let converted = func(which: string, zero: int) {
+        last small: uint64 = zero as uint64;
+        if (which == "to-same") {
+            console.print_line(console.format("{:d}", (small + 18446744073709551615) as int64));
+        } else if (which == "to-unsigned-alone") {
+            console.print_line($"{(zero - 5) as uint64:d}");
+        } else if (which == "to-signed") {
+            console.println("{:d}|", (small + 18446744073709551615) as int64);
+        } else if (which == "to-unsigned") {
+            console.println("{:d}|", (zero - 5) as uint64);
+        } else if (which == "to-narrow") {
+            console.println("{}|", (zero + 200) as int8);
+        } else {
+            // These can not fail.
+            last byte = (zero + 200) as uint8;
+            console.println("{:d}|{}|{:d}|{}", byte, byte as int64, (zero - 7) as int8, byte as uint64);
+        }
+    };
+
+    // The character of code 0 is a fill and no presentation.
+    let nul = func(which: string) {
+        if (which == "nul") {
+            console.println("[{:\u{0}}]", 5);
+        } else if (which == "nul-width") {
+            console.println("[{:5\u{0}}]", 5);
+        } else if (which == "nul-precision") {
+            console.println("[{:.2\u{0}}]", 5.0);
+        } else {
+            console.println("[{:\u{0}>5}]", 5);
+        }
+    };
+
+    // Wide fields, one of a kind in each case, after a text that they need
+    // more heap than.
+    let wide = func(which: string, n: int) {
+        last text = "h\u{e9}llo";
+        if (which == "center-33") {
+            console.println("{:^33}", n);
+        } else if (which == "center-1000") {
+            console.println("{:^1000}", n);
+        } else if (which == "right-128") {
+            console.println("{:>128}", n);
+        } else if (which == "left-200") {
+            console.println("{:*<200}", text);
+        } else if (which == "text-center") {
+            console.println("{:.^129}", text);
+        } else if (which == "zeros") {
+            console.println("{:+0300}|{:#0100x}|{:050.1f}|{:040}", -n, n, -2.5, 1.0 / ((n - n) as float64));
+        } else {
+            console.println("{:32}|{:>32}|{:^32}|{:032}", text, n, n, -n);
+        }
+    };
+
+    // The texts of one round are not alive in the next, whether the call
+    // returns the text or prints it.
+    let rounds = func(which: string) -> int {
+        let total = 0;
+        for (let i = 0; i < 2; i++) {
+            if (which == "quoted") {
+                total += "{:<17?}{{".formatted(large(3000)).byte_length;
+            } else if (which == "clipped") {
+                total += "\u{e9}{:6?} ".formatted(large(3000)).byte_length;
+                total += burden(500);
+            } else if (which == "printed") {
+                console.println("{:.2900} and", large(3000));
+                total += burden(9000);
+            } else if (which == "tried") {
+                total += if (result.is_ok(console.try_println("|{:?}", large(3000)))) 1 else 0;
+                total += burden(9000);
+            } else if (which == "changed") {
+                // Each text is quoted, and then wider once more.
+                console.println("}} {:*<1000?}{:5s}{:*>1000?}|", large(700), large(700), large(650));
+            } else {
+                // The parts of a line do not live while it is written.
+                console.println("{:>1000} and {:<1000?}", i, large(900));
+            }
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last which = if (args.length > 0) args[0] else "";
+        if (strings.starts_with(which, "to-")) {
+            converted(which, args.length - 1);
+        } else if (strings.starts_with(which, "nul")) {
+            nul(which);
+        } else if (args.length == 2) {
+            wide(which, 41 + args.length);
+        } else {
+            console.println("{}", rounds(which));
+        }
+        console.print_line(console.format("{:a}", args.length as float64));
+        return program.ExitCode.Ok;
+    };
+);

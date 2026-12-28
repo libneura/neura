@@ -1,0 +1,59 @@
+// Lists and arrays of aggregates that start empty (docs/runtime/NVM.md,
+// "Tier 3's heap access"): elements of two and three words, with and without
+// references, beside lists of plain elements. Most are dropped at once, some
+// are kept, and some grow afterwards. It writes nothing:
+// tests/backend/tier3_heap_tests.cpp compares the heaps the runs leave, word
+// for word.
+import Std.Program as program;
+
+let Tier3EmptyAggregates = module:program.Entry (
+    let pairs: List<List<(int64, int64)>> = new;
+    let named: List<List<(string, int32, bool)>> = new;
+    let small: List<List<(int8, bool)>> = new;
+    let plain: List<List<uint8>> = new;
+
+    let fresh = func(i: int32) -> int64 {
+        let pair: List<(int64, int64)> = new;
+        let name: List<(string, int32, bool)> = new;
+        let bits: List<(int8, bool)> = new;
+        let array: (int64, string)[] = [];
+        let bytes: List<uint8> = new;
+        if (i % 7 == 0) {
+            pairs.append(pair);
+            named.append(name);
+        }
+        if (i % 11 == 0) {
+            small.append(bits);
+            plain.append(bytes);
+        }
+        if (i % 5 == 0) {
+            pair.append((i as int64, 3));
+            pair.append((4, i as int64));
+            name.append(("n", i, true));
+            bits.append(((i % 100) as int8, false));
+        }
+        return (pair.length + name.length + bits.length + array.length + bytes.length) as int64;
+    };
+
+    let filled = func(count: int32) -> int64 {
+        let sum: int64 = 0;
+        for (let i = 0; i < count; i++) {
+            sum += fresh(i);
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let sum: int64 = 0;
+        for (let round = 0; round < 4; round++) {
+            pairs = new;
+            small = new;
+            sum += filled(900);
+        }
+        // Three of the five grow in every fifth turn: by 2, 1 and 1.
+        if (sum != 4 * 180 * 4) {
+            return program.ExitCode.Failure;
+        }
+        return program.ExitCode.Ok;
+    };
+);

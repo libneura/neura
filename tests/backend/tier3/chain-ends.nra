@@ -1,0 +1,44 @@
+// Chains of calls that end native code more than once in a run, with native
+// code going on in between: a chain of 200 calls, and half way back from it one
+// of 60, three times. A chain ends at a call of a function with a step budget of
+// its own, which never stays in native code. With an argument its last call goes
+// to a function that no run without one has called: that has no code yet, so the
+// first chain leaves native code there. How deep native code can nest decides
+// none of these ends. tests/backend/tier3_return_tests.cpp counts them.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tier3ChainEnds = module:program.Entry (
+    .MaxSteps(steps: 1000)
+    let bounded = func(by: int64) -> int64 {
+        return by * 5 % 77;
+    };
+
+    let known = func(by: int64) -> int64 {
+        return bounded(by) + 1;
+    };
+
+    let unknown = func(by: int64) -> int64 {
+        return bounded(by) + 2;
+    };
+
+    let chain = func(first: bool, depth: int32, again: int32, by: int64) -> int64 {
+        if (depth == 0) {
+            return if (first) unknown(by) else known(by);
+        }
+        let inner = chain(first, depth - 1, again, by + 1) * 3 % 1000003;
+        if (depth == again) {
+            return inner + chain(first, 60, 0, by);
+        }
+        return inner + (depth as int64);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let total: int64 = 0;
+        for (let i = 0; i < 3; i = i + 1) {
+            total = total + chain(args.length > 0, 200, 100, i as int64);
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

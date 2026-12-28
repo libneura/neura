@@ -1,4 +1,5 @@
 #include "driver.hpp"
+#include "environment.hpp"
 
 #include "platform/blocking_hook.hpp"
 
@@ -917,11 +918,17 @@ IoBackend io_backend() {
 #ifdef _WIN32
     return IoBackend::WaitForMultipleObjects;
 #elif defined(__linux__)
-    const char* text = std::getenv("NEURA_IO_BACKEND");
-    if (!text || !*text || std::string_view(text) == "epoll") return IoBackend::Epoll;
-    if (text && std::string_view(text) == "io_uring") return IoBackend::IoUring;
-#endif
+    // Kept: a server makes a queue for every request.
+    static const IoBackend selected = [] {
+        require_bound_environment("NEURA_IO_BACKEND");
+        const char* text = std::getenv("NEURA_IO_BACKEND");
+        if (!text || !*text || std::string_view(text) == "epoll") return IoBackend::Epoll;
+        return std::string_view(text) == "io_uring" ? IoBackend::IoUring : IoBackend::Poll;
+    }();
+    return selected;
+#else
     return IoBackend::Poll;
+#endif
 }
 
 void PendingRequests::apply_service_selection(const HostRequest& request, const HostSignature& signature,

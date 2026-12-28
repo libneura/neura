@@ -4282,7 +4282,9 @@ private:
         // A region list (NVR 1.7) counts stack cells.
         a_.test(S8, Mem::at(e, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::region_entry_flag()});
         a_.jcc(Cond::ne, slow);
-        load(index, ia.uses[2]);
+        // The bits of a float may still be in its vector register.
+        if (in_register(ia.uses[2]) && inst.uses[2].vreg.cls == mir::RegClass::Xmm) a_.movq(index, xmm(ia.uses[2]));
+        else load(index, ia.uses[2]);
         a_.mov(S64, count, Mem::at(e, static_cast<std::int32_t>(H::count_offset())));
         if (words != 1) {
             // Below the count first: then the product cannot wrap.

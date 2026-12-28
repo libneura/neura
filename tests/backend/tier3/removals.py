@@ -15,7 +15,7 @@ ENV = {k: v for k, v in os.environ.items() if not k.startswith("NEURA_")}
 ENV.update(NEURA_GPU="off", LC_ALL="C.UTF-8", NEURA_GC_WINDOW="256")
 TIMEOUT = 90 * int(os.getenv("NEURA_TEST_TIMEOUT_SCALE", "1"))
 # The cases and their rounds. Only `moved` keeps many objects.
-ROUNDS = {"moved": 9000, "stacks": 1500, "places": 1500}
+ROUNDS = {"moved": 9000, "stacks": 1500, "places": 1500, "bits": 1500}
 
 MODES = {
     "default": ([], {}),

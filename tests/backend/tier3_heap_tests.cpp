@@ -1164,6 +1164,7 @@ void a_removal_matches_tier_0(const Environment& environment) {
     const std::vector<Case> cases{
         {{"stacks", "1000"}, {}},
         {{"places", "1000"}, {}},
+        {{"bits", "1000"}, {}},
         {{"moved", "9000"}, {}},
         {{"peak", "1000"}, {}},
         {{"modified", "400"}, nvm::TrapKind::Program},

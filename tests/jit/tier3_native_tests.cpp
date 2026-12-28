@@ -1294,14 +1294,16 @@ NEURA_TEST(jit, tier_3_a_removal_of_the_last_element_writes_what_the_heap_writes
     using H = nvm::Heap;
     if (!native_runs()) return;
     enum class Way { Last, LastOfOne, Old, First, Length, Wrapping, Empty, Region, Off };
-    const auto exercise = [&](t3::Variant variant, bool reference, std::uint64_t words, Way way) {
+    // `bits`: the index is the bits of a float, which stay in a vector register.
+    const auto exercise = [&](t3::Variant variant, bool reference, std::uint64_t words, Way way, bool bits) {
         const auto label = "way " + std::to_string(static_cast<int>(way)) + ", " + std::to_string(words) + " words, variant " +
-                           std::to_string(static_cast<int>(variant)) + (reference ? ", references" : "");
+                           std::to_string(static_cast<int>(variant)) + (reference ? ", references" : "") + (bits ? ", a float's bits" : "");
         Builder b(2);
         b.f.variant = variant;
         const auto list = b.value(0, t3::Op::EntryLoad, 64, 0);
         b.f.insts[list].type = b.f.slot_types[0] = {t3::Type::Ptr, 0};
         const auto index = b.value(0, t3::Op::EntryLoad, 64, 1);
+        if (bits) b.f.insts[index].type = b.f.slot_types[1] = {t3::Type::F64, 64};
         const auto counter = b.value(0, t3::Op::EntryCounter, 64);
         t3::Inst jump;
         jump.op = t3::Op::Jump;
@@ -1399,7 +1401,7 @@ NEURA_TEST(jit, tier_3_a_removal_of_the_last_element_writes_what_the_heap_writes
             for (const std::uint64_t words : {1, 2, 3}) {
                 for (const auto way : {Way::Last, Way::LastOfOne, Way::Old, Way::First, Way::Length, Way::Wrapping, Way::Empty,
                                        Way::Region, Way::Off}) {
-                    exercise(variant, reference, words, way);
+                    for (const bool bits : {false, true}) exercise(variant, reference, words, way, bits);
                 }
             }
         }

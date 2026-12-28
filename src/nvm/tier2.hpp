@@ -314,6 +314,13 @@ bool inline_state_operation(const nvr::Exit& exit);
 // a helper, like a state operation.
 bool scheduler_read(const nvr::Exit& exit);
 
+// Whether `exit` moves a value through a channel or takes a received one. It
+// can fail, wake another task and, when it waits, park its own: a function
+// program runs it as a helper that ends the activation when the task parks,
+// and starts a new checkpoint after it, since a woken task ends the time in
+// which the quantum does not count.
+bool channel_transfer(const nvr::Exit& exit);
+
 // Whether every slot that `entry` of the function program `program` reads is
 // initialized in the frame and fits its width (Region::slot_widths), and every
 // slot of Entry::unset that is initialized fits its own: what the dispatcher

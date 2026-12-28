@@ -236,6 +236,9 @@
         while (charged() < allowance) {
             if (finished_ || pending_ || tier0_workspace_.block || !started_ || frames_.empty()) break;
             if (scheduler_ && scheduler_->deciding) break;
+            // An observer of a channel operation cancelled the run: the next
+            // step ends it.
+            if (limits_.interrupted()) break;
             auto frame = frames_.back();
 #ifndef NEURA_WASM_RUNTIME
             if (shared_lookup && frames_.budgets.empty()) {
@@ -862,6 +865,11 @@
                 flush();
                 try {
                     const auto result = program_helper(exit, arguments);
+                    if (ends_program(exit)) {
+                        ++region_counts_.helpers;
+                        ++region_counts_.leaves;
+                        return {blocks, false};
+                    }
                     if (op.dst != nvr::absent) {
                         slots[op.dst] = result;
                         init[op.dst] = 1;

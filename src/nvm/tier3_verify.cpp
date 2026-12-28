@@ -948,7 +948,8 @@ private:
             case Op::Call:
                 if (in.op == Op::Helper && in.aux < f_.exits.size()) {
                     const auto& exit = *f_.exits[in.aux];
-                    if (exit.kind != nvr::ExitKind::State && exit.kind != nvr::ExitKind::Host && !tier2::scheduler_read(exit)) {
+                    if (exit.kind != nvr::ExitKind::State && exit.kind != nvr::ExitKind::Host && !tier2::scheduler_read(exit) &&
+                        !tier2::channel_transfer(exit)) {
                         fail("V2", at(id) + " names an exit that no helper runs");
                     }
                 }

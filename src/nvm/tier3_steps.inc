@@ -52,8 +52,9 @@
     }
 
     // The condition of poll() for a task that keeps running past its quantum.
-    // Nothing native code runs makes another task runnable or a deadline or a
-    // request outstanding: those are scheduler and host exits.
+    // Only a helper makes another task runnable while native code runs, and
+    // the room is computed again after each. A deadline or a request becomes
+    // outstanding at a scheduler or host exit.
     bool tier3_task_alone() const {
         return scheduler_->runnable.empty() && scheduler_->deadlines.empty() && scheduler_->requests.empty();
     }
@@ -314,7 +315,8 @@
         return tier3_scheduler_helper(context, exit, arguments, count, result);
     }
 
-    // A scheduler operation that only reads.
+    // A scheduler operation that a program runs as a helper (tier2::scheduler_read,
+    // tier2::channel_transfer).
     NEURA_OUT_OF_LINE static tier3::Status tier3_scheduler_helper(tier3::Context* context, const nvr::Exit& exit,
                                                                   const std::uint64_t* arguments, std::uint32_t count,
                                                                   std::uint64_t* result) {
@@ -332,6 +334,11 @@
             return tier3::Status::Exception;
         }
         ++self.region_counts_.helpers;
+        if (self.ends_program(exit)) {
+            context->next_block = exit.resume;
+            return tier3::Status::Left;
+        }
+        // The operation may have woken a task.
         self.tier3_room(*context);
         return tier3::Status::Ok;
     }
@@ -1805,6 +1812,8 @@
         // The counts of a chain beside a scheduler share a word: a new chain
         // starts before the steps reach the end of their field.
         if (tier3_tasks_ && tier3_blocks(context) >= tier3::packed::chain_steps) return false;
+        // A channel operation left for a cancelled request.
+        if (limits_.request_cancelled && limits_.interrupted()) return false;
         // A host request can have changed the floating-point environment;
         // the dispatcher publishes the new one (tier3_publish).
         if (lift::float_environment_is_default() != context.float_default) return false;
@@ -1953,6 +1962,8 @@
         case tier3::Outcome::Exception: std::rethrow_exception(std::exchange(region_exception_, nullptr));
         case tier3::Outcome::Return: throw std::logic_error("tier 3: the first activation returned a value");
         }
+        // The task parked in a helper, and its frames are its own again.
+        if (parked()) return {blocks, false};
         const auto frame = frames_.back();
         // What each block did feeds only the cache's statistics
         // (TierCache::add_region_events and add_native_events), which drops it

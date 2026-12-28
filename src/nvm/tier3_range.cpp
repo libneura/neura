@@ -1586,7 +1586,7 @@ Made make_guards(Function& f, const Loop& loop, const std::vector<Candidate>& li
                  Counts& counts) {
     const auto preheader = make_preheader(f, loop);
     preheader_out = preheader;
-    const auto state = preheader_state(f, loop, preheader);
+    const auto state = preheader_state(f, loop, head_state(f, loop));
     Made made;
     for (const auto& c : list) {
         const auto init = entry_operand(f, loop, c.phi);
@@ -1970,7 +1970,7 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
         const auto loop = std::find_if(current.begin(), current.end(), [&](const Loop& item) { return item.header == header; });
         if (loop == current.end()) continue;
         const auto preheader = make_preheader(f, *loop);
-        const auto state = preheader_state(f, *loop, preheader);
+        const auto state = preheader_state(f, *loop, head_state(f, *loop));
         f.states[state].loop_preflight = true;
         for (const auto& [proof, plan] : group) {
             const auto guard = insert_heap_bound(f, proof, preheader, state, plan.factor_limit);

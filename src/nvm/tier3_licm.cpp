@@ -70,12 +70,30 @@ std::vector<Loop> find_loops(const Function& f, const Cfg& cfg) {
 std::uint32_t head_state(const Function& f, const Loop& loop) {
     const auto& header = f.blocks[loop.header];
     if (!header.image_start || header.entry != none) return none;
-    for (const auto id : header.insts) {
-        const auto& in = f.insts[id];
+    // An entry from the interpreter can put the increment at the head
+    // of the loop, with the budget check in its successor. A checked
+    // arithmetic op also saves the state before the block's first step.
+    auto constants = header.insts.end();
+    for (auto it = header.insts.begin(); it != header.insts.end(); ++it) {
+        const auto& in = f.insts[*it];
         if (in.op == Op::Phi) continue;
-        if (in.op != Op::Budget || in.state == none) return none;
+        if (in.op == Op::Const) {
+            if (constants == header.insts.end()) constants = it;
+            continue;
+        }
+        if (in.op != Op::Budget && !(in.op == Op::Lift && (in.flags & Checked))) return none;
+        if (in.state == none) return none;
         const auto& state = f.states[in.state];
         if (state.function != header.origin_function || state.block != header.origin_block) return none;
+        // Only phis get remapped to incoming values. A local constant
+        // used by the state would not dominate the preheader.
+        if (constants != header.insts.end()) {
+            bool local = false;
+            for_each_state_value(f, in.state, [&](std::uint32_t v) {
+                if (f.insts[v].op == Op::Const && std::find(constants, it, v) != it) local = true;
+            });
+            if (local) return none;
+        }
         return in.state;
     }
     return none;
@@ -179,8 +197,7 @@ std::uint32_t entry_operand(const Function& f, const Loop& loop, std::uint32_t p
     throw std::logic_error("tier 3: a loop has no entry");
 }
 
-std::uint32_t preheader_state(Function& f, const Loop& loop, std::uint32_t) {
-    const auto source = head_state(f, loop);
+std::uint32_t preheader_state(Function& f, const Loop& loop, std::uint32_t source) {
     if (source == none) throw std::logic_error("tier 3: a loop has no entry state");
     std::map<std::uint32_t, std::uint32_t> phis;
     for (const auto id : f.blocks[loop.header].insts) {
@@ -279,7 +296,9 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                std::span<const LoopSite> checked_loops) {
     const Places places(f);
     const auto n = f.blocks.size();
-    const bool has_state = head_state(f, loop) != none;
+    // The checked op carrying this state can itself be in the move plan.
+    const auto entry_state = head_state(f, loop);
+    const bool has_state = entry_state != none;
     // A header phi that only ever carries its own value holds what the
     // preheader gives it.
     std::vector<std::uint32_t> invariant_phis;
@@ -647,7 +666,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
         block.insts = std::move(kept);
     }
     if (source != none) {
-        preflight_state = preheader_state(f, loop, preheader);
+        preflight_state = preheader_state(f, loop, entry_state);
         f.states[preflight_state].loop_preflight = true;
         guard_pre(f, preheader, preflight_state, lift::Opcode::NotEqual, 64, source, destination);
         ++counts["licm.list_disjoint"];
@@ -657,7 +676,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
         if (m.check) {
             auto& resume = m.preflight ? preflight_state : state;
             if (resume == none) {
-                resume = preheader_state(f, loop, preheader);
+                resume = preheader_state(f, loop, entry_state);
                 f.states[resume].loop_preflight = m.preflight;
             }
             f.insts[m.id].state = resume;
@@ -698,7 +717,7 @@ bool guard_storage_one(Function& f, const Loop& loop, Counts& counts, std::span<
     }
     if (specs.empty()) return false;
     const auto preheader = make_preheader(f, loop);
-    const auto state = preheader_state(f, loop, preheader);
+    const auto state = preheader_state(f, loop, head_state(f, loop));
     f.states[state].loop_preflight = true;
     for (const auto& [key, uses] : specs) {
         Inst c;

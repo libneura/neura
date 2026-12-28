@@ -3231,6 +3231,53 @@ NEURA_TEST(tier3, an_invariant_check_on_every_path_moves_to_the_preheader_with_t
     check_equal(ir.count_of("licm.check"), std::uint64_t{1}, "counted");
 }
 
+NEURA_TEST(tier3, an_entry_at_a_checked_increment_recovers_before_that_increment) {
+    for (const bool invariant : {false, true}) {
+        Ir ir;
+        const auto e = ir.entry_without_edge(1);
+        const auto head = ir.block(1);
+        const auto test = ir.block(2);
+        const auto exit = ir.block(3);
+        ir.budget(e.block, e.counter, ir.state(1, e.counter));
+        ir.jump(e.block, head);
+        const auto steps = ir.phi(head, 64, 2);
+        const auto input = ir.phi(head, 32, 2);
+        const auto one = ir.konst(head, 1);
+        const auto entry = ir.state(1, steps, {{0, input}});
+        const auto next = ir.lift(head, Opcode::Add, true, invariant ? e.slot[1] : input, one, true, entry);
+        const auto charged = ir.counter_add(head, steps, 1);
+        ir.jump(head, test);
+        const auto state = ir.state(2, charged, {{0, next}});
+        ir.budget(test, charged, state);
+        const auto product = ir.lift(test, Opcode::Multiply, true, e.slot[1], e.slot[1], true, state);
+        const auto repeat = ir.lift(test, Opcode::Less, true, next, product);
+        ir.set_phi(steps, 0, e.counter);
+        ir.set_phi(steps, 1, ir.counter_add(test, charged, 1));
+        ir.set_phi(input, 0, e.slot[0]);
+        ir.set_phi(input, 1, next);
+        ir.branch(test, repeat, head, exit);
+        ir.deopt(exit, charged, ir.state(3, charged, {{0, next}}));
+        ir.finish();
+        ir.expect_valid("before");
+
+        const auto loops = d3::find_loops(ir.f, d3::Cfg(ir.f));
+        check_equal(loops.size(), std::size_t{1}, "one loop");
+        // A prefix constant used by the state is unavailable on the incoming edge.
+        ir.f.states[entry].slots[1] = {t3::StateSlot::Kind::Value, one};
+        check_equal(d3::head_state(ir.f, loops.front()), t3::none, "a local recovery operand prevents motion");
+        ir.f.states[entry].slots[1] = {};
+
+        d3::hoist_invariants(ir.image, ir.f, ir.counts);
+        ir.expect_valid("after");
+        const auto pre = preheader_of(ir, head);
+        check(pre != t3::none && ir.block_of(product) == pre, "the checked product moved");
+        check_equal(ir.block_of(next), invariant ? pre : head, "only the invariant increment moves");
+        const auto& recovered = ir.f.states.at(ir.f.insts[product].state);
+        check(recovered.block == 1 && recovered.blocks == e.counter && recovered.slots[0].value == e.slot[0],
+              "a failed product resumes the increment with the incoming count and input");
+    }
+}
+
 NEURA_TEST(tier3, a_check_on_a_conditional_path_is_not_hoisted) {
     std::uint32_t conditional = 0, always = 0;
     auto l = counted_loop(LoopOptions{}, [&](Loop& loop) {

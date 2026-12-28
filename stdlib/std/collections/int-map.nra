@@ -407,18 +407,18 @@ export let IntMap = module (
             let free = -1;
             loop {
                 last entry = slots[slot];
-                if (entry >= 0) {
-                    if (cached[entry] == hash) {
-                        if (key == stored_keys[entry]) {
-                            return entry;
-                        }
-                    }
-                } else {
+                if (entry < 0) {
                     if (free < 0) {
                         free = slot;
                     }
                     if (entry == -1) {
                         return -free - 1;
+                    }
+                } else {
+                    if (cached[entry] == hash) {
+                        if (key == stored_keys[entry]) {
+                            return entry;
+                        }
                     }
                 }
                 if (step == 0) {

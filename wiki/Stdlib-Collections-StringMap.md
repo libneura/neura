@@ -75,9 +75,9 @@ The following public declarations are taken from the module source; each links t
   The wrapping sum over entries of the key hash exclusive-or the value hash.
 - **StringMap.StringMap** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L382)
   Formats entries as `{k: v, k2: v2}` in iteration order. The map prints "(this collection)" where its own text reaches it again.
-- **StringMap** · [`export let create = func<V> -> StringMap<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L523)
+- **StringMap** · [`export let create = func<V> -> StringMap<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L528)
   Creates an empty map with the default table size.
-- **StringMap** · [`export let with_capacity = func<V>(capacity: int) -> StringMap<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L527)
+- **StringMap** · [`export let with_capacity = func<V>(capacity: int) -> StringMap<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L532)
   Creates an empty map sized for `capacity` entries. Traps with `invalid argument: capacity` outside 0 through 2^29.
 <!-- END SOURCE API -->
 
@@ -169,16 +169,17 @@ The index and entry tables are built-in lists grown by `append`. The shared prob
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `index` | `int` list of length `T` | Open-addressed table. Each slot holds an entry number, -1 (`Empty`), or -2 (`Tombstone`). `T` is a power of two, at least 8. |
-| `hashes` | `uint32` list | Each entry's spread hash, in insertion order. Its length is `used`. |
+| `hashes` | `uint32` list | Each entry's hash, in insertion order. Its length is `used`. |
 | `live` | `bool` list | False for a removed entry. Same length. |
 | `count` | `int` | Live entries. |
 | `modifications` | `uint64` | The modification count ([section 5.4](Stdlib-Design#54-iteration)). |
 
-`E`, the entry capacity, is `T / 2`. At most half of the index is ever non-empty, because each entry occupies one slot. One half is chosen because lookups use linear probing: at half load an unsuccessful search inspects about 2.5 slots on average and a successful one about 1.5, and every inspected entry costs a comparison circuit. The index holds only integers, so a sparse table is cheap.
+`E`, the entry capacity, is `T / 2`. At most half of the index is ever non-empty, because each entry occupies one slot. One half is chosen to keep searches short: with well-distributed hashes at half load an unsuccessful search inspects a little over 2 slots on average and a successful one about 1.5, and every inspected entry costs a comparison circuit. The index holds only integers, so a sparse table is cheap.
 
 The core's operations, as the owner uses them:
 
-- **Lookup.** The owner computes the spread hash, asks for the home slot (the hash masked with `T - 1`), and walks slots in increasing order, wrapping. `Empty` ends the search: absent. `Tombstone` continues. An entry number whose cached hash equals the probe's hash is a candidate: the owner compares its stored key with the probe key, and stops on a match. The probe key is the first argument to the equality. The loop terminates because at least half the slots are `Empty`.
+- **Home slot.** With `h` the key's 32-bit hash and `p` = (`h` xor (`h` >> 16)) × 1,049,093 as a 64-bit product, the home slot is (`p` xor (`p` >> 15)) masked with `T - 1`. Hashes that are close together or multiples of a power of two, as those of small records, tuples, integers and floats are, rarely share a home slot, and the probes a key takes vary little with the table's size. The factor, 2^20 + 2^9 + 2^2 + 1, has few bits set, which keeps the circuit small. The mixing is fixed, so it does not protect against keys chosen to collide ([adversarial keys](Collections#map-and-set)), and different keys with the same hash still share a home slot.
+- **Lookup.** The owner computes the key's hash and its home slot, and walks slots in steps of 1, 2, 3 and so on, wrapping. These steps visit every slot, since `T` is a power of two, and leave a crowded part of the index sooner than steps of 1 would. `Empty` ends the search: absent. `Tombstone` continues. An entry number whose cached hash equals the probe's hash is a candidate: the owner compares its stored key with the probe key, and stops on a match. The probe key is the first argument to the equality. The loop terminates because at least half the slots are `Empty`.
 - **Claim.** For a new key the owner remembers the first `Tombstone` it passed. The core appends the hash and `true` to its lists, writes the new entry number into the remembered tombstone or the final `Empty` slot, and advances `count` and the modification count. The owner appends the key and value to its lists in the same step, so entry numbers agree.
 - **Release.** The slot becomes `Tombstone`, the entry's `live` flag becomes false, `count` decreases, and the modification count advances. If the released entry is the last one, it and any dead entries before it are removed from the ends of all the dense lists at once, so stack-like use retains nothing.
 - **Compaction.** The core returns the old entry numbers of the live entries in order. The owner builds new key and value lists in that order; the core rebuilds `hashes`, `live`, and `index` by probing from each cached hash for the first `Empty` slot. No hash or equality function is called. It runs in a helper function that returns the new lists ([section 5.5](Stdlib-Design#55-resources)).

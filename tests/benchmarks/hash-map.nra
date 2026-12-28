@@ -1,8 +1,6 @@
 // sizes: 1000 2000
 // scaling: 2.4
-// Steps per element stay between about 220 and 290 from 500 to 8,000 entries;
-// they vary with how full the table is between doublings, which is why the
-// bound is above 2.
+// Steps per element stay between about 165 and 175 from 500 to 8,000 entries.
 // Inserts n int32 keys into a Map created with the universal key members,
 // looks each up, overwrites half, and deletes a quarter.
 import Std.Io.Console as console;

@@ -48,12 +48,12 @@ export let IntMap = module (
         };
 
         /// @brief Reports whether an entry exists for `key`.
-        export let contains_key = func(key: int) -> bool => find(key, spread(key.hash_code())) >= 0;
+        export let contains_key = func(key: int) -> bool => find(key, key.hash_code()) >= 0;
 
         /// @brief Returns the associated value as `Some`, or `None` when the key is absent.
         .NoDiscard
         export let get = func(key: int) -> V? {
-            last slot = find(key, spread(key.hash_code()));
+            last slot = find(key, key.hash_code());
             if (slot < 0) {
                 return optional.Optional<V>.None;
             }
@@ -62,13 +62,13 @@ export let IntMap = module (
 
         /// @brief Returns the associated value, or `fallback` when the key is absent.
         export let get_or = func(key: int, fallback: V) -> V {
-            last slot = find(key, spread(key.hash_code()));
+            last slot = find(key, key.hash_code());
             return if (slot < 0) fallback else stored_values[core.index[slot]];
         };
 
         /// @brief Returns the associated value. Traps with `no such element` when the key is absent.
         export let require = func(key: int) -> V {
-            last slot = find(key, spread(key.hash_code()));
+            last slot = find(key, key.hash_code());
             if (slot < 0) {
                 trap_with_message("no such element");
             }
@@ -77,7 +77,7 @@ export let IntMap = module (
 
         /// @brief Stores the value for `key`. Replacing an existing value preserves the key and iterator validity.
         export let set = func(key: int, value: V) {
-            last hash = spread(key.hash_code());
+            last hash = key.hash_code();
             last slot = find(key, hash);
             if (slot >= 0) {
                 stored_values[core.index[slot]] = value;
@@ -88,7 +88,7 @@ export let IntMap = module (
 
         /// @brief Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
         export let put = func(key: int, value: V) -> V? {
-            last hash = spread(key.hash_code());
+            last hash = key.hash_code();
             last slot = find(key, hash);
             if (slot >= 0) {
                 last entry = core.index[slot];
@@ -102,7 +102,7 @@ export let IntMap = module (
 
         /// @brief Removes the entry for `key`. Returns true if an entry was present.
         export let delete = func(key: int) -> bool {
-            last slot = find(key, spread(key.hash_code()));
+            last slot = find(key, key.hash_code());
             if (slot < 0) {
                 return false;
             }
@@ -112,7 +112,7 @@ export let IntMap = module (
 
         /// @brief Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
         export let remove = func(key: int) -> V? {
-            last slot = find(key, spread(key.hash_code()));
+            last slot = find(key, key.hash_code());
             if (slot < 0) {
                 return optional.Optional<V>.None;
             }
@@ -235,7 +235,7 @@ export let IntMap = module (
         /// @brief Returns the associated value, or calls `make` once, stores its result, and returns it when absent.
         /// @pre The factory leaves the map structure unchanged.
         export let get_or_put = func(key: int, make: func() -> V) -> V {
-            last hash = spread(key.hash_code());
+            last hash = key.hash_code();
             last slot = find(key, hash);
             if (slot >= 0) {
                 return stored_values[core.index[slot]];
@@ -252,7 +252,7 @@ export let IntMap = module (
         /// @brief Stores and returns `value` when the key is absent. Otherwise stores and returns `combine(old, value)`.
         /// @pre The combiner leaves the map structure unchanged.
         export let merge = func(key: int, value: V, combine: func(V, V) -> V) -> V {
-            last hash = spread(key.hash_code());
+            last hash = key.hash_code();
             last slot = find(key, hash);
             if (slot < 0) {
                 insert(key, value, hash, -slot - 1);
@@ -272,7 +272,7 @@ export let IntMap = module (
         /// @pre The callback leaves the map structure unchanged.
         /// @return The result of the callback.
         export let compute = func(key: int, f: func(int, V?) -> V?) -> V? {
-            last hash = spread(key.hash_code());
+            last hash = key.hash_code();
             last slot = find(key, hash);
             let current = optional.Optional<V>.None;
             if (slot >= 0) {
@@ -329,7 +329,7 @@ export let IntMap = module (
             }
             let entry = 0;
             while (entry < length) {
-                if (core.live[entry] && spread(stored_keys[entry].hash_code()) != core.hashes[entry]) {
+                if (core.live[entry] && stored_keys[entry].hash_code() != core.hashes[entry]) {
                     trap_with_message("invalid state: hash table cached hash");
                 }
                 entry += 1;
@@ -350,7 +350,7 @@ export let IntMap = module (
             let i = 0;
             while (i < count) {
                 let (key, value) = items[i];
-                last slot = find(key, spread(key.hash_code()));
+                last slot = find(key, key.hash_code());
                 if (slot < 0 || !(stored_values[core.index[slot]].equals(value))) {
                     return false;
                 }
@@ -400,10 +400,14 @@ export let IntMap = module (
         /// a new entry takes (the first Tombstone passed, else the Empty slot
         /// that ended the search).
         let find = func(key: int, hash: uint32) -> int {
-            last slots = core.index;
-            last cached = core.hashes;
-            last mask = core.mask;
-            let slot = (hash & (mask as uint32)) as int;
+            last hash_table = core;
+            last slots = hash_table.index;
+            last mask = slots.length - 1;
+            last cached = hash_table.hashes;
+            // The key's home slot, HashCore.home_slot, computed here to save a call.
+            last product = ((hash ^ (hash >> 16)) as uint64) * 1049093;
+            let slot = ((product ^ (product >> 15)) & (mask as uint64)) as int;
+            let distance = 1;
             let free = -1;
             loop {
                 last entry = slots[slot];
@@ -420,7 +424,8 @@ export let IntMap = module (
                 } else if (cached[entry] == hash && key == stored_keys[entry]) {
                     return slot;
                 }
-                slot = (slot + 1) & mask;
+                slot = (slot + distance) & mask;
+                distance += 1;
             }
             return -1;
         };
@@ -524,9 +529,6 @@ export let IntMap = module (
     /// Traps with `invalid argument: capacity` outside 0 through 2^29.
     export let with_capacity = func<V>(capacity: int) -> IntMap<V> =>
         new(Seal.Token, hash_core.with_capacity(capacity));
-
-    /// @brief Mixes the upper 16 hash bits into the lower 16 before the table masks them.
-    let spread = func(hash: uint32) -> uint32 => hash ^ (hash >> 16);
 
     /// @brief Copies entries from `old` at the indices in `order`.
     let reordered = func<T>(old: List<T>, order: List<int>) -> List<T> {

@@ -1,7 +1,7 @@
 import Std.Collections.Lists as lists;
 
 /// @brief The open-addressing core shared by every hash collection (Stdlib.md
-/// section 9.6). It knows spread hashes and entry numbers and never sees a
+/// section 9.6). It knows hashes and entry numbers and never sees a
 /// key: the owning collection keeps keys and values in its own dense lists,
 /// indexed by entry number, probes the index itself, and compares keys.
 ///
@@ -10,10 +10,14 @@ import Std.Collections.Lists as lists;
 /// in insertion order, each of length `used`. E, the entry capacity, is T/2.
 ///
 /// Owner protocol:
-/// - Lookup: start at home(hash) and walk `index` with `(slot + 1) & mask`.
-///   Empty ends the search and Tombstone continues it. An entry whose cached hash
-///   equals the probe hash is a candidate for the owner's key comparison
-///   (probe key first).
+/// - Lookup: start at home(hash) and walk `index` in steps of 1, 2, 3 and so
+///   on, wrapping at the end. After k steps the walk is k(k + 1)/2 slots from
+///   its start, and for k below a power of two T these distances all differ
+///   modulo T, so the walk reaches every slot of the table. Every search in
+///   this file and in the owners takes the same walk; the owners' `find`
+///   repeats it because a call for each probe would cost steps. Empty ends the search and Tombstone continues
+///   it. An entry whose cached hash equals the probe hash is a candidate for
+///   the owner's key comparison (probe key first).
 /// - Insertion: remember the first Tombstone passed, else the final Empty
 ///   slot. If is_full(), compact to grown_size() first and take
 ///   free_slot(hash) instead. claim(slot, hash) returns the new entry
@@ -49,7 +53,7 @@ export let HashCore = module (
     export let HashCore = class (
         /// @brief Power-of-two array of dense entry numbers, empty slots, and tombstones.
         export let index: List<int> = new;
-        /// @brief Spread hashes in insertion order.
+        /// @brief The entries' hashes in insertion order.
         export let hashes: List<uint32> = new;
         /// @brief False for a removed entry.
         export let live: List<bool> = new;
@@ -57,8 +61,6 @@ export let HashCore = module (
         export let count: int = 0;
         /// @brief Advanced by every structural change and every compaction.
         export let modifications: uint64 = 0;
-        /// @brief One less than the number of index slots, used to wrap probes.
-        export let mask: int = 7;
         /// @brief The number of index slots marked as tombstones.
         let tombstones: int = 0;
         /// @brief The index size restored by `clear()`.
@@ -68,25 +70,24 @@ export let HashCore = module (
         export let init = func(table_size: int) {
             initial_size = table_size;
             index = lists.filled<int>(table_size, Empty);
-            mask = table_size - 1;
         };
 
         /// @brief Returns the number of index slots.
         .Pure
-        export let table_size = func -> int => mask + 1;
+        export let table_size = func -> int => index.length;
 
         /// @brief The number of dense entries, live or dead.
         .Pure
         export let used = func -> int => hashes.length;
 
-        /// @brief Returns the first probe slot for the already spread hash.
+        /// @brief Returns the first probe slot for the hash.
         .Pure
-        export let home = func(hash: uint32) -> int => (hash & (mask as uint32)) as int;
+        export let home = func(hash: uint32) -> int => home_slot(hash, index.length - 1);
 
         /// @brief Rule 1: a new entry needs a compaction first.
         .Pure
         export let is_full = func -> bool {
-            last entries = (mask + 1) >> 1;
+            last entries = index.length >> 1;
             return hashes.length == entries || count + tombstones == entries;
         };
 
@@ -94,7 +95,7 @@ export let HashCore = module (
         /// of E is live. Traps with "invalid argument: capacity" above 2^30.
         .Pure
         export let grown_size = func -> int {
-            last size = mask + 1;
+            last size = index.length;
             if (count > (size >> 2)) {
                 if (size >= MaximumSize) {
                     trap_with_message("invalid argument: capacity");
@@ -108,9 +109,13 @@ export let HashCore = module (
         /// when the index has no tombstones.
         .Pure
         export let free_slot = func(hash: uint32) -> int {
-            let slot = (hash & (mask as uint32)) as int;
-            while (index[slot] != Empty) {
-                slot = (slot + 1) & mask;
+            last slots = index;
+            last mask = slots.length - 1;
+            let slot = home(hash);
+            let distance = 1;
+            while (slots[slot] != Empty) {
+                slot = (slot + distance) & mask;
+                distance += 1;
             }
             return slot;
         };
@@ -118,9 +123,12 @@ export let HashCore = module (
         /// @brief The slot that holds a live entry.
         .Pure
         export let slot_of = func(entry: int) -> int {
-            let slot = (hashes[entry] & (mask as uint32)) as int;
+            last mask = index.length - 1;
+            let slot = home(hashes[entry]);
+            let distance = 1;
             while (index[slot] != entry) {
-                slot = (slot + 1) & mask;
+                slot = (slot + distance) & mask;
+                distance += 1;
             }
             return slot;
         };
@@ -195,7 +203,6 @@ export let HashCore = module (
         /// @brief Rebuilds only the index when every dense entry is live.
         export let reindex = func(table_size: int) {
             index = filled_index(hashes, table_size);
-            mask = table_size - 1;
             tombstones = 0;
             modifications += 1;
         };
@@ -207,7 +214,6 @@ export let HashCore = module (
             live = new;
             count = 0;
             tombstones = 0;
-            mask = initial_size - 1;
             modifications += 1;
         };
 
@@ -217,8 +223,9 @@ export let HashCore = module (
         /// max(count, 7).
         .Pure
         export let validate = func {
-            last size = mask + 1;
-            if (size < MinimumSize || size > MaximumSize || (size & mask) != 0 || index.length != size) {
+            last size = index.length;
+            last mask = size - 1;
+            if (size < MinimumSize || size > MaximumSize || (size & mask) != 0) {
                 trap_with_message("invalid state: hash table size");
             }
             last length = hashes.length;
@@ -259,13 +266,15 @@ export let HashCore = module (
                     }
                     seen[value] = 1;
                     filled += 1;
-                    // Every slot from the home slot to this one is filled.
-                    let probe = (hashes[value] & (mask as uint32)) as int;
+                    // Every slot a lookup visits before this one is filled.
+                    let probe = home(hashes[value]);
+                    let distance = 1;
                     while (probe != slot) {
                         if (index[probe] == Empty) {
                             trap_with_message("invalid state: hash table probe chain");
                         }
-                        probe = (probe + 1) & mask;
+                        probe = (probe + distance) & mask;
+                        distance += 1;
                     }
                 }
                 slot += 1;
@@ -294,6 +303,17 @@ export let HashCore = module (
         return size;
     };
 
+    /// @brief Returns the first probe slot for the hash in a table with `mask` + 1 slots. Both
+    /// halves of the hash, a product and the product's higher bits are mixed into the low bits the
+    /// mask keeps, so hashes that are close together or multiples of a power of two rarely start
+    /// at one slot. The factor, 2^20 + 2^9 + 2^2 + 1, has few bits set, which keeps the circuit of
+    /// the product small. The mixing is fixed and gives no protection against chosen keys.
+    .Pure
+    let home_slot = func(hash: uint32, mask: int) -> int {
+        last product = ((hash ^ (hash >> 16)) as uint64) * 1049093;
+        return ((product ^ (product >> 15)) & (mask as uint64)) as int;
+    };
+
     /// @brief Creates an empty core at the minimum table size.
     .Pure
     export let create = func -> HashCore => new(MinimumSize);
@@ -315,16 +335,18 @@ export let HashCore = module (
         return result;
     };
 
-    /// @brief Reinserts every cached spread hash by linear probing into a fresh index.
-    let filled_index = func(spread_hashes: List<uint32>, size: int) -> List<int> {
+    /// @brief Reinserts every cached hash into a fresh index, with a lookup's probe steps.
+    let filled_index = func(entry_hashes: List<uint32>, size: int) -> List<int> {
         last slots = lists.filled<int>(size, Empty);
         last mask = size - 1;
-        last count = spread_hashes.length;
+        last count = entry_hashes.length;
         let entry = 0;
         while (entry < count) {
-            let slot = (spread_hashes[entry] & (mask as uint32)) as int;
-            while (slots[slot] != Empty) {
-                slot = (slot + 1) & mask;
+            let slot = home_slot(entry_hashes[entry], mask);
+            let distance = 1;
+            while (slots[slot] != -1) {
+                slot = (slot + distance) & mask;
+                distance += 1;
             }
             slots[slot] = entry;
             entry += 1;

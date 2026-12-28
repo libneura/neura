@@ -46,12 +46,12 @@ export let Set = module (
         };
 
         /// @brief Reports whether the set holds an element equal to the probe under its key operations.
-        export let contains = func(value: T) -> bool => find(value, spread(hash_of(value))) >= 0;
+        export let contains = func(value: T) -> bool => find(value, hash_of(value)) >= 0;
 
         /// @brief Adds the element and returns false for a duplicate. The set keeps
         /// the element it holds.
         export let add = func(value: T) -> bool {
-            last hash = spread(hash_of(value));
+            last hash = hash_of(value);
             last slot = find(value, hash);
             if (slot >= 0) {
                 return false;
@@ -72,7 +72,7 @@ export let Set = module (
 
         /// @brief Removes the matching element. Returns false when absent.
         export let remove = func(value: T) -> bool {
-            last slot = find(value, spread(hash_of(value)));
+            last slot = find(value, hash_of(value));
             if (slot < 0) {
                 return false;
             }
@@ -185,7 +185,7 @@ export let Set = module (
             }
             let entry = 0;
             while (entry < length) {
-                if (core.live[entry] && spread(hash_of(elements[entry])) != core.hashes[entry]) {
+                if (core.live[entry] && hash_of(elements[entry]) != core.hashes[entry]) {
                     trap_with_message("invalid state: hash table cached hash");
                 }
                 entry += 1;
@@ -290,10 +290,14 @@ export let Set = module (
         /// @brief Returns the slot holding the element when present. Otherwise returns -1 minus the
         /// slot a new entry takes.
         let find = func(value: T, hash: uint32) -> int {
-            last slots = core.index;
-            last cached = core.hashes;
-            last mask = core.mask;
-            let slot = (hash & (mask as uint32)) as int;
+            last hash_table = core;
+            last slots = hash_table.index;
+            last mask = slots.length - 1;
+            last cached = hash_table.hashes;
+            // The key's home slot, HashCore.home_slot, computed here to save a call.
+            last product = ((hash ^ (hash >> 16)) as uint64) * 1049093;
+            let slot = ((product ^ (product >> 15)) & (mask as uint64)) as int;
+            let distance = 1;
             let free = -1;
             loop {
                 last entry = slots[slot];
@@ -310,7 +314,8 @@ export let Set = module (
                 } else if (cached[entry] == hash && same(value, elements[entry])) {
                     return slot;
                 }
-                slot = (slot + 1) & mask;
+                slot = (slot + distance) & mask;
+                distance += 1;
             }
             return -1;
         };
@@ -430,9 +435,6 @@ export let Set = module (
     let universal_same = func<T> -> func(T, T) -> bool {
         return func(a: T, b: T) -> bool => a.equals(b);
     };
-
-    /// @brief Mixes the upper 16 hash bits into the lower 16 before the table masks them.
-    let spread = func(hash: uint32) -> uint32 => hash ^ (hash >> 16);
 
     /// @brief Copies entries from `old` at the indices in `order`.
     let reordered = func<T>(old: List<T>, order: List<int>) -> List<T> {

@@ -140,6 +140,104 @@ let HashCoreTests = module (
         test.assert_equal_int32(53, set.size());
     };
 
+    // The probe walk of every hash collection: from any slot of a table
+    // whose size is a power of two, steps of 1, 2, 3 and so on visit each
+    // slot once in as many probes as there are slots. So a search ends
+    // whichever single slot is Empty.
+    export let test_walk_reaches_every_slot = func() -> void {
+        for (let size in [1, 2, 4, 8, 16, 32, 64, 128, 256]) {
+            for (let home in 0 .. size) {
+                last seen: List<bool> = new;
+                for (let _ in 0 .. size) {
+                    seen.append(false);
+                }
+                let slot = home;
+                let distance = 1;
+                for (let _ in 0 .. size) {
+                    test.assert(!seen[slot]);
+                    seen[slot] = true;
+                    slot = (slot + distance) & (size - 1);
+                    distance += 1;
+                }
+            }
+        }
+    };
+
+    // Tables as full as entries and tombstones may make them: half of the
+    // slots. Absent keys with every kind of hash are still reported absent,
+    // and the next insertion compacts.
+    export let test_walk_in_the_fullest_table = func() -> void {
+        for (let capacity in [4, 8, 16, 32]) {
+            for (let removed in 0 .. capacity / 2) {
+                last set = hash_set.with_capacity<int>(capacity);
+                for (let i in 0 .. capacity) {
+                    test.assert(set.add(i * 5));
+                }
+                // From the last entry down, which leaves tombstones and no
+                // dead entries.
+                for (let i in 0 .. removed) {
+                    test.assert(set.remove((capacity - 1 - i) * 5));
+                }
+                set.validate();
+                for (let i in 0 .. 200) {
+                    last held = i % 5 == 0 && i / 5 < capacity - removed;
+                    test.assert_equal_bool(held, set.contains(i));
+                }
+                test.assert(set.add(1));
+                set.validate();
+                test.assert_equal_int32(capacity - removed + 1, set.size());
+            }
+        }
+    };
+
+    const Point = record (x: int, y: int);
+
+    // Adds the keys of 0 to n - 1, removes every third, adds half of those
+    // again, and checks every lookup and the order against the numbers.
+    let check_keys = func<K>(n: int, key: func(int) -> K) {
+        last map = hash_map.create<K, int>();
+        for (let i = 0; i < n; i++) {
+            map.set(key(i), i);
+        }
+        map.validate();
+        for (let i = 0; i < n; i += 3) {
+            test.assert(map.delete(key(i)));
+        }
+        map.validate();
+        for (let i = 0; i < n; i += 6) {
+            map.set(key(i), i);
+        }
+        map.validate();
+        last expected: List<int> = new;
+        for (let i = 0; i < n; i++) {
+            if (i % 3 != 0) {
+                expected.append(i);
+            }
+        }
+        for (let i = 0; i < n; i += 6) {
+            expected.append(i);
+        }
+        test.assert(expected.equals(map.values()));
+        for (let i = 0; i < 2 * n; i++) {
+            last held = i < n && (i % 3 != 0 || i % 6 == 0);
+            test.assert_equal_int32(if (held) i else -1, map.get_or(key(i), -1));
+        }
+    };
+
+    // Keys whose hashes follow a regular pattern, at sizes on both sides of
+    // a growth.
+    export let test_regular_keys = func() -> void {
+        for (let n in [1, 4, 5, 64, 65, 300]) {
+            check_keys<Point>(n, func(i: int) -> Point => Point(i / 20 - 7, i % 20 - 10));
+            check_keys<(int, int)>(n, func(i: int) -> (int, int) => (i / 20, i % 20));
+            check_keys<int>(n, func(i: int) -> int => i - 150);
+            check_keys<int>(n, func(i: int) -> int => i * 1048576);
+            check_keys<int>(n, func(i: int) -> int => i * 6765);
+            check_keys<float64>(n, func(i: int) -> float64 => i as float64 / 2.0);
+            check_keys<string>(n, func(i: int) -> string => "item-" + i.to_string());
+        }
+    };
+
     // with_capacity sizes the table for the given entries; the bounds are
     // 0 and 2^29 (the traps are separate programs).
     export let test_with_capacity = func() -> void {

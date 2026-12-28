@@ -1704,8 +1704,9 @@ NEURA_TEST(tier3, a_mask_that_drops_nothing_gives_the_registers_of_the_narrower_
 }
 
 NEURA_TEST(tier3, a_signed_difference_used_as_an_index_needs_both_bounds) {
-    enum Form { Direct, Incremented, Half, NegativeIndex, UnsignedLimit, WideLimit, ExtraStep, NegativeDivisor };
-    for (const auto form : {Direct, Incremented, Half, NegativeIndex, UnsignedLimit, WideLimit, ExtraStep, NegativeDivisor}) {
+    enum Form { Direct, Incremented, Half, NegativeIndex, UnsignedLimit, WideLimit, ExtraStep, NegativeDivisor, OtherIndex, Inclusive };
+    for (const auto form : {Direct, Incremented, Half, NegativeIndex, UnsignedLimit, WideLimit, ExtraStep, NegativeDivisor,
+                            OtherIndex, Inclusive}) {
         Ir ir(2, 8);
         const auto head = ir.block(1);
         const auto yes = ir.block(2);
@@ -1718,8 +1719,10 @@ NEURA_TEST(tier3, a_signed_difference_used_as_an_index_needs_both_bounds) {
             bound = ir.lift(head, Opcode::AddWrapping, true, last, ir.konst(head, form == ExtraStep ? 2 : 1, 2));
         if (form == Half || form == NegativeDivisor)
             bound = ir.lift(head, Opcode::Divide, true, bound, ir.konst(head, form == Half ? 2 : 254));
-        const auto test = ir.lift(head, Opcode::Greater, form != UnsignedLimit, bound, i, false, t3::none,
-                                  form == WideLimit ? 16 : 8);
+        const auto compared = form == OtherIndex ? masked(ir, head, entry.slot[0], 63) : i;
+        const auto test = form == Inclusive ? ir.lift(head, Opcode::LessEqual, true, i, bound, false, t3::none, 8)
+                                            : ir.lift(head, Opcode::Greater, form != UnsignedLimit, bound, compared, false,
+                                                      t3::none, form == WideLimit ? 16 : 8);
         ir.branch(head, test, yes, no);
         const auto check_edge = [&](std::uint32_t block, std::uint32_t origin) {
             const auto state = ir.state(origin, entry.counter);
@@ -1884,6 +1887,50 @@ NEURA_TEST(tier3, a_compound_condition_only_bounds_both_operands_on_the_decisive
         const auto [underflow, overflow] = either ? taken : other;
         check(!ir.checked(low) && !ir.checked(high), "both bounds hold for 48 through 57");
         check(ir.checked(underflow) && ir.checked(overflow), "the other arm admits both 0 and 255");
+    }
+}
+
+// Two values, whose bounds do not contradict each other on the other edge.
+NEURA_TEST(tier3, a_compound_condition_on_two_values_bounds_them_on_the_decisive_edge_only) {
+    for (const bool either : {false, true}) {
+        const std::string label = either ? "x < 48 || y < 48" : "x >= 48 && y >= 48";
+        Ir ir(2);
+        const auto head = ir.block(1);
+        const auto yes = ir.block(2);
+        const auto no = ir.block(3);
+        const auto entry = ir.entry(1, head);
+        const auto x = masked(ir, head, entry.slot[0], 255);
+        const auto y = masked(ir, head, entry.slot[1], 255);
+        const auto compare = either ? Opcode::Less : Opcode::GreaterEqual;
+        const auto left = ir.lift(head, compare, false, x, ir.konst(head, 48));
+        const auto right = ir.lift(head, compare, false, y, ir.konst(head, 48));
+        const auto test = ir.lift(head, either ? Opcode::Or : Opcode::And, false, left, right, false, t3::none, 1);
+        ir.branch(head, test, yes, no);
+        struct Operations {
+            std::uint32_t sub, add;
+        };
+        const auto operations = [&](std::uint32_t block, std::uint32_t image) {
+            const auto state = ir.state(image, entry.counter);
+            std::vector<Operations> made;
+            for (const auto value : {x, y}) {
+                made.push_back({ir.lift(block, Opcode::Subtract, false, value, ir.konst(block, 48), true, state, 8),
+                                ir.lift(block, Opcode::Add, false, value, ir.konst(block, 208), true, state, 8)});
+            }
+            ir.deopt(block, entry.counter, state);
+            return made;
+        };
+        const auto taken = operations(yes, 2);
+        const auto other = operations(no, 3);
+        ir.finish();
+        ir.expect_valid(label + " before");
+        run_elimination(ir);
+        for (const auto& [sub, add] : either ? other : taken) {
+            check(!ir.checked(sub), label + ": both values are at least 48 on the decisive edge");
+            check(ir.checked(add), label + ": and may be 255 there");
+        }
+        for (const auto& [sub, add] : either ? taken : other) {
+            check(ir.checked(sub) && ir.checked(add), label + ": either value may be the small one on the other edge");
+        }
     }
 }
 
@@ -5641,6 +5688,7 @@ NEURA_TEST(tier3, only_the_in_range_edge_reuses_a_checked_or_wrapping_unsigned_d
             const auto wrapping = ir.lift(body, Opcode::SubtractWrapping, false, x, ir.konst(body, 48, 6));
             const auto other = ir.lift(body, Opcode::Subtract, false, x, ir.konst(body, 49), true, ir.state(4, c));
             const auto signed_sub = ir.lift(body, Opcode::Subtract, true, x, low, true, ir.state(4, c));
+            const auto second = ir.lift(body, Opcode::Subtract, false, entry.slot[1], low, true, ir.state(4, c));
             const auto exit = ir.state(4, c, {{0, difference}, {1, wrapping}});
             ir.deopt(body, c, exit);
             ir.finish();
@@ -5651,6 +5699,7 @@ NEURA_TEST(tier3, only_the_in_range_edge_reuses_a_checked_or_wrapping_unsigned_d
             check_equal(ir.block_of(wrapping) == t3::none, !join, "the same path after range analysis");
             check(ir.block_of(miss) == outside && ir.block_of(other) == body && ir.block_of(signed_sub) == body,
                   "the other edge, lower bound and signedness retain the check");
+            check(ir.block_of(second) == body && ir.checked(second), "and so does the difference of another value");
             const auto saved = ir.f.states[exit].slots[0].value;
             check(saved == (join ? difference : ir.f.insts[test].operands[0]), "the exit sees the same value");
             check(ir.f.states[exit].slots[1].value == (join ? wrapping : saved), "the wrapping result at the exit");

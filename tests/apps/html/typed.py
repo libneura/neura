@@ -205,9 +205,9 @@ let App = module:program.Entry (
 );
 """, encoding="utf-8")
     dump = neura(root, "emit-ir", "--no-optimize", "ordered.nra")
-    methods = dict(re.findall(r'(%\d+) function "(append_child|append_item|watch)"', dump))
+    methods = dict(re.findall(r'(%\d+) function "(add_child|finish_children|append_child|append_item|watch)"', dump))
     calls = [methods[name] for name in re.findall(r'call (%\d+) .*ordered\.nra"', dump) if name in methods]
-    if calls != ["append_child", "append_item", "watch", "append_item"]:
+    if calls != ["add_child", "finish_children", "append_item", "watch", "append_item"]:
         raise AssertionError(f"expected only the single unwatched view to bypass its builder, got {calls}")
     neura(root, "build", "ordered.nra", "-o", "ordered.nvr")
     neura(root, "run", "--tier=0", "ordered.nvr")

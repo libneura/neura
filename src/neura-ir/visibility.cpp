@@ -298,6 +298,7 @@ private:
             if (node.op == IrOp::Reference && symbol(target).kind == SymbolKind::Module) return true;
             static constexpr std::string_view functions[]{"begin", "put", "finish", "stylesheet", "style_module",
                                                           "begin_order", "append_item", "append_child", "finish_items",
+                                                          "begin_keys", "begin_views", "add_child", "finish_children",
                                                           "watch", "mount_component", "mount_keyed", "argument_key",
                                                           "no_sources", "source_key",
                                                           "read_value",

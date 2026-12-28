@@ -75,7 +75,8 @@
  * Neura wrapper returns as an Err value of Std.Core.Result, with the offset
  * the kernel stores through its `error_offset` parameter. A NEURA_TRAP_*
  * status is a failure that the wrapper turns into the trap whose message
- * neura_kernel_status_message returns. neura_kernel_status_error_kind names
+ * neura_kernel_status_message returns; a kernel returns one before it has
+ * written to any neura_mut_T, which can be a list's own storage. neura_kernel_status_error_kind names
  * the Error variant (and for Parse the ParseErrorKind) of an ERR status.
  *
  * Work budget. A kernel whose work is not bounded by its declared charge

@@ -26,7 +26,10 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <numeric>
+#include <optional>
+#include <set>
 
 #if defined(__linux__)
 #include <sys/wait.h>
@@ -1052,6 +1055,102 @@ NEURA_TEST(tier3, entry_zero_is_refused_where_a_slot_but_a_parameter_is_initiali
     if (std::getenv("NEURA_TIER_EAGER") == nullptr) {
         check(statistics.native.refused > 0, "entry 0 was refused in a frame with an initialized temporary");
     }
+}
+
+// The initialized flags that can reach each block of a function, one set of
+// written slots for each way they differ, by the plainest iteration: every
+// set goes through every exit again until nothing new arrives. None when more
+// than the compiler's bound (Builder::analyse_flags) reach one block.
+static std::optional<std::vector<std::set<std::set<std::uint32_t>>>> reaching_flags(const nvr::Image& image,
+                                                                                     const nvr::Function& function) {
+    using Kind = nvr::ExitKind;
+    std::vector<std::set<std::set<std::uint32_t>>> reaching(function.blocks.size());
+    std::set<std::uint32_t> parameters;
+    for (std::uint32_t slot = 0; slot < function.parameter_count; ++slot) parameters.insert(slot);
+    reaching.at(0).insert(parameters);
+    for (bool more = true; more;) {
+        more = false;
+        for (std::size_t b = 0; b < function.blocks.size(); ++b) {
+            const auto arrived = reaching[b];
+            for (const auto& exit : function.blocks[b].exits) {
+                if (exit.kind == Kind::Return || exit.kind == Kind::Trap || exit.kind == Kind::MessageTrap) continue;
+                for (auto flags : arrived) {
+                    for (const auto& assignment : exit.assignments) flags.insert(assignment.slot);
+                    if ((exit.kind == Kind::Call || exit.kind == Kind::State) && exit.result_slot != nvr::absent) {
+                        const auto more_results = exit.kind == Kind::Call ? image.functions[exit.target].more_results.size() : 0;
+                        for (std::uint32_t word = 0; word <= more_results; ++word) flags.insert(exit.result_slot + word);
+                    }
+                    more |= reaching.at(exit.resume).insert(flags).second;
+                    if (exit.kind == Kind::Host) more |= reaching.at(exit.error_resume).insert(flags).second;
+                }
+            }
+            if (std::ranges::any_of(reaching, [](const auto& sets) { return sets.size() > 256; })) return std::nullopt;
+        }
+    }
+    return reaching;
+}
+
+// The entry flags of function programs are what reaches the entry: no fact is
+// claimed that a path breaks, and no flag that is one value on every path is
+// left unknown, behind the failure exit of a host call too.
+NEURA_TEST(tier3, entry_flags_are_those_that_reach_the_entry) {
+    std::size_t known = 0;
+    std::size_t shared = 0;
+    std::size_t behind_failures = 0;
+    for (const auto* name : {"program-calls", "program-helpers", "dead-flags", "entry-flags"}) {
+        const auto image = build_program({tier_program(environment, name)});
+        nvm::TierCache cache(image, machine_options());
+        for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+            const auto& function = image.functions[f];
+            const auto resolved = cache.program(f, std::uint64_t{1} << 40);
+            if (!resolved.region) continue;
+            const auto reaching = reaching_flags(image, function);
+            if (!reaching) continue;
+            // Slots a host or scheduler exit writes: its result, its error
+            // and its assignments depend on how it ends.
+            std::set<std::uint32_t> odd;
+            std::set<std::uint32_t> failures;
+            std::set<std::uint32_t> successes;
+            for (const auto& block : function.blocks) {
+                for (const auto& exit : block.exits) {
+                    if (exit.kind == nvr::ExitKind::Host) failures.insert(exit.error_resume);
+                    successes.insert(exit.resume);
+                    if (exit.kind != nvr::ExitKind::Host && exit.kind != nvr::ExitKind::Scheduler) continue;
+                    odd.insert({exit.result_slot, exit.error_slot});
+                    for (const auto& assignment : exit.assignments) odd.insert(assignment.slot);
+                }
+            }
+            for (const auto& entry : resolved.region->entries) {
+                const auto& sets = reaching->at(entry.block);
+                if (sets.empty()) continue;
+                const auto where = std::string(name) + ": function " + std::to_string(f) + " block " +
+                                   std::to_string(entry.block) + " slot ";
+                behind_failures += failures.contains(entry.block) && !successes.contains(entry.block) ? 1 : 0;
+                std::map<std::uint32_t, std::uint32_t> first;
+                for (std::uint32_t slot = 0; slot < entry.flags.size(); ++slot) {
+                    const auto fact = entry.flags[slot];
+                    const auto set = std::ranges::count_if(sets, [&](const auto& flags) { return flags.contains(slot); });
+                    const bool constant = set == 0 || static_cast<std::size_t>(set) == sets.size();
+                    if (odd.contains(slot)) {
+                        check(fact == nvm::tier2::Region::flag_unknown, where + std::to_string(slot) + ": no fact");
+                    } else if (constant) {
+                        check_equal(fact, set == 0 ? 0U : 1U, where + std::to_string(slot));
+                        ++known;
+                    } else {
+                        check(fact > 1 && fact != nvm::tier2::Region::flag_unknown, where + std::to_string(slot) + ": varies");
+                        const auto [with, added] = first.try_emplace(fact, slot);
+                        shared += added ? 0 : 1;
+                        check(std::ranges::all_of(sets, [&](const auto& flags) {
+                            return flags.contains(slot) == flags.contains(with->second);
+                        }), where + std::to_string(slot) + " has the flag of slot " + std::to_string(with->second));
+                    }
+                }
+            }
+        }
+    }
+    check(known > 100 && shared > 0 && behind_failures > 0,
+          "known " + std::to_string(known) + ", shared " + std::to_string(shared) + ", behind failures " +
+              std::to_string(behind_failures));
 }
 
 // Two temporaries of a loop have equal flags at its head on every path. One

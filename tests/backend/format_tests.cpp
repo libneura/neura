@@ -1889,11 +1889,15 @@ NEURA_TEST(format, graph_validation) {
         graph.nodes[0].edges[1].source = graph.input_lanes;
     }, "does not refer to an earlier wire");
     // A graph is reported in the order of the rules, wherever in the image the
-    // loader noticed it: after the globals, before the functions.
+    // loader noticed it: after the globals, before the imports and functions.
     mutate_logic([](nvr::Image& i) {
         i.graphs[1].outputs[0] = 3;
         i.globals.push_back({4000, nvr::absent});
     }, "global");
+    mutate_logic([](nvr::Image& i) {
+        i.graphs[1].outputs[0] = 3;
+        i.imports.emplace_back().success_type = 4000;
+    }, "output wire 3 is out of range");
     mutate_logic([](nvr::Image& i) {
         i.graphs[1].outputs[0] = 3;
         i.functions[0].blocks.clear();
@@ -1920,6 +1924,13 @@ NEURA_TEST(format, copies_of_loaded_graphs_outlive_the_image) {
     {
         const auto loaded = nvr::load(bytes);
         check(loaded == model, "the image loads as it was written");
+        const auto* storage = loaded.graph_storage.resource.get();
+        check(storage != nullptr && std::ranges::all_of(loaded.graphs, [&](const auto& each) {
+            return each.nodes.get_allocator().resource() == storage &&
+                   std::ranges::all_of(each.nodes, [&](const auto& node) {
+                       return node.edges.get_allocator().resource() == storage;
+                   });
+        }), "its lists lie in its storage");
         copy = loaded;
         graph = loaded.graphs.back();
         moved = nvr::load(bytes);

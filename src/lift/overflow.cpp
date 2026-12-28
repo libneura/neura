@@ -1462,6 +1462,12 @@ private:
         const auto work_before = work_;
         std::uint64_t spent = 0;
         const auto keep = [&](std::optional<Interval> result) {
+            // Without room for the key the analysis pays for this one each
+            // time, so the table would only grow.
+            if (kept_words_ + key.size() > max_enumerated_words) {
+                unkept_ = true;
+                return result;
+            }
             const auto index = kept != memo_.none
                                    ? kept
                                    : memo_.add(key, hash, {result, work_before - work_, spent, 0, 0,
@@ -1638,7 +1644,7 @@ private:
         const auto sum = first_round_sum(top, budget);
         // A sum left unfinished by an overflow is not kept: how far it got
         // depends on what the analysis had enumerated.
-        if (unkept_ || !sum || kept != round_memo_.none) {
+        if (unkept_ || !sum || kept != round_memo_.none || round_memo_.words() + key.size() > max_enumerated_words) {
             if (kept != round_memo_.none && !unkept_) round_memo_[kept].analysis = analysis_;
             rounds_enumerations_.resize(first);
             return sum;

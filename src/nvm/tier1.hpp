@@ -7,6 +7,7 @@
 #include "nvr/format.hpp"
 #include "nvr/image.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <bit>
@@ -485,6 +486,18 @@ public:
     // function's blocks get regions. Settled and pending as for region().
     // Only when TierOptions::programs is set.
     RegionResolution program(std::uint32_t function, std::uint64_t arrivals);
+    // The program of a function that has not run often enough for one, for a
+    // caller that is compiled now (`form_open`), and whether it can have one:
+    // each of its blocks is proved or has a hint, so that the program is
+    // whole, and there are at most `max_open_blocks`. The answer is the
+    // number of graph nodes still to be proved for it. Tried once. The
+    // function stays open until its own code is compiled: callers that kept
+    // a call of it are compiled again then, as they are when a function
+    // settles by running, which takes fewer calls. One that stops running
+    // before that keeps its calls.
+    static constexpr std::size_t max_open_blocks = 32;
+    std::optional<std::uint64_t> can_form_open(std::uint32_t function);
+    const tier2::Region* form_open(std::uint32_t function);
     bool programs() const { return options_.programs == TierOptions::Programs::On; }
     // The program of `function` once it will not be formed again; null
     // before that, and for a function that has none. Takes no lock.
@@ -691,12 +704,39 @@ private:
         // Deferred proofs: settled_proofs_ of the function when this
         // program was formed.
         std::uint64_t formed_after = 0;
+        // Formed by form_open, and the function's own code was not compiled
+        // since; and whether form_open was tried.
+        bool open = false;
+        bool open_tried = false;
+        // The functions whose own code has this one inlined, while it is open.
+        std::vector<std::uint32_t> inlined_in;
     };
     // Whether a run enters `function` only from calls that it makes a fixed
     // number of times: outside loops, in the image's entry function or in
     // another such function. Under the mutex.
     bool called_outside_loops(std::uint32_t function);
     std::vector<std::uint8_t> called_outside_loops_;
+    RegionResolution program(std::uint32_t function, std::uint64_t arrivals, bool open);
+    // The programs that wait for `function`, or for a callee of it, and now
+    // have all they wait for.
+    // Under the mutex.
+    using WaitingCallers = std::vector<std::pair<const tier2::Region*, tier3::Variant>>;
+    WaitingCallers waiting_callers(std::uint32_t function) const;
+    // Whether the program of `callee` is settled for a call in the body of
+    // `within`, in code of `root`: the callee ran often enough, or the own
+    // code of `within` has it inlined, so that it may never run by itself.
+    // (A call that `root` itself keeps does run it.) Under the mutex.
+    bool settled_for(std::uint32_t callee, std::uint32_t within, std::uint32_t root) const {
+        const auto& found = programs_[callee];
+        return found.state == RegionEntry::State::Settled &&
+               (!found.open || (within != root && std::find(found.inlined_in.begin(), found.inlined_in.end(), within) !=
+                                                      found.inlined_in.end()));
+    }
+    bool nothing_to_wait_for(const std::vector<std::pair<std::uint32_t, std::uint32_t>>& pending, std::uint32_t root) const {
+        return !pending.empty() && std::all_of(pending.begin(), pending.end(), [&](const auto& call) {
+            return settled_for(call.first, call.second, root);
+        });
+    }
     std::vector<RegionEntry> regions_;
     std::unique_ptr<std::atomic<const tier2::Region*>[]> fast_regions_;
     // Function programs, by function, and the next program number.
@@ -754,6 +794,10 @@ private:
     const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant,
                                          std::span<const tier3::LoopSite> checked_loops,
                                          std::unique_ptr<tier3::Program>* replacement);
+    // One build of it, which adds the programs to compile again after it.
+    const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant,
+                                         std::span<const tier3::LoopSite> checked_loops,
+                                         std::unique_ptr<tier3::Program>* replacement, WaitingCallers& waiting);
     // The speculation records of each program's dispatch tables, by program
     // number, made when the program is published (with tier 3 on).
     std::unique_ptr<std::atomic<tier3::DispatchRecord*>[]> dispatch_records_;

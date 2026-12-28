@@ -2059,6 +2059,19 @@ private:
         }
         case Op::TextRun: {
             // Uses: the index, the end, the list, the text, and K.
+            if (in.count == 1) {
+                step.kind = Kind::SumRun;
+                step.index = in.aux;
+                step.imm = in.imm;
+                auto& inst = emit(std::move(step));
+                use(inst, 2);
+                use(inst, 3);
+                inst.uses.push_back(reg(value(f_.extras[in.extra])));
+                if (in.operands[1] != t3::none) use(inst, 1);
+                def(inst);
+                inst.temps_gpr = 1;
+                return;
+            }
             step.kind = Kind::TextRun;
             step.index = in.aux;
             step.imm = in.imm;
@@ -2084,6 +2097,15 @@ private:
             return;
         }
         case Op::RunCounter: return;
+        case Op::TextSum: {
+            step.kind = Kind::TextSum;
+            step.imm = in.imm;
+            auto& inst = emit(std::move(step));
+            for (unsigned k = 0; k < 4; ++k) use(inst, k);
+            def(inst);
+            inst.temps_gpr = 3;
+            return;
+        }
         case Op::RunByte: {
             step.kind = Kind::RunByte;
             step.imm = in.imm;

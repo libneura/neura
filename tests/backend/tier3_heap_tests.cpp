@@ -894,6 +894,122 @@ NEURA_TEST(tier3, copy_loops_stop_where_the_reference_does_at_every_limit) {
     });
 }
 
+// --- Sums of a text's bytes -----------------------------------------------------------------
+
+// tests/backend/tier3/text-sums.nra: sums over every length and start, with
+// factors and masks at both ends of what fits, everything a turn computes read
+// after the loop, sums that start outside the mask, loops that trap in a turn,
+// and loops that are no sums. The results are tier 0's, and exactly the loops
+// that only sum have a TextRun.
+NEURA_TEST(tier3, sums_of_a_texts_bytes_are_those_of_the_reference) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "text-sums.nra"});
+    const std::vector<std::vector<std::string>> cases{
+        {"lengths", "60"},  {"others", "40"},   {"outside", "3"},  {"overflow", "3"}, {"wide-overflow", "3"}, {"narrowed", "1"},
+        {"narrowed", "2"},  {"narrowed", "3"},  {"narrowed", "4"},  {"narrowed", "5"},  {"beyond", "0"},   {"beyond", "3"},   {"before", "2"},        {"long", "50"}};
+    in_each_mode([&] {
+        const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
+        nvm::TierCache cache(image, heap_options());
+        for (const auto& arguments : cases) {
+            const auto reference = same_as_tier_0(image, cache, mode + ": " + arguments[0] + " " + arguments[1], arguments);
+            const bool traps = arguments[0] != "lengths" && arguments[0] != "others" && arguments[0] != "outside" &&
+                               arguments[0] != "long";
+            check_equal(reference.result.completed, !traps, mode + ": " + arguments[0] + ": completed");
+        }
+        for (const auto& [reason, count] : cache.statistics().jit_failures) {
+            check(false, mode + ": " + std::to_string(count) + " programs without machine code: " + reason);
+        }
+        if (nvm::tier_ceiling() < 2 || !cache.statistics().native.entered) return;
+        for (const auto* ir : native_functions(image, cache)) {
+            for (const auto& violation : t3::verify(image, *ir)) check(false, mode + ": " + violation);
+        }
+        const auto found = copying_functions(image, cache);
+        for (const auto* name : {"checksum", "parts", "widest", "unsigned", "narrow", "large_factor"}) {
+            check(found.contains(name), mode + ": the loop of " + name + " is a sum");
+        }
+        for (const auto* name : {"too_wide", "holes_in_mask", "remainders", "mixed", "two_sums", "other_length", "by_twos",
+                                 "one_ahead", "counted", "index_narrowed", "sum_narrowed",
+                                 "overwritten", "sum_narrowed_after", "all_but_one"}) {
+            check(!found.contains(name), mode + ": the loop of " + name + " is no sum");
+        }
+    });
+}
+
+NEURA_TEST(tier3, sums_of_a_texts_bytes_stop_where_the_reference_does_at_every_limit) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "text-sums.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        for (const auto& arguments : std::vector<std::vector<std::string>>{
+                 {"lengths", "1"}, {"outside", "-15"}, {"overflow", "0"}, {"narrowed", "5"}, {"beyond", "3"}, {"before", "2"}}) {
+            for (int warm = 0; warm < 3; ++warm) same_as_tier_0(image, cache, arguments[0], arguments);
+            const auto reference = run_captured(image, heap_limits(0), std::nullopt, arguments);
+            for (std::uint64_t limit = 1; limit <= reference.result.steps + 1; ++limit) {
+                same_as_tier_0(image, cache, arguments[0] + " at step limit " + std::to_string(limit), arguments,
+                               [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+            }
+        }
+    });
+}
+
+// A request reads its clock at least every clock_interval steps: a sum longer
+// than that makes the turns that fit, not none, and ends as tier 0's does.
+NEURA_TEST(tier3, sums_of_a_texts_bytes_go_on_between_the_clock_reads_of_a_request) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "text-sums.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        const std::atomic<bool> cancelled{false};
+        const std::vector<std::string> arguments{"long", "120"};
+        const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        for (int i = 0; i < 3; ++i) {
+            same_as_tier_0(image, cache, "a request", arguments, [&](nvm::RunLimits& limits) {
+                limits.request_cancelled = &cancelled;
+                limits.request_deadline = now + 600'000'000'000;
+            });
+        }
+    });
+}
+
+// The bulk sum of the executor against its definition, at every length and
+// alignment up to a few words, with the largest bytes, factors and masks.
+NEURA_TEST(tier3, the_bulk_sum_of_bytes_is_the_sum_one_at_a_time) {
+    std::vector<std::uint8_t> bytes(80);
+    std::uint64_t state = 1;
+    const auto random = [&] {
+        state = state * 6364136223846793005U + 1442695040888963407U;
+        return state ^ (state >> 29);
+    };
+    for (const std::uint64_t factor : {1U, 2U, 31U, 255U, 256U, 257U, 65599U, 0x7FFFFFFFU}) {
+        for (unsigned bits = 1; bits <= 63; ++bits) {
+            const auto mask = (std::uint64_t{1} << bits) - 1;
+            if (mask > (~std::uint64_t{0} - 255) / factor) break;
+            for (const bool full : {true, false}) {
+                for (auto& byte : bytes) byte = full ? 255 : static_cast<std::uint8_t>(random());
+                for (std::size_t at = 0; at < 3; ++at) {
+                    for (std::uint64_t n = 1; n <= 40; ++n) {
+                        const auto start = full ? mask : random() & mask;
+                        std::uint64_t h = start, before = 0, product = 0, total = 0;
+                        for (std::uint64_t i = 0; i < n; ++i) {
+                            before = h;
+                            product = h * factor;
+                            total = product + bytes[at + i];
+                            h = total & mask;
+                        }
+                        const auto part = [&](t3::SumPart which) {
+                            return t3::text_sum(bytes.data() + at, n, start,
+                                                t3::sum_spec(static_cast<std::uint32_t>(factor), bits, which));
+                        };
+                        const auto label = "factor " + std::to_string(factor) + ", " + std::to_string(bits) + " bits, " +
+                                           std::to_string(n) + " bytes";
+                        check_equal(part(t3::SumPart::Sum), h, label);
+                        check_equal(part(t3::SumPart::Before), before, label + ": before the last");
+                        check_equal(part(t3::SumPart::Product), product, label + ": the last product");
+                        check_equal(part(t3::SumPart::Total), total, label + ": the last total");
+                    }
+                }
+            }
+        }
+    }
+}
+
 // --- Copy loops over a text constant --------------------------------------------------------
 
 // The text constants that the native programs of `image` append without
@@ -1451,6 +1567,54 @@ NEURA_TEST(tier3, the_verifier_rejects_a_copy_loop_that_is_not_one) {
         break;
     }
     check(tested, "an IR with a copy loop was examined");
+}
+
+NEURA_TEST(tier3, the_verifier_rejects_a_sum_that_is_not_one) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "text-sums.nra"});
+    nvm::TierCache cache(image, heap_options());
+    same_as_tier_0(image, cache, "lengths", {"lengths", "9"});
+    if (nvm::tier_ceiling() < 2) return;
+    bool tested = false;
+    for (const auto* ir : native_functions(image, cache)) {
+        std::uint32_t run = t3::none, sum = t3::none;
+        for (const auto& block : ir->blocks) {
+            for (const auto id : block.insts) {
+                if (ir->insts[id].op == t3::Op::TextSum) sum = id, run = ir->insts[id].operands[0];
+            }
+        }
+        if (sum == t3::none) continue;
+        check(t3::verify(image, *ir).empty(), "the program as it was made is well formed");
+        const auto rejects = [&](const std::string& rule, const std::string& what, const std::function<void(t3::Function&)>& edit) {
+            auto broken = *ir;
+            edit(broken);
+            const auto violations = t3::verify(image, broken);
+            check(std::any_of(violations.begin(), violations.end(), [&](const std::string& v) { return v.starts_with(rule); }),
+                  rule + " rejects " + what);
+        };
+        const auto charge = static_cast<std::uint32_t>(t3::run_charge(ir->insts[run].imm));
+        const auto spec = [&](std::uint32_t factor, unsigned bits, t3::SumPart part) {
+            return [=](t3::Function& f) { f.insts[sum].imm = t3::sum_spec(factor, bits, part); };
+        };
+        rejects("V2", "turns of two bytes", [&](t3::Function& f) { f.insts[run].imm = t3::run_spec(charge, 2, 0); });
+        rejects("V2", "turns of an append-run", [&](t3::Function& f) { f.insts[run].imm = t3::run_spec(charge, 1, 16); });
+        rejects("V2", "a sum of another index", [&](t3::Function& f) { f.insts[sum].operands[1] = f.insts[run].operands[3]; });
+        rejects("V2", "a sum of no run", [&](t3::Function& f) { f.insts[sum].operands[0] = f.insts[run].operands[2]; });
+        rejects("V2", "a factor of 0", spec(0, 30, t3::SumPart::Sum));
+        rejects("V2", "a mask of no bit", spec(31, 0, t3::SumPart::Sum));
+        rejects("V2", "a mask of all bits", spec(1, 64, t3::SumPart::Sum));
+        rejects("V2", "a product past 64 bits", spec(0x7FFFFFFF, 34, t3::SumPart::Sum));
+        rejects("V2", "another part", spec(31, 30, static_cast<t3::SumPart>(4)));
+        rejects("V8", "a run that keeps no room for the checks after it", [&](t3::Function& f) { f.insts[run].aux = 0; });
+        rejects("V12", "a text without its check", [&](t3::Function& f) {
+            const auto text = f.extras[f.insts[run].extra];
+            for (auto& in : f.insts) {
+                if (in.op == t3::Op::CheckKind && in.operands[0] == text) in.operands[0] = t3::none;
+            }
+        });
+        tested = true;
+        break;
+    }
+    check(tested, "an IR with a sum was examined");
 }
 
 // Two heaps, one allocated by the heap's own operations and the executor's

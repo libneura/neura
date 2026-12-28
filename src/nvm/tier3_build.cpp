@@ -1029,20 +1029,29 @@ private:
             Below,     // slot `slot` plus `add` <= slot `other`
             Distance,  // slot `slot` minus slot `other`
             AtLeast,   // that distance >= `add`
+            // Of a loop that sums a text's bytes up:
+            Length,    // the length of the text in slot `slot` (`wide`: as a uint64)
+            Under,     // slot `slot` plus `add` <= the length of the text in slot `other`
+            Carry,     // the sum in slot `slot`, converted
+            Product,   // that times `add`
+            Total,     // the product plus the turn's byte
+            Folded,    // the total & `mask`
         };
         Kind kind = Kind::Unknown;
         std::uint32_t slot = none;
         std::uint32_t other = none;
         std::int64_t add = 0;
         bool wide = false;
+        std::uint64_t mask = 0;
         bool operator==(const TurnValue&) const = default;
     };
 
     // A loop that does nothing but append the bytes [index, end) of a text to
-    // a list, `group` of them a turn.
+    // a list, `group` of them a turn, or sum them up, one a turn, as
+    // h = (h * factor + byte) & mask.
     struct CopyLoop {
         std::uint32_t index = none;   // slots (int32)
-        std::uint32_t end = none;
+        std::uint32_t end = none;     // none: the text's length
         std::uint32_t source = none;  // slot of the text
         std::uint32_t source_type = none;
         TurnValue list;               // Slot or Field
@@ -1052,6 +1061,9 @@ private:
         std::uint64_t charge = 0;
         // From this distance on the loop makes one append-run (0: never).
         std::uint64_t batch = 0;
+        std::uint32_t sum = none;     // slot of h
+        std::uint32_t factor = 0;
+        std::uint64_t mask = 0;
         // The other slots a turn leaves changed, with what they hold after it.
         std::vector<std::pair<std::uint32_t, TurnValue>> writes;
     };
@@ -1065,7 +1077,7 @@ private:
     // copy loop's. An op that could do anything else ends the attempt, so a
     // turn that TextRun makes can fail nowhere but in what TextRun checks:
     // its arithmetic stays between 0 and the end, its reads in the text.
-    std::optional<CopyLoop> copy_loop(std::uint32_t head) const {
+    std::optional<CopyLoop> copy_loop(std::uint32_t head) {
         using Kind = TurnValue::Kind;
         using lift::Opcode;
         if (!inline_insertions(variant_)) return {};
@@ -1081,7 +1093,88 @@ private:
             }
             return {};
         };
+        // For a sum: what must fit where, h at most the mask: mask * factor +
+        // plus <= most.
+        struct Fit {
+            std::uint32_t slot;
+            std::uint64_t factor, plus, most;
+        };
+        std::vector<Fit> fits;
+        bool summing = false;
+        std::uint32_t length_of = none;
+        // `v` as an integer of these bits: the same number, where it fits.
+        const auto converted = [&](TurnValue v, unsigned width, bool is_signed) -> TurnValue {
+            if (width == 0 || width > 64) return {};
+            const auto most = ~std::uint64_t{0} >> (64 - width + (is_signed ? 1 : 0));
+            switch (v.kind) {
+            case Kind::Length:
+                // An int32, as the index is one.
+                if (!v.wide || width != 32 || !is_signed) return {};
+                v.wide = false;
+                break;
+            case Kind::Byte:
+                if (most < 255) return {};
+                break;
+            case Kind::Slot:
+                if (v.wide || v.add != 0) return {};
+                v.kind = Kind::Carry;
+                [[fallthrough]];
+            case Kind::Carry: fits.push_back({v.slot, 1, 0, most}); break;
+            case Kind::Product: fits.push_back({v.slot, static_cast<std::uint64_t>(v.add), 0, most}); break;
+            case Kind::Total: fits.push_back({v.slot, static_cast<std::uint64_t>(v.add), 255, most}); break;
+            case Kind::Folded:
+                if (v.mask > most) return {};
+                break;
+            default: return {};
+            }
+            summing = true;
+            return v;
+        };
+        // The steps of a sum; Unknown for any other instruction.
+        const auto summed = [&](const lift::Instruction& in, const TurnValue& a, const TurnValue& b) -> TurnValue {
+            if (in.format != lift::FloatType::None || in.width == 0 || in.width > 64) return {};
+            const auto most = ~std::uint64_t{0} >> (64 - in.width + (in.is_signed ? 1 : 0));
+            const auto carried = [&](const TurnValue& v) {
+                return v.kind == Kind::Carry || (v.kind == Kind::Slot && !v.wide && v.add == 0 && v.slot != loop.index);
+            };
+            const auto either = [&](auto&& step) {
+                const auto made = step(a, b);
+                return made.kind != Kind::Unknown ? made : step(b, a);
+            };
+            switch (in.op) {
+            case Opcode::ConvertInteger: return converted(a, in.to_width, in.to_signed);
+            case Opcode::Less:
+                if (a.kind != Kind::Slot || a.wide || !int32_slot(a.slot) || b.kind != Kind::Length || b.wide) return {};
+                return {Kind::Under, a.slot, b.slot, a.add + 1};
+            case Opcode::Multiply:
+                return either([&](const TurnValue& h, const TurnValue& factor) -> TurnValue {
+                    if (!carried(h) || factor.kind != Kind::Const || factor.add < 1 || factor.add > 0x7FFFFFFF) return {};
+                    fits.push_back({h.slot, static_cast<std::uint64_t>(factor.add), 0, most});
+                    return {Kind::Product, h.slot, none, factor.add};
+                });
+            case Opcode::Add:
+                return either([&](const TurnValue& product, const TurnValue& byte) -> TurnValue {
+                    if (product.kind != Kind::Product || byte.kind != Kind::Byte) return {};
+                    fits.push_back({product.slot, static_cast<std::uint64_t>(product.add), 255, most});
+                    return {Kind::Total, product.slot, none, product.add};
+                });
+            case Opcode::BitAnd:
+                return either([&](const TurnValue& total, const TurnValue& mask) -> TurnValue {
+                    const auto bits = static_cast<std::uint64_t>(mask.add);
+                    if (total.kind != Kind::Total || mask.kind != Kind::Const || bits == 0 || bits >> 63 != 0 ||
+                        (bits & (bits + 1)) != 0) {
+                        return {};
+                    }
+                    return {Kind::Folded, total.slot, none, total.add, false, bits};
+                });
+            default: return {};
+            }
+        };
         const auto lifted = [&](const lift::Instruction& in, const TurnValue& a, const TurnValue& b) -> TurnValue {
+            if (const auto made = summed(in, a, b); made.kind != Kind::Unknown) {
+                summing = true;
+                return made;
+            }
             const bool int32 = in.width == 32 && in.is_signed && in.format == lift::FloatType::None;
             const auto variable = [&](const TurnValue& v) { return v.kind == Kind::Slot && !v.wide && int32_slot(v.slot); };
             if (!int32 || !variable(a)) {
@@ -1180,7 +1273,10 @@ private:
                 const auto from = get(op.a);
                 const bool same = (from.kind == Kind::Byte && op.width >= 8) ||
                                   (from.kind == Kind::Slot && !from.wide && int32_slot(from.slot) && op.width >= 32);
-                now[op.dst] = same ? from : TurnValue{};
+                now[op.dst] = same ? from
+                              : op.width <= 64 && (from.kind == Kind::Folded || from.kind == Kind::Carry)
+                                  ? converted(from, op.width, false)
+                                  : TurnValue{};
                 break;
             }
             case Code::Move:
@@ -1198,6 +1294,14 @@ private:
                 break;
             case Code::Branch: {
                 const auto test = get(op.a);
+                if (loop.index == none && test.kind == Kind::Under) {
+                    if (test.add != 1) return {};
+                    loop.index = test.slot;
+                    length_of = test.other;
+                    loop.group = 1;
+                    pc = op.target;
+                    continue;
+                }
                 if (loop.index == none) {
                     // The loop's own test: a turn while index + group <= end.
                     if (test.kind != Kind::Below || test.slot == test.other || test.add < 1 || test.add > 8) return {};
@@ -1218,6 +1322,23 @@ private:
             }
             case Code::State: {
                 const auto& exit = *region_.exits[op.index];
+                if (exit.operation == nvr::StateOp::ReadLength && op.width == 1 && !exit.poll) {
+                    const auto text = get(region_.operands[op.other]);
+                    const auto kind = image_.types[exit.arguments[0].type].kind;
+                    if ((kind != nvr::TypeKind::Text && kind != nvr::TypeKind::Bytes) || text.kind != Kind::Slot ||
+                        text.add != 0 || text.wide) {
+                        return {};
+                    }
+                    now[op.dst] = {Kind::Length, text.slot, none, 0, true};
+                    summing = true;
+                    break;
+                }
+                if (exit.operation == nvr::StateOp::ReadGlobal && op.width == 0 && !exit.poll) {
+                    const auto bits = constant_global(exit.immediate);
+                    if (!bits) return {};
+                    now[op.dst] = {Kind::Const, none, none, static_cast<std::int64_t>(*bits)};
+                    break;
+                }
                 if (loop.index == none || exit.poll) return {};
                 if (exit.operation == nvr::StateOp::ReadField && op.width == 1 && loop.field == nullptr) {
                     const auto object = get(region_.operands[op.other]);
@@ -1252,7 +1373,32 @@ private:
             }
             ++pc;
         }
-        if (loop.index == none || loop.source == none || appended != loop.group || polled) return {};
+        if (loop.index == none || loop.source == none || polled) return {};
+        if (summing) {
+            // One slot takes h (the checks of the writes below find a
+            // second), and every number of a turn fits its type where h
+            // starts within the mask.
+            if (appended != 0 || loop.field != nullptr || loop.group != 1 ||
+                (task_variant(variant_) && packed::polls(loop.charge) > 1) ||
+                (length_of != none && length_of != loop.source)) {
+                return {};
+            }
+            for (const auto& [reg, value] : now) {
+                if (reg >= slots_ || value.kind != Kind::Folded || value.slot != reg) continue;
+                loop.sum = reg;
+                loop.factor = static_cast<std::uint32_t>(value.add);
+                loop.mask = value.mask;
+            }
+            if (loop.sum == none || loop.sum == loop.index || loop.sum == loop.end || loop.sum == loop.source ||
+                f_->slot_types[loop.sum].type != Type::Int) {
+                return {};
+            }
+            for (const auto& fit : fits) {
+                if (fit.slot != loop.sum || fit.plus > fit.most || loop.mask > (fit.most - fit.plus) / fit.factor) return {};
+            }
+        } else if (appended != loop.group) {
+            return {};
+        }
         if (loop.field != nullptr && loop.list.kind != Kind::Field) return {};
         // The turn's sums stay in range where 0 <= index and index + group <= end.
         const auto group = static_cast<std::int64_t>(loop.group);
@@ -1284,16 +1430,34 @@ private:
                 if (!(value == TurnValue{Kind::Slot, reg, none, group})) return {};
                 continue;
             }
-            if (reg == loop.end || reg == loop.source || reg == loop.list.slot) return {};
+            if (reg == loop.end || reg == loop.source || (!summing && reg == loop.list.slot)) return {};
             const auto type = f_->slot_types[reg];
             switch (value.kind) {
+            case Kind::Length:
+            case Kind::Carry:
+            case Kind::Product:
+            case Kind::Total:
+            case Kind::Folded:
+                // The sum's own values, of this sum. Each fits the type it
+                // has, which is its slot's.
+                if (type.type != Type::Int) return {};
+                if (value.kind == Kind::Length ? value.slot != loop.source : value.slot != loop.sum) return {};
+                if (value.kind == Kind::Folded && value.mask != loop.mask) return {};
+                if (value.kind != Kind::Length && value.kind != Kind::Carry &&
+                    value.add != static_cast<std::int64_t>(loop.factor)) {
+                    return {};
+                }
+                if (reg == loop.sum) continue;
+                break;
             case Kind::Byte:
-                if (type != integer(8)) return {};
+                if (type != integer(8) && (!summing || type.type != Type::Int)) return {};
                 break;
             case Kind::Slot:
                 // The index as the last turn had it, or a slot no turn changes.
                 if (value.wide || type != f_->slot_types[value.slot]) return {};
-                if (value.slot != loop.index && (value.add != 0 || now.contains(value.slot))) return {};
+                if (value.slot != loop.index && (value.add != 0 || (value.slot != loop.sum && now.contains(value.slot)))) {
+                    return {};
+                }
                 break;
             case Kind::Const:
                 if (type.type != Type::Int) return {};
@@ -1316,9 +1480,54 @@ private:
         using Kind = TurnValue::Kind;
         const auto state = entry_state(image_block_);
         const auto index = value(loop.index);
-        const auto end = value(loop.end);
+        auto end = loop.end == none ? none : value(loop.end);
         const auto source = typed_entry(value(loop.source), loop.source_type, state);
-        auto handle = value(loop.list.slot);
+        const auto pure = [&](lift::Opcode op, unsigned width, ValueType type, std::uint32_t a, std::uint32_t b) {
+            Inst lift;
+            lift.op = Op::Lift;
+            lift.lifted.op = op;
+            lift.lifted.width = static_cast<std::uint8_t>(width);
+            lift.type = type;
+            lift.operands[0] = a;
+            lift.operands[1] = b;
+            return emit(std::move(lift));
+        };
+        const auto masked = [&](std::uint32_t v, unsigned width) {
+            if (width >= 64) return v;
+            Inst mask;
+            mask.op = Op::Mask;
+            mask.type = integer(width);
+            mask.operands[0] = v;
+            mask.imm = width;
+            return emit(std::move(mask));
+        };
+        const auto select = [&](ValueType type, std::uint32_t chosen, std::uint32_t no, std::uint32_t yes) {
+            Inst select;
+            select.op = Op::Select;
+            select.type = type;
+            select.operands[0] = chosen;
+            set_extras(select, {no, yes});
+            return emit(std::move(select));
+        };
+        const auto sums = loop.sum != none;
+        std::uint32_t length = none, h = none, handle = none;
+        if (sums) {
+            // The run makes turns only where h is within the mask, and the
+            // text's length an int32: to it, the end is the index otherwise.
+            const auto type = f_->slot_types[loop.sum];
+            h = value(loop.sum);
+            const auto widest = ~std::uint64_t{0} >> (64 - type.width);
+            auto fits = pure(lift::Opcode::LessEqual, type.width, integer(1), h, constant(std::min(loop.mask, widest), type));
+            if (loop.end == none) {
+                length = heap_op(Op::LoadLength, integer(64), source);
+                fits = pure(lift::Opcode::And, 1, integer(1), fits,
+                            pure(lift::Opcode::LessEqual, 64, integer(1), length, constant(0x7FFFFFFF, integer(64))));
+                end = masked(length, 32);
+            }
+            end = select(integer(32), fits, index, end);
+        } else {
+            handle = value(loop.list.slot);
+        }
         if (loop.list.kind == Kind::Field) {
             const auto type = loop.field->arguments[0].type;
             const auto object = typed_entry(handle, type, state, loop.field->receiver_non_nil);
@@ -1326,7 +1535,7 @@ private:
             handle = heap_op(Op::LoadField, {Type::Ref, 64}, object, none, none, none, loop.field->immediate,
                              f_->type_tests[type_test(type)].words);
         }
-        const auto list = typed_entry(handle, loop.list_type, state);
+        const auto list = sums ? none : typed_entry(handle, loop.list_type, state);
         const auto before = read(c_var(), cur_);
         const auto spec = run_spec(static_cast<std::uint32_t>(loop.charge), loop.group, static_cast<std::uint32_t>(loop.batch));
         Inst in;
@@ -1339,7 +1548,11 @@ private:
         in.imm = spec;
         in.aux = 0;
         in.flags = Effect;
-        set_extras(in, {list, source});
+        if (sums) {
+            set_extras(in, {source});
+        } else {
+            set_extras(in, {list, source});
+        }
         const auto run = emit(std::move(in));
         Inst count;
         count.op = Op::RunCounter;
@@ -1350,15 +1563,16 @@ private:
         count.imm = spec;
         def_[cur_][c_var()] = emit(std::move(count));
         def_[cur_][slot_var(loop.index)] = run;
-        const auto pure = [&](lift::Opcode op, unsigned width, ValueType type, std::uint32_t a, std::uint32_t b) {
-            Inst lift;
-            lift.op = Op::Lift;
-            lift.lifted.op = op;
-            lift.lifted.width = static_cast<std::uint8_t>(width);
-            lift.type = type;
-            lift.operands[0] = a;
-            lift.operands[1] = b;
-            return emit(std::move(lift));
+        const auto part = [&](SumPart which, ValueType type) {
+            Inst sum;
+            sum.op = Op::TextSum;
+            sum.type = integer(64);
+            sum.operands[0] = run;
+            sum.operands[1] = index;
+            sum.operands[2] = source;
+            sum.operands[3] = h;
+            sum.imm = sum_spec(loop.factor, static_cast<unsigned>(std::bit_width(loop.mask)), which);
+            return masked(emit(std::move(sum)), type.width);
         };
         // Whether it made a turn, which writes the other slots.
         const auto ran = loop.writes.empty() ? none : pure(lift::Opcode::NotEqual, 32, integer(1), run, index);
@@ -1368,10 +1582,25 @@ private:
             const auto old = value(slot);
             std::uint32_t made = none;
             switch (after.kind) {
+            case Kind::Length: made = masked(length, type.width); break;
+            case Kind::Carry: made = part(SumPart::Before, type); break;
+            case Kind::Product: made = part(SumPart::Product, type); break;
+            case Kind::Total: made = part(SumPart::Total, type); break;
+            case Kind::Folded: made = part(SumPart::Sum, type); break;
             case Kind::Byte: {
                 Inst byte;
                 byte.op = Op::RunByte;
-                byte.type = type;
+                byte.type = integer(8);
+                if (type != integer(8)) {
+                    // The byte, in a wider slot.
+                    byte.operands[0] = run;
+                    byte.operands[1] = index;
+                    byte.operands[2] = source;
+                    byte.operands[3] = constant(0, integer(8));
+                    byte.imm = byte_spec(0, 1, 0);
+                    made = emit(std::move(byte));
+                    break;
+                }
                 byte.operands[0] = run;
                 byte.operands[1] = index;
                 byte.operands[2] = source;
@@ -1383,7 +1612,8 @@ private:
             case Kind::Const: made = constant(static_cast<std::uint64_t>(after.add), type); break;
             case Kind::Field: made = handle; break;
             default:
-                made = after.slot != loop.index
+                made = after.slot == loop.sum ? part(SumPart::Before, type)
+                       : after.slot != loop.index
                            ? value(after.slot)
                            : after.add == loop.group
                                  ? run
@@ -1391,13 +1621,9 @@ private:
                                         constant(loop.group - static_cast<std::uint64_t>(after.add), integer(4)));
                 break;
             }
-            Inst select;
-            select.op = Op::Select;
-            select.type = type;
-            select.operands[0] = ran;
-            set_extras(select, {old, made});
-            values.emplace_back(slot, emit(std::move(select)));
+            values.emplace_back(slot, select(type, ran, old, made));
         }
+        if (sums) def_[cur_][slot_var(loop.sum)] = part(SumPart::Sum, f_->slot_types[loop.sum]);
         for (const auto& [slot, v] : values) {
             const auto flag = read(flag_var(slot), cur_);
             def_[cur_][flag_var(slot)] = pure(lift::Opcode::Or, 1, integer(1), flag, ran);
@@ -2482,6 +2708,7 @@ private:
             case Op::ResultWord:
             case Op::RunCounter:
             case Op::RunByte:
+            case Op::TextSum:
             case Op::Sqrt: return true;
             case Op::Lift: return (in.flags & Checked) == 0;
             default: return false;

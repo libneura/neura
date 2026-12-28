@@ -102,6 +102,11 @@ enum class Kind : std::uint8_t {
     // defs[0] = the byte (imm: a byte_spec) that the turns from uses[1] to uses[0] leave of text entry uses[2], or
     // uses[3] when there were none
     RunByte,
+    // defs[0] = the index after the turns of a run without a list from uses[0] to uses[1] over text entry uses[2];
+    // uses[3]: K, in a function with inline kernels; imm and index as TextRun's
+    SumRun,
+    // defs[0] = what the turns from uses[1] to uses[0] make of uses[3] over text entry uses[2] (imm: a sum_spec)
+    TextSum,
 };
 
 struct Step {

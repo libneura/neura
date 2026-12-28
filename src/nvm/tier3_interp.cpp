@@ -4,6 +4,7 @@
 #include "lift/evaluate.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
@@ -217,6 +218,28 @@ bool append_inline(Context& context, std::uint64_t entry, std::uint64_t value, b
     *context.live_cells = live + 1;
     if (*context.peak_cells < live + 1) *context.peak_cells = live + 1;
     return true;
+}
+
+// The turns of a TextRun without a list from `index`: all, or as many as fit
+// the room. `used`: as in text_run_inline.
+std::uint64_t sum_run(const Context& context, const Inst& in, std::uint64_t text, std::uint64_t index, std::uint64_t end,
+                      std::uint64_t used, bool tasks) {
+    const auto first = static_cast<std::int32_t>(static_cast<std::uint32_t>(index));
+    const auto last = static_cast<std::int32_t>(static_cast<std::uint32_t>(end));
+    if (first < 0 || last <= first || static_cast<std::uint64_t>(last) > load(text + Heap::length_offset(), 8)) return index;
+    const auto n = static_cast<std::uint64_t>(last - first);
+    const auto charge = run_charge(in.imm);
+    if (tasks) {
+        // The room is one more than the steps it has left, and a turn polls
+        // at most once.
+        if (!packed::fits(used, context.room)) return index;
+        const auto left = context.room - used;
+        const auto turns = std::min((packed::steps(left) - 1) >> turn_shift(packed::steps(charge)), packed::polls(left));
+        return static_cast<std::uint64_t>(first) + std::min(n, turns);
+    }
+    if (used > context.room) return index;
+    const auto left = context.room - used;
+    return static_cast<std::uint64_t>(first) + (n * charge <= left ? n : left >> turn_shift(charge));
 }
 
 // The turns of the copy loop `in` (Op::TextRun) from `index`, all at once: the
@@ -649,6 +672,12 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 break;
             }
             case Op::TextRun: {
+                if (in.count == 1) {
+                    values[id] = sum_run(context, in, values[fn.extras[in.extra]], operand(2), operand(3),
+                                         operand(0) + (in.operands[1] == none ? 0 : operand(1) - context.K) + in.aux,
+                                         task_variant(fn.variant));
+                    break;
+                }
                 const auto list = values[fn.extras[in.extra]];
                 const auto kernel = in.operands[1] == none ? 0 : operand(1) - context.K;
                 bool failed = false;
@@ -678,6 +707,23 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 const auto batch = byte_batch(in.imm);
                 const auto turn = batch != 0 && run - start >= batch ? start : run - byte_group(in.imm);
                 values[id] = load(load(operand(2) + Heap::data_offset(), 8) + turn + byte_place(in.imm), 1);
+                break;
+            }
+            case Op::TextSum: {
+                // Turn by turn: what the machine code does many at a time.
+                const auto* bytes = reinterpret_cast<const std::uint8_t*>(load(operand(2) + Heap::data_offset(), 8));
+                auto before = operand(3), product = before, total = before, h = before;
+                for (auto at = operand(1); at != operand(0); ++at) {
+                    before = h;
+                    product = before * sum_factor(in.imm);
+                    total = product + bytes[at];
+                    h = total & sum_mask(in.imm);
+                }
+                const auto part = sum_part(in.imm);
+                values[id] = part == SumPart::Sum       ? h
+                             : part == SumPart::Before  ? before
+                             : part == SumPart::Product ? product
+                                                        : total;
                 break;
             }
             case Op::Widen:
@@ -755,6 +801,41 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
         previous = block;
         block = next;
     }
+}
+
+// The turns' sums are taken modulo 2^64, whose multiple the mask's modulus
+// divides, so only the last needs the mask.
+std::uint64_t text_sum(const std::uint8_t* bytes, std::uint64_t n, std::uint64_t h, std::uint64_t spec) {
+    const auto factor = sum_factor(spec);
+    const auto mask = sum_mask(spec);
+    const auto part = sum_part(spec);
+    const auto last = part == SumPart::Sum ? n : n - 1;
+    const auto square = factor * factor;
+    const auto fourth = square * square;
+    std::uint64_t i = 0;
+    if (factor <= 256 && std::endian::native == std::endian::little) {
+        // Eight bytes at a time: pairs of bytes in 16 bits, at most
+        // 255 * 257 = 2^16 - 1, pairs of these in 32 bits, at most
+        // (2^16 - 1) * (2^16 + 1) = 2^32 - 1, and the pair of these.
+        const auto eighth = fourth * fourth;
+        for (; last - i >= 8; i += 8) {
+            std::uint64_t word = 0;
+            std::memcpy(&word, bytes + i, 8);
+            constexpr std::uint64_t in_16 = 0x00FF00FF00FF00FFU;
+            constexpr std::uint64_t in_32 = 0x0000FFFF0000FFFFU;
+            word = (word & in_16) * factor + ((word >> 8) & in_16);
+            word = (word & in_32) * square + ((word >> 16) & in_32);
+            h = h * eighth + (word & 0xFFFFFFFFU) * fourth + (word >> 32);
+        }
+    }
+    for (; last - i >= 4; i += 4) {
+        h = h * fourth + (bytes[i] * factor + bytes[i + 1]) * square + bytes[i + 2] * factor + bytes[i + 3];
+    }
+    for (; i < last; ++i) h = h * factor + bytes[i];
+    h &= mask;
+    if (part == SumPart::Product || part == SumPart::Total) h *= factor;
+    if (part == SumPart::Total) h += bytes[last];
+    return h;
 }
 
 } // namespace neura::nvm::tier3

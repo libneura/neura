@@ -146,6 +146,7 @@ bool has_value(Op op) {
     case Op::TextRun:
     case Op::RunCounter:
     case Op::RunByte:
+    case Op::TextSum:
     case Op::FastOp:
     case Op::LoopBound: return true;
     default: return false;
@@ -351,6 +352,10 @@ bool safepoint(const Inst& in) {
     return in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall || fast_path(in.op);
 }
 
+// An op that may move the elements of a collection and is no safepoint. A
+// TextRun without a list only counts.
+bool moves_elements(const Inst& in) { return in.op == Op::Widen || (in.op == Op::TextRun && in.count != 1); }
+
 const char* name_of(Op op) {
     static const char* names[] = {"const",     "runconst", "entryload", "entryflag", "entrycounter", "phi",
                                   "lift",      "mask",     "gather",    "counteradd", "budget",     "switchcheck",
@@ -361,8 +366,8 @@ const char* name_of(Op op) {
                                   "loadelement", "loadversion", "loadglobal", "select", "storefield", "storeelement",
                                   "storeglobal", "widen", "allocobject", "append", "canon",     "sqrt",
                                   "resultword", "textequal", "textkernel", "fastop", "loopbound", "budgetheld",
-                                  "hostready", "frameenter", "frameleave", "textrun", "runcounter", "runbyte"};
-    static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(Op::RunByte) + 1);
+                                  "hostready", "frameenter", "frameleave", "textrun", "runcounter", "runbyte", "textsum"};
+    static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(Op::TextSum) + 1);
     return names[static_cast<int>(op)];
 }
 
@@ -890,7 +895,7 @@ private:
                 if (in.type != ValueType{Type::Int, 32} || !word(index) || !word(end)) {
                     fail("V2", at(id) + " runs over indices that are not integers of at most 32 bits");
                 }
-                if (in.count != 2) fail("V2", at(id) + " does not take a list and a text");
+                if (in.count != 1 && in.count != 2) fail("V2", at(id) + " does not take a text, or a list and a text");
                 for (std::uint32_t j = 0; j < in.count; ++j) {
                     const auto entry = f_.extras[in.extra + j];
                     if (j == 1 && entry != none && f_.insts[entry].op == Op::RunConst) {
@@ -906,6 +911,30 @@ private:
                     fail("V2", at(id) + " has a turn that is no loop's");
                 } else if (const auto batch = run_batch(in.imm); batch % group != 0 || batch == group) {
                     fail("V2", at(id) + " has an append-run that is no loop's");
+                }
+                // A turn of a sum is one byte and polls at most once.
+                if (in.count == 1 && (group != 1 || run_batch(in.imm) != 0 ||
+                                      (task_variant(f_.variant) && packed::polls(charge) > 1))) {
+                    fail("V2", at(id) + " has a turn that is no sum's");
+                }
+                break;
+            }
+            case Op::TextSum: {
+                const auto run = in.operands[0];
+                if (run == none || f_.insts[run].op != Op::TextRun || f_.insts[run].count != 1 ||
+                    in.operands[1] != f_.insts[run].operands[2] || in.operands[2] != f_.extras[f_.insts[run].extra]) {
+                    fail("V2", at(id) + " is not of a run, its index and its text");
+                    break;
+                }
+                const auto before = in.operands[3];
+                if (in.type != ValueType{Type::Int, 64} || before == none || f_.insts[before].type.type != Type::Int) {
+                    fail("V2", at(id) + " does not sum up integers");
+                }
+                const auto factor = sum_factor(in.imm);
+                const auto bits = sum_bits(in.imm);
+                if (factor == 0 || factor > 0x7FFFFFFFU || bits == 0 || bits > 63 || sum_part(in.imm) > SumPart::Total ||
+                    sum_mask(in.imm) > (~std::uint64_t{0} - 255) / factor) {
+                    fail("V2", at(id) + " has a sum that does not fit 64 bits");
                 }
                 break;
             }
@@ -924,7 +953,7 @@ private:
                     }
                     break;
                 }
-                if (in.type != ValueType{Type::Int, 8} || made.count != 2 || in.operands[2] != f_.extras[made.extra + 1] ||
+                if (in.type != ValueType{Type::Int, 8} || made.count == 0 || in.operands[2] != f_.extras[made.extra + made.count - 1] ||
                     byte_group(in.imm) != run_group(made.imm) || byte_place(in.imm) >= byte_group(in.imm) ||
                     byte_batch(in.imm) != run_batch(made.imm) || f_.insts[in.operands[2]].op == Op::RunConst) {
                     fail("V2", at(id) + " does not read its run's text");
@@ -1662,12 +1691,12 @@ private:
         for (std::uint32_t b = 0; b < f_.blocks.size(); ++b) {
             if (!reachable(b)) continue;
             const auto& insts = f_.blocks[b].insts;
-            const auto points = live_after(live, b, [](const Inst& in) { return in.op == Op::Widen || in.op == Op::TextRun || safepoint(in); });
+            const auto points = live_after(live, b, [](const Inst& in) { return moves_elements(in) || safepoint(in); });
             for (const auto& [k, after] : points) {
                 // A Widen moves the elements of an array or list, a TextRun
                 // those of its list: no data pointer read before one is used
                 // after it.
-                if (f_.insts[insts[k]].op == Op::Widen || f_.insts[insts[k]].op == Op::TextRun) {
+                if (moves_elements(f_.insts[insts[k]])) {
                     for (const auto v : after) {
                         if (f_.insts[v].op == Op::LoadData) {
                             fail("V6", "data pointer %" + std::to_string(v) + " is live across " + at(insts[k]));
@@ -2731,7 +2760,8 @@ private:
                     const auto entry = f_.extras[in.extra + j];
                     // A text constant itself is no entry (V2 has its rule).
                     if (j == 1 && entry != none && f_.insts[entry].op == Op::RunConst) continue;
-                    check_entry(id, in, entry, j);
+                    // `field`: 0 the list, 1 the text.
+                    check_entry(id, in, entry, in.count == 1 ? 1 : j);
                 }
                 continue;
             }
@@ -2768,7 +2798,7 @@ private:
                 if (in.op == Op::RunCounter && (k == 0 || insts[k - 1] != in.operands[1])) {
                     fail("V15", at(insts[k]) + " does not follow its run at once");
                 }
-                if (in.op == Op::RunByte && (in.operands[0] == none || block_of_[in.operands[0]] != b)) {
+                if ((in.op == Op::RunByte || in.op == Op::TextSum) && (in.operands[0] == none || block_of_[in.operands[0]] != b)) {
                     fail("V15", at(insts[k]) + " is not in the block of its run");
                 }
                 if (in.op != Op::TextRun) {

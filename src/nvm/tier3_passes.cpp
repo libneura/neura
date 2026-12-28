@@ -956,6 +956,7 @@ bool spell_literals(const nvr::Image& image, Function& f, Counts& counts) {
             const auto id = block.insts[k];
             if (f.insts[id].op != Op::RunByte) continue;
             const auto run = f.insts[id].operands[0];
+            if (f.insts[run].count != 2) continue;
             const auto text = f.extras[f.insts[run].extra + 1];
             if (f.insts[text].op != Op::RunConst) continue;
             const auto& bytes = f.literals.at(static_cast<std::uint32_t>(f.insts[text].imm));
@@ -1148,7 +1149,8 @@ public:
             }
             break;
         case Op::TextRun:
-            // As an append, but no safepoint.
+            // As an append, but no safepoint. A sum writes nothing.
+            if (in.count == 1) break;
             kill(entries);
             kill(storage);
             for (const std::uint64_t w : {1, 2, 4, 8}) kill(elements(w));

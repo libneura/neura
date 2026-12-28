@@ -329,7 +329,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
             }
             // A run is no safepoint, but its turns append: the list has
             // another length, data and storage width after them.
-            else if (in.op == Op::TextRun) safepoint = true;
+            else if (in.op == Op::TextRun) safepoint = safepoint || in.count != 1;
             else if (in.op == Op::Widen) widens = true;
             else if (in.op == Op::StoreField) fields.push_back(in.imm);
             else if (in.op == Op::StoreGlobal) globals.push_back(in.imm);

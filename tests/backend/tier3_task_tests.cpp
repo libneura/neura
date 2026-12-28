@@ -708,6 +708,41 @@ NEURA_TEST(tier3_tasks, text_constants_of_tasks_match_tier_0_under_every_quantum
     check(subject.interpreter.statistics().native.steps > 0, "text constants: blocks ran in native programs");
 }
 
+// And those of a sum of a text's bytes, which takes as many turns as the
+// steps and the polls that are left allow, also of a text with more steps
+// than the counter's field holds.
+NEURA_TEST(tier3_tasks, sums_of_a_texts_bytes_in_tasks_match_tier_0_under_every_quantum_and_limit) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "text-sums-in-task.nra"});
+    {
+        Subject subject{image, {"100"}, "sums"};
+        for (std::uint64_t quantum = 1; quantum <= 24; ++quantum) {
+            subject.compare("with quantum " + std::to_string(quantum), quantum_of(quantum));
+        }
+        for (const std::uint64_t quantum : {5ULL, 100ULL, 1'024ULL, ~0ULL}) {
+            const auto whole = subject.compare("whole", quantum_of(quantum)).captured.result;
+            for (const auto steps : sample(1, whole.steps + 1, 150)) {
+                subject.compare("with quantum " + std::to_string(quantum) + " and " + std::to_string(steps) + " steps",
+                                [&](nvm::RunLimits& limits) {
+                                    limits.task_quantum = quantum;
+                                    limits.max_steps = steps;
+                                });
+            }
+        }
+        if (nvm::tier_ceiling() >= 2) {
+            check(subject.interpreter.statistics().native.steps > 0, "sums: blocks ran in native programs");
+        }
+    }
+    Subject subject{image, {"215000"}, "long sums"};
+    for (const std::uint64_t quantum : {1'024ULL, ~0ULL}) {
+        const auto whole = subject.compare("whole", quantum_of(quantum)).captured.result;
+        check(whole.steps > 3 * nvm::tier3::packed::poll, "the longer sums have more steps than the counter's field");
+        subject.compare("with quantum " + std::to_string(quantum) + " and half the steps", [&](nvm::RunLimits& limits) {
+            limits.task_quantum = quantum;
+            limits.max_steps = whole.steps / 2;
+        });
+    }
+}
+
 NEURA_TEST(tier3_tasks, a_run_of_blocks_past_the_counters_fields_gets_no_native_program) {
     namespace t3 = nvm::tier3;
     const auto fits = [](t3::Variant variant, std::uint64_t steps, std::uint64_t polls) {

@@ -4969,6 +4969,9 @@ private:
             return;
         case Opcode::Divide:
         case Opcode::Remainder:
+            if (const auto reciprocal = o.has_b ? std::nullopt : short_reciprocal(in, step)) {
+                return short_division(in, o, *reciprocal);
+            }
             if (!o.has_b) return constant_division(in, step, o, fail);
             return division(in, step, fail);
         case Opcode::Equal:
@@ -5242,6 +5245,39 @@ private:
             mask(rax, w);
         }
         a_.bind(done);
+    }
+
+    // Division and remainder of at most 32 bits by a constant, through a
+    // product of 64 bits (ShortReciprocal). It cannot fail.
+    void short_division(const lift::Instruction& in, const Operands& o, const ShortReciprocal& by) {
+        const bool remainder = in.op == Opcode::Remainder;
+        const auto d = o.d;
+        const auto shift = Imm8{static_cast<std::uint8_t>(by.shift)};
+        if (in.is_signed) sign_extend_fitting(d, in.width);
+        a_.mov_constant(scratch, by.multiplier);
+        a_.imul(S64, scratch, d);
+        if (!in.is_signed) {
+            a_.shift(Shift::shr, S64, scratch, shift);
+        } else if (remainder) {
+            const auto negative = o.temps.at(0);
+            a_.mov(S64, negative, scratch);
+            a_.shift(Shift::shr, S64, negative, Imm8{63});
+            a_.shift(Shift::sar, S64, scratch, shift);
+            a_.alu(Alu::add, S64, scratch, negative);
+        } else {
+            a_.shift(Shift::sar, S64, scratch, shift);
+            a_.shift(Shift::sar, S64, d, Imm8{63});
+            a_.alu(Alu::sub, S64, scratch, d);
+        }
+        if (!remainder) {
+            a_.mov(S64, d, scratch);
+        } else {
+            // The low bits of the product and the difference are enough where
+            // the result is masked to the width; a divisor has at most 32.
+            a_.imul(S32, scratch, scratch, imm32(by.divisor));
+            a_.alu(Alu::sub, S32, d, scratch);
+        }
+        if (in.is_signed && (!remainder || in.width < 32)) mask(d, in.width);
     }
 
     // Division and remainder by a constant (constant_divisor), as division()

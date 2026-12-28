@@ -2650,6 +2650,22 @@ bool constant_divisor(const lift::Instruction& in, std::uint64_t value) {
     return y > 0 && (static_cast<std::uint64_t>(y) & (static_cast<std::uint64_t>(y) - 1)) == 0;
 }
 
+std::optional<ShortReciprocal> short_reciprocal(const lift::Instruction& in, const Step& step) {
+    // A signed operand with bits above the width keeps them (lift::sign_extend).
+    if (!step.b_constant || in.width > 32 || step.a_width > (in.is_signed ? in.width : 32U)) return std::nullopt;
+    const auto y = in.is_signed ? lift::sign_extend(step.b_value, in.width) : static_cast<std::int64_t>(step.b_value);
+    if (y < 3 || y > std::int64_t{0xFFFFFFFF}) return std::nullopt;
+    const auto d = static_cast<std::uint64_t>(y);
+    if ((d & (d - 1)) == 0) return std::nullopt;
+    const auto s = static_cast<unsigned>(std::bit_width(d)) - 1;
+    const auto power = std::uint64_t{1} << (32 + s);
+    const auto excess = d - power % d;
+    // |x| is at most 2^31, or below 2^32: the excess, which is below 2^(s+1),
+    // has to stay below 2^shift / 2^31, or be at most 2^shift / 2^32.
+    if (!in.is_signed && excess > (std::uint64_t{1} << s)) return std::nullopt;
+    return ShortReciprocal{d, (power + excess) / d, 32 + s};
+}
+
 bool converts_in_place(const lift::Instruction& in, const Step& step) {
     if (in.is_signed) return in.width == 64 || (in.width == 32 && step.a_width <= 32);
     return step.a_width < 64;
@@ -2800,6 +2816,12 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
         if (c && constant_divisor(in, v)) {
             shape.b = U::Immediate;
             shape.def = D::SameAsA;
+            return shape;
+        }
+        if (short_reciprocal(in, step)) {
+            shape.b = U::Immediate;
+            shape.def = D::SameAsA;
+            if (in.is_signed && in.op == Opcode::Remainder) shape.temps = 1;
             return shape;
         }
         shape.a = U::Rax;

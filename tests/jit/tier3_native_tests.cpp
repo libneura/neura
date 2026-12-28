@@ -574,6 +574,69 @@ NEURA_TEST(jit, tier_3_operations_whose_checks_the_passes_removed_match_evaluate
     check(tally.cases > 100000, "the sweep runs (" + std::to_string(tally.cases) + " cases)");
 }
 
+// A quotient by a constant through one product of 64 bits (ShortReciprocal):
+// a multiplier that is off shows first beside a divisor's largest multiples.
+NEURA_TEST(jit, tier_3_a_division_by_a_constant_matches_evaluate_beside_the_multiples_of_the_divisor) {
+    if (!native_runs()) return;
+    Tally tally;
+    std::size_t made_short = 0;
+    std::size_t made_long = 0;
+    std::uint64_t random = 7;
+    const auto next = [&random] {
+        random = random * 6364136223846793005ULL + 1442695040888963407ULL;
+        return random >> 32;
+    };
+    for (const unsigned w : {8U, 17U, 31U, 32U, 33U}) {
+        for (const bool is_signed : {false, true}) {
+            const auto most = is_signed ? lift::mask_of(w - 1) : lift::mask_of(w);
+            std::set<std::uint64_t> divisors{3, 5, 6, 7, 9, 10, 11, 25, 60, 100, 125, 251, 641, 1000, 10000, 65535, 65537, 1000000, 1000000007,
+                                             most, most - 1, most / 2, most / 2 + 2, most / 3};
+            for (unsigned i = 0; i < 40; ++i) divisors.insert(3 + next() % (std::uint64_t{1} << (2 + i % (w - 2))));
+            for (const auto d : divisors) {
+                if (d < 3 || d > most) continue;
+                std::vector<std::uint64_t> values{0, 1, d - 1, d, d + 1, most, most - 1, most / 2, most / 2 + 1};
+                for (const auto multiple : {most / d, most / d - 1, most / d / 2, next() % (most / d + 1)}) {
+                    for (const auto x : {multiple * d - 1, multiple * d, multiple * d + 1, multiple * d + d - 1}) {
+                        if (multiple <= most / d && x <= most) values.push_back(x);
+                    }
+                }
+                if (is_signed) {
+                    for (std::size_t i = 0, n = values.size(); i < n; ++i) values.push_back((~values[i] + 1) & lift::mask_of(w));
+                    values.push_back(most + 1);
+                }
+                for (const auto op : {Opcode::Divide, Opcode::Remainder}) {
+                    lift::Instruction in;
+                    in.op = op;
+                    in.width = static_cast<std::uint8_t>(w);
+                    in.is_signed = is_signed;
+                    for (const bool wide : {false, true}) {
+                        jit::native::Step step{};
+                        step.b_constant = true;
+                        step.b_value = d;
+                        step.a_width = static_cast<std::uint8_t>(wide ? 64 : w);
+                        (jit::native::short_reciprocal(in, step) ? made_short : made_long) += 1;
+                        const auto compiled = compile(lift_function(in, wide ? 64 : w, w, true, d, true));
+                        check(compiled.program != nullptr, "a division by a constant compiles: " + compiled.failure);
+                        for (const auto x : values) {
+                            const auto label = std::string(op == Opcode::Divide ? "divide " : "remainder ") + std::to_string(w) +
+                                               (is_signed ? "s" : "u") + (wide ? " wide" : "");
+                            compare_case(*compiled.program, in, x, d, true, tally, label, true);
+                            // Bits above the width count, signed or not.
+                            if (wide && w < 64) {
+                                compare_case(*compiled.program, in, x | next() << w, d, true, tally, label + " with upper bits", true);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    check(tally.failures == 0, std::to_string(tally.failures) + " of " + std::to_string(tally.cases) +
+                                   " cases differ; the first: " + tally.first);
+    check(made_short > 100 && made_long > 100, "both forms are made (" + std::to_string(made_short) + " short, " +
+                                                   std::to_string(made_long) + " other)");
+}
+
 NEURA_TEST(jit, tier_3_float_operations_match_evaluate_bit_for_bit) {
     if (!native_runs()) return;
     Tally tally;

@@ -1,0 +1,63 @@
+// Moves strings between long-lived lists and the buffer of a channel. The
+// arguments are the rounds and the seed.
+import Std.Concurrent.Channel as channels;
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last n = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let seed: int64 = result.value_or<int32>(int32s.parse(args[1]), 1) as int64;
+        let (outgoing, incoming, closer) = channels.open<string>(20);
+        last texts: List<List<string>> = new;
+        for (let i = 0; i < 24; i += 1) {
+            last some: List<string> = new;
+            texts.append(some);
+        }
+        let checksum: int64 = 0;
+        for (let i = 0; i < n; i += 1) {
+            seed = (seed * 1103515245 + 12345) % 2147483648;
+            last r = (seed / 65536) as int;
+            last from = texts[r % 24];
+            last to = texts[(r / 24) % 24];
+            if (r % 5 < 2) {
+                match (incoming.try_receive()) {
+                    channels.TryReceived.Value(value) => {
+                        to.append(value);
+                    },
+                    _ => {
+                    },
+                }
+            } else {
+                let word = $"word {i}";
+                if (from.length > 0) {
+                    word = from[from.length - 1];
+                    from.remove_at(from.length - 1);
+                }
+                match (outgoing.try_send(word)) {
+                    channels.TrySendOutcome.Sent => {
+                        checksum += 1;
+                    },
+                    _ => {
+                        to.append(word);
+                    },
+                }
+            }
+            if (to.length > 30) {
+                while (to.length > 0) {
+                    checksum += 1000;
+                    to.remove_at(to.length - 1);
+                }
+            }
+        }
+        for (let i = 0; i < 24; i += 1) {
+            for (let j = 0; j < texts[i].length; j += 1) {
+                console.println("{}", texts[i][j]);
+            }
+        }
+        console.println("texts {}", checksum);
+        return program.ExitCode.Ok;
+    };
+);

@@ -1633,6 +1633,60 @@ NEURA_TEST(tier3, a_deadline_inside_a_deep_chain_is_seen_in_time) {
     }
 }
 
+// Recursions that keep no frames of the run while they go down: the clock is
+// read in them as often as elsewhere, and a run that a deadline or a
+// cancellation ends there has the frames and the heap it has at tier 0.
+NEURA_TEST(tier3, a_deadline_or_a_cancellation_inside_a_recursion_is_seen_in_time) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "watched-recursion.nra"});
+    const auto limits = [](std::uint8_t tier, nvm::TierCache* cache = nullptr) {
+        auto deep = limits_at(tier, cache);
+        deep.max_frames = 100'000;
+        return deep;
+    };
+    for (const std::string kind : {"count", "spread", "rotate", "total", "grow"}) {
+        const Arguments arguments{kind};
+        nvm::TierCache cache(image, options_for(Tier3::Native));
+        for (int i = 0; i < 3; ++i) run_captured(image, limits(2, &cache), std::nullopt, arguments);
+        const auto same_state = [&](const Watched& run, const std::string& label) {
+            Watched reference;
+            reference.stop(image, limits(0), arguments, run.steps);
+            check(run.frames.size() == reference.frames.size() && run.heap == reference.heap, label + ": the state at its end");
+            for (std::size_t i = 0; i < run.frames.size() && i < reference.frames.size(); ++i) {
+                check(run.frames[i].function == reference.frames[i].function && run.frames[i].block == reference.frames[i].block &&
+                          run.frames[i].return_block == reference.frames[i].return_block,
+                      label + ": frame " + std::to_string(i));
+            }
+        };
+        Watched whole;
+        whole.run(image, limits(2, &cache), arguments);
+        check(whole.finished && whole.reads.size() > 5, kind + ": the clock is read: " + std::to_string(whole.reads.size()));
+        for (std::size_t i = 1; i < whole.reads.size(); ++i) {
+            check(whole.reads[i] - whole.reads[i - 1] <= interval, kind + ": an interval at most between two readings");
+        }
+        check(whole.steps - whole.reads.back() <= interval, kind + ": and after the last one");
+        for (std::uint64_t at = interval / 2; at < whole.steps; at += whole.steps / 9) {
+            Watched late;
+            late.run(image, limits(2, &cache), arguments, static_cast<std::int64_t>(at));
+            const auto label = kind + " with a deadline at " + std::to_string(at);
+            if (whole.reads.back() < at) {
+                check(late.finished, label + ": no reading is left to see it");
+                continue;
+            }
+            check_equal(late.error, std::string("request deadline passed"), label);
+            check(late.steps >= at && late.steps - at <= interval, label + ": it stops at " + std::to_string(late.steps));
+            same_state(late, label);
+        }
+        for (std::size_t reading = 1; reading <= whole.reads.size(); reading += 1 + whole.reads.size() / 9) {
+            Watched stopped;
+            stopped.cancelled_after = reading;
+            stopped.run(image, limits(2, &cache), arguments);
+            const auto label = kind + " cancelled at reading " + std::to_string(reading);
+            check(stopped.steps - whole.reads[reading - 1] <= interval, label + ": it stops at " + std::to_string(stopped.steps));
+            if (!stopped.finished) same_state(stopped, label);
+        }
+    }
+}
+
 // Native frames are written to the run's stack only where something reads
 // it. Here many are at once: more than the stack has headers for at first,
 // each with its own block and size. Tier 1 goes on in them where a step limit

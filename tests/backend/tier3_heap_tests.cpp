@@ -739,6 +739,46 @@ NEURA_TEST(tier3, inline_allocations_and_appends_leave_the_heap_the_reference_le
     }
 }
 
+// A loop with one append keeps a bound on the list's count, and four bytes of
+// one word are stored at once. Neither may show when the list or the room for
+// cells changes between two turns, or when a limit falls between two of the
+// four appends (tests/backend/tier3/append-bounds.nra): the heap is tier 0's
+// wherever the run ends.
+NEURA_TEST(tier3, appends_in_a_loop_follow_every_other_change_of_their_list_and_its_room) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "append-bounds.nra"});
+    const auto whole = run_captured(image, heap_limits(0), std::nullopt, {});
+    check(whole.result.completed, "tier 0 completes");
+    const auto steps = whole.result.steps;
+    const auto peak = whole.result.peak_heap_cells;
+    in_each_mode([&] {
+        const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
+        nvm::TierCache cache(image, heap_options());
+        const auto same = [&](const std::string& label, const Adjust& adjust) {
+            const auto run = [&](nvm::RunLimits limits) {
+                adjust(limits);
+                return heap_after(image, limits);
+            };
+            check(run(heap_limits(2, &cache)) == run(heap_limits(0)), mode + ", " + label + ": the heap is tier 0's");
+        };
+        for (int turn = 0; turn < 3; ++turn) same("no limit", [](nvm::RunLimits&) {});
+        if (nvm::Heap::native_allocation() && nvm::tier_ceiling() >= 2) {
+            check(cache.statistics().native.fast_appends > 100, mode + ": the appends took the fast path");
+        }
+        const auto at_steps = [&](std::uint64_t limit) {
+            same(std::to_string(limit) + " steps", [limit](nvm::RunLimits& limits) { limits.max_steps = limit; });
+        };
+        const auto at_cells = [&](std::uint64_t limit) {
+            same(std::to_string(limit) + " cells", [limit](nvm::RunLimits& limits) { limits.max_heap_cells = limit; });
+        };
+        // Through the whole run, and at every step and cell of a stretch of
+        // the last round, which ends in the loops of `again`.
+        for (std::uint64_t limit = 1; limit < steps; limit += steps / 23) at_steps(limit);
+        for (std::uint64_t back = 5000; back < 5030; ++back) at_steps(steps - back);
+        for (std::uint64_t limit = 60; limit < peak; limit += peak / 17) at_cells(limit);
+        for (std::uint64_t less = 0; less < 16; ++less) at_cells(peak / 3 - less);
+    });
+}
+
 // A program of tests/backend/tier3 whose arrays come from the heap: the
 // compiler gives an array to a storage region, but an image may allocate one
 // as it allocates a list.

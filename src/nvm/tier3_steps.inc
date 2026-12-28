@@ -1640,7 +1640,6 @@
             context.inline_calls = 0;
             context.inline_returns = 0;
             context.sync_frames = &State::tier3_native_sync;
-            const bool record_exits = tier_->options().record_statistics || tier_exits_enabled();
             for (;;) {
                 const auto depth = frames_.size();
                 const auto& running = *selected.program;
@@ -1656,8 +1655,10 @@
                 running.count_lazy(selected.index, tier3_tasks_ ? tier3::packed::steps(context.C - before) : context.C - before);
                 result.outcome = static_cast<tier3::Outcome>(context.outcome);
                 if (result.outcome == tier3::Outcome::Return) result.outcome = tier3::Outcome::Leave;
-                if (record_exits && (result.outcome == tier3::Outcome::Deopt || result.outcome == tier3::Outcome::Leave) &&
-                    frames_.size() > depth) {
+                // Few ends take callers with them: whether to count is asked last.
+                if (frames_.size() > depth &&
+                    (result.outcome == tier3::Outcome::Deopt || result.outcome == tier3::Outcome::Leave) &&
+                    (tier_->options().record_statistics || tier_exits_enabled())) {
                     const auto ended = frames_.back();
                     auto& exit = native_exits_[{ended.function, ended.block}];
                     ++exit.times;

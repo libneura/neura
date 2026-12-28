@@ -3465,6 +3465,21 @@ TierCache::CheckedCode TierCache::checked_native(const tier2::Region& program, t
 const tier3::Program* TierCache::compile_native(const tier2::Region& program, tier3::Variant variant,
                                                std::span<const tier3::LoopSite> checked_loops,
                                                std::unique_ptr<tier3::Program>* replacement) {
+    // A list, not nested calls: a caller compiled again may settle more, and
+    // the machine stack may be the running program's.
+    WaitingCallers waiting;
+    const auto* result = compile_native(program, variant, checked_loops, replacement, waiting);
+    for (std::size_t i = 0; i < waiting.size(); ++i) {
+        const auto [caller, kind] = waiting[i];
+        compile_native(*caller, kind, {}, nullptr, waiting);
+    }
+    return result;
+}
+
+const tier3::Program* TierCache::compile_native(const tier2::Region& program, tier3::Variant variant,
+                                               std::span<const tier3::LoopSite> checked_loops,
+                                               std::unique_ptr<tier3::Program>* replacement,
+                                               WaitingCallers& waiting) {
     if (program.program_id >= native_capacity_) return nullptr;
     auto& slot = native_programs_[program.program_id * tier3::variant_count + static_cast<unsigned>(variant)];
     const tier3::Program* expected = nullptr;
@@ -3476,21 +3491,25 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
         if (!previous || !tier3::fast_calls(variant)) return previous;
         const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
         const auto& pending = previous->pending_callees;
-        if (previous->rebuild_attempted || pending.empty() ||
-            !std::all_of(pending.begin(), pending.end(), [&](std::uint32_t callee) {
-                return programs_[callee].state == RegionEntry::State::Settled;
-            })) return previous;
+        if (previous->rebuild_attempted || !nothing_to_wait_for(pending, program.function)) return previous;
         previous->rebuild_attempted = true;
         // This build costs what the first did: inlining calls that a run
         // makes a few times does not pay for it.
-        if (std::none_of(pending.begin(), pending.end(), [&](std::uint32_t callee) {
-                return programs_[callee].region != nullptr && !called_outside_loops(callee);
+        if (std::none_of(pending.begin(), pending.end(), [&](const auto& call) {
+                return programs_[call.first].region != nullptr && !called_outside_loops(call.first);
             })) return previous;
+    }
+    bool settles = false;
+    if (!previous && !replacement) {
+        // Compiled for its own arrivals: it settles for the callers that kept
+        // a call of it while it was open.
+        const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
+        settles = std::exchange(programs_[program.function].open, false);
     }
     CompileScope work(compile_observer_, program, variant,
                       replacement ? "backoff_rebuild" : previous ? "settlement_rebuild" : "initial");
     tier3::BuildResult built;
-    std::vector<std::uint32_t> pending;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> pending;
     std::map<std::string, std::uint64_t> inline_refusals;
     std::uint64_t bytes = 0;
     std::optional<jit::native::Generated> generated;
@@ -3499,14 +3518,20 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
         // Profile and Checkable retain every call and return.
         if (built.program && tier3::fast_calls(variant) && options_.native_inlining) {
             const tier3::InlineSource source{
-                [this, previous, replacement, &pending, &program, variant](std::uint32_t function)
+                [this, &program, variant](std::uint32_t function, std::uint32_t within)
                     -> tier3::InlineSource::CalleeProgram {
                     const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
                     const auto& found = programs_[function];
-                    if (found.state == RegionEntry::State::Settled) return {found.region.get(), true};
-                    if (!previous && !replacement) pending.push_back(function);
+                    if (found.state == RegionEntry::State::Settled) {
+                        return {found.region.get(), settled_for(function, within, program.function)};
+                    }
                     return {nullptr, false};
                 },
+                [previous, replacement, &pending](std::uint32_t function, std::uint32_t within) {
+                    if (!previous && !replacement) pending.emplace_back(function, within);
+                },
+                [this](std::uint32_t function) { return can_form_open(function); },
+                [this](std::uint32_t function) { return form_open(function); },
                 [this](const tier2::Region& region, std::uint32_t table) { return dispatch_record(region, table); },
                 inline_refusals,
             };
@@ -3647,10 +3672,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
         if (built.program) {
             std::sort(pending.begin(), pending.end());
             pending.erase(std::unique(pending.begin(), pending.end()), pending.end());
-            settled_during_build = !pending.empty() &&
-                std::all_of(pending.begin(), pending.end(), [&](std::uint32_t callee) {
-                    return programs_[callee].state == RegionEntry::State::Settled;
-                });
+            settled_during_build = nothing_to_wait_for(pending, program.function);
             built.program->pending_callees = std::move(pending);
             published = built.program.get();
             auto pass_counts = built.program->ir.pass_counts;
@@ -3668,11 +3690,26 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             ++statistics_.native_failed;
             ++statistics_.native_rejections[previous || replacement ? "rebuild: " + built.reason : built.reason];
         }
+        if (published && !replacement) {
+            // An open callee that this code has inlined is settled for the
+            // calls of it in this function's body, wherever that is inlined.
+            const auto& inlined = published->ir.programs;
+            for (std::size_t i = 1; i < inlined.size(); ++i) {
+                auto& callee = programs_[inlined[i]->function];
+                if (!callee.open || std::ranges::find(callee.inlined_in, program.function) != callee.inlined_in.end()) continue;
+                callee.inlined_in.push_back(program.function);
+                settles = true;
+            }
+        }
+        if (settles && options_.native_inlining) {
+            const auto callers = waiting_callers(program.function);
+            waiting.insert(waiting.end(), callers.begin(), callers.end());
+        }
         // Settlement observes the wait record and this slot under one lock.
         if (!replacement) slot.store(published ? published : previous ? previous : native_failed, std::memory_order_release);
     }
     work.finish(published ? (replacement ? "built" : "published") : "rejected");
-    if (settled_during_build) return compile_native(program, variant);
+    if (settled_during_build) return compile_native(program, variant, {}, nullptr, waiting);
     return published ? published : previous;
 }
 

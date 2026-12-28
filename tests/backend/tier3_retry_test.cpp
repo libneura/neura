@@ -22,8 +22,9 @@ std::string tier3_retry_test_inline_calls(const nvr::Image& image, Function& fun
                                          const InlineSource& source, bool) {
     ++inline_attempts;
     require(inline_attempts == 1, "the retry must not run the inliner again");
-    const auto pending = source.program(1);
+    const auto pending = source.program(1, 0);
     require(!pending.settled, "the test callee must still be pending");
+    source.left(1, 0);
 
     // The same deliberately invalid graph as the publication verifier probe:
     // Const does not terminate its block. The actual verifier must reject it.
@@ -65,7 +66,7 @@ int main() {
         require(inline_attempts == 1, "only one inlining attempt is allowed");
         require(cache.native_code(region, tier3::Variant::Standard) == published,
                 "the fallback must be stored in the native program slot");
-        require(published->pending_callees == std::vector<std::uint32_t>{1},
+        require(published->pending_callees == std::vector<std::pair<std::uint32_t, std::uint32_t>>{{1, 0}},
                 "the fallback must retain pending callees for settlement");
         require(published->ir.inlined_calls == 0, "the fallback must discard the mutated graph");
         require(tier3::verify(image, published->ir).empty(), "the fallback graph must verify");

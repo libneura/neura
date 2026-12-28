@@ -1968,6 +1968,8 @@ NEURA_TEST(overflow, eight_bit_cuts_preserve_the_checked_range_and_work) {
     lift::ProofAdvice advice;
     advice.instance = {0, 0, 0};
     advice.inputs = {{{0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}}};
+    auto repeated = advice;
+    repeated.inputs = {{{7}, {4}, {0}, {6}, {4}, {3}, {5}, {2}, {1}, {0}}};
     // The final sum and a change with bit 0. Only four assignments
     // change b, including its initial evaluation. Test the column path,
     // a partial sum too wide for a column, and weights too wide for one.
@@ -1981,6 +1983,10 @@ NEURA_TEST(overflow, eight_bit_cuts_preserve_the_checked_range_and_work) {
         for (const auto allowance : {cost - 1, cost, cost * 2}) {
             auto work = allowance;
             const auto proof = lift::prove_no_overflow(graph, true, &work, nullptr, &advice, lift::AdviceUse::decisive);
+            auto left = allowance;
+            const auto other = lift::prove_no_overflow(graph, true, &left, nullptr, &repeated, lift::AdviceUse::decisive);
+            check(other.safe == proof.safe && other.exhausted == proof.exhausted && left == work,
+                  "the same starting wires in a different order take the same proof work");
             if (allowance < cost) {
                 check(!proof.safe && proof.exhausted && work == 0, "a short allowance stops the proof");
                 continue;
@@ -1988,6 +1994,8 @@ NEURA_TEST(overflow, eight_bit_cuts_preserve_the_checked_range_and_work) {
             check(proof.safe && !proof.exhausted && work == allowance - cost, "the odometer charges exactly 516 units");
             check(proof.safe && proof.wires.back().lo == -3 * scale && proof.wires.back().hi == 7 * scale,
                   "checked sums and column sums give the same extrema at every scale");
+            check(other.wires.back().lo == proof.wires.back().lo && other.wires.back().hi == proof.wires.back().hi,
+                  "repeated starting wires leave the bounds unchanged");
         }
     }
 }

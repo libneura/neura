@@ -1932,6 +1932,14 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
     run("fold and propagate", [&] { simplify(f, counts); });
     run("loop-invariant code motion", [&] { hoist_invariants(image, f, counts, checked_loops); });
     run("value numbering", [&] { number_values(f, counts, has_soft_cells); });
+    // A check that the loop has made before stood between a value and its test.
+    if (merge_blocks(f, counts)) run("block merging", [] {});
+    if (thread_branches(f, counts)) {
+        run("branch threading", [&] {
+            simplify(f, counts);
+            merge_blocks(f, counts);
+        });
+    }
     bool heap_guarded = false;
     run("guarded heap bounds", [&] { heap_guarded = guard_heap_bounds(f, counts, checked_loops); });
     if (heap_guarded) {

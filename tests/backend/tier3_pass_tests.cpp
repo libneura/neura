@@ -4769,6 +4769,126 @@ NEURA_TEST(tier3, a_join_with_an_effect_or_without_a_decided_path_keeps_every_pa
     l->ir.expect_valid("the loop");
 }
 
+namespace {
+
+// `Both` with another test between the join and the branch on what it joined.
+struct Behind {
+    Ir ir{2};
+    std::uint32_t skip = 0, right = 0, join = 0, last = 0, out = 0, yes = 0, no = 0;
+    std::uint32_t zero = 0, merged = 0;
+    Ir::Entry entry;
+
+    enum class Case { Decided, Effect, Large, Open, SecondWayIn };
+
+    explicit Behind(Case kind) {
+        const auto head = ir.block(1);
+        right = ir.block(2);
+        skip = ir.block(3);
+        join = ir.block(4);
+        last = ir.block(5);
+        out = ir.block(6);
+        yes = ir.block(7);
+        no = ir.block(8);
+        entry = ir.entry(1, head);
+        const auto a = entry.slot[0], b = entry.slot[1];
+        ir.branch(head, ir.lift(head, Opcode::Less, true, a, b), right, skip);
+        const auto second = ir.lift(right, Opcode::Equal, true, a, ir.konst(right, 7));
+        ir.jump(right, join);
+        zero = kind == Case::Open ? ir.lift(skip, Opcode::Equal, true, b, a) : ir.konst(skip, 0, 1);
+        ir.jump(skip, join);
+        merged = ir.phi(join, 1, 2);
+        ir.set_phi(merged, 0, second);
+        ir.set_phi(merged, 1, zero);
+        ir.branch(join, ir.lift(join, Opcode::Equal, true, b, ir.konst(join, 5)), out, last);
+        if (kind == Case::Effect) ir.effect(last, t3::Op::WriteBack, ir.state(5, entry.counter), entry.counter);
+        auto sum = a;
+        for (int i = 0; i < (kind == Case::Large ? 7 : 1); ++i) sum = ir.lift(last, Opcode::AddWrapping, true, sum, b);
+        ir.branch(last, merged, yes, no);
+        const auto total = ir.lift(out, Opcode::AddWrapping, true, a, b);
+        if (kind == Case::SecondWayIn) {
+            ir.jump(out, last);
+        } else {
+            ir.deopt(out, entry.counter, ir.state(6, entry.counter, {{0, total}}));
+        }
+        ir.deopt(yes, entry.counter, ir.state(7, entry.counter, {{0, sum}}));
+        ir.deopt(no, entry.counter, ir.state(8, entry.counter, {{0, sum}}));
+        ir.finish();
+        ir.expect_valid("before");
+    }
+};
+
+} // namespace
+
+NEURA_TEST(tier3, a_path_that_decided_a_later_branch_gets_a_copy_of_the_blocks_up_to_it) {
+    Behind behind(Behind::Case::Decided);
+    auto& ir = behind.ir;
+    check(d3::thread_branches(ir.f, ir.counts), "the path past the first test is sent on");
+    ir.finish();
+    ir.expect_valid("threaded");
+    check_equal(ir.count_of("thread.branch"), std::uint64_t{2}, "the join and the block behind it have a copy each");
+    check_equal(ir.f.blocks[behind.join].preds.size(), std::size_t{1}, "the join is left to the other path");
+    check_equal(ir.f.blocks[behind.last].preds.size(), std::size_t{1}, "and so is the block behind it");
+    const auto join = ir.f.blocks[behind.skip].succs.at(0);
+    check(join != behind.join && ir.f.blocks[join].succs.at(0) == behind.out, "the test between is made on both paths");
+    const auto last = ir.f.blocks[join].succs.at(1);
+    check(last != behind.last, "the path has its own block behind the test");
+    check_equal(ir.f.insts[ir.f.blocks[last].insts.back()].operands[0], behind.zero, "which branches on the constant");
+    d3::simplify(ir.f, ir.counts);
+    ir.finish();
+    ir.expect_valid("folded");
+    check_equal(ir.all_of(t3::Op::Branch).size(), std::size_t{4}, "the decided branch is gone from the path");
+    check(!d3::thread_branches(ir.f, ir.counts), "nothing is left to send on");
+}
+
+NEURA_TEST(tier3, a_join_is_not_copied_for_a_later_branch_that_cannot_be) {
+    using Case = Behind::Case;
+    for (const auto& [kind, label] : {std::pair{Case::Effect, "an effect before the branch"},
+                                      std::pair{Case::Large, "too much before the branch"},
+                                      std::pair{Case::Open, "no path decides the branch"},
+                                      std::pair{Case::SecondWayIn, "another way leads to the branch"}}) {
+        Behind behind(kind);
+        check(!d3::thread_branches(behind.ir.f, behind.ir.counts), label);
+        behind.ir.finish();
+        behind.ir.expect_valid(label);
+    }
+}
+
+NEURA_TEST(tier3, a_loops_last_block_is_not_copied_for_a_path_that_decides_its_branch) {
+    // A loop that goes round while `s0 < s1 && s0 == 7`. The branch back is
+    // made where the paths join, or behind another test there.
+    for (const bool between : {false, true}) {
+        Ir ir(2);
+        const auto before = ir.block(0), head = ir.block(1), right = ir.block(2), skip = ir.block(3), join = ir.block(4),
+                   out = ir.block(6), done = ir.block(7);
+        const auto last = between ? ir.block(5) : join;
+        const auto entry = ir.entry(0, before);
+        const auto a = entry.slot[0], b = entry.slot[1];
+        const auto start = ir.counter_add(before, entry.counter, 1);
+        ir.jump(before, head);
+        const auto steps = ir.phi(head, 64, 2);
+        ir.budget(head, steps, ir.state(1, steps));
+        ir.branch(head, ir.lift(head, Opcode::Less, true, a, b), right, skip);
+        const auto second = ir.lift(right, Opcode::Equal, true, a, ir.konst(right, 7));
+        ir.jump(right, join);
+        const auto zero = ir.konst(skip, 0, 1);
+        ir.jump(skip, join);
+        const auto merged = ir.phi(join, 1, 2);
+        ir.set_phi(merged, 0, second);
+        ir.set_phi(merged, 1, zero);
+        const auto next = ir.counter_add(join, steps, 1);
+        if (between) ir.branch(join, ir.lift(join, Opcode::Equal, true, b, ir.konst(join, 5)), out, last);
+        ir.branch(last, merged, head, done);
+        ir.set_phi(steps, 0, start);
+        ir.set_phi(steps, 1, next);
+        ir.deopt(out, between ? next : steps, ir.state(6, between ? next : steps));
+        ir.deopt(done, next, ir.state(7, next));
+        ir.finish();
+        const auto label = std::string(between ? "behind a test" : "where the paths join");
+        if (between) ir.expect_valid(label + " before");
+        check(!d3::thread_branches(ir.f, ir.counts), label);
+    }
+}
+
 NEURA_TEST(tier3, a_phi_gets_the_constant_that_the_branch_before_it_decided) {
     for (const bool both_ways : {false, true}) {
         Ir ir(2);
@@ -5244,8 +5364,23 @@ NEURA_TEST(tier3, programs_whose_paths_decide_later_branches_match_tier_0_at_eve
     for (const auto* name : {"thread.branch", "imply.test", "merge.block", "join.range", "split.test"}) {
         check(total[name] > 0, std::string("the passes did `") + name + "`");
     }
+    // Each comparison has three ways to give its answer. "checked" has its
+    // test between moved out of the loop before the ways can part.
+    for (const auto* mode : {"asked", "checked", "varied"}) {
+        nvm::TierCache cache(image, native_options());
+        run_captured(image, limits_at(2, &cache), std::nullopt, {mode, "9"});
+        std::uint64_t most = 0;
+        for (auto& built : build_all(image, cache)) {
+            if (!built.result.program) continue;
+            auto& ir = built.result.program->ir;
+            t3::optimize(image, ir, true);
+            most = std::max(most, ir.pass_counts["thread.branch"]);
+        }
+        check(most >= 4, std::string(mode) + ": two ways have copies of both blocks, copies made " + std::to_string(most));
+    }
     for (const auto after : {1U, 7U}) {
-        for (const auto* mode : {"both", "either", "order", "digits", "ends", "ranges", "range-steps", "fail"}) {
+        for (const auto* mode : {"both", "either", "order", "asked", "checked", "varied", "digits", "ends", "ranges",
+                                 "range-steps", "fail"}) {
             nvm::TierCache cache(image, native_options(after, true));
             const auto label = std::string(mode) + " after " + std::to_string(after);
             compare_with_tier_0(image, cache, label, {mode, "9"});

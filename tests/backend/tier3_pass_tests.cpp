@@ -4452,6 +4452,14 @@ NEURA_TEST(tier3, a_float_plus_zero_is_not_the_float) {
     expect_no_wrong_rewrite(environment, "zeros", "300300");
 }
 
+NEURA_TEST(tier3, shifts_of_signed_or_of_two_values_are_no_rotate) {
+    expect_no_wrong_rewrite(environment, "others", "12403496498951049916");
+}
+
+NEURA_TEST(tier3, a_complement_of_a_narrow_value_keeps_its_width) {
+    expect_no_wrong_rewrite(environment, "complements", "5054282");
+}
+
 NEURA_TEST(tier3, a_program_whose_ways_meet_between_two_uses_of_a_test_matches_tier_0) {
     expect_no_wrong_rewrite(environment, "met", "982040");
 }

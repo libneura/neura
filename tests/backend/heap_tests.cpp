@@ -774,6 +774,50 @@ NEURA_TEST(heap, a_built_text_of_every_size_is_its_elements) {
     }
 }
 
+// A large text built in the block of its entry, with every allocation from
+// the block to the handle refused once: no half-made entry is in the heap,
+// nothing is counted for it, and the next one is made as before.
+NEURA_TEST(heap, a_refused_allocation_leaves_no_half_made_text) {
+    constexpr std::size_t length = 5000;
+    constexpr std::size_t texts = 1500; // The handles take new pages on the way.
+    bool after_first = false;
+    // Round 0 refuses nothing and makes what the thread keeps for its heaps.
+    for (std::size_t nth = 0; nth < 10000; ++nth) {
+        Heap heap;
+        const auto source = heap.create_filled(EntryKind::List, 8, ElementWidth::W1, length, 'x');
+        const auto from = heap.find(source);
+        const auto before = heap.text_counters();
+        std::size_t made = 0;
+        std::size_t refused = 0;
+        AllocationFault fault(nth);
+        for (std::size_t i = 0; i < texts; ++i) {
+            try {
+                heap.create(Heap::Builder::text_of_elements(EntryKind::Text, 5, heap, from));
+                ++made;
+            } catch (const std::bad_alloc&) {
+                ++refused;
+                if (made != 0) after_first = true;
+            }
+        }
+        const bool fired = fault.fired();
+        fault.disarm();
+        const auto label = "allocation " + std::to_string(nth) + ": ";
+        check_equal(refused, static_cast<std::size_t>(fired ? 1 : 0), label + "one refusal");
+        std::size_t found = 0;
+        heap.for_each([&](std::uint64_t, Heap::Ref item) {
+            ++found;
+            check(heap.length(item) == length && heap.cells(item) == 1 + length, label + "a whole entry");
+        });
+        check_equal(found, made + 1, label + "the heap has the texts it made and their source");
+        check_equal(heap.text_counters().allocations - before.allocations, std::uint64_t{made}, label + "texts counted");
+        check_equal(heap.text_counters().bytes_copied - before.bytes_copied, std::uint64_t{made * length},
+                    label + "bytes counted");
+        check(heap.check().empty(), label + "consistent: " + heap.check());
+        if (nth != 0 && !fired) break;
+    }
+    check(after_first, "an allocation after the first text was refused");
+}
+
 NEURA_TEST(heap, same_compares_everything_but_marks) {
     Heap a;
     Heap b;

@@ -11,8 +11,10 @@ import * from Std.Core.Variadic;
 export let Formatting = module (
     /// @brief Holds the resolved formatting options for one replacement field.
     const Spec = class (
-        /// @brief The single Unicode scalar used to fill unused width.
-        export let fill: string = " ";
+        /// @brief The bytes of the pattern with the single Unicode scalar used to fill unused width. An empty
+        /// range is a space.
+        export let fill_start: int = 0;
+        export let fill_end: int = 0;
         /// @brief The ASCII alignment marker, or zero for the presentation's default.
         export let align: uint8 = 0;
         /// @brief The ASCII sign policy marker, or zero when omitted.
@@ -28,6 +30,19 @@ export let Formatting = module (
         /// @brief The presentation byte, or zero for the default.
         export let presentation: uint8 = 0;
 
+        /// @brief Restores the options of a field without a specification.
+        export const reset = func {
+            fill_start = 0;
+            fill_end = 0;
+            align = 0;
+            sign = 0;
+            alternate = false;
+            zero = false;
+            width = 0;
+            precision = -1;
+            presentation = 0;
+        };
+
         /// @brief Names the specification with its width and precision.
         export override const to_string = func -> string =>
             "Spec(width " + width.to_string() + ", precision " + precision.to_string() + ")";
@@ -37,6 +52,10 @@ export let Formatting = module (
     const Cursor = class (
         /// @brief The UTF-8 format pattern.
         last pattern: string;
+        /// @brief The UTF-8 bytes rendered so far.
+        last output: List<uint8> = new;
+        /// @brief The options of the current field.
+        last spec: Spec = new;
         /// @brief The current UTF-8 byte offset in the pattern.
         let position: int = 0;
         /// @brief The next index for an automatically numbered field.
@@ -57,56 +76,69 @@ export let Formatting = module (
 
         /// @brief Renders the pattern or returns its first parse or formatting error.
         export const render = func(values: Argument[]) -> Result<string> {
-            last output = string_builder.create();
+            last text = pattern;
+            last length = text.byte_length;
             let literal_start = 0;
-            while (position < pattern.byte_length) {
-                last b = pattern.byte_at(position);
-                if (b != 123 && b != 125) {
-                    position += 1;
-                    continue;
+            loop {
+                let at = position;
+                let b: uint8 = 0;
+                while (at < length) {
+                    b = text.byte_at(at);
+                    if (b == 123 || b == 125) {
+                        break;
+                    }
+                    at += 1;
                 }
-                output.append(pattern.slice(literal_start, position));
-                position += 1;
-                if (position < pattern.byte_length && pattern.byte_at(position) == b) {
-                    output.append(pattern.slice(position, position + 1));
-                    position += 1;
+                if (at == length) {
+                    position = at;
+                    break;
+                }
+                append_range(output, text, literal_start, at);
+                at += 1;
+                position = at;
+                if (at < length && text.byte_at(at) == b) {
+                    output.append(b);
+                    position = at + 1;
                 } else if (b == 123) {
-                    last field = replacement(values);
+                    replacement(values);
                     if (issue != "") {
                         return Result<string>.Err(errors.Error.Parse {
                             kind: issue_kind, offset: issue_offset, message: issue
                         });
                     }
-                    output.append(field);
                 } else {
                     return Result<string>.Err(errors.Error.Parse {
-                        kind: errors.ParseErrorKind.Syntax, offset: position - 1,
+                        kind: errors.ParseErrorKind.Syntax, offset: at - 1,
                         message: "unmatched closing brace"
                     });
                 }
                 literal_start = position;
             }
-            output.append(pattern.slice(literal_start, position));
-            return Result<string>.Ok(output.to_string());
+            if (literal_start == 0) {
+                return Result<string>.Ok(text);
+            }
+            append_range(output, text, literal_start, length);
+            let (valid, rendered) = string.from_utf8(output);
+            return Result<string>.Ok(rendered);
         };
 
         /// @brief Parses one replacement field and renders its selected argument.
-        const replacement = func(values: Argument[]) -> string {
+        const replacement = func(values: Argument[]) {
             if (position == pattern.byte_length) {
                 fail(errors.ParseErrorKind.UnexpectedEnd, "unclosed replacement field");
-                return "";
+                return;
             }
             last index = read_index(values.length);
             if (issue != "") {
-                return "";
+                return;
             }
-            last spec: Spec = new;
+            spec.reset();
             if (peek() == 58) {
                 position += 1;
-                read_spec(spec, values);
-            }
-            if (issue != "") {
-                return "";
+                read_spec(values);
+                if (issue != "") {
+                    return;
+                }
             }
             if (peek() != 125) {
                 if (position == pattern.byte_length) {
@@ -114,11 +146,10 @@ export let Formatting = module (
                 } else {
                     fail(errors.ParseErrorKind.Syntax, "expected a closing brace");
                 }
-                return "";
+                return;
             }
-            last text = render_value(values[index], spec);
+            render_value(values[index]);
             position += 1;
-            return text;
         };
 
         /// @brief Reads an argument index and rejects mixing automatic and manual indexing.
@@ -126,15 +157,16 @@ export let Formatting = module (
             last start = position;
             let mode = 1;
             let index = next_auto;
-            if (is_digit(peek())) {
+            last b = peek();
+            if (is_digit(b)) {
                 mode = 2;
-                if (peek() == 48 && position + 1 < pattern.byte_length &&
+                if (b == 48 && position + 1 < pattern.byte_length &&
                     is_digit(pattern.byte_at(position + 1))) {
                     fail(errors.ParseErrorKind.Syntax, "leading zero in argument index");
                     return 0;
                 }
                 index = read_number();
-            } else if (peek() != 58 && peek() != 125 && position != pattern.byte_length) {
+            } else if (b != 58 && b != 125 && start != pattern.byte_length) {
                 fail(errors.ParseErrorKind.Syntax, "expected an argument index");
                 return 0;
             }
@@ -152,57 +184,73 @@ export let Formatting = module (
         };
 
         /// @brief Parses fill, alignment, sign, width, precision, and presentation options.
-        const read_spec = func(spec: Spec, values: Argument[]) {
+        const read_spec = func(values: Argument[]) {
+            last text = pattern;
+            last length = text.byte_length;
+            let at = position;
+            // The byte at `at`, or zero at the end of the pattern.
+            let b: uint8 = if (at < length) text.byte_at(at) else 0;
             // A single Unicode scalar followed by an alignment character is
             // the fill. Otherwise an alignment character can appear alone.
-            let b = peek();
-            if (position < pattern.byte_length && b != 123 && b != 125) {
-                let after_fill = position + 1;
-                while (after_fill < pattern.byte_length && (pattern.byte_at(after_fill) & 192) == 128) {
+            if (at < length && b != 123 && b != 125) {
+                let after_fill = at + 1;
+                while (after_fill < length && (text.byte_at(after_fill) & 192) == 128) {
                     after_fill += 1;
                 }
-                if (after_fill < pattern.byte_length && is_align(pattern.byte_at(after_fill))) {
-                    spec.fill = pattern.slice(position, after_fill);
-                    spec.align = pattern.byte_at(after_fill);
-                    position = after_fill + 1;
+                last marker: uint8 = if (after_fill < length) text.byte_at(after_fill) else 0;
+                if (is_align(marker)) {
+                    spec.fill_start = at;
+                    spec.fill_end = after_fill;
+                    spec.align = marker;
+                    at = after_fill + 1;
+                    b = if (at < length) text.byte_at(at) else 0;
                 } else if (is_align(b)) {
                     spec.align = b;
-                    position += 1;
+                    at += 1;
+                    b = marker;
                 }
             }
-            b = peek();
             if (b == 43 || b == 45 || b == 32) {
                 spec.sign = b;
-                position += 1;
+                at += 1;
+                b = if (at < length) text.byte_at(at) else 0;
             }
-            if (peek() == 35) {
+            if (b == 35) {
                 spec.alternate = true;
-                position += 1;
+                at += 1;
+                b = if (at < length) text.byte_at(at) else 0;
             }
-            if (peek() == 48) {
+            if (b == 48) {
                 spec.zero = true;
-                position += 1;
+                at += 1;
+                b = if (at < length) text.byte_at(at) else 0;
             }
-            if (is_digit(peek())) {
+            position = at;
+            if (is_digit(b)) {
                 spec.width = read_number();
-            } else if (peek() == 123) {
+            } else if (b == 123) {
                 spec.width = read_dynamic(values);
             }
             if (issue != "") {
                 return;
             }
-            if (peek() == 46) {
+            b = peek();
+            if (b == 46) {
                 position += 1;
-                if (is_digit(peek())) {
+                b = peek();
+                if (is_digit(b)) {
                     spec.precision = read_number();
-                } else if (peek() == 123) {
+                } else if (b == 123) {
                     spec.precision = read_dynamic(values);
                 } else {
                     fail(errors.ParseErrorKind.Syntax, "expected a precision");
                 }
+                if (issue != "") {
+                    return;
+                }
+                b = peek();
             }
-            b = peek();
-            if (issue == "" && b != 125 && position < pattern.byte_length) {
+            if (b != 125 && position < length) {
                 if (!is_presentation(b)) {
                     fail(errors.ParseErrorKind.Syntax, "unsupported format presentation");
                     return;
@@ -247,20 +295,30 @@ export let Formatting = module (
 
         /// @brief Scans a nonnegative decimal integer, recording an error on overflow.
         const read_number = func -> int {
+            last text = pattern;
+            last length = text.byte_length;
             let number = 0;
-            while (is_digit(peek())) {
-                last digit = (peek() - 48) as int;
+            let at = position;
+            while (at < length) {
+                last b = text.byte_at(at);
+                if (!is_digit(b)) {
+                    break;
+                }
+                last digit = (b - 48) as int;
                 if (number > (2147483647 - digit) / 10) {
+                    position = at;
                     fail(errors.ParseErrorKind.OutOfRange, "format number out of range");
                     return 0;
                 }
                 number = number * 10 + digit;
-                position += 1;
+                at += 1;
             }
+            position = at;
             return number;
         };
 
         /// @brief Returns the next byte or zero at the end of the pattern.
+        .Inline
         const peek = func -> uint8 {
             return if (position >= pattern.byte_length) 0 else pattern.byte_at(position);
         };
@@ -276,23 +334,47 @@ export let Formatting = module (
         };
 
         /// @brief Dispatches to the renderer for the packed argument type.
-        const render_value = func(value: Argument, spec: Spec) -> string => match (value) {
-            Argument.Text(text) => render_text(text, spec),
-            Argument.Signed(n) => render_signed(n, spec),
-            Argument.Unsigned(n) => render_integer(n, false, spec),
-            Argument.Floating16(n) => render_float(n as float64, n.to_string(), spec),
-            Argument.BFloating16(n) => render_float(n as float64, n.to_string(), spec),
-            Argument.Floating32(n) => render_float(n as float64, n.to_string(), spec),
-            Argument.Floating(n) => render_float(n, n.to_string(), spec),
-            Argument.Boolean(flag) => render_bool(flag, spec),
-            Argument.Object(object) => render_text(object_text(object), spec),
+        const render_value = func(value: Argument) {
+            // The shortest text of a float costs more than the other forms
+            // and is printed only without a presentation and a precision.
+            last shortest = spec.presentation == 0 && spec.precision < 0;
+            match (value) {
+                Argument.Text(text) => {
+                    render_text(text);
+                },
+                Argument.Signed(n) => {
+                    render_signed(n);
+                },
+                Argument.Unsigned(n) => {
+                    render_integer(n, false);
+                },
+                Argument.Floating16(n) => {
+                    render_float(n as float64, if (shortest) n.to_string() else "");
+                },
+                Argument.BFloating16(n) => {
+                    render_float(n as float64, if (shortest) n.to_string() else "");
+                },
+                Argument.Floating32(n) => {
+                    render_float(n as float64, if (shortest) n.to_string() else "");
+                },
+                Argument.Floating(n) => {
+                    render_float(n, if (shortest) n.to_string() else "");
+                },
+                Argument.Boolean(flag) => {
+                    render_bool(flag);
+                },
+                Argument.Object(object) => {
+                    render_text(object_text(object));
+                },
+            }
         };
 
         /// @brief Applies text precision, quoting, and padding.
-        const render_text = func(text: string, spec: Spec) -> string {
+        const render_text = func(text: string) {
             if (spec.sign != 0 || spec.alternate || spec.zero ||
                 (spec.presentation != 0 && spec.presentation != 115 && spec.presentation != 63)) {
-                return invalid_spec();
+                invalid_spec();
+                return;
             }
             let body = text;
             if (spec.precision >= 0) {
@@ -301,117 +383,131 @@ export let Formatting = module (
             if (spec.presentation == 63) {
                 body = quote(body);
             }
-            return pad(body, "", false, spec);
+            pad(body, if (spec.width == 0) 0 else scalar_count(body), "", false);
         };
 
         /// @brief Formats a Boolean as text or in a supported integer presentation.
-        const render_bool = func(flag: bool, spec: Spec) -> string {
+        const render_bool = func(flag: bool) {
             if (is_integer_presentation(spec.presentation)) {
-                let number: uint64 = 0;
-                if (flag) {
-                    number = 1;
-                }
-                return render_integer(number, false, spec);
+                render_integer(if (flag) 1 as uint64 else 0 as uint64, false);
+                return;
             }
             if (spec.presentation != 0 && spec.presentation != 115) {
-                return invalid_spec();
+                invalid_spec();
+                return;
             }
-            return if (flag) render_text("true", spec) else render_text("false", spec);
+            render_text(if (flag) "true" else "false");
         };
 
         /// @brief Separates the signed integer's magnitude and sign without overflowing at the minimum value.
-        const render_signed = func(n: int64, spec: Spec) -> string {
+        const render_signed = func(n: int64) {
             if (n >= 0) {
-                return render_integer(n as uint64, false, spec);
+                render_integer(n as uint64, false);
+            } else {
+                render_integer((-(n + 1) as uint64) + 1, true);
             }
-            return render_integer((-(n + 1) as uint64) + 1, true, spec);
         };
 
         /// @brief Formats a magnitude in the selected radix or as a Unicode scalar.
-        const render_integer = func(magnitude: uint64, negative: bool, spec: Spec) -> string {
+        const render_integer = func(magnitude: uint64, negative: bool) {
             last presentation = spec.presentation;
             if (spec.precision >= 0) {
-                return invalid_spec();
+                invalid_spec();
+                return;
             }
             if (presentation == 99) {
                 if (spec.sign != 0 || spec.alternate || spec.zero) {
-                    return invalid_spec();
+                    invalid_spec();
+                    return;
                 }
                 if (negative || magnitude > 1114111 || (magnitude >= 55296 && magnitude <= 57343)) {
                     fail(errors.ParseErrorKind.OutOfRange, "character value is not a Unicode scalar");
-                    return "";
+                    return;
                 }
-                last output = string_builder.create();
-                output.append_scalar(magnitude as uint32);
-                return pad(output.to_string(), "", false, spec);
+                last character = string_builder.create();
+                character.append_scalar(magnitude as uint32);
+                pad(character.to_string(), 1, "", false);
+                return;
             }
             if (presentation != 0 && !is_integer_presentation(presentation)) {
-                return invalid_spec();
+                invalid_spec();
+                return;
             }
-            let radix = 10;
-            let base_prefix = "";
-            if (presentation == 98 || presentation == 66) {
-                radix = 2;
-                base_prefix = "0b";
-            } else if (presentation == 111) {
-                radix = 8;
-                if (magnitude != 0) {
-                    base_prefix = "0";
-                }
-            } else if (presentation == 120 || presentation == 88) {
-                radix = 16;
-                base_prefix = "0x";
-            }
-            let body = unsigned.to_string_radix(magnitude, radix);
-            if (presentation == 88 || presentation == 66) {
-                body = strings.to_ascii_upper(body);
-                base_prefix = strings.to_ascii_upper(base_prefix);
-            }
+            let body = "";
             let prefix = number_sign(negative, spec.sign);
-            if (spec.alternate) {
-                prefix += base_prefix;
+            if (presentation == 0 || presentation == 100) {
+                body = magnitude.to_string();
+            } else {
+                let radix = 16;
+                let base_prefix = "0x";
+                if (presentation == 98 || presentation == 66) {
+                    radix = 2;
+                    base_prefix = "0b";
+                } else if (presentation == 111) {
+                    radix = 8;
+                    base_prefix = if (magnitude != 0) "0" else "";
+                }
+                body = unsigned.to_string_radix(magnitude, radix);
+                if (presentation == 88 || presentation == 66) {
+                    body = strings.to_ascii_upper(body);
+                    base_prefix = strings.to_ascii_upper(base_prefix);
+                }
+                if (spec.alternate) {
+                    prefix += base_prefix;
+                }
             }
-            return pad(body, prefix, true, spec);
+            pad(body, body.byte_length, prefix, true);
         };
 
-        /// @brief Selects the floating-point presentation and applies sign, case, and padding.
-        const render_float = func(n: float64, original: string, spec: Spec) -> string {
+        /// @brief Selects the floating-point presentation and applies sign, case, and padding. `original` is the
+        /// shortest text of the argument in its own type, needed only without a presentation and a precision.
+        const render_float = func(n: float64, original: string) {
             last presentation = spec.presentation;
             last hexadecimal = presentation == 97 || presentation == 65;
             if (presentation != 0 && presentation != 102 && presentation != 70 && presentation != 101 &&
                 presentation != 69 && presentation != 103 && presentation != 71 && !hexadecimal) {
-                return invalid_spec();
+                invalid_spec();
+                return;
             }
             let digits = spec.precision;
             if (digits > 100) {
                 fail(errors.ParseErrorKind.OutOfRange, "floating-point precision exceeds 100");
-                return "";
+                return;
             }
+            last not_a_number = floating.is_nan(n);
+            last special = not_a_number || floating.is_infinite(n);
+            last negative = !not_a_number && (n.to_bits() >> 63) != 0;
             let body = original;
-            last negative = body.byte_at(0) == 45;
-            last special = body == "Infinity" || body == "-Infinity" || body == "NaN";
-            if (hexadecimal && !special) {
+            if (special) {
+                if (presentation != 0) {
+                    body = if (not_a_number) "nan" else "inf";
+                } else {
+                    body = if (not_a_number) "NaN" else "Infinity";
+                }
+            } else if (hexadecimal) {
                 body = hex_float(n, digits, spec.alternate);
-            } else if (!special) {
+            } else {
                 if (digits < 0) {
                     digits = 6;
                 }
                 if (presentation == 102 || presentation == 70) {
                     body = floating.to_fixed(n, digits);
-                } else if (presentation == 101 || presentation == 69) {
-                    body = floating.to_exponential(n, digits);
-                } else if (presentation != 0 || spec.precision >= 0) {
-                    body = general_float(n, digits, spec.alternate);
+                    if (spec.alternate && digits == 0) {
+                        body += ".";
+                    }
+                } else {
+                    if (presentation == 101 || presentation == 69) {
+                        body = floating.to_exponential(n, digits);
+                    } else if (presentation != 0 || spec.precision >= 0) {
+                        body = general_float(n, digits, spec.alternate);
+                    }
+                    if (presentation != 0 || spec.precision >= 0 || spec.alternate) {
+                        body = finish_float(body, spec.alternate);
+                    }
                 }
-                if (presentation != 0 || spec.precision >= 0 || spec.alternate) {
-                    body = finish_float(body, spec.alternate);
+                if (negative) {
+                    body = body.slice(1, body.byte_length);
                 }
-            }
-            if (negative && (!hexadecimal || special)) {
-                body = body.slice(1, body.byte_length);
-            }
-            if (special && presentation != 0) {
-                body = if (body == "NaN") "nan" else "inf";
             }
             if (presentation == 70 || presentation == 69 || presentation == 71 || presentation == 65) {
                 body = strings.to_ascii_upper(body);
@@ -419,14 +515,52 @@ export let Formatting = module (
             if (special && spec.zero && spec.align == 0) {
                 spec.zero = false;
             }
-            return pad(body, number_sign(negative, spec.sign), true, spec);
+            pad(body, body.byte_length, number_sign(negative, spec.sign), true);
+        };
+
+        /// @brief Appends the prefix and the body of `count` scalars, padded to the width. Implicit numeric zeros
+        /// come after the prefix.
+        const pad = func(body: string, count: int, prefix: string, numeric: bool) {
+            last missing = spec.width - prefix.byte_length - count;
+            let left = 0;
+            if (missing > 0) {
+                if (spec.zero && spec.align == 0) {
+                    append_range(output, prefix, 0, prefix.byte_length);
+                    for (let i = 0; i < missing; i++) {
+                        output.append(48);
+                    }
+                    append_range(output, body, 0, body.byte_length);
+                    return;
+                }
+                if (spec.align == 94) {
+                    left = missing / 2;
+                } else if (spec.align == 62 || (spec.align == 0 && numeric)) {
+                    left = missing;
+                }
+                append_fill(left);
+            }
+            append_range(output, prefix, 0, prefix.byte_length);
+            append_range(output, body, 0, body.byte_length);
+            append_fill(missing - left);
+        };
+
+        /// @brief Appends the fill `count` times, never for a negative count.
+        const append_fill = func(count: int) {
+            if (spec.fill_end - spec.fill_start > 1) {
+                for (let i = 0; i < count; i++) {
+                    append_range(output, pattern, spec.fill_start, spec.fill_end);
+                }
+                return;
+            }
+            last fill: uint8 = if (spec.fill_end == 0) 32 else pattern.byte_at(spec.fill_start);
+            for (let i = 0; i < count; i++) {
+                output.append(fill);
+            }
         };
 
         /// @brief Records an invalid argument-presentation combination.
-        const invalid_spec = func -> string {
+        const invalid_spec = func =>
             fail(errors.ParseErrorKind.Syntax, "format specification is invalid for the argument type");
-            return "";
-        };
 
         /// @brief Names the cursor and its position in the pattern.
         export override const to_string = func -> string =>
@@ -435,9 +569,6 @@ export let Formatting = module (
 
     /// @brief Formats a prebuilt argument array and reports pattern failures with byte offsets.
     export let try_vformat = func(pattern: string, args: Argument[]) -> Result<string> {
-        if (!strings.contains(pattern, "{") && !strings.contains(pattern, "}")) {
-            return Result<string>.Ok(pattern);
-        }
         last cursor: Cursor = new(pattern);
         return cursor.render(args);
     };
@@ -524,25 +655,26 @@ export let Formatting = module (
         return if (sign == 32) " " else "";
     };
 
-    /// @brief Pads by scalar width, inserting implicit numeric zeros after the sign and radix prefix.
-    let pad = func(body: string, prefix: string, numeric: bool, spec: Spec) -> string {
-        if (spec.width == 0) {
-            return if (prefix == "") body else prefix + body;
+    /// @brief Appends the bytes of `s` from `start` up to `end`, both on character boundaries.
+    let append_range = func(output: List<uint8>, s: string, start: int, end: int) {
+        for (let i = start; i < end; i++) {
+            output.append(s.byte_at(i));
         }
-        last missing = spec.width - prefix.byte_length - strings.scalar_count(body);
-        if (missing <= 0) {
-            return prefix + body;
+    };
+
+    /// @brief Counts the Unicode scalars of a text, most of which are short.
+    let scalar_count = func(text: string) -> int {
+        last length = text.byte_length;
+        if (length > 32) {
+            return strings.scalar_count(text);
         }
-        if (spec.zero && spec.align == 0) {
-            return prefix + strings.repeat("0", missing) + body;
+        let count = 0;
+        for (let i = 0; i < length; i++) {
+            if ((text.byte_at(i) & 192) != 128) {
+                count += 1;
+            }
         }
-        let left = 0;
-        if (spec.align == 94) {
-            left = missing / 2;
-        } else if (spec.align == 62 || (spec.align == 0 && numeric)) {
-            left = missing;
-        }
-        return strings.repeat(spec.fill, left) + prefix + body + strings.repeat(spec.fill, missing - left);
+        return count;
     };
 
     /// @brief Render the binary64 significand in base 16. All narrower floats are exactly representable in

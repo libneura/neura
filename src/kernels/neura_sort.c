@@ -21,6 +21,13 @@ typedef uint64_t word;
 #define NEURA_OUT_OF_LINE
 #endif
 
+/* A few keys are sorted in so little time that where the code lies shows. */
+#if defined(__GNUC__)
+#define NEURA_ALIGNED __attribute__((aligned(64)))
+#else
+#define NEURA_ALIGNED
+#endif
+
 #define SIGN (UINT64_C(1) << 63)
 #define INFINITY_BITS UINT64_C(0x7FF0000000000000)
 
@@ -344,23 +351,27 @@ static unsigned find_turned_runs(word* keys, uint64_t count, uint64_t* starts) {
         while (end < count && keys[end - 1] <= keys[end]) {
             end++;
         }
-        /* It may go on where the run before ends. */
-        if (runs == 0 || keys[start - 1] > keys[start]) {
-            if (runs == RUNS) {
-                return 0;
-            }
-            starts[runs++] = start;
+        if (runs == RUNS) {
+            return 0;
         }
+        starts[runs++] = start;
         start = end;
     }
     starts[runs] = count;
     return runs;
 }
 
-/* Whether find_runs, which found too many, ended in a falling run: the last
- * runs it found are of one key each. */
-static inline int found_falling(const uint64_t* starts) {
-    return starts[RUNS - 1] - starts[RUNS / 2] == RUNS - 1 - RUNS / 2;
+/* Whether find_runs, which found too many, ended in a falling run of a good
+ * part of the list: the last runs it found are of one key each. */
+static inline int found_falling(const word* keys, uint64_t count, const uint64_t* starts) {
+    if (starts[RUNS - 1] - starts[RUNS / 2] != RUNS - 1 - RUNS / 2) {
+        return 0;
+    }
+    uint64_t end = starts[RUNS - 1] + 1;
+    while (end < count && keys[end - 1] > keys[end]) {
+        end++;
+    }
+    return end - starts[RUNS / 2] >= count / 4;
 }
 
 /* Whether the runs, two or more, end only at single keys out of place: past
@@ -422,10 +433,14 @@ static inline neura_status sort_words(word* items, uint64_t count, word* scratch
     for (uint64_t i = 0; i < count; i++) {
         items[i] = to_key(order, items[i]);
     }
-    if (runs == 0 && found_falling(starts)) {
+    int falling = runs == 0 && found_falling(items, count, starts);
+    if (falling) {
         runs = find_turned_runs(items, count, starts);
     }
-    if (runs != 0 && !single_keys(items, starts, runs)) {
+    if (falling && runs == 0) {
+        /* Too many keys are out of place for the ways below. */
+        sort_keys(items, scratch, count);
+    } else if (runs != 0 && !single_keys(items, starts, runs)) {
         merge_runs(items, scratch, starts, runs);
     } else if ((runs != 0 || !sort_nearby(items, count)) && !sort_nearly_sorted(items, scratch, count)) {
         sort_keys(items, scratch, count);
@@ -436,14 +451,14 @@ static inline neura_status sort_words(word* items, uint64_t count, word* scratch
     return NEURA_OK;
 }
 
-neura_status neura_k_sort_i64(neura_mut_i64 items, neura_mut_i64 scratch) {
+NEURA_ALIGNED neura_status neura_k_sort_i64(neura_mut_i64 items, neura_mut_i64 scratch) {
     return sort_words((word*)items.data, items.len, (word*)scratch.data, scratch.len, ORDER_I64);
 }
 
-neura_status neura_k_sort_u64(neura_mut_u64 items, neura_mut_u64 scratch) {
+NEURA_ALIGNED neura_status neura_k_sort_u64(neura_mut_u64 items, neura_mut_u64 scratch) {
     return sort_words((word*)items.data, items.len, (word*)scratch.data, scratch.len, ORDER_U64);
 }
 
-neura_status neura_k_sort_f64(neura_mut_f64 items, neura_mut_f64 scratch) {
+NEURA_ALIGNED neura_status neura_k_sort_f64(neura_mut_f64 items, neura_mut_f64 scratch) {
     return sort_words((word*)items.data, items.len, (word*)scratch.data, scratch.len, ORDER_F64);
 }

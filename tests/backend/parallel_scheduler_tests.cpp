@@ -382,6 +382,10 @@ void test_auto_scheduler_and_state_operations() {
           "a function no task reaches does not matter");
     check(choice({loop({done()})}, {state(StateOp::AppendElement, 1), branch(0, 2), spawn(1, 3), done()}) == parallel,
           "a loop of the root task does not matter");
+    for (const auto op : {SchedulerOp::ChannelReceive, SchedulerOp::ChannelSend, SchedulerOp::Join}) {
+        check(choice({loop({state(StateOp::ReadField, 4), sched_block(op, 0, {}, nvr::absent, 5), branch(3, 6), done()})}) ==
+                  reference, "a loop that a task closes through a scheduler operation is a loop");
+    }
 
     for (const auto op : {StateOp::AllocateObject, StateOp::ReadField, StateOp::WriteField, StateOp::ReadElement,
                           StateOp::AppendElement, StateOp::ReadGlobal, StateOp::ConcatText}) {

@@ -502,6 +502,8 @@ struct LoopSite {
     bool starts = false;
     auto operator<=>(const LoopSite&) const = default;
 };
+// Stands for every loop and every kind of preflight.
+inline constexpr LoopSite every_loop{0xFFFFFFFFU, 0xFFFFFFFFU};
 
 // The kind and type an entry must have: the static type of a reference
 // (typed_entry's check, machine.cpp), or for a class test the layouts that

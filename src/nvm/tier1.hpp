@@ -529,7 +529,8 @@ public:
     // failed too often in the calling run (at least one). The cache builds and
     // keeps it for every run, with the checks of all the sites that failed in
     // the function so far: a build has a site the one before it had not, or
-    // follows a new build of the program itself, so their number is bounded.
+    // follows a new build of the program itself, and past a limit of the former
+    // one leaves out the preflights of every loop, so their number is bounded.
     // Null code: it could not be built.
     // `ready` is false while another thread builds it.
     struct CheckedCode {
@@ -733,8 +734,12 @@ private:
     // built for the first `sites` of them. Older code stays: runs may be in it.
     // It is built again when the program's own code, `beside`, was: callees that
     // had no program yet can be inlined then.
+    // After `checked_build_limit` builds for further sites, the next one leaves
+    // out the preflights of every loop, and no site asks for another.
+    static constexpr unsigned checked_build_limit = 16;
     struct CheckedBuild {
         std::size_t sites = 0;
+        unsigned for_sites = 0;
         const tier3::Program* beside = nullptr;
         bool building = false;
         std::vector<std::unique_ptr<tier3::Program>> versions;

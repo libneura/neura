@@ -581,6 +581,31 @@ NEURA_TEST(tier3, a_guard_of_a_loops_start_stops_after_three_failures_and_builds
     }
 }
 
+// One function with more failing loops than builds: the last build leaves out
+// the preflights of every loop, and no guard fails after it.
+NEURA_TEST(tier3, a_function_with_many_failing_loops_is_built_a_bounded_number_of_times) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "loop-many-starts.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    auto options = machine_options();
+    options.native_inlining = false;
+    const auto after = [&](const std::string& loops) {
+        nvm::TierCache cache(image, options);
+        const std::vector<std::string> arguments{loops, "-4"};
+        const auto expected = run_at(image, 0, nullptr, arguments, serial);
+        check(expected.result.completed, "the run ends");
+        check_same(run_at(image, 2, &cache, arguments, serial), expected, loops + " loops");
+        return cache.statistics();
+    };
+    const auto fifteen = after("15");
+    const auto eighteen = after("18");
+    const auto twenty = after("20");
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    check_equal(fifteen.native.guards, std::uint64_t{45}, "three failures for each loop below the limit");
+    check_equal(eighteen.native.guards, std::uint64_t{51}, "none for the loops after the last build");
+    check_equal(twenty.native.guards, eighteen.native.guards, "however many there are");
+    check_equal(twenty.native_programs, eighteen.native_programs, "and no build for them");
+}
+
 NEURA_TEST(tier3, the_affine_heap_guard_runs_at_the_int16_limit_and_replays_width_and_length_failures) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "affine-heap-bounds.nra"});
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };

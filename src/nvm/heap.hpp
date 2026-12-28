@@ -3227,11 +3227,9 @@ private:
         // are never reused, so a growing heap writes a fresh stretch of the
         // table every 512 handles: ask for huge pages there, one fault per
         // 262,144 handles where the system grants them on request.
-        constexpr std::size_t small_page_bytes = std::size_t{2} << 20;
-        (void)::madvise(mapped, std::min(small_page_bytes, flat_capacity * sizeof(Entry*)), MADV_NOHUGEPAGE);
-        if (flat_capacity * sizeof(Entry*) > small_page_bytes)
-            (void)::madvise(static_cast<char*>(mapped) + small_page_bytes,
-                            flat_capacity * sizeof(Entry*) - small_page_bytes, MADV_HUGEPAGE);
+        (void)::madvise(mapped, flat_small_page_bytes, MADV_NOHUGEPAGE);
+        (void)::madvise(static_cast<char*>(mapped) + flat_small_page_bytes,
+                        flat_capacity * sizeof(Entry*) - flat_small_page_bytes, MADV_HUGEPAGE);
         return mapped;
     }
     // `written` bounds the entries ever written: every store goes below the
@@ -3369,6 +3367,15 @@ private:
         const auto last = std::min(gone(end, above) ? above : above - together,
                                    static_cast<std::size_t>(flat_capacity >> page_bits));
         if (last > first) {
+            // The system joins the pages of a stretch that asks for huge
+            // pages again, those that went back included.
+            constexpr std::size_t stretch = flat_small_page_bytes / (page_size * sizeof(Entry*));
+            if (last > flat_small_until_) {
+                const auto until = (last + stretch - 1) & ~(stretch - 1);
+                ::madvise(flat_ + (flat_small_until_ << page_bits),
+                          (until - flat_small_until_) * page_size * sizeof(Entry*), MADV_NOHUGEPAGE);
+                flat_small_until_ = until;
+            }
             ::madvise(flat_ + (first << page_bits), (last - first) * page_size * sizeof(Entry*), MADV_DONTNEED);
         }
 #else
@@ -3651,6 +3658,10 @@ private:
     std::vector<Page*> free_pages_;
     static constexpr std::size_t max_free_pages = 256;
     static constexpr std::uint64_t flat_capacity = std::uint64_t{1} << 28;
+    // The start of the table takes small pages: this much at first, then all
+    // of it up to the last page that went back (in handle pages).
+    static constexpr std::size_t flat_small_page_bytes = std::size_t{2} << 20;
+    std::size_t flat_small_until_ = flat_small_page_bytes / (page_size * sizeof(Entry*));
     Entry** flat_ = nullptr;
     // The largest flat_limit ever published: no entry at or above it was written.
     std::uint64_t flat_high_ = 0;

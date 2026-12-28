@@ -30,6 +30,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <utility>
 
 namespace neura::testing {
 namespace {
@@ -1274,14 +1275,24 @@ NEURA_TEST(tier3, the_frame_limit_counts_the_frames_inlined_in_a_chain) {
     }
 }
 
+// The caches as the runs of a program leave them: short chains bring the
+// arrivals, the deep one, which is the reference, the rest. That a deep chain
+// repeated is still the same run, calls_nest_as_deep_as_the_machine_stack_allows
+// shows. (A sway's second chain starts only deep, in the last run.)
+static Captured compare_prepared(Pair& pair, Arguments arguments) {
+    const auto depth = std::exchange(arguments[1], "9");
+    for (int i = 0; i < 3; ++i) pair.compare(named(arguments), arguments, with_deep_frames());
+    arguments[1] = depth;
+    return pair.compare(named(arguments), arguments, with_deep_frames());
+}
+
 NEURA_TEST(tier3, step_and_cell_limits_stop_a_deep_chain_where_tier_0_stops) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
     for (const auto& arguments : deep_calls("9000")) {
         Pair pair(image);
         const auto label = named(arguments);
-        const auto whole = pair.compare(label, arguments, with_deep_frames());
+        const auto whole = compare_prepared(pair, arguments);
         const auto& reference = whole.result;
-        for (int i = 0; i < 2; ++i) pair.against(whole, label, arguments, with_deep_frames());
         // On the way down and back.
         for (std::uint64_t part = 1; part < 8; ++part) {
             const auto steps = reference.steps * part / 8 + part;
@@ -1301,8 +1312,7 @@ NEURA_TEST(tier3, deep_calls_run_on_a_small_stack) {
     for (const auto& arguments : deep_calls("9000")) {
         Pair pair(image);
         const auto label = named(arguments);
-        const auto reference = pair.compare(label, arguments, with_deep_frames());
-        for (int i = 0; i < 2; ++i) pair.against(reference, label, arguments, with_deep_frames());
+        const auto reference = compare_prepared(pair, arguments);
         const auto compare = [&](const std::string& where) {
             const auto before = pair.counts();
             pair.against(reference, label + where, arguments, with_deep_frames());
@@ -1397,12 +1407,19 @@ nvm::TierStatistics in_a_fresh_cache(const nvr::Image& image, const Arguments& a
 // ends the whole chain. It gets its code once the chains have lost enough.
 NEURA_TEST(tier3, a_cold_call_at_the_end_of_deep_chains_gets_its_code) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
-    constexpr std::uint64_t rounds = 300, depth = 4000;
-    for (const std::string kind : {"value", "build", "ended"}) {
+    constexpr std::uint64_t depth = 4000;
+    // The rounds of a run, and those by which the code is there: `ended`, whose
+    // cold function is one more, takes longest. More rounds would only repeat
+    // chains that have it, at tier 0 and under the verifier at some cost.
+    struct Case {
+        std::string kind;
+        std::uint64_t rounds, within;
+    };
+    for (const auto& [kind, rounds, within] : std::vector<Case>{{"value", 100, 75}, {"build", 100, 75}, {"ended", 200, 150}}) {
         const Arguments arguments{kind, std::to_string(depth), std::to_string(rounds)};
         const auto counts = in_a_fresh_cache(image, arguments).native;
         if (!goes_on() || nvm::tier_eager() || nvm::tier3_after() != 0) continue;
-        check(counts.continued < depth * rounds / 2,
+        check(counts.continued < depth * within,
               named(arguments) + ": the chains keep their activations: " + std::to_string(counts.continued) + " went on");
     }
 }

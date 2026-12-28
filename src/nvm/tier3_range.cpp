@@ -1589,7 +1589,7 @@ Made make_guards(Function& f, const Loop& loop, const std::vector<Candidate>& li
                  Counts& counts) {
     const auto preheader = make_preheader(f, loop);
     preheader_out = preheader;
-    const auto state = preheader_state(f, loop, preheader);
+    const auto state = preheader_state(f, loop, head_state(f, loop));
     f.states[state].start_guard = true;
     Made made;
     for (const auto& c : list) {
@@ -2062,7 +2062,7 @@ bool guard_value_ranges(Function& f, Counts& counts, std::span<const LoopSite> c
         const auto loop = std::ranges::find(current, facts.loop->header, &Loop::header);
         if (loop == current.end()) continue;
         const auto preheader = make_preheader(f, *loop);
-        const auto state = preheader_state(f, *loop, preheader);
+        const auto state = preheader_state(f, *loop, head_state(f, *loop));
         f.states[state].loop_preflight = true;
         f.states[state].input_preflight = true;
         for (const auto& [input, limit] : facts.inputs) {
@@ -2155,7 +2155,7 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
         const auto loop = std::find_if(current.begin(), current.end(), [&](const Loop& item) { return item.header == header; });
         if (loop == current.end()) continue;
         const auto preheader = make_preheader(f, *loop);
-        const auto state = preheader_state(f, *loop, preheader);
+        const auto state = preheader_state(f, *loop, head_state(f, *loop));
         f.states[state].loop_preflight = true;
         for (const auto& [proof, checks] : group) {
             const auto guard = insert_heap_bound(f, proof, preheader, state);

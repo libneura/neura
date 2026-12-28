@@ -251,15 +251,14 @@ std::vector<Loop> find_loops(const Function& f, const Cfg& cfg);
 // at once.
 bool ends_at_a_bound(const Function& f, const Loop& loop, const Places& places);
 // The state tier 1 resumes with at the entry of the header's image block,
-// for use in the preheader; none when the header is not a checkpoint with an
-// entry state (the loop is then left alone).
+// for use in the preheader. Returns none without a recoverable entry state.
 std::uint32_t head_state(const Function& f, const Loop& loop);
 // Gives `loop` a preheader on its non-back-edge predecessors and returns it.
 // The header's phis take their entry operands from phis of the preheader.
 std::uint32_t make_preheader(Function& f, const Loop& loop);
-// A copy of the header's entry state, in the preheader: the header's phis
+// A copy of the saved head_state in the preheader: the header's phis
 // replaced by what the preheader gives them.
-std::uint32_t preheader_state(Function& f, const Loop& loop, std::uint32_t preheader);
+std::uint32_t preheader_state(Function& f, const Loop& loop, std::uint32_t source);
 bool loop_preflight_disabled(const Function& f, const Loop& loop, std::span<const LoopSite> checked_loops, bool inputs = false,
                              bool starts = false);
 // The value the preheader gives the header's phi `phi`.

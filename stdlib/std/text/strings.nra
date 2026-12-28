@@ -221,8 +221,6 @@ export let Strings = module (
     };
 
     const MaxJoinedTextBytes: uint64 = 2147483647;
-    // The longest text and piece that join joins as texts. One less than a power of two.
-    const ShortJoin: int = 127;
 
     /// @brief The parts with the separator between each pair.
     ///
@@ -234,42 +232,11 @@ export let Strings = module (
         if (count <= 1) {
             return if (count == 1) parts[0] else "";
         }
-        last sep_len = separator.byte_length;
-        let text = parts[0];
-        let k = 1;
-        // A few short pieces are joined as texts, three at a time: copying the short text so far again costs less
-        // than a list of bytes that grows. The first piece stands for the others here, and each is looked at below:
-        // at one that is too long the list takes over. That can cost at most 20 steps and 1200 heap cells more than
-        // the list alone, whatever the pieces are, because at most nine of them start here.
-        if (count < 10 && (text.byte_length | sep_len) < 100 - count * 10) {
-            while (k + 2 < count) {
-                last second = parts[k];
-                last third = parts[k + 1];
-                last fourth = parts[k + 2];
-                // The union has every bit of the lengths, so one above ShortJoin shows.
-                if ((text.byte_length | second.byte_length | third.byte_length | fourth.byte_length) > ShortJoin) {
-                    break;
-                }
-                text = text + separator + second + separator;
-                text = text + third + separator + fourth;
-                k += 3;
-            }
-            while (k < count) {
-                last next = parts[k];
-                if ((text.byte_length | next.byte_length) > ShortJoin) {
-                    break;
-                }
-                text = text + separator + next;
-                k += 1;
-            }
-            if (k == count) {
-                return text;
-            }
-        }
         last bytes: List<uint8> = new;
-        append_bytes(bytes, text, 0, text.byte_length);
+        last sep_len = separator.byte_length;
+        let k = 0;
         while (k < count) {
-            if (sep_len != 0) {
+            if (k > 0 && sep_len != 0) {
                 if (sep_len == 1) {
                     bytes.append(separator.byte_at(0));
                 } else {

@@ -263,10 +263,12 @@ public:
             if (empty_[b] && !flushes_[blocks[b].preds[0]] && pending_in[b] != 0) empty_[b] = false;
         }
         next_block_.assign(blocks.size(), 0);
+        place_.assign(blocks.size(), 0);
         auto next = static_cast<std::uint32_t>(blocks.size());
         for (auto i = l_.code_order.size(); i-- > 0;) {
             const auto b = l_.code_order[i];
             next_block_[b] = next;
+            place_[b] = static_cast<std::uint32_t>(i);
             if (empty_[b]) block_labels_[b] = block_labels_[blocks[b].succs[0]];
             else next = b;
         }
@@ -379,6 +381,7 @@ public:
 
     std::uint32_t frame_bytes() const { return std::max(frame_bytes_, probe_bytes_); }
     std::uint32_t append_runs() const { return static_cast<std::uint32_t>(runs_.size()); }
+    std::uint32_t back_branches() const { return back_branches_; }
 
 private:
     using Label = x64::Label;
@@ -660,6 +663,8 @@ private:
     std::vector<bool> empty_, flushes_;
     // The next block in the layout that has code.
     std::vector<std::uint32_t> next_block_;
+    std::vector<std::uint32_t> place_;  // by block: its position in the layout
+    std::uint32_t back_branches_ = 0;
 
     std::uint32_t landing(std::uint32_t b) const { return empty_[b] ? l_.function.blocks[b].succs[0] : b; }
 
@@ -1764,11 +1769,19 @@ private:
         a_.jcc(Cond::l, fail);
     }
 
+    bool goes_back(std::uint32_t to) const { return place_[landing(to)] <= place_[block_]; }
+
     void branch(Cond cc, std::uint32_t taken, std::uint32_t other) {
         if (landing(other) == next_block_[block_]) {
             a_.jcc(cc, block_labels_[taken]);
         } else if (landing(taken) == next_block_[block_]) {
             a_.jcc(x64::invert(cc), block_labels_[other]);
+        } else if (goes_back(other) && !goes_back(taken)) {
+            // The way back into a loop is the one that is taken: as the
+            // conditional jump it takes one instruction, not two.
+            a_.jcc(x64::invert(cc), block_labels_[other]);
+            a_.jmp(block_labels_[taken]);
+            ++back_branches_;
         } else {
             a_.jcc(cc, block_labels_[taken]);
             a_.jmp(block_labels_[other]);
@@ -6899,6 +6912,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
             }
             frame_bytes = std::max(frame_bytes, emitter.frame_bytes());
             result.code.append_runs += emitter.append_runs();
+            result.code.back_branches += emitter.back_branches();
         }
         x64::Label stub;
         if (with_trampoline) stub = trampoline(assembler);

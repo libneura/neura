@@ -1519,8 +1519,8 @@ NEURA_TEST(jit, tier_3_each_verifier_setting_makes_its_checks) {
 // A type test accepts the entries of its kind that have one of its types, and
 // no other: every kind of entry against every kind of test, with a type on
 // either side of the accepted ones, as a result (TestKind) and as a
-// deoptimization (CheckKind). The bytes around the entry's kind are set, so
-// a wider read of it shows.
+// deoptimization (CheckKind). Set all the intervening flags. A combined
+// test must ignore them and respect the limit of a signed immediate.
 NEURA_TEST(jit, tier_3_type_tests_accept_exactly_their_kind_and_types) {
     if (!native_runs()) return;
     using H = nvm::Heap;
@@ -1528,7 +1528,8 @@ NEURA_TEST(jit, tier_3_type_tests_accept_exactly_their_kind_and_types) {
     std::vector<t3::TypeTest> tests;
     for (unsigned kind = 0; kind < kinds; ++kind) {
         for (const std::vector<std::uint32_t>& types :
-             {std::vector<std::uint32_t>{}, {0}, {1}, {127}, {128}, {255}, {256}, {70000}, {6, 7}, {6, 7, 8}, {6, 8}, {5, 9, 300}}) {
+             {std::vector<std::uint32_t>{}, {0}, {1}, {127}, {128}, {255}, {256}, {70000}, {0x7FFFFFFFU},
+              {0x80000000U}, {0xFFFFFFFFU}, {6, 7}, {6, 7, 8}, {6, 8}, {5, 9, 300}}) {
             t3::TypeTest test;
             test.kind = static_cast<std::uint8_t>(kind);
             test.types = types;

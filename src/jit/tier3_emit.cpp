@@ -3646,6 +3646,21 @@ private:
     // is destroyed.
     void type_test(Gpr e, std::uint32_t index, Label fail, Gpr t) {
         const auto& test = f_.type_tests.at(index);
+        // The low byte is the kind, the upper 32 bits the type. Rotate
+        // the kind above the type and discard the intervening flags
+        // and widths or initialization bits. For an object the kind is
+        // zero, so one sign-extended immediate tests both. Keep the
+        // narrow loads where another thread could touch the header.
+        if (!test.any_type && test.kind == 0 && test.types.size() == 1 && test.types.front() <= 0x7FFFFFFFU &&
+            !t3::concurrent_variant(f_.variant) && !t3::task_variant(f_.variant) && features().bmi) {
+            static_assert(H::kind_offset() == 0 && H::type_offset() == 4);
+            static_assert(static_cast<unsigned>(nvm::EntryKind::Object) == 0);
+            a_.rorx(S64, t, Mem::at(e), Imm8{8});
+            a_.shift(Shift::shr, S64, t, Imm8{24});
+            a_.alu(Alu::cmp, S64, t, imm32(test.types.front()));
+            a_.jcc(Cond::ne, fail);
+            return;
+        }
         a_.alu(Alu::cmp, S8, Mem::at(e, static_cast<std::int32_t>(H::kind_offset())), imm32(test.kind));
         a_.jcc(Cond::ne, fail);
         if (test.any_type) return;

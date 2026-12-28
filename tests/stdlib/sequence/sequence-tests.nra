@@ -6,6 +6,7 @@ import Std.Core.Ordering as ordering;
 import Std.Collections.Sequence as sequence;
 import Std.Test as test;
 import Std.Collections.TreeMap as tree_map;
+import * from Std.Collections.Iterator;
 
 let SequenceTests = module (
     let list = func(items: List<int>) -> sequence.Sequence<int> {
@@ -145,6 +146,45 @@ let SequenceTests = module (
             log.value = log.value + ";";
         });
         test.assert_equal_string("a0m0b0;a1m1b10;a2m2b20;", log.value);
+    };
+
+    // zip asks both sources for has_next and then both for next. A callback
+    // that runs between a source's has_next and its next, and takes elements
+    // from the zip's own iterator, leaves that next without the element that
+    // has_next announced, so next must look for another one.
+    let taken_between = func(source: sequence.Sequence<int>) -> string {
+        let holder: List<Iterator<(int, int)>> = new;
+        let asked = cell.of<int>(0);
+        let given = cell.of<int>(100);
+        let other = new sequence.Sequence<int>(new func() -> bool {
+            asked.value = asked.value + 1;
+            if (asked.value == 2) {
+                holder[0].next();
+            }
+            return true;
+        }, new func() -> int {
+            given.value = given.value + 1;
+            return given.value;
+        });
+        let items = source.zip<int>(other).iterator();
+        holder.append(items);
+        let result: List<string> = new;
+        while (items.has_next()) {
+            let pair = items.next();
+            result.append($"{pair[0]}:{pair[1]}");
+        }
+        return result.to_string();
+    };
+
+    export let test_next_after_has_next_was_used = func() -> void {
+        let expected = "[2:102, 3:103, 4:104, 5:105]";
+        test.assert_equal_string(expected, taken_between(list(new([1, 2, 3, 4, 5]))));
+        test.assert_equal_string(expected, taken_between(sequence.range(0, 6).filter(func(v) => v > 0)));
+        test.assert_equal_string(expected, taken_between(list(new([1, 2, 3, 4, 5])).sorted(int32.compare)));
+        test.assert_equal_string(expected, taken_between(list(new([1, 1, 2, 3, 3, 4, 5])).distinct()));
+        test.assert_equal_string(expected, taken_between(list(new([1, 3, 5])).flat_map<int>(func(v: int) -> List<int> {
+            return if (v == 5) new([5]) else new([v, v + 1]);
+        })));
     };
 
     export let test_terminals = func() -> void {

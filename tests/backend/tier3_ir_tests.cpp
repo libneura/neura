@@ -450,7 +450,8 @@ nvr::Image swap_loop_image() {
 
 // A slot written back and then assigned its entry value again: function 0 has
 //   0: r = 9
-//   1: s = r, r = 7, allocate a list into t (a helper: its write-back stores r)
+//   1: s = r, r = 7, allocate a list into t, of more elements than a fast
+//      operation takes (a helper: its write-back stores r)
 //   2: r = s
 //   3: a trap exit (a deoptimization), where tier 1 must find r as it was.
 nvr::Image overwritten_slot_image() {
@@ -474,7 +475,7 @@ nvr::Image overwritten_slot_image() {
     allocate.kind = nvr::ExitKind::State;
     allocate.operation = nvr::StateOp::AllocateCollection;
     allocate.immediate = 5;
-    allocate.arguments = {{ValueKind::Constant, 4, 1}};
+    allocate.arguments.assign(t3::max_fast_elements + 1, {ValueKind::Constant, 4, 1});
     allocate.assignments = {{2, {ValueKind::Slot, 1, 1}}, {1, {ValueKind::Constant, 1, 2}}};
     allocate.result_slot = 3;
     allocate.resume = 2;
@@ -511,7 +512,7 @@ nvm::tier2::Region overwritten_slot_program(const nvr::Image& image) {
     region.block_labels = {100, 0, 4, 7};
     region.checkpoints = {{1, 3, 0}};
     region.exits = {&image.functions[0].blocks[1].exits[0]};
-    region.operands = {5};
+    region.operands.assign(t3::max_fast_elements + 1, 5);
     const auto op = [](Code code) {
         nvm::tier2::Op o;
         o.code = code;
@@ -527,7 +528,7 @@ nvm::tier2::Region overwritten_slot_program(const nvr::Image& image) {
     auto helper = op(Code::Helper);
     helper.index = 0;
     helper.other = 0;
-    helper.width = 1;
+    helper.width = t3::max_fast_elements + 1;
     helper.dst = 3;
     helper.target = 4;
     auto restore = op(Code::Store);

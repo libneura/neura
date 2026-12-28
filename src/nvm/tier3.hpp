@@ -322,6 +322,7 @@ enum class FastOpKind : std::uint8_t {
     // list in a storage region, and what the variant must record go to the
     // helper, which may move elements.
     RemoveLast = 7,
+    AllocCollection = 8,
 };
 constexpr bool removes_last(std::uint64_t spec) {
     return (spec & 0xFFU) == static_cast<std::uint64_t>(FastOpKind::RemoveLast);
@@ -334,6 +335,10 @@ inline constexpr bool is_fast_region_operation(nvr::StateOp operation) {
     return operation == nvr::StateOp::EnterRegion || operation == nvr::StateOp::ReleaseRegion ||
            operation == nvr::StateOp::RegionObject || operation == nvr::StateOp::RegionCollection;
 }
+
+// The most elements a list or array is made with by AllocCollection. More go
+// through the reference operation.
+inline constexpr std::size_t max_fast_elements = 32;
 
 enum class TextKernelKind : std::uint8_t {
     SpacePrefix = 0,

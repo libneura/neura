@@ -1,0 +1,558 @@
+// Calls of functions that have not run when their caller is compiled
+// (docs/runtime/NVM.md, "Execution tiers"). The first argument picks the
+// case, the second the turns, the third the turn from which on the rare
+// branch is taken. tests/backend/tier3_inline_tests.cpp runs it at every
+// tier.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+let Tier3OpenCallees = module:program.Entry (
+    const Mask: int64 = 1048575;
+
+    .NoInline
+    let rare = func(value: int64) -> int64 {
+        last first = (value ^ (value >> 3)) & Mask;
+        return (first * 77 + 5) & Mask;
+    };
+
+    // Its rare call is all that needs a frame here.
+    .NoInline
+    let pick = func(value: int64, late: int64) -> int64 {
+        if (value >= late) {
+            return rare(value);
+        }
+        return value + 1;
+    };
+
+    let nested = func(turns: int64, late: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            total = (total + pick(i, late)) & Mask;
+        }
+        return total;
+    };
+
+    .NoInline
+    let slight = func(value: int64) -> int64 => (value ^ (value >> 3)) + 5;
+
+    let direct = func(turns: int64, late: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            if (i >= late) {
+                total = (total + slight(i)) & Mask;
+            } else {
+                total = (total + i) & Mask;
+            }
+        }
+        return total;
+    };
+
+    .NoInline
+    let after = func(value: int64) -> int64 => (value * 31 + 7) & Mask;
+
+    // The call stands behind the loop: nothing is won by its program.
+    let behind = func(turns: int64, late: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            total = (total + i) & Mask;
+        }
+        if (turns >= late) {
+            total = after(total);
+        }
+        return total;
+    };
+
+    // Two functions that call each other: no chain of them ends.
+    .NoInline
+    let ping = func(value: int64) -> int64 {
+        if (value <= 0) {
+            return 1;
+        }
+        return (pong(value - 1) + value) & Mask;
+    };
+
+    .NoInline
+    let pong = func(value: int64) -> int64 {
+        if (value <= 0) {
+            return 2;
+        }
+        return (ping(value - 1) * 3) & Mask;
+    };
+
+    .NoInline
+    let turn = func(value: int64, late: int64) -> int64 {
+        if (value >= late) {
+            return ping(value & 7);
+        }
+        return value + 3;
+    };
+
+    let circle = func(turns: int64, late: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            total = (total + turn(i, late)) & Mask;
+        }
+        return total;
+    };
+
+    .NoInline
+    let shrink = func(value: int64) -> int => (value * 100000000) as int + 2147483647;
+
+    .NoInline
+    let narrow = func(value: int64, late: int64) -> int64 {
+        if (value >= late) {
+            return shrink(value) as int64;
+        }
+        return value + 1;
+    };
+
+    let trap = func(turns: int64, late: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            total = (total + narrow(i, late)) & Mask;
+        }
+        return total;
+    };
+
+    // A second open callee that keeps its call, beside one that runs later.
+    let beside = func(turns: int64, late: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            total = (total + turn(i, turns + 1) + pick(i, late)) & Mask;
+        }
+        return total;
+    };
+
+    .NoInline
+    let wide0 = func(value: int64) -> int64 {
+        let mixed = value + 0;
+        mixed = ((mixed ^ (mixed >> 1)) * 3 + 0) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 5 + 1) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 7 + 2) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 9 + 3) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 11 + 4) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 13 + 5) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 15 + 6) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 17 + 7) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 19 + 8) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 21 + 9) & Mask;
+        return mixed;
+    };
+
+    .NoInline
+    let wide1 = func(value: int64) -> int64 {
+        let mixed = value + 1;
+        mixed = ((mixed ^ (mixed >> 1)) * 3 + 1) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 5 + 2) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 7 + 3) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 9 + 4) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 11 + 5) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 13 + 6) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 15 + 7) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 17 + 8) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 19 + 9) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 21 + 10) & Mask;
+        return mixed;
+    };
+
+    .NoInline
+    let wide2 = func(value: int64) -> int64 {
+        let mixed = value + 2;
+        mixed = ((mixed ^ (mixed >> 1)) * 3 + 2) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 5 + 3) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 7 + 4) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 9 + 5) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 11 + 6) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 13 + 7) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 15 + 8) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 17 + 9) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 19 + 10) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 21 + 11) & Mask;
+        return mixed;
+    };
+
+    .NoInline
+    let wide3 = func(value: int64) -> int64 {
+        let mixed = value + 3;
+        mixed = ((mixed ^ (mixed >> 1)) * 3 + 3) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 5 + 4) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 7 + 5) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 9 + 6) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 11 + 7) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 13 + 8) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 15 + 9) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 17 + 10) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 19 + 11) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 21 + 12) & Mask;
+        return mixed;
+    };
+
+    .NoInline
+    let wide4 = func(value: int64) -> int64 {
+        let mixed = value + 4;
+        mixed = ((mixed ^ (mixed >> 1)) * 3 + 4) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 5 + 5) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 7 + 6) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 9 + 7) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 11 + 8) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 13 + 9) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 15 + 10) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 17 + 11) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 19 + 12) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 21 + 13) & Mask;
+        return mixed;
+    };
+
+    .NoInline
+    let wide5 = func(value: int64) -> int64 {
+        let mixed = value + 5;
+        mixed = ((mixed ^ (mixed >> 1)) * 3 + 5) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 5 + 6) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 7 + 7) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 9 + 8) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 11 + 9) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 13 + 10) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 15 + 11) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 17 + 12) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 19 + 13) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 21 + 14) & Mask;
+        return mixed;
+    };
+
+    .NoInline
+    let wide6 = func(value: int64) -> int64 {
+        let mixed = value + 6;
+        mixed = ((mixed ^ (mixed >> 1)) * 3 + 6) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 5 + 7) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 7 + 8) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 9 + 9) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 11 + 10) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 13 + 11) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 15 + 12) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 17 + 13) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 19 + 14) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 21 + 15) & Mask;
+        return mixed;
+    };
+
+    .NoInline
+    let wide7 = func(value: int64) -> int64 {
+        let mixed = value + 7;
+        mixed = ((mixed ^ (mixed >> 1)) * 3 + 7) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 5 + 8) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 7 + 9) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 9 + 10) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 11 + 11) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 13 + 12) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 15 + 13) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 17 + 14) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 19 + 15) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 21 + 16) & Mask;
+        return mixed;
+    };
+
+    // Seven callees that did not run stand before one that runs each turn.
+    let crowd = func(turns: int64, late: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            if (i == late + 0) {
+                total = (total + wide0(i)) & Mask;
+            } else if (i == late + 1) {
+                total = (total + wide1(i)) & Mask;
+            } else if (i == late + 2) {
+                total = (total + wide2(i)) & Mask;
+            } else if (i == late + 3) {
+                total = (total + wide3(i)) & Mask;
+            } else if (i == late + 4) {
+                total = (total + wide4(i)) & Mask;
+            } else if (i == late + 5) {
+                total = (total + wide5(i)) & Mask;
+            } else if (i == late + 6) {
+                total = (total + wide6(i)) & Mask;
+            }
+            total = (total + wide7(i)) & Mask;
+        }
+        return total;
+    };
+
+    // Small, with a rare call of a callee that is larger than itself.
+    .NoInline
+    let hold = func(value: int64, late: int64) -> int64 {
+        if (value >= late) {
+            return wide6(value);
+        }
+        return value + 1;
+    };
+
+    // Many copies of `hold` stand before a callee that runs each turn.
+    let copies = func(turns: int64, late: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            total = (total + hold(i + 0, late)) & Mask;
+            total = (total + hold(i + 1, late)) & Mask;
+            total = (total + hold(i + 2, late)) & Mask;
+            total = (total + hold(i + 3, late)) & Mask;
+            total = (total + hold(i + 4, late)) & Mask;
+            total = (total + hold(i + 5, late)) & Mask;
+            total = (total + hold(i + 6, late)) & Mask;
+            total = (total + hold(i + 7, late)) & Mask;
+            total = (total + hold(i + 8, late)) & Mask;
+            total = (total + hold(i + 9, late)) & Mask;
+            total = (total + hold(i + 10, late)) & Mask;
+            total = (total + hold(i + 11, late)) & Mask;
+            total = (total + hold(i + 12, late)) & Mask;
+            total = (total + hold(i + 13, late)) & Mask;
+            total = (total + hold(i + 14, late)) & Mask;
+            total = (total + hold(i + 15, late)) & Mask;
+            total = (total + hold(i + 16, late)) & Mask;
+            total = (total + hold(i + 17, late)) & Mask;
+            total = (total + hold(i + 18, late)) & Mask;
+            total = (total + hold(i + 19, late)) & Mask;
+            total = (total + hold(i + 20, late)) & Mask;
+            total = (total + hold(i + 21, late)) & Mask;
+            total = (total + hold(i + 22, late)) & Mask;
+            total = (total + hold(i + 23, late)) & Mask;
+            total = (total + hold(i + 24, late)) & Mask;
+            total = (total + hold(i + 25, late)) & Mask;
+            total = (total + hold(i + 26, late)) & Mask;
+            total = (total + hold(i + 27, late)) & Mask;
+            total = (total + hold(i + 28, late)) & Mask;
+            total = (total + hold(i + 29, late)) & Mask;
+            total = (total + hold(i + 30, late)) & Mask;
+            total = (total + hold(i + 31, late)) & Mask;
+            total = (total + hold(i + 32, late)) & Mask;
+            total = (total + hold(i + 33, late)) & Mask;
+            total = (total + hold(i + 34, late)) & Mask;
+            total = (total + hold(i + 35, late)) & Mask;
+            total = (total + hold(i + 36, late)) & Mask;
+            total = (total + hold(i + 37, late)) & Mask;
+            total = (total + hold(i + 38, late)) & Mask;
+            total = (total + hold(i + 39, late)) & Mask;
+            total = (total + hold(i + 40, late)) & Mask;
+            total = (total + hold(i + 41, late)) & Mask;
+            total = (total + hold(i + 42, late)) & Mask;
+            total = (total + hold(i + 43, late)) & Mask;
+            total = (total + hold(i + 44, late)) & Mask;
+            total = (total + hold(i + 45, late)) & Mask;
+            total = (total + hold(i + 46, late)) & Mask;
+            total = (total + hold(i + 47, late)) & Mask;
+            total = (total + wide7(i)) & Mask;
+        }
+        return total;
+    };
+
+    // So large that its call costs little beside it.
+    .NoInline
+    let large = func(value: int64, late: int64) -> int64 {
+        let mixed = value;
+        mixed = ((mixed ^ (mixed >> 1)) * 3 + 0) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 5 + 1) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 7 + 2) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 9 + 3) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 11 + 4) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 13 + 5) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 15 + 6) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 17 + 7) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 19 + 8) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 21 + 9) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 23 + 10) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 25 + 11) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 27 + 12) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 29 + 13) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 31 + 14) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 33 + 15) & Mask;
+        if (value >= late) {
+            return rare(mixed);
+        }
+        return mixed;
+    };
+
+    let bulky = func(turns: int64, late: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            total = (total + large(i, late)) & Mask;
+        }
+        return total;
+    };
+
+    // Few enough blocks for a program, too many for a caller to want it.
+    .NoInline
+    let tall = func(value: int64) -> int64 {
+        let mixed = value;
+        mixed = ((mixed ^ (mixed >> 1)) * 3 + 0) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 5 + 1) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 7 + 2) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 9 + 3) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 11 + 4) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 13 + 5) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 15 + 6) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 17 + 7) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 19 + 8) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 21 + 9) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 23 + 10) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 25 + 11) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 27 + 12) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 29 + 13) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 31 + 14) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 33 + 15) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 35 + 16) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 37 + 17) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 39 + 18) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 41 + 19) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 43 + 20) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 45 + 21) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 47 + 22) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 49 + 23) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 51 + 24) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 53 + 25) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 55 + 26) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 57 + 27) & Mask;
+        return mixed;
+    };
+
+    .NoInline
+    let reach = func(value: int64, late: int64) -> int64 {
+        if (value >= late) {
+            return tall(value);
+        }
+        return value + 1;
+    };
+
+    let touch = func(turns: int64, late: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            if (i >= late) {
+                total = (total + tall(i)) & Mask;
+            }
+            total = (total + i) & Mask;
+        }
+        return total;
+    };
+
+    let distant = func(turns: int64, late: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            total = (total + reach(i, late)) & Mask;
+        }
+        return total;
+    };
+
+    let another = func(turns: int64, late: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            if (i >= late) {
+                total = (total + after(i)) & Mask;
+            } else {
+                total = (total + i) & Mask;
+            }
+        }
+        return total;
+    };
+
+    // A call in the loop, which is inlined, and one behind it, which stays.
+    let both = func(turns: int64, late: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            if (i >= late) {
+                total = (total + after(i)) & Mask;
+            } else {
+                total = (total + i) & Mask;
+            }
+        }
+        return after(total);
+    };
+
+    // `after` runs twice in a turn: its own code is compiled first.
+    let twice = func(turns: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            total = (after(total) + after(i)) & Mask;
+        }
+        return total;
+    };
+
+    // Too large to be inlined with a callee that did not run, which its own
+    // code inlines, in its loop.
+    .NoInline
+    let holder = func(value: int64, late: int64) -> int64 {
+        let mixed = value;
+        mixed = ((mixed ^ (mixed >> 1)) * 3 + 0) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 5 + 1) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 7 + 2) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 9 + 3) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 11 + 4) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 13 + 5) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 15 + 6) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 17 + 7) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 19 + 8) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 21 + 9) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 23 + 10) & Mask;
+        mixed = ((mixed ^ (mixed >> 2)) * 25 + 11) & Mask;
+        mixed = ((mixed ^ (mixed >> 3)) * 27 + 12) & Mask;
+        mixed = ((mixed ^ (mixed >> 4)) * 29 + 13) & Mask;
+        mixed = ((mixed ^ (mixed >> 5)) * 31 + 14) & Mask;
+        mixed = ((mixed ^ (mixed >> 1)) * 33 + 15) & Mask;
+        for (let i = 0; i < 3; i++) {
+            if (value >= late) {
+                mixed = after(mixed);
+            }
+        }
+        return mixed;
+    };
+
+    // Compiled before `holder` is, when it calls it every eighth turn, and
+    // after it when it calls it in each.
+    let within = func(turns: int64, late: int64, skipped: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            if ((i & skipped) == 0) {
+                total = (total + holder(i, late)) & Mask;
+            }
+            total = (total + i) & Mask;
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last turns = result.value_or<int32>(int32s.parse(args[1]), 0) as int64;
+        last late = result.value_or<int32>(int32s.parse(args[2]), 0) as int64;
+        let value: int64 = 0;
+        if (args[0] == "nested") {
+            value = nested(turns, late);
+        } else if (args[0] == "direct") {
+            value = direct(turns, late);
+        } else if (args[0] == "behind") {
+            value = behind(turns, late);
+        } else if (args[0] == "circle") {
+            value = circle(turns, late);
+        } else if (args[0] == "trap") {
+            value = trap(turns, late);
+        } else if (args[0] == "crowd") {
+            value = crowd(turns, late);
+        } else if (args[0] == "copies") {
+            value = copies(turns, late);
+        } else if (args[0] == "bulky") {
+            value = bulky(turns, late);
+        } else if (args[0] == "touch") {
+            value = touch(turns, late);
+        } else if (args[0] == "distant") {
+            value = distant(turns, late);
+        } else if (args[0] == "another") {
+            value = another(turns, late);
+        } else if (args[0] == "twice") {
+            value = twice(turns);
+        } else if (args[0] == "within") {
+            value = within(turns, late, 7);
+        } else if (args[0] == "ahead") {
+            value = within(turns, late, 0);
+        } else if (args[0] == "both") {
+            value = both(turns, late);
+        } else {
+            value = beside(turns, late);
+        }
+        console.print_line(args[0] + " " + value.to_string());
+        return program.ExitCode.Ok;
+    };
+);

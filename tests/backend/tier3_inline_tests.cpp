@@ -391,6 +391,184 @@ NEURA_TEST(tier3, a_program_waits_for_callees_that_are_warming_up_and_not_for_ca
     }
 }
 
+// Thresholds at which a callee that has not run, or ran a few times, is open
+// when its caller is compiled.
+nvm::TierOptions open_options() {
+    auto options = inline_options(100);
+    options.region_after = 40;
+    return options;
+}
+
+nvr::Image open_image(const Environment& environment) {
+    return build_program({backend_dir(environment) / "tier3" / "open-callees.nra"});
+}
+
+std::uint64_t open_refusals(const nvm::TierCache& cache) {
+    const auto refusals = cache.statistics().native_inline_refusals;
+    const auto found = refusals.find("callee program not settled");
+    return found == refusals.end() ? 0 : found->second;
+}
+
+NEURA_TEST(tier3, callees_that_did_not_run_match_tier_0_whenever_they_begin_to) {
+    if (!programs_run()) return;
+    const auto image = open_image(environment);
+    for (const auto& [kind, turns] : std::vector<std::pair<std::string, int>>{
+             {"nested", 600}, {"direct", 600}, {"behind", 600}, {"circle", 600}, {"trap", 600}, {"beside", 600},
+             {"crowd", 300}, {"copies", 130}, {"bulky", 300}, {"touch", 300}, {"distant", 300},
+             {"within", 900}, {"ahead", 300}, {"both", 600}}) {
+        // Never, late, soon after the caller was compiled, and from the start.
+        for (const auto& late : {std::string("5000"), std::to_string(turns - 10), std::to_string(turns / 2), std::string("0")}) {
+            const std::vector<std::string> arguments{kind, std::to_string(turns), late};
+            const auto label = kind + " from " + late;
+            nvm::TierCache cache(image, open_options());
+            for (int run = 0; run < 3; ++run) compare_with_tier_0(image, cache, label, arguments);
+            const auto steps = run_captured(image, limits_at(0), std::nullopt, arguments).result.steps;
+            const auto stride = std::max<std::uint64_t>(1, steps / 6) | 1;
+            for (std::uint64_t limit = 1; limit <= steps + stride; limit += stride) {
+                compare_with_tier_0(image, cache, label + " with " + std::to_string(limit) + " steps", arguments,
+                                    [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+            }
+            // Every step at the end: of a trap, inside the callee.
+            for (std::uint64_t limit = steps - std::min<std::uint64_t>(steps - 1, 6); limit <= steps + 1; ++limit) {
+                compare_with_tier_0(image, cache, label + " with " + std::to_string(limit) + " steps", arguments,
+                                    [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+            }
+            for (std::uint32_t frames = 1; frames <= 5; ++frames) {
+                compare_with_tier_0(image, cache, label + " with " + std::to_string(frames) + " frames", arguments,
+                                    [&](nvm::RunLimits& limits) { limits.max_frames = frames; });
+            }
+        }
+    }
+}
+
+NEURA_TEST(tier3, a_callee_that_did_not_run_is_inlined_where_its_call_is_in_the_way) {
+    if (!programs_run() || !thresholds_kept()) return;
+    const auto image = open_image(environment);
+    const auto rare = function_named(image, "rare");
+    {
+        nvm::TierCache cache(image, open_options());
+        compare_with_tier_0(image, cache, "nested", {"nested", "2000", "5000"});
+        const auto* ir = native_ir(cache, function_named(image, "nested"));
+        check(ir != nullptr && inlines(*ir, function_named(image, "pick")) && inlines(*ir, rare),
+              "nested: the function is inlined with the callee that kept it out");
+        check(ir != nullptr && ir->pass_counts.contains("inline.open"), "nested: the callee was open");
+    }
+    {
+        nvm::TierCache cache(image, open_options());
+        compare_with_tier_0(image, cache, "direct", {"direct", "2000", "5000"});
+        const auto* ir = native_ir(cache, function_named(image, "direct"));
+        check(ir != nullptr && inlines(*ir, function_named(image, "slight")), "direct: the call in the loop is inlined");
+    }
+    {
+        // Nothing is won: no program is formed for them.
+        for (const auto& [kind, callee] : std::vector<std::pair<std::string, std::string>>{{"behind", "after"}, {"circle", "ping"}}) {
+            auto options = open_options();
+            nvm::TierCache cache(image, options);
+            compare_with_tier_0(image, cache, kind, {kind, "2000", "5000"});
+            options.native_inlining = false;
+            nvm::TierCache plain(image, options);
+            compare_with_tier_0(image, plain, kind, {kind, "2000", "5000"});
+            const auto* ir = native_ir(cache, function_named(image, kind));
+            check(ir != nullptr && !inlines(*ir, function_named(image, callee)), kind + ": the call stays");
+            check(open_refusals(cache) > 0, kind + ": for its callee did not run");
+            check_equal(cache.statistics().programs, plain.statistics().programs, kind + ": no program is formed for it");
+        }
+    }
+}
+
+NEURA_TEST(tier3, callees_that_did_not_run_leave_the_room_to_one_that_runs) {
+    if (!programs_run() || !thresholds_kept()) return;
+    const auto image = open_image(environment);
+    // The programs formed for `kind`, against a cache that inlines nothing.
+    const auto formed = [&](const nvm::TierCache& cache, const std::string& kind) {
+        auto options = open_options();
+        options.native_inlining = false;
+        nvm::TierCache plain(image, options);
+        compare_with_tier_0(image, plain, kind + " without inlining", {kind, "2000", "5000"});
+        return cache.statistics().programs - plain.statistics().programs;
+    };
+    {
+        nvm::TierCache cache(image, open_options());
+        compare_with_tier_0(image, cache, "crowd", {"crowd", "2000", "5000"});
+        const auto* ir = native_ir(cache, function_named(image, "crowd"));
+        check(ir != nullptr && inlines(*ir, function_named(image, "wide7")), "crowd: the callee that runs is inlined");
+        for (unsigned k = 0; k < 7 && ir != nullptr; ++k) {
+            check(!inlines(*ir, function_named(image, "wide" + std::to_string(k))), "crowd: a large one that did not run is not");
+        }
+        // Their programs come out of 64 image blocks: five have 11 each.
+        check_equal(formed(cache, "crowd"), std::uint64_t{5}, "crowd: the programs formed for them");
+    }
+    {
+        // Every copy of `hold` brings the callee that did not run with it.
+        nvm::TierCache cache(image, open_options());
+        compare_with_tier_0(image, cache, "copies", {"copies", "2000", "5000"});
+        const auto* ir = native_ir(cache, function_named(image, "copies"));
+        check(ir != nullptr && inlines(*ir, function_named(image, "wide6")), "copies: the callee that did not run is inlined");
+        check(ir != nullptr && inlines(*ir, function_named(image, "wide7")), "copies: and so is the one that runs after them");
+        check(cache.statistics().native_inline_refusals.contains("caller growth limit"), "copies: not in every copy");
+    }
+    // A large function keeps its call, and a tall callee is not worth its
+    // program, neither to a loop that calls it nor to a small function.
+    for (const auto& [kind, callee] : std::vector<std::pair<std::string, std::string>>{
+             {"bulky", "large"}, {"touch", "tall"}, {"distant", "reach"}}) {
+        nvm::TierCache cache(image, open_options());
+        compare_with_tier_0(image, cache, kind, {kind, "2000", "5000"});
+        const auto* ir = native_ir(cache, function_named(image, kind));
+        check(ir != nullptr && !inlines(*ir, function_named(image, callee)), kind + ": " + callee + " keeps its call");
+        check_equal(formed(cache, kind), std::uint64_t{0}, kind + ": no program is formed for it");
+    }
+}
+
+NEURA_TEST(tier3, a_caller_that_kept_its_call_is_compiled_again_once_the_callee_runs) {
+    if (!programs_run() || !thresholds_kept()) return;
+    const auto image = open_image(environment);
+    const auto after = function_named(image, "after");
+    const auto behind = function_named(image, "behind");
+    nvm::TierCache cache(image, open_options());
+    compare_with_tier_0(image, cache, "behind", {"behind", "2000", "5000"});
+    const auto* first = native_ir(cache, behind);
+    check(first != nullptr && !inlines(*first, after), "the call behind the loop stays");
+    // Another caller has its program formed. It has still not run.
+    compare_with_tier_0(image, cache, "another", {"another", "2000", "5000"});
+    const auto* another = native_ir(cache, function_named(image, "another"));
+    check(another != nullptr && inlines(*another, after), "the call in the loop is inlined");
+    check(native_ir(cache, behind) == first, "a program formed for one caller compiles no other again");
+    compare_with_tier_0(image, cache, "twice", {"twice", "2000", "0"});
+    const auto* second = native_ir(cache, behind);
+    check(second != nullptr && second != first && inlines(*second, after), "the caller is compiled again once the callee runs");
+}
+
+// Inlined where it is called, a callee may never run by itself: nothing that
+// inlines the function with the call waits for it then.
+NEURA_TEST(tier3, a_callee_inlined_in_a_function_is_settled_for_the_functions_that_inline_that) {
+    if (!programs_run() || !thresholds_kept()) return;
+    const auto image = open_image(environment);
+    const auto after = function_named(image, "after");
+    const auto holder = function_named(image, "holder");
+    const auto within = function_named(image, "within");
+    for (const std::string kind : {"within", "ahead"}) {
+        nvm::TierCache cache(image, open_options());
+        const auto native = [&](std::uint32_t function) { return native_ir(cache, function); };
+        if (kind == "within") {
+            compare_with_tier_0(image, cache, "within, the caller first", {kind, "190", "5000"});
+            check(native(holder) == nullptr, "within: the function with the call has no code yet");
+            check(native(within) != nullptr && !inlines(*native(within), holder), "within: it is not inlined yet");
+        }
+        compare_with_tier_0(image, cache, kind, {kind, "3000", "5000"});
+        check(native(holder) != nullptr && inlines(*native(holder), after), kind + ": the callee is inlined where it is called");
+        check(native(within) != nullptr && inlines(*native(within), holder) && inlines(*native(within), after),
+              kind + ": and with that function in its caller");
+    }
+    // A call the function itself keeps runs the callee: it is waited for.
+    nvm::TierCache cache(image, open_options());
+    const auto both = function_named(image, "both");
+    compare_with_tier_0(image, cache, "both", {"both", "2000", "5000"});
+    const auto* first = native_ir(cache, both);
+    check(first != nullptr && inlines(*first, after), "both: the call in the loop is inlined");
+    compare_with_tier_0(image, cache, "both, twice", {"twice", "2000", "0"});
+    check(native_ir(cache, both) != first, "both: compiled again once the callee runs, for the call behind the loop");
+}
+
 NEURA_TEST(tier3, native_calls_enter_their_callee_from_its_cell_and_a_program_formed_again_clears_the_cell) {
     if (!programs_run() || !thresholds_kept()) return;
     const auto image = inline_image(environment);

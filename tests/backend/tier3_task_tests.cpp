@@ -681,6 +681,33 @@ NEURA_TEST(tier3_tasks, copy_loops_of_tasks_match_tier_0_under_every_quantum_and
     check(subject.interpreter.statistics().native.steps > 0, "copy loops: blocks ran in native programs");
 }
 
+// So do the turns over a text constant, whose charge is in the code.
+NEURA_TEST(tier3_tasks, text_constants_of_tasks_match_tier_0_under_every_quantum_and_limit) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"});
+    Subject subject{image, {"shared", "8"}, "text constants"};
+    for (std::uint64_t quantum = 1; quantum <= 24; ++quantum) {
+        subject.compare("with quantum " + std::to_string(quantum), quantum_of(quantum));
+    }
+    for (const std::uint64_t quantum : {5ULL, 100ULL, 1'024ULL, ~0ULL}) {
+        const auto whole = subject.compare("whole", quantum_of(quantum)).captured.result;
+        const auto name = "with quantum " + std::to_string(quantum) + " and ";
+        for (const auto steps : sample(1, whole.steps + 1, 300)) {
+            subject.compare(name + std::to_string(steps) + " steps", [&](nvm::RunLimits& limits) {
+                limits.task_quantum = quantum;
+                limits.max_steps = steps;
+            });
+        }
+        for (const auto cells : sample(1, whole.peak_heap_cells + 2, 150)) {
+            subject.compare_heap(name + std::to_string(cells) + " heap cells", [&](nvm::RunLimits& limits) {
+                limits.task_quantum = quantum;
+                limits.max_heap_cells = cells;
+            });
+        }
+    }
+    if (nvm::tier_ceiling() < 2) return;
+    check(subject.interpreter.statistics().native.steps > 0, "text constants: blocks ran in native programs");
+}
+
 NEURA_TEST(tier3_tasks, a_run_of_blocks_past_the_counters_fields_gets_no_native_program) {
     namespace t3 = nvm::tier3;
     const auto fits = [](t3::Variant variant, std::uint64_t steps, std::uint64_t polls) {

@@ -252,6 +252,10 @@ enum class Op : std::uint8_t {
     // loop's own code makes them. It is no safepoint and commits nothing:
     // it leaves the frame at a later arrival at the same head. A
     // RunCounter follows it at once.
+    // The text may be a RunConst instead of an entry (passes,
+    // spell_literals): the run is then of a short text constant, whose bytes
+    // Function::literals holds, one byte a turn, and its end the constant's
+    // length. It makes all turns, and only from index 0.
     TextRun,
     // C after the TextRun operands[1] of index operands[2]: operands[0] plus
     // the charge of its turns. imm as the TextRun's.
@@ -279,6 +283,9 @@ constexpr std::uint64_t run_batch(std::uint64_t spec) { return spec >> 40; }
 constexpr std::uint64_t run_singles(std::uint64_t spec, std::uint64_t n) {
     return run_batch(spec) != 0 && n >= run_batch(spec) ? run_group(spec) - 1 : n;
 }
+// The longest text constant a TextRun appends without reading its entry: four
+// stores of machine code.
+constexpr std::uint64_t literal_bytes = 32;
 // RunByte: the byte's place in its turn, the bytes of a turn, and the length
 // from which the reference makes the turns as one append-run, which reads the
 // first turn's bytes only (0: it never does).
@@ -607,6 +614,9 @@ struct Function {
     std::uint64_t class_tested_dispatches = 0;
     // AppendRun edges lowered to precommit exits for inlining.
     std::uint64_t outlined_helper_exits = 0;
+    // The bytes of the text constants that a TextRun appends without reading
+    // their entries, by image constant index.
+    std::map<std::uint32_t, std::string> literals;
     // The variant it is built for. Machine code with fast_calls
     // pushes and pops the frames of its calls itself where there is room;
     // the profile variant leaves them to the helpers, which add the steps

@@ -221,15 +221,17 @@ bool append_inline(Context& context, std::uint64_t entry, std::uint64_t value, b
 
 // The turns of the copy loop `in` (Op::TextRun) from `index`, all at once: the
 // index after them, or `index` when it makes none. `used`: C + (K -
-// context.K) + P.
-std::uint64_t text_run_inline(Context& context, const Inst& in, std::uint64_t list, std::uint64_t text, std::uint64_t index,
-                              std::uint64_t end, std::uint64_t used, bool tasks, bool* failed) {
+// context.K) + P. `literal`: the bytes, when the text is a constant (`text` is
+// no entry then), whose turns are made only from index 0.
+std::uint64_t text_run_inline(Context& context, const Inst& in, std::uint64_t list, std::uint64_t text,
+                              const std::string* literal, std::uint64_t index, std::uint64_t end, std::uint64_t used, bool tasks, bool* failed) {
 #if defined(NEURA_HEAP_ANNOTATE_LISTS)
     // As append_inline.
     static_cast<void>(context);
     static_cast<void>(in);
     static_cast<void>(list);
     static_cast<void>(text);
+    static_cast<void>(literal);
     static_cast<void>(end);
     static_cast<void>(used);
     static_cast<void>(tasks);
@@ -244,7 +246,7 @@ std::uint64_t text_run_inline(Context& context, const Inst& in, std::uint64_t li
     const auto n = turns * group;
     if (n == 0) return index;
     const auto start = static_cast<std::uint64_t>(first);
-    if (start + n > load(text + Heap::length_offset(), 8)) return index;
+    if (literal ? first != 0 || n != literal->size() : start + n > load(text + Heap::length_offset(), 8)) return index;
     if ((load(list + Heap::flags_offset(), 1) & Heap::region_entry_flag()) != 0) return index;
     if (load(list + Heap::storage_width_offset(), 1) != 1) return index;
     const auto live = *context.live_cells;
@@ -265,7 +267,8 @@ std::uint64_t text_run_inline(Context& context, const Inst& in, std::uint64_t li
         }
     }
     std::memcpy(reinterpret_cast<void*>(load(list + Heap::data_offset(), 8) + count),
-                reinterpret_cast<const void*>(load(text + Heap::data_offset(), 8) + start), static_cast<std::size_t>(n));
+                literal ? literal->data() : reinterpret_cast<const char*>(load(text + Heap::data_offset(), 8) + start),
+                static_cast<std::size_t>(n));
     store(list + Heap::count_offset(), 8, count + n);
     store(list + Heap::list_version_offset(), 8, load(list + Heap::list_version_offset(), 8) + n);
     *context.live_cells = live + n;
@@ -649,7 +652,11 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 const auto list = values[fn.extras[in.extra]];
                 const auto kernel = in.operands[1] == none ? 0 : operand(1) - context.K;
                 bool failed = false;
-                values[id] = text_run_inline(context, in, list, values[fn.extras[in.extra + 1]], operand(2), operand(3),
+                const auto source = fn.extras[in.extra + 1];
+                const auto* literal = fn.insts[source].op == Op::RunConst
+                                          ? &fn.literals.at(static_cast<std::uint32_t>(fn.insts[source].imm))
+                                          : nullptr;
+                values[id] = text_run_inline(context, in, list, values[source], literal, operand(2), operand(3),
                                              operand(0) + kernel + in.aux, task_variant(fn.variant), &failed);
                 if (failed) return {Outcome::Exception, 0};
                 if (values[id] != operand(2)) {

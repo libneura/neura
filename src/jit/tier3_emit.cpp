@@ -3203,7 +3203,7 @@ private:
         case Kind::FastOp: return fast_op(inst, ia, step);
         case Kind::TextEqual: return text_equal(ia);
         case Kind::TextKernel: return text_kernel(inst, ia, step);
-        case Kind::TextRun: return text_run(ia, step);
+        case Kind::TextRun: return step.literal ? literal_run(ia, step) : text_run(ia, step);
         case Kind::RunByte: return run_byte(ia, step);
         default: break;
         }
@@ -4445,6 +4445,140 @@ private:
         a_.alu(Alu::add, S32, n, i);
         a_.mov(S32, d, n);
         a_.bind(done);
+    }
+
+    // text_run for a short text constant: from index 0 it makes all turns, of
+    // one byte each, and their number, their charge and their bytes are in
+    // the code.
+    void literal_run(const mir::InstAllocation& ia, const Step& step) {
+        namespace o3 = nvm::tier3::offsets;
+        const auto i = gpr(ia.uses[0]);
+        const auto list = gpr(ia.uses[1]);
+        const auto* kernel = ia.uses.size() > 2 ? &ia.uses[2] : nullptr;
+        const auto d = gpr(ia.defs[0]);
+        const Gpr live{ia.temps_gpr.at(0)}, t{ia.temps_gpr.at(1)};
+        const auto& bytes = *step.literal;
+        const auto n = static_cast<std::uint64_t>(bytes.size());
+        const auto charge = n * t3::run_charge(step.imm);
+        const auto none = a_.label();
+        const auto done = a_.label();
+        cold_.push_back([this, none, done, d, i] {
+            a_.bind(none);
+            if (d != i) a_.mov(S32, d, i);
+            a_.jmp(done);
+        });
+        a_.test(S32, i, i);
+        a_.jcc(Cond::ne, none);
+        a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
+        a_.jcc(Cond::e, none);
+        // The list holds bytes, and is no region's.
+        a_.test(S8, Mem::at(list, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::region_entry_flag()});
+        a_.jcc(Cond::ne, none);
+        a_.alu(Alu::cmp, S8, Mem::at(list, static_cast<std::int32_t>(H::storage_width_offset())), Imm32{1});
+        a_.jcc(Cond::ne, none);
+        // The cells fit below the collection threshold.
+        a_.mov(S64, live, Mem::at(context, o3::live_cells));
+        a_.mov(S64, live, Mem::at(live));
+        a_.mov(S64, scratch, Mem::at(context, o3::next_collection));
+        a_.mov(S64, scratch, Mem::at(scratch));
+        a_.alu(Alu::sub, S64, scratch, live);
+        a_.jcc(Cond::b, none);
+        a_.alu(Alu::cmp, S64, scratch, imm32(n));
+        a_.jcc(Cond::b, none);
+        // The charge fits the room with what follows, or a request's clock
+        // read makes the room.
+        const auto fail = renews_room() && !t3::task_variant(f_.variant) && step.index + charge <= t3::clock_interval
+                              ? renew_room(kernel, none)
+                              : none;
+        const auto after = static_cast<std::uint64_t>(step.index) + pending_ + charge;
+        if (after <= 0x7FFFFFFFULL) {
+            a_.lea(S64, scratch, Mem::at(counter, static_cast<std::int32_t>(after)));
+        } else {
+            a_.mov_constant(scratch, after);
+            a_.alu(Alu::add, S64, scratch, counter);
+        }
+        if (kernel) {
+            a_.alu(Alu::add, S64, scratch, gpr(*kernel));
+            a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::K));
+        }
+        check_room(fail);
+        // The list grows as the reference's appends grow it.
+        const auto retry = a_.label();
+        const auto grow = a_.label();
+        a_.bind(retry);
+        a_.mov(S64, t, Mem::at(list, static_cast<std::int32_t>(H::count_offset())));
+        a_.lea(S64, scratch, Mem::at(t, static_cast<std::int32_t>(n)));
+        a_.alu(Alu::cmp, S64, scratch, Mem::at(list, static_cast<std::int32_t>(H::list_capacity_offset())));
+        a_.jcc(Cond::a, grow);
+        cold_.push_back([this, grow, retry, list, n, spec = step.imm] {
+            a_.bind(grow);
+            call_saving(nvm::tier3::offsets::grow_run, [&] {
+                a_.mov(S64, x64::rsi, list);
+                a_.mov_constant(x64::rdx, n);
+                a_.mov_constant(x64::rcx, spec);
+            });
+            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
+            a_.jcc(Cond::e, retry);
+            a_.jmp(exception_exit_);
+        });
+        a_.mov(S64, Mem::at(list, static_cast<std::int32_t>(H::count_offset())), scratch);
+        a_.alu(Alu::add, S64, t, Mem::at(list, static_cast<std::int32_t>(H::data_offset())));
+        store_bytes(t, bytes);
+        if (charge <= 0x7FFFFFFFULL) {
+            a_.alu(Alu::add, S64, counter, imm32(charge));
+        } else {
+            a_.mov_constant(scratch, charge);
+            a_.alu(Alu::add, S64, counter, scratch);
+        }
+        a_.alu(Alu::add, S64, Mem::at(list, static_cast<std::int32_t>(H::list_version_offset())), imm32(n));
+        dirty_row(list);
+        // As in text_run.
+        discard_object_limit();
+        a_.alu(Alu::add, S64, live, imm32(n));
+        a_.mov(S64, t, Mem::at(context, o3::live_cells));
+        a_.mov(S64, Mem::at(t), live);
+        raise_most_cells(live);
+        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), imm32(n));
+        check_heap();
+        a_.mov(S32, d, imm32(n));
+        a_.bind(done);
+    }
+
+    // Stores `bytes` at `to`; `scratch` is destroyed. A rest that no one
+    // store covers is stored with bytes before it once more, where there are.
+    void store_bytes(Gpr to, const std::string& bytes) {
+        const auto word = [&](std::size_t at, std::size_t size) {
+            std::uint64_t value = 0;
+            for (std::size_t k = 0; k < size; ++k) {
+                value |= std::uint64_t{static_cast<std::uint8_t>(bytes[at + k])} << (8 * k);
+            }
+            return value;
+        };
+        const auto n = bytes.size();
+        std::size_t at = 0;
+        for (; n - at >= 8; at += 8) {
+            a_.mov_constant(scratch, word(at, 8));
+            a_.mov(S64, Mem::at(to, static_cast<std::int32_t>(at)), scratch);
+        }
+        const auto store = [&](std::size_t from, std::size_t size) {
+            const auto place = Mem::at(to, static_cast<std::int32_t>(from));
+            const auto value = Imm32{static_cast<std::int32_t>(static_cast<std::uint32_t>(word(from, size)))};
+            a_.mov(size == 4 ? S32 : size == 2 ? S16 : S8, place, value);
+        };
+        const auto rest = n - at;
+        if (rest >= 4) {
+            store(at, 4);
+            if (rest > 4) rest == 5 ? store(at + 4, 1) : rest == 6 ? store(at + 4, 2) : store(n - 4, 4);
+        } else if (rest == 3) {
+            if (n > 3) {
+                store(n - 4, 4);
+            } else {
+                store(0, 2);
+                store(2, 1);
+            }
+        } else if (rest != 0) {
+            store(at, rest);
+        }
     }
 
     // Copies n >= 1 bytes from `from` to `to`, which do not overlap: the first

@@ -19,6 +19,7 @@
 #include "block_plan.hpp"
 #include "tier1.hpp"
 #include "tier2.hpp"
+#include "released_handles.hpp"
 #include "tier3.hpp"
 #include "ui_layouts.hpp"
 
@@ -29,7 +30,6 @@
 #include "concurrent_gc.hpp"
 #include "concurrent_object_mark_probe.hpp"
 #include "rolling_final_mark.hpp"
-#include "released_handles.hpp"
 #include "driver.hpp"
 #include "parallel_scheduler.hpp"
 #include "parallel_workers.hpp"
@@ -24177,7 +24177,7 @@ ReusableRunner& ReusableRunner::operator=(ReusableRunner&&) noexcept = default;
 
 void ReusableRunner::reset() noexcept { cached_.reset(); }
 
-ReusableRunner::Held ReusableRunner::held() const noexcept {
+ReusableRunner::Held ReusableRunner::held() const {
     if (!cached_ || !cached_->execution) return {};
     const auto& state = *cached_->execution->state_;
     return {state.heap_.last_handle(), state.static_handles_.size(), state.region_serial_, state.released_handles_.ranges().size()};

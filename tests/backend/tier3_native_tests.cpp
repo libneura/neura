@@ -1907,6 +1907,59 @@ NEURA_TEST(tier3, a_caller_omits_dead_slots_unless_its_inlined_callee_can_show_t
     check(needed != 0, "such a caller names a slot that is read after the call");
 }
 
+// A checked sum in a loop is made in place: its state no longer names the old
+// sum, which the stub of the overflow computes from the wrapped one. The runs
+// overflow by one, where the interpreter traps again only with the exact old
+// sum. One of the sums is read again after the addition. A sum added to itself
+// has nothing to undo it with and stays in its state.
+NEURA_TEST(tier3, an_overflow_computes_the_sum_it_overwrote) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "overflow-undo.nra"});
+    nvm::TierCache cache(image, machine_options());
+    const std::vector<std::string> cases{"up32", "up64", "down32", "down64", "unsigned32", "crowded", "kept", "doubled"};
+    for (const bool profile : {false, true}) {
+        const auto adjust = [&](nvm::RunLimits& limits) { limits.profile = profile; };
+        for (int i = 0; i < 3; ++i) compare(image, cache, "no overflow", {}, adjust);
+        for (const auto& name : cases) {
+            compare(image, cache, name, {name}, adjust);
+            const auto ended = run_at(image, 2, &cache, {name}, adjust).result;
+            check(!ended.completed, name + " overflows");
+        }
+    }
+    const auto names = nvr::decode_names(image);
+    check(names.has_value(), "the image has names");
+    if (!machine_code_runs() || !t3::passes_enabled() || !sparse_frames_run()) return;
+    std::map<std::string, std::size_t> undone;
+    for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+        const auto resolved = cache.program(function, std::uint64_t{1} << 40);
+        if (!resolved.region) continue;
+        const auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
+        if (!code || !code->function_entry) continue;
+        const auto& ir = code->function_entry->ir;
+        for (const auto& unit : jit::native::entry_units(ir)) {
+            auto lowered = jit::native::lower(ir, unit);
+            jit::native::undo_on_overflow(ir, lowered);
+            for (const auto& block : lowered.function.blocks) {
+                for (const auto& inst : block.insts) {
+                    const auto& step = lowered.steps[inst.opcode];
+                    if (step.undone.empty()) continue;
+                    const auto old = inst.uses.at(0).vreg.id;
+                    check(std::ranges::none_of(inst.state_uses, [&](const auto& use) { return use.vreg.id == old; }),
+                          "the state does not hold the old sum");
+                    check(inst.uses.size() == 1 ? step.undo_with == t3::none
+                                                : inst.uses[1].vreg.id != old &&
+                                                      inst.state_uses.at(step.undo_with).vreg.id == inst.uses[1].vreg.id,
+                          "the stub has the second operand");
+                    const auto& name = names->functions[function];
+                    ++undone[name.substr(name.rfind('.') + 1)];
+                }
+            }
+        }
+    }
+    for (const auto* name : {"up32", "up64", "down32", "down64", "unsigned32", "crowded", "kept"}) {
+        check(undone[name] != 0, std::string(name) + " adds in place");
+    }
+}
+
 // A frame that native code pushed has old words in the slots it never wrote. A
 // write-back that omits a dead slot leaves such a word there, and an entry that
 // takes the slot as initialized keeps it. The frame must still enter native

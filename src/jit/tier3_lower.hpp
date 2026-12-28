@@ -155,6 +155,12 @@ struct Step {
     // use (mir::Inst::state_uses) that holds it: several values can be one
     // virtual register.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> state_values;
+    // Lift: the values of the frame state that are the first operand, whose
+    // register the result has taken (undo_on_overflow). The stub makes the
+    // operand again from the result and the second operand, which is state
+    // use `undo_with`, or b_value.
+    std::vector<std::uint32_t> undone;
+    std::uint32_t undo_with = nvm::tier3::none;
     // The values of the frame state (a check's or a write-back's) whose bits
     // are known: (SSA value, bits). They have no state use.
     std::vector<std::pair<std::uint32_t, std::uint64_t>> state_constants;
@@ -182,6 +188,13 @@ struct Lowered {
 // The code of one unit: the blocks the IR entries `entries` reach, entered
 // at those entries.
 Lowered lower(const nvm::tier3::Function& function, const std::vector<std::uint32_t>& entries);
+
+// `x = x + y` in place. The state of a checked add or subtract names the old
+// x, so that the result would need a register of its own and a move, in a loop
+// often one on its back edge. The wrapped result and y still determine x: the
+// state gives it up, and the overflow's stub computes it (Emitter::stub). An x
+// that is read later is live without the state. Runs before the allocator.
+void undo_on_overflow(const nvm::tier3::Function& function, Lowered& lowered);
 
 // The entries of a function, in units each of whose code the allocator can
 // take: every entry is a unit of its own (the first is entry 0), so that the

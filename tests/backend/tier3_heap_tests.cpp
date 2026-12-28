@@ -1015,12 +1015,12 @@ NEURA_TEST(tier3, runs_of_appends_leave_the_heap_the_reference_leaves_word_for_w
         const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
         nvm::TierCache cache(image, heap_options());
         for (const auto& arguments : std::vector<std::vector<std::string>>{
-                 {"widths", "12"}, {"widths", "40"}, {"long", "9"}, {"lists", "20"}, {"objects", "15"}, {"trapping", "9"}}) {
+                 {"widths", "12"}, {"widths", "40"}, {"long", "9"}, {"lists", "20"}, {"objects", "15"}, {"trapping", "9"}, {"pressed", "12"}, {"checked", "12"}, {"joined", "14"}}) {
             const auto label = mode + ": " + arguments[0] + " " + arguments[1];
             const auto reference = same_as_tier_0(image, cache, label, arguments);
             const auto peak = reference.result.peak_heap_cells;
             for (const auto cells : {peak, peak - 1, peak * 3 / 4, peak / 2}) {
-                for (const std::uint64_t window : {128U, 256U, 512U, 1U << 20}) {
+                for (const std::uint64_t window : {40U, 128U, 256U, 512U, 1U << 20}) {
                     const auto after = [&](nvm::RunLimits limits) {
                         limits.max_heap_cells = cells;
                         limits.soft_heap_window = window;
@@ -1053,7 +1053,7 @@ NEURA_TEST(tier3, runs_of_appends_stop_where_the_reference_does_at_every_limit) 
     in_each_mode([&] {
         nvm::TierCache cache(image, heap_options());
         for (const auto& arguments : std::vector<std::vector<std::string>>{
-                 {"widths", "2"}, {"long", "2"}, {"lists", "3"}, {"objects", "2"}, {"trapping", "7"}}) {
+                 {"widths", "2"}, {"long", "2"}, {"lists", "3"}, {"objects", "2"}, {"trapping", "7"}, {"pressed", "2"}, {"checked", "3"}, {"joined", "5"}}) {
             const auto reference = run_captured(image, heap_limits(0), std::nullopt, arguments);
             const auto stride = [](std::uint64_t whole) { return std::max<std::uint64_t>(1, whole / 150); };
             for (std::uint64_t limit = 1; limit <= reference.result.steps + 1; limit += stride(reference.result.steps)) {
@@ -1067,6 +1067,115 @@ NEURA_TEST(tier3, runs_of_appends_stop_where_the_reference_does_at_every_limit) 
             }
         }
     });
+}
+
+// Two images made by hand: a List<uint8> that a write of 300 has widened to
+// words of eight bytes before the run, and a run in which one of the values is
+// a uint16. The first run of appends grows the list, the second finds room.
+namespace {
+
+nvr::Image run_of_appends_image(bool widened, bool wide) {
+    using Kind = nvr::TypeKind;
+    using nvr::ValueKind;
+    nvr::Image image;
+    image.types = {{Kind::Void},        {Kind::Signed, 32}, {Kind::Unsigned, 8}, {Kind::List, 0, 2},
+                   {Kind::Unsigned, 16}, {Kind::Text},       {Kind::Array, 0, 5}, {Kind::Array, 0, 2},
+                   {Kind::Unsigned, 32}};
+    image.constants = {nvr::Constant{2, {1}},          nvr::Constant{2, {2}},          nvr::Constant{2, {3}},
+                       nvr::Constant{8, {1, 0, 0, 0}}, nvr::Constant{4, {0x2c, 0x01}}, nvr::Constant{8, {0, 0, 0, 0}},
+                       nvr::Constant{8, {10, 0, 0, 0}}};
+    image.graphs = {nvr::Graph{}};
+    const std::uint32_t collection = 3;
+    const auto block_of = [](nvr::Exit exit) {
+        nvr::Block block;
+        block.exits.push_back(std::move(exit));
+        return block;
+    };
+    const auto state = [](nvr::StateOp operation, std::vector<nvr::Value> arguments, std::uint32_t result, std::uint32_t resume) {
+        nvr::Exit exit;
+        exit.kind = nvr::ExitKind::State;
+        exit.operation = operation;
+        exit.arguments = std::move(arguments);
+        exit.result_slot = result;
+        exit.resume = resume;
+        return exit;
+    };
+    nvr::Function work;
+    work.parameter_count = 0;
+    work.result_type = 1;
+    work.frame_types = {collection, 1, 1};
+    auto allocate = state(nvr::StateOp::AllocateCollection,
+                          {{ValueKind::Constant, 2, 0}, {ValueKind::Constant, 2, 1}, {ValueKind::Constant, 2, 2}}, 0, 1);
+    allocate.immediate = collection;
+    const nvr::Value list{ValueKind::Slot, collection, 0};
+    nvr::Exit done;
+    done.kind = nvr::ExitKind::Return;
+    done.arguments = {{ValueKind::Slot, 1, 1}};
+    work.blocks = {block_of(allocate),
+                   block_of(state(nvr::StateOp::WriteElement, {list, {ValueKind::Constant, 8, 3}, widened ? nvr::Value{ValueKind::Constant, 4, 4} : nvr::Value{ValueKind::Constant, 2, 0}}, nvr::absent, 2))};
+    // Four appends grow the list, a read ends the run, four more find room. `wide`: one of each four is a uint16.
+    const auto value = [&](std::uint32_t k) {
+        return wide && k % 4 == 2 ? nvr::Value{ValueKind::Constant, 4, 4} : nvr::Value{ValueKind::Constant, 2, k % 3};
+    };
+    for (std::uint32_t k = 0; k < 4; ++k)
+        work.blocks.push_back(block_of(state(nvr::StateOp::AppendElement, {list, value(k)}, nvr::absent, k + 3)));
+    work.blocks.push_back(block_of(state(nvr::StateOp::ReadElement, {list, {ValueKind::Constant, 8, 5}}, 2, 7)));
+    for (std::uint32_t k = 4; k < 8; ++k)
+        work.blocks.push_back(block_of(state(nvr::StateOp::AppendElement, {list, value(k)}, nvr::absent, k + 4)));
+    work.blocks.push_back(block_of(state(nvr::StateOp::ReadElement, {list, {ValueKind::Constant, 8, 3}}, 1, 12)));
+    work.blocks.push_back(block_of(done));
+    const auto call = [](std::uint32_t result, std::uint32_t resume) {
+        nvr::Exit exit;
+        exit.kind = nvr::ExitKind::Call;
+        exit.target = 1;
+        exit.result_slot = result;
+        exit.resume = resume;
+        return exit;
+    };
+    nvr::Function main;
+    main.parameter_count = 1;
+    main.result_type = 1;
+    main.frame_types = {6, 1, 1};
+    nvr::Exit leave;
+    leave.kind = nvr::ExitKind::Return;
+    leave.arguments = {{ValueKind::Slot, 1, 2}};
+    for (std::uint32_t k = 0; k < 9; ++k) main.blocks.push_back(block_of(call(k == 8 ? 2 : 1, k + 1)));
+    main.blocks.push_back(block_of(leave));
+    image.functions = {std::move(main), std::move(work)};
+    image.entry = 0;
+    return image;
+}
+void expect_wide_words_kept(bool widened, bool wide) {
+    const auto image = run_of_appends_image(widened, wide);
+    nvm::TierCache cache(image, heap_options());
+    same_as_tier_0(image, cache, "run", {});
+    const auto after = [&](nvm::RunLimits limits) {
+        const std::vector<std::string> none_given;
+        nvm::Execution execution(image, none_given, limits);
+        const auto event = execution.advance();
+        return std::pair{execution.heap_snapshot(), event.kind};
+    };
+    const auto expected = after(heap_limits(0));
+    for (int k = 0; k < 4; ++k) {
+        same_as_tier_0(image, cache, "run again", {});
+        check(after(heap_limits(2, &cache)) == expected, "the heap is tier 0's");
+    }
+    if (!machine_code_runs() || heap_mode != nvm::TierOptions::Tier3::Native) return;
+    std::uint32_t runs = 0;
+    for (const auto* ir : native_functions(image, cache))
+        if (ir->function == 1) runs += jit::native::generate(*ir, true).code.append_runs;
+    check(runs > 0, "appends are a run in machine code");
+}
+
+} // namespace
+
+NEURA_TEST(tier3, runs_of_appends_to_a_widened_list_store_whole_words) {
+    in_each_mode([&] { expect_wide_words_kept(true, false); });
+}
+
+NEURA_TEST(tier3, runs_of_appends_with_a_value_wider_than_the_list_widen_it) {
+    in_each_mode([&] { expect_wide_words_kept(false, true); });
+    in_each_mode([&] { expect_wide_words_kept(true, true); });
 }
 
 // A list of a storage region (NVR 1.7) counts stack cells, not heap cells:

@@ -2213,4 +2213,70 @@ NEURA_TEST(tier3_check, native_programs_run_under_the_region_check) {
 }
 
 } // namespace
+
+// The storage width of a list is tested before the furthest loop in which
+// nothing can widen it, not again at every entry of the loops in that one. A
+// list that is wide already fails the test, and the run goes on as tier 0's.
+void a_storage_width_is_tested_once_for_all_the_loops_that_keep_it(const Environment& environment) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "width-guards.nra"});
+    auto options = heap_options();
+    options.native_inlining = false;
+    const auto names = nvr::decode_names(image);
+    check(names.has_value(), "the image has names");
+    const auto function_of = [&](const std::string& name) {
+        for (std::uint32_t f = 0; f < names->functions.size(); ++f) {
+            const auto& full = names->functions[f];
+            if (full == name || full.ends_with("." + name)) return f;
+        }
+        throw std::runtime_error("no function " + name);
+    };
+    const auto nested = function_of("nested");
+    const auto logged = function_of("logged");
+    {
+        nvm::TierCache cache(image, options);
+        same_as_tier_0(image, cache, "narrow", {"narrow", "9"});
+        // The graph of a call of the function: another entry into the outer
+        // loop has a test of its own.
+        const auto guards_of = [&](std::uint32_t function) {
+            std::uint64_t guards = 0;
+            const auto resolved = cache.program(function, std::uint64_t{1} << 40);
+            check(resolved.region != nullptr, "the function has a program");
+            if (!resolved.region) return guards;
+            for (unsigned v = 0; v < t3::variant_count; ++v) {
+                const auto* code = cache.native_code(*resolved.region, static_cast<t3::Variant>(v));
+                if (!code || !code->function_entry) continue;
+                const auto& counts = code->function_entry->ir.pass_counts;
+                const auto found = counts.find("licm.storage_guard");
+                if (found != counts.end()) guards = found->second;
+            }
+            return guards;
+        };
+        if (machine_code_runs() && heap_mode == nvm::TierOptions::Tier3::Native && t3::passes_enabled()) {
+            check_equal(guards_of(nested), std::uint64_t{1}, "one guard before both loops");
+            check_equal(guards_of(logged), std::uint64_t{2}, "a guard before each loop beside an append");
+        }
+    }
+    auto wide = image;
+    const auto eight = static_cast<std::uint32_t>(wide.types.size());
+    wide.types.push_back({nvr::TypeKind::Signed, 64});
+    std::size_t changed = 0;
+    for (auto& constant : wide.constants) {
+        if (constant.payload != std::vector<std::uint8_t>{0x87, 0xD6, 0x12, 0x00}) continue;
+        constant = nvr::Constant{eight, {0x87, 0xD6, 0x12, 0x00, 0x01, 0x00, 0x00, 0x00}};
+        ++changed;
+    }
+    check_equal(changed, std::size_t{1}, "the program has the constant once");
+    nvm::TierCache cache(wide, options);
+    for (int run = 0; run < 4; ++run) same_as_tier_0(wide, cache, "wide", {"wide", "9"});
+    if (machine_code_runs() && heap_mode == nvm::TierOptions::Tier3::Native) {
+        const auto stats = cache.statistics();
+        check(stats.native.guards > 0, "a guard met the wide list");
+        check(stats.native.loop_preflight_backoffs > 0, "the loop is formed again without it");
+    }
+}
+
+NEURA_TEST(tier3, a_storage_width_is_tested_once_for_all_the_loops_that_keep_it) {
+    in_each_mode([&] { a_storage_width_is_tested_once_for_all_the_loops_that_keep_it(environment); });
+}
+
 } // namespace neura::testing

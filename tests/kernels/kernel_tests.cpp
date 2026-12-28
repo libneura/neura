@@ -1368,7 +1368,8 @@ int total_compare(double a, double b) {
 
 // One list of `n` integers of each shape the sort has a path of its own for:
 // no order, few values, values that share bytes, in order, in reverse, in
-// order but for a few places, the first or the last, and runs.
+// order but for a few places, the first or the last, runs, and an order in
+// which each key is near its place.
 std::vector<std::vector<std::int64_t>> sort_shapes(std::size_t n, std::mt19937_64& random) {
     std::vector<std::vector<std::int64_t>> shapes(12, std::vector<std::int64_t>(n));
     const auto signed_word = [&] { return static_cast<std::int64_t>(random()); };
@@ -1385,8 +1386,38 @@ std::vector<std::vector<std::int64_t>> sort_shapes(std::size_t n, std::mt19937_6
         shapes[8][i] = static_cast<std::int64_t>(i % (n / 7 + 1)) * 1009 - 5000;
         shapes[9][i] = 7;
         // One key too many, and exactly as many, as are set aside.
-        shapes[10][i] = i % 16 == 15 ? -place : place;
-        shapes[11][i] = i % 16 == 15 && i > 16 ? -place : place;
+        shapes[10][i] = i % 8 == 7 ? -place : place;
+        shapes[11][i] = i % 8 == 7 && i > 8 ? -place : place;
+    }
+    // Two to ten sorted runs of any lengths, of many values and of few, up to
+    // which number they are merged as they are.
+    for (std::size_t runs = 2; runs <= 10; ++runs) {
+        std::vector<std::int64_t> keys(n);
+        for (auto& key : keys) key = runs % 3 == 0 ? signed_word() % 20 : signed_word() % 1'000'000;
+        std::vector<std::size_t> ends{n};
+        while (ends.size() < runs) ends.push_back(random() % (n + 1));
+        std::sort(ends.begin(), ends.end());
+        std::size_t start = 0;
+        for (const auto end : ends) {
+            std::sort(keys.begin() + static_cast<std::ptrdiff_t>(start), keys.begin() + static_cast<std::ptrdiff_t>(end));
+            start = end;
+        }
+        shapes.push_back(std::move(keys));
+    }
+    // Each key near its place: blocks turned round and shuffled, up to and past
+    // the distance a key is moved back by; and one such list with a key far off.
+    for (const std::size_t width : {2, 3, 8, 9, 10, 12}) {
+        auto turned = shapes[3];
+        auto mixed = shapes[3];
+        for (std::size_t start = 0; start < n; start += width) {
+            const auto end = std::min(n, start + width);
+            std::reverse(turned.begin() + static_cast<std::ptrdiff_t>(start), turned.begin() + static_cast<std::ptrdiff_t>(end));
+            std::shuffle(mixed.begin() + static_cast<std::ptrdiff_t>(start), mixed.begin() + static_cast<std::ptrdiff_t>(end), random);
+        }
+        shapes.push_back(turned);
+        shapes.push_back(std::move(mixed));
+        if (n > 1) std::swap(turned.front(), turned.back());
+        shapes.push_back(std::move(turned));
     }
     return shapes;
 }

@@ -1052,6 +1052,34 @@ int text_suite() {
     CHECK_EQ(neura_k_text_compare(text("abc"), text("ab")), 1);
     CHECK_EQ(neura_k_text_compare(text(""), text("")), 0);
     CHECK_EQ(neura_k_text_compare(text("\xc3\xa9"), text("z")), 1);  // bytes compare unsigned
+    // The first byte that differs decides, whatever follows it: every length
+    // and place around the words that are compared at once, in buffers of
+    // exactly the texts' lengths.
+    for (std::size_t length = 0; length <= 34; ++length) {
+        for (std::size_t other = 0; other <= 34; ++other) {
+            const auto shorter = std::min(length, other);
+            for (std::size_t place = 0; place <= shorter; ++place) {
+                for (const auto& [low, high] : {std::pair{'\x00', '\x01'}, {'a', 'b'}, {'\x7f', '\x80'}, {'\x00', '\xff'}}) {
+                    std::vector<char> a(length, 'm'), b(other, 'm');
+                    if (place < shorter) {
+                        a[place] = low;
+                        b[place] = high;
+                    }
+                    for (auto i = place + 1; i < shorter; ++i) {
+                        a[i] = high;
+                        b[i] = low;
+                    }
+                    a.shrink_to_fit();
+                    b.shrink_to_fit();
+                    const neura_text x{reinterpret_cast<const std::uint8_t*>(a.data()), a.size()};
+                    const neura_text y{reinterpret_cast<const std::uint8_t*>(b.data()), b.size()};
+                    const int expected = place < shorter ? -1 : length < other ? -1 : length > other ? 1 : 0;
+                    CHECK_EQ(neura_k_text_compare(x, y), expected);
+                    CHECK_EQ(neura_k_text_compare(y, x), -expected);
+                }
+            }
+        }
+    }
     CHECK_EQ(count_of("aaaa", "aa"), 2);
     CHECK_EQ(count_of("aaaaa", "aa"), 2);
     CHECK_EQ(count_of(s, euro), 2);

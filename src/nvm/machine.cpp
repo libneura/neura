@@ -3390,6 +3390,13 @@ private:
         std::unordered_map<std::uint64_t, Channel> channels;
         std::unordered_map<std::uint64_t, Timer> timers;
         std::unordered_map<std::uint64_t, Guard> guards;
+        // Only channels and guards opened for references can add edges
+        // to the heap graph. A clear bit rules out both map lookups.
+        // Never clear a bit on release, since handles can share a bit.
+        std::uint64_t reference_owners = 0;
+        static constexpr std::uint64_t owner_bit(std::uint64_t handle) {
+            return std::uint64_t{1} << (handle & 63);
+        }
         std::uint64_t next_channel = 1;
         std::uint64_t next_timer = 1;
         std::uint64_t next_guard = 1;
@@ -3425,10 +3432,10 @@ private:
         // storage it grew stays. Every member is named here: a new one does
         // not compile until it has its place in both lists.
         void start_over() {
-            auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope, scopes,
-                   budgets, channels, timers, guards, next_channel, next_timer, next_guard, queued, peak_queued, requests,
-                   peak_requests, started, held, held_answer_cells, over_limit_records, deadlines, cancellations, sites,
-                   site_index] = *this;
+            auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope,
+                   scopes, budgets, channels, timers, guards, reference_owners, next_channel, next_timer, next_guard,
+                   queued, peak_queued, requests, peak_requests, started, held, held_answer_cells, over_limit_records,
+                   deadlines, cancellations, sites, site_index] = *this;
             const bool root_only = tasks.size() == 1 && tasks.begin()->first == 0 && next_id == 1 && live == 1 && peak_live == 1;
             const bool untouched = next_scope == 1 && next_channel == 1 && next_timer == 1 && next_guard == 1 &&
                                    peak_queued == 0 && peak_requests == 0 && runnable.empty() && scopes.empty() &&
@@ -3441,7 +3448,7 @@ private:
                 return;
             }
             tasks.begin()->second = Task{};
-            current = polls = ticks = queued = held = held_answer_cells = over_limit_records = 0;
+            current = polls = ticks = reference_owners = queued = held = held_answer_cells = over_limit_records = 0;
             deciding = polled = false;
         }
 
@@ -3450,8 +3457,8 @@ private:
         std::string differs_from_new() {
             const Scheduler made{};
             auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope,
-                   scopes, budgets, channels, timers, guards, next_channel, next_timer, next_guard, queued,
-                   peak_queued, requests, peak_requests, started, held, held_answer_cells, over_limit_records,
+                   scopes, budgets, channels, timers, guards, reference_owners, next_channel, next_timer, next_guard,
+                   queued, peak_queued, requests, peak_requests, started, held, held_answer_cells, over_limit_records,
                    deadlines, cancellations, sites, site_index] = *this;
             std::string out;
             const auto same = [&](const char* name, bool equal) {
@@ -3475,6 +3482,7 @@ private:
             same("channels", channels.empty());
             same("timers", timers.empty());
             same("guards", guards.empty());
+            same("reference_owners", reference_owners == made.reference_owners);
             same("next_channel", next_channel == made.next_channel);
             same("next_timer", next_timer == made.next_timer);
             same("next_guard", next_guard == made.next_guard);
@@ -3497,8 +3505,8 @@ private:
         // task, and names it; empty past the last.
         std::string change_member(std::size_t index) {
             auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope,
-                   scopes, budgets, channels, timers, guards, next_channel, next_timer, next_guard, queued,
-                   peak_queued, requests, peak_requests, started, held, held_answer_cells, over_limit_records,
+                   scopes, budgets, channels, timers, guards, reference_owners, next_channel, next_timer, next_guard,
+                   queued, peak_queued, requests, peak_requests, started, held, held_answer_cells, over_limit_records,
                    deadlines, cancellations, sites, site_index] = *this;
             std::string changed;
             const auto change = [&](const char* name, auto&& apply) {
@@ -3523,6 +3531,7 @@ private:
             change("channels", [&] { channels[7] = {}; });
             change("timers", [&] { timers[7] = {}; });
             change("guards", [&] { guards[7] = {}; });
+            change("reference_owners", [&] { reference_owners += 7; });
             change("next_channel", [&] { next_channel += 7; });
             change("next_timer", [&] { next_timer += 7; });
             change("next_guard", [&] { next_guard += 7; });
@@ -4422,7 +4431,8 @@ private:
             }
             // A reachable channel keeps the values buffered in it, and a
             // reachable guard the value it owns.
-            if (scheduler_ && (scheduler_->channels.contains(handle) || scheduler_->guards.contains(handle))) {
+            if (scheduler_ && (scheduler_->reference_owners & Scheduler::owner_bit(handle)) != 0 &&
+                (scheduler_->channels.contains(handle) || scheduler_->guards.contains(handle))) {
                 channel_work_.push_back(handle);
             }
         }
@@ -4672,7 +4682,7 @@ private:
 #endif
         // The root scan still visits every task. Only channels and guards
         // add edges from heap objects back into scheduler storage.
-        const bool scheduler_edges = scheduler_ && (!scheduler_->channels.empty() || !scheduler_->guards.empty());
+        const bool scheduler_edges = scheduler_ && scheduler_->reference_owners != 0;
         if (!scheduler_edges && !heap_.has_storage_aliases()) {
             const PlainMark mark_child{*this};
             while (!mark_work_.empty()) {
@@ -9830,6 +9840,9 @@ private:
             opened.type = exit.target;
             opened.capacity = arguments[1];
             if (tier_) tier_->note_channel(opened.capacity);
+            if (nvr::is_reference(type(opened.type).kind)) {
+                scheduler_->reference_owners |= Scheduler::owner_bit(arguments[0]);
+            }
             add_live_cells(channel_record_cells);
             break;
         }
@@ -9898,6 +9911,9 @@ private:
             opened.number = scheduler_->next_guard++;
             opened.value = arguments[1];
             opened.type = exit.arguments[1].type;
+            if (nvr::is_reference(type(opened.type).kind)) {
+                scheduler_->reference_owners |= Scheduler::owner_bit(arguments[0]);
+            }
             add_live_cells(guard_record_cells);
             break;
         }

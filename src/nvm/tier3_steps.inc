@@ -1453,8 +1453,6 @@
             } else {
                 selected = initial.entry(image_, entry_index, bytes, failure);
             }
-            selected.owner = &initial;
-            selected.entry = entry_index;
             if (bytes != 0 || !failure.empty()) tier_->note_native_entry(bytes, failure, selected.program != &initial);
         }
         const auto& code = *selected.program;
@@ -1502,14 +1500,11 @@
         if (published == nullptr) return nullptr;
         entry_index = static_cast<std::uint32_t>(entry - program->entries.data());
         // An entry whose code is not made yet is counted by the plans as any
-        // block is: only one that runs often is worth its code, or one of a
-        // nest whose other code is due.
+        // block is: only one that runs often is worth its code.
         if (tier3_native_) {
             const auto& code = published->for_entry(entry_index);
             if (code.machine && code.entry_code.at(entry_index) == jit::native::lazy &&
-                code.lazy_entries[entry_index].address.load(std::memory_order_relaxed) == nullptr &&
-                code.lazy_entries[entry_index].outward.load(std::memory_order_relaxed) == nullptr &&
-                !code.nest_due(entry_index)) {
+                code.lazy_entries[entry_index].address.load(std::memory_order_relaxed) == nullptr) {
                 return nullptr;
             }
         }
@@ -1620,13 +1615,8 @@
                 tier3_native_frame(&context);
                 const auto before = context.C;
                 running.enter(context, selected.address);
-                const auto steps = tier3_tasks_ ? tier3::packed::steps(context.C - before) : context.C - before;
-                running.count_lazy(selected.index, steps);
+                running.count_lazy(selected.index, tier3_tasks_ ? tier3::packed::steps(context.C - before) : context.C - before);
                 result.outcome = static_cast<tier3::Outcome>(context.outcome);
-                if (selected.owner) {
-                    const bool stays = result.outcome == tier3::Outcome::Deopt && context.reason == tier3::Reason::Budget;
-                    selected.owner->count_nest(selected.entry, steps, stays);
-                }
                 if (result.outcome == tier3::Outcome::Return) result.outcome = tier3::Outcome::Leave;
                 if (result.outcome != tier3::Outcome::Leave || !tier3_go_on(context, selected)) break;
                 ++native_counts_.continued;

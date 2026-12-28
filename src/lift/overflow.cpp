@@ -373,6 +373,60 @@ public:
     // library's threshold gadget (at_least) has this form; carries and
     // multiplier digits are such differences.
     void find_step_pairs() {
+        const auto size = static_cast<std::uint32_t>(graph_.nodes.size());
+        if (size < 2) return;
+        const auto done = step_pair_prefix(size);
+        if (done < size) sorted_step_pairs(done);
+    }
+
+    // Index only the unmatched nodes. A hash selects candidates, and
+    // equality of every edge is still required. Bound each search on
+    // repetitive or colliding inputs. On reaching the bound, drop the
+    // index and let the sorted search resume at the first unprocessed node.
+    std::uint32_t step_pair_prefix(std::uint32_t size) {
+        const auto slots = std::bit_floor(size);
+        std::vector<std::uint32_t> heads(slots, nvr::absent);
+        std::vector<std::uint32_t> next(size);
+        for (std::uint32_t n = 0; n < size; ++n) {
+            const auto& current = graph_.nodes[n];
+            if (current.activation != nvr::Activation::Relu || current.edges.empty()) continue;
+            std::uint32_t key = 0;
+            for (const auto& edge : current.edges) {
+                key = (key ^ edge.source) * 16777619U + static_cast<std::uint32_t>(edge.weight);
+            }
+            auto& head = heads[key & (slots - 1)];
+            // Pending nodes run newest to oldest. Remember the earliest
+            // match, then unlink just that node.
+            std::uint32_t* found = nullptr;
+            unsigned probes = 0;
+            for (auto* link = &head; *link != nvr::absent; link = &next[*link]) {
+                if (++probes > 16) return n;
+                const auto& other = graph_.nodes[*link];
+                if (adjacent_bias(current.bias, other.bias) && current.edges == other.edges) found = link;
+            }
+            if (found) {
+                add_step_pair(graph_.input_lanes + *found, graph_.input_lanes + n);
+                *found = next[*found];
+            } else {
+                next[n] = head;
+                head = n;
+            }
+        }
+        return size;
+    }
+
+    static bool adjacent_bias(std::int64_t a, std::int64_t b) {
+        // The nonnegative distance fits in uint64_t even at INT64_MIN.
+        const auto [lo, hi] = std::minmax(a, b);
+        return static_cast<std::uint64_t>(hi) - static_cast<std::uint64_t>(lo) == 1;
+    }
+
+    void add_step_pair(std::uint32_t a, std::uint32_t b) {
+        if (node(a).bias < node(b).bias) std::swap(a, b);
+        add_group({{a, 1}, {b, -1}}, {0, 1});
+    }
+
+    void sorted_step_pairs(std::uint32_t start) {
         const auto inputs = graph_.input_lanes;
         // Index existing edge lists instead of copying each one into a tree.
         // The last source usually distinguishes adjacent gadgets. Compare
@@ -409,25 +463,15 @@ public:
             if (i && node(order[i].wire).edges != node(order[i - 1].wire).edges) run = i;
             if (i != run) first[order[i].wire - inputs] = run;
         }
-        for (std::uint32_t n = 0; n < first.size(); ++n) {
+        for (std::uint32_t n = start; n < first.size(); ++n) {
             if (first[n] == nvr::absent) continue;
             const auto wire = inputs + n;
             const auto& current = graph_.nodes[n];
             for (auto i = first[n]; order[i].wire != wire; ++i) {
                 const auto other = order[i].wire;
                 if (proof_.group_of[other] != nvr::absent) continue;
-                const auto other_bias = node(other).bias;
-                std::uint32_t upper = nvr::absent;
-                std::uint32_t lower = nvr::absent;
-                if (current.bias != std::numeric_limits<std::int64_t>::max() && other_bias == current.bias + 1) {
-                    upper = other;
-                    lower = wire;
-                } else if (current.bias != std::numeric_limits<std::int64_t>::min() && other_bias == current.bias - 1) {
-                    upper = wire;
-                    lower = other;
-                }
-                if (upper != nvr::absent) {
-                    add_group({{upper, 1}, {lower, -1}}, {0, 1});
+                if (adjacent_bias(current.bias, node(other).bias)) {
+                    add_step_pair(other, wire);
                     break;
                 }
             }

@@ -1266,6 +1266,38 @@ NEURA_TEST(overflow, exclusive_indicators_sum_to_a_bit) {
           "step pairs preserve first-match order and compare every edge weight");
 }
 
+NEURA_TEST(overflow, step_pairs_keep_pending_nodes_and_group_order_across_a_long_bucket) {
+    using Limits = std::numeric_limits<std::int64_t>;
+    for (const auto repeats : {1U, 32U}) {
+        nvr::Graph graph;
+        graph.input_lanes = 1;
+        // Wire 1 is always zero, so the whole signed bias range is safe.
+        graph.nodes = {{nvr::Activation::Identity, 0, {}},
+                       {nvr::Activation::Relu, Limits::max(), {{1, 1}}},
+                       {nvr::Activation::Relu, Limits::min(), {{1, 1}}},
+                       {nvr::Activation::Relu, Limits::max() - 1, {{1, 1}}},
+                       {nvr::Activation::Relu, 0, {{0, 1}}},
+                       {nvr::Activation::Relu, -2, {{0, 1}}},
+                       {nvr::Activation::Relu, -1, {{0, 1}}}};
+        // Wire 7 could pair with 5 or 6. The earliest match consumes 5.
+        // Keep 3 and 6 pending while many copies with a distinct weight
+        // force the sorted search to take over.
+        for (unsigned i = 0; i < repeats; ++i) graph.nodes.push_back({nvr::Activation::Relu, 0, {{0, 2}}});
+        const auto tail = 8 + repeats;
+        graph.nodes.push_back({nvr::Activation::Relu, -1, {{0, 1}}});
+        graph.nodes.push_back({nvr::Activation::Relu, Limits::min() + 1, {{1, 1}}});
+        graph.nodes.push_back({nvr::Activation::Relu, -1, {{0, 2}}});
+        const auto proof = lift::prove_no_overflow(graph, false);
+        const auto pair = [&](std::size_t id, std::uint32_t upper, std::uint32_t lower) {
+            return proof.groups.at(id).members ==
+                   std::vector<std::pair<std::uint32_t, std::int64_t>>{{upper, 1}, {lower, -1}};
+        };
+        check(proof.safe && proof.groups.size() == 5 && pair(0, 2, 4) && pair(1, 5, 7) &&
+                  pair(2, tail, 6) && pair(3, tail + 1, 3) && pair(4, 8, tail + 2),
+              "step pairs retain the earliest eligible edge list, signed order and group IDs");
+    }
+}
+
 NEURA_TEST(execute, operations_match_the_reference) {
     // Each operation as the converter emits it, over boundary, random, and
     // (up to 16 input lanes) every input value.

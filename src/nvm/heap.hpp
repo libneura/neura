@@ -601,6 +601,13 @@ public:
 
     // --- Lists ----------------------------------------------------------
 
+    // Minimum elements on the first growth, before rounding to a block.
+    // Builders and lists of words often grow past four at once. Native
+    // append uses the same sizes when it can take a block directly.
+    static constexpr std::size_t initial_list_capacity(std::size_t width) {
+        return width == 1 ? 64 : (width == 8 ? 8 : 4);
+    }
+
     // The structural version: incremented by one, modulo 2^64, by every
     // append() and remove() of the list. Zero for any other entry.
     std::uint64_t version(Ref ref) const {
@@ -3243,13 +3250,9 @@ private:
         const auto w = static_cast<std::size_t>(item.array.head.storage);
         const auto capacity = static_cast<std::size_t>(item.capacity);
         note_gc_write(Ref{&item.array.head});
-        // A byte list (a builder's buffer, a text being assembled) starts
-        // at 64 bytes and a list of references or 8-byte numbers at 8
-        // elements, rather than at 4: most of them grow past that at once,
-        // and each growth leaves native code. Capacity is host memory
-        // only; cells count elements.
-        const auto grown =
-            detail::grow_capacity(capacity, requested, w == 1 ? 64 : (w == 8 ? 8 : 4), detail::addressable_bytes / w);
+        // Capacity is host memory only. Cells count elements.
+        const auto grown = detail::grow_capacity(capacity, requested, initial_list_capacity(w),
+                                                 detail::addressable_bytes / w);
         const auto bytes = Blocks::usable(detail::allocation_bytes(grown, w));
         const auto length = static_cast<std::size_t>(item.array.head.count);
         annotate_list(item.array.data, capacity, w, length, capacity);

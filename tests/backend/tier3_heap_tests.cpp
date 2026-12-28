@@ -696,7 +696,9 @@ NEURA_TEST(tier3, inline_allocations_and_appends_leave_the_heap_the_reference_le
     // held-entries.nra keeps entry pointers across the allocations and
     // appends (rule V6), whose slow paths collect while native code holds
     // them.
-    for (const std::string program : {"alloc.nra", "held-entries.nra", "append-elements.nra"}) {
+    // first-buffers.nra repeatedly takes the first block at every list
+    // width, keeping some lists across collections.
+    for (const std::string program : {"alloc.nra", "held-entries.nra", "append-elements.nra", "first-buffers.nra"}) {
     const auto image = build_program({backend_dir(environment) / "tier3" / program});
     for (const std::uint64_t cells : {std::uint64_t{1} << 26, std::uint64_t{700}, std::uint64_t{3000}}) {
         auto reference_limits = heap_limits(0);

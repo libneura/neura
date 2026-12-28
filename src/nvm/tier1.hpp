@@ -530,6 +530,15 @@ public:
         return region_count_of(first_entry_[function] + block).fetch_add(1, std::memory_order_relaxed) + 1;
     }
     std::uint64_t region_threshold(std::uint32_t function, std::uint32_t block) const;
+    // A call from native code found none of `function` and ended a deep chain,
+    // whose activations then return one by one: for that loss the call counts
+    // as `arrivals` more than its own (State::tier3_chain_lost).
+    void credit_region(std::uint32_t function, std::uint64_t arrivals) {
+        region_count_of(first_entry_[function]).fetch_add(arrivals, std::memory_order_relaxed);
+    }
+    // The same for a function whose program has no native code yet, up to the
+    // next arrival native_ready looks at.
+    void credit_native(std::uint32_t program_id, std::uint64_t arrivals);
     // One block's region steps, deoptimizations and leaves since the last
     // report, for the statistics.
     struct RegionEvents {

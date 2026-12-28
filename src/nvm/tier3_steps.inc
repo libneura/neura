@@ -1296,6 +1296,33 @@
         }
     }
 
+    // A call of `callee` ends the chain, because there is no code for it. A
+    // function that is called at the bottom of a deep recursion and inlined
+    // everywhere else would stay cold for long, and end one chain after
+    // another. Such a call counts as more arrivals than one, by what it costs:
+    //
+    // - Each activation the chain loses returns on its own, through the
+    //   runtime. Making a function's code takes about as long as `per_block`
+    //   of those returns for each of its blocks, and a little for itself.
+    // - The code is made once the calls have lost `share` times that, so that
+    //   it adds at most about 1 / share to the time of a run that never calls
+    //   the function again.
+    // - Two thresholds stand before native code, one for the program and one
+    //   for its machine code. The arrivals of both together are that loss.
+    //
+    // A chain that is short for the size of its callee adds nothing.
+    void tier3_chain_lost(std::uint32_t callee) {
+        constexpr std::uint64_t per_block = 2000, own_blocks = 8, share = 20;
+        const std::uint64_t lost = frames_.size() - std::min(frames_.size(), tier3_chain_base_);
+        const auto& options = tier_->options();
+        const auto thresholds = std::uint64_t{options.region_after} + options.native_after;
+        const auto arrivals = lost * thresholds / (per_block * share * (image_.functions[callee].blocks.size() + own_blocks));
+        if (arrivals == 0) return;
+        const auto* program = callee < function_programs_.size() ? function_programs_[callee] : nullptr;
+        if (program == nullptr) tier_->credit_region(callee, arrivals);
+        else if (tier_->native_code(*program, tier3_variant()) == nullptr) tier_->credit_native(program->program_id, arrivals);
+    }
+
     // The callee's native code, entered by the caller, once its frame is
     // pushed, unless the machine stack is below the chain's floor
     // (tier3::Context::stack_floor) or there is no code: the activation then
@@ -1303,6 +1330,7 @@
     // its address is a bound on the caller's stack pointer.
     static std::uint64_t tier3_native_entry(tier3::Context* context, std::uint32_t callee) {
         const auto* code = tier3_callee_code(context, callee);
+        if (code == nullptr) tier3_self(context).tier3_chain_lost(callee);
         if (code == nullptr || !code->machine || util::stack_bounds::here() < context->stack_floor) {
             tier3_leave(context, 0);
             tier3_native_status(context, tier3::NativeStatus::Left);
@@ -1681,6 +1709,7 @@
             for (;;) {
                 const auto& running = *selected.program;
                 context.native_depth = 1;
+                tier3_chain_base_ = frames_.size();
                 context.status = 0;
                 context.program = &running;
                 context.region = running.ir.region;

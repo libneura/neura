@@ -1,0 +1,69 @@
+// Grow one list in two loops, then alternate destinations. A four-byte
+// run starts at an odd count so a single run can straddle a growth.
+// Later calls collect the lists left behind by earlier ones.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let AppendRoom = module:program.Entry (
+    .NoInline
+    let fill = func(xs: List<int64>, ys: List<int64>, n: int, start: int) -> int64 {
+        for (let i = 0; i < start; i += 1) {
+            xs.append(i as int64);
+        }
+        for (let i = 0; i < n; i += 1) {
+            if ((i & 3) != 2) {
+                xs.append((i as int64) * 19);
+            }
+        }
+        let dest = ys;
+        for (let i = 0; i < n; i += 1) {
+            if ((i & 1) == 0) {
+                dest = xs;
+            } else {
+                dest = ys;
+            }
+            dest.append((i as int64) * 13);
+        }
+        let sum: int64 = xs.length as int64;
+        for (let x in xs) {
+            sum += x;
+        }
+        for (let y in ys) {
+            sum += y;
+        }
+        return sum + (ys.length as int64);
+    };
+
+    .NoInline
+    let pack = func(bytes: List<uint8>, n: int) -> int64 {
+        bytes.append(17);
+        for (let i = 0; i < n; i += 1) {
+            if ((i & 1) != 0) {
+                bytes.append((i & 255) as uint8);
+                bytes.append((i & 127) as uint8);
+                bytes.append((i & 63) as uint8);
+                bytes.append((i & 31) as uint8);
+            }
+        }
+        let sum: int64 = bytes.length as int64;
+        for (let octet in bytes) {
+            sum += octet as int64;
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last n = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let total: int64 = 0;
+        for (let i = 0; i < 36; i += 1) {
+            last a: List<int64> = new;
+            last b: List<int64> = new;
+            total += fill(a, b, n, i);
+            total += pack(new List<uint8>(), n);
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

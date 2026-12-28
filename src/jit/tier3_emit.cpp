@@ -354,6 +354,7 @@ public:
         }
 
         find_append_runs(entry);
+        find_append_loops();
 
         for (const auto b : l_.code_order) {
             const auto& block = blocks[b];
@@ -391,6 +392,10 @@ public:
             if (block.succs.size() == 1) {
                 if (blocks[block.succs[0]].preds.size() > 1) materialize();
                 for (const auto& move : allocated.edges.at(0)) emit_move(move);
+                if (!append_preheaders_.empty() && append_preheaders_[b]) {
+                    discard_object_limit();
+                    a_.mov(S64, append_end(), Imm32{0});
+                }
                 if (memo_ && b == memo_->pre) {
                     a_.mov(S64, book(2), memo_->key);
                     a_.mov(S64, book(3), memo_->tally);
@@ -869,6 +874,154 @@ private:
         }
         return in;
     }
+
+    // Keep a single upper bound on the count at which the next append
+    // can start. It covers both the pool's remaining live cells and the
+    // list's unused capacity. It is local to this activation, just above
+    // the saved program, and starts at zero on every entry to the loop.
+    std::vector<bool> append_loops_, append_preheaders_;
+    Mem append_end() const { return Mem::at(x64::rsp, displacement(saved_program_ + 8)); }
+
+    bool uses_append_end(const mir::Inst& inst) const {
+        return !in_copy_ && !append_loops_.empty() && append_loops_[inst.opcode];
+    }
+
+    // Allow one append or one whole run, to the same invariant entry,
+    // and otherwise just reads, control and arithmetic. This excludes any
+    // other grow, change of storage, charge against the threshold or call
+    // that could collect and then continue in the middle of the loop.
+    std::uint32_t append_site(std::uint32_t head, std::uint32_t back) const {
+        const auto& blocks = l_.function.blocks;
+        auto first = t3::none;
+        auto list = t3::none;
+        for (auto b = head; b <= back; ++b) {
+            const auto& block = blocks[b];
+            if (b != head) {
+                if (block.preds.empty() || l_.loop_head[b]) return t3::none;
+                for (const auto p : block.preds) if (p < head || p >= b) return t3::none;
+            }
+            for (const auto& inst : block.insts) {
+                const auto& step = l_.steps[inst.opcode];
+                switch (step.kind) {
+                case Kind::CounterAdd: case Kind::Budget: case Kind::Const: case Kind::RunConst:
+                case Kind::EntryLoad: case Kind::EntryFlag: case Kind::Lift: case Kind::Guard:
+                case Kind::CompareBranch: case Kind::Branch: case Kind::Dispatch: case Kind::Lookup:
+                case Kind::CheckKind: case Kind::CheckInit: case Kind::CheckIndex: case Kind::CheckNotNil:
+                case Kind::LoadLength: case Kind::LoadElement: case Kind::LoadData: case Kind::LoadField:
+                case Kind::LoadVersion: case Kind::LoadTag: case Kind::Mask: case Kind::Gather: break;
+                case Kind::Append: {
+                    auto start = inst.opcode;
+                    if (const auto run = run_of_.find(start); run != run_of_.end()) {
+                        const auto& members = runs_[run->second.first].members;
+                        const auto [opening, at] = members.front();
+                        if (opening < head || members.back().first > back) return t3::none;
+                        start = blocks[opening].insts[at].opcode;
+                    } else if (step.arguments > 2 || step.checked || step.ref_write || f_.insts[step.inst].imm != 8) {
+                        return t3::none;
+                    }
+                    if (first != t3::none && first != start) return t3::none;
+                    first = start;
+                    list = inst.uses[0].vreg.id;
+                    break;
+                }
+                default: return t3::none;
+                }
+            }
+        }
+        if (first == t3::none) return first;
+        for (auto b = head; b <= back; ++b) {
+            for (const auto& phi : blocks[b].phis) if (phi.def.id == list) return t3::none;
+            for (const auto& inst : blocks[b].insts) {
+                for (const auto& def : inst.defs) if (def.vreg.id == list) return t3::none;
+            }
+        }
+        return first;
+    }
+
+    void find_append_loops() {
+        if (probe_ || memo_ || t3::task_variant(f_.variant) || frame_bytes_ + 24 > max_frame_bytes) return;
+        const auto& blocks = l_.function.blocks;
+        for (std::uint32_t h = 1; h < blocks.size(); ++h) {
+            const auto& preds = blocks[h].preds;
+            if (!l_.loop_head[h] || preds.size() < 2) continue;
+            const auto pre = std::ranges::min(preds);
+            const auto back = std::ranges::max(preds);
+            if (back <= h || back - h > 64 || std::ranges::count_if(preds, [h](auto p) { return p < h; }) != 1 ||
+                empty_[pre] || blocks[pre].succs.size() != 1) continue;
+            const auto first = append_site(h, back);
+            if (first == t3::none) continue;
+            if (append_loops_.empty()) {
+                append_loops_.assign(l_.steps.size(), false);
+                append_preheaders_.assign(blocks.size(), false);
+                if (frame_bytes_ < saved_program_ + 16) frame_bytes_ += 16;
+            }
+            append_loops_[first] = append_preheaders_[pre] = true;
+            if (std::getenv("NEURA_TIER_DUMP"))
+                std::fprintf(stderr, "append room f%u head %u back %u\n", f_.function, h, back);
+        }
+    }
+
+    // On a miss, reset the bound before anything can take the slow path.
+    // A full list can grow here for a single append. A run without room
+    // for every member must still grow or collect at the original append.
+    void loop_append_room(Gpr e, Gpr live, Gpr storage, Gpr count, Label slow, std::uint64_t width, std::size_t total) {
+        namespace o3 = nvm::tier3::offsets;
+        const auto refresh = a_.label();
+        const auto store = a_.label();
+        a_.mov(S64, count, Mem::at(e, static_cast<std::int32_t>(H::count_offset())));
+        a_.alu(Alu::cmp, S64, count, append_end());
+        a_.jcc(Cond::ae, refresh);
+        a_.bind(store);
+        cold_.push_back([=, this] {
+            const auto grow = a_.label();
+            a_.bind(refresh);
+            a_.mov(S64, append_end(), Imm32{0});
+            a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
+            a_.jcc(Cond::e, slow);
+            a_.test(S8, Mem::at(e, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::region_entry_flag()});
+            a_.jcc(Cond::ne, slow);
+            if (total != 1) {
+                a_.alu(Alu::cmp, S8, Mem::at(e, static_cast<std::int32_t>(H::storage_width_offset())), imm32(width));
+                a_.jcc(Cond::ne, slow);
+            }
+            a_.mov(S64, live, Mem::at(context, o3::next_collection));
+            a_.mov(S64, live, Mem::at(live));
+            a_.mov(S64, storage, Mem::at(context, o3::live_cells));
+            a_.alu(Alu::sub, S64, live, Mem::at(storage));
+            a_.jcc(Cond::be, slow);
+            a_.mov(S64, scratch, Mem::at(e, static_cast<std::int32_t>(H::list_capacity_offset())));
+            a_.alu(Alu::sub, S64, scratch, count);
+            a_.jcc(Cond::be, total == 1 ? grow : slow);
+            a_.alu(Alu::cmp, S64, live, scratch);
+            a_.cmov(Cond::a, S64, live, scratch);
+            // count < end iff at least total cells and elements fit.
+            // Taking the minimum before adding count bounds end by capacity.
+            if (total > 1) {
+                a_.alu(Alu::sub, S64, live, imm32(total - 1));
+                a_.jcc(Cond::be, slow);
+            }
+            a_.alu(Alu::add, S64, live, count);
+            a_.mov(S64, append_end(), live);
+            a_.jmp(store);
+            a_.bind(grow);
+            if (total != 1) return;
+            call_saving(o3::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
+            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
+            a_.jcc(Cond::e, refresh);
+            a_.jmp(exception_exit_);
+        });
+    }
+
+    void charge_appended(std::uint64_t cells, Gpr live) {
+        a_.mov(S64, scratch, Mem::at(context, nvm::tier3::offsets::live_cells));
+        if (!f_.check_peak) {
+            a_.alu(Alu::add, S64, Mem::at(scratch), imm32(cells));
+        } else {
+            a_.mov(S64, live, Mem::at(scratch));
+            count_cells(cells, live);
+        }
+    }
+
 
     // Two or more appends whose values fit the list's declared width, with
     // no reference among them (append_in_run).
@@ -3941,10 +4094,10 @@ private:
         case Kind::AllocObject: return allocate(inst, ia, step);
         case Kind::Append:
             if (const auto run = run_of_.find(inst.opcode); run != run_of_.end() && !in_copy_) {
-                if (run->second.second == 0) discard_object_limit();
+                if (run->second.second == 0 && !uses_append_end(inst)) discard_object_limit();
                 return append_in_run(inst, ia, step, run->second.first, run->second.second);
             }
-            discard_object_limit();
+            if (!uses_append_end(inst)) discard_object_limit();
             return append(inst, ia, step);
         case Kind::FastOp: return fast_op(inst, ia, step);
         case Kind::TextEqual: return text_equal(ia);
@@ -5017,57 +5170,61 @@ private:
         slow_path(inst, ia, step, 2, slow, done, nullptr, live);
         const auto words = step.arguments > 2 ? step.arguments - 1 : 1U;
         const bool keep_live_ptr = words == 1 && !step.checked && declared == 8;
-        a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
-        a_.jcc(Cond::e, slow);
-        cells_fit(words, live, slow, keep_live_ptr ? storage : scratch);
-        // A region list (NVR 1.7) counts stack cells: the reference path appends.
-        a_.test(S8, Mem::at(e, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::region_entry_flag()});
-        a_.jcc(Cond::ne, slow);
-        if (declared != 8) {
-            a_.movzx(S32, storage, S8, Mem::at(e, static_cast<std::int32_t>(H::storage_width_offset())));
-        }
-        if (step.checked) {
-            // The value fits the storage: no bit above it.
-            const auto fits = a_.label();
-            a_.alu(Alu::cmp, S32, storage, Imm32{8});
-            a_.jcc(Cond::e, fits);
-            for (const std::uint64_t w : {1, 2}) {
-                const auto other = a_.label();
-                a_.alu(Alu::cmp, S32, storage, imm32(w));
-                a_.jcc(Cond::ne, other);
-                a_.alu(Alu::cmp, S64, v, imm32((std::uint64_t{1} << (8 * w)) - 1));
-                a_.jcc(Cond::a, slow);
-                a_.jmp(fits);
-                a_.bind(other);
-            }
-            a_.mov(S64, scratch, v);
-            a_.shift(Shift::shr, S64, scratch, Imm8{32});
+        if (uses_append_end(inst)) {
+            loop_append_room(e, live, storage, count, slow, declared, 1);
+        } else {
+            a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
+            a_.jcc(Cond::e, slow);
+            cells_fit(words, live, slow, keep_live_ptr ? storage : scratch);
+            // A region list (NVR 1.7) counts stack cells: the reference path appends.
+            a_.test(S8, Mem::at(e, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::region_entry_flag()});
             a_.jcc(Cond::ne, slow);
-            a_.bind(fits);
-        }
-        // A full list grows in a cold path (Heap::grow, as the generic append
-        // does) and the capacity check is made again: no frame is
-        // materialized and native code is not left. The cells check above
-        // already ran, so a collection still takes the generic slow path.
-        const auto retry = a_.label();
-        const auto grow = a_.label();
-        a_.bind(retry);
-        a_.mov(S64, count, Mem::at(e, static_cast<std::int32_t>(H::count_offset())));
-        a_.alu(Alu::cmp, S64, count, Mem::at(e, static_cast<std::int32_t>(H::list_capacity_offset())));
-        a_.jcc(Cond::ae, grow);
-        cold_.push_back([this, grow, retry, e] {
-            a_.bind(grow);
-            call_saving(nvm::tier3::offsets::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
-            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-            a_.jcc(Cond::e, retry);
-            a_.jmp(exception_exit_);
-        });
-        if (words > 1) {
-            // A partly filled run that cannot take the entire element
-            // must grow at the same word as in Heap::append_words.
-            a_.lea(S64, scratch, Mem::at(count, static_cast<std::int32_t>(words)));
-            a_.alu(Alu::cmp, S64, scratch, Mem::at(e, static_cast<std::int32_t>(H::list_capacity_offset())));
-            a_.jcc(Cond::a, slow);
+            if (declared != 8) {
+                a_.movzx(S32, storage, S8, Mem::at(e, static_cast<std::int32_t>(H::storage_width_offset())));
+            }
+            if (step.checked) {
+                // The value fits the storage: no bit above it.
+                const auto fits = a_.label();
+                a_.alu(Alu::cmp, S32, storage, Imm32{8});
+                a_.jcc(Cond::e, fits);
+                for (const std::uint64_t w : {1, 2}) {
+                    const auto other = a_.label();
+                    a_.alu(Alu::cmp, S32, storage, imm32(w));
+                    a_.jcc(Cond::ne, other);
+                    a_.alu(Alu::cmp, S64, v, imm32((std::uint64_t{1} << (8 * w)) - 1));
+                    a_.jcc(Cond::a, slow);
+                    a_.jmp(fits);
+                    a_.bind(other);
+                }
+                a_.mov(S64, scratch, v);
+                a_.shift(Shift::shr, S64, scratch, Imm8{32});
+                a_.jcc(Cond::ne, slow);
+                a_.bind(fits);
+            }
+            // A full list grows in a cold path (Heap::grow, as the generic append
+            // does) and the capacity check is made again: no frame is
+            // materialized and native code is not left. The cells check above
+            // already ran, so a collection still takes the generic slow path.
+            const auto retry = a_.label();
+            const auto grow = a_.label();
+            a_.bind(retry);
+            a_.mov(S64, count, Mem::at(e, static_cast<std::int32_t>(H::count_offset())));
+            a_.alu(Alu::cmp, S64, count, Mem::at(e, static_cast<std::int32_t>(H::list_capacity_offset())));
+            a_.jcc(Cond::ae, grow);
+            cold_.push_back([this, grow, retry, e] {
+                a_.bind(grow);
+                call_saving(nvm::tier3::offsets::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
+                a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
+                a_.jcc(Cond::e, retry);
+                a_.jmp(exception_exit_);
+            });
+            if (words > 1) {
+                // A partly filled run that cannot take the entire element
+                // must grow at the same word as in Heap::append_words.
+                a_.lea(S64, scratch, Mem::at(count, static_cast<std::int32_t>(words)));
+                a_.alu(Alu::cmp, S64, scratch, Mem::at(e, static_cast<std::int32_t>(H::list_capacity_offset())));
+                a_.jcc(Cond::a, slow);
+            }
         }
         a_.mov(S64, scratch, Mem::at(e, static_cast<std::int32_t>(H::data_offset())));
         const auto store = [&](std::uint64_t bytes) {
@@ -5095,7 +5252,8 @@ private:
         a_.alu(Alu::add, S64, Mem::at(e, static_cast<std::int32_t>(H::list_version_offset())), Imm32{1});
         dirty_row(e);
         if (step.ref_write) mark_old_dirty(e);
-        count_cells(words, live, keep_live_ptr ? storage : scratch);
+        if (uses_append_end(inst)) charge_appended(words, live);
+        else count_cells(words, live, keep_live_ptr ? storage : scratch);
         if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), Imm32{1});
         check_heap();
         a_.bind(done);
@@ -5119,17 +5277,21 @@ private:
         if (k == 0) {
             const auto copy = runs_[index].copy;
             cold_.push_back([this, inst, ia, index, pending = pending_] { append_run_copy(inst, ia, index, pending); });
-            a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
-            a_.jcc(Cond::e, copy);
-            cells_fit(total, live, copy);
-            a_.test(S8, word(H::flags_offset()), Imm32{H::region_entry_flag()});
-            a_.jcc(Cond::ne, copy);
-            a_.alu(Alu::cmp, S8, word(H::storage_width_offset()), imm32(width));
-            a_.jcc(Cond::ne, copy);
-            a_.mov(S64, count, word(H::count_offset()));
-            a_.lea(S64, scratch, Mem::at(count, static_cast<std::int32_t>(total)));
-            a_.alu(Alu::cmp, S64, scratch, word(H::list_capacity_offset()));
-            a_.jcc(Cond::a, copy);
+            if (uses_append_end(inst)) {
+                loop_append_room(e, live, Gpr{ia.temps_gpr.at(1)}, count, copy, width, total);
+            } else {
+                a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
+                a_.jcc(Cond::e, copy);
+                cells_fit(total, live, copy);
+                a_.test(S8, word(H::flags_offset()), Imm32{H::region_entry_flag()});
+                a_.jcc(Cond::ne, copy);
+                a_.alu(Alu::cmp, S8, word(H::storage_width_offset()), imm32(width));
+                a_.jcc(Cond::ne, copy);
+                a_.mov(S64, count, word(H::count_offset()));
+                a_.lea(S64, scratch, Mem::at(count, static_cast<std::int32_t>(total)));
+                a_.alu(Alu::cmp, S64, scratch, word(H::list_capacity_offset()));
+                a_.jcc(Cond::a, copy);
+            }
         } else {
             a_.mov(S64, count, word(H::count_offset()));
         }
@@ -5139,9 +5301,7 @@ private:
         a_.alu(Alu::add, S64, word(H::count_offset()), all);
         a_.alu(Alu::add, S64, word(H::list_version_offset()), all);
         dirty_row(e);
-        a_.mov(S64, scratch, Mem::at(context, o3::live_cells));
-        a_.mov(S64, live, Mem::at(scratch));
-        count_cells(total, live);
+        charge_appended(total, live);
         if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), all);
         check_heap();
         a_.bind(runs_[index].join);

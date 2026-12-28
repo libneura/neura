@@ -1414,7 +1414,7 @@ endif()
 if(BUILD_TESTING)
     # Published vectors and boundary cases for each kernel family, plus the
     # math vectors of tests/stdlib/math/support/math-vectors.nra.
-    add_executable(neura_kernel_tests tests/kernels/kernel_tests.cpp)
+    add_executable(neura_kernel_tests tests/kernels/kernel_tests.cpp tests/kernels/encoding_portable.c)
     target_link_libraries(neura_kernel_tests PRIVATE neura_kernels)
     neura_target_defaults(neura_kernel_tests)
     foreach(suite IN ITEMS abi digest encoding text integer hash sort math table)

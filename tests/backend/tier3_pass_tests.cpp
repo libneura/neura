@@ -2194,7 +2194,10 @@ NEURA_TEST(tier3, dead_code_removal_drops_unused_pure_values_and_never_a_check_a
 
 enum class Arithmetic { Direct, Affine, Product, IndependentProduct };
 
-void check_heap_bound(Arithmetic arithmetic, bool bounded, bool checked_loop) {
+// Which of a loop's preflights an earlier program backed off.
+enum class BackOff { None, Inputs, Loop };
+
+void check_heap_bound(Arithmetic arithmetic, bool bounded, BackOff backed_off) {
     const bool affine = arithmetic == Arithmetic::Affine;
     const bool extra = arithmetic == Arithmetic::Product || arithmetic == Arithmetic::IndependentProduct;
     constexpr unsigned width = 16;
@@ -2290,8 +2293,9 @@ void check_heap_bound(Arithmetic arithmetic, bool bounded, bool checked_loop) {
     auto& ir = l->ir;
     ir.expect_valid("before guarded heap bounds");
     // A loop that lost the guards of its inputs keeps those of its bounds.
-    const t3::LoopSite sites[] = {{0, 1, !checked_loop}};
-    const bool applied = bounded && !checked_loop;
+    std::vector<t3::LoopSite> sites;
+    if (backed_off != BackOff::None) sites.push_back({0, 1, backed_off == BackOff::Inputs});
+    const bool applied = bounded && backed_off != BackOff::Loop;
     check_equal(d3::guard_heap_bounds(ir.f, ir.counts, sites), applied, "whether the heap bounds pass applies");
     ir.expect_valid("after guarded heap bounds");
     check_equal(ir.present(check_id), !applied, "unproven index checks stay in the loop");
@@ -2299,7 +2303,7 @@ void check_heap_bound(Arithmetic arithmetic, bool bounded, bool checked_loop) {
                 "the expected guard was counted");
     const auto guard = ir.f.insts[access_id].guard;
     check_equal(ir.f.insts[successor_access].guard, guard, "the access in the successor block names the same proof");
-    const bool capped = applied && arithmetic == Arithmetic::Product;
+    const bool capped = applied && backed_off == BackOff::None && arithmetic == Arithmetic::Product;
     check_equal(ir.count_of("guard.factor_limit"), std::uint64_t{capped},
                 "a limit guard requires a product bounded by the loop test");
     if (extra) {
@@ -2314,7 +2318,11 @@ void check_heap_bound(Arithmetic arithmetic, bool bounded, bool checked_loop) {
             const auto& test = ir.f.insts[ir.f.insts[*first].operands[0]];
             // (i + i)^2 fits int16 up to i == 90. The loop test is strict.
             check_equal(ir.f.insts[test.operands[1]].imm, std::uint64_t{91}, "the guard allows indices up to 90");
-            check_equal(ir.f.insts[*first].state, ir.f.insts[guard].state, "the guards replay at the same header");
+            const auto& limit = ir.f.states[ir.f.insts[*first].state];
+            const auto& length = ir.f.states[ir.f.insts[guard].state];
+            check(limit.function == length.function && limit.block == length.block, "the guards replay at the same header");
+            check(limit.loop_preflight && limit.input_preflight, "the limit is backed off as an input");
+            check(length.loop_preflight && !length.input_preflight, "and the length guard by itself");
         }
         run_elimination(ir);
         check_equal((ir.f.insts[product].flags & t3::Checked) == 0, capped, "a product needs both factors bounded");
@@ -2805,21 +2813,22 @@ NEURA_TEST(tier3, an_element_access_uses_one_state_of_its_entry) {
 }
 
 NEURA_TEST(tier3, direct_heap_bounds_require_a_dominating_upper_bound_and_respect_back_off) {
-    check_heap_bound(Arithmetic::Direct, true, false);
-    check_heap_bound(Arithmetic::Direct, false, false);
-    check_heap_bound(Arithmetic::Direct, true, true);
+    check_heap_bound(Arithmetic::Direct, true, BackOff::None);
+    check_heap_bound(Arithmetic::Direct, false, BackOff::None);
+    check_heap_bound(Arithmetic::Direct, true, BackOff::Loop);
 }
 
 NEURA_TEST(tier3, a_loop_limit_can_bound_both_factors_of_a_checked_product) {
-    check_heap_bound(Arithmetic::Product, true, false);
-    check_heap_bound(Arithmetic::IndependentProduct, true, false);
-    check_heap_bound(Arithmetic::Product, true, true);
+    check_heap_bound(Arithmetic::Product, true, BackOff::None);
+    check_heap_bound(Arithmetic::IndependentProduct, true, BackOff::None);
+    check_heap_bound(Arithmetic::Product, true, BackOff::Inputs);
+    check_heap_bound(Arithmetic::Product, true, BackOff::Loop);
 }
 
 NEURA_TEST(tier3, affine_heap_bounds_require_both_subscripts_and_guard_the_original_width) {
-    check_heap_bound(Arithmetic::Affine, true, false);
-    check_heap_bound(Arithmetic::Affine, false, false);
-    check_heap_bound(Arithmetic::Affine, true, true);
+    check_heap_bound(Arithmetic::Affine, true, BackOff::None);
+    check_heap_bound(Arithmetic::Affine, false, BackOff::None);
+    check_heap_bound(Arithmetic::Affine, true, BackOff::Loop);
 }
 
 // --- Induction variables and their guards ------------------------------------------------------------------------

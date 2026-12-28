@@ -1687,9 +1687,11 @@ bool available_at_header(const Function& f, const Cfg& cfg, const Places& places
            (block != none && block != loop.header && !loop.in_body[block] && cfg.dominates(block, loop.header));
 }
 
+// `limit_state` is the state of the guard on `factor_limit`, and none without
+// one: the access rests on the other guards alone.
 std::uint32_t insert_heap_bound(Function& f, const HeapBound& proof, std::uint32_t preheader, std::uint32_t state,
-                                std::uint64_t factor_limit) {
-    const auto guard = [&](lift::Opcode op, std::uint32_t lhs, std::uint32_t rhs) {
+                                std::uint64_t factor_limit, std::uint32_t limit_state) {
+    const auto guard = [&](lift::Opcode op, std::uint32_t lhs, std::uint32_t rhs, std::uint32_t replay) {
         Inst compare;
         compare.op = Op::Lift;
         compare.type = {Type::Int, 1};
@@ -1701,7 +1703,7 @@ std::uint32_t insert_heap_bound(Function& f, const HeapBound& proof, std::uint32
         Inst check;
         check.op = Op::Guard;
         check.operands[0] = condition;
-        check.state = state;
+        check.state = replay;
         check.flags = Checked;
         return add_inst(f, preheader, check);
     };
@@ -1714,7 +1716,7 @@ std::uint32_t insert_heap_bound(Function& f, const HeapBound& proof, std::uint32
         limit.type = {Type::Int, 64};
         limit.imm = proof.square_limit ? proof.square_limit : factor_limit;
         const auto max_factor = add_inst(f, preheader, limit);
-        fits = guard(lift::Opcode::LessEqual, bound, max_factor);
+        fits = guard(lift::Opcode::LessEqual, bound, max_factor, proof.square_limit ? state : limit_state);
     }
     if (proof.square_limit) {
         Inst square;
@@ -1727,7 +1729,7 @@ std::uint32_t insert_heap_bound(Function& f, const HeapBound& proof, std::uint32
         square.guard = fits;
         bound = add_inst(f, preheader, square);
     }
-    return guard(proof.inclusive ? lift::Opcode::Less : lift::Opcode::LessEqual, bound, proof.length);
+    return guard(proof.inclusive ? lift::Opcode::Less : lift::Opcode::LessEqual, bound, proof.length, state);
 }
 
 // Guards in the preheader for the candidates of `loop_header`'s loop; the
@@ -2308,6 +2310,7 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
         if (found == plans.end()) continue;
         for (auto& [proof, plan] : found->second) {
             if (proof.square_limit || f.insts[proof.bound].op == Op::Const) continue;
+            if (loop_preflight_disabled(f, loop, checked_loops, true)) continue;
             plan.factor_limit = factor_limit(f, analysis, loop, proof.bound);
             break;
         }
@@ -2322,7 +2325,18 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
         const auto state = preheader_state(f, *loop, preheader);
         f.states[state].loop_preflight = true;
         for (const auto& [proof, plan] : group) {
-            const auto guard = insert_heap_bound(f, proof, preheader, state, plan.factor_limit);
+            // A product can lie behind a test that no turn passes, or behind
+            // a way out, and then a limit above its range says nothing about
+            // the run. The guard on it is backed off as one of the loop's
+            // inputs, together with those of guard_value_ranges, and the
+            // guards on lengths stay.
+            auto limit_state = none;
+            if (plan.factor_limit) {
+                limit_state = preheader_state(f, *loop, preheader);
+                f.states[limit_state].loop_preflight = true;
+                f.states[limit_state].input_preflight = true;
+            }
+            const auto guard = insert_heap_bound(f, proof, preheader, state, plan.factor_limit, limit_state);
             if (plan.factor_limit) ++counts["guard.factor_limit"];
             ++counts[proof.square_limit == 0 ? "guard.heap_bounds" : "guard.heap_affine"];
             for (const auto check : plan.checks) {

@@ -470,8 +470,9 @@ struct FrameState {
     // A speculative heap preflight can fail even when the original loop
     // succeeds. Its state names the original loop header for back-off.
     bool loop_preflight = false;
-    // The preflight compares the loop's inputs (guard_value_ranges). It is
-    // backed off by itself: the loop keeps its other preflights.
+    // The preflight compares the loop's inputs (guard_value_ranges, and the
+    // limit of a product in guard_heap_bounds). It is backed off by itself:
+    // the loop keeps its other preflights.
     bool input_preflight = false;
     // A guard of the value a loop's variable starts with. It is no heap
     // preflight, and is backed off by itself as well.

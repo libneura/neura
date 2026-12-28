@@ -424,7 +424,7 @@ private:
     bool constant_tree(const IrNode&) const;
     void load_comptime(SymbolId);
     void load_instance(SymbolId);
-    IrNode frozen_literal(const IrType&, IrNode, const Span&);
+    IrNode frozen_literal(IrType, IrNode, const Span&);
     std::map<std::pair<SymbolId, std::string>, SymbolId> specializations_;
     // Keep the arguments of nominal instances available for structural
     // inference, even though their concrete layouts have no parameters.

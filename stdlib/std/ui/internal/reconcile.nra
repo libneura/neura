@@ -1043,7 +1043,10 @@ export let Reconcile = module (
             last tails: List<int> = new;
             last links: List<int> = new;
             last fragment_id = shape.fragment;
+            let unchanged = 0;
             let minimum = count;
+            let upper = -1;
+            let first_link = count;
             // Compute the same lower-bound LIS as mark_stationary, while
             // checking membership. A link names the preceding new index.
             for (let i = 0; i < count; i++) {
@@ -1061,20 +1064,31 @@ export let Reconcile = module (
                     return nil;
                 }
                 order.append(children[at]);
-                // The first tail is the smallest position seen. Inserting
-                // a new minimum needs no search or component lookup.
-                if (at < minimum) {
-                    minimum = at;
-                    if (i == 0) {
-                        tails.append(i);
-                    } else {
-                        tails[0] = i;
-                    }
-                    links.append(-1);
+                // Every increasing subsequence of the rest can follow
+                // the unchanged prefix. It never needs a move.
+                if (i == unchanged && at == i) {
+                    unchanged += 1;
                     continue;
                 }
-                let low = 1;
+                // Until the first rise, each new minimum is the only
+                // tail. Remember its index implicitly and skip its link.
+                if (at < minimum) {
+                    minimum = at;
+                    if (first_link != count) {
+                        tails[0] = i;
+                        links.append(-1);
+                    }
+                    continue;
+                }
+                if (first_link == count) {
+                    first_link = i;
+                    tails.append(i - 1);
+                }
+                // The last extension bounds the final tail from above.
+                // A replacement can only lower it. Appending a new high
+                // therefore needs no search through component positions.
                 let high = tails.length;
+                let low = if (at > upper) high else 1;
                 while (low < high) {
                     last middle = (low + high) / 2;
                     if ((after[tails[middle]].direct as ui.Component).position < at) {
@@ -1085,17 +1099,23 @@ export let Reconcile = module (
                 }
                 links.append(tails[low - 1]);
                 if (low == tails.length) {
+                    upper = at;
                     tails.append(i);
                 } else {
                     tails[low] = i;
                 }
             }
-            let k = tails[tails.length - 1];
-            // Recover the stationary positions into the same scratch
-            // list. Planning a move never writes to a mounted node.
-            for (let i = tails.length - 1; i >= 0; i--) {
-                tails[i] = k;
-                k = links[k];
+            // Recover stationary positions without writing to mounted
+            // nodes. A decreasing suffix keeps just its last item.
+            if (first_link != count) {
+                let k = tails[tails.length - 1];
+                for (let i = tails.length - 1; i > 0; i--) {
+                    tails[i] = k;
+                    k = links[k - first_link];
+                }
+                tails[0] = k;
+            } else if (unchanged != count) {
+                tails.append(count - 1);
             }
             // Host encoders need only the three move words, not an
             // 18-field Operation allocation for every displaced sibling.
@@ -1105,7 +1125,7 @@ export let Reconcile = module (
                 put_u32(bytes, 0);
                 plan.moves = bytes;
             }
-            place_order(old.id, order, tails, plan.operations, plan.moves);
+            place_order(old.id, order, tails, plan.operations, plan.moves, unchanged);
             collect_changes(plan);
             plan.order = holder;
             plan.children = order;
@@ -1113,10 +1133,10 @@ export let Reconcile = module (
         };
 
         const place_order = func(parent: uint32, nodes: List<VNode>, kept: List<int>, out: List<Operation>,
-            bytes: List<uint8>?) {
+            bytes: List<uint8>?, unchanged: int) {
             // All the nodes between consecutive stationary positions
             // have the same anchor. Emit each gap in document order.
-            let at = 0;
+            let at = unchanged;
             for (let i = 0; i <= kept.length; i++) {
                 last end = if (i < kept.length) kept[i] else nodes.length;
                 if (at < end) {

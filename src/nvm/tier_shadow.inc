@@ -1032,7 +1032,8 @@
                 return true;
             }
         }
-        if (d.differs(a.next_channel, b.next_channel, [] { return std::string("next channel number"); }) ||
+        if (d.differs(a.reference_owners, b.reference_owners, [] { return std::string("scheduler reference owners"); }) ||
+            d.differs(a.next_channel, b.next_channel, [] { return std::string("next channel number"); }) ||
             d.differs(a.next_timer, b.next_timer, [] { return std::string("next timer number"); }) ||
             d.differs(a.next_guard, b.next_guard, [] { return std::string("next guard number"); }) ||
             d.differs(a.queued, b.queued, [] { return std::string("queued messages"); }) ||

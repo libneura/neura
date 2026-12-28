@@ -167,6 +167,11 @@ const run_mode = func(mode: string) -> int {
             answer = answer + receive_all(incoming, 2);
         }
         closer.close();
+    } else if (mode == "filled") {
+        let (out, incoming, closer) = channels.open<int>(256);
+        send_all(out, 200);
+        answer = receive_all(incoming, 200);
+        closer.close();
     } else if (mode == "rendezvous" || mode == "refill" || mode == "cancel-send") {
         let (out, incoming, closer) = channels.open<int>(if (mode == "refill") 2 else 0);
         scope (group) {

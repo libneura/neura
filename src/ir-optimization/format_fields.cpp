@@ -2,7 +2,6 @@
 // format-fields).
 #include "passes.hpp"
 
-
 #include <algorithm>
 #include <functional>
 #include <map>
@@ -97,7 +96,11 @@ std::optional<Specification> specification(std::string_view text) {
         if (!precision) return std::nullopt;
         result.precision = *precision;
     }
-    if (at < text.size()) result.presentation = text[at++];
+    if (at < text.size()) {
+        // 0 is no presentation here, and an invalid one in a pattern.
+        if (text[at] == '\0') return std::nullopt;
+        result.presentation = text[at++];
+    }
     if (at != text.size()) return std::nullopt;
     return result;
 }
@@ -239,6 +242,22 @@ private:
     }
 };
 
+// Whether every value of one integer type is one of another.
+bool holds(const IrType& type, const IrType& other) {
+    const auto bits = [](std::string_view name) {
+        const auto at = name.find_first_of("0123456789");
+        int result = 0;
+        for (auto i = at; i < name.size() && digit(name[i]); ++i) result = result * 10 + (name[i] - '0');
+        return result;
+    };
+    const auto is_unsigned = [](std::string_view name) { return name.starts_with('u'); };
+    if (type.kind != TypeKind::Integer || other.kind != TypeKind::Integer) return false;
+    const auto wide = bits(type.name), narrow = bits(other.name);
+    if (wide == 0 || narrow == 0) return false;
+    if (is_unsigned(type.name) == is_unsigned(other.name)) return narrow <= wide;
+    return is_unsigned(other.name) && narrow < wide;
+}
+
 IrNode make(IrOp op, const IrType& type, const Span& span) {
     return IrNode{op, type, span, no_symbol, {}, {}, {}, {}, {}};
 }
@@ -293,8 +312,12 @@ private:
     bool writes(const Specification& options, std::string_view kind) const;
     void rewrite(std::vector<IrNode>& nodes);
     IrNode replacement(IrNode& call, const Plan& plan);
+    IrNode outlined(std::string name, const IrType& type, const Span& span, std::vector<IrNode> arguments,
+                    const std::function<IrNode(std::vector<IrNode>&)>& build);
+    IrNode field_of(const Plan& plan, const Piece& piece, const std::string& kind, IrNode value);
+    std::size_t texts_made(const Plan& plan, const std::vector<std::string>& kinds, const Span& span) const;
     IrNode text_of(const Plan& plan, const std::vector<std::string>& kinds, const Span& span,
-                   const std::function<IrNode(std::size_t)>& value) const;
+                   std::vector<IrNode>& arguments);
     SymbolId add_symbol(SymbolKind kind, std::string name, IrType type, Span span, SymbolId owner);
     SymbolId file_of(SymbolId id) const;
 
@@ -365,17 +388,12 @@ std::optional<FieldFormatter::Plan> FieldFormatter::plan(const std::string& patt
         if (!writes(options, kind)) return std::nullopt;
         if (options.width > 0) want(options.zero && options.align == 0 ? '0' : options.fill, options.width);
     }
-    const auto spend = [&](std::size_t amount) {
-        if (amount > cells) return false;
-        cells -= amount;
-        return true;
-    };
-    for (const auto& literal : literals) {
-        if (!spend(literal.size() + 1)) return std::nullopt;
-    }
+    // Those always fit: there is at most one literal more than fields, and a
+    // field takes two characters of the pattern, or six with a fill.
+    for (const auto& literal : literals) cells -= literal.size() + 1;
     const auto provided = [](char fill) { return fill == ' ' || fill == '0'; };
     for (const auto& [fill, length] : wanted) {
-        if (!provided(fill) && !spend(2)) return std::nullopt;
+        if (!provided(fill)) cells -= 2;
         result.fills.emplace(fill, std::string(1, fill));
     }
     // What is left buys longer fills, which take fewer steps to use.
@@ -450,8 +468,9 @@ IrNode FieldFormatter::field(const Specification& options, std::string_view kind
         if (options.precision >= 0) body = apply("text_clipped", std::move(body), integer(options.precision));
         if (presentation == '?') body = apply("quote", std::move(body));
     } else if ((presentation == 0 && options.precision < 0) || presentation == 'd') {
-        // The text of an integer does not depend on the width of its type.
-        if (body.op == IrOp::Convert && body.operands.size() == 1 && body.operands[0].type.kind == TypeKind::Integer) {
+        // The text of an integer does not depend on the width of its type. A
+        // conversion that can fail stays: the program wrote it.
+        if (body.op == IrOp::Convert && body.operands.size() == 1 && holds(body.type, body.operands[0].type)) {
             auto narrow = std::move(body.operands[0]);
             body = std::move(narrow);
         }
@@ -493,46 +512,90 @@ IrNode FieldFormatter::field(const Specification& options, std::string_view kind
     return apply(name, std::move(body), integer(options.width), text(fills.at(options.fill)));
 }
 
+// The operations of `node` that make a text, at most.
+std::size_t operations(const IrNode& node) {
+    std::size_t result = node.op == IrOp::VirtualCall || node.op == IrOp::ValueText || node.op == IrOp::ConcatText;
+    for (const auto& operand : node.operands) result += operations(operand);
+    return result;
+}
+
+std::size_t FieldFormatter::texts_made(const Plan& plan, const std::vector<std::string>& kinds, const Span& span) const {
+    std::size_t result = plan.pieces.size() > 1;
+    for (const auto& piece : plan.pieces) {
+        // The type of the argument makes no difference.
+        if (piece.argument)
+            result += operations(field(piece.specification, kinds[*piece.argument], make(IrOp::Load, float64_type, span),
+                                       plan.fills));
+    }
+    return result;
+}
+
 IrNode FieldFormatter::replacement(IrNode& node, const Plan& plan) {
     const auto span = node.span;
-    auto values = std::move(node.operands.back().operands);
+    const auto output = library_.output(node.symbol);
     std::vector<std::string> kinds;
     std::vector<IrNode> payloads;
-    for (auto& value : values) {
+    for (auto& value : node.operands.back().operands) {
         kinds.emplace_back(library_.argument(value));
         auto payload = std::move(value.operands.front());
         payloads.push_back(std::move(payload));
     }
-    // One argument that one field writes takes the place of the call. With
-    // more, they are the arguments of a function that writes the fields: the
-    // call evaluates all of them before it formats the first, and a frame
-    // keeps its locals and the results of its calls until it returns, so
-    // fields written in the caller would keep an argument or a field's text
-    // alive after the text is made. The general formatter's frames end too.
+    // The general formatter's frames end with its call, and a frame keeps its
+    // locals and the results of its calls until it returns. So fields are
+    // written in place only where that makes no text but the result.
+    // Otherwise the arguments are those of a function that writes them. With
+    // more than one argument they always are, because the call evaluates all
+    // of them before it formats the first.
     const auto fields = std::ranges::count_if(plan.pieces, [](const Piece& piece) { return piece.argument.has_value(); });
-    if (fields == 1 && payloads.size() == 1)
-        return text_of(plan, kinds, span, [&](std::size_t) { return std::move(payloads.front()); });
-    const auto function = add_symbol(SymbolKind::Function, "$fields", string_type, span, file_of(owner_));
+    const auto made = texts_made(plan, kinds, span);
+    const bool alone = payloads.empty() || (fields == 1 && payloads.size() == 1);
+    const auto text = [&](std::vector<IrNode> arguments) {
+        const auto build = [&](std::vector<IrNode>& from) {
+            return text_of(plan, kinds, span, from);
+        };
+        return alone && made <= 1 ? build(arguments) : outlined("$fields", string_type, span, std::move(arguments), build);
+    };
+    if (output.writer == no_symbol) return text(std::move(payloads));
+    const auto written = [&](std::vector<IrNode>& arguments) {
+        auto result = text(std::move(arguments));
+        for (const auto function : {output.writer, output.check}) {
+            if (function == no_symbol) continue;
+            std::vector<IrNode> argument;
+            argument.push_back(std::move(result));
+            result = call(function, std::move(argument), span);
+        }
+        return result;
+    };
+    // The text itself does not outlive the call either, nor do its parts
+    // live while it is written, for which the library copies it.
+    if (alone && made == 0) return written(payloads);
+    return outlined("$print", output.check == no_symbol ? program_.symbols[output.writer].type : void_type, span,
+                    std::move(payloads), written);
+}
+
+// A call of an added function with these arguments, whose body `build` makes
+// from loads of its parameters.
+IrNode FieldFormatter::outlined(std::string name, const IrType& type, const Span& span, std::vector<IrNode> arguments,
+                                const std::function<IrNode(std::vector<IrNode>&)>& build) {
+    const auto function = add_symbol(SymbolKind::Function, std::move(name), type, span, file_of(owner_));
     std::vector<SymbolId> parameters;
-    for (std::size_t i = 0; i < payloads.size(); ++i) {
-        parameters.push_back(add_symbol(SymbolKind::Parameter, "$field" + std::to_string(i), payloads[i].type,
-                                        payloads[i].span, function));
+    std::vector<IrNode> loads;
+    for (std::size_t i = 0; i < arguments.size(); ++i) {
+        parameters.push_back(add_symbol(SymbolKind::Parameter, "$field" + std::to_string(i), arguments[i].type,
+                                        arguments[i].span, function));
+        loads.push_back(make(IrOp::Load, arguments[i].type, arguments[i].span));
+        loads.back().symbol = parameters.back();
     }
-    program_.symbols[function].parameters = parameters;
+    program_.symbols[function].parameters = std::move(parameters);
     program_.symbols[function].has_body = true;
-    auto returned = make(IrOp::Return, void_type, span);
-    returned.operands.push_back(text_of(plan, kinds, span, [&](std::size_t index) {
-        const auto& parameter = program_.symbols[parameters[index]];
-        auto load = make(IrOp::Load, parameter.type, parameter.span);
-        load.symbol = parameters[index];
-        return load;
-    }));
+    auto statement = make(type.kind == TypeKind::Void ? IrOp::Discard : IrOp::Return, void_type, span);
+    statement.operands.push_back(build(loads));
     IrBody body{function, {}};
-    body.instructions.push_back(std::move(returned));
+    body.instructions.push_back(std::move(statement));
     added_.push_back(std::move(body));
-    auto result = make(IrOp::Call, string_type, span);
+    auto result = make(IrOp::Call, type, span);
     result.symbol = function;
-    result.operands = std::move(payloads);
+    result.operands = std::move(arguments);
     return result;
 }
 
@@ -552,15 +615,31 @@ SymbolId FieldFormatter::file_of(SymbolId id) const {
     return id;
 }
 
+// One field of several pieces. A text that is changed on its way into the
+// field may be long, so its earlier forms end with a function of their own.
+IrNode FieldFormatter::field_of(const Plan& plan, const Piece& piece, const std::string& kind, IrNode value) {
+    const auto span = value.span;
+    const auto build = [&](std::vector<IrNode>& from) {
+        return field(piece.specification, kind, std::move(from.front()), plan.fills);
+    };
+    std::vector<IrNode> argument;
+    argument.push_back(std::move(value));
+    if (kind != "Text" && kind != "Object") return build(argument);
+    auto shape = argument;
+    if (operations(build(shape)) < 2) return build(argument);
+    return outlined("$text", string_type, span, std::move(argument), build);
+}
+
 IrNode FieldFormatter::text_of(const Plan& plan, const std::vector<std::string>& kinds, const Span& span,
-                               const std::function<IrNode(std::size_t)>& value) const {
+                               std::vector<IrNode>& arguments) {
     std::vector<IrNode> parts;
     for (const auto& piece : plan.pieces) {
-        if (piece.argument) {
-            const auto index = *piece.argument;
-            parts.push_back(field(piece.specification, kinds[index], value(index), plan.fills));
-        } else {
+        if (!piece.argument) {
             parts.push_back(text_constant(piece.text, span));
+        } else if (const auto index = *piece.argument; plan.pieces.size() == 1) {
+            parts.push_back(field(piece.specification, kinds[index], arguments[index], plan.fills));
+        } else {
+            parts.push_back(field_of(plan, piece, kinds[index], arguments[index]));
         }
     }
     if (parts.empty()) return text_constant({}, span);
@@ -578,15 +657,7 @@ void FieldFormatter::rewrite(std::vector<IrNode>& nodes) {
         if (!candidate(node)) continue;
         const auto found = plans_.find(node.operands[node.operands.size() - 2].text);
         if (found == plans_.end() || !found->second) continue;
-        const auto output = library_.output(node.symbol);
-        const auto span = node.span;
         auto result = replacement(node, *found->second);
-        for (const auto function : {output.writer, output.check}) {
-            if (function == no_symbol) continue;
-            std::vector<IrNode> argument;
-            argument.push_back(std::move(result));
-            result = call(function, std::move(argument), span);
-        }
         node = std::move(result);
         ++count_;
     }

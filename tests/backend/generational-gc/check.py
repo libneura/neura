@@ -22,7 +22,7 @@ def check(condition, detail):
 # Heap limits and whether the run completes: ample room, room for what is
 # reachable but not for what generational collections leave between major
 # ones, and two that trap.
-LIMITS = ((200000, True), (52000, True), (50500, False), (4000, False))
+LIMITS = ((200000, True), (51000, True), (50500, False), (4000, False))
 EXPECTED = b"generations 30171357 1500\n"
 
 verified = re.compile(rb"neura: generational collections (\d+), each checked by a whole trace; "

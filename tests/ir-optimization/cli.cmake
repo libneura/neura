@@ -325,6 +325,9 @@ if(EXISTS /dev/full)
     endif()
 endif()
 compare_builds("${programs}/formatting-cells.nra" - a)
+compare_builds("${programs}/formatting-heap.nra" to-same to-unsigned-alone to-signed to-unsigned to-narrow to-wider nul nul-width nul-precision
+    nul-fill center-33,w center-1000,w right-128,w left-200,w text-center,w zeros,w narrow,w quoted clipped printed tried
+    changed parts)
 compare_builds("${programs}/formatting-shared.nra" - a)
 file(MAKE_DIRECTORY "${TEST_DIR}/patterns")
 foreach(part RANGE 5)

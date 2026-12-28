@@ -95,6 +95,8 @@ export let App = module:program.Entry (
 
     let one = func(n: int) -> string => $"<{n:>12}>";
 
+    let name = func(text: string) -> string => $"{text:>12}";
+
     let widths = func -> string {
         last wide = console.format("{:>1000}", 1).byte_length;
         last wider = console.format("{:>1001}", 1).byte_length;
@@ -112,7 +114,7 @@ export let App = module:program.Entry (
         } else if (which == "later") {
             console.print_line(later());
         } else if (which == "many") {
-            console.print_line(many(50).to_string() + one(5));
+            console.print_line(many(50).to_string() + one(5) + name("é"));
         } else if (which == "widths") {
             console.print_line(widths());
         } else if (which == "place") {

@@ -201,11 +201,14 @@ NEURA_TEST(structure, writes_constant_format_fields_without_the_general_formatte
     const auto calls = [&](std::string_view function, std::string_view callee) {
         return occurrences(program, function, callee);
     };
-    // One argument is written in place of the call.
-    check_equal(calls("App.one", "$fields"), std::size_t{0}, "App.one calls no added function");
-    check_equal(calls("App.one", "number_right"), std::size_t{1}, "App.one writes its field");
-    // Several are arguments of an added function, whose frame ends with
-    // the text: the caller gets no local and no field's text.
+    // One argument is written in place of the call where that makes no text
+    // but the result.
+    check_equal(calls("App.name", "$fields"), std::size_t{0}, "App.name calls no added function");
+    check_equal(calls("App.name", "text_right"), std::size_t{1}, "App.name writes its field");
+    // Others are arguments of an added function, whose frame ends with the
+    // text: the caller gets no local and no field's text.
+    check_equal(calls("App.one", "$fields"), std::size_t{1}, "App.one calls its function");
+    check_equal(calls("App.one", "number_right"), std::size_t{0}, "App.one writes no field itself");
     check_equal(calls("App.later", "$fields"), std::size_t{1}, "App.later calls its function");
     check_equal(calls("App.later", "number_right"), std::size_t{0}, "App.later writes no field itself");
     check_equal(calls("App.dropped", "(initialize "), occurrences(original, "App.dropped", "(initialize "),
@@ -218,9 +221,10 @@ NEURA_TEST(structure, writes_constant_format_fields_without_the_general_formatte
     // The added functions take each value once and only return the text.
     std::size_t added = 0;
     for (const auto& body : program.bodies) {
-        if (program.symbols[body.owner].name != "$fields") continue;
+        const auto& name = program.symbols[body.owner].name;
+        if (name != "$fields" && name != "$text") continue;
         ++added;
-        check(body.instructions.size() == 1 && body.instructions.front().op == IrOp::Return, "the body of $fields");
+        check(body.instructions.size() == 1 && body.instructions.front().op == IrOp::Return, "the body of " + name);
     }
     check(added > 0 && program.bodies.size() == original.bodies.size() + added, "the added functions");
     check_equal(only(program, "format-fields").rewrites("format-fields"), std::size_t{0}, "a second run");

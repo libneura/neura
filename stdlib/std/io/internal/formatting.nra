@@ -825,13 +825,17 @@ export let Formatting = module (
     // write what Cursor writes for the same options. Their constants also occur in Cursor's functions, so using
     // them adds none to a program. `fills` is one or more copies of an ASCII fill character.
 
-    /// @brief `missing` copies of the fill character, for a positive count.
+    /// @brief `missing` copies of the fill character, for a positive count, and never more than that at a time.
     let fill_text = func(fills: string, missing: int) -> string {
+        if (missing <= fills.byte_length) {
+            return fills.slice(0, missing);
+        }
         let all = fills;
         while (all.byte_length < missing) {
-            all = all + all;
+            last more = missing - all.byte_length;
+            all = all + (if (more < all.byte_length) all.slice(0, more) else all);
         }
-        return all.slice(0, missing);
+        return all;
     };
 
     /// @brief Fills on both sides, the odd one after the body.
@@ -840,8 +844,8 @@ export let Formatting = module (
             return body;
         }
         last left = missing / 2;
-        last all = fill_text(fills, missing);
-        return all.slice(0, left) + body + all.slice(left, missing);
+        last after = fill_text(fills, missing - left);
+        return after.slice(0, left) + body + after;
     };
 
     /// @brief An ASCII body aligned to the right.
@@ -935,18 +939,17 @@ export let Formatting = module (
 
     /// @brief float_general for a field without a presentation, which names the special values as to_string does.
     export let float_digits = func(n: float64, digits: int, alternate: bool) -> string {
-        if (floating.is_nan(n)) {
-            return "NaN";
-        }
-        if (floating.is_infinite(n)) {
-            return if (n < 0.0) "-" + "Infinity" else "Infinity";
+        if (floating.is_nan(n) || floating.is_infinite(n)) {
+            return signed_name(n, if (floating.is_nan(n)) "NaN" else "Infinity");
         }
         return finish_float(general_float(n, digits, alternate), alternate);
     };
 
     /// @brief The name of a NaN or an infinity in a field with a presentation.
-    let float_special = func(n: float64) -> string =>
-        if (floating.is_nan(n)) "nan" else if (n < 0.0) "-" + "inf" else "inf";
+    let float_special = func(n: float64) -> string => signed_name(n, if (floating.is_nan(n)) "nan" else "inf");
+
+    /// @brief The name after the sign of `n`. A name chosen before does not join the sign in one more constant.
+    let signed_name = func(n: float64, name: string) -> string => if (n < 0.0) "-" + name else name;
 
     /// @brief The first `count` Unicode scalars of a text.
     export let text_clipped = func(text: string, count: int) -> string => text.slice(0, scalar_end(text, count));

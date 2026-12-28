@@ -39,45 +39,45 @@ The following public declarations are taken from the module source; each links t
   Stores the value for `key`. Replacing an existing value preserves the key and iterator validity.
 - **StringMap.StringMap** · [`export let put = func(key: string, value: V) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L91)
   Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
-- **StringMap.StringMap** · [`export let delete = func(key: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L105)
+- **StringMap.StringMap** · [`export let delete = func(key: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L104)
   Removes the entry for `key`. Returns true if an entry was present.
-- **StringMap.StringMap** · [`export let remove = func(key: string) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L115)
+- **StringMap.StringMap** · [`export let remove = func(key: string) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L114)
   Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-- **StringMap.StringMap** · [`export let keys = func -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L126)
+- **StringMap.StringMap** · [`export let keys = func -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L125)
   Copies the keys to a new built-in list in insertion order.
-- **StringMap.StringMap** · [`export let values = func -> List<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L141)
+- **StringMap.StringMap** · [`export let values = func -> List<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L140)
   Copies the values to a new built-in list in insertion order.
-- **StringMap.StringMap** · [`export let entries = func -> List<(string, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L156)
+- **StringMap.StringMap** · [`export let entries = func -> List<(string, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L155)
   Copies the `[key, value]` tuples to a new built-in list in insertion order.
-- **StringMap.StringMap** · [`export let iterator = func -> Iterator<(string, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L172)
+- **StringMap.StringMap** · [`export let iterator = func -> Iterator<(string, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L171)
   Returns a fail-fast iterator over `[key, value]` tuples in insertion order.
-- **StringMap.StringMap** · [`export let put_all = func(other: StringMap<V>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L176)
+- **StringMap.StringMap** · [`export let put_all = func(other: StringMap<V>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L175)
   Sets each entry of `other` in its iteration order.
-- **StringMap.StringMap** · [`export let for_each = func(action: func(string, V) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L189)
+- **StringMap.StringMap** · [`export let for_each = func(action: func(string, V) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L188)
   Calls `action` with the key and value of each entry in insertion order. The action leaves the map structure unchanged.
-- **StringMap.StringMap** · [`export let remove_if = func(drop: func(string, V) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L206)
+- **StringMap.StringMap** · [`export let remove_if = func(drop: func(string, V) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L205)
   Calls `drop` once per entry in insertion order, then removes the matches and compacts at most once. The predicate leaves the map structure unchanged. The number of removed entries.
-- **StringMap.StringMap** · [`export let get_or_put = func(key: string, make: func() -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L238)
+- **StringMap.StringMap** · [`export let get_or_put = func(key: string, make: func() -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L237)
   Returns the associated value, or calls `make` once, stores its result, and returns it when absent. The factory leaves the map structure unchanged.
-- **StringMap.StringMap** · [`export let merge = func(key: string, value: V, combine: func(V, V) -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L255)
+- **StringMap.StringMap** · [`export let merge = func(key: string, value: V, combine: func(V, V) -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L254)
   Stores and returns `value` when the key is absent. Otherwise stores and returns `combine(old, value)`. The combiner leaves the map structure unchanged.
-- **StringMap.StringMap** · [`export let compute = func(key: string, f: func(string, V?) -> V?) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L275)
+- **StringMap.StringMap** · [`export let compute = func(key: string, f: func(string, V?) -> V?) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L273)
   Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`. The callback leaves the map structure unchanged. The result of the callback.
-- **StringMap.StringMap** · [`export let contains_value = func(value: V) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L305)
+- **StringMap.StringMap** · [`export let contains_value = func(value: V) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L303)
   Tests whether `value.equals(held_value)` is true for any entry.
-- **StringMap.StringMap** · [`export let trim = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L319)
+- **StringMap.StringMap** · [`export let trim = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L317)
   Compacts to the smallest table that holds the live entries and invalidates iterators.
-- **StringMap.StringMap** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L325)
+- **StringMap.StringMap** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L323)
   Traps with "invalid state: ..." on a broken table invariant or when a live key's hash differs from its cached hash.
-- **StringMap.StringMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L342)
+- **StringMap.StringMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L340)
   Another StringMap with the same size in which, for each of its entries, this map holds an equal value for the key.
-- **StringMap.StringMap** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L365)
+- **StringMap.StringMap** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L363)
   The wrapping sum over entries of the key hash exclusive-or the value hash.
-- **StringMap.StringMap** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L382)
+- **StringMap.StringMap** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L380)
   Formats entries as `{k: v, k2: v2}` in iteration order. The map prints "(this collection)" where its own text reaches it again.
-- **StringMap** · [`export let create = func<V> -> StringMap<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L528)
+- **StringMap** · [`export let create = func<V> -> StringMap<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L533)
   Creates an empty map with the default table size.
-- **StringMap** · [`export let with_capacity = func<V>(capacity: int) -> StringMap<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L532)
+- **StringMap** · [`export let with_capacity = func<V>(capacity: int) -> StringMap<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L537)
   Creates an empty map sized for `capacity` entries. Traps with `invalid argument: capacity` outside 0 through 2^29.
 <!-- END SOURCE API -->
 
@@ -178,10 +178,10 @@ The index and entry tables are built-in lists grown by `append`. The shared prob
 
 The core's operations, as the owner uses them:
 
-- **Home slot.** With `h` the key's 32-bit hash and `p` = (`h` xor (`h` >> 16)) × 1,049,093 cut to its low 32 bits, the home slot is (`p` xor (`p` >> 15)) masked with `T - 1`. Hashes that are close together or multiples of a power of two, as those of small records, tuples, integers and floats are, rarely share a home slot, and the probes a key takes vary little with the table's size. The factor, 2^20 + 2^9 + 2^2 + 1, has few bits set, which keeps the circuit small. The mixing is fixed, so it does not protect against keys chosen to collide ([adversarial keys](Collections#map-and-set)), and different keys with the same hash still share a home slot.
-- **Lookup.** The owner computes the key's hash and its home slot, and walks slots in steps of 1, 2, 3 and so on, wrapping. These steps visit every slot, since `T` is a power of two, and leave a crowded part of the index sooner than steps of 1 would. `Empty` ends the search: absent. `Tombstone` continues. An entry number whose cached hash equals the probe's hash is a candidate: the owner compares its stored key with the probe key, and stops on a match. The probe key is the first argument to the equality. The loop terminates because at least half the slots are `Empty`.
+- **Slots of a key.** With `h` the key's 32-bit hash, the first slot is `h` masked with `T - 1`, the home slot. Consecutive integers therefore never share it. The other slots come from a mixed hash: `a` = (`h` xor (`h` >> 16)) × 2,246,822,507, `b` = (`a` xor (`a` >> 13)) × 3,266,489,909 and `m` = `b` xor (`b` >> 16), each product cut to its low 32 bits. The second slot is `m` masked with `T - 1`, and each further one lies ((`m` >> 17) bitwise or 1) slots after the one before, wrapping. This step is odd and `T` a power of two, so the walk visits every slot. Keys whose home slots coincide, as those of small records, whole floats and multiples of a power of two often do, part at the second slot. The mixing is fixed, so it does not protect against keys chosen to collide ([adversarial keys](Collections#map-and-set)), and different keys with the same hash share all their slots.
+- **Lookup.** The owner computes the key's hash and visits the key's slots in this order; it computes the mixed hash only when the home slot does not end the search. `Empty` ends the search: absent. `Tombstone` continues. An entry number whose cached hash equals the probe's hash is a candidate: the owner compares its stored key with the probe key, and stops on a match. The probe key is the first argument to the equality. The loop terminates because at least half the slots are `Empty`.
 - **Claim.** For a new key the owner remembers the first `Tombstone` it passed. The core appends the hash and `true` to its lists, writes the new entry number into the remembered tombstone or the final `Empty` slot, and advances `count` and the modification count. The owner appends the key and value to its lists in the same step, so entry numbers agree.
-- **Release.** The slot becomes `Tombstone`, the entry's `live` flag becomes false, `count` decreases, and the modification count advances. If the released entry is the last one, it and any dead entries before it are removed from the ends of all the dense lists at once, so stack-like use retains nothing.
+- **Release.** The core visits the slots of the entry's cached hash up to the one that holds the entry number. The slot becomes `Tombstone`, the entry's `live` flag becomes false, `count` decreases, and the modification count advances. If the released entry is the last one, it and any dead entries before it are removed from the ends of all the dense lists at once, so stack-like use retains nothing.
 - **Compaction.** The core returns the old entry numbers of the live entries in order. The owner builds new key and value lists in that order; the core rebuilds `hashes`, `live`, and `index` by probing from each cached hash for the first `Empty` slot. No hash or equality function is called. It runs in a helper function that returns the new lists ([section 5.5](Stdlib-Design#55-resources)).
 
 When compaction happens:

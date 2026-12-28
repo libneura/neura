@@ -144,23 +144,23 @@ let HashCoreTests = module (
     };
 
     // The arithmetic behind the probe walk, on its own copy of the formula:
-    // from any slot of a table whose size is a power of two, steps of 1, 2, 3
-    // and so on visit each slot once in as many probes as there are slots.
-    // The tests below exercise the walks of the library itself.
+    // from any slot of a table whose size is a power of two, an odd step
+    // visits each slot once in as many probes as there are slots. The tests
+    // below exercise the walks of the library itself.
     export let test_walk_reaches_every_slot = func() -> void {
-        for (let size in [1, 2, 4, 8, 16, 32, 64, 128, 256]) {
-            for (let home in 0 .. size) {
-                last seen: List<bool> = new;
-                for (let _ in 0 .. size) {
-                    seen.append(false);
-                }
-                let slot = home;
-                let distance = 1;
-                for (let _ in 0 .. size) {
-                    test.assert(!seen[slot]);
-                    seen[slot] = true;
-                    slot = (slot + distance) & (size - 1);
-                    distance += 1;
+        for (let size in [1, 2, 4, 8, 16, 32, 64]) {
+            for (let start in 0 .. size) {
+                for (let half in 0 .. size) {
+                    last seen: List<bool> = new;
+                    for (let _ in 0 .. size) {
+                        seen.append(false);
+                    }
+                    let slot = start;
+                    for (let _ in 0 .. size) {
+                        test.assert(!seen[slot]);
+                        seen[slot] = true;
+                        slot = (slot + 2 * half + 1) & (size - 1);
+                    }
                 }
             }
         }

@@ -1129,6 +1129,30 @@ private:
                std::optional<t3::Reason> reason_override = std::nullopt) {
         const auto& step = l_.steps[inst.opcode];
         if (probe_) return failed_probe_;
+        if (!step.undone.empty()) {
+            // The result's register holds its first operand again before the
+            // stub proper stores it.
+            const auto again = state_stub(inst, ia, reason_override);
+            const auto label = a_.label();
+            const auto& in = f_.insts[step.inst].lifted;
+            const auto inverse = in.op == lift::Opcode::Add ? Alu::sub : Alu::add;
+            const auto size = in.width == 64 ? S64 : S32;
+            const auto d = gpr(ia.defs[0]);
+            const auto y = step.undo_with == t3::none ? std::nullopt : std::optional(ia.state_uses.at(step.undo_with));
+            cold_.push_back([this, label, again, inverse, size, d, y, b = step.b_value] {
+                a_.bind(label);
+                if (!y) a_.alu(inverse, size, d, imm32(b));
+                else if (in_register(*y)) a_.alu(inverse, size, d, gpr(*y));
+                else a_.alu(inverse, size, d, memory(*y));
+                a_.jmp(again);
+            });
+            return label;
+        }
+        return state_stub(inst, ia, reason_override);
+    }
+
+    Label state_stub(const mir::Inst& inst, const mir::InstAllocation& ia, std::optional<t3::Reason> reason_override) {
+        const auto& step = l_.steps[inst.opcode];
         if (step.state == t3::none) throw EmitError("a check without a frame state");
         auto reason = reason_override ? static_cast<std::uint8_t>(*reason_override) : step.reason;
 #ifdef NEURA_TEST_FRAME_HOOKS
@@ -1146,6 +1170,7 @@ private:
         for (const auto& [use, value] : step.state_values) {
             values.push_back({ia.state_uses.at(use), value, inst.state_uses.at(use).vreg.cls == mir::RegClass::Xmm});
         }
+        for (const auto value : step.undone) values.push_back({ia.defs[0], value, false});
         std::vector<std::uint64_t> key{step.state, reason, pending_};
         for (const auto& named : values) {
             key.push_back(named.value);
@@ -5851,6 +5876,38 @@ bool supported() {
 #endif
 }
 
+void undo_on_overflow(const t3::Function& f, Lowered& l) {
+    for (auto& block : l.function.blocks) {
+        for (auto& inst : block.insts) {
+            auto& step = l.steps[inst.opcode];
+            if (step.kind != Kind::Lift || !step.checked || step.sign_index || step.state == t3::none) continue;
+            const auto& in = f.insts[step.inst].lifted;
+            if (in.op != lift::Opcode::Add && in.op != lift::Opcode::Subtract) continue;
+            // The widths at which the result is x op y of the processor, so
+            // that the inverse op gives the exact old word.
+            if (in.width != 64 && (in.width != 32 || step.a_width > 32 || step.b_width > 32)) continue;
+            const auto shape = lift_shape(in, step);
+            if (shape.evaluate || shape.a_xmm || shape.def != LiftShape::Def::SameAsA) continue;
+            const auto x = inst.uses.at(0).vreg.id;
+            if (inst.uses.size() > 1 && inst.uses[1].vreg.id == x) continue;
+            const auto named = std::ranges::find_if(inst.state_uses, [&](const auto& use) { return use.vreg.id == x; });
+            if (named == inst.state_uses.end()) continue;
+            const auto gone = static_cast<std::uint32_t>(named - inst.state_uses.begin());
+            inst.state_uses.erase(named);
+            for (auto& [use, value] : step.state_values) {
+                if (use == gone) step.undone.push_back(value);
+            }
+            std::erase_if(step.state_values, [&](const auto& entry) { return entry.first == gone; });
+            for (auto& [use, value] : step.state_values) use -= use > gone ? 1 : 0;
+            if (inst.uses.size() == 1) continue;
+            const auto y = inst.uses[1].vreg;
+            const auto held = std::ranges::find_if(inst.state_uses, [&](const auto& use) { return use.vreg.id == y.id; });
+            step.undo_with = static_cast<std::uint32_t>(held - inst.state_uses.begin());
+            if (held == inst.state_uses.end()) inst.state_uses.push_back({y, mir::Constraint::Any, 0, 0});
+        }
+    }
+}
+
 namespace {
 
 // Code::cost of one unit. Its blocks are in reverse postorder and its loops
@@ -5906,6 +5963,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
         for (const auto& unit : units) {
             auto lowered = lower(function, unit);
             fold_zero_fields(function, lowered);
+            undo_on_overflow(function, lowered);
             mir::Allocation allocation;
             try {
                 allocation = mir::allocate(lowered.function);

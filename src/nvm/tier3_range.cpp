@@ -533,6 +533,10 @@ struct Node {
 struct Assumed {
     const Loop* loop = nullptr;
     std::vector<std::pair<std::uint32_t, std::uint64_t>> at_most;
+    // What the preheader is to compare: a value from outside the loop, or a
+    // variable of the loop that has a different one on each way into it. The
+    // preheader joins those (make_preheader), and each is in at_most.
+    std::vector<std::pair<std::uint32_t, std::uint64_t>> inputs;
 };
 
 struct UpperBound {
@@ -1930,7 +1934,23 @@ bool guard_value_ranges(Function& f, Counts& counts, std::span<const LoopSite> c
                 }
                 result = compared;
             }
-            if (result) for_each_operand(f, in, [&](std::uint32_t operand) { result = result && self(self, operand, depth + 1); });
+            if (result && in.op == Op::Phi && b == loop.header) {
+                const auto& preds = f.blocks[b].preds;
+                std::set<std::uint32_t> entering;
+                for (std::uint32_t k = 0; k < in.count; ++k) {
+                    const auto operand = f.extras[in.extra + k];
+                    if (!loop.in_body[preds[k]]) entering.insert(operand);
+                    else result = result && self(self, operand, depth + 1);
+                }
+                if (entering.size() == 1) {
+                    result = result && self(self, *entering.begin(), depth + 1);
+                } else if (std::ranges::any_of(entering, [&](std::uint32_t x) { return f.insts[x].op != Op::Const; })) {
+                    // None of them has to be there on every way in.
+                    rests_on.insert(v);
+                }
+            } else if (result) {
+                for_each_operand(f, in, [&](std::uint32_t operand) { result = result && self(self, operand, depth + 1); });
+            }
             return known[v] = result;
         };
         std::size_t count = 0;
@@ -1962,7 +1982,17 @@ bool guard_value_ranges(Function& f, Counts& counts, std::span<const LoopSite> c
         facts.loop = &loops[i];
         for (const auto v : inputs[i]) {
             const auto w = f.insts[v].type.width;
-            facts.at_most.emplace_back(v, (std::uint64_t{1} << (multiplies[i] != 0 ? w / 2 - 2 : w - 4)) - 1);
+            const auto limit = (std::uint64_t{1} << (multiplies[i] != 0 ? w / 2 - 2 : w - 4)) - 1;
+            facts.inputs.emplace_back(v, limit);
+            if (!loops[i].in_body[places.block[v]]) {
+                facts.at_most.emplace_back(v, limit);
+                continue;
+            }
+            const auto& preds = f.blocks[loops[i].header].preds;
+            for (std::uint32_t k = 0; k < preds.size(); ++k) {
+                const auto operand = f.extras[f.insts[v].extra + k];
+                if (!loops[i].in_body[preds[k]] && f.insts[operand].op != Op::Const) facts.at_most.emplace_back(operand, limit);
+            }
         }
         assumed.push_back(std::move(facts));
     }
@@ -1989,7 +2019,7 @@ bool guard_value_ranges(Function& f, Counts& counts, std::span<const LoopSite> c
                                              analysis.refined(in.operands[0], node), analysis.refined(in.operands[1], node)) != nullptr;
                 }
             }
-            if (proven >= least_checks && proven > facts.at_most.size()) chosen.push_back(facts);
+            if (proven >= least_checks && proven > facts.inputs.size()) chosen.push_back(facts);
         }
     }
 
@@ -2004,7 +2034,8 @@ bool guard_value_ranges(Function& f, Counts& counts, std::span<const LoopSite> c
         const auto state = preheader_state(f, *loop, preheader);
         f.states[state].loop_preflight = true;
         f.states[state].input_preflight = true;
-        for (const auto& [value, limit] : facts.at_most) {
+        for (const auto& [input, limit] : facts.inputs) {
+            const auto value = facts.loop->in_body[places.block[input]] ? entry_operand(f, *loop, input) : input;
             const auto width = f.insts[value].type.width;
             Inst most_word;
             most_word.op = Op::Const;

@@ -289,6 +289,7 @@ def gen_imul():
     for size in (16, 32, 64):
         for d, s in pairs():
             add("imul", f"imul {reg(d, size)}, {reg(s, size)}", f"a.imul({S[size]}, {GPR64[d]}, {GPR64[s]});")
+            add("bsf", f"bsf {reg(d, size)}, {reg(s, size)}", f"a.bsf({S[size]}, {GPR64[d]}, {GPR64[s]});")
         for m, r in with_mems(mems_small()):
             add("imul", f"imul {reg(r, size)}, {PTR[size]} ptr {{m}}", f"a.imul({S[size]}, {GPR64[r]}, {{m}});", m)
         values = [1, -1, 5, 127, -128, 128, -129, 1000, 32767, -32768]

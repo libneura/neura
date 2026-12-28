@@ -486,6 +486,11 @@ void Assembler::imul(Size size, Gpr to, const Rm& from) {
     encode(sized<Encoding>(size, {0}, {0x0F, 0xAF}), to.n, from);
 }
 
+void Assembler::bsf(Size size, Gpr to, const Rm& from) {
+    require_wide(size);
+    encode(sized<Encoding>(size, {0}, {0x0F, 0xBC}), to.n, from);
+}
+
 void Assembler::imul(Size size, Gpr to, const Rm& from, Imm32 value) {
     require_wide(size);
     std::int32_t v = value.value;

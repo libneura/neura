@@ -1025,17 +1025,39 @@ private:
         else if (!loop.loads_entry) byte_reduction(loop);
     }
 
-    Gpr loop_register(const CountedLoop& loop, std::uint32_t id) const {
+    const mir::Location* loop_location(const CountedLoop& loop, std::uint32_t id) const {
         for (const auto& [v, loc] : alloc_.blocks[loop.head].entry)
-            if (v == id && in_register(loc)) return gpr(loc);
-        return scratch;
+            if (v == id && in_register(loc)) return &loc;
+        return nullptr;
+    }
+
+    Gpr loop_register(const CountedLoop& loop, std::uint32_t id) const {
+        const auto* loc = loop_location(loop, id);
+        return loc ? gpr(*loc) : scratch;
+    }
+
+    // The back edge of the loop goes to `scalar`, also where a branch takes
+    // it without code of its own.
+    void stay_scalar(const CountedLoop& loop, Label scalar) {
+        if (l_.function.blocks[loop.back].succs.size() != 1) return;
+        scalar_tails_.emplace(loop.back, scalar);
+        if (empty_[loop.back]) block_labels_[loop.back] = scalar;
     }
 
     static constexpr unsigned group_turns = 8;
 
     // Preflight every original Budget, also leaving room for the first
     // scalar turn. Include any kernel steps since entry as Budget does.
+    // Where a request's next clock read is what a group does not fit, the
+    // clock is read here, as at a Budget: the scalar loop does not come back.
     void group_room(const CountedLoop& loop, Label scalar, unsigned count = group_turns) {
+        auto fail = scalar;
+        if (renews_room()) {
+            // The head has no steps to add, whatever is being emitted now.
+            const auto pending = std::exchange(pending_, 0);
+            fail = renew_room(loop.kernel == t3::none ? nullptr : loop_location(loop, loop.kernel), scalar);
+            pending_ = pending;
+        }
         if (loop.kernel == t3::none) {
             a_.mov(S64, scratch, counter);
         } else {
@@ -1047,7 +1069,7 @@ private:
         }
         a_.alu(Alu::add, S64, scratch, imm32(count * loop.cost + loop.prefix + loop.budget));
         a_.jcc(Cond::b, scalar);
-        check_room(scalar);
+        check_room(fail);
     }
 
     // Whether one scalar turn after a group leaves every value as the group's
@@ -1154,35 +1176,48 @@ private:
         if (i == step || i == n || i == len || i == p) return;
         if (std::getenv("NEURA_TIER_DUMP"))
             std::fprintf(stderr, "strided fill f%u head %u step %u\n", f_.function, loop.head, loop.cost);
-        const auto again = a_.label(), scalar = a_.label();
-        // In these bounds every cast, index check and checked increment
-        // succeeds, even for int32. Test the next group in uint64.
-        a_.alu(Alu::cmp, S64, n, Imm32{0x7fffffff});
-        a_.jcc(Cond::a, scalar);
-        a_.alu(Alu::cmp, S64, i, n);
-        a_.jcc(Cond::a, scalar);
-        a_.alu(Alu::cmp, S64, n, len);
-        a_.jcc(loop.compare->op == Opcode::Less ? Cond::a : Cond::ae, scalar);
-        if (!fixed) {
-            a_.lea(S64, scratch, Mem::at(step, -1));
-            a_.alu(Alu::cmp, S64, scratch, Imm32{0x7ffffffe});
-            a_.jcc(Cond::a, scalar);
-        }
-        a_.bind(again);
-        if (fixed) a_.lea(S64, scratch, Mem::at(i, static_cast<std::int32_t>(group_turns * fixed)));
-        else a_.lea(S64, scratch, Mem::at(i, step, group_turns, 0));
-        a_.alu(Alu::cmp, S64, scratch, n);
-        a_.jcc(Cond::ae, scalar);
-        group_room(loop, scalar);
-        const auto width = scale == 1 ? S8 : scale == 2 ? S16 : scale == 4 ? S32 : S64;
-        for (unsigned j = 0; j < group_turns; ++j) {
-            a_.mov(width, Mem::at(p, i, scale, static_cast<std::int32_t>(j * fixed * scale)), imm32(constant->imm));
-            if (!fixed) a_.alu(Alu::add, S64, i, step);
-        }
-        if (fixed) a_.alu(Alu::add, S64, i, imm32(group_turns * fixed));
-        a_.alu(Alu::add, S64, counter, imm32(group_turns * loop.cost));
-        a_.jmp(again);
+        const auto grouped = a_.label(), scalar = a_.label();
+        // Whether more turns than a group are left, in uint64. One test keeps
+        // short fills in the scalar loop, whose back edge does not come here
+        // again: fewer turns than a group are left then.
+        const auto below = [this, i, n, step, fixed] {
+            if (fixed) a_.lea(S64, scratch, Mem::at(i, static_cast<std::int32_t>(group_turns * fixed)));
+            else a_.lea(S64, scratch, Mem::at(i, step, group_turns, 0));
+            a_.alu(Alu::cmp, S64, scratch, n);
+        };
+        below();
+        a_.jcc(Cond::b, grouped);
         a_.bind(scalar);
+        cold_.push_back([this, i, n, len, p, step, fixed, scale, constant, below, grouped, scalar, loop] {
+            const auto again = a_.label();
+            a_.bind(grouped);
+            // In these bounds every cast, index check and checked increment
+            // succeeds, even for int32.
+            a_.alu(Alu::cmp, S64, n, Imm32{0x7fffffff});
+            a_.jcc(Cond::a, scalar);
+            a_.alu(Alu::cmp, S64, i, n);
+            a_.jcc(Cond::a, scalar);
+            a_.alu(Alu::cmp, S64, n, len);
+            a_.jcc(loop.compare->op == Opcode::Less ? Cond::a : Cond::ae, scalar);
+            if (!fixed) {
+                a_.lea(S64, scratch, Mem::at(step, -1));
+                a_.alu(Alu::cmp, S64, scratch, Imm32{0x7ffffffe});
+                a_.jcc(Cond::a, scalar);
+            }
+            a_.bind(again);
+            below();
+            a_.jcc(Cond::ae, scalar);
+            group_room(loop, scalar);
+            const auto width = scale == 1 ? S8 : scale == 2 ? S16 : scale == 4 ? S32 : S64;
+            for (unsigned j = 0; j < group_turns; ++j) {
+                a_.mov(width, Mem::at(p, i, scale, static_cast<std::int32_t>(j * fixed * scale)), imm32(constant->imm));
+                if (!fixed) a_.alu(Alu::add, S64, i, step);
+            }
+            if (fixed) a_.alu(Alu::add, S64, i, imm32(group_turns * fixed));
+            a_.alu(Alu::add, S64, counter, imm32(group_turns * loop.cost));
+            a_.jmp(again);
+        });
+        stay_scalar(loop, scalar);
     }
 
     // A counted scan for a byte. The length and data must come from
@@ -1240,14 +1275,13 @@ private:
         const auto vector = a_.label(), scalar = a_.label();
         a_.alu(Alu::cmp, S32, n, imm32(2 * lanes));
         a_.jcc(Cond::ge, vector);
+        a_.align(16);
         a_.bind(scalar);
         cold_.push_back([this, i, n, p, vector, scalar, loop, word] {
-            const auto again = a_.label();
+            const auto again = a_.label(), found = a_.label();
             a_.bind(vector);
             a_.alu(Alu::cmp, S64, n, imm32(0x7fffffff));
             a_.jcc(Cond::a, scalar);
-            a_.alu(Alu::cmp, S64, i, n);
-            a_.jcc(Cond::ae, scalar);
             a_.bind(again);
             a_.lea(S64, scratch, Mem::at(i, lanes));
             a_.alu(Alu::cmp, S64, scratch, n);
@@ -1256,13 +1290,21 @@ private:
             a_.movups(x64::xmm15, Mem::at(p, i, 1));
             a_.pcmpeqb(x64::xmm15, constant(word, word));
             a_.pmovmskb(scratch, x64::xmm15);
-            a_.test(S32, scratch, scratch);
-            a_.jcc(Cond::ne, scalar);
+            a_.bsf(S32, scratch, scratch);
+            a_.jcc(Cond::ne, found);
             a_.alu(Alu::add, S32, i, imm32(lanes - 1));
             a_.alu(Alu::add, S64, counter, imm32((lanes - 1) * loop.cost));
             a_.jmp(again);
+            // Go to the miss before the match, unless the match is here.
+            a_.bind(found);
+            a_.alu(Alu::sub, S32, scratch, imm32(1));
+            a_.jcc(Cond::be, scalar);
+            a_.alu(Alu::add, S32, i, scratch);
+            a_.imul(S32, scratch, scratch, imm32(loop.cost));
+            a_.alu(Alu::add, S64, counter, scratch);
+            a_.jmp(scalar);
         });
-        scalar_tails_.emplace(loop.back, scalar);
+        stay_scalar(loop, scalar);
     }
 
     // An affine reduction x = (x * a + bytes[i]) & (2^k - 1).
@@ -1336,33 +1378,41 @@ private:
         // power of two the low bits of the expanded polynomial are exact.
         std::array<std::uint32_t, group_turns + 1> powers{1};
         for (unsigned j = 1; j <= group_turns; ++j) powers[j] = powers[j - 1] * factor;
-        const auto again = a_.label(), scalar = a_.label();
-        a_.alu(Alu::cmp, S64, x, imm32(mask));
-        a_.jcc(Cond::a, scalar);
-        a_.test(S32, n, n);
-        a_.jcc(Cond::s, scalar);
-        a_.test(S32, i, i);
-        a_.jcc(Cond::s, scalar);
-        a_.bind(again);
-        // Leave at least one scalar turn, including room for its Budget.
-        // A rotated loop charges prefix steps before that check. As in
-        // Budget, include the kernel steps since entry when present.
-        // That turn restores the exact phis for exits and deoptimization.
-        a_.lea(S64, scratch, Mem::at(i, group_turns));
-        a_.alu(Alu::cmp, S64, scratch, n);
-        a_.jcc(Cond::ae, scalar);
-        group_room(loop, scalar);
-        a_.imul(S32, x, x, imm32(powers[group_turns]));
-        for (unsigned j = 0; j < group_turns; ++j) {
-            a_.movzx(S32, scratch, S8, Mem::at(p, i, 1, static_cast<std::int32_t>(j)));
-            if (powers[group_turns - 1 - j] != 1) a_.imul(S32, scratch, scratch, imm32(powers[group_turns - 1 - j]));
-            a_.alu(Alu::add, S32, x, scratch);
-        }
-        a_.alu(Alu::and_, S32, x, imm32(mask));
-        a_.alu(Alu::add, S32, i, imm32(group_turns));
-        a_.alu(Alu::add, S64, counter, imm32(group_turns * cost));
-        a_.jmp(again);
+        // One test keeps short texts in the scalar loop, whose back edge does
+        // not come here again: fewer turns than a group are left then.
+        const auto grouped = a_.label(), scalar = a_.label();
+        a_.alu(Alu::cmp, S32, n, imm32(group_turns + 1));
+        a_.jcc(Cond::ge, grouped);
+        a_.align(16);
         a_.bind(scalar);
+        cold_.push_back([this, i, n, x, p, grouped, scalar, loop, mask, powers] {
+            const auto again = a_.label();
+            a_.bind(grouped);
+            a_.alu(Alu::cmp, S64, x, imm32(mask));
+            a_.jcc(Cond::a, scalar);
+            a_.test(S32, i, i);
+            a_.jcc(Cond::s, scalar);
+            a_.bind(again);
+            // Leave at least one scalar turn, including room for its Budget.
+            // A rotated loop charges prefix steps before that check. As in
+            // Budget, include the kernel steps since entry when present.
+            // That turn restores the exact phis for exits and deoptimization.
+            a_.lea(S64, scratch, Mem::at(i, group_turns));
+            a_.alu(Alu::cmp, S64, scratch, n);
+            a_.jcc(Cond::ae, scalar);
+            group_room(loop, scalar);
+            a_.imul(S32, x, x, imm32(powers[group_turns]));
+            for (unsigned j = 0; j < group_turns; ++j) {
+                a_.movzx(S32, scratch, S8, Mem::at(p, i, 1, static_cast<std::int32_t>(j)));
+                if (powers[group_turns - 1 - j] != 1) a_.imul(S32, scratch, scratch, imm32(powers[group_turns - 1 - j]));
+                a_.alu(Alu::add, S32, x, scratch);
+            }
+            a_.alu(Alu::and_, S32, x, imm32(mask));
+            a_.alu(Alu::add, S32, i, imm32(group_turns));
+            a_.alu(Alu::add, S64, counter, imm32(group_turns * loop.cost));
+            a_.jmp(again);
+        });
+        stay_scalar(loop, scalar);
     }
 
     // Recognize a closed integer recurrence in allocated MIR. At its header

@@ -1,11 +1,15 @@
 // A copy loop of a text (docs/runtime/NVM.md, "Copy loops") whose turns cost
 // more steps than a request has between two clock readings. A program with
 // tasks reads the clock elsewhere, so this one spawns none, unlike
-// copy-loops.nra. The argument is the length of the text.
+// copy-loops.nra. The arguments are the length of the text, and then, if given,
+// how often a loop that copies nothing turns after each copy. Each round also
+// joins texts of that length, with the library's copy loops.
 import Std.Core.Int32 as int32s;
 import Std.Core.Result as result;
 import Std.Io.Console as console;
+import Std.Collections.Lists as lists;
 import Std.Program as program;
+import Std.Text.Strings as strings;
 
 let Tier3LongCopies = module:program.Entry (
     let copy = func(out: List<uint8>, text: string, end: int32) {
@@ -22,11 +26,20 @@ let Tier3LongCopies = module:program.Entry (
         while (text.byte_length < length) {
             text = text + text;
         }
+        let spins = 0;
+        if (args.length > 1) {
+            spins = result.value_or<int32>(int32s.parse(args[1]), 0);
+        }
+        last pieces = lists.filled<string>(3, text.slice(0, length));
         let total: int64 = 0;
-        for (let round = 0; round < 20; round++) {
+        for (let round = 0; round < 20000 / length + 8; round++) {
             last out: List<uint8> = new;
             copy(out, text, length);
             total = total * 31 % 1000003 + (out[length - 1] as int64) + (out.length as int64);
+            for (let i = 0; i < spins; i++) {
+                total = (total * 7 + (i as int64)) % 1000003;
+            }
+            total += strings.join(pieces, "-").byte_length as int64;
         }
         console.print_line(total.to_string());
         return program.ExitCode.Ok;

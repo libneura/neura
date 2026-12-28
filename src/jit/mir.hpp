@@ -150,6 +150,9 @@ enum class LocKind : std::uint8_t {
 struct Location {
     LocKind kind = LocKind::Reg;
     std::uint32_t index = 0;
+    // The register's file, for readers that see the location alone. The
+    // allocator leaves it at Gpr; name_files sets it for the code generator.
+    RegClass file = RegClass::Gpr;
     friend bool operator==(const Location&, const Location&) = default;
 };
 
@@ -201,5 +204,10 @@ struct Allocation {
     std::uint32_t stack_slots = 0;  // native 8-byte slots, indices 0..stack_slots-1
     friend bool operator==(const Allocation&, const Allocation&) = default;
 };
+
+// Sets `file` of every register location in `allocation`, from the class of the
+// operand, value or move it belongs to. For a checked allocation: check()
+// compares locations as the allocator leaves them.
+void name_files(const Function& function, Allocation& allocation);
 
 }  // namespace neura::jit::mir

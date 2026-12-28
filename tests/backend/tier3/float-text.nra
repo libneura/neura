@@ -2,6 +2,7 @@
 // code holds a float in a vector register and makes the text of an integer
 // itself, so each text here shows from which register its number was read.
 // tests/backend/tier3_float_tests.cpp runs it at every tier.
+import Std.Collections.Lists as lists;
 import Std.Io.Console as console;
 import Std.Program as program;
 
@@ -41,11 +42,52 @@ const crowded = func(rounds: int) -> int64 {
     return sum;
 };
 
+let Cell = class (
+    export let value: int64 = 0;
+    export let place = 0;
+);
+
+// The bits of floats, and integers made from floats, where native code does
+// the work of a slice, an append, an element, a field and a compare.
+const paths = func(rounds: int) -> int64 {
+    let letters = "abcdefghijklmnopqrstuvwxyz0123456789";
+    let x = 1.5;
+    let y: float32 = 0.75;
+    let sum: int64 = 0;
+    let bits = new List<int64>();
+    for (let i = 0; i < rounds; i++) {
+        let start = (x * 3.0) as int % 17;
+        let count = ((x.to_bits() as int64) & 7) as int;
+        let part = letters.slice(start, start + count);
+        bits.append(x.to_bits() as int64);
+        bits.append((x * 0.5).to_bits() as int64);
+        let cell = new Cell();
+        cell.value = (x + 1.0).to_bits() as int64;
+        cell.place = (x as int) % bits.length;
+        cell.value = cell.value ^ bits[cell.place];
+        bits[(x as int) % bits.length] = (x - 0.125).to_bits() as int64;
+        sum = checked(sum, part + y.to_bits().to_string() + "/" + cell.value.to_string());
+        sum = checked(sum, part + (x as int).to_string() + letters.slice(count, start + 8));
+        if (part == letters.slice(start, start + (x as int) % 5)) {
+            sum = sum + 1;
+        }
+        x = x * 1.0625 + 0.25;
+        y = y * -1.5;
+        if (x > 1000000.0) {
+            x = 1.75;
+            y = 0.75;
+        }
+    }
+    return sum;
+};
+
 export let FloatText = module:program.Entry (
     export let main = func(args: string[]) -> program.ExitCode {
         let rounds = 60;
         if (args[0] == "joined") {
             console.print_line(joined(rounds).to_string());
+        } else if (args[0] == "paths") {
+            console.print_line(paths(rounds).to_string());
         } else {
             console.print_line(crowded(rounds).to_string());
         }

@@ -1,11 +1,8 @@
 // sizes: 1600 6400
 // scaling: 5.0
-// The table is as full at both sizes. Keys that lie on a grid share some hash
-// values, more of them on a larger grid, which is why the bound is above 4.
-// Looks up keys whose hashes follow a regular pattern: records of small
-// coordinates, multiples of a power of two, whole floats, and numbered text.
-// A table that places such keys next to each other needs steps that grow with
-// the square of the size.
+// Looks up records, numbers, floats and texts as keys. The tables are as full
+// at both sizes. Some keys share a hash value, more of them at the larger
+// size, which is why the bound is above 4.
 import Std.Io.Console as console;
 import Std.Collections.Map as hash_map;
 import Std.Collections.Set as hash_set;

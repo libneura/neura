@@ -257,9 +257,8 @@ let HashCoreTests = module (
         }, n, key);
     };
 
-    // Keys whose hashes follow a regular pattern, at sizes on both sides of
-    // a growth.
-    export let test_regular_keys = func() -> void {
+    // Keys of several types, at sizes on both sides of a growth.
+    export let test_keys_of_several_types = func() -> void {
         for (let n in [1, 4, 5, 64, 65, 300]) {
             check_keys<Point>(n, func(i: int) -> Point => Point(i / 20 - 7, i % 20 - 10));
             check_keys<(int, int)>(n, func(i: int) -> (int, int) => (i / 20, i % 20));

@@ -179,6 +179,22 @@ with tempfile.TemporaryDirectory() as directory:
             if b"append room " not in dump:
                 raise AssertionError((args, gc, "append room"))
 
+    # Each narrow storage width can reuse room. Exhaust the cell budget
+    # in each loop, then give it enough to collect between calls.
+    image = build("append-narrow")
+    for gc in ("--gc=serial", "--gc=concurrent"):
+        args = ["256"]
+        steps = compare(image, args, [gc])
+        compare(image, args, [gc, "--max-steps", str(steps // 2)], trap=b"step limit")
+        for cells in (350, 530, 710):
+            compare(image, args, [gc, "--max-heap-cells", str(cells)], trap=b"heap limit")
+        if compare(image, args, [gc, "--max-heap-cells", "820"]) != steps:
+            raise AssertionError((args, gc, "narrow append changed steps"))
+        if "--check-paths" in sys.argv:
+            dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1")[2]
+            if len(set(re.findall(rb"append room f\d+ head \d+", dump))) < 3:
+                raise AssertionError((args, gc, "narrow append room"))
+
     # Filtering with a scalar field update, then appending from a
     # snapshot of the same list's length. Growth can relocate its data.
     image = build("append-references")

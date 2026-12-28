@@ -118,6 +118,18 @@ with tempfile.TemporaryDirectory() as directory:
             for frames in (25, 255, 256, 257):
                 compare(image, args, ["--max-frames", str(frames)])
 
+    # The same loops as functions called often, whose code is inlined.
+    image = build("grouped-loops")
+    for mode, feature in (("reduce", b"byte reduction"), ("history", None), ("find", b"byte search"), ("trail", None),
+                          ("clear", b"strided fill"), ("fill", b"strided fill"), ("mark", b"strided fill"),
+                          ("narrow", b"strided fill")):
+        compare(image, [mode, "200", "150", "4000"])
+        if "--check-paths" in sys.argv:
+            dump = run(image, [mode, "200", "150", "4000"], 2, NEURA_TIER_DUMP="1")[2]
+            for marker in (b"byte reduction", b"byte search", b"strided fill"):
+                if (marker in dump) != (feature == marker):
+                    raise AssertionError((mode, marker, feature))
+
     # Counters that start below zero, in loops hot enough for the default
     # settings: a guard the range pass took out again proves nothing.
     image = build("guard-facts")

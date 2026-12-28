@@ -1391,8 +1391,9 @@ private:
     // With more room the Budget, whose code starts here, is tested again;
     // else `fail`. The clock is not read twice at a step, so the second
     // failure of a Budget deoptimizes.
-    // `turns`: a register with steps that are to fit besides `ahead`; where
-    // they are more than a reading gives, none is made.
+    // `turns`: a register with the steps of a TextRun, which are to fit
+    // besides `ahead`, up to 1024; where they are more than a reading gives
+    // them, none is made.
     Label renew_room(const mir::Location* kernel, Label fail, std::optional<Gpr> turns = std::nullopt,
                      std::uint64_t ahead = 0) {
         const auto again = a_.label(), full = a_.label();
@@ -1405,7 +1406,7 @@ private:
         cold_.push_back([this, again, full, fail, steps, turns, ahead, pending = pending_] {
             a_.bind(full);
             if (turns) {
-                a_.alu(Alu::cmp, S64, *turns, imm32(nvm::tier3::clock_interval - ahead));
+                a_.alu(Alu::cmp, S64, *turns, imm32(nvm::tier3::append_run_clock_interval - nvm::tier3::clock_interval - ahead));
                 a_.jcc(Cond::a, fail);
             }
             if (steps) {
@@ -1421,6 +1422,10 @@ private:
             } else {
                 a_.lea(S64, scratch, Mem::at(counter, displacement(pending)));
                 a_.mov(S64, Mem::at(context, off::C), scratch);
+            }
+            if (turns) {
+                a_.lea(S64, scratch, Mem::at(*turns, displacement(ahead)));
+                a_.mov(S64, Mem::at(context, off::run_steps), scratch);
             }
             // The executor credits the steps to the context's program.
             store_program(scratch);

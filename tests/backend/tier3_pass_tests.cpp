@@ -2120,8 +2120,8 @@ void check_heap_bound(bool affine, bool bounded, bool checked_loop) {
     });
     auto& ir = l->ir;
     ir.expect_valid("before guarded heap bounds");
-    const t3::LoopSite disabled[] = {{0, 1}};
-    const auto sites = checked_loop ? std::span<const t3::LoopSite>(disabled) : std::span<const t3::LoopSite>();
+    // A loop that lost the guards of its inputs keeps those of its bounds.
+    const t3::LoopSite sites[] = {{0, 1, !checked_loop}};
     const bool applied = bounded && !checked_loop;
     check_equal(d3::guard_heap_bounds(ir.f, ir.counts, sites), applied, "whether the heap bounds pass applies");
     ir.expect_valid("after guarded heap bounds");
@@ -4655,6 +4655,49 @@ NEURA_TEST(tier3, a_branch_on_two_tests_becomes_two_branches) {
             }
         }
         check(!d3::split_tests(ir.f, ir.counts), "nothing is left to split");
+    }
+}
+
+// Where a loop is entered from both arms of a test, a value that only one arm
+// has is not there on every way in: the guards read what the arms bring
+// together, and they stay, because the checks rest on it.
+NEURA_TEST(tier3, the_guards_of_a_loop_entered_from_two_arms_read_what_the_arms_bring_together) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "value-ranges.nra"});
+    const auto names = nvr::decode_names(image);
+    check(names.has_value(), "the image names its functions");
+    if (!names) return;
+    for (const std::string mode : {"arms", "arms-end", "arms-mixed", "arms-constant"}) {
+        auto function = "." + mode;
+        std::ranges::replace(function, '-', '_');
+        nvm::TierCache cache(image, native_options());
+        run_captured(image, limits_at(2, &cache), std::nullopt, {mode, "0", "0", "90", "9"});
+        std::size_t seen = 0;
+        for (auto& built : build_all(image, cache)) {
+            if (!built.result.program || !names->functions[built.function].ends_with(function)) continue;
+            auto& ir = built.result.program->ir;
+            // No pass has made a preheader yet.
+            d3::simplify(ir, ir.pass_counts);
+            d3::number_values(ir, ir.pass_counts, false);
+            d3::compact(ir);
+            check(std::ranges::none_of(ir.blocks, &t3::Block::preheader), mode + ": the loop has no preheader before");
+            check(d3::guard_value_ranges(ir, ir.pass_counts, {}), mode + ": the loop gets guards");
+            d3::compact(ir);
+            const auto violations = t3::verify(image, ir);
+            check(violations.empty(), mode + " verifies with the guards: " + (violations.empty() ? "" : violations.front()));
+            std::size_t joined = 0;
+            for (const auto& block : ir.blocks) {
+                for (const auto id : block.insts) {
+                    const auto& guard = ir.insts[id];
+                    if (guard.op != t3::Op::Guard || !ir.states[guard.state].input_preflight) continue;
+                    const auto input = ir.insts[guard.operands[0]].operands[0];
+                    joined += std::ranges::find(block.insts, input) != block.insts.end() && ir.insts[input].op == t3::Op::Phi;
+                }
+            }
+            check_equal(joined, std::size_t{2}, mode + ": the guards on the values the arms bring together");
+            ++seen;
+        }
+        check(seen > 0, mode + ": the function was compiled");
     }
 }
 

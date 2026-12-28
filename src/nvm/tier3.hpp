@@ -428,6 +428,9 @@ struct FrameState {
     // A speculative heap preflight can fail even when the original loop
     // succeeds. Its state names the original loop header for back-off.
     bool loop_preflight = false;
+    // The preflight compares the loop's inputs (guard_value_ranges). It is
+    // backed off by itself: the loop keeps its other preflights.
+    bool input_preflight = false;
     // The slots whose word or flag recovery writes (state_writes), in
     // ascending order: the only ones a write-back or a deoptimization visits,
     // so that it does not walk a large frame's unchanged slots. Filled by
@@ -448,6 +451,8 @@ inline bool state_writes(const FrameState& state, std::size_t index) {
 struct LoopSite {
     std::uint32_t function;
     std::uint32_t block;
+    // Which of the loop's preflights: FrameState::input_preflight.
+    bool inputs = false;
     auto operator<=>(const LoopSite&) const = default;
 };
 

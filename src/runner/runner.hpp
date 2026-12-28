@@ -7,6 +7,7 @@
 #include "nvm/providers.hpp"
 #include "nvm/sql_services.hpp"
 #include "nvm/secret_services.hpp"
+#include "platform/pages.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -124,6 +125,8 @@ private:
 };
 
 std::vector<std::uint8_t> read_file(const std::filesystem::path& path);
+// The same for a file that is read and then dropped, as an image is.
+platform::PageBytes read_image_file(const std::filesystem::path& path);
 void write_file(const std::filesystem::path& path, const std::vector<std::uint8_t>& bytes);
 std::string image_costs(const nvr::Image& image);
 void provide_native_library(const nvr::Image& image, nvm::StandardServices& services);

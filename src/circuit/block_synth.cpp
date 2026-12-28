@@ -166,7 +166,7 @@ nvr::Block BlockSynthesizer::close(std::vector<ExitSpec> exits) {
         block.exits.push_back(std::move(exit));
     }
     block.inputs = inputs_;
-    block.graph = tables_->graph(circuit_.finish());
+    block.graph = tables_->finished(circuit_);
     return block;
 }
 

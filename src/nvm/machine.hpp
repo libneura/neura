@@ -1458,6 +1458,9 @@ private:
 
 struct RunResult {
     bool completed = false;
+    // What the program returned. Only a completed run has it, and the engines
+    // leave different values here after a trap: exit_status(trap) is the
+    // status of a run that trapped.
     std::int32_t status = 0;
     Trap trap;
     std::uint64_t steps = 0;

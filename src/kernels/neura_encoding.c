@@ -310,6 +310,24 @@ static uint64_t hex_digits_of(uint32_t bytes) {
     return x + UINT64_C(0x3030303030303030) + letters * ('a' - '0' - 10);
 }
 
+#if defined(__SSE2__)
+/* hex_digits_of for 16 bytes, which become 32 digits. Neither branches nor
+ * addresses depend on the bytes here either. */
+static void hex_digits_of_16(const uint8_t* bytes, uint8_t* digits) {
+    const __m128i x = _mm_loadu_si128((const __m128i*)bytes);
+    const __m128i low_half = _mm_set1_epi8(15);
+    const __m128i high = _mm_and_si128(_mm_srli_epi16(x, 4), low_half);
+    const __m128i low = _mm_and_si128(x, low_half);
+    const __m128i halves[2] = {_mm_unpacklo_epi8(high, low), _mm_unpackhi_epi8(high, low)};
+    for (int k = 0; k < 2; k++) {
+        const __m128i letter = _mm_cmpgt_epi8(halves[k], _mm_set1_epi8(9));
+        const __m128i text = _mm_add_epi8(_mm_add_epi8(halves[k], _mm_set1_epi8('0')),
+                                          _mm_and_si128(letter, _mm_set1_epi8('a' - '0' - 10)));
+        _mm_storeu_si128((__m128i*)(digits + 16 * k), text);
+    }
+}
+#endif
+
 neura_status neura_k_encoding_hex_encode(neura_bytes bytes, neura_out_text* out) {
     uint64_t needed = bytes.len * 2;
     if (bytes.len > UINT64_MAX / 2 || needed > out->cap) {
@@ -317,6 +335,11 @@ neura_status neura_k_encoding_hex_encode(neura_bytes bytes, neura_out_text* out)
         return NEURA_NEED_CAPACITY;
     }
     uint64_t i = 0;
+#if defined(__SSE2__)
+    for (; bytes.len - i >= 16; i += 16) {
+        hex_digits_of_16(bytes.data + i, out->data + 2 * i);
+    }
+#endif
     for (; bytes.len - i >= 4; i += 4) {
         const uint64_t digits = hex_digits_of(load_u32(bytes.data + i));
         store_u32(out->data + 2 * i, (uint32_t)digits);
@@ -369,12 +392,41 @@ static int hex_values_of(const uint8_t* t, uint32_t* bytes) {
     return 1;
 }
 
+#if defined(__SSE2__)
+/* hex_values_of for 16 digits, which become 8 bytes, stored only when all are
+ * digits. Only that answer depends on their values. */
+static int hex_values_of_16(const uint8_t* t, uint8_t* bytes) {
+    /* The comparisons are signed: a byte from 128 up is below every bound. */
+    const __m128i x = _mm_loadu_si128((const __m128i*)t);
+    const __m128i lower = _mm_or_si128(x, _mm_set1_epi8(0x20));
+    const __m128i digit = _mm_and_si128(_mm_cmpgt_epi8(x, _mm_set1_epi8('0' - 1)),
+                                        _mm_cmplt_epi8(x, _mm_set1_epi8('9' + 1)));
+    const __m128i letter = _mm_and_si128(_mm_cmpgt_epi8(lower, _mm_set1_epi8('a' - 1)),
+                                         _mm_cmplt_epi8(lower, _mm_set1_epi8('f' + 1)));
+    if (_mm_movemask_epi8(_mm_or_si128(digit, letter)) != 0xffff) {
+        return 0;
+    }
+    const __m128i values = _mm_add_epi8(_mm_and_si128(x, _mm_set1_epi8(15)),
+                                        _mm_and_si128(letter, _mm_set1_epi8(9)));
+    /* In each pair the first digit, in the low byte, is the high half. */
+    const __m128i pairs = _mm_and_si128(_mm_or_si128(_mm_slli_epi16(values, 4), _mm_srli_epi16(values, 8)),
+                                        _mm_set1_epi16(0xff));
+    _mm_storel_epi64((__m128i*)bytes, _mm_packus_epi16(pairs, pairs));
+    return 1;
+}
+#endif
+
 neura_status neura_k_encoding_hex_decode(neura_text text, neura_out_bytes* out, neura_i64* error_offset) {
     const uint8_t* t = text.data;
     uint64_t count = text.len;
     uint64_t i = 0;
     /* Whole words of digits while they are valid and fit; the loops below
      * find the first error, a lone digit, and the rest. */
+#if defined(__SSE2__)
+    while (count - i >= 16 && out->cap - i / 2 >= 8 && hex_values_of_16(t + i, out->data + i / 2)) {
+        i += 16;
+    }
+#endif
     for (uint32_t four; count - i >= 8 && out->cap - i / 2 >= 4 && hex_values_of(t + i, &four); i += 8) {
         store_u32(out->data + i / 2, four);
     }

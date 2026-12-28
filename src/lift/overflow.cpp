@@ -8,6 +8,8 @@
 #include <limits>
 #include <numeric>
 #include <optional>
+#include <span>
+#include <utility>
 
 namespace neura::lift {
 namespace {
@@ -79,30 +81,130 @@ std::optional<Interval> scale(std::int64_t k, const Interval& interval) {
     return Interval{std::min(a, b), std::max(a, b)};
 }
 
-class Analysis {
+// Entries kept by a key of words: an open-addressing table of the indices of
+// entries, whose keys lie end to end. An entry keeps its index until clear().
+template <typename Value>
+class Memo {
 public:
-    Analysis(const nvr::Graph& graph, OverflowProof& proof, std::uint64_t* budget = nullptr,
-             const ProofAdvice* advice = nullptr, AdviceUse use = AdviceUse::none, bool refine = true)
-        : graph_(graph), proof_(proof), budget_(budget), advice_(advice), decisive_(use == AdviceUse::decisive) {
-        const auto wires = std::size_t{graph.input_lanes} + graph.nodes.size();
-        if (proof_.group_of.size() != wires) proof_.group_of.assign(wires, nvr::absent);
-        // Step pairs and grouped sums do not use the case-analysis buffers.
-        if (!refine) return;
-        values_.assign(wires, 0);
-        cone_marks_.assign(wires, 0);
-        start_marks_.assign(wires, 0);
-        cone_position_.assign(wires, -1);
-        variable_of_.assign(wires, -1);
-        visited_.assign(wires, 0);
-        free_index_.assign(wires, -1);
-        needed_position_.assign(wires, -1);
-        last_use_wire_.assign(wires, -1);
-        top_key_wire_.assign(wires, -1);
-        last_edge_wire_.assign(wires, -1);
-        other_index_.assign(wires, -1);
+    using Key = std::vector<std::int64_t>;
+    static constexpr auto none = std::numeric_limits<std::uint32_t>::max();
+
+    static std::uint64_t hash_of(const Key& key) {
+        std::uint64_t hash = 0x9e3779b97f4a7c15ULL;
+        for (const auto value : key) {
+            hash = (hash ^ static_cast<std::uint64_t>(value)) * 0xff51afd7ed558ccdULL;
+            hash ^= hash >> 32;
+        }
+        return hash;
     }
 
-    const nvr::Node& node(std::uint32_t wire) const { return graph_.nodes[wire - graph_.input_lanes]; }
+    // The index of the entry with `key` (and its hash), or none.
+    std::uint32_t find(const Key& key, std::uint64_t hash) const {
+        if (slots_.empty()) return none;
+        const auto mask = slots_.size() - 1;
+        for (auto slot = static_cast<std::size_t>(hash) & mask;; slot = (slot + 1) & mask) {
+            if (slots_[slot] == none) return none;
+            const auto& entry = entries_[slots_[slot]];
+            if (entry.hash == hash && entry.length == key.size() &&
+                std::equal(key.begin(), key.end(), keys_.begin() + static_cast<std::ptrdiff_t>(entry.offset))) {
+                return slots_[slot];
+            }
+        }
+    }
+
+    // Adds an entry for a key find() does not have and returns its index.
+    std::uint32_t add(const Key& key, std::uint64_t hash, Value value) {
+        const auto index = static_cast<std::uint32_t>(entries_.size());
+        entries_.push_back({hash, keys_.size(), key.size(), std::move(value)});
+        keys_.insert(keys_.end(), key.begin(), key.end());
+        if (2 * entries_.size() > slots_.size()) {
+            slots_.assign(std::max<std::size_t>(64, 2 * slots_.size()), none);
+            for (std::uint32_t i = 0; i < entries_.size(); ++i) place(i);
+        } else {
+            place(index);
+        }
+        return index;
+    }
+
+    Value& operator[](std::uint32_t index) { return entries_[index].value; }
+    std::size_t words() const { return keys_.size(); }
+    void clear() {
+        entries_.clear();
+        keys_.clear();
+        slots_.assign(slots_.size(), none);
+    }
+
+private:
+    struct Entry {
+        std::uint64_t hash;
+        std::size_t offset;
+        std::size_t length;
+        Value value;
+    };
+    void place(std::uint32_t index) {
+        const auto mask = slots_.size() - 1;
+        auto slot = static_cast<std::size_t>(entries_[index].hash) & mask;
+        while (slots_[slot] != none) slot = (slot + 1) & mask;
+        slots_[slot] = index;
+    }
+
+    std::vector<Entry> entries_;
+    std::vector<std::int64_t> keys_;
+    std::vector<std::uint32_t> slots_;
+};
+
+// One analysis at a time of any number of graphs: start() begins the next,
+// which finds the buffers allocated and what earlier ones enumerated.
+class Analysis {
+public:
+    void limit(std::size_t enumerated_words, std::size_t carried_words) {
+        max_enumerated_words_ = enumerated_words;
+        max_carried_words_ = carried_words;
+    }
+    std::size_t kept_words() const { return memo_.words() + round_memo_.words(); }
+
+    void start(const nvr::Graph& graph, OverflowProof& proof, std::uint64_t* budget = nullptr,
+               const ProofAdvice* advice = nullptr, AdviceUse use = AdviceUse::none, bool refine = true) {
+        graph_ = &graph;
+        proof_ = &proof;
+        budget_ = budget;
+        decisive_ = use == AdviceUse::decisive;
+        exhausted_ = false;
+        wires_ = std::size_t{graph.input_lanes} + graph.nodes.size();
+        if (proof_->group_of.size() != wires_) proof_->group_of.assign(wires_, nvr::absent);
+        advised_ = false;
+        // Step pairs and grouped sums do not use the case-analysis buffers.
+        if (!refine) return;
+        set_advice(advice);
+        // Every buffer is clear between the calls that use it, so a graph
+        // with no more wires than an earlier one needs nothing here.
+        if (values_.size() < wires_) {
+            values_.resize(wires_, 0);
+            marks_.resize(wires_, 0);
+            cone_marks_.resize(wires_, 0);
+            start_marks_.resize(wires_, 0);
+            cone_position_.resize(wires_, -1);
+            variable_of_.resize(wires_, -1);
+            visited_.resize(wires_, 0);
+            free_index_.resize(wires_, -1);
+            needed_position_.resize(wires_, -1);
+            last_use_wire_.resize(wires_, -1);
+            top_key_wire_.resize(wires_, -1);
+            last_edge_wire_.resize(wires_, -1);
+            other_index_.resize(wires_, -1);
+        }
+        // What this analysis has enumerated itself starts empty: only that
+        // costs the caller's work nothing to find again (enumerate()).
+        kept_words_ = 0;
+        if (++analysis_ == 0 || memo_.words() + round_memo_.words() > max_carried_words_) {
+            memo_.clear();
+            round_memo_.clear();
+            rounds_enumerations_.clear();
+            analysis_ = 1;
+        }
+    }
+
+    const nvr::Node& node(std::uint32_t wire) const { return graph_->nodes[wire - graph_->input_lanes]; }
 
     // The wires the advice names as bounding the gadget instances of
     // `wires`: the instance's input signals, where a signal of one wire is
@@ -113,124 +215,41 @@ public:
     // or names too many wires. The cut is only where range() starts; it
     // decides nothing by itself.
     // The returned cut lives until the next advice_cut() on this analysis.
-    const std::vector<std::uint32_t>* advice_cut(std::initializer_list<std::uint32_t> wires) {
-        if (!advice_) return nullptr;
-        const auto& advice = *advice_;
-        const auto count = static_cast<std::uint32_t>(values_.size());
-        const auto inputs = graph_.input_lanes;
-        if (advice.instance.size() != graph_.nodes.size()) return nullptr;
-        auto& cut = advice_cut_;
-        cut.clear();
-        const auto instance_of = [&](std::uint32_t wire) -> std::uint32_t {
-            if (wire < inputs || wire >= count) return nvr::absent;
-            const auto i = advice.instance[wire - inputs];
-            return i < advice.inputs.size() ? i : nvr::absent;
-        };
-        bool valid = true;
-        // Each instance adds its inputs once.
-        auto& seen = advice_seen_;
-        seen.clear();
-        const auto add = [&](auto&& self, std::uint32_t instance, int depth) -> void {
-            if (std::find(seen.begin(), seen.end(), instance) != seen.end()) return;
-            seen.push_back(instance);
-            if (seen.size() > advice_instances) {
-                valid = false;
-                return;
-            }
-            for (const auto& signal : advice.inputs[instance]) {
-                // A signal whose wires are exactly an established group is
-                // one variable of range() already.
-                const auto g =
-                    signal.empty() || signal.front() >= count ? nvr::absent : proof_.group_of[signal.front()];
-                const bool group = g != nvr::absent && proof_.groups[g].members.size() == signal.size() &&
-                                   std::all_of(signal.begin(), signal.end(), [&](std::uint32_t wire) {
-                                       return wire < count && proof_.group_of[wire] == g;
-                                   });
-                for (const auto wire : signal) {
-                    if (wire >= count) {
-                        valid = false;
-                        return;
-                    }
-                    const auto inner = instance_of(wire);
-                    if (signal.size() == 1 || group || inner == nvr::absent || depth >= advice_depth) {
-                        if (std::find(cut.begin(), cut.end(), wire) == cut.end()) cut.push_back(wire);
-                    } else {
-                        self(self, inner, depth + 1);
-                    }
-                    if (!valid || cut.size() > advice_wires) {
-                        valid = false;
-                        return;
-                    }
-                }
-            }
-        };
-        for (const auto wire : wires) {
-            const auto instance = instance_of(wire);
-            if (instance == nvr::absent) return nullptr;
-            add(add, instance, 0);
-            if (!valid) return nullptr;
+    const std::vector<std::uint32_t>* advice_cut(std::uint32_t a, std::uint32_t b = nvr::absent) {
+        if (!advised_) return nullptr;
+        const auto first = instance_of(a);
+        const auto second = b == nvr::absent ? first : instance_of(b);
+        if (first == nvr::absent || second == nvr::absent) return nullptr;
+        // The cut depends on the instances and the groups alone, and the
+        // neurons of one instance mostly follow each other.
+        if (first != second || first != cut_instance_ || proof_->groups.size() != cut_groups_) {
+            cut_instance_ = first == second ? first : nvr::absent;
+            cut_groups_ = proof_->groups.size();
+            advice_cut_.clear();
+            advice_seen_.clear();
+            cut_valid_ = add_instance(first, 0) && add_instance(second, 0);
+            std::sort(advice_cut_.begin(), advice_cut_.end());
         }
-        std::sort(cut.begin(), cut.end());
-        cut.erase(std::unique(cut.begin(), cut.end()), cut.end());
-        return &cut;
+        return cut_valid_ ? &advice_cut_ : nullptr;
     }
 
     // Whether the advice names different gadget instances for wires a and
     // b: the halves of a selection come from one instance, so a pair from
     // two is not tried as a group. Without advice for both, they are tried.
     bool apart(std::uint32_t a, std::uint32_t b) const {
-        if (!advice_ || !decisive_) return false;
-        const auto& advice = *advice_;
-        const auto inputs = graph_.input_lanes;
-        if (advice.instance.size() != graph_.nodes.size() || a < inputs || b < inputs) return false;
-        const auto x = advice.instance[a - inputs];
-        const auto y = advice.instance[b - inputs];
+        const auto inputs = graph_->input_lanes;
+        if (!advised_ || !decisive_ || a < inputs || b < inputs) return false;
+        const auto x = instance_[a - inputs];
+        const auto y = instance_[b - inputs];
         return x != nvr::absent && y != nvr::absent && x != y;
     }
 
     // The range of the virtual sum `sum` of wires a and b from the cut the
     // advice names for both, or nothing without one.
     std::optional<Interval> pair_range(const nvr::Node& sum, std::uint32_t a, std::uint32_t b) {
-        const auto cut = advice_cut({a, b});
+        const auto cut = advice_cut(a, b);
         if (!cut) return std::nullopt;
         return range(sum, advice_budget, decisive_ ? 1 : advice_rounds, cut);
-    }
-
-    // The kept result for key_ (with its hash), if any.
-    const std::optional<Interval>* memo_find(std::uint64_t hash) const {
-        if (memo_.empty()) return nullptr;
-        const auto mask = memo_.size() - 1;
-        for (auto slot = static_cast<std::size_t>(hash) & mask;; slot = (slot + 1) & mask) {
-            const auto& entry = memo_[slot];
-            if (entry.length == std::numeric_limits<std::uint32_t>::max()) return nullptr;
-            if (entry.hash == hash && entry.length == key_.size() &&
-                std::equal(key_.begin(), key_.end(), memo_keys_.begin() + entry.offset)) {
-                return &entry.result;
-            }
-        }
-    }
-
-    // Keeps `result` for key_, while the kept keys fit max_enumerated_words.
-    void memo_keep(std::uint64_t hash, std::optional<Interval> result) {
-        if (memo_keys_.size() + key_.size() > max_enumerated_words) return;
-        if (2 * (memo_count_ + 1) > memo_.size()) {
-            std::vector<MemoEntry> grown(std::max<std::size_t>(64, 2 * memo_.size()));
-            const auto mask = grown.size() - 1;
-            for (const auto& entry : memo_) {
-                if (entry.length == std::numeric_limits<std::uint32_t>::max()) continue;
-                auto slot = static_cast<std::size_t>(entry.hash) & mask;
-                while (grown[slot].length != std::numeric_limits<std::uint32_t>::max()) slot = (slot + 1) & mask;
-                grown[slot] = entry;
-            }
-            memo_ = std::move(grown);
-        }
-        const auto mask = memo_.size() - 1;
-        auto slot = static_cast<std::size_t>(hash) & mask;
-        while (memo_[slot].length != std::numeric_limits<std::uint32_t>::max()) slot = (slot + 1) & mask;
-        memo_[slot] = {hash, static_cast<std::uint32_t>(memo_keys_.size()), static_cast<std::uint32_t>(key_.size()),
-                       result};
-        memo_keys_.insert(memo_keys_.end(), key_.begin(), key_.end());
-        ++memo_count_;
     }
 
     // Whether the advice's cuts stand without the search (prove_no_overflow).
@@ -245,50 +264,45 @@ public:
     // library's threshold gadget (at_least) has this form; carries and
     // multiplier digits are such differences.
     void find_step_pairs() {
-        const auto inputs = graph_.input_lanes;
-        // Index existing edge lists instead of copying each one into a tree.
-        // The last source usually distinguishes adjacent gadgets. Compare
-        // every source and weight on ties, then retain ascending wire order.
-        struct Entry {
-            std::uint32_t last;
-            std::uint32_t wire;
+        const auto inputs = graph_->input_lanes;
+        // The ReLU nodes with one edge list form a run, linked in graph
+        // order; a table finds each node's run by the hash of its edges and
+        // compares the whole list. A node looks for its partner among the
+        // earlier nodes of its run, first to last.
+        const auto count = static_cast<std::uint32_t>(graph_->nodes.size());
+        std::size_t capacity = 16;
+        while (capacity < 2 * graph_->nodes.size()) capacity *= 2;
+        struct Run {
+            std::uint32_t tag = 0;
+            std::uint32_t first = nvr::absent;
+            std::uint32_t last = nvr::absent;
         };
-        std::vector<Entry> order;
-        order.reserve(graph_.nodes.size());
-        for (std::uint32_t n = 0; n < graph_.nodes.size(); ++n) {
-            const auto& current = graph_.nodes[n];
-            if (current.activation == nvr::Activation::Relu && !current.edges.empty()) {
-                order.push_back({current.edges.back().source, inputs + n});
+        std::vector<Run> runs(capacity);
+        std::vector<std::uint32_t> next(count, nvr::absent);
+        for (std::uint32_t n = 0; n < count; ++n) {
+            const auto& current = graph_->nodes[n];
+            if (current.activation != nvr::Activation::Relu || current.edges.empty()) continue;
+            std::uint64_t hash = current.edges.size();
+            for (const auto& edge : current.edges) {
+                hash = (hash ^ edge.source ^ static_cast<std::uint64_t>(edge.weight) << 32) * 0xff51afd7ed558ccdULL;
+                hash ^= hash >> 32;
             }
-        }
-        if (order.size() < 2) return;
-        std::sort(order.begin(), order.end(), [&](Entry a, Entry b) {
-            if (a.last != b.last) return a.last < b.last;
-            const auto& x = node(a.wire).edges;
-            const auto& y = node(b.wire).edges;
-            if (x.size() != y.size()) return x.size() < y.size();
-            for (std::size_t i = 0; i < x.size(); ++i) {
-                if (x[i].source != y[i].source) return x[i].source < y[i].source;
-                if (x[i].weight != y[i].weight) return x[i].weight < y[i].weight;
+            const auto tag = static_cast<std::uint32_t>(hash >> 32);
+            auto slot = static_cast<std::size_t>(hash) & (capacity - 1);
+            while (runs[slot].first != nvr::absent &&
+                   (runs[slot].tag != tag || graph_->nodes[runs[slot].first].edges != current.edges)) {
+                slot = (slot + 1) & (capacity - 1);
             }
-            return a.wire < b.wire;
-        });
-        // Start each search at its run of identical edge lists. Visit the
-        // readers in graph order so ambiguous pairs and group IDs are
-        // identical to an online first-match search.
-        std::vector<std::uint32_t> first(graph_.nodes.size(), nvr::absent);
-        for (std::uint32_t i = 0, run = 0; i < order.size(); ++i) {
-            if (i && node(order[i].wire).edges != node(order[i - 1].wire).edges) run = i;
-            if (i != run) first[order[i].wire - inputs] = run;
-        }
-        for (std::uint32_t n = 0; n < first.size(); ++n) {
-            if (first[n] == nvr::absent) continue;
+            auto& run = runs[slot];
+            if (run.first == nvr::absent) {
+                run = {tag, n, n};
+                continue;
+            }
             const auto wire = inputs + n;
-            const auto& current = graph_.nodes[n];
-            for (auto i = first[n]; order[i].wire != wire; ++i) {
-                const auto other = order[i].wire;
-                if (proof_.group_of[other] != nvr::absent) continue;
-                const auto other_bias = node(other).bias;
+            for (auto earlier = run.first; earlier != nvr::absent; earlier = next[earlier]) {
+                const auto other = inputs + earlier;
+                if (proof_->group_of[other] != nvr::absent) continue;
+                const auto other_bias = graph_->nodes[earlier].bias;
                 std::uint32_t upper = nvr::absent;
                 std::uint32_t lower = nvr::absent;
                 if (current.bias != std::numeric_limits<std::int64_t>::max() && other_bias == current.bias + 1) {
@@ -299,17 +313,19 @@ public:
                     lower = other;
                 }
                 if (upper != nvr::absent) {
-                    add_group({{upper, 1}, {lower, -1}}, {0, 1});
+                    add_group({{{upper, 1}, {lower, -1}}}, {0, 1});
                     break;
                 }
             }
+            next[run.last] = n;
+            run.last = n;
         }
     }
 
-    void add_group(std::vector<std::pair<std::uint32_t, std::int64_t>> members, Interval range) {
-        const auto id = static_cast<std::uint32_t>(proof_.groups.size());
-        for (const auto& member : members) proof_.group_of[member.first] = id;
-        proof_.groups.push_back({std::move(members), range});
+    void add_group(const WireGroup::Members& members, Interval range) {
+        const auto id = static_cast<std::uint32_t>(proof_->groups.size());
+        for (const auto& member : members) proof_->group_of[member.first] = id;
+        proof_->groups.push_back({members, range});
     }
 
     // The factor k with which `reader` reads every member of group `g` as k *
@@ -318,32 +334,30 @@ public:
     // from each member: a member read twice is not, whatever the number of
     // edges.
     std::optional<std::int64_t> factor(const nvr::Node& reader, std::uint32_t g) const {
-        const auto& members = proof_.groups[g].members;
-        if (members.size() > 64) return std::nullopt;
-        std::optional<std::int64_t> k;
-        // The members read so far, by index.
-        std::uint64_t found = 0;
+        const auto& members = proof_->groups[g].members;
+        std::int64_t k = 0;
+        // The members read so far, by bit.
+        unsigned found = 0;
         for (const auto& edge : reader.edges) {
-            if (proof_.group_of[edge.source] != g) continue;
-            const auto it = std::find_if(members.begin(), members.end(),
-                                         [&](const auto& m) { return m.first == edge.source; });
-            if (it == members.end()) return std::nullopt;
-            const auto bit = std::uint64_t{1} << static_cast<std::size_t>(it - members.begin());
-            if ((found & bit) != 0) return std::nullopt;
-            found |= bit;
-            const auto coefficient = it->second;
+            if (proof_->group_of[edge.source] != g) continue;
+            const auto m = edge.source == members[0].first ? 0U : 1U;
+            if (edge.source != members[m].first || (found & 1U << m) != 0) return std::nullopt;
+            const auto coefficient = members[m].second;
             // weight / coefficient is undefined for a zero coefficient and
             // overflows for INT64_MIN / -1, whose ratio 2^63 is no factor.
-            if (coefficient == 0 || (coefficient == -1 && edge.weight == std::numeric_limits<std::int64_t>::min()) ||
-                edge.weight % coefficient != 0) {
+            if (coefficient == 0 || (coefficient == -1 && edge.weight == std::numeric_limits<std::int64_t>::min())) {
                 return std::nullopt;
             }
-            const auto ratio = edge.weight / coefficient;
-            if (k && *k != ratio) return std::nullopt;
+            // Nearly every coefficient is 1 or -1, which divides anything.
+            const auto ratio = coefficient == 1    ? edge.weight
+                               : coefficient == -1 ? -edge.weight
+                                                   : edge.weight / coefficient;
+            if (ratio * coefficient != edge.weight || (found != 0 && k != ratio)) return std::nullopt;
+            found |= 1U << m;
             k = ratio;
         }
         if (found == 0) return std::int64_t{0};
-        if (static_cast<std::size_t>(std::popcount(found)) != members.size()) return std::nullopt;
+        if (found != 3U) return std::nullopt;
         return k;
     }
 
@@ -354,17 +368,17 @@ public:
         auto& done = done_;
         done.clear();
         for (const auto& edge : reader.edges) {
-            const auto g = proof_.group_of[edge.source];
+            const auto g = proof_->group_of[edge.source];
             std::optional<Interval> term;
             if (g != nvr::absent) {
                 if (std::find(done.begin(), done.end(), g) != done.end()) continue;
                 if (const auto k = factor(reader, g)) {
                     done.push_back(g);
-                    term = scale(*k, proof_.groups[g].range);
+                    term = scale(*k, proof_->groups[g].range);
                     if (!term) return std::nullopt;
                 }
             }
-            if (!term) term = scale(edge.weight, proof_.wires[edge.source]);
+            if (!term) term = scale(edge.weight, proof_->wires[edge.source]);
             if (!term || !add_fits(lo, term->lo, lo) || !add_fits(hi, term->hi, hi)) return std::nullopt;
         }
         return Interval{lo, hi};
@@ -401,7 +415,7 @@ public:
                                   const std::vector<std::uint32_t>* start = nullptr) {
         // Every caller passes a budget of at most 2^14: at most 2^22.
         work_ = budget * 256;
-        const auto inputs = graph_.input_lanes;
+        const auto inputs = graph_->input_lanes;
         // Wire marks, reset on return: 1 cut, 2 computed. Every computed
         // wire is reachable from `top` through computed wires (the cut only
         // moves down), so the cone below is the computed wires, which
@@ -462,8 +476,6 @@ public:
         std::optional<Interval> best;
         auto& variables = range_.variables;
         auto& groups = range_.groups;
-        auto& depends = range_.depends;
-        auto& term_variables = range_.term_variables;
         for (int round = 0; round < rounds; ++round) {
             // The cut in ascending order, without the wires expanded since.
             std::erase_if(cut, [&](std::uint32_t wire) { return mark[wire] != 1; });
@@ -494,16 +506,16 @@ public:
             std::optional<std::uint32_t> too_wide;
             for (const auto wire : cut) {
                 if (variable_of_[wire] >= 0) continue;
-                const auto g = proof_.group_of[wire];
-                if (g != nvr::absent && group_slot_[g] == 1 && few_values(proof_.groups[g].range)) {
-                    const auto& group = proof_.groups[g];
+                const auto g = proof_->group_of[wire];
+                if (g != nvr::absent && group_slot_[g] == 1 && few_values(proof_->groups[g].range)) {
+                    const auto& group = proof_->groups[g];
                     for (const auto& member : group.members) {
                         variable_of_[member.first] = static_cast<std::int32_t>(variables.size());
                     }
                     variables.push_back({group.members.front().first, g, group.range.lo, group.range.hi});
                     continue;
                 }
-                const auto& interval = proof_.wires[wire];
+                const auto& interval = proof_->wires[wire];
                 if (!few_values(interval)) {
                     too_wide = wire;
                     break;
@@ -518,46 +530,8 @@ public:
                 expand(*too_wide);
                 continue;
             }
-            // The variables each cone node depends on, as a bit set per
-            // node; the cone is in stored order, so a node's sources come
-            // before it.
-            const auto words = (variables.size() + 63) / 64;
-            depends.assign(cone.size() * words, 0);
-            for (std::size_t i = 0; i < cone.size(); ++i) {
-                cone_position_[cone[i]] = static_cast<std::int32_t>(i);
-                auto* found = depends.data() + i * words;
-                for (const auto& edge : node(cone[i]).edges) {
-                    if (const auto v = variable_of_[edge.source]; v >= 0) {
-                        found[static_cast<std::size_t>(v) / 64] |= std::uint64_t{1} << (v % 64);
-                    } else {
-                        const auto* d = depends.data() + static_cast<std::size_t>(cone_position_[edge.source]) * words;
-                        for (std::size_t w = 0; w < words; ++w) found[w] |= d[w];
-                    }
-                }
-            }
-            term_variables.resize(top.edges.size());
-            for (std::size_t k = 0; k < top.edges.size(); ++k) {
-                auto& list = term_variables[k];
-                list.clear();
-                const auto source = top.edges[k].source;
-                if (const auto v = variable_of_[source]; v >= 0) {
-                    list.push_back(static_cast<std::size_t>(v));
-                    continue;
-                }
-                const auto* d = depends.data() + static_cast<std::size_t>(cone_position_[source]) * words;
-                for (std::size_t w = 0; w < words; ++w) {
-                    for (auto bits = d[w]; bits != 0; bits &= bits - 1) {
-                        list.push_back(w * 64 + static_cast<std::size_t>(std::countr_zero(bits)));
-                    }
-                }
-            }
+            const auto sum = round_sum(top, budget);
             for (const auto wire : cut) variable_of_[wire] = -1;
-            auto& all_terms = range_.all_terms;
-            all_terms.resize(top.edges.size());
-            for (std::size_t k = 0; k < all_terms.size(); ++k) all_terms[k] = k;
-            auto& fixed = range_.fixed;
-            fixed.assign(variables.size(), 0);
-            const auto sum = sum_range(top, all_terms, term_variables, variables, fixed, budget, 0);
             std::int64_t lo = top.bias;
             std::int64_t hi = top.bias;
             if (!sum || !checked_add(lo, sum->lo, lo) || !checked_add(hi, sum->hi, hi)) return best;
@@ -572,7 +546,7 @@ public:
                                               [&](const Variable& v) { return v.wire >= inputs; });
             if (deepest == variables.rend()) return best;
             if (deepest->group != nvr::absent) {
-                for (const auto& member : proof_.groups[deepest->group].members) expand(member.first);
+                for (const auto& member : proof_->groups[deepest->group].members) expand(member.first);
             } else {
                 expand(deepest->wire);
             }
@@ -612,13 +586,11 @@ public:
     std::optional<Interval> exact_range(const nvr::Node& top, std::size_t max_states, int rounds) {
         // Every caller passes at most 2^12 states: at most 2^24.
         work_ = static_cast<std::uint64_t>(max_states) * 4096;
-        const auto inputs = graph_.input_lanes;
+        const auto inputs = graph_->input_lanes;
         // Wire marks, reset on return: 1 cut, 2 computed. Every computed
         // wire is reachable from `top` through computed wires (the cut only
         // moves down), so the cone is the computed wires.
         auto& mark = marks_;
-        if (mark.size() != values_.size()) mark.assign(values_.size(), 0);
-        if (variable_of_.size() != values_.size()) variable_of_.assign(values_.size(), -1);
         std::vector<std::uint32_t> touched;
         struct Reset {
             std::vector<std::uint8_t>& mark;
@@ -662,7 +634,7 @@ public:
             // `top` and every cone node reading them in proportion.
             groups.clear();
             for (const auto wire : cut) {
-                const auto g = proof_.group_of[wire];
+                const auto g = proof_->group_of[wire];
                 if (g != nvr::absent) groups.push_back(g);
             }
             std::sort(groups.begin(), groups.end());
@@ -672,7 +644,7 @@ public:
                 return static_cast<std::size_t>(std::lower_bound(groups.begin(), groups.end(), g) - groups.begin());
             };
             for (std::size_t i = 0; i < groups.size(); ++i) {
-                const auto& members = proof_.groups[groups[i]].members;
+                const auto& members = proof_->groups[groups[i]].members;
                 if (members.front().second != 1 ||
                     !std::all_of(members.begin(), members.end(), [&](const auto& m) { return mark[m.first] == 1; }) ||
                     !factor(top, groups[i])) {
@@ -682,7 +654,7 @@ public:
             for (const auto wire : cone) {
                 const auto& reader = node(wire);
                 for (const auto& edge : reader.edges) {
-                    const auto g = proof_.group_of[edge.source];
+                    const auto g = proof_->group_of[edge.source];
                     if (g == nvr::absent || mark[edge.source] != 1) continue;
                     const auto i = group_index(g);
                     if (i < groups.size() && groups[i] == g && group_ok[i] && !factor(reader, g)) group_ok[i] = 0;
@@ -692,11 +664,11 @@ public:
             bool usable = true;
             for (const auto wire : cut) {
                 if (variable_of_[wire] >= 0) continue;
-                const auto g = proof_.group_of[wire];
+                const auto g = proof_->group_of[wire];
                 if (g != nvr::absent) {
                     const auto i = group_index(g);
-                    if (group_ok[i] && few_values(proof_.groups[g].range)) {
-                        const auto& group = proof_.groups[g];
+                    if (group_ok[i] && few_values(proof_->groups[g].range)) {
+                        const auto& group = proof_->groups[g];
                         for (const auto& member : group.members) {
                             variable_of_[member.first] = static_cast<std::int32_t>(variables.size());
                         }
@@ -704,7 +676,7 @@ public:
                         continue;
                     }
                 }
-                const auto& interval = proof_.wires[wire];
+                const auto& interval = proof_->wires[wire];
                 if (!few_values(interval)) {
                     usable = false;
                     break;
@@ -757,6 +729,59 @@ public:
     }
 
 private:
+    // Reads the advice's lists end to end: as they are when it states them
+    // so, else from a copy.
+    void set_advice(const ProofAdvice* advice) {
+        cut_instance_ = nvr::absent;
+        advised_ = advice && advice->instance.size() == graph_->nodes.size();
+        if (!advised_) return;
+        instance_ = advice->instance;
+        if (advice->inputs.empty()) {
+            lists_ = &advice->lists;
+        } else {
+            copied_lists_ = backend::GadgetLists(advice->inputs);
+            lists_ = &copied_lists_;
+        }
+    }
+
+    // The gadget instance the advice names for a neuron, or nvr::absent.
+    std::uint32_t instance_of(std::uint32_t wire) const {
+        if (wire < graph_->input_lanes || wire >= wires_) return nvr::absent;
+        const auto i = instance_[wire - graph_->input_lanes];
+        return i < lists_->instances() ? i : nvr::absent;
+    }
+
+    // Adds an instance's inputs to advice_cut_, once; false when the advice
+    // gives no cut.
+    bool add_instance(std::uint32_t instance, int depth) {
+        if (std::find(advice_seen_.begin(), advice_seen_.end(), instance) != advice_seen_.end()) return true;
+        advice_seen_.push_back(instance);
+        if (advice_seen_.size() > advice_instances) return false;
+        for (auto s = lists_->first_signal(instance); s < lists_->first_signal(instance + 1); ++s) {
+            const auto signal = lists_->signal(s);
+            // A signal whose wires are exactly an established group is
+            // one variable of range() already.
+            const auto g = signal.empty() || signal.front() >= wires_ ? nvr::absent : proof_->group_of[signal.front()];
+            const bool group = g != nvr::absent && proof_->groups[g].members.size() == signal.size() &&
+                               std::all_of(signal.begin(), signal.end(), [&](std::uint32_t wire) {
+                                   return wire < wires_ && proof_->group_of[wire] == g;
+                               });
+            for (const auto wire : signal) {
+                if (wire >= wires_) return false;
+                const auto inner = instance_of(wire);
+                if (signal.size() == 1 || group || inner == nvr::absent || depth >= advice_depth) {
+                    if (std::find(advice_cut_.begin(), advice_cut_.end(), wire) == advice_cut_.end()) {
+                        advice_cut_.push_back(wire);
+                    }
+                } else if (!add_instance(inner, depth + 1)) {
+                    return false;
+                }
+                if (advice_cut_.size() > advice_wires) return false;
+            }
+        }
+        return true;
+    }
+
     // range() and exact_range() make a variable only of an interval that
     // few_values() accepts, so lo <= hi and values() is 1 to 256: every loop
     // over its values runs at most 256 times, stepping by one from lo and
@@ -1146,14 +1171,14 @@ private:
     // cut, so only the cone's edges from cut wires need checking.
     void whole_groups(const nvr::Node& top, const std::vector<std::uint32_t>& cut,
                       const std::vector<std::uint32_t>& cone, std::vector<std::uint32_t>& groups) {
-        if (group_slot_.size() < proof_.groups.size()) group_slot_.resize(proof_.groups.size(), -1);
+        if (group_slot_.size() < proof_->groups.size()) group_slot_.resize(proof_->groups.size(), -1);
         const auto& mark = cone_marks_;
         groups.clear();
         for (const auto wire : cut) {
-            const auto g = proof_.group_of[wire];
+            const auto g = proof_->group_of[wire];
             if (g == nvr::absent || group_slot_[g] != -1) continue;
             groups.push_back(g);
-            const auto& members = proof_.groups[g].members;
+            const auto& members = proof_->groups[g].members;
             const bool whole =
                 members.front().second == 1 &&
                 std::all_of(members.begin(), members.end(), [&](const auto& m) { return mark[m.first] == 1; }) &&
@@ -1163,7 +1188,7 @@ private:
         for (const auto wire : cone) {
             const auto& reader = node(wire);
             for (const auto& edge : reader.edges) {
-                const auto g = proof_.group_of[edge.source];
+                const auto g = proof_->group_of[edge.source];
                 if (g == nvr::absent || mark[edge.source] != 1 || group_slot_[g] != 1) continue;
                 if (!factor(reader, g)) group_slot_[g] = 0;
             }
@@ -1173,7 +1198,7 @@ private:
     void assign(const Variable& variable, std::int64_t value) {
         values_[variable.wire] = value;
         if (variable.group != nvr::absent) {
-            for (const auto& member : proof_.groups[variable.group].members) {
+            for (const auto& member : proof_->groups[variable.group].members) {
                 if (member.first != variable.wire) values_[member.first] = 0;
             }
         }
@@ -1413,14 +1438,51 @@ private:
             key.push_back(values_[wire]);
             other_index_[wire] = -1;
         }
-        const auto hash = KeyHash{}(key);
-        if (const auto found = memo_find(hash)) {
-            if (work_ < assignments * per_assignment) return std::nullopt;
-            work_ -= assignments * per_assignment;
-            return *found;
+        const auto hash = memo_.hash_of(key);
+        const auto kept = memo_.find(key, hash);
+        if (kept != memo_.none) {
+            auto& entry = memo_[kept];
+            if (entry.analysis == analysis_) {
+                if (work_ < assignments * per_assignment) {
+                    unkept_ = true;
+                    return std::nullopt;
+                }
+                work_ -= assignments * per_assignment;
+                note_enumeration(kept);
+                return entry.range;
+            }
+            // Another analysis made it. This one finds what it would find
+            // and pays what that would cost, or, when it cannot pay that,
+            // makes the enumeration as far as it can.
+            if (work_ >= entry.work && (!budget_ || *budget_ >= entry.units)) {
+                work_ -= entry.work;
+                if (budget_) *budget_ -= entry.units;
+                if (own(entry, key.size())) {
+                    note_enumeration(kept);
+                } else {
+                    unkept_ = true;
+                }
+                return entry.range;
+            }
         }
+        const auto work_before = work_;
+        std::uint64_t spent = 0;
         const auto keep = [&](std::optional<Interval> result) {
-            memo_keep(hash, result);
+            // Without room for the key the analysis pays for this one each
+            // time, so the table would only grow.
+            if (kept_words_ + key.size() > max_enumerated_words_) {
+                unkept_ = true;
+                return result;
+            }
+            const auto index = kept != memo_.none
+                                   ? kept
+                                   : memo_.add(key, hash, {result, work_before - work_, spent, 0, 0,
+                                                           static_cast<std::uint32_t>(key.size())});
+            if (own(memo_[index], key.size())) {
+                note_enumeration(index);
+            } else {
+                unkept_ = true;
+            }
             return result;
         };
         // For each variable i, the nodes (by position) that depend on a
@@ -1451,13 +1513,18 @@ private:
         std::int64_t hi = std::numeric_limits<std::int64_t>::min();
         const std::vector<std::uint32_t>* evaluate = &all_;
         for (std::uint64_t count = 0; count < assignments; ++count) {
-            if (work_ < per_assignment) return std::nullopt;
+            if (work_ < per_assignment) {
+                unkept_ = true;
+                return std::nullopt;
+            }
             work_ -= per_assignment;
             const auto units = static_cast<std::uint64_t>(evaluate->size()) + 1;
+            spent += units;
             if (budget_) {
                 if (*budget_ < units) {
                     *budget_ = 0;
                     exhausted_ = true;
+                    unkept_ = true;
                     return std::nullopt;
                 }
                 *budget_ -= units;
@@ -1499,6 +1566,204 @@ private:
         return keep(Interval{lo, hi});
     }
 
+    // The range of `top`'s weighted terms over every assignment of one
+    // round's variables (range(), whose cone and variables are ready).
+    //
+    // Results are kept by a key that states the round with the wires
+    // renamed: the variables' ranges, then each cone node and `top`'s terms,
+    // where a source is named by its position in the cone, by its variable,
+    // or as a group member that is 0. The cone and the variables are in
+    // stored order, and what follows reads nothing else and wires only by
+    // these names, so two rounds with equal keys go through the same steps
+    // to the same result. A result found again charges work_ what finding it
+    // charged. It charges nothing to budget_, as it would not without this
+    // table: every enumeration of the first round was kept (memo_), or the
+    // round is not.
+    std::optional<Interval> round_sum(const nvr::Node& top, std::uint64_t budget) {
+        const auto& cone = range_.cone;
+        const auto& variables = range_.variables;
+        for (std::size_t i = 0; i < cone.size(); ++i) cone_position_[cone[i]] = static_cast<std::int32_t>(i);
+        auto& key = round_key_;
+        key.clear();
+        key.push_back(static_cast<std::int64_t>(budget));
+        key.push_back(static_cast<std::int64_t>(variables.size()));
+        key.push_back(static_cast<std::int64_t>(cone.size()));
+        for (const auto& variable : variables) {
+            key.push_back(variable.lo);
+            key.push_back(variable.hi);
+        }
+        // An edge is one word when its weight fits 32 bits, and otherwise
+        // the name with a weight no other such word has, and the weight.
+        const auto add_edges = [&](const auto& edges) {
+            key.push_back(static_cast<std::int64_t>(edges.size()));
+            for (const auto& edge : edges) {
+                // The variables, then the cone, then by variable the group
+                // members that are 0: fewer than 2^31, as wires are.
+                std::uint64_t name = 0;
+                if (const auto v = variable_of_[edge.source]; v < 0) {
+                    name = variables.size() + static_cast<std::size_t>(cone_position_[edge.source]);
+                } else if (variables[static_cast<std::size_t>(v)].wire == edge.source) {
+                    name = static_cast<std::size_t>(v);
+                } else {
+                    // Which variable it belongs to decides the grouping.
+                    name = variables.size() + cone.size() + static_cast<std::size_t>(v);
+                }
+                constexpr auto wide = std::numeric_limits<std::int32_t>::min();
+                if (edge.weight > wide && edge.weight <= std::numeric_limits<std::int32_t>::max()) {
+                    key.push_back(static_cast<std::int64_t>(
+                        name << 32 | static_cast<std::uint32_t>(static_cast<std::int32_t>(edge.weight))));
+                } else {
+                    key.push_back(static_cast<std::int64_t>(name << 32 | static_cast<std::uint32_t>(wide)));
+                    key.push_back(edge.weight);
+                }
+            }
+        };
+        for (const auto wire : cone) {
+            const auto& n = node(wire);
+            key.push_back(n.activation == nvr::Activation::Relu ? 1 : 0);
+            key.push_back(n.bias);
+            add_edges(n.edges);
+        }
+        add_edges(top.edges);
+        const auto hash = round_memo_.hash_of(key);
+        const auto kept = round_memo_.find(key, hash);
+        if (kept != round_memo_.none) {
+            auto& round = round_memo_[kept];
+            if (round.analysis == analysis_) {
+                if (work_ < round.work) return std::nullopt;
+                work_ -= round.work;
+                return round.sum;
+            }
+            // Another analysis made the round: this one pays for each
+            // enumeration it has not made itself, or, when it cannot, makes
+            // the round as far as it can.
+            if (work_ >= round.work && pay_round(round)) {
+                work_ -= round.work;
+                round.analysis = analysis_;
+                return round.sum;
+            }
+        }
+        unkept_ = false;
+        ++round_;
+        const auto first = rounds_enumerations_.size();
+        const auto before = work_;
+        const auto sum = first_round_sum(top, budget);
+        // A sum left unfinished by an overflow is not kept: how far it got
+        // depends on what the analysis had enumerated.
+        if (unkept_ || !sum || kept != round_memo_.none || round_memo_.words() + key.size() > max_enumerated_words_) {
+            if (kept != round_memo_.none && !unkept_) round_memo_[kept].analysis = analysis_;
+            rounds_enumerations_.resize(first);
+            return sum;
+        }
+        round_memo_.add(key, hash, {sum, before - work_, first, rounds_enumerations_.size(), analysis_});
+        return sum;
+    }
+
+    // An enumeration the analysis has made, or paid for, costs its caller
+    // nothing to find again, while those keys fit max_enumerated_words_.
+    // Whether this one now is.
+    struct Enumeration {
+        std::optional<Interval> range;
+        // What making it charges work_ and budget_.
+        std::uint64_t work = 0;
+        std::uint64_t units = 0;
+        // The last analysis that made or paid for it, and the last round
+        // that used it.
+        std::uint32_t analysis = 0;
+        std::uint64_t round = 0;
+        std::uint32_t words = 0;
+    };
+    bool own(Enumeration& entry, std::size_t words) {
+        if (entry.analysis == analysis_) return true;
+        if (kept_words_ + words > max_enumerated_words_) return false;
+        kept_words_ += words;
+        entry.analysis = analysis_;
+        return true;
+    }
+
+    // Lists an enumeration as one the current round used, once.
+    void note_enumeration(std::uint32_t index) {
+        auto& entry = memo_[index];
+        if (entry.round == round_) return;
+        entry.round = round_;
+        rounds_enumerations_.push_back(index);
+    }
+
+    struct Round {
+        std::optional<Interval> sum;
+        std::uint64_t work = 0;
+        // Its enumerations in rounds_enumerations_.
+        std::size_t first = 0;
+        std::size_t last = 0;
+        std::uint32_t analysis = 0;
+    };
+    // Pays for the round's enumerations that this analysis has not made;
+    // false, with nothing paid, when the caller's work or the room for their
+    // keys does not suffice.
+    bool pay_round(const Round& round) {
+        std::uint64_t units = 0;
+        std::size_t words = 0;
+        for (auto i = round.first; i < round.last; ++i) {
+            const auto& entry = memo_[rounds_enumerations_[i]];
+            if (entry.analysis == analysis_) continue;
+            units += entry.units;
+            words += entry.words;
+        }
+        if ((budget_ && *budget_ < units) || kept_words_ + words > max_enumerated_words_) return false;
+        if (budget_) *budget_ -= units;
+        for (auto i = round.first; i < round.last; ++i) {
+            auto& entry = memo_[rounds_enumerations_[i]];
+            own(entry, entry.words);
+        }
+        return true;
+    }
+
+    std::optional<Interval> first_round_sum(const nvr::Node& top, std::uint64_t budget) {
+        const auto& cone = range_.cone;
+        // The variables each cone node depends on, as a bit set per
+        // node; the cone is in stored order, so a node's sources come
+        // before it.
+        const auto& variables = range_.variables;
+        auto& depends = range_.depends;
+        auto& term_variables = range_.term_variables;
+        const auto words = (variables.size() + 63) / 64;
+        depends.assign(cone.size() * words, 0);
+        for (std::size_t i = 0; i < cone.size(); ++i) {
+            cone_position_[cone[i]] = static_cast<std::int32_t>(i);
+            auto* found = depends.data() + i * words;
+            for (const auto& edge : node(cone[i]).edges) {
+                if (const auto v = variable_of_[edge.source]; v >= 0) {
+                    found[static_cast<std::size_t>(v) / 64] |= std::uint64_t{1} << (v % 64);
+                } else {
+                    const auto* d = depends.data() + static_cast<std::size_t>(cone_position_[edge.source]) * words;
+                    for (std::size_t w = 0; w < words; ++w) found[w] |= d[w];
+                }
+            }
+        }
+        term_variables.resize(top.edges.size());
+        for (std::size_t k = 0; k < top.edges.size(); ++k) {
+            auto& list = term_variables[k];
+            list.clear();
+            const auto source = top.edges[k].source;
+            if (const auto v = variable_of_[source]; v >= 0) {
+                list.push_back(static_cast<std::size_t>(v));
+                continue;
+            }
+            const auto* d = depends.data() + static_cast<std::size_t>(cone_position_[source]) * words;
+            for (std::size_t w = 0; w < words; ++w) {
+                for (auto bits = d[w]; bits != 0; bits &= bits - 1) {
+                    list.push_back(w * 64 + static_cast<std::size_t>(std::countr_zero(bits)));
+                }
+            }
+        }
+        auto& all_terms = range_.all_terms;
+        all_terms.resize(top.edges.size());
+        for (std::size_t k = 0; k < all_terms.size(); ++k) all_terms[k] = k;
+        auto& fixed = range_.fixed;
+        fixed.assign(variables.size(), 0);
+        return sum_range(top, all_terms, term_variables, variables, fixed, budget, 0);
+    }
+
     // sum_range's buffers for one depth of conditioning; `parent` is all
     // `none` between calls, `reads` all 0.
     struct SumScratch {
@@ -1516,16 +1781,6 @@ private:
         std::uint32_t begin;
         std::uint32_t end;
     };
-    struct KeyHash {
-        std::size_t operator()(const std::vector<std::int64_t>& key) const {
-            std::uint64_t hash = 0x9e3779b97f4a7c15ULL;
-            for (const auto value : key) {
-                hash = (hash ^ static_cast<std::uint64_t>(value)) * 0xff51afd7ed558ccdULL;
-                hash ^= hash >> 32;
-            }
-            return static_cast<std::size_t>(hash);
-        }
-    };
     // The most wires range() computes from a given start.
     static constexpr std::size_t start_cone = 4096;
     // How deep advice_cut() follows signals of several wires, and the most
@@ -1533,13 +1788,16 @@ private:
     static constexpr int advice_depth = 8;
     static constexpr std::size_t advice_wires = 64;
     static constexpr std::size_t advice_instances = 64;
+    // The most key words of enumerations one analysis finds again for
+    // nothing, and the most key words kept for the next analysis.
+    std::size_t max_enumerated_words_ = std::size_t{1} << 21;
+    std::size_t max_carried_words_ = std::size_t{1} << 19;
     // The deepest conditioning of sum_range.
     static constexpr int max_depth = 8;
-    // The most key words memo_keys_ holds; beyond it, results are not kept.
-    static constexpr std::size_t max_enumerated_words = std::size_t{1} << 21;
 
-    const nvr::Graph& graph_;
-    OverflowProof& proof_;
+    const nvr::Graph* graph_ = nullptr;
+    OverflowProof* proof_ = nullptr;
+    std::size_t wires_ = 0;
     std::vector<std::int64_t> values_;
     // exact_range's wire marks and variables, all clear between calls.
     std::vector<std::uint8_t> marks_;
@@ -1582,17 +1840,20 @@ private:
     // grouped_sum's groups read whole so far.
     mutable std::vector<std::uint32_t> done_;
     std::vector<std::uint32_t> others_;
-    // The kept results of enumerate(): an open-addressing table of entries
-    // whose keys lie in memo_keys_. An entry with `length` none is empty.
-    struct MemoEntry {
-        std::uint64_t hash = 0;
-        std::uint32_t offset = 0;
-        std::uint32_t length = std::numeric_limits<std::uint32_t>::max();
-        std::optional<Interval> result;
-    };
-    std::vector<MemoEntry> memo_;
-    std::vector<std::int64_t> memo_keys_;
-    std::size_t memo_count_ = 0;
+    // The kept results of enumerate() and of round_sum(), of every analysis
+    // since they were last cleared, with the enumerations each round used.
+    Memo<Enumeration> memo_;
+    Memo<Round> round_memo_;
+    std::vector<std::uint32_t> rounds_enumerations_;
+    std::vector<std::int64_t> round_key_;
+    // The current analysis and round, and the key words of the enumerations
+    // the analysis has made or paid for.
+    std::uint32_t analysis_ = 0;
+    std::uint64_t round_ = 0;
+    std::size_t kept_words_ = 0;
+    // Whether, since last cleared, an enumeration ran out of work or its
+    // result could not be kept.
+    bool unkept_ = false;
     // eliminate()'s per-key tables, by wire and by variable, all clear
     // (-1) between calls, and its state buffers.
     std::vector<std::int64_t> last_use_wire_;
@@ -1612,7 +1873,16 @@ private:
     std::vector<std::uint32_t> table_;
     std::uint64_t work_ = 0;
     std::uint64_t* budget_ = nullptr;
-    const ProofAdvice* advice_ = nullptr;
+    // The advice: whether there is any for this graph, each neuron's
+    // instance, and each instance's inputs.
+    bool advised_ = false;
+    std::span<const std::uint32_t> instance_;
+    const backend::GadgetLists* lists_ = nullptr;
+    backend::GadgetLists copied_lists_;
+    // The one instance and the number of groups advice_cut_ was made for.
+    std::uint32_t cut_instance_ = nvr::absent;
+    std::size_t cut_groups_ = 0;
+    bool cut_valid_ = false;
     bool decisive_ = false;
     bool exhausted_ = false;
 };
@@ -1688,9 +1958,19 @@ bool one_hot_bit(const nvr::Graph& graph, const OverflowProof& proof, std::uint3
 
 } // namespace
 
+struct OverflowScratch::State {
+    Analysis analysis;
+};
+OverflowScratch::OverflowScratch() : state_(std::make_unique<State>()) {}
+OverflowScratch::OverflowScratch(std::size_t enumerated_words, std::size_t carried_words) : OverflowScratch() {
+    state_->analysis.limit(enumerated_words, carried_words);
+}
+OverflowScratch::~OverflowScratch() = default;
+std::size_t OverflowScratch::kept_words() const { return state_->analysis.kept_words(); }
+
 OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint64_t* work,
                                 const OverflowProof* resume, const ProofAdvice* advice, AdviceUse use,
-                                const std::chrono::steady_clock::time_point* yield_at) {
+                                const std::chrono::steady_clock::time_point* yield_at, OverflowScratch* scratch) {
     const bool exact = refine;
     OverflowProof proof;
     // A refined analysis that ran out of work kept every node it settled:
@@ -1716,7 +1996,10 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
         proof.group_of = resume->group_of;
         first = resume->node;
     }
-    Analysis analysis(graph, proof, work, refine ? advice : nullptr, use, refine);
+    std::optional<OverflowScratch> own;
+    if (!scratch) scratch = &own.emplace();
+    auto& analysis = scratch->state().analysis;
+    analysis.start(graph, proof, work, refine ? advice : nullptr, use, refine);
     if (!resuming) analysis.find_step_pairs();
     auto& wires = proof.wires;
     wires.reserve(std::size_t{graph.input_lanes} + graph.nodes.size());
@@ -1768,7 +2051,7 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
             if (!(range && within_bits(*range))) range = analysis.range(sum, 256, 4);
             if (exact && !(range && within_bits(*range))) range = analysis.exact_range(sum, 256, 3);
             if (range && within_bits(*range)) {
-                analysis.add_group({{a, 1}, {b, 1}}, *range);
+                analysis.add_group({{{a, 1}, {b, 1}}}, *range);
             }
         }
         // The halves need not be adjacent (a conversion's selections read
@@ -1804,7 +2087,7 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
                 if (!(range && within_bits(*range))) range = analysis.range(sum, 256, 4);
                 if (!(range && within_bits(*range))) range = analysis.exact_range(sum, 256, 3);
                 if (range && within_bits(*range)) {
-                    analysis.add_group({{a, 1}, {b, 1}}, *range);
+                    analysis.add_group({{{a, 1}, {b, 1}}}, *range);
                     grouped = analysis.grouped_sum(node);
                     is_settled = settled();
                 }
@@ -1832,7 +2115,7 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
             // inputs, which the search narrows only where those inputs are
             // correlated; a decisive analysis lets it stand.
             bool advised = false;
-            if (const auto cut = analysis.advice_cut({static_cast<std::uint32_t>(graph.input_lanes + n)})) {
+            if (const auto cut = analysis.advice_cut(static_cast<std::uint32_t>(graph.input_lanes + n))) {
                 const auto rounds = analysis.decisive() ? 1 : advice_rounds;
                 if (const auto range = analysis.range(node, advice_budget, rounds, cut)) {
                     wires.back().lo = std::max(wires.back().lo, range->lo);
@@ -1871,7 +2154,8 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
 }
 
 bool lanes_are_bits(const OverflowProof& proof, const nvr::Graph& graph, std::span<const std::uint32_t> lanes,
-                    BitEvidence* evidence, bool use_cases, std::uint64_t* work, const ProofAdvice* advice) {
+                    BitEvidence* evidence, bool use_cases, std::uint64_t* work, const ProofAdvice* advice,
+                    OverflowScratch* scratch) {
     // `proof` must be a safe proof of this graph: the graph meets
     // prove_no_overflow's precondition and the proof has an interval and a
     // group entry per wire.
@@ -1881,7 +2165,8 @@ bool lanes_are_bits(const OverflowProof& proof, const nvr::Graph& graph, std::sp
         return false;
     }
     OverflowProof copy;
-    std::optional<Analysis> cases;
+    std::optional<OverflowScratch> own;
+    Analysis* cases = nullptr;
     for (const auto lane : lanes) {
         if (lane >= graph.outputs.size() || graph.outputs[lane] >= proof.wires.size()) {
             return false;
@@ -1898,10 +2183,12 @@ bool lanes_are_bits(const OverflowProof& proof, const nvr::Graph& graph, std::sp
         if (use_cases && wire >= graph.input_lanes) {
             if (!cases) {
                 copy = proof;
-                cases.emplace(graph, copy, work, advice);
+                if (!scratch) scratch = &own.emplace();
+                cases = &scratch->state().analysis;
+                cases->start(graph, copy, work, advice);
             }
             const auto& top = graph.nodes[wire - graph.input_lanes];
-            if (const auto cut = cases->advice_cut({wire})) {
+            if (const auto cut = cases->advice_cut(wire)) {
                 const auto range = cases->range(top, std::uint64_t{1} << 14, advice_rounds, cut);
                 if (cases->exhausted()) return false;
                 if (range && within_bits(*range)) {

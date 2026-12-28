@@ -19,6 +19,11 @@
 // next turn. And a turn takes one branch, at its end, where it took a branch
 // and a jump.
 //
+// What the code motion moved in front of the loop then stands before the first
+// test. In a loop that may end at once, a search, the pure values of P that only
+// the loop reads move on, between E and B: an entry that ends at its first test
+// does not pay for them.
+//
 // It runs after the passes that look for a Budget at a loop's head
 // (head_state): the code motion, the guards and the counted loops.
 //
@@ -569,18 +574,114 @@ private:
 
 } // namespace
 
+namespace {
+
+bool sinkable(const Inst& in) { return hoistable_pure(in) && !nearly_free(in); }
+
+bool has_sinkable(const Function& f, std::uint32_t block) {
+    return std::ranges::any_of(f.blocks[block].insts, [&](std::uint32_t id) { return sinkable(f.insts[id]); });
+}
+
+// Moves the pure values of an inverted loop's preheader that only the loop
+// reads behind the first test, into a new block between E and B: an entry
+// that ends at that test does not compute them. Only E enters the inverted
+// loop. A block that this function made for a loop within is not in
+// `loop.in_body`: what it reads stays, which costs time and is right.
+bool sink_entry_values(Function& f, const Loop& loop, std::uint32_t preheader, std::uint32_t entry_copy) {
+    // The values something outside the loop reads.
+    std::vector<std::uint8_t> read(f.insts.size(), 0);
+    const auto mark = [&](std::uint32_t v) { read[v] = 1; };
+    for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+        for (const auto id : f.blocks[b].insts) {
+            const auto& in = f.insts[id];
+            if (in.op == Op::Phi) {
+                // Read at the end of the predecessor.
+                for (std::uint32_t k = 0; k < in.count; ++k) {
+                    const auto p = f.blocks[b].preds[k];
+                    if (!loop.in_body[p] && !(p == entry_copy && loop.in_body[b])) mark(f.extras[in.extra + k]);
+                }
+                continue;
+            }
+            // The preheader's own ops are asked below, from its end.
+            if (loop.in_body[b] || (b == preheader && sinkable(in))) continue;
+            for_each_operand(f, in, mark);
+            for_each_state_value(f, in.state, mark);
+            if (in.guard != none) mark(in.guard);
+        }
+    }
+    std::vector<std::uint32_t> stay;
+    std::vector<std::uint32_t> go;
+    auto& insts = f.blocks[preheader].insts;
+    for (std::size_t k = insts.size(); k-- > 0;) {
+        const auto& in = f.insts[insts[k]];
+        if (sinkable(in) && !read[insts[k]]) {
+            go.push_back(insts[k]);
+            continue;
+        }
+        stay.push_back(insts[k]);
+        if (sinkable(in)) for_each_operand(f, in, mark);
+    }
+    if (go.empty()) return false;
+    insts.assign(stay.rbegin(), stay.rend());
+
+    const auto made = static_cast<std::uint32_t>(f.blocks.size());
+    auto& from = f.blocks[entry_copy];
+    const auto to = loop.in_body[from.succs[0]] ? from.succs[0] : from.succs[1];
+    Block block;
+    block.origin_block = f.blocks[to].origin_block;
+    block.origin_function = f.blocks[to].origin_function;
+    block.loop_depth = from.loop_depth;
+    block.cold = f.blocks[to].cold;
+    block.succs = {to};
+    block.preds = {entry_copy};
+    std::replace(from.succs.begin(), from.succs.end(), to, made);
+    std::replace(f.blocks[to].preds.begin(), f.blocks[to].preds.end(), entry_copy, made);
+    Inst jump;
+    jump.op = Op::Jump;
+    jump.origin_block = block.origin_block;
+    jump.origin_function = block.origin_function;
+    block.insts.assign(go.rbegin(), go.rend());
+    block.insts.push_back(static_cast<std::uint32_t>(f.insts.size()));
+    f.insts.push_back(jump);
+    f.blocks.push_back(std::move(block));
+    return true;
+}
+
+} // namespace
+
 bool invert_loops(Function& f, Counts& counts) {
     auto loops = find_loops(f, Cfg(f));
     if (loops.empty()) return false;
     const auto single = single_definitions(f);
     bool any = false;
     Inversion inversion(f, single);
+    struct Inverted {
+        std::size_t loop;
+        std::uint32_t preheader;
+        std::uint32_t entry_copy;
+    };
+    std::vector<Inverted> inverted;
+    // Only a loop that may end at once is worth a block of its own for these
+    // values. Asked now: an inversion changes the exits.
+    std::vector<std::uint8_t> sinks(loops.size(), 0);
+    {
+        std::optional<Places> places;
+        for (std::size_t k = 0; k < loops.size(); ++k) {
+            const auto& loop = loops[k];
+            for (const auto p : f.blocks[loop.header].preds) {
+                if (loop.in_body[p] || !f.blocks[p].preheader || !has_sinkable(f, p)) continue;
+                if (!places) places.emplace(f);
+                sinks[k] = !ends_at_a_bound(f, loop, *places);
+            }
+        }
+    }
     // The innermost first. An inversion adds blocks and moves no other loop's
     // header: the loops around it have the new blocks too.
     for (std::size_t k = 0; k < loops.size(); ++k) {
         const auto h = loops[k].header;
         if (!inversion.run(loops[k])) continue;
         ++counts["loop.inverted"];
+        if (sinks[k]) inverted.push_back({k, inversion.preheader, inversion.entry_copy});
         any = true;
         for (std::size_t other = k + 1; other < loops.size(); ++other) {
             auto& loop = loops[other];
@@ -595,6 +696,10 @@ bool invert_loops(Function& f, Counts& counts) {
     }
     // Once for all of them: a function can have many loops.
     inversion.repair();
+    for (const auto& [k, preheader, entry_copy] : inverted) {
+        loops[k].in_body.resize(f.blocks.size(), 0);
+        if (sink_entry_values(f, loops[k], preheader, entry_copy)) ++counts["loop.sunk"];
+    }
     return any;
 }
 

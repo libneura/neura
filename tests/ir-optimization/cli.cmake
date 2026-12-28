@@ -92,6 +92,9 @@ function(check_both_modes label)
     # Inlining appends a local to the caller for each inlined parameter and
     # local; every other symbol keeps its number and listing.
     string(REGEX REPLACE "\n  %[0-9]+ local \"[$]inline[.][^\n]*" "" optimized_symbols "${optimized_symbols}")
+    # format-fields appends a function `$fields` and its parameters.
+    string(REGEX REPLACE "\n  %[0-9]+ (function \"[$]fields\"|parameter \"[$]field[0-9]+\")[^\n]*" ""
+           optimized_symbols "${optimized_symbols}")
     if(unoptimized MATCHES "reference_place" AND optimized MATCHES "reference_place")
         message(FATAL_ERROR "${label}: the executable IR still has a provisional reference binding")
     endif()
@@ -302,6 +305,41 @@ compare_builds("${programs}/inlining.nra" - "a1b2-c3" "zz9,x" "0123456789abc")
 # fit and that overflow.
 compare_builds("${programs}/fields.nra" - "a,b" "a,b,c,d")
 compare_builds("${programs}/traps.nra" a "a,b" "a,b,c" "a,b,c,d,e,f" "a,b,c,d,e,f,g" "a,b,c,d,e,f,g,h")
+# Constant format patterns: each argument selects one case.
+compare_builds("${programs}/formatting.nra" - order absent dropped later many widths place trap first invalid
+               missing precise character)
+compare_builds("${programs}/formatting-tasks.nra" -)
+compare_builds("${programs}/formatting-output.nra" plain fields results alone invalid trap)
+# Output that cannot be written traps in both builds, at the same place.
+if(EXISTS /dev/full)
+    set(stem "${TEST_DIR}/run-programs-formatting-output")
+    foreach(build IN ITEMS "" "-unoptimized")
+        execute_process(COMMAND "${NEURA}" run "${stem}${build}.nvr" -- alone
+            RESULT_VARIABLE full_status OUTPUT_FILE /dev/full ERROR_VARIABLE full_stderr)
+        # A function's number belongs to its image.
+        string(REGEX REPLACE "^.*(trap: .*) in function [0-9]+ block [0-9]+( at [^\n]*).*$" "\\1\\2" full_trap "${full_stderr}")
+        set(full_result${build} "${full_status} ${full_trap}")
+    endforeach()
+    if(NOT "${full_result}" STREQUAL "${full_result-unoptimized}" OR NOT "${full_result}" MATCHES "console write failed at std/")
+        message(FATAL_ERROR "The builds differ when output cannot be written:\n${full_result}\n${full_result-unoptimized}")
+    endif()
+endif()
+compare_builds("${programs}/formatting-cells.nra" - a)
+compare_builds("${programs}/formatting-heap.nra" to-same to-unsigned-alone to-signed to-unsigned to-narrow to-wider nul nul-width nul-precision
+    nul-fill center-33,w center-1000,w right-128,w left-200,w text-center,w zeros,w narrow,w quoted clipped printed tried
+    changed parts)
+compare_builds("${programs}/formatting-shared.nra" - a)
+file(MAKE_DIRECTORY "${TEST_DIR}/patterns")
+foreach(part RANGE 5)
+    set(patterns "${TEST_DIR}/patterns/part${part}.nra")
+    execute_process(
+        COMMAND "${PYTHON}" "${SOURCE_DIR}/tests/ir-optimization/format-patterns.py" 1 120 ${part} 6
+        RESULT_VARIABLE status OUTPUT_FILE "${patterns}" ERROR_VARIABLE stderr)
+    if(NOT status EQUAL 0)
+        message(FATAL_ERROR "format-patterns.py failed: ${stderr}")
+    endif()
+    compare_builds("${patterns}" - ${part})
+endforeach()
 file(GLOB backend_programs "${SOURCE_DIR}/tests/backend/programs/*.nra")
 list(SORT backend_programs)
 foreach(source IN LISTS backend_programs)

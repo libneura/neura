@@ -1,0 +1,140 @@
+import Std.Core.Variadic as variadic;
+import Std.Core.Error as errors;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Random.Random as random;
+import ReferenceFormatting as reference;
+import Std.Test as test;
+
+// Console formatting against the code it replaced (support/): the same text,
+// or the same error at the same offset, and the same calls of to_string in
+// the same order, for whole, broken and random patterns over every kind of
+// argument.
+let FormattingOracle = module (
+    let calls = "";
+
+    let Named = class (
+        last name: string;
+
+        export let init = func(text: string) {
+            name = text;
+        };
+
+        export override let to_string = func -> string {
+            calls = calls + name + ";";
+            return name;
+        };
+    );
+
+    let show = func(outcome: result.Result<string>) -> string {
+        last text = match (outcome) {
+            result.Result.Ok(value) => "Ok(" + value + ")",
+            result.Result.Err(problem) => match (problem) {
+                errors.Error.Parse { kind: kind, offset: offset, message: message } =>
+                    "Err(" + kind.to_string() + " " + offset.to_string() + " " + message + ")",
+                _ => "another error",
+            },
+        };
+        last seen = calls;
+        calls = "";
+        return text + seen;
+    };
+
+    let agree = func(pattern: string, args: variadic.Argument[]) {
+        last expected = show(reference.try_vformat(pattern, args));
+        last actual = show(console.try_vformat(pattern, args));
+        test.assert_equal_string(pattern + " " + expected, pattern + " " + actual);
+    };
+
+    let float_values = func -> List<float64> => new([0.0, -0.0, 1.0, -1.5, 0.1, 249.75, -0.0005, 9.995, 99999.5, 1e15, 1e16,
+        -1.25e22, 5e-324, 1.7976931348623157e308, 123456.789, 1e-5, 1.0 / 0.0, -1.0 / 0.0, 0.0 / 0.0,
+        float64.from_bits(18444492273895866368)]);
+
+    let arguments = func -> List<variadic.Argument> {
+        last list: List<variadic.Argument> = new;
+        for (let text in ["", "a", "gamma", "héllo €uro 😀", "tab\t\"q\" \\ \u{1}\n", "exactly thirty-two bytes long 123",
+            "a text of more than thirty-two bytes, é, that takes the kernel"]) {
+            list.append(variadic.Argument.Text(text));
+        }
+        last signed: int64[] = [0, 1, -1, 7, 42, -12345, 65, 233, 8364, 55296, 57343, 1114111, 1114112,
+            9223372036854775807, -9223372036854775808];
+        for (let n in signed) {
+            list.append(variadic.Argument.Signed(n));
+        }
+        last unsigned: uint64[] = [0, 9, 10, 255, 128512, 18446744073709551615];
+        for (let n in unsigned) {
+            list.append(variadic.Argument.Unsigned(n));
+        }
+        for (let value in float_values()) {
+            list.append(variadic.Argument.Floating(value));
+            list.append(variadic.Argument.Floating32(value as float32));
+            list.append(variadic.Argument.Floating16(value as float16));
+            list.append(variadic.Argument.BFloating16(value as bfloat16));
+        }
+        list.append(variadic.Argument.Boolean(true));
+        list.append(variadic.Argument.Boolean(false));
+        list.append(variadic.Argument.Object(new Named("né")));
+        list.append(variadic.Argument.Object(new Named("a longer name")));
+        list.append(variadic.Argument.Object(nil));
+        return list;
+    };
+
+    // Every argument with every presentation under specifications that use
+    // each option, alone and together.
+    export let test_every_argument_and_presentation = func {
+        for (let argument in arguments()) {
+            let args: variadic.Argument[] = [argument];
+            for (let presentation in ["", "d", "b", "B", "o", "x", "X", "c", "s", "?", "f", "F", "e", "E", "g", "G", "a", "A",
+                "z"]) {
+                for (let options in ["", "12", "<12", ">12", "^13", "*^14", "é>9", "😀<8", "012", "<012", "+", "-", " ", "#",
+                    "+#030", ".0", ".3", "#.0", "+20.2", "0>10.1", ".101", "3", "0", "<90"]) {
+                    agree("[{:" + options + presentation + "}]", args);
+                }
+            }
+        }
+    };
+
+    // Pieces of patterns in any order: most are errors, and their kind,
+    // offset and message count as much as the text of the others.
+    let pieces = func -> List<string> => new(["{", "}", "{{", "}}", "{}", "{0}", "{1}", "{2}", "{9}", "{00}", "{:", "{1:", ":", "é",
+        "€>", "<", ">", "^", "*<", "+", "-", " ", "#", "0", "5", "12", "2147483647", "2147483648", ".", ".2", ".{}", "{0:{1}}",
+        "{:.{}}", "d", "x", "c", "s", "?", "f", "e", "g", "a", "z", "text", "\u{0}", "😀"]);
+
+    export let test_random_patterns = func {
+        last source = random.seeded(20261228);
+        last all = pieces();
+        last list = arguments();
+        for (let round = 0; round < 3000; round++) {
+            let pattern = "";
+            last count = 1 + source.next_int_below(9);
+            for (let i = 0; i < count; i++) {
+                pattern = pattern + all[source.next_int_below(all.length)];
+            }
+            let args: variadic.Argument[] = [list[source.next_int_below(list.length)],
+                variadic.Argument.Signed(source.next_int_below(12) as int64 - 1), list[source.next_int_below(list.length)]];
+            agree(pattern, args);
+        }
+    };
+
+    // Whole fields in a row with dynamic widths, where the fields before an
+    // error have called to_string already.
+    export let test_random_fields = func {
+        last source = random.seeded(5);
+        last list = arguments();
+        last automatic: List<string> = new(["{}", "{:>8}", "{:0>10}", "{:^+9}", "{:08}", "{:.2}", "{:9.2f}", "{:x}", "{:?}",
+            "|", "{{", "é"]);
+        last numbered: List<string> = new(["{0}", "{3:<{5}}", "{2:^{5}}", "{4:€>{5}.{5}}", "{1:0{5}}", "{6:.{5}f}", "{2}", "}}",
+            "😀"]);
+        for (let round = 0; round < 3000; round++) {
+            last specs = if (round % 2 == 0) automatic else numbered;
+            let pattern = "";
+            for (let i = 0; i < 5; i++) {
+                pattern = pattern + specs[source.next_int_below(specs.length)];
+            }
+            let args: variadic.Argument[] = [list[source.next_int_below(list.length)], list[source.next_int_below(list.length)],
+                variadic.Argument.Object(new Named("x")), list[source.next_int_below(list.length)],
+                variadic.Argument.Object(new Named("ünï")), variadic.Argument.Unsigned(6), list[source.next_int_below(list.length)]];
+            agree(pattern, args);
+        }
+    };
+);

@@ -60,6 +60,7 @@ trace::ScopedCall call_kind(Kind kind) {
     case Kind::Assign: return trace::ScopedCall::assign;
     case Kind::Permit: return trace::ScopedCall::permit;
     case Kind::Respond: return trace::ScopedCall::respond;
+    case Kind::Lookup: break;
     }
     invalid("unsupported scoped call");
 }
@@ -299,6 +300,7 @@ private:
                         "unrepresented scoped response intent");
                 value = routes_.respond(*event, args[0].bits, static_cast<std::uint32_t>(args[1].bits), args[2].bytes);
                 break;
+            case Kind::Lookup: break; // Not in this profile; refused below.
             }
             require(value && value->owner.task == event->task && value->sequence == event->request.sequence &&
                     value->owner.scope == vm_.scoped_host_request_scope(event->task, event->request.sequence),

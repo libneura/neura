@@ -22,11 +22,11 @@ LiftResult rejected(std::string why) {
 std::string prove_graph(const nvr::Graph& graph, std::uint64_t work, double* progress = nullptr,
                         std::shared_ptr<const OverflowProof>* partial = nullptr, const ProofAdvice* advice = nullptr,
                         const std::chrono::steady_clock::time_point* yield_at = nullptr,
-                        std::uint64_t* remaining = nullptr) {
+                        std::uint64_t* remaining = nullptr, OverflowScratch* scratch = nullptr) {
     std::vector<std::uint32_t> lanes(graph.outputs.size());
     std::iota(lanes.begin(), lanes.end(), 0U);
     if (!partial || !*partial) {
-        const auto quick = prove_no_overflow(graph, false);
+        const auto quick = prove_no_overflow(graph, false, nullptr, nullptr, nullptr, AdviceUse::none, nullptr, scratch);
         if (quick.safe && lanes_are_bits(quick, graph, lanes, nullptr, false)) return {};
     }
     // With advice, the analysis first lets the cuts it names stand
@@ -54,13 +54,13 @@ std::string prove_graph(const nvr::Graph& graph, std::uint64_t work, double* pro
         const auto* resume = earlier && earlier->advice_use == use ? earlier : nullptr;
         const auto* given = use == AdviceUse::none ? nullptr : advice;
         auto overflow =
-            resume && resume->safe ? *resume : prove_no_overflow(graph, true, &left, resume, given, use, yield_at);
+            resume && resume->safe ? *resume : prove_no_overflow(graph, true, &left, resume, given, use, yield_at, scratch);
         std::string failure;
         if (overflow.exhausted) {
             failure = exhausted_work;
         } else if (!overflow.safe) {
             failure = "overflow not excluded";
-        } else if (!lanes_are_bits(overflow, graph, lanes, nullptr, true, &left, given)) {
+        } else if (!lanes_are_bits(overflow, graph, lanes, nullptr, true, &left, given, scratch)) {
             failure = left == 0 ? exhausted_work : "an output lane not proven 0 or 1";
         }
         work -= before - left;
@@ -141,13 +141,20 @@ std::string GraphProofs::verdict(const nvr::Graph& graph, std::uint32_t index, s
     // once; they reach the same verdict, and the furthest partial analysis
     // is kept.
     std::shared_ptr<const OverflowProof> partial;
+    std::unique_ptr<OverflowScratch> scratch;
     {
         const std::lock_guard lock(mutex_);
         if (const auto it = verdicts_.find(index); it != verdicts_.end()) return it->second;
         if (const auto it = partials_.find(index); it != partials_.end()) partial = it->second;
+        if (!scratches_.empty()) {
+            scratch = std::move(scratches_.back());
+            scratches_.pop_back();
+        }
     }
-    auto verdict = prove_graph(graph, work, progress, &partial, advice);
+    if (!scratch) scratch = std::make_unique<OverflowScratch>();
+    auto verdict = prove_graph(graph, work, progress, &partial, advice, nullptr, nullptr, scratch.get());
     const std::lock_guard lock(mutex_);
+    scratches_.push_back(std::move(scratch));
     if (verdict == exhausted_work) {
         auto& kept = partials_[index];
         const auto reach = [](const OverflowProof& p) {

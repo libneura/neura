@@ -839,6 +839,92 @@ NEURA_TEST(heap, builders_create_what_they_hold) {
     check(heap.text(live(heap, heap.create(std::move(cleared)))).empty(), "an emptied text");
 }
 
+// A builder writes a large text into the block of its entry and a short one
+// beside the heap: around the change, both hold the same bytes and count the
+// same, and creating the large one copies nothing.
+NEURA_TEST(heap, a_built_text_of_every_size_is_its_elements) {
+    for (const std::size_t length : {std::size_t{0}, std::size_t{1}, std::size_t{2000}, std::size_t{2023},
+                                     std::size_t{2024}, std::size_t{2025}, std::size_t{2047}, std::size_t{2048},
+                                     std::size_t{2049}, std::size_t{70000}, std::size_t{5000000}}) {
+        const auto label = std::to_string(length) + " bytes: ";
+        std::string expected(length, 0);
+        for (std::size_t i = 0; i < length; ++i) expected[i] = static_cast<char>(i * 131 + (i >> 8));
+        for (const auto width : {ElementWidth::W1, ElementWidth::W8}) {
+            Heap heap;
+            std::vector<std::uint64_t> values(expected.size());
+            for (std::size_t i = 0; i < length; ++i) values[i] = static_cast<unsigned char>(expected[i]);
+            if (width == ElementWidth::W8 && length != 0) values[0] |= 0x100; // An element wider than a byte.
+            const auto source = heap.create_collection(EntryKind::List, 8, ElementWidth::W1, values);
+            auto text = Heap::Builder::text_of_elements(EntryKind::Bytes, 5, heap, heap.find(source));
+            check(text.bytes() == expected, label + "what the builder holds");
+            check_equal(text.size(), length, label + "its size");
+            check_equal(text.cells(), std::uint64_t{1} + length, label + "its cells");
+            // The source need not live until the text is made.
+            const auto old = live(heap, source);
+            while (heap.length(old) != 0) heap.remove(old, heap.length(old) - 1);
+            const auto* made = text.bytes().data();
+            const auto before = heap.text_counters();
+            const auto t = live(heap, heap.create(std::move(text)));
+            check(heap.kind(t) == EntryKind::Bytes && heap.type(t) == 5 && heap.text(t) == expected, label + "the entry");
+            check_equal(heap.cells(t), std::uint64_t{1} + length, label + "the entry's cells");
+            check_equal(heap.text_counters().allocations - before.allocations, std::uint64_t{1}, label + "texts made");
+            check_equal(heap.text_counters().bytes_copied - before.bytes_copied, std::uint64_t{length}, label + "bytes");
+            if (width == ElementWidth::W1 && length > 4096) check(heap.text(t).data() == made, label + "made in place");
+
+            auto cleared = Heap::Builder::text_of_elements(EntryKind::Text, 5, heap, t);
+            cleared.clear_bytes();
+            check(cleared.bytes().empty() && cleared.cells() == 1, label + "cleared");
+            check(heap.text(live(heap, heap.create(std::move(cleared)))).empty(), label + "an emptied text");
+            // One that never becomes an entry frees its block.
+            (void)Heap::Builder::text_of_elements(EntryKind::Text, 5, heap, t);
+        }
+    }
+}
+
+// A large text built in the block of its entry, with every allocation from
+// the block to the handle refused once: no half-made entry is in the heap,
+// nothing is counted for it, and the next one is made as before.
+NEURA_TEST(heap, a_refused_allocation_leaves_no_half_made_text) {
+    constexpr std::size_t length = 5000;
+    constexpr std::size_t texts = 1500; // The handles take new pages on the way.
+    bool after_first = false;
+    // Round 0 refuses nothing and makes what the thread keeps for its heaps.
+    for (std::size_t nth = 0; nth < 10000; ++nth) {
+        Heap heap;
+        const auto source = heap.create_filled(EntryKind::List, 8, ElementWidth::W1, length, 'x');
+        const auto from = heap.find(source);
+        const auto before = heap.text_counters();
+        std::size_t made = 0;
+        std::size_t refused = 0;
+        AllocationFault fault(nth);
+        for (std::size_t i = 0; i < texts; ++i) {
+            try {
+                heap.create(Heap::Builder::text_of_elements(EntryKind::Text, 5, heap, from));
+                ++made;
+            } catch (const std::bad_alloc&) {
+                ++refused;
+                if (made != 0) after_first = true;
+            }
+        }
+        const bool fired = fault.fired();
+        fault.disarm();
+        const auto label = "allocation " + std::to_string(nth) + ": ";
+        check_equal(refused, static_cast<std::size_t>(fired ? 1 : 0), label + "one refusal");
+        std::size_t found = 0;
+        heap.for_each([&](std::uint64_t, Heap::Ref item) {
+            ++found;
+            check(heap.length(item) == length && heap.cells(item) == 1 + length, label + "a whole entry");
+        });
+        check_equal(found, made + 1, label + "the heap has the texts it made and their source");
+        check_equal(heap.text_counters().allocations - before.allocations, std::uint64_t{made}, label + "texts counted");
+        check_equal(heap.text_counters().bytes_copied - before.bytes_copied, std::uint64_t{made * length},
+                    label + "bytes counted");
+        check(heap.check().empty(), label + "consistent: " + heap.check());
+        if (nth != 0 && !fired) break;
+    }
+    check(after_first, "an allocation after the first text was refused");
+}
+
 NEURA_TEST(heap, same_compares_everything_but_marks) {
     Heap a;
     Heap b;

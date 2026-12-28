@@ -1,0 +1,17 @@
+// Accepted: the loop's array and its second name live in the same pass, and
+// the scopes of the branch before the loop do not count as the loop's.
+const f = func(start: int) -> int {
+    let n = start;
+    if (n > 0) {
+        n += 1;
+    }
+    for (let i: int = 0; i < 3; i++) {
+        let b: int[] = [i];
+        let c = b;
+        if (i > 1) {
+            c = b;
+        }
+        n += c[0];
+    }
+    return n;
+};

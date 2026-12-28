@@ -58,6 +58,25 @@ std::vector<std::uint8_t> image_bytes_of(std::vector<std::uint8_t> bytes) {
     return bytes;
 }
 
+namespace {
+
+// An image file and where the image's bytes are in it: all of it, or those a
+// native executable contains.
+struct ImageFile {
+    explicit ImageFile(const fs::path& path) : file(neura::runner::read_image_file(path)) {
+        if (!has_image_magic(file) && neura::launcher::is_container(file)) contained = neura::launcher::read_container(file).image;
+    }
+    std::span<const std::uint8_t> bytes() const {
+        if (contained) return *contained;
+        return file;
+    }
+
+    neura::platform::PageBytes file;
+    std::optional<std::vector<std::uint8_t>> contained;
+};
+
+} // namespace
+
 neura::nvr::Image load_image_bytes(std::span<const std::uint8_t> bytes, const fs::path& path) {
     try {
         return neura::nvr::load(bytes);
@@ -69,9 +88,9 @@ neura::nvr::Image load_image_bytes(std::span<const std::uint8_t> bytes, const fs
 
 neura::nvr::Image load_image(const fs::path& path, std::size_t* byte_count) {
     try {
-        const auto bytes = image_bytes_of(read_file(path));
-        auto image = neura::nvr::load(bytes);
-        if (byte_count) *byte_count = bytes.size();
+        const ImageFile file(path);
+        auto image = neura::nvr::load(file.bytes());
+        if (byte_count) *byte_count = file.bytes().size();
         return image;
     } catch (const neura::nvr::LoadError& error) {
         throw std::runtime_error(neura::platform::utf8_path(path) + ": " + std::string(neura::nvr::describe(error.kind)) + ": " +
@@ -230,14 +249,14 @@ int run(const Options& options) {
     }
 #endif
     const auto& path = options.files.front();
-    std::vector<std::uint8_t> bytes;
+    std::optional<ImageFile> file;
     try {
-        bytes = image_bytes_of(read_file(path));
+        file.emplace(path);
     } catch (const neura::nvr::LoadError& error) {
         throw std::runtime_error(neura::platform::utf8_path(path) + ": " + std::string(neura::nvr::describe(error.kind)) + ": " +
                                  error.what());
     }
-    return run_image(options, bytes, path, started);
+    return run_image(options, file->bytes(), path, started);
 }
 
 int run_image(const Options& options, std::span<const std::uint8_t> bytes, const fs::path& path,

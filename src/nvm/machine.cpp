@@ -21,6 +21,7 @@
 #include "tier2.hpp"
 #include "released_handles.hpp"
 #include "tier3.hpp"
+#include "util/stack_bounds.hpp"
 #include "ui_layouts.hpp"
 
 #ifndef NEURA_WASM_RUNTIME
@@ -1776,6 +1777,7 @@ public:
         // and native code is enabled, else the IR interpreter.
         if (tier3_) {
             tier3_native_ = jit_ && tier_->machine_code();
+            tier3_run_ = tier_->next_run();
             std::string off;
             if (tier_->options().tier3 == TierOptions::Tier3::Native && !tier3_native_) {
                 off = !tier_->machine_code() ? tier_->machine_code_off() : "native code is off (--jit=off or NEURA_JIT=off)";
@@ -6771,6 +6773,7 @@ private:
         frames_.regions.clear();
 #ifndef NEURA_WASM_RUNTIME
         log_native_counts();
+        if (tier3_) tier3_run_ = tier_->next_run();
 #endif
         initialize_globals();
         region_serial_ = 0;
@@ -6798,6 +6801,10 @@ private:
         region_counts_ = {};
         native_counts_ = {};
         native_deopts_.clear();
+        // A server's state ends with none of its runs: the cache gets their
+        // counts here (NEURA_TIER_EXITS).
+        if (tier_ && !native_exits_.empty()) tier_->add_native_events({}, {}, native_exits_);
+        native_exits_.clear();
         region_exception_ = nullptr;
         tier3_context_.C = 0;
         tier3_context_.K = 0;
@@ -7440,8 +7447,12 @@ private:
     }
 
     // Every object reachable from a value given to another task must have a
-    // marked layout (docs/runtime/NVR.md, "Scheduler operations").
+    // marked layout (docs/runtime/NVR.md, "Scheduler operations"). The search
+    // ends at a reference whose static type proves that for all behind it.
     void check_transferred(std::vector<std::pair<std::uint64_t, std::uint32_t>> references) {
+        const bool cached = limits_.tier_cache && &limits_.tier_cache->image() == &image_;
+        if (!cached && !own_proven_transfers_) own_proven_transfers_ = nvr::proven_transfers(image_);
+        const auto& proven = cached ? limits_.tier_cache->proven_transfers() : *own_proven_transfers_;
         // The first object needs no set.
         std::uint64_t only = 0;
         std::unordered_set<std::uint64_t> visited;
@@ -7455,7 +7466,8 @@ private:
             references.pop_back();
             if (handle == 0 && type(expected).kind == nvr::TypeKind::Object) continue;
             const auto value = typed_entry(handle, expected);
-            if (heap_.kind(value) != EntryKind::Object || !first_visit(handle)) continue;
+            if (heap_.kind(value) != EntryKind::Object || proven[type(expected).reference] ||
+                !first_visit(handle)) continue;
             const auto& layouts = *image_.transferable_layouts;
             // ConstPointer can retain a Cell without giving its mutable
             // handle to another task. Validate the retained value word by
@@ -22400,9 +22412,9 @@ private:
             return heap_.version(typed_entry(args[0], types[0].type));
         case nvr::StateOp::ConstructText: {
             const auto source = typed_entry(args[0], types[0].type);
-            auto item = Heap::Builder::text(
-                type(exit.immediate).kind == nvr::TypeKind::Text ? EntryKind::Text : EntryKind::Bytes, exit.immediate);
-            item.append_elements(heap_, source);
+            auto item = Heap::Builder::text_of_elements(
+                type(exit.immediate).kind == nvr::TypeKind::Text ? EntryKind::Text : EntryKind::Bytes, exit.immediate,
+                heap_, source);
             if (item.kind() == EntryKind::Text && !nvr::valid_utf8(item.bytes())) {
                 fault(TrapKind::InvalidText);
             }
@@ -22461,7 +22473,7 @@ private:
                 auto text = Heap::Builder::text(EntryKind::Text, text_type);
                 valid = heap_.length(source) <= max_text_bytes;
                 if (valid) {
-                    text.append_elements(heap_, source);
+                    text = Heap::Builder::text_of_elements(EntryKind::Text, text_type, heap_, source);
                     valid = nvr::valid_utf8(text.bytes());
                     if (!valid) text.clear_bytes();
                 }
@@ -22587,6 +22599,8 @@ private:
 
     const nvr::Image& image_;
     std::optional<nvr::TypeSystem> own_types_;
+    // nvr::proven_transfers, once needed in a run without a tier cache.
+    std::optional<std::vector<char>> own_proven_transfers_;
     const nvr::TypeSystem& types_;
     // Whether any type is an aggregate (NVR 1.7), so that an image without
     // one pays nothing for the checks on its collections.
@@ -22906,7 +22920,12 @@ private:
     // Whether they run their machine code (else the IR interpreter), and
     // the values a deoptimization stub stores, by SSA value.
     bool tier3_native_ = false;
+    std::uint64_t tier3_run_ = 0;
     std::vector<std::uint64_t> tier3_values_;
+    // The native frames whose number is known, by address (tier3_native_count).
+    std::deque<tier3::CountedFrame> tier3_counted_;
+    // The frames of the run when the outermost activation began.
+    std::size_t tier3_chain_base_ = 0;
     // The native callee cells (tier3::CalleeCell), by function, sized when a
     // native activation starts (tier3_publish).
     std::vector<tier3::CalleeCell> tier3_cells_;
@@ -22927,6 +22946,7 @@ private:
     tier3::Context tier3_context_;
     NativeCounts native_counts_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> native_deopts_;
+    NativeExits native_exits_;
     // Native code (src/jit): whether regions run it, the context it reads
     // and writes, and an exception a helper caught, rethrown when the code
     // returns.
@@ -22990,6 +23010,7 @@ private:
     bool tier3_full_frames_ = true;
     // By function, made when an entry first asks (tier3_dead_slot).
     std::map<std::uint32_t, tier3::detail::FrameLiveness> tier3_liveness_;
+    std::map<std::uint32_t, std::set<std::uint32_t>> tier3_scheduler_slots_;
 #ifdef NEURA_TEST_FRAME_HOOKS
     bool frame_replay_ = false;
     unsigned frame_replay_reports_ = 0;

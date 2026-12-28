@@ -9,6 +9,7 @@
 #include "nvm/tier2.hpp"
 #include "nvm/heap.hpp"
 #include "nvm/tier3.hpp"
+#include "util/stack_bounds.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -1109,6 +1110,40 @@ NEURA_TEST(tier3, the_verifier_rejects_a_crafted_violation_of_each_rule) {
         }
         check(done, "a reference is live across some call, so forgetting its slot is rejected");
     }
+    // ... and one whose slots are only sometimes set, for a value that is a
+    // reference either way.
+    {
+        bool done = false;
+        for (const auto& corpus : all.corpora) {
+            for (const auto& item : corpus.built) {
+                if (done || !item.result.program) continue;
+                const auto& ir = item.result.program->ir;
+                for (std::uint32_t b = 0; b < ir.blocks.size() && !done; ++b) {
+                    for (std::uint32_t k = 0; k < ir.blocks[b].insts.size() && !done; ++k) {
+                        const auto& in = ir.insts[ir.blocks[b].insts[k]];
+                        if (in.op != t3::Op::Call && in.op != t3::Op::Helper) continue;
+                        const auto set_sometimes = [&](t3::Function& broken) {
+                            const auto flag = insert(broken, b, k, constant_inst(1, 1, in.origin_block, in.origin_function));
+                            for (auto s = in.state; s != t3::none; s = broken.states[s].caller) {
+                                auto& state = broken.states[s];
+                                for (std::size_t r = 0; r < state.slots.size(); ++r) {
+                                    if (state.slots[r].kind != t3::StateSlot::Kind::Value) continue;
+                                    const auto& value = broken.insts[state.slots[r].value];
+                                    if (value.type.type == t3::Type::Ref) state.flags[r] = {t3::StateFlag::Kind::Value, flag};
+                                }
+                            }
+                        };
+                        auto copy = ir;
+                        set_sometimes(copy);
+                        if (!reports_rule(t3::verify(corpus.image, copy), "V7")) continue;
+                        expect_rejected(corpus.image, ir, "V7", "V7 with a slot that is not always set", set_sometimes);
+                        done = true;
+                    }
+                }
+            }
+        }
+        check(done, "a reference that is no phi is live across some call, so a slot that is only sometimes set is rejected");
+    }
     // V8: a Budget one block short, and a cycle without one.
     {
         const auto found = find_ir(all, [](const t3::Function& ir) { return has_loop_head(ir); });
@@ -1720,17 +1755,18 @@ NEURA_TEST(tier3, an_interpreted_loop_is_handed_to_native_code_when_its_count_re
     check(statistics.region_counts.leaves > 0, "the interpreter left at a checkpoint for native code");
 }
 
-NEURA_TEST(tier3, native_calls_nest_to_a_fixed_depth_and_leave_past_it) {
+NEURA_TEST(tier3, native_calls_nest_as_the_stack_allows_and_leave_past_it) {
     if (!programs_run()) return;
     const auto image = build_program({program_in(environment, "tier3", "shapes")});
     // 100 levels of calls nest in one native activation chain.
     nvm::TierCache shallow(image, native_options());
-    compare_with_tier_0(image, shallow, "recursion within the native depth", {"descend", "100"});
-    // 700 levels cannot nest: native code leaves at the callee past 256, the
+    compare_with_tier_0(image, shallow, "recursion within the native stack", {"descend", "100"});
+    // 700 levels do not fit a stack of some 256: native code leaves there, the
     // dispatcher enters native code again, and the returns that unwind the
     // frames leave at their caller's resume block, one dispatcher entry each.
+    const util::stack_bounds::Narrow narrow(std::uintptr_t{8} << 10);
     nvm::TierCache deep(image, native_options());
-    compare_with_tier_0(image, deep, "recursion past the native depth", {"descend", "700"});
+    compare_with_tier_0(image, deep, "recursion past the native stack", {"descend", "700"});
     const auto entered_shallow = shallow.statistics().native.entered;
     const auto entered_deep = deep.statistics().native.entered;
     check(entered_deep >= entered_shallow + 3, "the dispatcher entered native code again after each depth limit: " +

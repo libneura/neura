@@ -79,6 +79,17 @@ public:
     explicit PurityAnalysis(const IrProgram& program, std::function<bool(SymbolId)> opaque = {},
                             std::set<SymbolId> tracked = {});
 
+    // For tests of the fixed point: the order in which to take the functions,
+    // and the summaries that the walk of a function read although callees()
+    // does not name them for it, as (reader, read). A change of such a
+    // summary would not bring its reader back.
+    struct Audit {
+        // Rearranges the functions, which come with callees first.
+        std::function<void(std::vector<SymbolId>&)> arrange;
+        std::set<std::pair<SymbolId, SymbolId>> unnamed;
+    };
+    PurityAnalysis(const IrProgram& program, std::set<SymbolId> tracked, Audit& audit);
+
     struct Impure {
         // Functions called on the way, outermost first, each with the span of
         // the call that reaches it.
@@ -227,7 +238,12 @@ private:
     // Whether the analysis leaves values of `type` out: immutable, and
     // unable to hold a value of a tracked class.
     bool untracked(const IrType& type) const;
-    // The functions whose summaries a node applies, for the caller graph.
+    // The body of the closure literal that `call` of `target`, UniquePointer's
+    // with_read or with_mut, runs on the owner's target, or nothing.
+    SymbolId borrow_callback(const IrNode& call, SymbolId target) const;
+    // The functions whose summaries a node applies, for the caller graph. It
+    // names every one that the walk of the node reads: a caller does not
+    // learn of a change in another.
     void callees(const IrNode& node, std::vector<SymbolId>& out) const;
     // The constructor chain an allocation of `cls` runs besides `init`.
     std::vector<SymbolId> construction(SymbolId cls, SymbolId init) const;
@@ -241,6 +257,16 @@ private:
     ModuleDispatch modules_;
     std::map<SymbolId, std::vector<const IrBody*>> bodies_;
     std::map<SymbolId, Summary> summaries_;
+    // While the walk of `function` runs under an audit: records a read of the
+    // summary of a function with a body.
+    struct Reads {
+        Audit* audit = nullptr;
+        SymbolId function = no_symbol;
+        const std::vector<SymbolId>* named = nullptr;
+    };
+    Reads reads_;
+    PurityAnalysis(const IrProgram& program, std::function<bool(SymbolId)> opaque, std::set<SymbolId> tracked,
+                   Audit* audit);
     mutable std::map<std::string, bool> immutable_;
     std::set<SymbolId> tracked_;
     mutable std::map<std::string, bool> untracked_;

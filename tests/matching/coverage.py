@@ -89,6 +89,10 @@ ROWS = [
     ('bool', 'true => 1, false => 2, _ => 3,', ('E0491', 3)),
     ('(bool, bool)', '(true, _) => 1, (_, true) => 2,', ('E0410', "'(false, false)' is not covered")),
     ('(bool, bool)', '(true, _) => 1, (false, true) => 2, (false, false) => 3,', OK),
+    # The only value that is left has the last value of a listed column.
+    ('(bool, bool)', '(true, true) => 1, (true, false) => 2, (false, false) => 3, _ => 4,', OK),
+    ('(bool, bool)', '(true, true) => 1, (true, false) => 2, (false, false) => 3,',
+     ('E0410', "'(false, true)' is not covered")),
     # Enums without and with payloads.
     ('Light', 'Light.Red => 1, Light.Yellow => 2,', ('E0410', "missing variant 'Green'")),
     ('Light', 'Light.Red => 1, Light.Yellow => 2, Light.Green => 3,', OK),
@@ -109,8 +113,13 @@ ROWS = [
     ('Shape?', 'nil => 0, c: Circle => 1,', ('E0410', 'is not covered')),
     ('Shape?', 's: Shape => 1,', ('E0410', "'nil' is not covered")),
     ('Shape?', 'v: Circle? => 1, s: Shape => 2,', OK),
+    ('Shape?', 'nil => 1, v: Circle? => 2, s: Shape => 3,', OK),
     ('Shape?', 'v: Circle? => 1, c: Circle => 2, _ => 3,', ('E0491', 2)),
     ('Shape?', 'v: Circle? => 1, nil => 2, _ => 3,', ('E0491', 2)),
+    # `v: Circle?` is nil or a Circle: useless once both are covered, and in
+    # an earlier arm it covers both.
+    ('Shape?', 'nil => 1, s: Shape => 2, v: Circle? => 3,', ('E0491', 3)),
+    ('(Shape?, Light)', '(v: Circle?, Light.Green) => 1,', ('E0410', "'(nil, Light.Red)' is not covered")),
     # Two layers: `x: P?` on a `P??` matches the present layer only.
     ('Shape??', 'nil => 0, i: Shape? => 1,', OK),
     ('Shape??', 'i: Shape? => 1, nil => 0,', OK),

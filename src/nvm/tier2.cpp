@@ -745,6 +745,7 @@ public:
             // refresh can dominate a browser slice. Tier 2 checks actual
             // initialization at execution, including after a deopt.
             analyse_flags();
+            analyse_unset_reads();
 #endif
         } else {
             analyse_assignments();
@@ -918,7 +919,10 @@ private:
             }
         }
         for (std::uint32_t local = 0; local < n; ++local) {
-            if (entry[local] || head[local]) region_.entries.push_back({blocks_[local], 0, {}, {}, head[local] != 0});
+            if (!entry[local] && !head[local]) continue;
+            auto& made = region_.entries.emplace_back();
+            made.block = blocks_[local];
+            made.loop_header = head[local] != 0;
         }
     }
 
@@ -927,10 +931,24 @@ private:
     // its target's reads through except the slots that edge assigns. Inputs
     // and assignment sources are read before any exit writes take effect.
     void analyse_entries() {
+        const auto reads = early_reads(false);
+        for (auto& entry : region_.entries) {
+            const auto& early = reads[local_.at(entry.block)];
+            for (std::uint32_t slot = 0; slot < function_.frame_types.size(); ++slot) {
+                if (has_bit(early, slot)) entry.reads.push_back(slot);
+            }
+        }
+    }
+
+    using Bits = std::vector<std::uint64_t>;
+    static bool has_bit(std::span<const std::uint64_t> bits, std::size_t at) { return ((bits[at / 64] >> (at % 64)) & 1U) != 0; }
+
+    // By block, the slots some path from its start reads before it writes
+    // them: along the edges the program follows, or, for `whole`, along every
+    // exit of every block, whatever runs it.
+    std::vector<Bits> early_reads(bool whole) const {
         const auto count = function_.frame_types.size();
-        if (!count) return;
         const auto n = blocks_.size();
-        using Bits = std::vector<std::uint64_t>;
         const auto words = (count + 63) / 64;
         const auto bit = [](std::size_t slot) { return std::uint64_t{1} << (slot % 64); };
         struct Incoming {
@@ -946,7 +964,7 @@ private:
             queued[local] = true;
         };
         for (std::uint32_t local = 0; local < n; ++local) {
-            if (stub(local)) continue;
+            if (!whole && stub(local)) continue;
             const auto read = [&](const nvr::Value& value) {
                 if (value.kind != nvr::ValueKind::Slot) return;
                 reads[local][value.index / 64] |= bit(value.index);
@@ -954,10 +972,14 @@ private:
             };
             for (const auto& input : block(local).inputs) read(input);
             for (const auto& exit : block(local).exits) {
-                if (!takes(local, exit)) continue;
+                if (!whole && !takes(local, exit)) continue;
                 for (const auto& assignment : exit.assignments) read(assignment.value);
                 for (const auto& argument : exit.arguments) read(argument);
-                if (edge(local, exit)) incoming[local_.at(exit.resume)].push_back({local, &exit});
+                const bool ends = exit.kind == nvr::ExitKind::Return || exit.kind == nvr::ExitKind::Trap ||
+                                  exit.kind == nvr::ExitKind::MessageTrap;
+                if (whole ? !ends && in_region(exit.resume) : edge(local, exit)) {
+                    incoming[local_.at(exit.resume)].push_back({local, &exit});
+                }
                 if (exit.kind == nvr::ExitKind::Host) incoming[local_.at(exit.error_resume)].push_back({local, &exit});
             }
         }
@@ -971,7 +993,10 @@ private:
                 const auto kill = [&](std::size_t slot) {
                     if (slot < count) carried[slot / 64] &= ~bit(slot);
                 };
-                for (const auto& assignment : exit->assignments) kill(assignment.slot);
+                // What a scheduler operation writes, and when, is its own.
+                if (exit->kind != nvr::ExitKind::Scheduler) {
+                    for (const auto& assignment : exit->assignments) kill(assignment.slot);
+                }
                 if ((exit->kind == nvr::ExitKind::Call || exit->kind == nvr::ExitKind::State) &&
                     exit->result_slot != none) {
                     const auto results = result_slot_count(image_, *exit);
@@ -996,12 +1021,7 @@ private:
                 }
             }
         }
-        for (auto& entry : region_.entries) {
-            const auto& early = reads[local_.at(entry.block)];
-            for (std::uint32_t slot = 0; slot < count; ++slot) {
-                if (early[slot / 64] & bit(slot)) entry.reads.push_back(slot);
-            }
-        }
+        return reads;
     }
 
     // The initialized flags of the slots at the start of each entry's block,
@@ -1024,7 +1044,10 @@ private:
         const auto words = (count + 63) / 64;
         using Vector = std::vector<std::uint64_t>;
         const auto set = [](Vector& v, std::uint32_t slot) { v[slot / 64] |= std::uint64_t{1} << (slot % 64); };
-        const auto has = [](const Vector& v, std::size_t slot) { return ((v[slot / 64] >> (slot % 64)) & 1U) != 0; };
+        // Of the vector whose words start at `at`.
+        const auto has = [](const Vector& v, std::size_t at, std::size_t slot) {
+            return ((v[at + slot / 64] >> (slot % 64)) & 1U) != 0;
+        };
         const auto done = [&] {
             for (auto& entry : region_.entries) entry.flags.assign(count, Region::flag_unknown);
         };
@@ -1041,7 +1064,11 @@ private:
                 if (exit.error_slot < count) set(odd, exit.error_slot);
             }
         }
-        std::vector<std::vector<Vector>> reaching(n);
+        // The vectors that reach each block, `words` words each, in the order
+        // found, and how many of them went on through its exits: a vector
+        // does so once, however often others arrive after it.
+        std::vector<Vector> reaching(n);
+        std::vector<std::size_t> passed(n, 0);
         std::vector<std::uint32_t> work;
         std::vector<std::uint8_t> queued(n, 0);
         bool overflow = false;
@@ -1051,16 +1078,14 @@ private:
                 return;
             }
             auto& vectors = reaching[target];
-            for (const auto& known : vectors) {
-                bool same = true;
-                for (std::size_t w = 0; w < words && same; ++w) same = known[w] == v[w];
-                if (same) return;
+            for (std::size_t at = 0; at < vectors.size(); at += words) {
+                if (std::equal(v.begin(), v.end(), vectors.begin() + static_cast<std::ptrdiff_t>(at))) return;
             }
-            if (vectors.size() >= max_flag_vectors) {
+            if (vectors.size() >= max_flag_vectors * words) {
                 overflow = true;
                 return;
             }
-            vectors.push_back(v);
+            vectors.insert(vectors.end(), v.begin(), v.end());
             if (!queued[target]) {
                 queued[target] = 1;
                 work.push_back(target);
@@ -1069,26 +1094,32 @@ private:
         Vector start(words, 0);
         for (std::uint32_t slot = 0; slot < function_.parameter_count; ++slot) set(start, slot);
         add(0, start);
+        Vector written(words);
+        Vector v(words);
         while (!work.empty() && !overflow) {
             const auto b = work.back();
             work.pop_back();
             queued[b] = 0;
-            const auto vectors = reaching[b];
+            const auto first = std::exchange(passed[b], reaching[b].size());
+            const auto last = passed[b];
             for (const auto& exit : function_.blocks[b].exits) {
                 if (exit.kind == nvr::ExitKind::Return || exit.kind == nvr::ExitKind::Trap ||
                     exit.kind == nvr::ExitKind::MessageTrap) {
                     continue;
                 }
-                for (auto v : vectors) {
-                    for (const auto& assignment : exit.assignments) {
-                        if (assignment.slot < count) set(v, assignment.slot);
+                std::ranges::fill(written, 0);
+                for (const auto& assignment : exit.assignments) {
+                    if (assignment.slot < count) set(written, assignment.slot);
+                }
+                if ((exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::State) &&
+                    exit.result_slot < count) {
+                    const auto results = result_slot_count(image_, exit);
+                    for (std::uint32_t word = 0; word < results; ++word) {
+                        if (exit.result_slot + word < count) set(written, exit.result_slot + word);
                     }
-                    if ((exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::State) &&
-                        exit.result_slot < count) {
-                        for (std::uint32_t word = 0; word < result_slot_count(image_, exit); ++word) {
-                            if (exit.result_slot + word < count) set(v, exit.result_slot + word);
-                        }
-                    }
+                }
+                for (auto at = first; at < last; at += words) {
+                    for (std::size_t w = 0; w < words; ++w) v[w] = reaching[b][at + w] | written[w];
                     add(exit.resume, v);
                     if (exit.kind == nvr::ExitKind::Host) add(exit.error_resume, v);
                 }
@@ -1108,10 +1139,10 @@ private:
             // among themselves only: no one reads it before a write.
             std::vector<std::pair<std::uint32_t, bool>> representatives;
             for (std::uint32_t slot = 0; slot < count; ++slot) {
-                if (has(odd, slot)) continue;
+                if (has(odd, 0, slot)) continue;
                 std::size_t ones = 0;
-                for (const auto& v : vectors) ones += has(v, slot) ? 1 : 0;
-                if (ones == 0 || ones == vectors.size()) {
+                for (std::size_t at = 0; at < vectors.size(); at += words) ones += has(vectors, at, slot) ? 1 : 0;
+                if (ones == 0 || ones == vectors.size() / words) {
                     entry.flags[slot] = ones == 0 ? 0U : 1U;
                     continue;
                 }
@@ -1124,7 +1155,9 @@ private:
                 std::size_t k = 0;
                 for (; k < representatives.size(); ++k) {
                     bool same = dead == representatives[k].second;
-                    for (const auto& v : vectors) same = same && has(v, slot) == has(v, representatives[k].first);
+                    for (std::size_t at = 0; at < vectors.size(); at += words) {
+                        same = same && has(vectors, at, slot) == has(vectors, at, representatives[k].first);
+                    }
                     if (same) break;
                 }
                 if (k == representatives.size()) representatives.emplace_back(slot, dead);
@@ -1132,6 +1165,302 @@ private:
             }
         }
     }
+
+#ifndef NEURA_WASM_RUNTIME
+    // Takes out of Entry::reads the slots that no run reads unset
+    // (Entry::unset). analyse_entries asks whether some path of the graph
+    // reads a slot before it writes it. A `match` that binds a value writes a
+    // number for the arm it chose and the binding together, tests the number,
+    // and reads the binding: the path that chose no arm and then takes the arm
+    // that reads the binding is in the graph and is never run.
+    //
+    // This analysis runs forwards from block 0 and keeps, for each block, the
+    // combinations that can arrive there of (a) the initialized flags of the
+    // slots in doubt and (b) the constants held by the slots that decide exits.
+    // A block whose inputs are all known takes the one exit its compiled form
+    // chooses for them; every other block takes all of them. From the reads
+    // of an unset slot this finds, it then works backwards over the
+    // combinations and the edges a program follows, so that each entry keeps
+    // the demands of the frames that arrive at its own block.
+    //
+    // It gives up, and the entries keep all their reads, when more than
+    // `max_combinations` arrive at one block or `max_total` at all of them.
+    // A slot a scheduler operation writes counts as not written, and as
+    // holding nothing known.
+    void analyse_unset_reads() {
+        constexpr std::size_t max_combinations = 64;
+        constexpr std::size_t max_total = 4096;
+        const auto count = static_cast<std::uint32_t>(function_.frame_types.size());
+        const auto n = static_cast<std::uint32_t>(blocks_.size());
+
+        std::vector<std::uint32_t> flag_of(count, none);
+        std::vector<std::uint32_t> doubtful;
+        for (const auto& entry : region_.entries) {
+            for (const auto slot : entry.reads) {
+                if (slot < function_.parameter_count || entry.flags[slot] == 1 || flag_of[slot] != none) continue;
+                flag_of[slot] = static_cast<std::uint32_t>(doubtful.size());
+                doubtful.push_back(slot);
+            }
+        }
+        if (doubtful.empty() || local_.size() != function_.blocks.size()) return;
+
+        // The slots that hold a constant after some exit, and of those the
+        // ones that decide an exit.
+        std::vector<std::uint8_t> constant(count, 0);
+        for (const auto& b : function_.blocks) {
+            for (const auto& exit : b.exits) {
+                for (const auto& assignment : exit.assignments) {
+                    if (assignment.slot < count && known_constant(assignment.value)) constant[assignment.slot] = 1;
+                }
+            }
+        }
+        std::vector<std::uint8_t> decides(n, 0);
+        std::vector<std::uint32_t> value_of(count, none);
+        std::vector<std::uint32_t> values;
+        for (std::uint32_t local = 0; local < n; ++local) {
+            const auto& b = block(local);
+            const auto kind = forms_[local].kind;
+            if (b.exits.size() < 2 || (kind != BlockForm::Kind::Lifted && kind != BlockForm::Kind::Wired)) continue;
+            if (kind == BlockForm::Kind::Lifted && forms_[local].lifted->uses_float) continue;
+            if (!std::ranges::all_of(b.inputs, [&](const nvr::Value& input) {
+                    return input.kind == nvr::ValueKind::Slot ? input.index < count && constant[input.index]
+                                                              : known_constant(input).has_value();
+                })) {
+                continue;
+            }
+            decides[local] = 1;
+            for (const auto& input : b.inputs) {
+                if (input.kind != nvr::ValueKind::Slot || value_of[input.index] != none) continue;
+                value_of[input.index] = static_cast<std::uint32_t>(values.size());
+                values.push_back(input.index);
+            }
+        }
+        if (values.empty()) return;
+
+        // A combination: a bit for each slot in doubt, set where the slot is
+        // initialized, a bit for each deciding slot whose value is known, and
+        // the values. What nothing reads any more has no part in it: the
+        // binding of a match that is over does not double what follows.
+        const auto live = early_reads(true);
+        using Combination = Bits;
+        const auto words = (doubtful.size() + 63) / 64;
+        const auto known_at = words * 64;
+        const auto values_at = words + (values.size() + 63) / 64;
+        const auto set_bit = [](Bits& bits, std::size_t at, bool to) {
+            const auto mask = std::uint64_t{1} << (at % 64);
+            bits[at / 64] = to ? bits[at / 64] | mask : bits[at / 64] & ~mask;
+        };
+        // By block, the parts of a combination that something still reads.
+        std::vector<Bits> kept(n, Bits(values_at + values.size(), 0));
+        for (std::uint32_t local = 0; local < n; ++local) {
+            for (std::uint32_t k = 0; k < doubtful.size(); ++k) set_bit(kept[local], k, has_bit(live[local], doubtful[k]));
+            for (std::uint32_t v = 0; v < values.size(); ++v) {
+                if (!has_bit(live[local], values[v])) continue;
+                set_bit(kept[local], known_at + v, true);
+                kept[local][values_at + v] = ~std::uint64_t{0};
+            }
+        }
+        struct Node {
+            std::uint32_t local;
+            Combination at;
+            std::vector<std::uint32_t> from;  // the nodes the program goes on from
+            Bits bad;                         // slots in doubt some run reads unset from here
+        };
+        std::vector<Node> nodes;
+        std::vector<std::vector<std::uint32_t>> at_block(n);
+        const auto add = [&](std::uint32_t local, Combination&& at) -> std::optional<std::uint32_t> {
+            for (const auto id : at_block[local]) {
+                if (nodes[id].at == at) return id;
+            }
+            if (at_block[local].size() >= max_combinations || nodes.size() >= max_total) return std::nullopt;
+            const auto id = static_cast<std::uint32_t>(nodes.size());
+            nodes.push_back({local, std::move(at), {}, Bits(words, 0)});
+            at_block[local].push_back(id);
+            return id;
+        };
+
+        const auto value = [&](const Combination& at, const nvr::Value& of) -> std::optional<std::uint64_t> {
+            if (of.kind == nvr::ValueKind::Constant) return known_constant(of);
+            if (of.kind != nvr::ValueKind::Slot || of.index >= count || value_of[of.index] == none) return std::nullopt;
+            const auto v = value_of[of.index];
+            return has_bit(at, known_at + v) ? std::optional(at[values_at + v]) : std::nullopt;
+        };
+        const auto after = [&](const Combination& at, const nvr::Exit& exit, std::uint32_t target, bool error) {
+            auto next = at;
+            const bool scheduler = exit.kind == nvr::ExitKind::Scheduler;
+            const auto write = [&](std::uint32_t slot, std::optional<std::uint64_t> to, bool certain) {
+                if (slot >= count) return;
+                if (certain && flag_of[slot] != none) set_bit(next, flag_of[slot], true);
+                if (value_of[slot] == none) return;
+                set_bit(next, known_at + value_of[slot], to.has_value());
+                next[values_at + value_of[slot]] = to.value_or(0);
+            };
+            for (const auto& assignment : exit.assignments) {
+                write(assignment.slot, scheduler ? std::nullopt : value(at, assignment.value), !scheduler);
+            }
+            if (exit.result_slot != none) {
+                // A host request writes the slot of the answer it had.
+                const bool host = exit.kind == nvr::ExitKind::Host;
+                const bool both = host && exit.resume == exit.error_resume;
+                const bool certain = exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::State ||
+                                     (host && !both && !error &&
+                                      image_.types[image_.imports[exit.target].success_type].kind != nvr::TypeKind::Void);
+                for (std::uint32_t word = 0; word < result_slot_count(image_, exit); ++word) {
+                    write(exit.result_slot + word, std::nullopt, certain);
+                }
+            }
+            if (exit.error_slot != none) {
+                const bool certain = exit.kind == nvr::ExitKind::Host && exit.resume != exit.error_resume && error &&
+                                     image_.types[image_.imports[exit.target].error_type].kind != nvr::TypeKind::Void;
+                write(exit.error_slot, std::nullopt, certain);
+            }
+            const auto& keep = kept[target];
+            for (std::size_t w = 0; w < next.size(); ++w) next[w] &= keep[w];
+            return next;
+        };
+
+        if (!add(0, Combination(values_at + values.size(), 0))) return;
+        std::vector<std::uint32_t> work;
+        for (std::uint32_t id = 0; id < nodes.size(); ++id) {
+            const auto local = nodes[id].local;
+            const auto at = nodes[id].at;  // a copy: `nodes` grows below
+            const auto& b = block(local);
+            const bool runs = !stub(local);
+            const auto read = [&](const nvr::Value& of) {
+                if (of.kind != nvr::ValueKind::Slot || of.index >= count) return;
+                const auto k = flag_of[of.index];
+                if (k != none && !has_bit(at, k)) set_bit(nodes[id].bad, k, true);
+            };
+            if (runs) std::ranges::for_each(b.inputs, read);
+            const auto only = decides[local] ? decided_exit(local, [&](const nvr::Value& of) { return value(at, of); })
+                                             : std::nullopt;
+            for (std::uint32_t e = 0; e < b.exits.size(); ++e) {
+                if (only && *only != e) continue;
+                const auto& exit = b.exits[e];
+                const bool taken = takes(local, exit);
+                if (taken) {
+                    for (const auto& assignment : exit.assignments) read(assignment.value);
+                    std::ranges::for_each(exit.arguments, read);
+                }
+                if (exit.kind == nvr::ExitKind::Return || exit.kind == nvr::ExitKind::Trap ||
+                    exit.kind == nvr::ExitKind::MessageTrap) {
+                    continue;
+                }
+                const auto follow = [&](std::uint32_t target, bool error) {
+                    if (target >= n) return false;
+                    const auto next = add(target, after(at, exit, target, error));
+                    if (next && taken) nodes[*next].from.push_back(id);
+                    return next.has_value();
+                };
+                if (!follow(exit.resume, false)) return;
+                if (exit.kind == nvr::ExitKind::Host && !follow(exit.error_resume, true)) return;
+            }
+            if (std::ranges::any_of(nodes[id].bad, [](std::uint64_t bits) { return bits != 0; })) work.push_back(id);
+        }
+        while (!work.empty()) {
+            const auto id = work.back();
+            work.pop_back();
+            for (const auto from : nodes[id].from) {
+                bool grew = false;
+                for (std::size_t w = 0; w < words; ++w) {
+                    const auto more = nodes[id].bad[w] & ~nodes[from].bad[w];
+                    nodes[from].bad[w] |= more;
+                    grew |= more != 0;
+                }
+                if (grew) work.push_back(from);
+            }
+        }
+
+        const bool verify = tier3::verify_enabled();
+        for (auto& entry : region_.entries) {
+            const auto& arriving = at_block[local_.at(entry.block)];
+            std::vector<std::uint32_t> reads;
+            for (const auto slot : entry.reads) {
+                const auto k = flag_of[slot];
+                bool unset = false;
+                bool bad = false;
+                for (const auto id : arriving) {
+                    unset = unset || (k != none && !has_bit(nodes[id].at, k));
+                    bad = bad || (k != none && has_bit(nodes[id].bad, k));
+                }
+                (unset && !bad ? entry.unset : reads).push_back(slot);
+            }
+            entry.reads = std::move(reads);
+            if (!verify) continue;
+            const auto& read_on = live[local_.at(entry.block)];
+            for (const auto id : arriving) {
+                const auto& at = nodes[id].at;
+                Bits has;
+                for (std::uint32_t k = 0; k < doubtful.size(); ++k) {
+                    has.push_back(has_bit(read_on, doubtful[k]) ? has_bit(at, k) : Region::no_value);
+                }
+                for (std::uint32_t v = 0; v < values.size(); ++v) {
+                    has.push_back(has_bit(at, known_at + v) ? at[values_at + v] : Region::no_value);
+                }
+                entry.arrivals.push_back(std::move(has));
+            }
+        }
+        if (!verify) return;
+        for (const auto slot : doubtful) region_.tracked.push_back({slot, true});
+        for (const auto slot : values) region_.tracked.push_back({slot, false});
+        const auto refuted = check_unset_reads(image_, region_, [&](std::uint32_t b, const nvr::Exit* exit) {
+            return exit ? !takes(local_.at(b), *exit) : stub(local_.at(b));
+        });
+        if (refuted.refuted) {
+            std::fprintf(stderr,
+                         "neura: NEURA_TIER3_VERIFY: function %u reads slot %u unset at block %u after its entry at block %u, "
+                         "against the entry analysis\n",
+                         region_.function, refuted.slot, refuted.block, refuted.entry);
+            std::abort();
+        }
+    }
+
+    // The bits of a constant that every run gives the same word: not a text,
+    // bytes or static object, which the run gives a handle.
+    std::optional<std::uint64_t> known_constant(const nvr::Value& value) const {
+        if (value.kind != nvr::ValueKind::Constant) return std::nullopt;
+        const auto& constant = image_.constants[value.index];
+        const auto& type = image_.types[constant.type];
+        if (type.kind == nvr::TypeKind::Text || type.kind == nvr::TypeKind::Bytes ||
+            nvr::is_static_object_constant(type, constant) || constant.payload.size() > 8) {
+            return std::nullopt;
+        }
+        std::uint64_t bits = 0;
+        for (std::size_t b = 0; b < constant.payload.size(); ++b) bits |= std::uint64_t{constant.payload[b]} << (8 * b);
+        return bits;
+    }
+
+    // The exit the compiled form of a block takes for its inputs, when `value`
+    // knows them all.
+    std::optional<std::uint32_t> decided_exit(std::uint32_t local, const auto& value) const {
+        const auto& b = block(local);
+        std::vector<std::uint64_t> inputs;
+        for (const auto& input : b.inputs) {
+            const auto bits = value(input);
+            if (!bits) return std::nullopt;
+            inputs.push_back(*bits);
+        }
+        std::optional<std::uint32_t> chosen;
+        if (forms_[local].kind == BlockForm::Kind::Lifted) {
+            const auto& lowered = *forms_[local].lifted;
+            std::vector<std::uint64_t> outputs(lowered.outputs.size());
+            chosen = lift::execute(lowered, inputs, outputs);
+        } else {
+            const auto& outputs = image_.graphs[b.graph].outputs;
+            std::vector<bool> lanes;
+            for (std::size_t i = 0; i < b.inputs.size(); ++i) {
+                const auto width = nvr::lane_count(image_.types[b.inputs[i].type]);
+                for (std::uint32_t bit = 0; bit < width; ++bit) lanes.push_back(bit < 64 && ((inputs[i] >> bit) & 1U) != 0);
+            }
+            chosen = 0;
+            const auto count = nvr::selector_lanes(static_cast<std::uint32_t>(b.exits.size()));
+            for (unsigned j = 0; j < count; ++j) {
+                if (lanes.at(outputs.at(b.selector_start + j))) *chosen |= 1U << j;
+            }
+        }
+        return chosen && *chosen < b.exits.size() ? chosen : std::nullopt;
+    }
+#endif
 
     std::uint32_t slot_register(std::uint32_t slot) {
         const auto [it, inserted] = slot_registers_.emplace(slot, static_cast<std::uint32_t>(region_.slots.size()));
@@ -1920,6 +2249,10 @@ std::string describe(const Region& region) {
         for (const auto& entry : region.entries) {
             out << " b" << entry.block << "@" << entry.label << " reads(";
             for (const auto s : entry.reads) out << " s" << s;
+            out << " )";
+            if (entry.unset.empty()) continue;
+            out << " unset(";
+            for (const auto s : entry.unset) out << " s" << s;
             out << " )";
         }
         out << "\n";

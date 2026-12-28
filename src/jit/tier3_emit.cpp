@@ -304,6 +304,9 @@ public:
                 }
                 Emitter other(f_, reuse ? *unit : l_, reuse ? allocation : alloc_, a_);
                 other.probe_fields_ = probe_fields_;
+                register_argument_ = other.register_argument_ = other.can_pass_in_scratch();
+                if (register_argument_ && std::getenv("NEURA_TIER_DUMP"))
+                    std::fprintf(stderr, "recursive register argument f%u\n", f_.function);
                 probe_entry_ = other.run(true, verify, true).front();
                 probe_bytes_ = other.frame_bytes();
             }
@@ -446,10 +449,13 @@ public:
         ending(left_exit_, t3::Outcome::Leave);
         if (probe_) {
             a_.bind(failed_probe_);
-            a_.mov(S32, x64::rcx, Imm32{1});
+            // Return a nonzero status and ZF clear. The recursive caller
+            // can branch on the flag, the original caller tests the word.
+            a_.alu(Alu::or_, S32, x64::rcx, Imm32{1});
         }
         a_.bind(ret_outcome_);
-        a_.alu(Alu::add, S64, x64::rsp, Imm32{static_cast<std::int32_t>(frame_bytes_)});
+        if (probe_) a_.lea(S64, x64::rsp, Mem::at(x64::rsp, displacement(frame_bytes_)));
+        else a_.alu(Alu::add, S64, x64::rsp, Imm32{static_cast<std::int32_t>(frame_bytes_)});
         a_.ret();
         // Constant data the code reads (the tables of type tests).
         for (std::size_t i = 0; i < data_.size(); ++i) data_[i]();
@@ -558,6 +564,7 @@ private:
     // A failed check unwinds to the original call site. Only the counters
     // need restoring there.
     bool probe_ = false;
+    bool register_argument_ = false;
     std::uint32_t probe_fields_ = 0; // zero for a read-only probe
     // Live across every call of an allocating probe. These three are
     // removed from its register pool in prepare_build().
@@ -676,6 +683,28 @@ private:
         return true;
     }
 
+    // The probe prologue leaves scratch intact. Before the single load
+    // of the argument, allow only zeroing fresh locals with no moves.
+    // Any later load would need the caller's stack copy as usual.
+    bool can_pass_in_scratch() const {
+        if (f_.parameter_count != 1) return false;
+        const auto entry = l_.entry_blocks.front();
+        const auto& block = l_.function.blocks[entry];
+        if (!block.preds.empty()) return false;
+        for (std::size_t i = 0; i < block.insts.size(); ++i) {
+            const auto& step = l_.steps[block.insts[i].opcode];
+            const auto& ia = alloc_.blocks[entry].insts[i];
+            if (step.kind != Kind::EntryLoad || !ia.before.empty()) return false;
+            if (step.index == 0) {
+                return std::ranges::count_if(l_.steps, [](const auto& s) {
+                    return s.kind == Kind::EntryLoad && s.index == 0;
+                }) == 1;
+            }
+            if (!ia.after.empty()) return false;
+        }
+        return false;
+    }
+
     void argument_widths(Label fail) {
         const auto& widths = f_.call_widths.at(f_.function);
         for (std::uint32_t i = 0; i < widths.size(); ++i) {
@@ -687,7 +716,7 @@ private:
     }
 
     // The root of a probe starts at an ordinary self call with its arguments
-    // in the stack array. R15 counts the number of frames still available.
+    // in the stack array. R15 holds the lowest permitted stack pointer.
     // All code below this root is integer-only and calls no helpers.
     void enter_probe(const Step& step, Label fallback, Label done) {
         a_.alu(Alu::cmp, S8, Mem::at(context, offsetof(t3::Context, probe_failed)), Imm32{0});
@@ -714,10 +743,17 @@ private:
         a_.jcc(Cond::e, fallback);
         a_.alu(Alu::cmp, S64, x64::rax, x64::rdx);
         a_.cmov(Cond::a, S64, x64::rax, x64::rdx);
+        // Every self call consumes exactly the same stack space, including
+        // the return address. The count above is at most what the stack holds.
+        a_.imul(S64, x64::rax, x64::rax, imm32(probe_bytes_ + 8));
+        a_.mov(S64, x64::rdx, x64::rsp);
+        a_.alu(Alu::sub, S64, x64::rdx, x64::rax);
+        a_.jcc(Cond::b, fallback);
         a_.movq(x64::xmm10, frame);
-        a_.mov(S64, frame, x64::rax);
+        a_.mov(S64, frame, x64::rdx);
         a_.mov(S64, scratch, Mem::at(context, off::cell_entries));
         a_.movq(x64::xmm11, scratch);
+        if (register_argument_) a_.mov(S64, scratch, Mem::at(x64::rsp));
         a_.call(probe_entry_);
         a_.movq(frame, x64::xmm10);
         a_.movq(scratch, x64::xmm11);
@@ -2814,6 +2850,12 @@ private:
             return;
         }
         case Kind::EntryLoad: {
+            if (probe_ && register_argument_ && step.index == 0) {
+                const auto& to = ia.defs.front();
+                if (in_register(to)) a_.mov(S64, gpr(to), scratch);
+                else a_.mov(S64, memory(to), scratch);
+                return;
+            }
             // A recursive probe only enters a fresh frame. Its nonparameter
             // slots are uninitialized and have no caller argument word.
             if (probe_ && step.index >= f_.parameter_count) {
@@ -3030,8 +3072,11 @@ private:
             if (probe_) {
                 a_.alu(Alu::add, S64, counter, Imm32{1});
                 a_.mov(S64, x64::rax, x64::rsi);
+                // Return zero with ZF set. Restoring the stack with LEA
+                // leaves the flag for the caller's failure branch.
                 a_.alu(Alu::xor_, S32, x64::rcx, x64::rcx);
-                a_.jmp(ret_outcome_);
+                a_.lea(S64, x64::rsp, Mem::at(x64::rsp, displacement(frame_bytes_)));
+                a_.ret();
                 return;
             }
             // The words after the first (step.index of them) go to the
@@ -3507,13 +3552,21 @@ private:
     void call(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
         const auto count = f_.insts[step.inst].count;
         if (probe_) {
-            store_arguments(inst, ia, 0, count);
-            argument_widths(failed_probe_);
-            a_.alu(Alu::sub, S64, frame, Imm32{1});
-            a_.jcc(Cond::e, failed_probe_);
+            if (register_argument_) {
+                load(scratch, ia.uses.front());
+                const auto width = f_.call_widths.at(f_.function).front();
+                if (width < 64) {
+                    a_.mov(S64, x64::rcx, scratch);
+                    a_.shift(Shift::shr, S64, x64::rcx, Imm8{width});
+                    a_.jcc(Cond::ne, failed_probe_);
+                }
+            } else {
+                store_arguments(inst, ia, 0, count);
+                argument_widths(failed_probe_);
+            }
+            a_.alu(Alu::cmp, S64, x64::rsp, frame);
+            a_.jcc(Cond::be, failed_probe_);
             a_.call(probe_entry_);
-            a_.alu(Alu::add, S64, frame, Imm32{1});
-            a_.test(S32, x64::rcx, x64::rcx);
             a_.jcc(Cond::ne, failed_probe_);
             return;
         }

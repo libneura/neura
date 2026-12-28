@@ -3279,11 +3279,34 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     return compile_native(program, variant, {}, nullptr);
 }
 
-std::unique_ptr<tier3::Program> TierCache::rebuild_native(const tier2::Region& program, tier3::Variant variant,
-                                                        std::span<const tier3::LoopSite> checked_loops) {
-    std::unique_ptr<tier3::Program> replacement;
-    compile_native(program, variant, checked_loops, &replacement);
-    return replacement;
+TierCache::CheckedCode TierCache::checked_native(const tier2::Region& program, tier3::Variant variant,
+                                                 std::span<const tier3::LoopSite> failed) {
+    std::vector<tier3::LoopSite> sites;
+    CheckedBuild* build = nullptr;
+    const auto* beside = native_code(program, variant);
+    {
+        const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
+        auto& known = checked_sites_[program.function];
+        std::size_t needed = 0;
+        for (const auto& site : failed) {
+            auto found = std::ranges::find(known, site);
+            if (found == known.end()) found = known.insert(known.end(), site);
+            needed = std::max(needed, static_cast<std::size_t>(found - known.begin()) + 1);
+        }
+        build = &checked_builds_[{&program, variant}];
+        if (build->sites >= needed && (build->beside == beside || build->building)) return {build->versions.back().get(), true};
+        if (build->building) return {nullptr, false};
+        build->building = true;
+        sites = known;
+    }
+    std::unique_ptr<tier3::Program> made;
+    compile_native(program, variant, sites, &made);
+    const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
+    build->versions.push_back(std::move(made));
+    build->sites = sites.size();
+    build->beside = beside;
+    build->building = false;
+    return {build->versions.back().get(), true};
 }
 
 const tier3::Program* TierCache::compile_native(const tier2::Region& program, tier3::Variant variant,

@@ -153,7 +153,12 @@ let SequenceTests = module (
     // from the zip's own iterator, leaves that next without the element that
     // has_next announced, so next must look for another one.
     let taken_between = func(source: sequence.Sequence<int>) -> string {
-        let holder: List<Iterator<(int, int)>> = new;
+        return taken_between_with(source, new);
+    };
+
+    // The same, for a source with a callback that uses the zip's iterator
+    // itself: it finds it in `holder`.
+    let taken_between_with = func(source: sequence.Sequence<int>, holder: List<Iterator<(int, int)>>) -> string {
         let asked = cell.of<int>(0);
         let given = cell.of<int>(100);
         let other = new sequence.Sequence<int>(new func() -> bool {
@@ -248,6 +253,60 @@ let SequenceTests = module (
             test.assert_equal_string("[1, 2, has true, inner 4, 3, 5, 6, 7]", run(makes[i], 1));
             test.assert_equal_string("[1, 2, has true, inner 4, inner 5, 3, 6, 7]", run(makes[i], 2));
         }
+    };
+
+    // A callback asks the iterator behind an operation while that operation
+    // looks for an element, and the operation finds none of its own after it:
+    // what the callback's question found is still given out, whether the loop
+    // asks has_next or only next. What the callback took is not given twice.
+    export let test_what_a_callback_found_is_not_lost = func() -> void {
+        let run = func(make: func(sequence.Sequence<int>) -> sequence.Sequence<int>, takes: bool, asks: bool, count: int) -> string {
+            let holder: List<Iterator<int>> = new;
+            let result: List<string> = new;
+            let items = make(sequence.range(1, 5).peek(new func(v: int) {
+                if (v == 3 && holder[0].has_next() && takes) {
+                    result.append($"inner {holder[0].next()}");
+                }
+            })).iterator();
+            holder.append(items);
+            for (let i = 0; i < count; i++) {
+                if (asks && !items.has_next()) {
+                    result.append("end");
+                    break;
+                }
+                result.append(items.next().to_string());
+            }
+            return result.to_string();
+        };
+        let makes: List<func(sequence.Sequence<int>) -> sequence.Sequence<int>> = new([
+            func(s: sequence.Sequence<int>) -> sequence.Sequence<int> => s.filter(func(v) => v != 3),
+            func(s: sequence.Sequence<int>) -> sequence.Sequence<int> => s.take_while(func(v) => v != 3),
+            func(s: sequence.Sequence<int>) -> sequence.Sequence<int> => s.map<int>(func(v) => if (v == 3) 2 else v).distinct(),
+            func(s: sequence.Sequence<int>) -> sequence.Sequence<int> => s.flat_map<int>(func(v) => if (v == 3) new List<int>() else new([v]))
+        ]);
+        for (let i = 0; i < makes.length; i++) {
+            test.assert_equal_string("[1, 2, 4, end]", run(makes[i], false, true, 9));
+            test.assert_equal_string("[1, 2, 4]", run(makes[i], false, false, 3));
+            test.assert_equal_string("[1, 2, inner 4, end]", run(makes[i], true, true, 9));
+        }
+        // next searches by itself here: the 1 that has_next announced is
+        // taken, 2 is refused, and its callback's question found 3.
+        let asking = func(holder: List<Iterator<(int, int)>>) -> sequence.Sequence<int> {
+            return sequence.range(1, 4).peek(new func(v: int) {
+                if (v == 2) {
+                    holder[0].has_next();
+                }
+            });
+        };
+        let first: List<Iterator<(int, int)>> = new;
+        test.assert_equal_string("[3:102]", taken_between_with(asking(first).filter(func(v) => v != 2), first));
+        let second: List<Iterator<(int, int)>> = new;
+        test.assert_equal_string("[3:102]", taken_between_with(asking(second).take_while(func(v) => v != 2), second));
+        let third: List<Iterator<(int, int)>> = new;
+        test.assert_equal_string("[3:102]", taken_between_with(asking(third).flat_map<int>(func(v) => if (v == 2) new List<int>() else new([v])), third));
+        let skipping = func(s: sequence.Sequence<int>) -> sequence.Sequence<int> => s.skip_while(func(v) => v < 4);
+        test.assert_equal_string("[4, end]", run(skipping, false, true, 9));
+        test.assert_equal_string("[inner 4, end]", run(skipping, true, true, 9));
     };
 
     // A callback in front of windowed asks its iterator for elements while a

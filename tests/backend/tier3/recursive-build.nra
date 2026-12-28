@@ -1,0 +1,32 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let BuildLinks = module:program.Entry (
+    let Link = class (
+        export let next: Link? = nil;
+        export let amount: int = 0;
+    );
+
+    // An overflow at depth three happens after the children have returned.
+    // A retry must still have the original handles, steps and heap budget.
+    let chain = func(depth: int) -> Link {
+        last node = new Link();
+        if (depth > 0) {
+            node.next = chain(depth - 1);
+        }
+        node.amount = depth * 800000000;
+        return node;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let total: int64 = 0;
+        for (let i = 0; i < 3000; i += 1) {
+            last head = chain(2);
+            total += (head.next as Link).amount as int64;
+        }
+        console.println("{}", total);
+        last head = chain(if (args.length > 0) 4 else 1);
+        console.println("{}", head.amount);
+        return program.ExitCode.Ok;
+    };
+);

@@ -692,7 +692,7 @@ Neuron graphs keep computing every arithmetic result, comparison, and branch dec
 
 The scheduler is NVM state, like the heap: task records, the runnable queue, channel buffers and waiter queues, cancellation signals, timers, and pending host requests. A block reaches it through a typed scheduler-operation exit with resolved arguments and a resume block, the same shape as a [state operation](NVR#state-operations). Host I/O still crosses the runtime boundary only as host requests with declared signatures. The scheduler is not a host service: it has no import, needs no capability, and is fully determined by the image, the inputs, the limits, and the host completion trace.
 
-Ordinary runs use [automatic scheduler selection](NVM#the-scheduler). It uses parallel workers only for tasks that compute, and one thread for a program that works on objects in loops or recursion. Use `neura run --scheduler=reference` when output depends on the reproducible FIFO order below. Use `--scheduler=parallel --scheduler-workers 4` to exercise a four-worker pool. Repeated parallel executions may choose different legal orders. The task isolation, scope and channel rules still apply.
+Ordinary runs use [automatic scheduler selection](NVM#the-scheduler). Use `neura run --scheduler=reference` when output depends on the reproducible FIFO order below. Use `--scheduler=parallel --scheduler-workers 4` to exercise a four-worker pool. Repeated parallel executions may choose different legal orders. The task isolation, scope and channel rules still apply.
 
 ### 10.2 The reference scheduler
 

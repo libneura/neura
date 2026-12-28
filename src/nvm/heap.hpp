@@ -544,6 +544,11 @@ public:
         return {item.data, static_cast<std::size_t>(item.head.count), item.head.storage};
     }
 
+    // Before a kernel writes elements() in place, at the width they have.
+    void note_elements_written(Ref ref) noexcept {
+        if (ref.entry_->count != 0) note_gc_write(ref);
+    }
+
     // The bytes of a text or bytes entry, under the same validity rule as
     // ElementView.
     std::string_view text(Ref ref) const {

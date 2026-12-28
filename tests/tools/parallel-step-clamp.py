@@ -11,7 +11,7 @@ image fuzz found (tests/backend/runtime-checks/parallel-item-budget-past-the-run
 Each runs with `--max-steps 4000` at every tier, with the region JIT on and off,
 with tier 3 machine code, its interpreter and neither (the region JIT and machine
 code on Linux x86-64, where they exist), with one and with three
-parallel workers, without a collector named and with --gc=auto, twice each. Every run must end with status 152 and the text
+parallel workers, twice each. Every run must end with status 152 and the text
 `step limit exceeded: 4000 steps` within seconds, and all of them must agree.
 
 Usage: parallel-step-clamp.py <neura> <source-dir>
@@ -57,9 +57,6 @@ MODES = [
     ("tier 3 interpreter", ["--jit=off"], {"NEURA_TIER3": "interp", "NEURA_TIER_EAGER": "1"}),
     ("tier 3 off", ["--jit=off"], {"NEURA_TIER3": "off"}),
 ]
-# With the serial collector, which a run has without a flag, and with the automatic choice.
-MODES = [(label + suffix, flags + collector, env) for label, flags, env in MODES
-         for suffix, collector in (("", []), (", --gc=auto", ["--gc=auto"]))]
 
 failures = []
 

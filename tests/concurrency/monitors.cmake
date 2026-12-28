@@ -15,16 +15,9 @@ file(REMOVE_RECURSE "${TEST_DIR}")
 file(MAKE_DIRECTORY "${TEST_DIR}")
 set(programs "${SOURCE_DIR}/tests/concurrency/monitors")
 
-# Runs ask for the automatic choice of the collector, which for a program with
-# tasks depends on its native programs. Each fixture also runs with none named.
-set(collector --gc=auto)
 function(neura prefix)
-    set(command ${ARGN})
-    if("${ARGV1}" MATCHES "^(run|test)$" AND collector)
-        list(INSERT command 1 ${collector})
-    endif()
     execute_process(
-        COMMAND "${NEURA}" ${command}
+        COMMAND "${NEURA}" ${ARGN}
         WORKING_DIRECTORY "${TEST_DIR}"
         RESULT_VARIABLE status
         OUTPUT_VARIABLE stdout
@@ -111,13 +104,6 @@ foreach(name IN LISTS fixtures)
         if(NOT repeated_status STREQUAL optimized_status OR NOT repeated_stdout STREQUAL optimized_stdout OR
            NOT repeated_stderr STREQUAL optimized_stderr)
             message(FATAL_ERROR "${name}, quantum ${quantum}: a repeated run differs")
-        endif()
-        set(collector)
-        neura(unflagged run --stats --task-quantum ${quantum} "${name}.nvr")
-        set(collector --gc=auto)
-        if(NOT unflagged_status STREQUAL optimized_status OR NOT unflagged_stdout STREQUAL optimized_stdout OR
-           NOT unflagged_stderr STREQUAL optimized_stderr)
-            message(FATAL_ERROR "${name}, quantum ${quantum}: --gc=auto changes the run\n${unflagged_stderr}\n${optimized_stderr}")
         endif()
         if(NOT unoptimized_status STREQUAL optimized_status OR NOT unoptimized_stdout STREQUAL optimized_stdout)
             message(FATAL_ERROR "${name}, quantum ${quantum}: optimized and unoptimized builds differ\n${optimized_stdout}\n--\n${unoptimized_stdout}")

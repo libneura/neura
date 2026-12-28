@@ -769,7 +769,7 @@ struct RunLimits {
     const char* tier_check_off = nullptr;
     // Auto starts serial and promotes only after repeated productive
     // collections. The diagnostic policies below suppress auto placement.
-    GCMode gc = GCMode::Serial;
+    GCMode gc = GCMode::Serial; // CLI run/test select Auto by default.
     // Native, opt-in: free eligible storage on a helper after the VM has
     // already reclaimed its handles and cells. The mark/sweep and all VM
     // accounting remain deterministic. No helper for parallel items,

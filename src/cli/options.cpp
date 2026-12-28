@@ -275,6 +275,7 @@ Options read_options(int argc, char** argv) {
         return options;
     }
     const bool runs = options.command == Command::Run || options.command == Command::Test;
+    if (runs) options.limits.gc = neura::nvm::GCMode::Auto;
     if (options.command == Command::Run) options.limits.scheduler_mode = neura::nvm::SchedulerMode::Auto;
     const bool proving = options.command == Command::Prove;
     const bool compiles = proving || options.command == Command::Check || options.command == Command::EmitIr ||

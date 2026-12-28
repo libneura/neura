@@ -407,7 +407,7 @@ const char* usage_text() {
            "  --trace-policy <policy>  Trace v5 policy: full (default), redacted, metadata-only\n"
            "  --trace-overflow <mode>  Trace v5 buffer policy: fail (default), drop-optional, truncate\n"
            "  --task-dump[=text|json]  print every task when one traps; SIGQUIT prints a dump at any time\n"
-           "  --gc=serial|auto|concurrent          run/test: serial (default); auto adapts to retained graphs\n"
+           "  --gc=auto|serial|concurrent          run/test: auto (default) adapts to retained graphs\n"
            "  --gc=background-release|verify-background-mark (run/test) experimental native GC modes\n"
            "  --gc=verify-concurrent-object-mark   experimental direct Tier-0 object verifier; requires --jit=off\n"
            "  --virtual-time           timers, deadlines, and the clock follow a clock that moves only when\n"

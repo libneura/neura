@@ -1703,14 +1703,10 @@ public:
         }
         // Choose the write policy before compiling anything. Auto never
         // swaps a live native chain or compiles a second copy on promotion.
-        // `native_tasks`: native programs run beside this run's scheduler as
-        // long as the collector is the serial one (tier3_tasks_allowed). They
-        // are worth more than the helper, so auto then keeps that collector.
-        const auto choose_collector = [&](bool native_tasks) {
-            if (limits_.gc == GCMode::Serial || diagnostic_gc || item_ || !ordinary_gc_execution(limits_) ||
-                tier_shadow_enabled() || tier_check_enabled() || verify_vm_roots_ || gc_journal_) return;
-            if (limits_.gc == GCMode::Auto &&
-                (native_tasks || !auto_gc_candidate() || !gc_parallelism_available())) return;
+        if (limits_.gc != GCMode::Serial && !diagnostic_gc && !item_ && ordinary_gc_execution(limits_) &&
+            !tier_shadow_enabled() && !tier_check_enabled() && !verify_vm_roots_ && !gc_journal_ &&
+            (limits_.gc == GCMode::Concurrent ||
+             (limits_.gc == GCMode::Auto && auto_gc_candidate() && gc_parallelism_available()))) {
             try {
                 concurrent_gc_ = std::make_unique<detail::ConcurrentGC>();
                 auto_waiting_ = limits_.gc == GCMode::Auto;
@@ -1719,16 +1715,13 @@ public:
                 gc_reserve_ = env.gc_reserve;
                 if (gc_reserve_) heap_.enable_chunk_reserve();
             } catch (const std::bad_alloc&) { /* Keep the ordinary collector. */ }
-        };
+        }
 #endif
 #ifdef NEURA_WASM_RUNTIME
         limits_.parallel_workers = 1;
 #endif
         if (limits_.graph_device || std::min(limits_.tier, tier_ceiling()) < 1) {
             limits_.tier_cache = nullptr;
-#ifndef NEURA_WASM_RUNTIME
-            choose_collector(false);
-#endif
             return;
         }
         if (limits_.tier_cache && &limits_.tier_cache->image() != &image_) {
@@ -1775,11 +1768,7 @@ public:
         // beside it only where the run allows its Tasks variant. Elsewhere
         // keep native single-frame regions available, unless the caller
         // explicitly requested function programs.
-        // The collector is chosen in between: what is asked before is whether
-        // the run would allow the variant with the serial one.
-        const bool programs_run = tier3_ && !(tier_->tier3_implicit() && !jit_);
-        choose_collector(programs_run && tier3_tasks_allowed());
-        tier3_tasks_ = programs_run && tier3_tasks_allowed();
+        tier3_tasks_ = tier3_ && tier3_tasks_allowed();
         if (tier3_ && tier_->tier3_implicit() && (!jit_ || (image_.transferable_layouts && !item_ && !tier3_tasks_))) {
             tier3_ = tier3_tasks_ = false;
             programs_ = tier_->programs_without_tier3();

@@ -131,7 +131,6 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Changed
 
-- `neura run`, `neura-run` and `neura test` use the serial garbage collector unless `--gc` names another one. The automatic choice that they made without a flag is `--gc=auto`. [Garbage collection](docs/runtime/NVM.md#garbage-collection)
 - Recursion deeper than 256 calls stays in native code as deep as the machine stack allows (x86-64 Linux), and no longer returns to the runtime for every frame. Results, traps, steps and the frame limit are the same.
 - A call between native code no longer keeps a count of the calls in progress; the frame limit holds and traps at the same call as before.
 - An interpolated string with format specifications, and `Console.format`, `println` and its relatives, or `formatted` with a literal pattern, is written field by field without the general formatter when its widths and precisions are constants and its presentations are common ones, in an optimized build of a program without tasks. A line or a text with such a pattern takes fewer VM steps, and an image that needs the general formatter nowhere else does not contain it; one that needs it elsewhere is slightly larger. The text, the traps and the order of effects are the same. [`format-fields`](docs/IrOptimization.md#format-fields)

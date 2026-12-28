@@ -502,8 +502,9 @@ jobs:
       # backend-concurrency, backend-fleet, backend-placement), the image
       # fuzzer's corpus with two workers, program-fuzz, and the suites whose
       # providers start threads: the HTTP fetch pool and the server's worker
-      # channel. Nineteen entries: 2 concurrency-parallel*, 7 concurrency-tiers-*
-      # (io, monitors, nonvacuity, parallel, programs, schedules, special),
+      # channel. Twenty-one entries: 2 concurrency-parallel*, 9
+      # concurrency-tiers-* (io, monitors, nonvacuity, parallel, programs,
+      # programs-detached, programs-tasks-helpers, schedules, special),
       # backend-concurrency, backend-fleet, backend-placement, image-fuzz-corpus,
       # program-fuzz, stdlib-concurrent, stdlib-net-http-native-fetch,
       # stdlib-http-fetch, http-fetch-runs and server-worker-channel.
@@ -519,7 +520,7 @@ jobs:
 
       - name: Require every selected test to have run
         if: ${{ !cancelled() }}
-        run: python3 scripts/check-test-report.py build/ctest-junit.xml --minimum 19
+        run: python3 scripts/check-test-report.py build/ctest-junit.xml --minimum 21
 
       - name: Upload the build log and the test report
         if: ${{ !cancelled() }}

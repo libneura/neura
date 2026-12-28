@@ -1,0 +1,47 @@
+// A recursion through two functions whose frames differ in size, with an
+// allocation at its bottom or on its way back: every frame of the recursion
+// is then written to the run's stack at once, by
+// tests/backend/tier3_return_tests.cpp. The arguments are the depth and a
+// number whose multiples allocate on the way back.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+
+let Tier3DeepFrames = module:program.Entry (
+    let down = func(kept: List<string>, depth: int, every: int, seed: int64) -> int64 {
+        if (depth <= 0) {
+            kept.append(seed.to_string());
+            return kept.length as int64;
+        }
+        last below = across(kept, depth - 1, every);
+        if (depth % every == 0) {
+            kept.append(below.to_string());
+        }
+        return below * 3 % 1000003 + seed;
+    };
+
+    let across = func(kept: List<string>, depth: int, every: int) -> int64 {
+        if (depth <= 0) {
+            kept.append(every.to_string());
+            return 1;
+        }
+        return down(kept, depth - 1, every, (depth * 7) as int64) + 1;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last depth = result.value_or<int32>(int32s.parse(args[0]), 0);
+        last every = result.value_or<int32>(int32s.parse(args[1]), 1);
+        last kept: List<string> = new;
+        let total: int64 = 0;
+        for (let i = 0; i < 6; i += 1) {
+            total = (total * 31 + down(kept, depth + i, every, i as int64)) % 1000003;
+        }
+        for (let i = 0; i < kept.length; i += 1) {
+            total = (total * 31 + (strings.hash(kept[i]) as int64)) % 1000003;
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

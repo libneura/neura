@@ -1,10 +1,13 @@
 #include "support.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <exception>
 #include <functional>
 #include <iostream>
+#include <set>
+#include <string>
 #include <vector>
 
 #if defined(__unix__) || defined(__APPLE__)
@@ -22,17 +25,32 @@ namespace {
 // Runs every test registered for the suite and reports each failure.
 int run_suite(int argc, char** argv) {
     using namespace neura::testing;
-    if (argc != 3 && argc != 4) {
-        std::cerr << "usage: neura_ir_tests <structure|verifier|behavior|concurrency> <source-dir> [test-name]\n";
+    // "-name" arguments leave tests out, for an entry whose suite has tests in entries of their own.
+    const bool excluding = argc > 3 && argv[3][0] == '-';
+    if (argc < 3 || (argc > 4 && !excluding)) {
+        std::cerr << "usage: neura_ir_tests <structure|verifier|behavior|concurrency> <source-dir> "
+                     "[test-name | -test-name...]\n";
         return 2;
     }
     const std::string suite = argv[1];
+    std::set<std::string> excluded;
+    for (int i = 3; excluding && i < argc; ++i) {
+        const std::string name = argv[i][0] == '-' ? argv[i] + 1 : "";
+        const auto known = std::any_of(registry().begin(), registry().end(), [&](const TestCase& test) {
+            return test.suite == suite && test.name == name;
+        });
+        if (!known || !excluded.insert(name).second) {
+            std::cerr << "'" << argv[i] << "' does not leave out one test of suite '" << suite << "'\n";
+            return 2;
+        }
+    }
     const Environment environment{fs::canonical(argv[2])};
     library_root() = environment.source_dir / "stdlib";
     std::size_t run = 0;
     std::size_t failed = 0;
     for (const auto& test : registry()) {
-        if (test.suite != suite || (argc == 4 && test.name != argv[3])) {
+        if (test.suite != suite || (argc == 4 && !excluding && test.name != argv[3]) ||
+            excluded.contains(test.name)) {
             continue;
         }
         ++run;
@@ -109,7 +127,7 @@ void neura::testing::on_deep_stacks(std::size_t count, const std::function<void(
     if (started == 0) work();
 }
 
-// Usage: neura_ir_tests <suite> <source-dir> [test-name]
+// Usage: neura_ir_tests <suite> <source-dir> [test-name | -test-name...]
 int main(int argc, char** argv) {
     int status = 2;
     neura::testing::on_deep_stacks(1, [&] {

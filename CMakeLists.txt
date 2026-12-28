@@ -1573,6 +1573,10 @@ if(UNIX AND NOT EMSCRIPTEN)
         target_link_libraries(neura-private-credited-isolated PRIVATE neura_server_worker neura_server_listeners
             neura_server_http neura_nvm neura_project neura_hash Threads::Threads)
         neura_target_defaults(neura-private-credited-isolated)
+        if(NEURA_CONFINED_SANITIZER)
+            neura_confined_sanitizer(neura-private-staged-service)
+            neura_confined_sanitizer(neura-private-credited-isolated)
+        endif()
     endif()
 elseif(WIN32)
     neura_windows_hook(server_tools)
@@ -2602,6 +2606,14 @@ if(BUILD_TESTING AND NEURA_SDK)
             target_include_directories(neura_prepared_scoped_replay PRIVATE src)
             target_link_libraries(neura_prepared_scoped_replay PRIVATE neura_server_worker neura_nvm neura_hash Threads::Threads)
             neura_target_defaults(neura_prepared_scoped_replay)
+
+            if(NEURA_CONFINED_SANITIZER)
+                neura_confined_sanitizer(neura_prepared_scoped_app_host)
+                neura_confined_sanitizer(neura_prepared_scoped_stream)
+                neura_confined_sanitizer(neura_prepared_outbound_stream)
+                neura_confined_sanitizer(neura_prepared_scoped_embedding)
+                neura_confined_sanitizer(neura_prepared_scoped_replay)
+            endif()
         endif()
 
         # Seeded mutation fuzzing of the server's decoders of untrusted bytes
@@ -2970,12 +2982,26 @@ if(BUILD_TESTING AND NEURA_SDK)
 
     # Compare execution tiers at each quantum, including recorded scheduler
     # inputs and choices. Keep the fixture groups independently bounded.
+    # These two programs take almost half the time of theirs, so each is an
+    # entry of its own and concurrency-tiers-programs runs every other one.
+    set(tier_programs_arguments)
+    foreach(program IN ITEMS detached tasks-helpers)
+        add_test(NAME concurrency-tiers-programs-${program} COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=$<TARGET_FILE:neura>"
+            "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/concurrency-tiers-programs-${program}-tests"
+            -DSECTION=programs "-DONLY=${program}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/tiers.cmake")
+        set_tests_properties(concurrency-tiers-programs-${program} PROPERTIES TIMEOUT 600)
+        list(APPEND tier_programs_arguments "-DWITHOUT_${program}=ON")
+    endforeach()
     foreach(section IN ITEMS programs monitors io parallel special schedules)
         add_test(NAME concurrency-tiers-${section} COMMAND ${CMAKE_COMMAND}
             "-DNEURA=$<TARGET_FILE:neura>"
             "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
             "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/concurrency-tiers-${section}-tests"
             "-DSECTION=${section}"
+            ${tier_${section}_arguments}
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/tiers.cmake")
         set_tests_properties(concurrency-tiers-${section} PROPERTIES TIMEOUT 600)
     endforeach()
@@ -4548,9 +4574,21 @@ if(BUILD_TESTING AND NEURA_SDK)
         # run on fewer targets" in docs/ContinuousIntegration.md.
         list(REMOVE_ITEM backend_suites host)
     endif()
+    # These tests of the heap suite search for the smallest heap a program completes in and take most of the
+    # suite's time, so each is an entry of its own and backend-heap runs every other test.
+    set(heap_soft_window_test the_soft_window_changes_how_often_the_collector_runs_and_nothing_else)
+    set(heap_semantic_limit_test semantic_heap_limit_holds_with_soft_eviction)
+    set(heap_atomic_pointer_test atomic_pointer_sequences_survive_collections)
+    set(backend_heap_arguments)
+    foreach(entry IN ITEMS soft_window semantic_limit atomic_pointer)
+        string(REPLACE "_" "-" entry_name "${entry}")
+        add_test(NAME backend-heap-${entry_name} COMMAND neura_backend_tests heap
+            "${CMAKE_CURRENT_SOURCE_DIR}" ${heap_${entry}_test})
+        list(APPEND backend_heap_arguments "-${heap_${entry}_test}")
+    endforeach()
     foreach(suite IN LISTS backend_suites)
         add_test(NAME backend-${suite}
-            COMMAND neura_backend_tests ${suite} "${CMAKE_CURRENT_SOURCE_DIR}")
+            COMMAND neura_backend_tests ${suite} "${CMAKE_CURRENT_SOURCE_DIR}" ${backend_${suite}_arguments})
     endforeach()
     # Every command that accepts NeuraIR refuses a forged body (docs/Project.md,
     # NeuraIR and optimization); the forges come from neura_backend_tests.
@@ -5431,6 +5469,9 @@ if(BUILD_TESTING)
     # split area's parts share its cost by their step counts, and the three
     # parts of the former stdlib-crypto-pqc-slh-dsa-sign-shake-small by
     # SHAKE-128s's measured share of its steps and an estimate for the others.
+    # pointer-qualification to backend-heap-semantic-limit are the long tests
+    # of Tier 1's sanitizer core: their seconds are from a Release build on
+    # another machine, and only their order matters.
     set(neura_test_costs
         stdlib-crypto-pqc 300 stdlib-crypto-pqc-slh-dsa-sign-shake-192s 170
         stdlib-crypto-pqc-slh-dsa-sign-shake-256s 155 stdlib-crypto-pqc-slh-dsa-sign-shake-128s 75
@@ -5439,6 +5480,9 @@ if(BUILD_TESTING)
         stdlib-crypto-asymmetric-rsa 150 stdlib-crypto-asymmetric-ecdsa 130 stdlib-crypto-asymmetric-hpke-p 110
         stdlib-crypto-asymmetric 70 app-ui-reconcile 450 stdlib-character-names 230 stdlib-character-exhaustive 160
         backend-tier3 380
+        pointer-qualification 100 backend-heap-atomic-pointer 45 backend-concurrency 44
+        backend-heap-soft-window 43 concurrency-tiers-monitors 41
+        backend-heap-semantic-limit 30
         program-fuzz 370 lifecycle-update 360 decompiler-lift 350 stdlib-crypto-pki 330
         expressions-equivalence 300 stdlib-crypto-advanced-oprf-suites 110 stdlib-crypto-advanced 90
         lift-corpus 260 stdlib-crypto-token 250

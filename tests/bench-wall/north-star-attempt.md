@@ -1,5 +1,7 @@
 # Runtime performance experiment
 
+See the [measured results and remaining gaps](north-star-results.md) for the branch comparison, peer measurements and browser checks.
+
 The [performance proposal](https://github.com/libneura/neura/blob/340b7744756dcb21662380b1565e2cfc963011d6/NorthStar.md)
 asks for **1.50×** the correct work of the fastest eligible managed peer on
 each workload, combined by weighted geometric mean. The Go goal is also

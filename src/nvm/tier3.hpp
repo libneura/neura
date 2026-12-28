@@ -693,11 +693,11 @@ struct WaitingGraphs {
 
 // What making the code of an entry took (Program::entry): the size of the
 // code, why none could be made, and what the passes did to the generic graph
-// if that was made for it.
+// if that was made for it (the graph's own counts, else null).
 struct EntryWork {
     std::uint64_t bytes = 0;
     std::string failure;
-    std::map<std::string, std::uint64_t> pass_counts;
+    const std::map<std::string, std::uint64_t>* pass_counts = nullptr;
 };
 
 // A native program: the IR of one function program and, where tier 3 has a
@@ -786,7 +786,12 @@ struct Program {
     // each further run (`run`, TierCache::next_run) pays a quarter: an entry
     // that every run of a shared cache reaches is worth its code even when
     // each does so once, on the way into a long loop.
-    bool wants_entry(std::uint32_t index, std::uint64_t run) const;
+    bool wants_entry(std::uint32_t index, std::uint64_t run) const {
+        const auto& code = for_entry(index);
+        return !code.machine || !code.lazy_entries || code.entry_code[index] != jit::native::lazy ||
+               code.lazy_entries[index].address.load(std::memory_order_relaxed) != nullptr || code.count_arrival(index, run);
+    }
+    bool count_arrival(std::uint32_t index, std::uint64_t run) const;
     // The arrivals that make the code of a lazy entry worth its compilation.
     // They grow with the graph, as what the compilation costs does, and with
     // TierOptions::native_after.

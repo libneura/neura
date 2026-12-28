@@ -420,6 +420,17 @@ NEURA_TEST(tier3, guards_of_a_loops_inputs_stand_for_the_overflow_checks_of_its_
              Case{"even", 5, 0, 200, 30, Guards::None, true, "even"},
              Case{"kept", 5, 0, 200, 30, Guards::None, true, "kept"},
              Case{"loaded", 5, 0, 200, 30, Guards::None, true, "loaded"},
+             Case{"arms", 0, 0, 200, 30, Guards::Hold, true, "arms"},
+             Case{"arms", 0, 16300, 16383, 30, Guards::Hold, true, "arms"},
+             Case{"arms", 0, 16300, 16385, 30, Guards::Fail, true, "arms"},
+             Case{"arms", 0, -4, 90, 30, Guards::Fail, true, "arms"},
+             Case{"arms", 0, 46000, 46900, 30, Guards::Fail, false, "arms"},
+             Case{"arms-end", 0, 0, 200, 30, Guards::Hold, true, "arms_end"},
+             Case{"arms-end", 0, 0, 16383, 30, Guards::Hold, true, "arms_end"},
+             Case{"arms-end", 0, 0, 16385, 30, Guards::Fail, true, "arms_end"},
+             Case{"arms-end", 0, 0, 47000, 30, Guards::Fail, false, "arms_end"},
+             Case{"arms-constant", 0, 4, 200, 30, Guards::Hold, true, "arms_constant"},
+             Case{"arms-constant", 0, -4, 200, 30, Guards::Fail, true, "arms_constant"},
          }) {
         const std::vector<std::string> arguments{c.mode, std::to_string(c.row), std::to_string(c.from), std::to_string(c.size),
                                                  std::to_string(c.rounds)};

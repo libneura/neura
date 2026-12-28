@@ -191,6 +191,58 @@ NEURA_TEST(tier, blocks_proved_by_helpers_beside_the_run_leave_the_run_as_it_is)
     check(lifted > 0, "runs with helpers ran lifted blocks");
 }
 
+// A thread that reaches a block often while its proof is queued takes part in
+// the proofs, and while a helper has it, waits for it; before that it is sent
+// on to tier 0 at once.
+NEURA_TEST(tier, a_hot_block_whose_proof_is_under_way_is_not_run_on_tier_0) {
+    if (nvm::tier_ceiling() < 1) return;
+    const auto image = build_program({program_path(environment, "floats")});
+    nvm::TierOptions options;
+    options.proof_helpers = 1;
+    const std::uint64_t joins = std::uint64_t{options.join_proofs_after} * options.hint_after;
+    struct Block {
+        std::size_t edges;
+        std::uint32_t function, block;
+    };
+    std::vector<Block> blocks;
+    {
+        nvm::TierCache cache(image, options);
+        for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+            for (std::uint32_t b = 0; b < image.functions[f].blocks.size(); ++b) {
+                if (!cache.hinted(f, b)) continue;
+                std::size_t edges = 0;
+                for (const auto& node : image.graphs[image.functions[f].blocks[b].graph].nodes) edges += node.edges.size();
+                blocks.push_back({edges, f, b});
+            }
+        }
+    }
+    std::ranges::sort(blocks, std::greater{}, &Block::edges);
+    check(blocks.size() > 5 && blocks.front().edges > 200, "hinted blocks, one of them large: " + std::to_string(blocks.size()) + ", " + std::to_string(blocks.empty() ? 0 : blocks.front().edges));
+    {
+        // The helper has the first block; the rest wait.
+        nvm::TierCache cache(image, options);
+        for (const auto& [edges, f, b] : blocks) cache.resolve(f, b, joins - 1);
+        check(cache.resolve(blocks.back().function, blocks.back().block, joins - 1).proving.count() == 0, "a cooler block is no reason to join");
+        std::chrono::steady_clock::duration proving{};
+        for (const auto& [edges, f, b] : blocks) {
+            auto result = cache.resolve(f, b, joins);
+            proving += result.proving;
+            for (int again = 0; !result.settled && again < 100000 && !cache.proofs_pending(); ++again) result = cache.resolve(f, b, joins);
+        }
+        check(proving.count() > 0, "this thread proved queued blocks");
+    }
+    {
+        // Nothing is queued: the thread waits for the helper's one proof.
+        nvm::TierCache cache(image, options);
+        const auto& [edges, f, b] = blocks.front();
+        cache.resolve(f, b, joins);
+        while (cache.proofs_pending()) std::this_thread::yield();
+        int calls = 1;
+        while (!cache.resolve(f, b, std::uint64_t{1} << 40).settled) ++calls;
+        check(calls <= 50, "settled after " + std::to_string(calls) + " calls");
+    }
+}
+
 // A cache whose hinted blocks were proved ahead (as the server's zygote
 // proves them for the workers it forks) gives the run of tier 0, and that
 // run finds its hinted blocks lifted without proving one itself.

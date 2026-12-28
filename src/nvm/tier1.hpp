@@ -74,6 +74,10 @@ struct TierOptions {
     // destructor waits for the attempts under way. Not with defer_proofs,
     // and not in a process that forks while the cache lives.
     std::uint32_t proof_helpers = 0;
+    // With helpers, a thread that reaches a block for this many times
+    // `hint_after` runs, while the block's proof is queued or under way, takes
+    // part in the proofs or waits for the block's (TierCache::resolve).
+    std::uint32_t join_proofs_after = 4;
 
     // Executions of a block with a LIFT hint before the hint is proven, and
     // of a block without one before its form is searched for, counted over
@@ -629,6 +633,8 @@ private:
     // Per function, the attempts queued or taken and not yet ended.
     std::vector<std::uint32_t> pending_proofs_;
     std::size_t idle_helpers_ = 0;
+    // Bounds one wait for a block's proof, for the largest graphs too.
+    static constexpr std::uint64_t longest_wait_runs = 1 << 16;
     bool stopping_ = false;
     void proof_helper();
     std::pair<std::uint32_t, std::uint32_t> last_idle_proof_{nvr::absent, nvr::absent};

@@ -237,9 +237,139 @@ static int64_t scan(const two_way* w, sequence hay, neura_text s, int64_t base, 
     return -1;
 }
 
-/* Strings.find with a prepared needle: from is 0 through the length. */
-static int64_t find_prepared(const two_way* w, neura_text s, int64_t from) {
-    return scan(w, forwards(s.data + from, s.len - (uint64_t)from), s, from, FIND_RULE);
+/* A search for a needle of at least two bytes, over one or more finds from
+ * left to right. Most places are ruled out by the needle's first and last
+ * bytes, many places at a step. Comparing the places left could take O(n * m)
+ * work, so those comparisons have a budget, a constant and a share of the text
+ * passed; past it the needle is prepared and the two-way scan goes on. */
+typedef struct finder {
+    neura_text needle;
+    uint64_t compared; /* bytes read to compare places, and eight for each */
+    uint64_t passed;   /* places passed by the finds before this one */
+    int prepared;
+    two_way w;
+} finder;
+
+enum { FREE_COMPARISONS = 256, COMPARISONS_PER_PLACE = 2 };
+
+static void finder_start(finder* f, neura_text needle) {
+    f->needle = needle;
+    f->compared = 0;
+    f->passed = 0;
+    f->prepared = 0;
+}
+
+/* Whether the needle is at `place`; counts the work of finding out. */
+static int needle_at(finder* f, const uint8_t* place) {
+    const uint8_t* needle = f->needle.data;
+    uint64_t n = f->needle.len;
+    uint64_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+        uint64_t a, b;
+        memcpy(&a, place + i, sizeof a);
+        memcpy(&b, needle + i, sizeof b);
+        if (a != b) {
+            f->compared += i + 16;
+            return 0;
+        }
+    }
+    while (i < n && place[i] == needle[i]) {
+        i++;
+    }
+    f->compared += i + 8;
+    return i == n;
+}
+
+/* Bit i is set where the needle's first and last bytes are at place + i, or
+ * for a target without vectors at least there. */
+#if defined(__SSE2__)
+enum { PLACES = 16 };
+static unsigned lowest(unsigned bits) { return (unsigned)__builtin_ctz(bits); }
+static unsigned places(const uint8_t* place, const uint8_t* needle, uint64_t n) {
+    const __m128i first = _mm_loadu_si128((const __m128i*)place);
+    const __m128i last = _mm_loadu_si128((const __m128i*)(place + n - 1));
+    return (unsigned)_mm_movemask_epi8(_mm_and_si128(_mm_cmpeq_epi8(first, _mm_set1_epi8((char)needle[0])),
+                                                     _mm_cmpeq_epi8(last, _mm_set1_epi8((char)needle[n - 1]))));
+}
+#else
+enum { PLACES = 8 };
+static unsigned lowest(unsigned bits) {
+    unsigned i = 0;
+    while (((bits >> i) & 1u) == 0) {
+        i++;
+    }
+    return i;
+}
+static unsigned places(const uint8_t* place, const uint8_t* needle, uint64_t n) {
+    const uint64_t ones = 0x0101010101010101ULL;
+    const uint64_t highs = 0x8080808080808080ULL;
+    uint64_t first, last;
+    memcpy(&first, place, sizeof first);
+    memcpy(&last, place + n - 1, sizeof last);
+    /* A byte of x is zero where both match. */
+    uint64_t x = (first ^ (ones * needle[0])) | (last ^ (ones * needle[n - 1]));
+    return ((x - ones) & ~x & highs) != 0 ? 255u : 0u;
+}
+#endif
+
+/* The two-way scan for a prepared needle's occurrences in [from, end). The
+ * needle is named again, so that the scan is compiled for one direction. */
+static int64_t scan_on(const finder* f, neura_text s, uint64_t from, uint64_t end) {
+    const two_way w = {forwards(f->needle.data, f->needle.len), f->w.suffix, f->w.period, f->w.periodic};
+    return scan(&w, forwards(s.data + from, end - from + f->needle.len - 1), s, (int64_t)from, FIND_RULE);
+}
+
+/* The first occurrence of the needle that starts in [from, end) and that
+ * FIND_RULE accepts, or -1. end + needle.len - 1 is at most s.len. */
+static int64_t find_next(finder* f, neura_text s, int64_t from, int64_t end) {
+    const uint8_t* needle = f->needle.data;
+    uint64_t n = f->needle.len;
+    uint64_t start = (uint64_t)from;
+    uint64_t stop = (uint64_t)end;
+    uint64_t j = start;
+    if (from >= end) {
+        return -1;
+    }
+    if (f->prepared) {
+        return scan_on(f, s, start, stop);
+    }
+    while (!f->prepared && j < stop) {
+        /* Whole steps, the last one back over places already ruled out. */
+        uint64_t step = j;
+        unsigned found;
+        if (stop - start >= PLACES) {
+            if (stop - j < PLACES) {
+                step = stop - PLACES;
+            }
+            found = places(s.data + step, needle, n);
+            if (j > step) {
+                found &= ~0u << (j - step);
+            }
+        } else {
+            found = s.data[j] == needle[0] && s.data[j + n - 1] == needle[n - 1];
+        }
+        for (; found != 0; found &= found - 1) {
+            uint64_t place = step + lowest(found);
+            if (f->compared > FREE_COMPARISONS + COMPARISONS_PER_PLACE * (f->passed + (place - start))) {
+                f->w = prepare(forwards(needle, n));
+                f->prepared = 1;
+                j = place;
+                break;
+            }
+            if (needle_at(f, s.data + place) && accepted(s, (int64_t)place, n, FIND_RULE)) {
+                f->passed += place - start;
+                return (int64_t)place;
+            }
+        }
+        if (!f->prepared) {
+            j = stop - start >= PLACES ? step + PLACES : j + 1;
+        }
+    }
+    if (!f->prepared) {
+        f->passed += stop - start;
+        return -1;
+    }
+    return j < stop ? scan_on(f, s, j, stop) : -1;
 }
 
 /* Strings.find for a needle of one byte: the first offset from `from` on
@@ -287,8 +417,9 @@ static int64_t find(neura_text s, neura_text needle, int64_t from) {
     if (needle.len == 1) {
         return find_byte(s, needle.data[0], from);
     }
-    two_way w = prepare(forwards(needle.data, needle.len));
-    return find_prepared(&w, s, from);
+    finder f;
+    finder_start(&f, needle);
+    return find_next(&f, s, from, (int64_t)(s.len - needle.len + 1));
 }
 
 neura_status neura_k_text_index_of(neura_text s, neura_text needle, neura_i64 from, neura_i64 limit,
@@ -329,8 +460,9 @@ neura_status neura_k_text_index_of(neura_text s, neura_text needle, neura_i64 fr
         window.len = end;
         found = find_byte(window, needle.data[0], from);
     } else {
-        two_way w = prepare(forwards(needle.data, n));
-        found = scan(&w, forwards(s.data + start, end - start + n - 1), s, from, FIND_RULE);
+        finder f;
+        finder_start(&f, needle);
+        found = find_next(&f, s, from, (int64_t)end);
     }
     *result = (found >= 0 || whole) ? found : -2 - (int64_t)end;
     return NEURA_OK;
@@ -414,15 +546,17 @@ static int64_t occurrences(neura_text s, neura_text target, int64_t limit, int64
         }
         return count;
     }
-    two_way w = prepare(forwards(target.data, target.len));
-    int64_t found = find_prepared(&w, s, 0);
+    const int64_t end = (int64_t)s.len - n + 1;
+    finder f;
+    finder_start(&f, target);
+    int64_t found = find_next(&f, s, 0, end);
     while (found >= 0 && count < limit) {
         if (offsets != 0 && (uint64_t)count < capacity) {
             offsets[count] = found;
         }
         count++;
         if (count < limit) {
-            found = find_prepared(&w, s, found + n);
+            found = find_next(&f, s, found + n, end);
         }
     }
     return count;
@@ -525,9 +659,11 @@ neura_status neura_k_text_replace(neura_text s, neura_text target, neura_text re
     uint64_t k = 0;
     int64_t start = 0;
     if (count > 0) {
-        /* Prepared only when the target occurs, so no longer than the text. */
-        two_way w = prepare(forwards(target.data, target.len));
-        int64_t found = find_prepared(&w, s, 0);
+        /* The target occurs, so it is no longer than the text. */
+        const int64_t end = (int64_t)s.len - n + 1;
+        finder f;
+        finder_start(&f, target);
+        int64_t found = n == 1 ? find_byte(s, target.data[0], 0) : find_next(&f, s, 0, end);
         for (int64_t r = 0; r < count; r++) {
             copy_bytes(to + k, s.data + start, (uint64_t)(found - start));
             k += (uint64_t)(found - start);
@@ -535,7 +671,7 @@ neura_status neura_k_text_replace(neura_text s, neura_text target, neura_text re
             k += replacement.len;
             start = found + n;
             if (r + 1 < count) {
-                found = find_prepared(&w, s, start);
+                found = n == 1 ? find_byte(s, target.data[0], start) : find_next(&f, s, start, end);
             }
         }
     }

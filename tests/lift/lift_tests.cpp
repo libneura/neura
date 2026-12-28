@@ -2055,6 +2055,16 @@ NEURA_TEST(overflow, eight_bit_cuts_preserve_the_checked_range_and_work) {
             check(proof.safe && proof.wires.back().lo == -3 * scale && proof.wires.back().hi == 7 * scale,
                   "checked sums and column sums give the same extrema at every scale");
         }
+        // Another graph's proof pays the same for what it finds in a lent
+        // scratch, or stops where it would have stopped alone.
+        lift::OverflowScratch scratch;
+        for (const auto allowance : {cost * 2, cost * 2, cost - 1}) {
+            auto work = allowance;
+            const auto proof = lift::prove_no_overflow(graph, true, &work, nullptr, &advice, lift::AdviceUse::decisive,
+                                                       nullptr, &scratch);
+            check(proof.safe == (allowance >= cost), "a lent scratch does not decide the proof");
+            check(work == (allowance < cost ? 0 : allowance - cost), "an enumeration found again is paid for in full");
+        }
     }
 }
 

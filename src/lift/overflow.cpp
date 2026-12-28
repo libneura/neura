@@ -1700,10 +1700,9 @@ private:
             (!budget_ || *budget_ >= assignments * per_assignment)) {
             if (const auto result = bit_range(top, terms, free, variables)) {
                 work_ -= assignments * per_assignment;
-                if (budget_) {
-                    *budget_ -= assignments;
-                    for (const auto i : level) *budget_ -= assignments >> i;
-                }
+                spent = assignments;
+                for (const auto i : level) spent += assignments >> i;
+                if (budget_) *budget_ -= spent;
                 return keep(result);
             }
         }

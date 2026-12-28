@@ -199,6 +199,27 @@ const run_mode = func(mode: string) -> int {
             let a = spawn failing(20, 7);
             answer = spin(1, 30) + a.join();
         }
+    } else if (mode == "cancel-receive" || mode == "close-receive") {
+        let (out, incoming, closer) = channels.open<int>(0);
+        scope (group) {
+            let first = spawn receive_all(incoming, 4);
+            let second = spawn receive_all(incoming, 4);
+            send_all(out, 3);
+            if (mode == "cancel-receive") {
+                group.cancel();
+            } else {
+                closer.close();
+            }
+            answer = first.join() + second.join();
+        }
+        if (mode == "cancel-receive") { closer.close(); }
+    } else if (mode == "close-send") {
+        let (out, incoming, closer) = channels.open<int>(1);
+        scope {
+            spawn send_all(out, 9);
+            answer = receive_all(incoming, 3);
+            closer.close();
+        }
     }
     return answer;
 };

@@ -216,8 +216,7 @@ public:
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
         auto* tls = detail::thread_cache<TlsPageCache>();
         for (auto* page : free_pages_) {
-            if (tls && tls->pages.size() < max_tls_pages) tls->pages.push_back(page);
-            else delete page;
+            if (!tls || !tls->put(page)) delete page;
         }
 #else
         for (auto* page : free_pages_) delete page;
@@ -3119,28 +3118,42 @@ private:
     // page-table teardown and, in a threaded process, a TLB shootdown on
     // every CPU that runs one of its threads. A table whose written prefix
     // is small is zeroed and kept instead. The pool is bounded and shared by
-    // every heap of the process.
+    // every heap of the process. It takes no memory of its own: a heap that
+    // ends, or that starts without memory left, has no way to report that.
+    static constexpr std::size_t max_pooled_flat_tables = 64;
     struct FlatTablePool {
         std::mutex lock;
-        std::vector<void*> tables;
+        std::size_t count = 0;
+        std::array<void*, max_pooled_flat_tables> tables{};
+
+        void* take() noexcept {
+            std::lock_guard guard(lock);
+            return count == 0 ? nullptr : tables[--count];
+        }
+        bool full() noexcept {
+            std::lock_guard guard(lock);
+            return count == tables.size();
+        }
+        // False when the pool is full: the table is still the caller's.
+        bool put(void* table) noexcept {
+            std::lock_guard guard(lock);
+            if (count == tables.size()) return false;
+            tables[count++] = table;
+            return true;
+        }
     };
-    static constexpr std::size_t max_pooled_flat_tables = 64;
     static constexpr std::uint64_t max_pooled_flat_bytes = std::uint64_t{4} << 20;
     static FlatTablePool& flat_table_pool() noexcept {
-        static auto* pool = new FlatTablePool(); // Never destroyed: heaps may outlive static destruction.
-        return *pool;
+        // Heaps may outlive static destruction.
+        static_assert(std::is_trivially_destructible_v<FlatTablePool>);
+        static constinit FlatTablePool pool;
+        return pool;
     }
     struct TlsFlatCache {
         void* table = nullptr;
         ~TlsFlatCache() {
             if (!table) return;
-            auto& pool = flat_table_pool();
-            std::lock_guard guard(pool.lock);
-            if (pool.tables.size() < max_pooled_flat_tables) {
-                pool.tables.push_back(table);
-            } else {
-                ::munmap(table, flat_capacity * sizeof(Entry*));
-            }
+            if (!flat_table_pool().put(table)) ::munmap(table, flat_capacity * sizeof(Entry*));
             table = nullptr;
         }
     };
@@ -3148,15 +3161,7 @@ private:
         if (auto* tls = detail::thread_cache<TlsFlatCache>(); tls && tls->table != nullptr) {
             return std::exchange(tls->table, nullptr);
         }
-        {
-            auto& pool = flat_table_pool();
-            std::lock_guard guard(pool.lock);
-            if (!pool.tables.empty()) {
-                auto* table = pool.tables.back();
-                pool.tables.pop_back();
-                return table;
-            }
-        }
+        if (auto* table = flat_table_pool().take()) return table;
         void* mapped = ::mmap(nullptr, flat_capacity * sizeof(Entry*), PROT_READ | PROT_WRITE,
                               MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
         if (mapped == MAP_FAILED) return mapped;
@@ -3183,17 +3188,10 @@ private:
                 tls->table = table;
                 return;
             }
-            auto& pool = flat_table_pool();
-            std::unique_lock guard(pool.lock);
-            if (pool.tables.size() < max_pooled_flat_tables) {
-                guard.unlock();
+            if (auto& pool = flat_table_pool(); !pool.full()) {
                 // A pooled table is all null, as a fresh mapping is.
                 std::memset(table, 0, static_cast<std::size_t>(bytes));
-                guard.lock();
-                if (pool.tables.size() < max_pooled_flat_tables) {
-                    pool.tables.push_back(table);
-                    return;
-                }
+                if (pool.put(table)) return;
             }
         }
         ::munmap(table, flat_capacity * sizeof(Entry*));
@@ -3203,9 +3201,15 @@ private:
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
     static constexpr std::size_t max_tls_pages = 32;
     struct TlsPageCache {
-        std::vector<Page*> pages;
+        std::array<Page*, max_tls_pages> pages{};
+        std::size_t count = 0;
         ~TlsPageCache() {
-            for (auto* page : pages) delete page;
+            while (count != 0) delete pages[--count];
+        }
+        bool put(Page* page) noexcept {
+            if (count == pages.size()) return false;
+            pages[count++] = page;
+            return true;
         }
     };
 #endif
@@ -3218,9 +3222,8 @@ private:
             page.reset(free_pages_.back());
             free_pages_.pop_back();
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
-        } else if (auto* tls = detail::thread_cache<TlsPageCache>(); tls && !tls->pages.empty()) {
-            page.reset(tls->pages.back());
-            tls->pages.pop_back();
+        } else if (auto* tls = detail::thread_cache<TlsPageCache>(); tls && tls->count != 0) {
+            page.reset(tls->pages[--tls->count]);
 #endif
         } else {
             page = std::make_unique<Page>();
@@ -3246,8 +3249,13 @@ private:
             page->marked = 0;
             page->charge = 0;
 #endif
-            free_pages_.push_back(page);
-            return;
+            try {
+                free_pages_.push_back(page);
+                return;
+            } catch (const std::bad_alloc&) {
+                // Kept only to be used again: without memory for the list
+                // the page goes too.
+            }
         }
 #endif
         delete page;
@@ -3485,10 +3493,7 @@ private:
 #endif
             }
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
-            if (tls && tls->pages.size() < max_tls_pages) {
-                tls->pages.push_back(stored);
-                continue;
-            }
+            if (tls && tls->put(stored)) continue;
 #endif
             delete stored;
         }

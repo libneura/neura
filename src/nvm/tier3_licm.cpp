@@ -500,7 +500,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                 } else {
                     refuse("heap read depends on mutable or unchecked storage");
                 }
-            } else if (in.op == Op::Lift && (in.flags & Checked) != 0 &&
+            } else if (in.op == Op::Lift && (in.flags & Checked) != 0 && (in.flags & Kept) == 0 &&
                        !lift::float_opcode(in.lifted.op)) {
                 if (const auto reason = check_refusal(in, on_every_path, effect_seen)) {
                     refuse(reason);

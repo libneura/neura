@@ -1,4 +1,10 @@
-"""Compare the native shortcuts with the original image at Tier 0."""
+"""Compare the native shortcuts with the original image at Tier 0.
+
+Usage: fast-paths.py <neura> [--byte-loops] [--check-paths]
+
+--byte-loops compares the loops that native code takes several elements of at a
+time; without it, the script compares every other shortcut.
+"""
 
 import os
 from pathlib import Path
@@ -11,6 +17,7 @@ HERE = Path(__file__).resolve().parent
 NEURA = Path(sys.argv[1]).resolve()
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("NEURA_")}
 ENV.update(NEURA_GPU="off", LC_ALL="C.UTF-8")
+BYTE_LOOPS = "--byte-loops" in sys.argv
 ALPHABET = "abcdefghijklmnopqrstuvwxyz"
 TIMEOUT = 90 * int(os.getenv("NEURA_TEST_TIMEOUT_SCALE", "1"))
 
@@ -49,7 +56,7 @@ with tempfile.TemporaryDirectory() as directory:
                        check=True, env=ENV, timeout=TIMEOUT)
         return image
 
-    for name in ("budget-dispatch", "budget-reentry"):
+    for name in ("budget-dispatch", "budget-reentry") if not BYTE_LOOPS else ():
         image = build(name)
         compare(image, [])
         compare(image, ["trap"], trap=b"steps per call")
@@ -58,7 +65,7 @@ with tempfile.TemporaryDirectory() as directory:
 
     text = "abcà♢éФζ" * 1000
     stride = ["24577", "0", "3", "24576"]
-    for name, args, feature in (
+    byte_loops = (
         ("byte-reduction", [text], b"byte reduction"),
         ("byte-reduction-dependent", [text], None),
         ("byte-reduction-history", [text], None),
@@ -66,11 +73,14 @@ with tempfile.TemporaryDirectory() as directory:
         ("byte-search-dependent", [text + "xy:end"], None),
         ("strided-fill", stride, b"strided fill"),
         ("strided-dependent", stride, None),
+    )
+    others = (
         ("recurrence", ["0"], b"scalar suffix table"),
         ("recurrence-dependent", ["0"], None),
         ("recursive-read", ["300"], b"read-only recursion"),
         ("recursive-write", [], None),
-    ):
+    )
+    for name, args, feature in byte_loops if BYTE_LOOPS else others:
         image = build(name)
         steps = compare(image, args)
         for limit in (steps // 2, steps - 1, steps):
@@ -118,17 +128,19 @@ with tempfile.TemporaryDirectory() as directory:
             for frames in (25, 255, 256, 257):
                 compare(image, args, ["--max-frames", str(frames)])
 
-    # The same loops as functions called often, whose code is inlined.
-    image = build("grouped-loops")
-    for mode, feature in (("reduce", b"byte reduction"), ("history", None), ("find", b"byte search"), ("trail", None),
-                          ("clear", b"strided fill"), ("fill", b"strided fill"), ("mark", b"strided fill"),
-                          ("narrow", b"strided fill")):
-        compare(image, [mode, "200", "150", "4000"])
-        if "--check-paths" in sys.argv:
-            dump = run(image, [mode, "200", "150", "4000"], 2, NEURA_TIER_DUMP="1")[2]
-            for marker in (b"byte reduction", b"byte search", b"strided fill"):
-                if (marker in dump) != (feature == marker):
-                    raise AssertionError((mode, marker, feature))
+    if BYTE_LOOPS:
+        # The same loops as functions called often, whose code is inlined.
+        image = build("grouped-loops")
+        for mode, feature in (("reduce", b"byte reduction"), ("history", None), ("find", b"byte search"), ("trail", None),
+                              ("clear", b"strided fill"), ("fill", b"strided fill"), ("mark", b"strided fill"),
+                              ("narrow", b"strided fill")):
+            compare(image, [mode, "200", "150", "4000"])
+            if "--check-paths" in sys.argv:
+                dump = run(image, [mode, "200", "150", "4000"], 2, NEURA_TIER_DUMP="1")[2]
+                for marker in (b"byte reduction", b"byte search", b"strided fill"):
+                    if (marker in dump) != (feature == marker):
+                        raise AssertionError((mode, marker, feature))
+        sys.exit()
 
     # Counters that start below zero, in loops hot enough for the default
     # settings: a guard the range pass took out again proves nothing.

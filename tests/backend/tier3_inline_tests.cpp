@@ -9,6 +9,7 @@
 #include "graph_test_support.hpp"
 
 #include "jit/tier3_native.hpp"
+#include "lift/hints.hpp"
 #include "nvm/heap.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier2.hpp"
@@ -412,7 +413,8 @@ NEURA_TEST(tier3, callees_that_did_not_run_match_tier_0_whenever_they_begin_to) 
     const auto image = open_image(environment);
     for (const auto& [kind, turns] : std::vector<std::pair<std::string, int>>{
              {"nested", 600}, {"direct", 600}, {"behind", 600}, {"circle", 600}, {"trap", 600}, {"beside", 600},
-             {"crowd", 300}, {"costly", 300}, {"chase", 300}, {"copies", 130}, {"bulky", 300}, {"touch", 300}, {"distant", 300},
+             {"crowd", 300}, {"costly", 300}, {"chase", 300}, {"split", 300},
+             {"copies", 130}, {"bulky", 300}, {"touch", 300}, {"distant", 300},
              {"within", 900}, {"ahead", 300}, {"both", 600}}) {
         // Never, late, soon after the caller was compiled, and from the start.
         for (const auto& late : {std::string("5000"), std::to_string(turns - 10), std::to_string(turns / 2), std::string("0")}) {
@@ -542,6 +544,48 @@ NEURA_TEST(tier3, callees_that_did_not_run_leave_the_room_to_one_that_runs) {
         const auto* ir = native_ir(cache, function_named(image, kind));
         check(ir != nullptr && !inlines(*ir, function_named(image, callee)), kind + ": " + callee + " keeps its call");
         check_equal(formed(cache, kind), std::uint64_t{0}, kind + ": no program is formed for it");
+    }
+}
+
+// A block of a callee that did not run has a hint that is wrong: the program
+// formed early would not be whole. It is not kept, and the callee gets its
+// program by running, as without that attempt.
+NEURA_TEST(tier3, a_callee_that_did_not_run_and_has_a_wrong_hint_gets_its_program_by_running) {
+    if (!programs_run() || !thresholds_kept()) return;
+    auto image = open_image(environment);
+    const auto forked = function_named(image, "forked");
+    const auto other = function_named(image, "forked_too");
+    const auto forms = lift::decode_hints(image);
+    std::vector<lift::BlockHint> hints;
+    unsigned wrong = 0;
+    for (const auto& [key, form] : forms) {
+        auto used = form;
+        if (key.first == forked) {
+            const auto found = forms.find({other, key.second});
+            check(found != forms.end(), "both functions have a hint for the block");
+            if (found == forms.end()) return;
+            used = found->second;
+            wrong += lift::encode_hints({{0, 0, *used}}).data != lift::encode_hints({{0, 0, *form}}).data;
+        }
+        hints.push_back({key.first, key.second, *used});
+    }
+    check_equal(wrong, 1U, "one hint is wrong");
+    lift::strip_hints(image);
+    image.other_sections.push_back(lift::encode_hints(std::move(hints)));
+    std::ranges::sort(image.other_sections, {}, &nvr::RawSection::tag);
+    image = nvr::load(nvr::encode(image));
+    for (const std::string late : {"5000", "1000"}) {
+        nvm::TierCache cache(image, open_options());
+        compare_with_tier_0(image, cache, "split from " + late, {"split", "2000", late});
+        auto options = open_options();
+        options.native_inlining = false;
+        nvm::TierCache plain(image, options);
+        compare_with_tier_0(image, plain, "split without inlining from " + late, {"split", "2000", late});
+        check_equal(cache.statistics().hints_rejected, std::uint64_t{1}, "from " + late + ": the wrong hint is rejected");
+        check_equal(cache.statistics().programs, plain.statistics().programs,
+                    "from " + late + ": the programs are those formed by running");
+        const auto* ir = native_ir(cache, function_named(image, "split"));
+        check(ir != nullptr && !ir->pass_counts.contains("inline.open"), "from " + late + ": the callee is not inlined early");
     }
 }
 

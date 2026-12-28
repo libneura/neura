@@ -2781,6 +2781,141 @@ NEURA_TEST(tier3, an_invariant_pure_op_moves_to_the_preheader_and_a_loop_variant
     check_equal(ir.count_of("licm.pure"), std::uint64_t{1}, "counted");
 }
 
+// A loop whose body has a block that a turn enters only at i == 3, and which
+// can end behind that block too. When no exit tests how far i has come against
+// a fixed bound, the loop may end at once, and a pure op of that block stays:
+// a loop that never gets there would pay for it at every entry. It moves when
+// a check that leaves the loop reads it, with its own inputs. In a loop up to a
+// bound it moves as from any block: i may move in any way below a bound, and
+// has to step by a fixed amount to a value it must meet. So it does in a loop
+// that ends only at its head, where the inversion puts it behind the first
+// test. An op that every turn runs moves in each of them, and so does a
+// constant of the rare block.
+NEURA_TEST(tier3, a_pure_op_of_a_block_that_some_turns_pass_by_moves_only_with_a_check_that_reads_it) {
+    struct Case {
+        const char* what;
+        bool bound, read, moves;
+        Opcode test = Opcode::Less;
+        bool steps = true;
+        bool only_exit = false;
+    };
+    for (const auto& c :
+         {Case{"no bound", false, false, false}, Case{"read by a check", false, true, false}, Case{"below a bound", true, false, true},
+          Case{"below a bound in uneven steps", true, false, true, Opcode::Less, false},
+          Case{"up to a value", true, false, true, Opcode::NotEqual}, Case{"a walk to a value", true, false, false, Opcode::NotEqual, false},
+          Case{"ends only at the head", false, false, true, Opcode::Less, true, true}}) {
+        const std::string what = c.what;
+        std::uint32_t first = 0, second = 0, beside = 0, number = 0, every = 0, check_id = 0, rare = 0;
+        LoopOptions options;
+        options.bound = c.bound;
+        options.test = c.test;
+        options.middle_entry = false;  // the list is looked up before the loop
+        auto l = counted_loop(options, [&](Loop& loop) {
+            auto& ir = loop.ir;
+            auto& before = ir.f.blocks[loop.pre].insts;
+            const auto jump = before.back();
+            before.pop_back();
+            const auto entry = lookup_of(ir, loop.pre, loop.first.slot[1], ir.f.insts[before.front()].state);
+            kind_check_of(ir, loop.pre, entry, list_test(ir), ir.f.insts[before.front()].state);
+            const auto length = entry_read(ir, loop.pre, t3::Op::LoadLength, {t3::Type::Int, 32}, entry);
+            ir.f.blocks[loop.pre].insts.push_back(jump);
+            rare = ir.block(7);
+            auto later = ir.block(8);
+            const auto at_three = ir.lift(loop.body, Opcode::Equal, false, loop.i, ir.konst(loop.body, 3), false, t3::none, 32);
+            ir.branch(loop.body, at_three, rare, later);
+            first = ir.lift(rare, Opcode::BitXor, false, loop.n, ir.konst(rare, 5));
+            second = ir.lift(rare, Opcode::BitAnd, false, first, ir.konst(rare, 7));
+            beside = ir.lift(rare, Opcode::BitXor, false, loop.n, ir.konst(rare, 9));
+            t3::Inst f64;
+            f64.op = t3::Op::Const;
+            f64.type = {t3::Type::F64, 64};
+            f64.imm = 0x3ff8000000000000;
+            number = ir.add(rare, f64);
+            if (c.read) {
+                t3::Inst bounds;
+                bounds.op = t3::Op::CheckIndex;
+                bounds.operands[0] = second;
+                bounds.operands[1] = length;
+                bounds.flags = t3::Checked;
+                bounds.state = loop.body_state;
+                check_id = ir.add(rare, bounds);
+            }
+            ir.jump(rare, later);
+            every = ir.lift(later, Opcode::BitXor, false, loop.n, ir.konst(later, 6));
+            if (!c.only_exit) {
+                const auto away = ir.block(3), on = ir.block(8);
+                const auto odd = ir.lift(later, Opcode::BitAnd, false, loop.i, ir.konst(later, 64));
+                const auto ends = ir.lift(later, Opcode::Equal, false, odd, ir.konst(later, 64), false, t3::none, 32);
+                ir.branch(later, ends, away, on);
+                ir.deopt(away, loop.c, loop.exit_state);
+                later = on;
+            }
+            loop.next = ir.lift(later, c.steps ? Opcode::AddWrapping : Opcode::BitOr, false, loop.i, ir.konst(later, 1));
+            loop.latch = later;
+        });
+        auto& ir = l->ir;
+        ir.expect_valid(what + ": before");
+        d3::hoist_invariants(ir.image, ir.f, ir.counts);
+        ir.expect_valid(what + ": after");
+        const auto p = preheader_of(ir, l->head);
+        check(p != t3::none, what + ": a preheader was made");
+        check_equal(ir.block_of(every), p, what + ": the op of every turn moves");
+        check_equal(ir.block_of(number), p, what + ": the constant moves");
+        check_equal(ir.block_of(beside), c.moves ? p : rare, what + ": the op that no check reads");
+        check_equal(ir.block_of(first), c.read || c.moves ? p : rare, what + ": the first op");
+        check_equal(ir.block_of(second), c.read || c.moves ? p : rare, what + ": the second op");
+        if (c.read) check_equal(ir.block_of(check_id), p, "the check moves");
+    }
+}
+
+// What the code motion took from a loop that may end at once stands behind the
+// loop's first test after the inversion, with the ops only it reads. An op that
+// something outside the loop reads, and what that op reads, stay in front. A
+// loop up to a bound keeps them all in front.
+NEURA_TEST(tier3, an_inverted_search_computes_what_only_its_turns_read_behind_its_first_test) {
+    for (const bool bound : {false, true}) {
+        const std::string what = bound ? "up to a bound" : "a search";
+        std::uint32_t first = 0, second = 0, below = 0, kept = 0, other = 0;
+        LoopOptions options;
+        options.bound = bound;
+        auto l = counted_loop(options, [&](Loop& loop) {
+            auto& ir = loop.ir;
+            first = ir.lift(loop.body, Opcode::BitXor, false, loop.n, ir.konst(loop.body, 5));
+            second = ir.lift(loop.body, Opcode::BitAnd, false, first, ir.konst(loop.body, 7));
+            below = ir.lift(loop.body, Opcode::BitXor, false, loop.n, ir.konst(loop.body, 9));
+            kept = ir.lift(loop.body, Opcode::BitAnd, false, below, ir.konst(loop.body, 11));
+            other = ir.lift(loop.body, Opcode::BitOr, false, below, second);
+            const auto sum = ir.lift(loop.body, Opcode::AddWrapping, false, loop.i, other);
+            loop.next = ir.lift(loop.body, Opcode::AddWrapping, false, sum, kept);
+        });
+        auto& ir = l->ir;
+        d3::hoist_invariants(ir.image, ir.f, ir.counts);
+        ir.expect_valid(what + ": hoisted");
+        const auto p = preheader_of(ir, l->head);
+        for (const auto v : {first, second, below, kept, other}) check_equal(ir.block_of(v), p, what + ": the op is hoisted");
+        // The exit reads one of them.
+        ir.f.states[l->exit_state].slots[1].value = kept;
+        ir.expect_valid(what + ": read at the exit");
+        check(d3::invert_loops(ir.f, ir.counts), what + ": the loop is inverted");
+        ir.expect_valid(what + ": inverted");
+        check_equal(ir.count_of("loop.sunk"), std::uint64_t{bound ? 0u : 1u}, what + ": loops whose values sink");
+        check_equal(ir.block_of(below), p, what + ": what the kept op reads stays");
+        check_equal(ir.block_of(kept), p, what + ": what the exit reads stays");
+        const auto to = ir.block_of(first);
+        check_equal(ir.block_of(second), to, what + ": both ops of the chain stand together");
+        check_equal(ir.block_of(other), to, what + ": the op over a kept and a sunk one goes along");
+        if (bound) {
+            check_equal(to, p, what + ": the ops stay in front");
+            continue;
+        }
+        check(ir.f.blocks[to].preds.size() == 1 && ir.f.blocks[to].succs.size() == 1, "the ops have a block on one edge");
+        check_equal(ir.f.blocks[to].succs[0], l->body, "it leads into the loop");
+        const auto entry_copy = ir.f.blocks[to].preds[0];
+        check_equal(ir.f.blocks[entry_copy].preds[0], p, "it comes from the first test, which the preheader leads to");
+        check(ir.f.insts[ir.f.blocks[entry_copy].insts.back()].op == t3::Op::Branch, "the first test branches");
+    }
+}
+
 NEURA_TEST(tier3, a_division_whose_check_went_stays_where_its_proof_holds_and_does_not_move_to_the_preheader) {
     std::uint32_t division = 0, remainder = 0, xor_op = 0;
     auto l = counted_loop(LoopOptions{}, [&](Loop& loop) {

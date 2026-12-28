@@ -47,8 +47,9 @@ endfunction()
 set(fixtures fan-out values join-wait continuation-handoff detached child-trap child-exit task-limit
     channel-order backpressure select-rotation cancellation tasks-helpers worker-group
     collect-parked queued-limit deadlock deadline spawn-sites select-timer-default select-request-timer
-    started-requests select-wait-generation)
+    started-requests select-wait-generation linked-work)
 set(status_select-wait-generation 0)
+set(status_linked-work 0)
 set(status_fan-out 0)
 set(status_values 0)
 set(status_join-wait 0)

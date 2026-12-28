@@ -1019,8 +1019,10 @@ enum class Status : std::uint8_t {
     // A helper's Fault became the run's trap (R3), or the run's last frame
     // returned: the run is finished.
     Trapped = 3,
-    // A host request was served and its frame written; the activation ends
-    // at Context::next_block (helper of a Host exit only).
+    // The operation of a Host exit or of a channel operation
+    // (tier2::channel_transfer) is done, or its task has parked, and the frame
+    // is complete; the activation ends at Context::next_block. No other helper
+    // answers this.
     Left = 4,
 };
 
@@ -1151,8 +1153,8 @@ enum class NativeStatus : std::uint32_t {
     // returned: the run is finished.
     Trapped = 3,
     // A call left the activation at the callee's block 0 (it has no native
-    // code to enter, or the native stack is spent), or a host request left
-    // it at its continuation.
+    // code to enter, or the native stack is spent), or a host request or a
+    // channel operation left it at its continuation.
     Left = 4,
 };
 

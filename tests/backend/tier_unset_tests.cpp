@@ -136,8 +136,9 @@ std::string asks(int block, int import, int answer, int resume, int failure, int
            std::to_string(failure) + " error-resume " + std::to_string(failed) + " assign [ ]\n";
 }
 
-// A question of the task about itself ("task-cancelled", a Boolean, or
-// "task-deadline", an int64), which a program answers without leaving.
+// An operation of the scheduler without arguments that a program runs itself:
+// a question of the task about itself ("task-cancelled", a Boolean, or
+// "task-deadline", an int64), or "take", of the value the task received.
 std::string questions(int block, const std::string& operation, int answer, int resume, const std::string& assignments = "") {
     return "  block " + std::to_string(block) + " graph 0 selector 0 inputs [ ]\n    exit scheduler " + operation +
            " target 0 arguments [ ] result " + std::to_string(answer) + " resume " + std::to_string(resume) + " assign [ " +
@@ -491,6 +492,18 @@ NEURA_TEST(tier_unset, what_a_question_writes_is_no_read_of_the_entry) {
         check_equal(traps, std::size_t{0}, label + ": no run traps");
         if (machine_code_runs()) check(entered > 0, label + ": the program runs in machine code");
     }
+}
+
+// So with an operation on a channel, whose task may wait before it goes on.
+// Nothing was received here: every run traps in the operation.
+NEURA_TEST(tier_unset, what_a_channel_operation_writes_is_no_read_of_the_entry) {
+    const auto blocks = questions(0, "take", 5, 1, "6 = constant:3:2") + branches(1, "slot:1:0", 2, 3) + returns(2, "slot:3:5") +
+                        returns(3, "slot:3:6");
+    const auto image = assemble(blocks);
+    const auto program = program_of(image, 1);
+    check_equal(text_of(program->entries.front().reads), std::string(" 0"), "the reads of the function's entry");
+    check_equal(text_of(program->entries.front().unset), std::string(), "the slots that may be unset there");
+    run_everywhere(blocks, "a take of nothing", 2000);
 }
 
 // A slot that a question does not write on every way to its reader is read

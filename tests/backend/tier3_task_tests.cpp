@@ -1286,4 +1286,179 @@ NEURA_TEST(tier3_tasks, asking_tasks_of_the_parallel_engine_stay_out_of_native_c
     }
 }
 
+const char* const channel_modes[] = {"buffered", "meeting", "tries", "parcels", "closed", "cancelled", "crowd", "deadline", "wakes", "selects"};
+
+nvr::Image task_channels(const Environment& environment) {
+    return build_program({backend_dir(environment) / "tier" / "task-channels.nra"});
+}
+
+// A value goes through a channel in native code (tier2::channel_transfer) as
+// it does at tier 0: with room and without, to a task that waits and to one
+// that does not, before and after the channel closes or the tasks are
+// cancelled. A task it wakes gets its turn when tier 0 gives it.
+NEURA_TEST(tier3_tasks, channels_in_native_code_match_tier_0_at_every_position) {
+    const auto image = task_channels(environment);
+    for (const std::string mode : channel_modes) {
+        PollSubject subject{image, mode};
+        std::set<std::string> schedules;
+        for (std::size_t after = 0; after <= 32; ++after) {
+            for (const std::uint64_t quantum : {1ULL, 2ULL, 3ULL, 5ULL, 7ULL, 16ULL, 61ULL, 1'024ULL}) {
+                const auto run = subject.compare(after, "with quantum " + std::to_string(quantum), quantum_of(quantum));
+                check(run.completed, mode + ": the run completes: " + run.text);
+                schedules.insert(run.events);
+            }
+        }
+        check(schedules.size() > (mode == "wakes" ? 5U : 50U), mode + ": the tasks meet in different orders: " + std::to_string(schedules.size()));
+        if (nvm::tier_ceiling() < 2) continue;
+        for (const auto* cache : {&subject.machine, &subject.interpreter}) {
+            const auto statistics = cache->statistics();
+            if (cache == &subject.interpreter || jit::native::supported()) {
+                check(statistics.native.steps > 0, mode + ": blocks ran in native programs");
+            }
+            check(!statistics.native_inline_refusals.contains("verification"), mode + ": the inlined programs are well formed");
+            for (const auto& [reason, count] : statistics.native_rejections) {
+                check(false, mode + ": a native program was refused " + std::to_string(count) + " times: " + reason);
+            }
+        }
+    }
+}
+
+NEURA_TEST(tier3_tasks, channels_in_native_code_stop_where_tier_0_does_at_every_limit) {
+    const auto image = task_channels(environment);
+    std::set<std::string> endings;
+    for (const std::string mode : channel_modes) {
+        PollSubject subject{image, mode};
+        const std::size_t after = 9;
+        for (const std::uint64_t quantum : {3ULL, 1'024ULL}) {
+            const auto name = "with quantum " + std::to_string(quantum) + " and ";
+            const auto whole = subject.compare(after, name + "no limit", quantum_of(quantum));
+            const auto limited = [&](const std::string& what, const Adjust& limit) {
+                const auto run = subject.compare(after, name + what, [&](nvm::RunLimits& limits) {
+                    limits.task_quantum = quantum;
+                    limit(limits);
+                });
+                endings.insert(run.text.substr(0, run.text.find(" in function")));
+            };
+            for (const auto steps : sample(1, whole.steps + 1, 300)) {
+                limited(std::to_string(steps) + " steps", [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+            }
+            for (const auto cells : sample(whole.peak_cells > 250 ? whole.peak_cells - 250 : 1, whole.peak_cells + 2, 200)) {
+                limited(std::to_string(cells) + " heap cells", [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
+            }
+            for (std::uint32_t frames = 1; frames <= 8; ++frames) {
+                limited(std::to_string(frames) + " frames", [&](nvm::RunLimits& limits) { limits.max_frames = frames; });
+            }
+            for (std::uint32_t queued = 0; queued <= 9; ++queued) {
+                limited(std::to_string(queued) + " queued messages",
+                        [&](nvm::RunLimits& limits) { limits.max_queued_messages = queued; });
+            }
+        }
+    }
+    check(std::ranges::any_of(endings, [](const std::string& text) { return text.find("buffering another message") != std::string::npos; }),
+          "a send met the limit of queued messages");
+    check(std::ranges::any_of(endings, [](const std::string& text) { return text.find("channel message") != std::string::npos; }),
+          "a send met the limit of heap cells");
+}
+
+// A channel operation that need not wait does not end native code.
+NEURA_TEST(tier3_tasks, a_task_that_uses_a_channel_stays_in_native_code) {
+    if (nvm::tier_ceiling() < 2 || nvm::tier_check_enabled() || nvm::tier_shadow_enabled()) return;
+    const auto image = task_channels(environment);
+    for (const auto tier3 : {Tier3::Native, Tier3::Interp}) {
+        if (tier3 == Tier3::Native && !jit::native::supported()) continue;
+        nvm::TierCache cache(image, native_options(tier3));
+        const auto quantum = quantum_of(1'024);
+        for (int warm = 0; warm < 4; ++warm) run_polls(image, &cache, "root", 0, quantum);
+        std::vector<std::uint64_t> slow;
+        for (const std::size_t more : {0U, 100U}) {
+            const auto before = cache.statistics().native;
+            const auto run = run_polls(image, &cache, "root", more, quantum);
+            const auto after = cache.statistics().native;
+            // 600 sends, 300 receives, 300 tries, what they received, and a
+            // third of that again with `more`.
+            check(after.exits - before.exits <= 6, "exits from native code: " + std::to_string(after.exits - before.exits));
+            check((run.steps - (after.steps - before.steps)) * 10 < run.steps,
+                  std::to_string(after.steps - before.steps) + " of " + std::to_string(run.steps) + " steps in native code");
+            // As in a_task_that_asks_stays_in_native_code.
+            slow.push_back(after.slow_allocations - before.slow_allocations);
+            if (after.fast_allocations != before.fast_allocations) {
+                check_equal(slow.back(), std::uint64_t{0}, "allocations through the helper");
+            }
+        }
+        check_equal(slow[1], slow[0], "allocations through the helper with more transfers");
+    }
+}
+
+NEURA_TEST(tier3_tasks, the_shadow_finds_no_difference_in_channels) {
+    const auto image = task_channels(environment);
+    for (const std::string mode : channel_modes) {
+        nvm::TierCache cache(image, native_options(Tier3::Native));
+        for (const std::size_t after : {0U, 5U, 11U, 40U}) {
+            for (const std::uint64_t quantum : {1ULL, 7ULL, 1'024ULL}) {
+                nvm::TierShadowHooks hooks;
+                std::vector<std::string> reports;
+                hooks.every_heap = true;
+                hooks.report = [&](const std::string& text) { reports.push_back(text); };
+                hooks.notice = [&](const std::string& text) { reports.push_back(text); };
+                const auto run = run_polls(image, &cache, mode, after, [&](nvm::RunLimits& limits) {
+                    limits.task_quantum = quantum;
+                    limits.tier_shadow = &hooks;
+                });
+                check(run.completed, mode + ": the run completes: " + run.text);
+                check(reports.empty(), mode + ": the oracle saw no difference" + (reports.empty() ? "" : ": " + reports[0]));
+                if (nvm::tier_ceiling() >= 2) check(hooks.syncs > 0, mode + ": the oracle reached sync points");
+            }
+        }
+    }
+}
+
+// What the compiler never makes, tier 0 refuses, and so does native code: a
+// value that is not of the channel's type, and taking one that never came.
+NEURA_TEST(tier3_tasks, a_transfer_that_tier_0_refuses_traps_in_native_code) {
+    const auto program = task_channels(environment);
+    const auto edit = [&](nvr::SchedulerOp operation, const std::function<void(nvr::Image&, nvr::Exit&)>& change) {
+        auto image = program;
+        std::size_t changed = 0;
+        for (auto& function : image.functions) {
+            for (auto& block : function.blocks) {
+                for (auto& exit : block.exits) {
+                    if (!asks(exit, operation)) continue;
+                    change(image, exit);
+                    ++changed;
+                }
+            }
+        }
+        check(changed > 0, "the program has the operation");
+        return nvr::load(nvr::encode(image));
+    };
+    const auto traps = [&](const nvr::Image& image, const std::string& text) {
+        PollSubject subject{image, "root"};
+        for (int run = 0; run < 4; ++run) {
+            const auto ended = subject.compare(0, "run " + std::to_string(run), quantum_of(1'024));
+            check(ended.text.find(text) != std::string::npos, "the operation traps: " + ended.text);
+        }
+    };
+    traps(edit(nvr::SchedulerOp::ChannelOpen, [](nvr::Image& image, nvr::Exit& exit) {
+              for (std::uint32_t t = 0; t < image.types.size(); ++t) {
+                  if (image.types[t].kind == nvr::TypeKind::Bool) exit.target = t;
+              }
+          }), "the value does not have the channel's element type");
+    traps(edit(nvr::SchedulerOp::ChannelReceive, [](nvr::Image& image, nvr::Exit& exit) {
+              // The receive says that a value came, and receives none.
+              std::uint32_t word = 0;
+              while (image.types.at(word).kind != nvr::TypeKind::Unsigned || image.types.at(word).width != 32) ++word;
+              image.constants.push_back({word, {0, 0, 0, 0}});
+              nvr::Value zero;
+              zero.kind = nvr::ValueKind::Constant;
+              zero.type = word;
+              zero.index = static_cast<std::uint32_t>(image.constants.size() - 1);
+              const auto slot = exit.result_slot;
+              const auto resume = exit.resume;
+              exit = nvr::Exit{};
+              exit.kind = nvr::ExitKind::Continue;
+              exit.resume = resume;
+              exit.assignments.push_back({slot, zero});
+          }), "no received value of the slot's type to take");
+}
+
 } // namespace neura::testing

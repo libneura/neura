@@ -2995,8 +2995,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     # Compare execution tiers at each quantum, including recorded scheduler
     # inputs and choices. Keep the fixture groups independently bounded.
     # These two programs take almost half the time of theirs, so each is an
-    # entry of its own and concurrency-tiers-programs runs every other one.
+    # entry of its own. The others are divided: part i of n runs every n-th
+    # of them from the i-th one on, so a new program falls into a part.
+    set(neura_tier_program_parts 3)
     set(tier_programs_arguments)
+    set(tier_programs_entries)
     foreach(program IN ITEMS detached tasks-helpers)
         add_test(NAME concurrency-tiers-programs-${program} COMMAND ${CMAKE_COMMAND}
             "-DNEURA=$<TARGET_FILE:neura>"
@@ -3006,14 +3009,29 @@ if(BUILD_TESTING AND NEURA_SDK)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/tiers.cmake")
         set_tests_properties(concurrency-tiers-programs-${program} PROPERTIES TIMEOUT 600)
         list(APPEND tier_programs_arguments "-DWITHOUT_${program}=ON")
+        list(APPEND tier_programs_entries "-DONLY=${program}")
     endforeach()
-    foreach(section IN ITEMS programs monitors io parallel special schedules)
+    foreach(part RANGE 1 ${neura_tier_program_parts})
+        add_test(NAME concurrency-tiers-programs-${part} COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=$<TARGET_FILE:neura>"
+            "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/concurrency-tiers-programs-${part}-tests"
+            -DSECTION=programs "-DPART=${part}/${neura_tier_program_parts}" ${tier_programs_arguments}
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/tiers.cmake")
+        set_tests_properties(concurrency-tiers-programs-${part} PROPERTIES TIMEOUT 600)
+        string(JOIN " " arguments "-DPART=${part}/${neura_tier_program_parts}" ${tier_programs_arguments})
+        list(APPEND tier_programs_entries "${arguments}")
+    endforeach()
+    # The entries above hold each program of the section once.
+    add_test(NAME concurrency-tiers-programs-parts COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/tier-parts.py" "${CMAKE_COMMAND}"
+        "${CMAKE_CURRENT_SOURCE_DIR}" programs ${tier_programs_entries})
+    foreach(section IN ITEMS monitors io parallel special schedules)
         add_test(NAME concurrency-tiers-${section} COMMAND ${CMAKE_COMMAND}
             "-DNEURA=$<TARGET_FILE:neura>"
             "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
             "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/concurrency-tiers-${section}-tests"
             "-DSECTION=${section}"
-            ${tier_${section}_arguments}
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/tiers.cmake")
         set_tests_properties(concurrency-tiers-${section} PROPERTIES TIMEOUT 600)
     endforeach()

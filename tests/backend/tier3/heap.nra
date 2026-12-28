@@ -18,8 +18,8 @@ let Tier3Heap = module:program.Entry (
         export let b: int64 = 2;
     );
 
-    // More than 64 fields: the initialized words take two words, so its
-    // fields start eight bytes later than Base's.
+    // More than 80 fields. Two flag words put the fields sixteen bytes
+    // later than Base's, whose flags all fit in the header.
     let Wide = class:Base (
         export let w0: int64 = 0;
         export let w1: int64 = 1;
@@ -91,6 +91,17 @@ let Tier3Heap = module:program.Entry (
         export let w67: int64 = 67;
         export let w68: int64 = 68;
         export let w69: int64 = 69;
+        export let w70: int64 = 70;
+        export let w71: int64 = 71;
+        export let w72: int64 = 72;
+        export let w73: int64 = 73;
+        export let w74: int64 = 74;
+        export let w75: int64 = 75;
+        export let w76: int64 = 76;
+        export let w77: int64 = 77;
+        export let w78: int64 = 78;
+        export let w79: int64 = 79;
+        export let w80: int64 = 80;
     );
 
     let Small = class:Base (
@@ -149,7 +160,7 @@ let Tier3Heap = module:program.Entry (
     };
 
     // Fields read and written through a Base reference to entries of three
-    // layouts, two of them with one initialized word and one with two.
+    // layouts, two with flags in the header and one with two extra words.
     let poke = func(item: Base, by: int64) -> int64 {
         item.b = item.b + by;
         return item.a + item.b;
@@ -259,7 +270,7 @@ let Tier3Heap = module:program.Entry (
         for (let i = 0; i < n; i = i + 1) {
             let item = items[i % 4];
             if (item is Wide) {
-                sum = sum + (item as Wide).w65;
+                sum = sum + (item as Wide).w65 + (item as Wide).w80;
             } else if (item is Small) {
                 sum = sum + (item as Small).c;
             } else {

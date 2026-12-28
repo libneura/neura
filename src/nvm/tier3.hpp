@@ -160,7 +160,7 @@ enum class Op : std::uint8_t {
     // helper or a call may change (the passes keep them after those).
     TestKind,         // 1 when entry operands[0] is not null and passes type_tests[imm], else 0
     LoadTag,          // the type word (u32 at 4) of entry operands[0]
-    LoadField,        // field imm of object entry operands[0]; aux: the entry's initialized-word count when every
+    LoadField,        // field imm of object entry operands[0]; aux: the number of extra flag words when every
                       // layout it can have shares it, else none (the count word decides)
     LoadLength,       // the count word (u64 at 8)
     LoadData,         // Ptr: the element data pointer (at 16)
@@ -460,8 +460,8 @@ struct TypeTest {
     // Objects: the layouts accepted; arrays and lists: the type indices
     // (every index the same canonical type as the static type). Ascending.
     std::vector<std::uint32_t> types;
-    // Objects: the initialized-word count (ceil(fields / 64)) every accepted
-    // layout has, or none when they differ.
+    // Objects: the number of flag words after the identity shared by
+    // every accepted layout (Heap::initialized_words), or none if it varies.
     std::uint32_t words = 0xffffffffU;
     bool operator==(const TypeTest&) const = default;
 };

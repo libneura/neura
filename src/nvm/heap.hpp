@@ -944,6 +944,46 @@ public:
         return h;
     }
 
+    // As create_collection(), of at least one element, when the blocks come
+    // off the inline pool and every element fits the declared width.
+    // Otherwise 0 before any block is taken: the free lists and bump ranges
+    // stay the reference's.
+    std::uint64_t try_fast_create_collection(EntryKind kind, std::uint32_t type, ElementWidth width,
+                                             std::span<const std::uint64_t> elements) noexcept {
+        const auto page = (blocks_.native.last + 1) >> page_bits;
+        if (page >= pages_.size() || !pages_[page]) return 0;
+        std::uint64_t any = 0;
+        for (const auto bits : elements) any |= bits;
+        if (!fits(any, width)) return 0;
+        const auto w = static_cast<std::size_t>(width);
+        const auto bytes = elements.size() * w;
+        ArrayEntry* item = nullptr;
+        if (kind == EntryKind::List) {
+            // No other block has a list entry's class, so the elements' block
+            // leaves this answer as it is.
+            if (!blocks_.can_allocate_in(Blocks::list_class)) return 0;
+            auto* data = static_cast<unsigned char*>(blocks_.try_allocate_fast(bytes));
+            if (!data) return 0;
+            auto* list = new (blocks_.try_allocate_in(Blocks::list_class)) ListEntry{};
+            list->array.head = {kind, 0, width, width, type, elements.size()};
+            list->array.data = data;
+            list->capacity = Blocks::usable(bytes) / w;
+            item = &list->array;
+        } else {
+            void* block = blocks_.try_allocate_fast(sizeof(ArrayEntry) + bytes);
+            if (!block) return 0;
+            item = new (block) ArrayEntry{};
+            item->head = {kind, inline_flag, width, width, type, elements.size()};
+            item->data = reinterpret_cast<unsigned char*>(item + 1);
+        }
+        if (width == ElementWidth::W8) {
+            std::memcpy(item->data, elements.data(), bytes);
+        } else {
+            for (std::size_t i = 0; i < elements.size(); ++i) store(elements[i], item->data + i * w, width);
+        }
+        return store_new(&item->head);
+    }
+
     // Test-only counts of the text and bytes entries the heap has created
     // and the payload bytes copied into them. Tests read them through
     // RunResult to prove that a string chain allocates once; no output
@@ -2699,6 +2739,11 @@ private:
             for (const auto* run = native.free[c]; run && found < wanted; run = free_successor(run))
                 found += static_cast<std::size_t>(run_end(run, c) - run_start(run)) / sizes[c];
             return found >= wanted;
+        }
+
+        // Whether try_allocate_in(c) gives a block.
+        bool can_allocate_in(std::size_t c) const noexcept {
+            return native_pool && (native.next[c] != native.end[c] || native.free[c] != nullptr);
         }
 
         void* try_allocate_fast(std::size_t bytes) noexcept {

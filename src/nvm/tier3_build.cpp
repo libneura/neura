@@ -1793,6 +1793,16 @@ private:
                     const std::uint64_t w = static_cast<std::uint64_t>(declared_bytes(exit.immediate));
                     fast_spec = pack(FastOpKind::AllocEmptyCollection, exit.immediate, is_list | (w << 1));
                 }
+            } else if (exit.operation == nvr::StateOp::AllocateCollection && !arguments.empty() &&
+                       arguments.size() <= max_fast_elements && exit.immediate < image_.types.size()) {
+                const auto& col_t = image_.types[exit.immediate];
+                if ((col_t.kind == nvr::TypeKind::Array || col_t.kind == nvr::TypeKind::List) &&
+                    nvr::collection_components(image_, exit.immediate) == nullptr &&
+                    !nvr::is_reference(image_.types[col_t.reference].kind)) {
+                    const std::uint64_t is_list = col_t.kind == nvr::TypeKind::List ? 1U : 0U;
+                    const std::uint64_t w = static_cast<std::uint64_t>(declared_bytes(exit.immediate));
+                    fast_spec = pack(FastOpKind::AllocCollection, exit.immediate, is_list | (w << 1));
+                }
             } else if (exit.operation == nvr::StateOp::TextFromUtf8 && arguments.size() == 1 &&
                        exit.arguments.size() == 1 && exit.arguments[0].type < (1U << 24) &&
                        exit.immediate < image_.layouts.size() && image_.layouts[exit.immediate].fields.size() == 2) {

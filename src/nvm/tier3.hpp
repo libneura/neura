@@ -296,7 +296,12 @@ enum class FastOpKind : std::uint8_t {
     AllocEmptyCollection = 4,
     ConstructText = 5,
     TextFromUtf8 = 6,
+    AllocCollection = 7,
 };
+
+// The most elements a list or array is made with by AllocCollection. More go
+// through the reference operation.
+inline constexpr std::size_t max_fast_elements = 32;
 
 enum class TextKernelKind : std::uint8_t {
     SpacePrefix = 0,

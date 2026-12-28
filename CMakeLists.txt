@@ -243,16 +243,19 @@ else()
 endif()
 neura_target_defaults(neura_lift)
 
+# The runtime's sources in the browser. The native test wasm-runtime-compiles reads them too.
+set(neura_wasm_nvm_sources
+    src/nvm/host.cpp
+    src/nvm/layered.cpp
+    src/nvm/machine.cpp
+    src/nvm/scalar_text.cpp
+    src/nvm/scheduler_config.cpp
+    src/nvm/tier1.cpp
+    src/nvm/block_plan.cpp
+    src/nvm/tier2.cpp
+)
 if(NEURA_WASM_RUNTIME)
-    add_library(neura_nvm STATIC
-        src/nvm/host.cpp
-        src/nvm/layered.cpp
-        src/nvm/machine.cpp
-        src/nvm/scalar_text.cpp
-        src/nvm/scheduler_config.cpp
-        src/nvm/tier1.cpp
-        src/nvm/block_plan.cpp
-        src/nvm/tier2.cpp)
+    add_library(neura_nvm STATIC ${neura_wasm_nvm_sources})
     target_compile_definitions(neura_nvm PUBLIC NEURA_WASM_RUNTIME)
     target_link_libraries(neura_nvm PUBLIC neura_nvr neura_lift)
     target_link_options(neura_nvm INTERFACE -fwasm-exceptions -sALLOW_MEMORY_GROWTH=1 -sFILESYSTEM=0)
@@ -4801,6 +4804,19 @@ if(BUILD_TESTING AND NEURA_SDK)
         "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
         "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/lift-portable"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/lift/portable.cmake")
+
+    # What a change to the shared runtime sources breaks in the browser's runtime, without the Emscripten SDK: the
+    # C++ sources of that target, compiled here with its definitions and checked for errors only. The real build is
+    # the browser runtime job's (docs/ContinuousIntegration.md).
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
+        add_test(NAME wasm-runtime-compiles COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/wasm/check-compiles.py" --compiler "${CMAKE_CXX_COMPILER}"
+            --include "$<TARGET_PROPERTY:neura_lift,INCLUDE_DIRECTORIES>"
+            --source-dir "${CMAKE_CURRENT_SOURCE_DIR}" ${neura_wasm_nvm_sources}
+            $<TARGET_PROPERTY:neura_nvr,SOURCES> $<TARGET_PROPERTY:neura_lift,SOURCES>
+            COMMAND_EXPAND_LISTS)
+        set_tests_properties(wasm-runtime-compiles PROPERTIES TIMEOUT 600 PROCESSORS 2)
+    endif()
 
     add_test(NAME backend-cli COMMAND ${CMAKE_COMMAND}
         "-DNEURA=$<TARGET_FILE:neura>"

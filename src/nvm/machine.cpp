@@ -5366,6 +5366,14 @@ private:
                nvr::is_reference(type(type(heap_.type(item)).reference).kind);
     }
 
+    // A marked old entry waits for its edges to be visited. One without any
+    // is visited as it is: an empty list can be given a white element later,
+    // and a written entry gives its white referents only once it is visited.
+    NEURA_HEAP_INLINE void queue_old(std::uint64_t handle, Heap::Ref item) {
+        if (heap_.leaf(item)) heap_.set_scanned(item);
+        else major_work_.push_back(handle);
+    }
+
     // An edge out of an entry: a younger referent is marked for this
     // collection, and with `major` a white old one for the major collection.
     // With `black` the edge is a black entry's, and its younger referents
@@ -5384,13 +5392,13 @@ private:
                 if (black) state.black_referents_.push_back(handle);
                 if (!state.heap_.mark(child)) return;
                 state.young_cells_ += state.heap_.cells(child);
-                if (!state.heap_.leaf(child)) {
-                    state.mark_work_.push_back(child);
-                    if (state.heap_.kind(child) != EntryKind::Object) state.young_sequences_.push_back(handle);
-                }
+                if (!state.heap_.leaf(child)) state.mark_work_.push_back(child);
+                // An empty list too: it can be given elements once it is old.
+                const auto kind = state.heap_.kind(child);
+                if (kind == EntryKind::Array || kind == EntryKind::List) state.young_sequences_.push_back(handle);
             } else if (major && state.heap_.mark(child)) {
                 state.black_cells_ += state.heap_.cells(child);
-                if (!state.heap_.leaf(child)) state.major_work_.push_back(handle);
+                state.queue_old(handle, child);
             }
         }
     };
@@ -5409,7 +5417,7 @@ private:
             const auto child = state.heap_.find(handle);
             if (!child || !state.heap_.mark(child)) return;
             state.black_cells_ += state.heap_.cells(child);
-            if (!state.heap_.leaf(child)) state.major_work_.push_back(handle);
+            state.queue_old(handle, child);
         }
     };
 
@@ -5472,7 +5480,7 @@ private:
     void rebuild_old_sequences() {
         old_sequences_.clear();
         heap_.for_each_through(heap_.last_handle(), [&](std::uint64_t handle, Heap::Ref item) {
-            if (!heap_.leaf(item) && holds_reference_elements(item)) old_sequences_.push_back(handle);
+            if (holds_reference_elements(item)) old_sequences_.push_back(handle);
         });
     }
 

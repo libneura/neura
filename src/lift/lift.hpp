@@ -72,6 +72,13 @@ public:
                         std::uint64_t work = std::numeric_limits<std::uint64_t>::max(), double* progress = nullptr,
                         const ProofAdvice* advice = nullptr);
 
+    // Frees what no verdict under way uses. A later proof makes it anew.
+    void release_buffers() {
+        std::vector<std::unique_ptr<OverflowScratch>> freed;
+        const std::lock_guard lock(mutex_);
+        freed.swap(scratches_);
+    }
+
 private:
     std::mutex mutex_;
     // Lent to one verdict at a time each, so that the proofs of an image's

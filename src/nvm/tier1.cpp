@@ -514,6 +514,8 @@ void TierCache::await_proofs(std::uint32_t function) {
 void TierCache::proof_helper() {
     std::unique_lock lock(mutex_);
     for (;;) {
+        // The last helper to run out of proofs leaves no buffers behind.
+        if (proof_queue_.empty() && idle_helpers_ + 1 == helpers_.size()) graph_proofs_.release_buffers();
         ++idle_helpers_;
         proof_queued_.wait(lock, [&] { return stopping_ || !proof_queue_.empty(); });
         --idle_helpers_;
@@ -627,6 +629,8 @@ std::size_t TierCache::prove_hints(std::chrono::steady_clock::time_point deadlin
         if (function >= image_.functions.size() || block >= image_.functions[function].blocks.size()) continue;
         if (resolve_now(function, block, options_.hint_after).settled) ++settled;
     }
+    // The caller hands the cache on by forking, or runs what is now proven.
+    graph_proofs_.release_buffers();
     return settled;
 }
 

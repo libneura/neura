@@ -4112,7 +4112,10 @@ NEURA_TEST(tier3, a_frame_state_names_the_one_value_a_slot_can_hold) {
             ir.f.states[state].flags[1] = {t3::StateFlag::Kind::Value, flag};
         }
         ir.f.states[l->body_state].slots[1] = {t3::StateSlot::Kind::Value, inner};
-        if (which == Case::Held) ir.f.states[l->body_state].flags[1] = {t3::StateFlag::Kind::Value, inner_flag};
+        // Without that flag the body's state alone keeps the phi, whatever the
+        // pass finds out about the collection.
+        const bool unread = which == Case::Freed || which == Case::HeldSometimes;
+        if (which == Case::Held || unread) ir.f.states[l->body_state].flags[1] = {t3::StateFlag::Kind::Value, inner_flag};
         if (collects != t3::none) {
             auto& held = ir.f.states[ir.f.insts[collects].state];
             if (which != Case::Freed) held.slots[1] = {t3::StateSlot::Kind::Value, value};
@@ -4130,7 +4133,9 @@ NEURA_TEST(tier3, a_frame_state_names_the_one_value_a_slot_can_hold) {
             to_front(l->latch, ir.add(l->latch, lookup));
         }
         const bool named = which == Case::Moves || which == Case::Constant || which == Case::UnsetAtEntry || which == Case::Held;
-        check_equal(d3::name_written_values(ir.f, ir.counts), named, what + ": whether a state changes");
+        const bool changed = d3::name_written_values(ir.f, ir.counts);
+        // Nothing reads the body's state in those two, so it may change.
+        if (!unread) check_equal(changed, named, what + ": whether a state changes");
         d3::remove_dead(ir.f, ir.counts);
         for (const auto state : {l->head_state, l->exit_state}) {
             const auto& now = ir.f.states[state].slots[1];

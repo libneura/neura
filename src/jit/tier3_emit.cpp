@@ -1542,7 +1542,7 @@ private:
         // paths run with words pushed.
         const auto body = [this] {
             // One native frame (the usual case): its header written here, as
-            // FrameStack::push_native writes it, when the stack has room
+            // FrameStack::set_native writes it, when the stack has room
             // for it. The call's checks have counted it against the frame
             // limit and the arena.
             const auto full = a_.label(), written = a_.label();

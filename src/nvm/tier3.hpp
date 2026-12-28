@@ -588,6 +588,10 @@ std::optional<std::uint64_t> frame_replay_seed();
 // range analysis removes, as a Lift marked Kept. "unproved" also removes, and
 // keeps, those of sums, differences and products it cannot prove: a run in
 // which one fails has to end, which shows that a wrong proof is seen.
+// Value numbering merges an operation without its check into its own copy
+// where both have one opcode, so such a build does not run the unchecked form
+// of every operation: it does not replace the plain runs. The bounds checks
+// of lists go without a copy.
 enum class KeepChecks : std::uint8_t { Off, Proved, Unproved };
 KeepChecks keep_checks();
 #endif

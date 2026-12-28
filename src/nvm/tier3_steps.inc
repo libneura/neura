@@ -20,10 +20,11 @@
 //   a later stage share).
 // - Blocks are counted by an SSA counter C that crosses native calls in the
 //   context; steps are added to the run's at the points reference code can
-//   read them: a helper, a call, a return, and every ending (tier3_flush).
-// - A Budget compares C + K + P with the room, which tier3_flush recomputes
-//   from the run's steps and the allowance: it holds what remains of the step
-//   limit and of the block allowance for this activation chain.
+//   read them: a helper, a call, a return, and every ending (tier3_count).
+// - A Budget compares C + K + P with the room, which tier3_room computes from
+//   the run's steps and the allowance after each of these where native code
+//   goes on: it holds what remains of the step limit and of the block
+//   allowance for this activation chain.
 //
 // A run with a scheduler uses the Tasks variant, where the run allows it
 // (tier3_tasks_allowed), and otherwise the program interpreter. Its C counts
@@ -137,9 +138,10 @@
     }
 
     // Adds the blocks and kernel steps since the last flush to the run's
-    // steps, and under --profile to the running frame's function (R4), and
-    // recomputes the room.
-    void tier3_flush(tier3::Context& context) {
+    // steps, and under --profile to the running frame's function (R4). The
+    // room is then out of date: only for a caller that works it out later
+    // (tier3_room), or after which no code of this activation runs.
+    void tier3_count(tier3::Context& context) {
         const auto total = context.C + context.K;
         if (total != context.flushed) {
             auto count = total - context.flushed;
@@ -172,6 +174,11 @@
             }
             context.flushed = total;
         }
+    }
+
+    // tier3_count, and the room for code that goes on.
+    void tier3_flush(tier3::Context& context) {
+        tier3_count(context);
         tier3_room(context);
     }
 
@@ -273,7 +280,8 @@
     static tier3::Status tier3_helper(tier3::Context* context, const nvr::Exit* exit, const std::uint64_t* arguments,
                                       std::uint32_t count, std::uint64_t* result) {
         auto& self = tier3_self(context);
-        self.tier3_flush(*context);
+        // Every way out with Ok works out the room, here or in tier3_host.
+        self.tier3_count(*context);
         if (exit->kind == nvr::ExitKind::Host) return tier3_host(context, *exit, arguments, count, result);
         if (exit->operation == nvr::StateOp::AllocateObject) ++self.native_counts_.slow_allocations;
         if (exit->operation == nvr::StateOp::AppendElement) ++self.native_counts_.slow_appends;
@@ -553,9 +561,11 @@
         if (leaf.kernel_steps != tier3::none) context->K = values[leaf.kernel_steps];
         context->next_block = leaf.block;
         context->reason = reason;
-        self.tier3_flush(*context);
+        // The activation ends, and the next entry works out its own room.
+        self.tier3_count(*context);
 #ifdef NEURA_TEST_FRAME_HOOKS
         if (reason == tier3::Reason::FrameReplay) {
+            self.tier3_room(*context); // This one goes on.
             self.record_frame_replay(*fn, state_id);
             return;
         }
@@ -1037,7 +1047,7 @@
     // does with it. The run is finished, so the activation ends as at a trap.
     tier3::Status tier3_finish(tier3::Context& context, std::uint64_t value, std::uint64_t blocks) {
         context.C = blocks + 1;
-        tier3_flush(context);
+        tier3_count(context);
         ++native_counts_.finished;
         set_finished(*return_from_frame({&value, 1}));
         return tier3::Status::Trapped;
@@ -1109,35 +1119,49 @@
     }
 
     // Writes the native frames past the innermost frame of the stack
-    // (tier3::Context::native_frame) to it, outermost first: each one's
-    // header from its link, and the block of the frame that called it as it
-    // was at the call. The innermost one's block is the one its code last
-    // wrote, through the context's block, which is the stack's innermost
-    // header's. A failure here is the machine's, not the program's.
+    // (tier3::Context::native_frame) to it, innermost first: each one's
+    // header from its link, with the block it had when it called the next one.
+    // The innermost one's block is the one its code last wrote, through the
+    // context's block, which is the stack's innermost header's. A failure here
+    // is the machine's, not the program's.
     static void tier3_native_sync(tier3::Context* context) noexcept {
-        auto* top = context->native_frame;
+        auto* const top = context->native_frame;
         if (top == context->slots) return;
-        auto& self = tier3_self(context);
-        auto& chain = self.tier3_native_chain_;
-        chain.clear();
-        for (auto* f = top; f != context->slots; f = reinterpret_cast<std::uint64_t*>(f[-2])) {
-            if (f == nullptr || chain.size() > tier3::max_native_depth) {
-                std::fprintf(stderr, "neura: internal error: tier 3: a broken native frame link\n");
-                std::abort();
-            }
-            chain.push_back(f);
+        const auto link_of = [](const std::uint64_t* f) -> const tier3::NativeLink& {
+            return *reinterpret_cast<const tier3::NativeLink*>(f[-1]);
+        };
+        const auto outer_of = [](const std::uint64_t* f) { return reinterpret_cast<std::uint64_t*>(f[-2]); };
+        const auto require = [](bool holds, const char* broken) {
+            if (holds) return;
+            std::fprintf(stderr, "neura: internal error: tier 3: %s\n", broken);
+            std::abort();
+        };
+        std::size_t count = 0;
+        for (auto* f = top; f != context->slots; f = outer_of(f)) {
+            require(f != nullptr && count <= tier3::max_native_depth, "a broken native frame link");
+            ++count;
         }
-        auto& frames = self.frames_;
-        const auto innermost_block = *context->block;
+        auto& frames = tier3_self(context).frames_;
+        // Read before the headers can move.
+        auto block = *context->block;
+        frames.reserve_native(count);
         const auto* record = frames.record();
-        for (auto i = chain.size(); i-- > 0;) {
-            auto* f = chain[i];
-            const auto& link = *reinterpret_cast<const tier3::NativeLink*>(f[-1]);
-            frames.back().block = link.block;
-            frames.push_native(link.callee, static_cast<std::size_t>(f - record->slots), link.slots, link.return_slot,
-                               link.return_block, link.called_from);
+        // No frame may reach into the one inside it, the innermost one past
+        // the arena, or the outermost one start inside the stack's frames.
+        auto limit = record->slot_capacity;
+        const auto slot_size = static_cast<std::size_t>(top - record->slots) + link_of(top).slots;
+        auto ahead = count;
+        for (auto* f = top; f != context->slots; f = outer_of(f)) {
+            const auto& link = link_of(f);
+            const auto base = static_cast<std::size_t>(f - record->slots);
+            require(base + link.slots <= limit, "a native frame outside its place in the slot arena");
+            frames.set_native(ahead--, link, base, block);
+            block = link.block;
+            limit = base;
         }
-        frames.back().block = innermost_block;
+        require(limit >= record->slot_size, "a native frame inside the stack's frames");
+        frames.back().block = block;
+        frames.add_native(count, slot_size);
         tier3_native_frame(context);
     }
 
@@ -1334,9 +1358,13 @@
         auto& self = tier3_self(context);
         if (context->allowance_limit == 0 || !self.limits_.request_cancelled || !self.frames_.budgets.empty()) return 0;
         context->region = context->program->ir.region;
-        self.tier3_flush(*context);
+        self.tier3_count(*context);
         const bool tasks = self.tier3_tasks_;
-        if (!(tasks ? self.tier3_read_ahead() : self.clock_read_early())) return 0;
+        if (!(tasks ? self.tier3_read_ahead() : self.clock_read_early())) {
+            // An append run goes on in the loop's own code.
+            self.tier3_room(*context);
+            return 0;
+        }
         const auto left = tasks ? std::uint64_t{tier3::clock_interval} : self.request_check_at_ - self.steps_;
         const auto blocks = self.tier3_blocks(*context);
         const auto next = left > std::numeric_limits<std::uint64_t>::max() - blocks

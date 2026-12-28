@@ -1019,4 +1019,29 @@ NEURA_TEST(tier3, the_steps_before_the_last_return_are_counted_once) {
     }
 }
 
+// Native frames are written to the run's stack only where something reads
+// it. Here many are at once: more than the stack has headers for at first,
+// each with its own block and size. Tier 1 goes on in them where a step limit
+// ends native code, and a small heap has them hold the roots of a collection.
+NEURA_TEST(tier3, many_native_frames_are_written_to_the_stack_at_once) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-frames.nra"});
+    for (const auto& arguments : std::vector<Arguments>{{"1", "2"}, {"9", "4"}, {"40", "6"}, {"41", "1"}, {"300", "50"}}) {
+        Pair pair(image);
+        const auto label = named(arguments);
+        Captured whole;
+        for (int i = 0; i < 4; ++i) whole = pair.compare(label, arguments);
+        check(whole.result.completed, label + ": the run completes");
+        const auto stride = std::max<std::uint64_t>(1, whole.result.steps / 25) | 1;
+        for (std::uint64_t steps = whole.result.steps / 3; steps < whole.result.steps; steps += stride) {
+            pair.compare(label + " with " + std::to_string(steps) + " steps", arguments,
+                         [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+        for (const auto cells : {whole.result.peak_heap_cells, whole.result.peak_heap_cells - 1,
+                                 whole.result.peak_heap_cells * 3 / 4, whole.result.peak_heap_cells / 2}) {
+            pair.compare(label + " with " + std::to_string(cells) + " cells", arguments,
+                         [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
+        }
+    }
+}
+
 } // namespace neura::testing

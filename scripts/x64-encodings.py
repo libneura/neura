@@ -517,6 +517,17 @@ def gen_sse():
     for x, y in xpairs:
         if y < 8:
             add("vxorpd", f"vxorpd xmm{x}, xmm{15 - x}, xmm{y}", f"a.vxorpd(xmm{x}, xmm{15 - x}, xmm{y});")
+    for x, y in xpairs:
+        v, mask = 15 - x, (7 * x + 1) % 16
+        add("vcmpunordsd", f"vcmpunordsd xmm{x}, xmm{v}, xmm{y}",
+            f"a.vcmpunordsd(xmm{x}, xmm{v}, xmm{y});")
+        add("vblendvpd", f"vblendvpd xmm{x}, xmm{v}, xmm{y}, xmm{mask}",
+            f"a.vblendvpd(xmm{x}, xmm{v}, xmm{y}, xmm{mask});")
+    for m, r in with_mems(mems_tiny()):
+        add("vcmpunordsd", f"vcmpunordsd xmm{r}, xmm{r}, qword ptr {{m}}",
+            f"a.vcmpunordsd(xmm{r}, xmm{r}, {{m}});", m)
+        add("vblendvpd", f"vblendvpd xmm{r}, xmm{r}, xmmword ptr {{m}}, xmm15",
+            f"a.vblendvpd(xmm{r}, xmm{r}, {{m}}, xmm15);", m)
     for mn, fn, ptr in (("cvtss2sd", "cvtss2sd", "dword"), ("cvtsd2ss", "cvtsd2ss", "qword")):
         for x, y in xpairs:
             add(mn, f"{mn} xmm{x}, xmm{y}", f"a.{fn}(xmm{x}, xmm{y});")

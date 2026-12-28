@@ -245,6 +245,10 @@ public:
     // 127 from `a`. Only on a processor with AVX, as is vxorpd.
     void arith(Fp op, Prec prec, Xmm to, Xmm a, const XmmRm& b);
     void ucomis(Prec prec, Xmm a, const XmmRm& b);
+    // AVX. Set the low lane to all ones on an unordered comparison,
+    // then select lanes from b where the mask has its sign bit set.
+    void vcmpunordsd(Xmm to, Xmm a, const XmmRm& b);
+    void vblendvpd(Xmm to, Xmm a, const XmmRm& b, Xmm mask);
     void andpd(Xmm to, const XmmRm& from);
     void andnpd(Xmm to, const XmmRm& from);
     void xorpd(Xmm to, const XmmRm& from);

@@ -2397,6 +2397,15 @@ private:
     // value = Canon(value) in `width` bits: ucomis finds a NaN (unordered
     // with itself), and the cold fix loads the canonical NaN.
     void canonicalize(Xmm value, unsigned width) {
+        // Only the low lane is live. An unordered self-comparison picks
+        // the canonical NaN without a branch on each result. The blend
+        // reads a full 16-byte constant pool entry and keeps all bits of
+        // ordered values, including the sign of zero.
+        if (width == 64 && value != x64::xmm15 && features().avx) {
+            a_.vcmpunordsd(x64::xmm15, value, value);
+            a_.vblendvpd(value, value, constant(canonical_nan64), x64::xmm15);
+            return;
+        }
         const auto fix = a_.label();
         const auto back = a_.label();
         a_.ucomis(width == 32 ? Prec::single : Prec::dbl, value, value);

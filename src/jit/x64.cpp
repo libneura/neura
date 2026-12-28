@@ -671,6 +671,20 @@ void Assembler::ucomis(Prec prec, Xmm a, const XmmRm& b) {
     sse(prec == Prec::dbl ? 0x66 : 0x00, 0x2E, a.n, b);
 }
 
+void Assembler::vcmpunordsd(Xmm to, Xmm a, const XmmRm& b) {
+    Encoding e{0xC2};
+    e.tail = 1;
+    vex(e, 1, 3, to.n, a.n, b);
+    byte(3);  // UNORD_Q
+}
+
+void Assembler::vblendvpd(Xmm to, Xmm a, const XmmRm& b, Xmm mask) {
+    Encoding e{0x4B};
+    e.tail = 1;
+    vex(e, 3, 1, to.n, a.n, b);
+    byte(static_cast<std::uint8_t>(mask.n << 4));
+}
+
 void Assembler::movaps(Xmm to, Xmm from) { sse(0x00, 0x28, to.n, XmmRm(from)); }
 void Assembler::movups(Xmm to, const Mem& from) { sse(0x00, 0x10, to.n, XmmRm(from)); }
 void Assembler::movups(const Mem& to, Xmm from) { sse(0x00, 0x11, from.n, XmmRm(to)); }

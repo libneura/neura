@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <cstring>
@@ -474,6 +475,15 @@ bool write_file_atomically(const fs::path& path, std::string_view bytes, std::er
     return true;
 }
 
+std::optional<int> named_descriptor(const fs::path&) { return std::nullopt; }
+
+bool is_written_in_place(const fs::path&) { return false; }
+
+bool write_in_place(const fs::path&, std::string_view, std::error_code& error) {
+    error = std::make_error_code(std::errc::not_supported);
+    return false;
+}
+
 std::intmax_t remove_tree(const fs::path& path, std::error_code& error) {
     error.clear();
     const auto name = detail::api_path(path);
@@ -829,6 +839,70 @@ bool write_file_atomically(const fs::path& path, std::string_view bytes, std::er
     if (replace_file(temporary, path, error)) return true;
     ::unlink(temporary.c_str());
     return false;
+}
+
+namespace {
+
+bool special(const struct stat& state) {
+    return S_ISCHR(state.st_mode) || S_ISBLK(state.st_mode) || S_ISFIFO(state.st_mode) || S_ISSOCK(state.st_mode);
+}
+
+std::optional<int> descriptor_number(std::string_view text) {
+    int number = 0;
+    const auto end = text.data() + text.size();
+    const auto [stop, code] = std::from_chars(text.data(), end, number);
+    if (code != std::errc{} || stop != end || number < 0) return std::nullopt;
+    return number;
+}
+
+} // namespace
+
+std::optional<int> named_descriptor(const fs::path& path) {
+    std::error_code error;
+    if (!fs::is_symlink(path, error)) return std::nullopt;
+    constexpr std::string_view table = "/proc/self/fd/";
+    const auto text = fs::read_symlink(path, error).native();
+    if (!error && text.starts_with(table)) return descriptor_number(std::string_view(text).substr(table.size()));
+    // An entry of the table reads as the file it stands for, so it is known
+    // by the directory it is in.
+    const auto directory = fs::canonical(path.has_parent_path() ? path.parent_path() : fs::path("."), error);
+    if (error || directory != fs::path("/proc") / std::to_string(::getpid()) / "fd") return std::nullopt;
+    return descriptor_number(path.filename().native());
+}
+
+bool is_written_in_place(const fs::path& path) {
+    if (named_descriptor(path)) return true;
+    struct stat state{};
+    return ::lstat(path.c_str(), &state) == 0 && special(state);
+}
+
+bool write_in_place(const fs::path& path, std::string_view bytes, std::error_code& error) {
+    error.clear();
+    if (const auto held = named_descriptor(path)) return write_all(*held, bytes.data(), bytes.size(), error);
+    int descriptor = -1;
+    do {
+        descriptor = ::open(path.c_str(), O_WRONLY | O_NOFOLLOW | O_NOCTTY | O_CLOEXEC);
+    } while (descriptor < 0 && errno == EINTR);
+    UniqueFile file(descriptor);
+    if (!file) {
+        error = errno_error();
+        return false;
+    }
+    struct stat state{};
+    if (::fstat(file.get(), &state) != 0) {
+        error = errno_error();
+        return false;
+    }
+    if (!special(state)) {
+        error = std::make_error_code(std::errc::invalid_argument);
+        return false;
+    }
+    if (!write_all(file.get(), bytes.data(), bytes.size(), error)) return false;
+    if (::close(file.release()) != 0) {
+        error = errno_error();
+        return false;
+    }
+    return true;
 }
 
 std::intmax_t remove_tree(const fs::path& path, std::error_code& error) {

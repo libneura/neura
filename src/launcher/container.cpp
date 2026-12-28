@@ -1,12 +1,14 @@
 #include "container.hpp"
 
 #include "nvr/format.hpp"
+#include "platform/file.hpp"
 
 #include <algorithm>
 #include <array>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -439,9 +441,13 @@ std::vector<std::uint8_t> encode_policy(const Policy& policy, std::uint32_t imag
     return bytes;
 }
 
+// A destination that is written in place (platform::is_written_in_place) gets
+// the bytes once all are there.
 class AtomicOutput {
 public:
-    explicit AtomicOutput(const std::filesystem::path& destination) : destination_(destination) {
+    explicit AtomicOutput(const std::filesystem::path& destination) : destination_(destination),
+        in_place_(platform::is_written_in_place(destination)) {
+        if (in_place_) return;
 #ifdef _WIN32
         static std::atomic<unsigned long long> sequence{0};
         for (unsigned attempt = 0; attempt < 128; ++attempt) {
@@ -475,6 +481,10 @@ public:
     AtomicOutput& operator=(const AtomicOutput&) = delete;
 
     void write(std::span<const std::uint8_t> bytes) {
+        if (in_place_) {
+            held_.append(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+            return;
+        }
         while (!bytes.empty()) {
             const auto length = std::min(bytes.size(), io_chunk);
 #ifdef _WIN32
@@ -493,6 +503,12 @@ public:
     }
 
     void publish() {
+        if (in_place_) {
+            std::error_code error;
+            if (!platform::write_in_place(destination_, held_, error))
+                throw std::system_error(error, "write output " + destination_.string());
+            return;
+        }
 #ifdef _WIN32
         if (!FlushFileBuffers(file_)) fail("flush output");
         const auto closed = CloseHandle(file_);
@@ -523,6 +539,8 @@ private:
     }
 
     const std::filesystem::path& destination_;
+    const bool in_place_;
+    std::string held_;
     std::filesystem::path::string_type temporary_;
 #ifdef _WIN32
     HANDLE file_ = INVALID_HANDLE_VALUE;

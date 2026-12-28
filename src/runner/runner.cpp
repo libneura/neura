@@ -9,6 +9,8 @@
 #include "nvm/trace.hpp"
 #include "nvm/trace_file.hpp"
 #include "nvr/names.hpp"
+#include "platform/error.hpp"
+#include "platform/file.hpp"
 #include "platform/host_memory.hpp"
 
 #include <algorithm>
@@ -35,12 +37,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 #else
-#include "platform/error.hpp"
-#include "platform/file.hpp"
 #include "platform/text.hpp"
 #include "platform/windows.hpp"
-
-#include <string_view>
 #endif
 
 namespace neura::runner {
@@ -366,8 +364,16 @@ private:
 // Writes through a uniquely named temporary file in the destination
 // directory, flushes it, and renames it into place, so a failed write never
 // leaves a partial output and an existing symbolic link at the destination is
-// replaced rather than followed.
+// replaced rather than followed. A device, FIFO or socket at the destination,
+// or a descriptor of this process such as /dev/stdout, is written into.
 void write_file(const fs::path& path, const std::vector<std::uint8_t>& bytes) {
+    if (platform::is_written_in_place(path)) {
+        std::error_code error;
+        const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        if (!platform::write_in_place(path, text, error))
+            throw std::runtime_error("cannot write " + path.string() + ": " + platform::error_message(error));
+        return;
+    }
     TemporaryFile temporary;
     temporary.create(path);
     temporary.write_all(path, bytes);

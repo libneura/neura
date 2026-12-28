@@ -36,6 +36,11 @@ def compare(image, args, options=(), trap=None):
     return int(re.search(rb"stats: steps (\d+)", expected[2])[1])
 
 
+def address_sanitizer():
+    programs = (NEURA, NEURA.with_name("neura-run" + NEURA.suffix))
+    return any(b"__asan_init" in program.read_bytes() for program in programs if program.exists())
+
+
 with tempfile.TemporaryDirectory() as directory:
     def build(name):
         image = Path(directory) / (Path(name).name + ".nvr")
@@ -113,9 +118,12 @@ with tempfile.TemporaryDirectory() as directory:
     for frames in (14, 61, 62):
         compare(image, ["100", "60", "-1"], ["--max-frames", str(frames)])
     if "--check-paths" in sys.argv:
+        compare(image, ["3000", "9", "-1"])
         stats = run(image, ["3000", "9", "-1"], 2, ["--tier-stats"])[2]
         made = int(re.search(rb"region operations (\d+)", stats)[1])
-        # About sixty operations a turn,
-        # less those before the code is native.
-        if made < 50000:
-            raise AssertionError(("region-paths", "the region operations left native code", stats))
+        # About sixty operations a turn, less those before the code is
+        # native. An AddressSanitizer build has no native allocation
+        # (Heap::native_allocation) and none of them. The program file says
+        # which it is, not the heap: a heap that lost it by mistake fails.
+        if made if address_sanitizer() else made < 50000:
+            raise AssertionError(("region-paths", "region operations in native code", stats))

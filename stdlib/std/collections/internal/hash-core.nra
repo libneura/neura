@@ -56,9 +56,10 @@ export let HashCore = module (
     export const Empty: int = -1;
     /// @brief A previously occupied slot through which lookup continues.
     export const Tombstone: int = -2;
-    /// @brief Slot 0 of an index that a rebuild or clear() replaced. Only a search
-    /// that was in its key comparison meanwhile can still see it.
-    export const Replaced: int = -3;
+    /// @brief Every slot of an index that was replaced: marked, and with the number of
+    /// no entry. Only a search that was in its key comparison meanwhile can
+    /// still see it.
+    export const Discarded: int = 2147483647;
     /// @brief The bit of an occupied slot that some insertion's walk went past.
     export const Passed: int = 1073741824;
     /// @brief The bits of an occupied slot that hold the entry number.
@@ -216,7 +217,7 @@ export let HashCore = module (
 
         /// @brief Rebuilds only the index when every dense entry is live.
         export let reindex = func(table_size: int) {
-            index[0] = Replaced;
+            discard(index);
             index = filled_index(hashes, table_size);
             mask = table_size - 1;
             tombstones = 0;
@@ -225,7 +226,7 @@ export let HashCore = module (
 
         /// @brief Empties the core at its initial table size.
         export let reset = func {
-            index[0] = Replaced;
+            discard(index);
             index = lists.filled<int>(initial_size, Empty);
             hashes = new;
             live = new;
@@ -347,6 +348,24 @@ export let HashCore = module (
             }
         }
         return slot;
+    };
+
+    /// @brief Makes every slot of a replaced index Discarded, eight at a time. An
+    /// index has a multiple of eight slots.
+    let discard = func(slots: List<int>) {
+        last size = slots.length;
+        let slot = 0;
+        while (slot < size) {
+            slots[slot] = Discarded;
+            slots[slot + 1] = Discarded;
+            slots[slot + 2] = Discarded;
+            slots[slot + 3] = Discarded;
+            slots[slot + 4] = Discarded;
+            slots[slot + 5] = Discarded;
+            slots[slot + 6] = Discarded;
+            slots[slot + 7] = Discarded;
+            slot += 8;
+        }
     };
 
     /// @brief The first slot without an entry on the hash's walk. Marks the slots before it as passed.

@@ -31,47 +31,47 @@ The following public declarations are taken from the module source; each links t
   Reports whether the set holds an element equal to the probe under its key operations.
 - **Set.Set** · [`export let add = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L53)
   Adds the element and returns false for a duplicate. The set keeps the element it holds.
-- **Set.Set** · [`export let add_all = func(items: List<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L64)
+- **Set.Set** · [`export let add_all = func(items: List<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L65)
   Adds each element in order.
-- **Set.Set** · [`export let remove = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L74)
+- **Set.Set** · [`export let remove = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L75)
   Removes the matching element. Returns false when absent.
-- **Set.Set** · [`export let to_list = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L84)
+- **Set.Set** · [`export let to_list = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L85)
   A new built-in list in insertion order.
-- **Set.Set** · [`export let iterator = func -> Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L99)
+- **Set.Set** · [`export let iterator = func -> Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L100)
   Returns a fail-fast iterator over the elements in insertion order.
-- **Set.Set** · [`export let for_each = func(action: func(T) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L103)
+- **Set.Set** · [`export let for_each = func(action: func(T) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L104)
   In insertion order. The action must not change the set structurally.
-- **Set.Set** · [`export let remove_if = func(drop: func(T) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L120)
+- **Set.Set** · [`export let remove_if = func(drop: func(T) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L121)
   Calls `drop` once per element in insertion order, then removes the matches and compacts at most once. The predicate leaves the set structure unchanged. The number of removed elements.
-- **Set.Set** · [`export let retain_if = func(keep: func(T) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L125)
+- **Set.Set** · [`export let retain_if = func(keep: func(T) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L126)
   Calls `keep` once per element in insertion order, then removes rejected elements and compacts at most once. The predicate leaves the set structure unchanged. The number of removed elements.
-- **Set.Set** · [`export let is_subset_of = func(other: Set<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L128)
+- **Set.Set** · [`export let is_subset_of = func(other: Set<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L129)
   Whether every element of this set is in `other`.
-- **Set.Set** · [`export let is_disjoint_from = func(other: Set<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L145)
+- **Set.Set** · [`export let is_disjoint_from = func(other: Set<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L146)
   Whether no element of this set is in `other`.
-- **Set.Set** · [`export let union = func(other: Set<T>) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L160)
+- **Set.Set** · [`export let union = func(other: Set<T>) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L161)
   A new set with this set's element operations: this set's elements in order, then the other's new elements in its order.
-- **Set.Set** · [`export let intersection = func(other: Set<T>) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L168)
+- **Set.Set** · [`export let intersection = func(other: Set<T>) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L169)
   This set's elements that are in `other`, in this set's order.
-- **Set.Set** · [`export let difference = func(other: Set<T>) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L171)
+- **Set.Set** · [`export let difference = func(other: Set<T>) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L172)
   This set's elements that are not in `other`, in this set's order.
-- **Set.Set** · [`export let trim = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L174)
+- **Set.Set** · [`export let trim = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L175)
   Compacts to the smallest table that holds the live entries and invalidates iterators.
-- **Set.Set** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L180)
+- **Set.Set** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L181)
   Traps with "invalid state: ..." on a broken table invariant or when a live element's hash differs from its cached hash.
-- **Set.Set** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L197)
+- **Set.Set** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L198)
   Another Set of the same size whose elements this set all contains.
-- **Set.Set** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L215)
+- **Set.Set** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L216)
   The wrapping sum of the element hashes.
-- **Set.Set** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L231)
+- **Set.Set** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L232)
   Formats elements as `{a, b, c}` in iteration order. The set prints "(this collection)" where its own text reaches it again.
-- **Set** · [`export let create = func<T> -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L436)
+- **Set** · [`export let create = func<T> -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L432)
   Creates an empty set using `equals` and `hash_code` for its elements.
-- **Set** · [`export let with_capacity = func<T>(capacity: int) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L441)
+- **Set** · [`export let with_capacity = func<T>(capacity: int) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L437)
   Creates an empty table sized for `capacity` entries. Traps with `invalid argument: capacity` outside 0 through 2^29.
-- **Set** · [`export let with_keys = func<T>(hash: func(T) -> uint32, same: func(T, T) -> bool) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L448)
+- **Set** · [`export let with_keys = func<T>(hash: func(T) -> uint32, same: func(T, T) -> bool) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L444)
   Creates an empty collection using the supplied hash and equality functions. Equality is an equivalence relation. Equal keys have equal hashes, and both results remain stable while stored. Neither function changes the collection it is called for. An operation during which one does may stop with a bounds failure.
-- **Set** · [`export let with_keys_and_capacity = func<T>(hash: func(T) -> uint32, same: func(T, T) -> bool, capacity: int) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L458)
+- **Set** · [`export let with_keys_and_capacity = func<T>(hash: func(T) -> uint32, same: func(T, T) -> bool, capacity: int) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L454)
   Creates an empty collection sized for `capacity` entries using the supplied key operations. Traps with `invalid argument: capacity` outside 0 through 2^29. Equal keys have equal hashes. Neither function changes the collection it is called for. An operation during which one does may stop with a bounds failure.
 <!-- END SOURCE API -->
 

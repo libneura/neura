@@ -85,4 +85,24 @@ let HashTableTests = module (
         core.validate();
         test.assert_equal_int32(first | Passed, core.index[5]);
     };
+
+    // A replaced index is of no use to a search that still holds it: every
+    // slot has the number of no entry.
+    export let test_a_replaced_index_is_discarded = func() -> void {
+        last core = hash_core.with_capacity(16);
+        last before = core.index;
+        core.reset();
+        last between = core.index;
+        core.reindex(64);
+        test.assert_equal_int32(32, before.length);
+        test.assert_equal_int32(32, between.length);
+        for (let slot in 0 .. 32) {
+            test.assert_equal_int32(hash_core.Discarded, before[slot]);
+            test.assert_equal_int32(hash_core.Discarded, between[slot]);
+        }
+        for (let slot in 0 .. 64) {
+            test.assert_equal_int32(hash_core.Empty, core.index[slot]);
+        }
+        core.validate();
+    };
 );

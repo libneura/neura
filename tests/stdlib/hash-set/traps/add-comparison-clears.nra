@@ -1,5 +1,5 @@
 // status: 139
-// stderr: source bounds failure
+// stderr: index out of bounds
 import Std.Collections.Set as hash_set;
 import Std.Core.Cell as cells;
 import Std.Program as program;

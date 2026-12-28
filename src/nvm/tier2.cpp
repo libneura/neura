@@ -2589,24 +2589,27 @@ TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint
 }
 
 #ifndef NEURA_WASM_RUNTIME
-bool TierCache::can_form_open(std::uint32_t function) {
+std::optional<std::uint64_t> TierCache::can_form_open(std::uint32_t function) {
     const auto& blocks = image_.functions[function].blocks;
-    if (blocks.size() > std::min<std::size_t>(max_open_blocks, options_.program_proofs)) return false;
+    if (blocks.size() > std::min<std::size_t>(max_open_blocks, options_.program_proofs)) return std::nullopt;
     const std::lock_guard lock(mutex_);
-    if (programs_[function].state != RegionEntry::State::Unknown || programs_[function].open_tried) return false;
+    if (programs_[function].state != RegionEntry::State::Unknown || programs_[function].open_tried) return std::nullopt;
+    std::uint64_t to_prove = 0;
     for (std::uint32_t b = 0; b < blocks.size(); ++b) {
-        if (!image_.graphs[blocks[b].graph].nodes.empty() && !hinted(function, b) &&
-            entry(function, b).state != Entry::State::Settled) return false;
+        const auto nodes = image_.graphs[blocks[b].graph].nodes.size();
+        if (nodes == 0 || entry(function, b).state == Entry::State::Settled) continue;
+        if (!hinted(function, b)) return std::nullopt;
+        to_prove += nodes;
     }
-    return true;
+    return to_prove;
 }
 
 const tier2::Region* TierCache::form_open(std::uint32_t function) {
     return can_form_open(function) ? program(function, 0, true).region : nullptr;
 }
 
-std::vector<std::pair<const tier2::Region*, tier3::Variant>> TierCache::waiting_callers(std::uint32_t function) const {
-    std::vector<std::pair<const tier2::Region*, tier3::Variant>> callers;
+TierCache::WaitingCallers TierCache::waiting_callers(std::uint32_t function) const {
+    WaitingCallers callers;
     for (const auto& code : native_owned_) {
         const auto& pending = code->pending_callees;
         const bool waits = std::any_of(pending.begin(), pending.end(), [&](const auto& call) {

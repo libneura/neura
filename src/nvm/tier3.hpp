@@ -936,6 +936,10 @@ struct Program {
     // under its mutex. The IR and machine code of both versions stay live.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> pending_callees;
     mutable bool rebuild_attempted = false;
+    // Whether a call left out of this code runs often after all
+    // (TierCache::retire_call_exits), and a rebuild without such exits was
+    // tried. Under the cache's mutex.
+    mutable bool call_exits_retired = false;
 };
 
 // The speculation record of one Dispatch op of a function program: the first

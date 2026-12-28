@@ -139,7 +139,8 @@ def main(compiler, runner, sdk):
             path, args = "concurrency/programs/linked-work", ("long",)
             native = re.compile(rb"tier: native programs [1-9][^\n]*; entered [1-9][^\n]*")
             collections = re.compile(rb"collection pauses \d+")
-            for child in (env, dict(env, NEURA_TIER3="off")):
+            # Without tier 3, or without native code for it, there are none.
+            for child in (env, dict(env, NEURA_TIER3="off"), dict(env, NEURA_JIT="off")):
                 baseline = run(path, "serial", cells, args, env=child)
                 require(trap in baseline.stderr if trap else baseline.returncode == 0, baseline.stderr)
                 programs = native.findall(baseline.stderr)

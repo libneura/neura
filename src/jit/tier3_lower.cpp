@@ -1132,6 +1132,10 @@ private:
             std::size_t place;  // in `aside`: the edges' order there is that of their blocks
         };
         std::vector<Behind> behind;
+        // The loops that both ends of an edge, or a block and itself, are in.
+        const auto depth = [&](std::uint32_t b, std::uint32_t s) {
+            return static_cast<std::uint32_t>(std::ranges::count_if(loops_, [&](const auto& loop) { return loop[b] && loop[s]; }));
+        };
         const auto carries = [&](std::uint32_t b, std::uint32_t s, const std::vector<std::uint8_t>& loop) {
             for (const auto id : f_.blocks[s].insts) {
                 const auto& in = f_.insts[id];
@@ -1147,6 +1151,7 @@ private:
         };
         const auto add_edge = [&](std::uint32_t b, std::uint32_t k) {
             blocks.emplace_back();
+            blocks.back().loop_depth = depth(b, f_.blocks[b].succs[k]);
             out_.loop_head.push_back(false);
             split_of.emplace_back(b, k);
             return edge_target_[b][k] = static_cast<std::uint32_t>(blocks.size() - 1);
@@ -1156,6 +1161,7 @@ private:
             mir_of_[b] = static_cast<std::uint32_t>(blocks.size());
             out_.code_order.push_back(mir_of_[b]);
             blocks.emplace_back();
+            blocks.back().loop_depth = depth(b, b);
             out_.loop_head.push_back(loop_head_[b] != 0);
             split_of.emplace_back(t3::none, 0);
             const auto& succs = f_.blocks[b].succs;

@@ -2848,6 +2848,11 @@ NEURA_TEST(jit, tier_3_puts_a_way_out_of_two_loops_behind_both) {
         check(blocks[outer].succs.at(0) > outer_last, "the way out of the outer loop is behind it");
         check_equal(blocks[inner].succs.at(0) > outer_last, !carry, "the way out of both loops is behind the outer one");
         if (carry) check_equal(blocks[inner].succs.at(0), inner + 1, "a way out that carries a value stays at its test");
+        check_equal(blocks[0].loop_depth, 0U, "the entry is in no loop");
+        check_equal(blocks[outer].loop_depth, 1U, "the outer head is in one loop");
+        check_equal(blocks[blocks[outer].succs.at(1)].loop_depth, 1U, "the edge to the inner loop is in one");
+        check_equal(blocks[inner].loop_depth, 2U, "the inner head is in two loops");
+        check_equal(blocks[blocks[inner].succs.at(0)].loop_depth, 0U, "the way out of both is in none");
 
         const auto compiled = compile(std::move(b.f));
         check(compiled.program != nullptr, "the loops compile: " + compiled.failure);

@@ -101,9 +101,11 @@ std::uint32_t function_named(const nvr::Image& image, const std::string& name) {
 const t3::Function* native_ir(nvm::TierCache& cache, std::uint32_t function) {
     const auto resolved = cache.program(function, std::uint64_t{1} << 40);
     if (resolved.region == nullptr) return nullptr;
-    if (const auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames)) return &code->ir;
+    if (const auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames)) {
+        return &code->generic(cache.image()).ir;
+    }
     const auto* code = cache.native_code(*resolved.region, t3::Variant::Standard);
-    return code == nullptr ? nullptr : &code->ir;
+    return code == nullptr ? nullptr : &code->generic(cache.image()).ir;
 }
 
 // Whether some frame state of `ir` is an inlined frame of `function`.

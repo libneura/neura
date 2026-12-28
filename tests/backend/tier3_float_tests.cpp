@@ -355,7 +355,7 @@ NEURA_TEST(tier3, inlining_a_first_kernel_into_an_integer_loop_keeps_the_kernel_
         check(resolved.region != nullptr, "the integer loop has a function program");
         const auto* code = cache.native_code(*resolved.region, nvm::tier3::Variant::SparseFrames);
         if (!code) code = cache.native_code(*resolved.region, nvm::tier3::Variant::Standard);
-        check(code && code->ir.inline_kernels && code->ir.pass_counts.contains("inline.kernel_counter"),
+        check(code && code->generic(image).ir.inline_kernels && code->ir.pass_counts.contains("inline.kernel_counter"),
               "inlining the floating callee gave the integer loop a kernel counter");
     }
 }

@@ -691,6 +691,15 @@ struct WaitingGraphs {
     };
 };
 
+// What making the code of an entry took (Program::entry): the size of the
+// code, why none could be made, and what the passes did to the generic graph
+// if that was made for it.
+struct EntryWork {
+    std::uint64_t bytes = 0;
+    std::string failure;
+    std::map<std::string, std::uint64_t> pass_counts;
+};
+
 // A native program: the IR of one function program and, where tier 3 has a
 // code generator (x86-64 Linux, src/jit/tier3_native.hpp), its machine code.
 // Without code the IR interpreter runs the IR.
@@ -704,6 +713,13 @@ struct Program {
     const Program& for_entry(std::uint32_t index) const {
         return index == 0 && function_entry ? *function_entry : *this;
     }
+    // With a function entry, `ir` is the graph as it was built and inlined,
+    // from which the other entries' graphs are specialized. What serves the
+    // entries without one, the optimized graph with every entry (index for
+    // index those of `ir`), is made here, once, when one needs its code: many
+    // programs run in their specialized code alone. Without a function entry
+    // `ir` itself is optimized, and this is the program.
+    const Program& generic(const nvr::Image& image) const;
     // The offset in `machine` of each IR entry's code (Function::entries),
     // or jit::native::lazy for an entry whose code is made when a run first
     // enters there; and the offset of the stub a run calls to enter code.
@@ -719,11 +735,13 @@ struct Program {
         const Program* program;
         const std::uint8_t* address;
         std::uint32_t index;
+        // Whether `program` is a specialization of the entry.
+        bool osr = false;
     };
     // A lazy entry can have its own single-entry program. Its IR, address,
     // and local entry index always travel together. A null address means
-    // code could not be made. `bytes` and `failure` report work done here.
-    EntryCode entry(const nvr::Image& image, std::uint32_t index, std::uint64_t& bytes, std::string& failure) const;
+    // code could not be made. `work` reports what was done here.
+    EntryCode entry(const nvr::Image& image, std::uint32_t index, EntryWork& work) const;
     // Runs the code at `address` (an entry's) with `context` filled as
     // run_native_program fills it; the context's `outcome` says how it ended.
     void enter(Context& context, const std::uint8_t* address) const;
@@ -756,8 +774,9 @@ struct Program {
     };
     // Counts blocks run in the generic code of a lazy entry.
     void count_lazy(std::uint32_t index, std::uint64_t blocks) const {
-        if (!lazy_entries) return;
-        auto& slot = lazy_entries[index];
+        auto* entries = generic_of ? generic_of->lazy_entries.get() : lazy_entries.get();
+        if (!entries) return;
+        auto& slot = entries[index];
         if (slot.waiting.load(std::memory_order_relaxed)) slot.ran.fetch_add(blocks, std::memory_order_relaxed);
     }
     // Whether an activation at entry `index` should go on in native code:
@@ -775,12 +794,16 @@ struct Program {
     mutable std::mutex lazy_mutex;
     mutable std::unique_ptr<LazyEntry[]> lazy_entries;
     mutable std::vector<std::unique_ptr<jit::Program>> lazy_code;
-    // Keep the unoptimized, already inlined IR only when an OSR entry can
-    // reach a bounds check. The last eligible attempt consumes the template.
+    // The entries that may be specialized, of which at most max_osr_attempts
+    // are, and the original loops whose checks stay in place, in them and in
+    // the generic graph.
     static constexpr unsigned max_osr_attempts = 8;
     std::vector<std::uint32_t> osr_entries;
-    mutable std::unique_ptr<Function> osr_template;
-    std::vector<LoopSite> osr_checked_loops;
+    std::vector<LoopSite> checked_loops;
+    // generic(), under lazy_mutex, and in that program the one it belongs to.
+    const Program& make_generic(const nvr::Image& image) const;
+    mutable std::unique_ptr<Program> generic_program;
+    const Program* generic_of = nullptr;
     // The code of a specialization without a heap preflight is made once the
     // entry's generic code has run this many blocks for each instruction of
     // the graph, so that a short run does not pay for a second compilation.

@@ -116,7 +116,7 @@ std::vector<const t3::Function*> native_functions(const nvr::Image& image, nvm::
         if (!program) continue;
         for (unsigned i = 0; i < t3::variant_count; ++i) {
             const auto variant = static_cast<t3::Variant>(i);
-            if (const auto* code = cache.native_code(*program, variant)) list.push_back(&code->ir);
+            if (const auto* code = cache.native_code(*program, variant)) list.push_back(&code->generic(image).ir);
         }
     }
     return list;
@@ -1788,7 +1788,7 @@ NEURA_TEST(tier3, journal_callees_keep_typed_stores_in_a_shared_cache) {
         check(journal && journal != ordinary && journal->ir.variant == t3::Variant::Journal,
               "a journal lookup never returns an ordinary program");
         check(cache.native_code(*program, t3::Variant::Standard) == ordinary, "the ordinary program is still cached");
-        const auto& ir = journal->ir;
+        const auto& ir = journal->generic(image).ir;
         check(t3::verify(image, ir).empty(), "the optimized journal graph verifies");
         for (const auto& block : ir.blocks) {
             for (const auto id : block.insts) {
@@ -1837,12 +1837,13 @@ NEURA_TEST(tier3, concurrent_stores_keep_their_policy_in_a_shared_cache) {
             if (!active) active = cache.native_code(*program, t3::Variant::ConcurrentSparse);
             if (!active) continue;
             check(active != ordinary && t3::concurrent_variant(active->ir.variant), "isolated concurrent cache entry");
-            check(t3::verify(image, active->ir).empty(), "optimized concurrent IR verifies");
+            const auto& written = active->generic(image).ir;
+            check(t3::verify(image, written).empty(), "optimized concurrent IR verifies");
             for (const auto op : {t3::Op::StoreField, t3::Op::StoreGlobal, t3::Op::StoreElement,
                                   t3::Op::AllocObject, t3::Op::Append})
-                counts[op] += count_ops(active->ir, op);
-            if (count_ops(active->ir, t3::Op::StoreElement)) {
-                auto invalid = active->ir;
+                counts[op] += count_ops(written, op);
+            if (count_ops(written, t3::Op::StoreElement)) {
+                auto invalid = written;
                 invalid.variant = t3::Variant::Journal;
                 const auto failures = t3::verify(image, invalid);
                 rejected = std::ranges::any_of(failures, [](const auto& v) { return v.starts_with("V2:"); });

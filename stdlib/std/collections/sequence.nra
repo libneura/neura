@@ -79,7 +79,8 @@ export let Sequence = module (
                         return true;
                     }
                 }
-                return false;
+                // `keep` may have asked this sequence, which queued one.
+                return accepted.length > 0;
             };
             return new Sequence<T>(ready, new func(request: Pull) -> T {
                 if (accepted.length == 0 && !ready(Pull.Next)) {
@@ -659,9 +660,11 @@ export let Sequence = module (
     /// whether it appended one.
     let queued = func<U>(waiting: List<U>, refill: func(Pull) -> bool) -> Sequence<U> {
         return new Sequence<U>(new func(request: Pull) -> bool {
-            return waiting.length > 0 || refill(Pull.Next);
+            // A refill without an element of its own may have run a callback
+            // that asked this sequence, which queued one.
+            return waiting.length > 0 || refill(Pull.Next) || waiting.length > 0;
         }, new func(request: Pull) -> U {
-            if (waiting.length == 0 && !refill(Pull.Next)) {
+            if (waiting.length == 0 && !refill(Pull.Next) && waiting.length == 0) {
                 trap_with_message("no such element");
             }
             last value = waiting[0];
@@ -683,7 +686,8 @@ export let Sequence = module (
                 buffer.remove_at(buffer.length - 1);
             }
             position.value = 0;
-            return refill(Pull.Next);
+            // As in `queued`: a callback may have put elements here.
+            return refill(Pull.Next) || position.value < buffer.length;
         };
         return new Sequence<U>(more, new func(request: Pull) -> U {
             // Tested in the same direction as in `more`: the image then holds

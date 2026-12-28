@@ -589,6 +589,73 @@ NEURA_TEST(tier3, joined_values_that_no_state_names_share_a_frame_slot) {
     }
 }
 
+// The code of a loop entry is made once enough arrivals pay for it. Until then
+// the program interpreter runs the loop, also when the program has native code.
+NEURA_TEST(tier3, a_loop_entry_gets_code_once_its_arrivals_pay_for_it) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-deferred.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const auto reference = run_at(image, 0, nullptr, {"4"}, serial);
+    check(reference.result.completed, "tier 0 completes");
+    auto options = machine_options();
+    options.native_after = 200;
+    nvm::TierCache cache(image, options);
+    std::size_t counted = 0;
+    std::size_t made = 0;
+    std::map<std::pair<const t3::Program*, std::size_t>, std::uint64_t> before;
+    for (int run = 0; run < 24; ++run) {
+        const auto label = "run " + std::to_string(run);
+        check_same(run_at(image, 2, &cache, {"4"}, serial), reference, label);
+        made = 0;
+        for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+            const auto* region = cache.program(f, 0).region;
+            if (!region) continue;
+            for (unsigned v = 0; v < t3::variant_count; ++v) {
+                const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+                if (!code || !code->lazy_entries) continue;
+                check_equal(code->entry_arrivals, std::uint64_t{199} * code->ir.insts.size() / 1024,
+                            label + ": the arrivals grow with the graph");
+                for (std::size_t e = 0; e < code->entry_code.size(); ++e) {
+                    if (code->entry_code[e] != jit::native::lazy) continue;
+                    const auto& slot = code->lazy_entries[e];
+                    const auto arrivals = slot.arrivals.load();
+                    auto& last = before[{code, e}];
+                    if (slot.address.load()) {
+                        ++made;
+                        check(arrivals > code->entry_arrivals, label + ": code only after the arrivals that pay for it");
+                    } else {
+                        check(arrivals <= code->entry_arrivals, label + ": code once the arrivals pay for it");
+                        if (arrivals > last) ++counted;
+                    }
+                    last = arrivals;
+                }
+            }
+        }
+    }
+    check(counted > 0, "an entry was reached before its code was made");
+    check(made > 0, "an entry got its code");
+
+    // What an arrival pays, asked of the entries themselves: 1, and a quarter
+    // of the price for the first arrival of each run after the first, so that
+    // an entry every run of a shared cache reaches once gets its code too.
+    options.native_after = 20000;
+    nvm::TierCache shared(image, options);
+    check_same(run_at(image, 2, &shared, {"4"}, serial), reference, "a run that makes no native code");
+    const t3::Program* code = nullptr;
+    for (std::uint32_t f = 0; f < image.functions.size() && !code; ++f) {
+        const auto* region = shared.program(f, std::uint64_t{1} << 40).region;
+        if (region && region->entries.size() > 2) code = shared.compile_native(*region, t3::Variant::SparseFrames);
+    }
+    check(code && code->entry_code.size() > 2 && code->entry_arrivals > 1000, "a program whose loop entries have a price");
+    std::uint64_t arrivals = 1;
+    while (!code->wants_entry(1, 1)) ++arrivals;
+    check_equal(arrivals, code->entry_arrivals + 1, "every arrival of one run pays 1");
+    std::uint64_t run = 1;
+    while (!code->wants_entry(2, run)) ++run;
+    check(run >= 5 && run <= 7, "one arrival in each of six runs pays: " + std::to_string(run));
+    check(code->wants_entry(0, 1), "the function's entry has its code");
+}
+
 // An OSR graph without a heap preflight is compiled only once the generic code
 // of its entry has run for long, and serves the entry only when it costs less.
 NEURA_TEST(tier3, a_loop_without_a_preflight_is_replaced_once_its_code_has_run_for_long) {

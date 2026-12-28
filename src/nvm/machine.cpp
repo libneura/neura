@@ -1775,6 +1775,7 @@ public:
         // and native code is enabled, else the IR interpreter.
         if (tier3_) {
             tier3_native_ = jit_ && tier_->machine_code();
+            tier3_run_ = tier_->next_run();
             std::string off;
             if (tier_->options().tier3 == TierOptions::Tier3::Native && !tier3_native_) {
                 off = !tier_->machine_code() ? tier_->machine_code_off() : "native code is off (--jit=off or NEURA_JIT=off)";
@@ -6777,6 +6778,7 @@ private:
         frames_.regions.clear();
 #ifndef NEURA_WASM_RUNTIME
         log_native_counts();
+        if (tier3_) tier3_run_ = tier_->next_run();
 #endif
         initialize_globals();
         region_serial_ = 0;
@@ -22910,6 +22912,7 @@ private:
     // Whether they run their machine code (else the IR interpreter), and
     // the values a deoptimization stub stores, by SSA value.
     bool tier3_native_ = false;
+    std::uint64_t tier3_run_ = 0;
     std::vector<std::uint64_t> tier3_values_;
     // The native frames tier3_native_sync writes, innermost first.
     std::vector<std::uint64_t*> tier3_native_chain_;

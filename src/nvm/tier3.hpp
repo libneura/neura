@@ -749,6 +749,10 @@ struct Program {
         std::atomic<bool> waiting = false;
         std::atomic<std::uint64_t> ran = 0;
         std::atomic<const Program*> replacement = nullptr;
+        // The arrivals counted while the entry had no code (wants_entry).
+        std::atomic<std::uint64_t> arrivals = 0;
+        // The run that arrived last, 0 before the first.
+        std::atomic<std::uint64_t> last_run = 0;
     };
     // Counts blocks run in the generic code of a lazy entry.
     void count_lazy(std::uint32_t index, std::uint64_t blocks) const {
@@ -756,6 +760,18 @@ struct Program {
         auto& slot = lazy_entries[index];
         if (slot.waiting.load(std::memory_order_relaxed)) slot.ran.fetch_add(blocks, std::memory_order_relaxed);
     }
+    // Whether an activation at entry `index` should go on in native code:
+    // the entry's code is made, could not be made, or is worth making now.
+    // Counts one arrival at an entry whose code is not made. Until they pay
+    // for it, the program interpreter runs from there. The first arrival of
+    // each further run (`run`, TierCache::next_run) pays a quarter: an entry
+    // that every run of a shared cache reaches is worth its code even when
+    // each does so once, on the way into a long loop.
+    bool wants_entry(std::uint32_t index, std::uint64_t run) const;
+    // The arrivals that make the code of a lazy entry worth its compilation.
+    // They grow with the graph, as what the compilation costs does, and with
+    // TierOptions::native_after.
+    std::uint64_t entry_arrivals = 0;
     mutable std::mutex lazy_mutex;
     mutable std::unique_ptr<LazyEntry[]> lazy_entries;
     mutable std::vector<std::unique_ptr<jit::Program>> lazy_code;

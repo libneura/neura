@@ -7576,6 +7576,23 @@ private:
         return earliest;
     }
 
+    // What a scheduler operation that only reads its task's context answers
+    // (tier2::scheduler_read).
+    std::uint64_t task_read(nvr::SchedulerOp operation, std::uint64_t context) const {
+        return operation == nvr::SchedulerOp::TaskCancelled ? std::uint64_t{cancelled(context)}
+                                                            : static_cast<std::uint64_t>(deadline_of(context));
+    }
+
+    // An operation a function program runs as a helper, once its block has
+    // committed: a state operation, or a scheduler operation that only reads,
+    // with the checks commit_materialized_exit and scheduler_exit make of it.
+    std::uint64_t program_helper(const nvr::Exit& exit, const std::vector<std::uint64_t>& arguments) {
+        if (exit.kind != nvr::ExitKind::Scheduler) return state(exit, arguments);
+        if (!scheduler_) fault(TrapKind::InvalidTaskOperation, "a parallel item cannot use tasks");
+        if (!frames_.hooks.empty()) fault(TrapKind::InvalidHook, "a scheduler operation with a class hook event open");
+        return task_read(exit.scheduler, current_task().context);
+    }
+
     bool within(std::uint64_t context, std::uint64_t scope) const {
         for (auto id = context; id != 0; id = scheduler_->scopes.at(id).parent) {
             if (id == scope) return true;
@@ -9434,10 +9451,8 @@ private:
             break;
         }
         case Op::TaskCancelled:
-            write_result(frame, exit.result_slot, cancelled(task.context));
-            break;
         case Op::TaskDeadline:
-            write_result(frame, exit.result_slot, static_cast<std::uint64_t>(deadline_of(task.context)));
+            write_result(frame, exit.result_slot, task_read(exit.scheduler, task.context));
             break;
         case Op::Take: {
             const auto& types = image_.functions[frame.function].frame_types;

@@ -190,6 +190,8 @@ public:
     void idiv(Size size, const Rm& value);
     void neg(Size size, const Rm& value);
     void not_(Size size, const Rm& value);
+    // Reverse the bytes of one 32- or 64-bit register.
+    void bswap(Size size, Gpr value);
     // edx:eax = eax sign-extended; rdx:rax = rax sign-extended.
     void cdq();
     void cqo();

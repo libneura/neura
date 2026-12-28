@@ -223,7 +223,7 @@ export let Main = module : program.Entry (
             let box = new Box();
             for (let i: int = 0; i < 6; i++) { watched(box, 20); }
         }
-        else if (mode == "root") { show("root", asking(200) + asking_twice(20) + asking_time(20)); }
+        else if (mode == "root") { show("root", asking(200 + after) + asking_twice(20) + asking_time(20)); }
         return program.ExitCode.Ok;
     };
 );

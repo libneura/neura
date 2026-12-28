@@ -447,6 +447,12 @@ NEURA_TEST(jit, tier_3_checked_integer_operations_match_evaluate_at_every_width_
                         extra.push_back(std::uint64_t{1} << k);
                         extra.push_back((std::uint64_t{1} << k) + 1);
                     }
+                    // Clearing low bits with a sign-extended immediate
+                    // works up to and including 31 bits.
+                    if (w >= 34) {
+                        extra.push_back(std::uint64_t{1} << 31);
+                        extra.push_back(std::uint64_t{1} << 32);
+                    }
                     extra.push_back(std::uint64_t{1} << (w - 2 < 64 ? w - 2 : 0));
                 }
                 sweep(in, extra, tally,

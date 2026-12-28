@@ -6240,8 +6240,8 @@ private:
             }
             return;
         }
-        sign_extend(d, w, step.a_width <= w);
         const auto y = lift::sign_extend(v, w);
+        if (w != 32 || y == -1) sign_extend(d, w, step.a_width <= w);
         if (y == 1) {
             if (remainder) a_.alu(Alu::xor_, S32, d, d);
             else mask(d, w);
@@ -6259,21 +6259,29 @@ private:
             return;
         }
         const auto k = log2(static_cast<std::uint64_t>(y));
-        // r11 = 2^k - 1 when x is negative, else 0
-        a_.mov(S64, scratch, d);
-        a_.shift(Shift::sar, S64, scratch, Imm8{63});
-        a_.shift(Shift::shr, S64, scratch, Imm8{static_cast<std::uint8_t>(64 - k)});
+        // A 32-bit shift or subtraction already clears the high half.
+        const auto size = w == 32 ? S32 : S64;
+        const auto bits = w == 32 ? 32U : 64U;
+        // Add 2^k - 1 for negative dividends to round toward zero.
+        // For division by two the sign bit alone supplies that bias.
+        a_.mov(size, scratch, d);
+        if (k != 1) a_.shift(Shift::sar, size, scratch, Imm8{static_cast<std::uint8_t>(bits - 1)});
+        a_.shift(Shift::shr, size, scratch, Imm8{static_cast<std::uint8_t>(bits - k)});
         if (remainder) {
-            // x - ((x + r11) with its low k bits clear)
-            a_.alu(Alu::add, S64, scratch, d);
-            a_.shift(Shift::sar, S64, scratch, Imm8{static_cast<std::uint8_t>(k)});
-            a_.shift(Shift::shl, S64, scratch, Imm8{static_cast<std::uint8_t>(k)});
-            a_.alu(Alu::sub, S64, d, scratch);
+            // x - ((x + bias) with its low k bits clear)
+            a_.alu(Alu::add, size, scratch, d);
+            if (k <= 31) {
+                a_.alu(Alu::and_, size, scratch, imm32(-static_cast<std::uint64_t>(y)));
+            } else {
+                a_.shift(Shift::shr, size, scratch, Imm8{static_cast<std::uint8_t>(k)});
+                a_.shift(Shift::shl, size, scratch, Imm8{static_cast<std::uint8_t>(k)});
+            }
+            a_.alu(Alu::sub, size, d, scratch);
         } else {
-            a_.alu(Alu::add, S64, d, scratch);
-            a_.shift(Shift::sar, S64, d, Imm8{static_cast<std::uint8_t>(k)});
+            a_.alu(Alu::add, size, d, scratch);
+            a_.shift(Shift::sar, size, d, Imm8{static_cast<std::uint8_t>(k)});
         }
-        mask(d, w);
+        if (w != 32) mask(d, w);
     }
 
     // r <<= count at `size`; the 32-bit form clears the upper half, a count

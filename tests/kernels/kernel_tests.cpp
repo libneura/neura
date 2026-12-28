@@ -9,6 +9,7 @@
 
 #include "kernel_table.hpp"
 
+#include <chrono>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1058,6 +1059,53 @@ int text_suite() {
         if (failures > 20) break;
     }
 
+    // Against the rule read byte by byte, also in bytes that are no valid text: an occurrence counts when
+    // neither its first byte nor the byte after it continues a character. Every text has room for several
+    // whole steps of the filter on the needle's first and last bytes, windows end anywhere, and the needles
+    // agree with many places at both ends only, which moves the search to the two-way scan half way.
+    {
+        const std::string alphabet("ab\x80\xc3" "c\0\xff" "d", 8);
+        const auto continues = [](const std::string& s, std::size_t i) {
+            return i < s.size() && (static_cast<unsigned char>(s[i]) & 0xc0U) == 0x80U;
+        };
+        for (int round = 0; round < 20000; ++round) {
+            const std::size_t spread = round % 4 == 0 ? 1 + random() % 2 : 2 + random() % 6;
+            std::string hay(random() % (round % 7 == 0 ? 600 : 80), 'a'), needle(2 + random() % (round % 5 == 0 ? 40 : 8), 'a');
+            for (auto& c : hay) c = alphabet[random() % spread];
+            for (auto& c : needle) c = alphabet[random() % spread];
+            if (hay.size() > needle.size() && round % 2 == 0) {
+                needle = hay.substr(random() % (hay.size() - needle.size()), needle.size());
+                if (needle.size() > 2 && round % 3 == 0) needle[1 + random() % (needle.size() - 2)] ^= 1;
+            }
+            const auto find = [&](std::size_t from, std::size_t end) -> std::int64_t {
+                for (std::size_t i = from; i < end && i + needle.size() <= hay.size(); ++i) {
+                    if (hay.compare(i, needle.size(), needle) == 0 && !continues(hay, i) && !continues(hay, i + needle.size()))
+                        return static_cast<std::int64_t>(i);
+                }
+                return -1;
+            };
+            const auto whole = find(0, hay.size());
+            CHECK_EQ(neura_k_text_contains(text(hay), text(needle)) != 0, whole >= 0);
+            const std::size_t from = random() % (hay.size() + 1), limit = 1 + random() % 70;
+            if (!continues(hay, from)) {
+                std::size_t end = from + limit;
+                while (end + needle.size() <= hay.size() && continues(hay, end)) ++end;
+                const auto found = find(from, end);
+                std::int64_t result = 0;
+                CHECK(neura_k_text_index_of(text(hay), text(needle), static_cast<std::int64_t>(from),
+                                            static_cast<std::int64_t>(limit), &result) == NEURA_OK);
+                CHECK_EQ(found >= 0 ? result : -1, found);
+                if (found < 0) CHECK(result < 0);
+            }
+            std::vector<std::int64_t> expected;
+            for (auto at = whole; at >= 0; at = find(static_cast<std::size_t>(at) + needle.size(), hay.size())) expected.push_back(at);
+            neura_status status = NEURA_OK;
+            CHECK(separators(hay, needle, 2147483647, &status) == expected);
+            CHECK_EQ(count_of(hay, needle), static_cast<std::int64_t>(expected.size()));
+            if (failures > 20) break;
+        }
+    }
+
     // The inputs on which a naive search takes n * m steps: a run of one byte searched for a run of it with
     // one other byte at an end. The two-way scan reads each byte a bounded number of times, so these take
     // milliseconds; a quadratic search would take seconds and the test's timeout would catch it.
@@ -1074,6 +1122,18 @@ int text_suite() {
     CHECK_EQ(replaced(run, tail_needle, "x"), run);
     CHECK_EQ(split(run, tail_needle).size(), 1u);
     CHECK_EQ(split(run, "a").size(), run.size() + 1);
+    // Every place agrees with these at both ends and differs in the middle only, so the first and last bytes
+    // rule out none of them.
+    const std::string middle = std::string(1u << 14, 'a') + "b" + std::string(1u << 14, 'a');
+    const auto before = std::chrono::steady_clock::now();
+    for (int i = 0; i < 8; ++i) {
+        CHECK(neura_k_text_contains(text(run), text(middle)) == 0);
+        CHECK_EQ(index_of(run, middle), -1);
+        CHECK_EQ(count_of(run, middle), 0);
+        CHECK_EQ(replaced(run, middle, "x"), run);
+    }
+    // Milliseconds each. Comparing every place takes minutes.
+    CHECK(std::chrono::steady_clock::now() - before < std::chrono::seconds(20));
     return failures;
 }
 

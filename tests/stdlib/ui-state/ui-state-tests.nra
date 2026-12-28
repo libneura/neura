@@ -2,6 +2,7 @@ import Std.Collections.Frozen as frozen;
 import Std.Ui.ModelHost as model;
 import Std.Core.Result as result;
 import Std.Test as test;
+import Std.Text.Strings as strings;
 import Std.Ui as ui;
 
 .Immutable
@@ -50,6 +51,7 @@ let moved_rows_view = html(indexes: frozen.FrozenList<int32>, keys: List<string>
         @for (const index in indexes; key: keys[index]) {
             <li>{views[index]}</li>
         }
+        @empty { <li>No rows</li> }
     </ul>
 };
 
@@ -911,6 +913,67 @@ let UiStateTests = module (
             + "  {\"op\":\"move\",\"id\":14,\"parent\":1,\"before\":11}; "
             + "  {\"op\":\"move\",\"id\":8,\"parent\":1,\"before\":11}; "
             + "  {\"op\":\"move\",\"id\":5,\"parent\":1,\"before\":11}", join(host.log));
+        root.close();
+    };
+
+    // A refused permutation must leave the old positions intact. A
+    // nested slot can keep the child count unchanged, yet still require
+    // a full expansion. The empty branch has its own fragment.
+    export let test_root_list_refusal_nested_child_and_empty = func() -> void {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last first = ui.component<int32>(new ui.State<int32>(1), new func(n: int32) -> ui.View => moved_row_view("a", n));
+        last state = new ui.State<int32>(2);
+        last second = ui.component<int32>(state, new func(n: int32) -> ui.View => moved_row_view("b", n));
+        last keys: List<string> = new;
+        keys.append("a");
+        keys.append("b");
+        keys.append("b");
+        last order = new ui.State<frozen.FrozenList<int32>>(frozen.of<int32>(0, 1));
+        last top = ui.component<frozen.FrozenList<int32>>(order, new func(ids: frozen.FrozenList<int32>) -> ui.View {
+            last views: List<ui.View> = new;
+            views.append(ui.slot(first));
+            views.append(ui.slot(second));
+            views.append(section_view(ui.slot(second)));
+            return moved_rows_view(ids, keys, views);
+        });
+        last root = mounted(host, "#app", top);
+        last original = top.current_view();
+        last failures: List<ui.RenderFailure> = new;
+        root.on_render_failure(new func(failure: ui.RenderFailure) {
+            failures.append(failure);
+        });
+        host.refuse_next_commit(ui.DiagnosticKind.DuplicateKey);
+        root.post(1, top, false, new func() {
+            order.set(frozen.of<int32>(1, 0));
+        });
+        root.run();
+        test.assert(failures.length == 1 && top.current_view() === original);
+        host.clear_log();
+        root.post(2, top, false, new func() {
+            order.set(frozen.of<int32>(1, 0));
+        });
+        root.run();
+        test.assert(strings.contains(join(host.log), "\"op\":\"move\",\"id\":5,\"parent\":1,\"before\":2"));
+        host.clear_log();
+        root.post(3, top, false, new func() {
+            order.set(frozen.of<int32>(0, 2));
+        });
+        root.run();
+        test.assert(strings.contains(join(host.log), "\"name\":\"section\""));
+        host.clear_log();
+        root.post(4, second, false, new func() {
+            state.set(8);
+        });
+        root.run();
+        test.assert(strings.contains(join(host.log), "\"value\":\"8\""));
+        host.clear_log();
+        root.post(5, top, false, new func() {
+            order.set(frozen.of<int32>());
+        });
+        root.run();
+        test.assert(failures.length == 1 && !first.is_mounted() && !second.is_mounted());
+        test.assert(strings.contains(join(host.log), "\"value\":\"No rows\""));
         root.close();
     };
 

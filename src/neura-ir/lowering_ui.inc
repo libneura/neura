@@ -940,10 +940,21 @@ private:
         key = compiler_.save_temporary(stringify(std::move(key)), iteration.body, context, "$ui_key");
         const auto start = iteration.body.size();
         auto view = fragment(child, loop.children, span, iteration.body, context, depth + 1);
+        std::optional<IrNode> children;
         if (auto value = single_child(child, iteration.body, start, span)) {
             iteration.body.resize(start);
-            discard(invoke("append_child", span, {items, key, descriptor_, integer(child, uint32_type, span),
-                                                  std::move(*value)}), iteration.body);
+            if (compiler_.own_member(build_, "finish_children") != no_symbol) {
+                // Only the key and child vary. Evaluate both once per iteration in the
+                // same order. An @empty branch still builds its own fragment in items.
+                auto keys = compiler_.save_temporary(invoke("begin_keys", span), code, context, "$ui_keys");
+                auto views = compiler_.save_temporary(invoke("begin_views", span), code, context, "$ui_views");
+                discard(invoke("add_child", span, {keys, views, key, std::move(*value)}), iteration.body);
+                children = invoke("finish_children", span, {items, keys, views, descriptor_,
+                                                             integer(child, uint32_type, span)});
+            } else {
+                discard(invoke("append_child", span, {items, key, descriptor_, integer(child, uint32_type, span),
+                                                      std::move(*value)}), iteration.body);
+            }
         } else {
             discard(invoke("append_item", span, {items, key, std::move(view)}), iteration.body);
         }
@@ -970,7 +981,7 @@ private:
                     empty.body);
             code.push_back(std::move(empty));
         }
-        put(builder, slot, span, invoke("finish_items", span, {items}), code);
+        put(builder, slot, span, children ? std::move(*children) : invoke("finish_items", span, {items}), code);
         fragments_[index].slots[slot] = Json::Object{{"fragments", std::move(branches)}, {"kind", "block"}, {"list", true}};
         return slot_node(slot);
     }

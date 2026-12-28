@@ -91,6 +91,47 @@ let Tier3TextSums = module:program.Entry (
         return h;
     };
 
+    // The product fits, and the byte added to it may not.
+    let byte_too_wide = func(start: int64, text: string) -> int64 {
+        let h = start;
+        for (let i = 0; i < text.byte_length; i++) {
+            h = (h * 2 + (text.byte_at(i) as int64)) & 4611686018427387903;
+        }
+        return h;
+    };
+
+    let narrow_byte_too_wide = func(start: int32, text: string) -> int32 {
+        let h = start;
+        for (let i = 0; i < text.byte_length; i++) {
+            h = (h * 64 + (text.byte_at(i) as int32)) & 33554431;
+        }
+        return h;
+    };
+
+    // The conversion of the product may trap.
+    let product_narrowed = func(start: int64, text: string) -> int64 {
+        let h = start;
+        let q: int32 = 0;
+        for (let i = 0; i < text.byte_length; i++) {
+            let p = h * 31;
+            q = p as int32;
+            h = (p + (text.byte_at(i) as int64)) & Mask30;
+        }
+        return h * 2048 + (q as int64);
+    };
+
+    // Another mask gives a value that is read after the loop.
+    let other_mask = func(start: int64, text: string) -> int64 {
+        let h = start;
+        let q: int64 = 0;
+        for (let i = 0; i < text.byte_length; i++) {
+            let p = h * 31 + (text.byte_at(i) as int64);
+            q = p & 1023;
+            h = p & Mask30;
+        }
+        return h * 2048 + q;
+    };
+
     let holes_in_mask = func(start: int64, text: string) -> int64 {
         let h = start;
         for (let i = 0; i < text.byte_length; i++) {
@@ -302,6 +343,7 @@ let Tier3TextSums = module:program.Entry (
             total = (total * 13 + two_sums(1, text) + other_length(1, text, text)) & Mask30;
             total = (total * 13 + by_twos(1, text) + one_ahead(1, text) + all_but_one(1, text) + largest(1, text) + effects(text)) & Mask30;
             total = (total * 13 + counted(1, text, 0) + index_narrowed(1, text)) & Mask30;
+            total = (total * 13 + other_mask(1, text)) & Mask30;
         }
         return total;
     };
@@ -335,6 +377,28 @@ let Tier3TextSums = module:program.Entry (
             total = (total + too_wide(0, "abc")) & Mask30;
         }
         return total + too_wide(36028797018963967, text);
+    };
+
+    // The first two loops trap in their first turn, from a sum at its mask or
+    // just below, and the last one in a later turn.
+    let edges = func(which: int32) -> int64 {
+        last text = strings.repeat("az", 18);
+        let total: int64 = 0;
+        for (let round = 0; round < 6; round++) {
+            total += byte_too_wide(1, text) & Mask30;
+            total += narrow_byte_too_wide(1, "ab") as int64;
+            total += product_narrowed(1, "ab");
+        }
+        if (which == 0) {
+            return total + byte_too_wide(4611686018427387903, text);
+        }
+        if (which == 1) {
+            return total + byte_too_wide(4611686018427387903 - 40, text);
+        }
+        if (which == 2) {
+            return total + (narrow_byte_too_wide(33554431, text) as int64);
+        }
+        return total + product_narrowed(1, text);
     };
 
     let narrowed = func(length: int32) -> int64 {
@@ -397,6 +461,8 @@ let Tier3TextSums = module:program.Entry (
             total = outside(length);
         } else if (mode == "overflow") {
             total = overflow(length);
+        } else if (mode == "edges") {
+            total = edges(length);
         } else if (mode == "wide-overflow") {
             total = wide_overflow(length);
         } else if (mode == "narrowed") {

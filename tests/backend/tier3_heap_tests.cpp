@@ -905,6 +905,7 @@ NEURA_TEST(tier3, sums_of_a_texts_bytes_are_those_of_the_reference) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "text-sums.nra"});
     const std::vector<std::vector<std::string>> cases{
         {"lengths", "60"},  {"others", "40"},   {"outside", "3"},  {"overflow", "3"}, {"wide-overflow", "3"}, {"narrowed", "1"},
+        {"edges", "0"},     {"edges", "1"},     {"edges", "2"},     {"edges", "3"},
         {"narrowed", "2"},  {"narrowed", "3"},  {"narrowed", "4"},  {"narrowed", "5"},  {"beyond", "0"},   {"beyond", "3"},   {"before", "2"},        {"long", "50"}};
     in_each_mode([&] {
         const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
@@ -926,7 +927,8 @@ NEURA_TEST(tier3, sums_of_a_texts_bytes_are_those_of_the_reference) {
         for (const auto* name : {"checksum", "parts", "widest", "unsigned", "narrow", "large_factor"}) {
             check(found.contains(name), mode + ": the loop of " + name + " is a sum");
         }
-        for (const auto* name : {"too_wide", "holes_in_mask", "remainders", "mixed", "two_sums", "other_length", "by_twos",
+        for (const auto* name : {"too_wide", "byte_too_wide", "narrow_byte_too_wide", "product_narrowed", "other_mask",
+                                 "holes_in_mask", "remainders", "mixed", "two_sums", "other_length", "by_twos",
                                  "one_ahead", "counted", "index_narrowed", "sum_narrowed",
                                  "overwritten", "sum_narrowed_after", "all_but_one",
                                  "copied_too", "stored", "largest"}) {

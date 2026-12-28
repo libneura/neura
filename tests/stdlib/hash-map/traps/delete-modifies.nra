@@ -1,0 +1,26 @@
+// status: 139
+// stderr: source bounds failure
+import Std.Collections.Map as hash_map;
+import Std.Core.Cell as cells;
+import Std.Program as program;
+
+// The key comparison removes the entry that delete() is about to remove.
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last nested = cells.of<bool>(false);
+        last holder: List<hash_map.Map<int, int>> = new;
+        last map = hash_map.with_keys<int, int>(func(key: int) -> uint32 => key as uint32, new func(a: int, b: int) -> bool {
+            if (a == 1 && b == 1 && !nested.value) {
+                nested.value = true;
+                holder[0].delete(1);
+            }
+            return a == b;
+        });
+        holder.append(map);
+        for (let key = 0; key < 3; key++) {
+            map.set(key, key);
+        }
+        map.delete(1);
+        return program.ExitCode.Ok;
+    };
+);

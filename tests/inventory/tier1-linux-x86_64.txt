@@ -86,10 +86,12 @@ backend-tier3-frame-recovery
 backend-tier3-frame-recovery-clean
 backend-tier3-guarded-preheader
 backend-tier3-kept-checks
+backend-tier3-native-profile
 backend-tier3-nil-result
 backend-tier3-osr-preheader
 backend-tier3-parts
 backend-tier3-preflight-backoff
+backend-tier3-refused-entry
 backend-tier3-return-frame-stack
 backend-tier3-return-frame-stack-words
 backend-tier3-sparse-verify
@@ -308,6 +310,7 @@ platform-dirs
 platform-dynlib
 platform-environment
 platform-file
+platform-pages
 platform-process
 platform-socket
 platform-text
@@ -523,6 +526,7 @@ stdlib-reflect-proxy
 stdlib-regex
 stdlib-scalars
 stdlib-sequence
+stdlib-sequence-order
 stdlib-sha256
 stdlib-sorting
 stdlib-sql

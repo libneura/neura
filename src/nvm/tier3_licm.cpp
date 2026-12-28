@@ -326,20 +326,6 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
         const auto b = places.block[v];
         return b != none && (!loop.in_body[b] || f.insts[v].op == Op::Const);
     };
-    // What leaves a loop that ends only at its head comes to stand behind the
-    // head's first test (sink_entry_values): an entry that ends there does not
-    // pay for it. In a loop with another exit that may end at once, a pure op
-    // of a block that some turns pass by stays where it is: every entry would
-    // pay for it, also one that never needs it. It waits here for an op that
-    // leaves the loop and reads it. Such a loop that does take many turns
-    // through that block computes the value on each of them, and is slower for
-    // it: nothing here tells it from one that ends at once.
-    const bool ends_at_head = std::ranges::all_of(loop.body, [&](std::uint32_t b) {
-        return (b == loop.header) != std::ranges::all_of(f.blocks[b].succs, [&](std::uint32_t s) { return loop.in_body[s] != 0; });
-    });
-    const bool hoists_rare = ends_at_head || ends_at_a_bound(f, loop, places);
-    std::vector<std::uint8_t> waiting(f.insts.size(), 0);
-    const auto available = [&](std::uint32_t v) { return is_outside(v) || waiting[v] != 0; };
     // Whether an effect can run between the header and the start of a block,
     // along some path of the body (back edges to the header cut).
     std::vector<std::uint8_t> tainted(n, 0);
@@ -495,34 +481,30 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                 effect_seen = true;
                 continue;
             }
-            if (!available(in.operands[0]) || !available(in.operands[1]) || !available(in.operands[2])) continue;
+            if (!is_outside(in.operands[0]) || !is_outside(in.operands[1]) || !is_outside(in.operands[2])) continue;
             if (in.op == Op::Gather || in.op == Op::Phi) {
                 bool all = in.op == Op::Gather;
-                for (std::uint32_t i = 0; i < in.count && all; i += 2) all = available(f.extras[in.extra + i]);
+                for (std::uint32_t i = 0; i < in.count && all; i += 2) all = is_outside(f.extras[in.extra + i]);
                 if (!all) continue;
             }
-            // Before an op leaves the loop: the constants and the waiting ops
-            // it reads.
-            const auto take_inputs = [&](const auto& self, const Inst& reader) -> void {
+            // Before an op leaves the loop: the constants it reads.
+            const auto take_constants = [&] {
                 const auto take = [&](std::uint32_t v) {
-                    if (v == none || outside[v] || places.block[v] == none || !loop.in_body[places.block[v]]) return;
-                    if (f.insts[v].op != Op::Const && !waiting[v]) return;
-                    self(self, f.insts[v]);
+                    if (v == none || f.insts[v].op != Op::Const || outside[v] || places.block[v] == none ||
+                        !loop.in_body[places.block[v]]) {
+                        return;
+                    }
                     outside[v] = 1;
                     plan.push_back({v, false});
                 };
-                for (const auto operand : reader.operands) take(operand);
-                if (reader.op == Op::Gather) {
-                    for (std::uint32_t i = 0; i < reader.count; i += 2) take(f.extras[reader.extra + i]);
+                for (const auto operand : in.operands) take(operand);
+                if (in.op == Op::Gather) {
+                    for (std::uint32_t i = 0; i < in.count; i += 2) take(f.extras[in.extra + i]);
                 }
             };
-            if (!available(in.operands[3])) continue;
+            if (!is_outside(in.operands[3])) continue;
             if (hoistable_pure(in)) {
-                if (!hoists_rare && !on_every_path && !nearly_free(in)) {
-                    waiting[id] = 1;
-                    continue;
-                }
-                take_inputs(take_inputs, in);
+                take_constants();
                 outside[id] = 1;
                 plan.push_back({id, false});
             } else if (is_heap_check(in.op)) {
@@ -539,7 +521,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                 } else if (!of_values && (of_identity ? frees : safepoint)) {
                     refuse("loop may invalidate a heap check");
                 } else {
-                    take_inputs(take_inputs, in);
+                    take_constants();
                     if (in.op == Op::Lookup) outside[id] = 1;
                     if (in.op == Op::CheckKind) note_kind_check(in);
                     plan.push_back({id, true, !on_every_path || effect_seen});
@@ -568,7 +550,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                 default: moves = !safepoint; break;
                 }
                 if (moves) {
-                    take_inputs(take_inputs, in);
+                    take_constants();
                     outside[id] = 1;
                     plan.push_back({id, false});
                     ++counts["licm.read"];
@@ -580,15 +562,12 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                 if (const auto reason = check_refusal(in, on_every_path, effect_seen)) {
                     refuse(reason);
                 } else {
-                    take_inputs(take_inputs, in);
+                    take_constants();
                     outside[id] = 1;
                     plan.push_back({id, true});
                 }
             }
         }
-    }
-    for (std::uint32_t id = 0; id < f.insts.size(); ++id) {
-        if (waiting[id] && !outside[id]) ++counts["licm.rare"];
     }
     // A preheader only when something moves; the phis alone are not worth one.
     if (plan.empty()) {

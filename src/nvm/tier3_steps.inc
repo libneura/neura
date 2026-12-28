@@ -191,6 +191,16 @@
     void tier3_room(tier3::Context& context) {
         const auto left = limits_.max_steps - std::min(steps_, limits_.max_steps);
         const auto base = context.flushed - std::min(context.K, context.flushed);
+        if (limits_.request_cancelled) {
+            // The allowance counts blocks, but the clock is due by steps: those
+            // a kernel charged come off what is left until the next reading.
+            const auto blocks = tier3_tasks_ ? tier3::packed::steps(base) : base;
+            const auto due = request_due_at();
+            const auto until = due - std::min(steps_, due);
+            if (until < std::numeric_limits<std::uint64_t>::max() - blocks) {
+                context.allowance = std::min(context.allowance, blocks + until);
+            }
+        }
         if (tier3_tasks_) {
             namespace packed = tier3::packed;
             const auto steps_room = std::min(packed::steps(base) + std::min(left, packed::chain_steps),
@@ -785,6 +795,8 @@
             return handle;
         };
         switch (kind) {
+        // Native code and the interpreter of the IR do it themselves or go to the helper.
+        case tier3::FastOpKind::RemoveLast: return 0;
         case tier3::FastOpKind::TextSlice: {
             if (count != 3) return 0;
             const auto ref = self.heap_.find(arguments[0]);
@@ -1556,6 +1568,43 @@
         }
         return false;
     }
+
+#ifdef NEURA_TEST_FRAME_HOOKS
+    // Overwrites every slot of a sparse run that the liveness calls dead, in
+    // every frame, with a wrong word and either flag: when a request leaves
+    // for its service (`waiting`) and when its answer has moved the frame on.
+    // Whatever read such a slot, in the request, in a callback or after it,
+    // would then give another result.
+    void tier3_poison_request(bool waiting) {
+        static const bool enabled = std::getenv("NEURA_TIER3_TEST_POISON_REQUESTS") != nullptr;
+        if (!enabled || scheduler_ || !tier3_ || !tier3::sparse_frames(tier3_variant())) return;
+        for (std::size_t i = 0; i < frames_.size(); ++i) {
+            auto frame = frames_[i];
+            const auto& live = tier3_liveness_.try_emplace(frame.function, image_, frame.function).first->second;
+            const auto& function = image_.functions[frame.function];
+            const bool top = i + 1 == frames_.size();
+            const auto dead = [&](std::uint32_t slot) {
+                if (top && !waiting) return live.dead_scalar(frame.block, slot);
+                // A caller goes on where its callee returns.
+                if (!top && !frames_.header(i + 1).boundary) return live.dead_scalar(frames_.header(i + 1).return_block, slot);
+                // A frame at its request, on top or under a callback.
+                bool found = false;
+                for (const auto& exit : function.blocks[frame.block].exits) {
+                    if (exit.kind != nvr::ExitKind::Host) continue;
+                    found = true;
+                    if (!live.dead_scalar(exit.resume, slot) || !live.dead_scalar(exit.error_resume, slot)) return false;
+                }
+                return found;
+            };
+            for (std::uint32_t slot = 0; slot < function.frame_types.size(); ++slot) {
+                if (!dead(slot)) continue;
+                const auto count = tier3::poisoned_slots().fetch_add(1, std::memory_order_relaxed);
+                frame.slots[slot] = 0xDEADBEEFCAFEF00DULL;
+                frame.initialized[slot] = static_cast<std::uint8_t>((count / 3) & 1U);
+            }
+        }
+    }
+#endif
 
     // Whether a step in native code may have left `slot` out of the innermost
     // frame, which is at `block` (prune_dead_frame_slots): the run has sparse

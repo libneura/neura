@@ -1,0 +1,153 @@
+// Kernels that native code calls directly (docs/runtime/NVM.md, "Tier 3's
+// direct kernel calls"). The first argument chooses a mode, the second a
+// number of rounds. tests/backend/tier3_kernel_tests.cpp runs it at every
+// tier.
+import Std.Io.Console as console;
+import Std.Math.Math as math;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+
+// The text of a flag, so that a Boolean result is a value, not a branch.
+const bit = func(flag: bool) -> int => if (flag) 1 else 0;
+
+// Order, equality of ends and search of the texts `a` and `b`, which may be
+// one text, with an integer and a float live across every call.
+const texts = func(a: string, b: string, rounds: int) -> string {
+    let total = 0;
+    let weight = 0.5;
+    for (let i = 0; i < rounds; i++) {
+        total = (total * 31 + a.compare_to(b)) % 1000003;
+        weight = weight * 0.75 + (total as float64);
+        total = total + bit(strings.starts_with(a, b)) + 2 * bit(strings.ends_with(a, b)) +
+            4 * bit(strings.contains(a, b));
+        total = total + strings.last_index_of(a, b) + b.compare_to(a) * i;
+        weight = weight - (strings.index_of(a, b) as float64) * 0.125;
+    }
+    return total.to_string() + " " + weight.to_bits().to_string();
+};
+
+// A search from each offset of `s`, the last of them past its end.
+const offsets = func(s: string, needle: string, rounds: int, past: int) -> string {
+    let total = 0;
+    for (let i = 0; i < rounds; i++) {
+        for (let from = 0; from <= s.byte_length + past; from++) {
+            total = (total * 7 + strings.index_of_from(s, needle, from)) % 1000003;
+        }
+    }
+    return total.to_string();
+};
+
+// More integers and floats live across the calls than there are registers.
+const crowded = func(s: string, t: string, rounds: int) -> string {
+    let a: int64 = 1;
+    let b: int64 = 2;
+    let c: int64 = 3;
+    let d: int64 = 4;
+    let e: int64 = 5;
+    let f: int64 = 6;
+    let g: int64 = 7;
+    let h: int64 = 8;
+    let j: int64 = 9;
+    let k: int64 = 10;
+    let u = 0.5;
+    let v = 1.5;
+    let w = 2.5;
+    let x = 3.5;
+    let y = 4.5;
+    let z = 5.5;
+    for (let i = 0; i < rounds; i++) {
+        let found = strings.index_of(s, t) as int64;
+        a = (a + b * found) % 1000003;
+        b = (b + c) % 1000003;
+        c = (c + d + (s.compare_to(t) as int64)) % 1000003;
+        d = (d + e) % 1000003;
+        e = (e + f + found) % 1000003;
+        f = (f + g) % 1000003;
+        g = (g + h) % 1000003;
+        h = (h + j) % 1000003;
+        j = (j + k) % 1000003;
+        k = (k + a) % 1000003;
+        u = math.sin(u + v);
+        v = v * 0.5 + w;
+        w = w * 0.25 + x;
+        x = math.hypot(x, y) * 0.5;
+        y = y * 0.125 + z;
+        z = math.exp(z * -0.5) + u;
+    }
+    let whole = a + b * 3 + c * 5 + d * 7 + e * 11 + f * 13 + g * 17 + h * 19 + j * 23 + k * 29;
+    return whole.to_string() + " " + (u + v * 3.0 + w * 5.0 + x * 7.0 + y * 11.0 + z * 13.0).to_bits().to_string();
+};
+
+// Every kernel of floats, over ordinary, huge, tiny and undefined operands.
+const floats = func(rounds: int) -> string {
+    let total: uint64 = 0;
+    let x = -1.75;
+    for (let i = 0; i < rounds; i++) {
+        let y = math.sin(x) + math.cos(x) + math.tan(x);
+        total ^= y.to_bits() ^ math.exp(x).to_bits() ^ math.expm1(x).to_bits();
+        total ^= math.log(x).to_bits() ^ math.log1p(x).to_bits();
+        total ^= math.log10(y).to_bits() ^ math.log2(y * y).to_bits();
+        total ^= math.pow(y, x).to_bits() ^ math.hypot(x, y).to_bits() ^ math.atan2(y, x).to_bits();
+        total ^= math.asin(y).to_bits() ^ math.acos(y).to_bits() ^ math.atan(x).to_bits();
+        total ^= math.sinh(x).to_bits() ^ math.cosh(x).to_bits() ^ math.tanh(x).to_bits() ^ math.cbrt(x).to_bits();
+        total ^= math.to_radians(x).to_bits() ^ math.to_degrees(x).to_bits();
+        total ^= y.hash_code() as uint64;
+        x = x * -3.25;
+    }
+    return total.to_string();
+};
+
+// Texts made while the loop runs, compared before a collection may take them.
+const made = func(rounds: int) -> string {
+    let total = 0;
+    let last_text = "";
+    for (let i = 0; i < rounds; i++) {
+        let text = "key " + (i * 7919 % 101).to_string();
+        total = (total * 3 + text.compare_to(last_text) + strings.index_of(text, "9")) % 1000003;
+        last_text = text;
+    }
+    return total.to_string();
+};
+
+// Two tasks whose loops call kernels between their polls.
+const tasks = func(a: string, b: string, rounds: int) -> string {
+    let joined = "";
+    scope {
+        let one = spawn texts(a, b, rounds);
+        let two = spawn floats(rounds);
+        joined = made(rounds) + " " + one.join() + " " + two.join();
+    }
+    return joined;
+};
+
+const number = func(text: string) -> int {
+    let value = 0;
+    for (let i = 0; i < text.byte_length; i++) {
+        value = value * 10 + (text.byte_at(i) as int) - 48;
+    }
+    return value;
+};
+
+export let Kernels = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let mode = args[0];
+        let rounds = number(args[1]);
+        if (mode == "texts") {
+            console.print_line(texts(args[2], args[3], rounds));
+            console.print_line(texts(args[2], args[2], rounds));
+        } else if (mode == "offsets") {
+            console.print_line(offsets(args[2], args[3], rounds, 0));
+        } else if (mode == "past") {
+            console.print_line(offsets(args[2], args[3], rounds, 1));
+        } else if (mode == "crowded") {
+            console.print_line(crowded(args[2], args[3], rounds));
+        } else if (mode == "floats") {
+            console.print_line(floats(rounds));
+        } else if (mode == "made") {
+            console.print_line(made(rounds));
+        } else {
+            console.print_line(tasks(args[2], args[3], rounds));
+        }
+        return program.ExitCode.Ok;
+    };
+);

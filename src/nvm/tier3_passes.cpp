@@ -180,7 +180,7 @@ void Replacements::apply(Function& f) {
             if (in.op == Op::Gather && (i % 2) != 0) continue;
             if (in.op != Op::Gather && in.op != Op::Phi && in.op != Op::StateCall && in.op != Op::Helper &&
                 in.op != Op::Call && in.op != Op::Select && in.op != Op::AllocObject && in.op != Op::Append &&
-                in.op != Op::FastOp && in.op != Op::TextRun && in.op != Op::Return) {
+                in.op != Op::FastOp && in.op != Op::TextRun && in.op != Op::PureKernel && in.op != Op::Return) {
                 continue;
             }
             auto& extra = f.extras[in.extra + i];
@@ -360,7 +360,7 @@ bool budgets_fit(const Function& f) {
         for (const auto id : block.insts) {
             const auto& in = f.insts[id];
             if (in.op == Op::Budget && !fits(in.imm)) return false;
-            if ((in.op == Op::TextKernel || in.op == Op::TextRun) && !fits(in.aux)) return false;
+            if ((in.op == Op::TextKernel || in.op == Op::PureKernel || in.op == Op::TextRun) && !fits(in.aux)) return false;
         }
     }
     return true;
@@ -424,7 +424,7 @@ void compute_budgets(Function& f) {
     for (std::uint32_t b = 0; b < n; ++b) {
         for (const auto id : f.blocks[b].insts) {
             if (f.insts[id].op == Op::Budget || f.insts[id].op == Op::BudgetHeld) f.insts[id].imm = longest[b];
-            else if (f.insts[id].op == Op::TextKernel || f.insts[id].op == Op::TextRun) {
+            else if (f.insts[id].op == Op::TextKernel || f.insts[id].op == Op::PureKernel || f.insts[id].op == Op::TextRun) {
                 f.insts[id].aux = static_cast<std::uint32_t>(longest[b]);
             }
         }
@@ -705,6 +705,56 @@ bool reduce_remainder_tests(Function& f, Counts& counts) {
     return changed;
 }
 
+// The circuits test a sign by its lane: `x >= 0` is a switch on the top bit of
+// x, where `x < 0` is a branch on a comparison. Both forms become the second
+// one, which the passes that follow know: a lane alone that is the top bit of
+// an integer is `x < 0`, signed, and a switch on one bit a branch on it.
+bool name_sign_tests(Function& f, Counts& counts) {
+    bool changed = false;
+    for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+        auto& insts = f.blocks[b].insts;
+        for (std::size_t at = 0; at < insts.size(); ++at) {
+            const auto id = insts[at];
+            if (f.insts[id].op != Op::Gather || f.insts[id].imm != 1) continue;
+            const auto x = f.extras[f.insts[id].extra];
+            const auto bit = f.extras[f.insts[id].extra + 1];
+            const auto type = f.insts[x].type;
+            if (type.type != Type::Int || type.width < 8 || bit + 1 != type.width) continue;
+            auto zero = f.insts[id];
+            zero.type = type;
+            make_constant(zero, 0);
+            const auto constant = static_cast<std::uint32_t>(f.insts.size());
+            f.insts.push_back(std::move(zero));
+            insts.insert(insts.begin() + static_cast<std::ptrdiff_t>(at), constant);
+            ++at;
+            auto& in = f.insts[id];
+            in.op = Op::Lift;
+            in.lifted = {};
+            in.lifted.op = lift::Opcode::Less;
+            in.lifted.width = type.width;
+            in.lifted.is_signed = true;
+            in.operands[0] = x;
+            in.operands[1] = constant;
+            in.imm = 0;
+            in.extra = in.count = 0;
+            ++counts["fold.sign-test"];
+            changed = true;
+        }
+        if (insts.empty()) continue;
+        auto& last = f.insts[insts.back()];
+        auto& succs = f.blocks[b].succs;
+        if (last.op != Op::Switch || succs.size() != 2) continue;
+        const auto type = f.insts[last.operands[0]].type;
+        if (type.type != Type::Int || type.width != 1) continue;
+        last.op = Op::Branch;
+        last.imm = 0;
+        std::swap(succs[0], succs[1]);
+        ++counts["fold.bit-switch"];
+        changed = true;
+    }
+    return changed;
+}
+
 // Branch, Switch and Dispatch on a constant become a Jump; the edges not
 // taken go, with their phi operands.
 bool fold_control(Function& f, Counts& counts) {
@@ -855,6 +905,7 @@ bool simplify(Function& f, Counts& counts) {
             Cfg cfg(f);
             changed |= fold_values(f, cfg, counts);
         }
+        changed |= name_sign_tests(f, counts);
         changed |= fold_control(f, counts);
         changed |= remove_unreachable(f);
         changed |= copy_identities(f, counts);
@@ -1132,6 +1183,10 @@ public:
             kill(entries);
             kill(storage);
             kill(ref_reads);
+            // The helper of a removal moves the elements after the removed one.
+            if (in.op == Op::FastOp && removes_last(in.imm)) {
+                for (const std::uint64_t w : {1, 2, 4, 8}) kill(elements(w));
+            }
             if (has_soft_cells) {
                 for (std::uint64_t i = 0; i < soft_cell_fields; ++i) kill(field(i));
             }
@@ -1928,6 +1983,14 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
     run("fold and propagate", [&] { simplify(f, counts); });
     run("loop-invariant code motion", [&] { hoist_invariants(image, f, counts, checked_loops); });
     run("value numbering", [&] { number_values(f, counts, has_soft_cells); });
+    // A check that the loop has made before stood between a value and its test.
+    if (merge_blocks(f, counts)) run("block merging", [] {});
+    if (thread_branches(f, counts)) {
+        run("branch threading", [&] {
+            simplify(f, counts);
+            merge_blocks(f, counts);
+        });
+    }
     bool heap_guarded = false;
     run("guarded heap bounds", [&] { heap_guarded = guard_heap_bounds(f, counts, checked_loops); });
     if (heap_guarded) {

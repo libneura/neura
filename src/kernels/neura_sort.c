@@ -1,139 +1,394 @@
-/* Sorting kernels (neura_sort.h): Sorting.sort_range of
- * stdlib/std/collections/sorting.nra, instantiated per element type. A
- * comparison returns <0, 0, or >0 for Less, Equal, and Greater. */
+/* Sorting kernels (neura_sort.h). Each element becomes a key, a uint64 whose
+ * unsigned order is the comparator's and which gives the element back. Two
+ * elements that compare equal then have the same bits, but for NaNs, which
+ * are set aside in their order first. So the sorted list is one list, whatever
+ * algorithm finds it: none here needs to be stable, and each is chosen for
+ * its time. The work grows with the length by at most the charged n log n. */
 #include "neura_sort.h"
 
-#define NEURA_SORT_BLOCK 16u
+/* The words of a list of any of the three types. */
+#if defined(__GNUC__)
+typedef uint64_t __attribute__((may_alias)) word;
+#else
+typedef uint64_t word;
+#endif
 
-static int compare_i64(int64_t a, int64_t b) { return (a > b) - (a < b); }
+#define SIGN (UINT64_C(1) << 63)
+#define INFINITY_BITS UINT64_C(0x7FF0000000000000)
 
-static int compare_u64(uint64_t a, uint64_t b) { return (a > b) - (a < b); }
+/* Blocks of this length are sorted by insertion before merging. */
+#define BLOCK 8u
+/* From this length counting the bytes of the keys costs less than merging. */
+#define RADIX_FROM 160u
 
-static int sign_bit(double x) {
-    union {
-        double f;
-        uint64_t u;
-    } pun;
-    pun.f = x;
-    return (int)(pun.u >> 63);
+enum order { ORDER_U64, ORDER_I64, ORDER_F64 };
+
+static inline uint64_t to_key(enum order order, uint64_t bits) {
+    switch (order) {
+    case ORDER_I64: return bits ^ SIGN;
+    /* The order of the magnitudes, turned round below zero. */
+    case ORDER_F64: return bits ^ ((0 - (bits >> 63)) | SIGN);
+    default: return bits;
+    }
 }
 
-/* Float64.total_compare. */
-static int compare_f64(double a, double b) {
-    int a_nan = a != a;
-    int b_nan = b != b;
-    if (a_nan || b_nan) {
-        if (a_nan && b_nan) {
+static inline uint64_t from_key(enum order order, uint64_t key) {
+    switch (order) {
+    case ORDER_I64: return key ^ SIGN;
+    case ORDER_F64: return key ^ (((key >> 63) - 1) | SIGN);
+    default: return key;
+    }
+}
+
+static void copy_words(const word* from, word* to, uint64_t count) {
+    for (uint64_t i = 0; i < count; i++) {
+        to[i] = from[i];
+    }
+}
+
+static void insertion_sort(word* keys, uint64_t count) {
+    for (uint64_t i = 1; i < count; i++) {
+        uint64_t key = keys[i];
+        uint64_t k = i;
+        while (k > 0 && keys[k - 1] > key) {
+            keys[k] = keys[k - 1];
+            k--;
+        }
+        keys[k] = key;
+    }
+}
+
+/* Merges source[0, middle) and source[middle, count) from both ends at once,
+ * without a branch on a key. The shorter run has as many keys as each end takes
+ * steps, so neither end can pass the far end of a run, and what the two take is
+ * the least and the greatest keys, never the same one. */
+static void merge(const word* source, uint64_t middle, uint64_t count, word* to) {
+    const word* left = source;
+    const word* right = source + middle;
+    const word* left_end = right;
+    const word* right_end = source + count;
+    word* to_end = to + count;
+    for (uint64_t k = middle < count - middle ? middle : count - middle; k > 0; k--) {
+        uint64_t a = *left;
+        uint64_t b = *right;
+        uint64_t take_right = b < a;
+        *to++ = take_right ? b : a;
+        right += take_right;
+        left += 1 - take_right;
+        uint64_t c = left_end[-1];
+        uint64_t d = right_end[-1];
+        uint64_t take_left = d < c;
+        *--to_end = take_left ? c : d;
+        left_end -= take_left;
+        right_end -= 1 - take_left;
+    }
+    while (left < left_end && right < right_end) {
+        uint64_t a = *left;
+        uint64_t b = *right;
+        uint64_t take_right = b < a;
+        *to++ = take_right ? b : a;
+        right += take_right;
+        left += 1 - take_right;
+    }
+    copy_words(left, to, (uint64_t)(left_end - left));
+    copy_words(right, to + (left_end - left), (uint64_t)(right_end - right));
+}
+
+static void merge_sort(word* keys, word* scratch, uint64_t count) {
+    for (uint64_t at = 0; at < count; at += BLOCK) {
+        insertion_sort(keys + at, count - at > BLOCK ? BLOCK : count - at);
+    }
+    word* from = keys;
+    word* to = scratch;
+    for (uint64_t width = BLOCK; width < count; width = width > count / 2 ? count : width * 2) {
+        uint64_t left = 0;
+        while (left < count) {
+            uint64_t middle = width > count - left ? count : left + width;
+            uint64_t end = width > count - middle ? count : middle + width;
+            if (middle == end || from[middle - 1] <= from[middle]) {
+                copy_words(from + left, to + left, end - left);
+            } else {
+                merge(from + left, middle - left, end - left, to + left);
+            }
+            left = end;
+        }
+        word* other = from;
+        from = to;
+        to = other;
+    }
+    if (from != keys) {
+        copy_words(from, keys, count);
+    }
+}
+
+/* Moves the keys by each of their bytes, the lowest first, each time keeping
+ * the order of equal bytes. A byte that all keys share moves nothing. */
+static void radix_sort(word* keys, word* scratch, uint64_t count) {
+    uint32_t places[8][256] = {{0}};
+    for (uint64_t i = 0; i < count; i++) {
+        uint64_t key = keys[i];
+        for (unsigned byte = 0; byte < 8; byte++) {
+            places[byte][(key >> (8 * byte)) & 255]++;
+        }
+    }
+    word* from = keys;
+    word* to = scratch;
+    for (unsigned byte = 0; byte < 8; byte++) {
+        uint32_t* place = places[byte];
+        unsigned shift = 8 * byte;
+        if (place[(from[0] >> shift) & 255] == count) {
+            continue;
+        }
+        uint32_t next = 0;
+        for (unsigned value = 0; value < 256; value++) {
+            uint32_t found = place[value];
+            place[value] = next;
+            next += found;
+        }
+        for (uint64_t i = 0; i < count; i++) {
+            uint64_t key = from[i];
+            to[place[(key >> shift) & 255]++] = key;
+        }
+        word* other = from;
+        from = to;
+        to = other;
+    }
+    if (from != keys) {
+        copy_words(from, keys, count);
+    }
+}
+
+static void sort_keys(word* keys, word* scratch, uint64_t count) {
+    if (count >= RADIX_FROM && count <= UINT32_MAX) {
+        radix_sort(keys, scratch, count);
+    } else {
+        merge_sort(keys, scratch, count);
+    }
+}
+
+/* Sorts a list that is in order but for a few keys: those are set aside,
+ * sorted and merged back. Returns 0 once one key in 8 would be set aside,
+ * soon in a list in no order; the list then holds the same keys. */
+static int sort_nearly_sorted(word* keys, word* scratch, uint64_t count) {
+    uint64_t limit = count / 8;
+    uint64_t kept = 1;
+    uint64_t aside = 0;
+    for (uint64_t i = 1; i < count; i++) {
+        uint64_t key = keys[i];
+        if (key >= keys[kept - 1]) {
+            keys[kept++] = key;
+            continue;
+        }
+        if (aside == limit) {
+            copy_words(scratch, keys + kept, aside);
             return 0;
         }
-        return a_nan ? 1 : -1;
+        if (kept == 1 || key >= keys[kept - 2]) {
+            /* The key before is the one out of place. */
+            scratch[aside++] = keys[kept - 1];
+            keys[kept - 1] = key;
+        } else {
+            scratch[aside++] = key;
+        }
     }
-    if (a < b) {
-        return -1;
+    sort_keys(scratch, scratch + aside, aside);
+    for (uint64_t to = count; aside > 0;) {
+        if (kept > 0 && keys[kept - 1] > scratch[aside - 1]) {
+            keys[--to] = keys[--kept];
+        } else {
+            keys[--to] = scratch[--aside];
+        }
     }
-    if (a > b) {
-        return 1;
-    }
-    int a_negative = sign_bit(a);
-    if (a_negative == sign_bit(b)) {
-        return 0;
-    }
-    return a_negative ? -1 : 1;
+    return 1;
 }
 
-#define NEURA_DEFINE_SORT(suffix, type)                                                                    \
-    /* Sorting.insertion_sort over items[start, end). */                                                   \
-    static void insertion_sort_##suffix(type* items, uint64_t start, uint64_t end) {                       \
-        for (uint64_t i = start + 1; i < end; i++) {                                                       \
-            type value = items[i];                                                                         \
-            uint64_t low = start;                                                                          \
-            uint64_t high = i;                                                                             \
-            while (low < high) {                                                                           \
-                uint64_t middle = low + (high - low) / 2;                                                  \
-                if (compare_##suffix(items[middle], value) > 0) {                                          \
-                    high = middle;                                                                         \
-                } else {                                                                                   \
-                    low = middle + 1;                                                                      \
-                }                                                                                          \
-            }                                                                                              \
-            for (uint64_t k = i; k > low; k--) {                                                           \
-                items[k] = items[k - 1];                                                                   \
-            }                                                                                              \
-            items[low] = value;                                                                            \
-        }                                                                                                  \
-    }                                                                                                      \
-                                                                                                           \
-    /* Sorting.merge_pass: merges adjacent runs of `width` from source into destination. */                \
-    static void merge_pass_##suffix(const type* source, type* destination, uint64_t count, uint64_t width) { \
-        uint64_t left = 0;                                                                                 \
-        while (left < count) {                                                                             \
-            uint64_t middle = width > count - left ? count : left + width;                                 \
-            uint64_t right_end = width > count - middle ? count : middle + width;                          \
-            int copy_only = middle == right_end;                                                           \
-            if (!copy_only) {                                                                              \
-                copy_only = compare_##suffix(source[middle - 1], source[middle]) <= 0;                     \
-            }                                                                                              \
-            if (copy_only) {                                                                               \
-                for (uint64_t k = left; k < right_end; k++) {                                              \
-                    destination[k] = source[k];                                                            \
-                }                                                                                          \
-            } else {                                                                                       \
-                uint64_t i = left;                                                                         \
-                uint64_t j = middle;                                                                       \
-                uint64_t k = left;                                                                         \
-                while (i < middle && j < right_end) {                                                      \
-                    if (compare_##suffix(source[j], source[i]) < 0) {                                      \
-                        destination[k++] = source[j++];                                                    \
-                    } else {                                                                               \
-                        destination[k++] = source[i++];                                                    \
-                    }                                                                                      \
-                }                                                                                          \
-                while (i < middle) {                                                                       \
-                    destination[k++] = source[i++];                                                        \
-                }                                                                                          \
-                while (j < right_end) {                                                                    \
-                    destination[k++] = source[j++];                                                        \
-                }                                                                                          \
-            }                                                                                              \
-            left = right_end;                                                                              \
-        }                                                                                                  \
-    }                                                                                                      \
-                                                                                                           \
-    neura_status neura_k_sort_##suffix(neura_mut_##suffix items, neura_mut_##suffix scratch) {             \
-        if (scratch.len < items.len) {                                                                     \
-            return NEURA_TRAP_SCRATCH_TOO_SMALL;                                                           \
-        }                                                                                                  \
-        uint64_t count = items.len;                                                                        \
-        for (uint64_t block = 0; block < count; block += NEURA_SORT_BLOCK) {                               \
-            uint64_t block_end = count - block > NEURA_SORT_BLOCK ? block + NEURA_SORT_BLOCK : count;      \
-            insertion_sort_##suffix(items.data, block, block_end);                                         \
-        }                                                                                                  \
-        if (count <= NEURA_SORT_BLOCK) {                                                                   \
-            return NEURA_OK;                                                                               \
-        }                                                                                                  \
-        /* Sorting.merge_blocks. */                                                                        \
-        for (uint64_t k = 0; k < count; k++) {                                                             \
-            scratch.data[k] = items.data[k];                                                               \
-        }                                                                                                  \
-        int in_buffer = 0;                                                                                 \
-        uint64_t width = NEURA_SORT_BLOCK;                                                                 \
-        while (width < count) {                                                                            \
-            if (in_buffer) {                                                                               \
-                merge_pass_##suffix(scratch.data, items.data, count, width);                               \
-            } else {                                                                                       \
-                merge_pass_##suffix(items.data, scratch.data, count, width);                               \
-            }                                                                                              \
-            in_buffer = !in_buffer;                                                                        \
-            width = width > count / 2 ? count : width * 2;                                                 \
-        }                                                                                                  \
-        if (in_buffer) {                                                                                   \
-            for (uint64_t k = 0; k < count; k++) {                                                         \
-                items.data[k] = scratch.data[k];                                                           \
-            }                                                                                              \
-        }                                                                                                  \
-        return NEURA_OK;                                                                                   \
+/* Merges the sorted keys[0, middle) and keys[middle, count), by way of the
+ * scratch space. */
+static void merge_in_place(word* keys, uint64_t middle, uint64_t count, word* scratch) {
+    /* What is in its place already at either end stays. */
+    uint64_t low = 0;
+    for (uint64_t high = middle; low < high;) {
+        uint64_t half = low + (high - low) / 2;
+        if (keys[half] <= keys[middle]) {
+            low = half + 1;
+        } else {
+            high = half;
+        }
     }
+    if (low == middle) {
+        return;
+    }
+    uint64_t end = middle;
+    for (uint64_t high = count; end < high;) {
+        uint64_t half = end + (high - end) / 2;
+        if (keys[half] < keys[middle - 1]) {
+            end = half + 1;
+        } else {
+            high = half;
+        }
+    }
+    copy_words(keys + low, scratch, end - low);
+    merge(scratch, middle - low, end - low, keys + low);
+}
 
-NEURA_DEFINE_SORT(i64, int64_t)
-NEURA_DEFINE_SORT(u64, uint64_t)
-NEURA_DEFINE_SORT(f64, double)
+/* The most sorted runs that are merged as they are. */
+#define RUNS 8u
+
+/* Merges the runs that start at starts[0, runs) and end at the next start,
+ * the last at starts[runs]. */
+static void merge_runs(word* keys, word* scratch, uint64_t* starts, unsigned runs) {
+    while (runs > 1) {
+        unsigned kept = 0;
+        for (unsigned run = 0; run < runs; run += 2) {
+            uint64_t start = starts[run];
+            if (run + 1 < runs) {
+                merge_in_place(keys + start, starts[run + 1] - start, starts[run + 2] - start, scratch);
+            }
+            starts[kept++] = start;
+        }
+        starts[kept] = starts[runs];
+        runs = kept;
+    }
+}
+
+/* The furthest a key is moved by sort_nearby. */
+#define NEARBY 8u
+
+/* Sorts a list whose keys are all near their places. Returns 0 at the first
+ * key that is not, soon in a list in no order; the list then holds the same
+ * keys. */
+static int sort_nearby(word* keys, uint64_t count) {
+    uint64_t moved = 0; /* how many keys in a row went before a greater one */
+    for (uint64_t i = 1; i < count; i++) {
+        uint64_t key = keys[i];
+        if (keys[i - 1] <= key) {
+            moved = 0;
+            continue;
+        }
+        if (moved++ == NEARBY || (i > NEARBY && keys[i - 1 - NEARBY] > key)) {
+            return 0;
+        }
+        uint64_t k = i;
+        do {
+            keys[k] = keys[k - 1];
+            k--;
+        } while (k > 0 && keys[k - 1] > key);
+        keys[k] = key;
+    }
+    return 1;
+}
+
+/* Up to this length a list is sorted by insertion at once. */
+#define SHORT 16u
+
+static inline void sort_short(word* items, uint64_t count, enum order order) {
+    for (uint64_t i = 1; i < count; i++) {
+        uint64_t item = items[i];
+        uint64_t key = to_key(order, item);
+        uint64_t k = i;
+        while (k > 0 && to_key(order, items[k - 1]) > key) {
+            items[k] = items[k - 1];
+            k--;
+        }
+        items[k] = item;
+    }
+}
+
+/* Finds the list's sorted runs, up to RUNS of them: their number, with their
+ * starts and the list's end, or 0 when there are more. */
+static inline unsigned find_runs(const word* items, uint64_t count, enum order order, uint64_t* starts) {
+    unsigned runs = 1;
+    starts[0] = 0;
+    for (uint64_t i = 1; i < count; i++) {
+        if (to_key(order, items[i - 1]) > to_key(order, items[i])) {
+            if (runs == RUNS) {
+                return 0;
+            }
+            starts[runs++] = i;
+        }
+    }
+    starts[runs] = count;
+    return runs;
+}
+
+/* Whether the runs, two or more, end only at single keys out of place: past
+ * the last key of a run or the first of the next, the list goes on in order. */
+static int single_keys(const word* keys, const uint64_t* starts, unsigned runs) {
+    for (unsigned run = 1; run < runs; run++) {
+        uint64_t start = starts[run];
+        int before = start < 2 || keys[start] >= keys[start - 2];
+        int after = start + 1 == starts[runs] || keys[start + 1] >= keys[start - 1];
+        if (!before && !after) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Whether the list was in the reverse order, and is sorted now. */
+static inline int was_reversed(word* items, uint64_t count, enum order order) {
+    for (uint64_t i = 1; i < count; i++) {
+        if (to_key(order, items[i - 1]) < to_key(order, items[i])) {
+            return 0;
+        }
+    }
+    for (uint64_t low = 0, high = count - 1; low < high; low++, high--) {
+        uint64_t item = items[low];
+        items[low] = items[high];
+        items[high] = item;
+    }
+    return 1;
+}
+
+static inline neura_status sort_words(word* items, uint64_t count, word* scratch, uint64_t room, enum order order) {
+    if (room < count) {
+        return NEURA_TRAP_SCRATCH_TOO_SMALL;
+    }
+    if (order == ORDER_F64) {
+        uint64_t numbers = 0;
+        uint64_t nans = 0;
+        for (uint64_t i = 0; i < count; i++) {
+            uint64_t item = items[i];
+            if ((item & ~SIGN) > INFINITY_BITS) {
+                scratch[nans++] = item;
+            } else {
+                items[numbers++] = item;
+            }
+        }
+        copy_words(scratch, items + numbers, nans);
+        count = numbers;
+    }
+    if (count <= SHORT) {
+        sort_short(items, count, order);
+        return NEURA_OK;
+    }
+    uint64_t starts[RUNS + 1];
+    unsigned runs = find_runs(items, count, order, starts);
+    if (runs == 1 || (runs == 0 && was_reversed(items, count, order))) {
+        return NEURA_OK;
+    }
+    for (uint64_t i = 0; i < count; i++) {
+        items[i] = to_key(order, items[i]);
+    }
+    if (runs != 0 && !single_keys(items, starts, runs)) {
+        merge_runs(items, scratch, starts, runs);
+    } else if ((runs != 0 || !sort_nearby(items, count)) && !sort_nearly_sorted(items, scratch, count)) {
+        sort_keys(items, scratch, count);
+    }
+    for (uint64_t i = 0; i < count; i++) {
+        items[i] = from_key(order, items[i]);
+    }
+    return NEURA_OK;
+}
+
+neura_status neura_k_sort_i64(neura_mut_i64 items, neura_mut_i64 scratch) {
+    return sort_words((word*)items.data, items.len, (word*)scratch.data, scratch.len, ORDER_I64);
+}
+
+neura_status neura_k_sort_u64(neura_mut_u64 items, neura_mut_u64 scratch) {
+    return sort_words((word*)items.data, items.len, (word*)scratch.data, scratch.len, ORDER_U64);
+}
+
+neura_status neura_k_sort_f64(neura_mut_f64 items, neura_mut_f64 scratch) {
+    return sort_words((word*)items.data, items.len, (word*)scratch.data, scratch.len, ORDER_F64);
+}

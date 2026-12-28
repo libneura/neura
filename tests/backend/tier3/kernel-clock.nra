@@ -1,0 +1,27 @@
+// A loop whose kernel native code reaches through a helper: a sort charges many
+// steps in one block, and a request's clock is due by steps.
+// tests/backend/tier3_kernel_tests.cpp counts the steps between its readings.
+import Std.Collections.Sorting as sorting;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const sorted = func(count: int, rounds: int) -> int64 {
+    let values = new List<int64>();
+    for (let i = 0; i < count; i++) {
+        values.append(((i * 7919) % 10007) as int64);
+    }
+    let sum: int64 = 0;
+    for (let round = 0; round < rounds; round++) {
+        values[round % count] = (round * 31) as int64;
+        sorting.sort_ascending(values);
+        sum = (sum * 31 + values[count / 2]) % 1000000007;
+    }
+    return sum;
+};
+
+export let KernelClock = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(sorted(400, 200).to_string());
+        return program.ExitCode.Ok;
+    };
+);

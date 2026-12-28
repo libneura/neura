@@ -2236,6 +2236,7 @@ private:
     // reference's NaN, and a frame state names only values whose frame write
     // gives the reference's bits, canonicalizing exactly the deferred ones.
     void floats() {
+        unsettled_stores();
         // Only a Deferred op makes a value of a class but the exact ones
         // (tier3_float.cpp, transfer). Without one every use may read every
         // value, no entry has a slot to check, and only a frame write that
@@ -2304,6 +2305,66 @@ private:
                 for (const auto& flag : state.flags) {
                     if (flag.kind == StateFlag::Kind::Value) check(flag.value);
                 }
+            }
+        }
+    }
+
+    // An Unsettled store leaves a NaN that is not the reference's in its cell
+    // until the one Canon that names it. On the only way from the store to it
+    // nothing leaves the code, writes a cell or reads one but as a float whose
+    // bits no use sees.
+    void unsettled_stores() {
+        std::map<std::uint32_t, std::uint32_t> settled_by;
+        std::vector<std::uint32_t> open;
+        for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
+            const auto& in = f_.insts[id];
+            if (block_of_[id] == none || !reachable(block_of_[id])) continue;
+            if ((in.flags & Unsettled) != 0) open.push_back(id);
+            if (in.op == Op::Canon && in.aux != none) {
+                if (in.aux >= f_.insts.size() || (f_.insts[in.aux].flags & Unsettled) == 0) {
+                    fail("V9", at(id) + " settles %" + std::to_string(in.aux) + ", which is no Unsettled store");
+                } else if (!settled_by.emplace(in.aux, id).second) {
+                    fail("V9", at(id) + " settles %" + std::to_string(in.aux) + " again");
+                }
+            }
+        }
+        if (open.empty()) return;
+        const auto seen = detail::seen_nans(f_);
+        for (const auto id : open) {
+            const auto& in = f_.insts[id];
+            if (!detail::joins_stores(f_.variant) || !detail::may_be_unsettled(f_, in)) {
+                fail("V9", at(id) + " is Unsettled but cannot be made again");
+                continue;
+            }
+            const auto found = settled_by.find(id);
+            if (found == settled_by.end()) {
+                fail("V9", at(id) + " is Unsettled and no Canon settles it");
+                continue;
+            }
+            const auto canon = found->second;
+            if (f_.insts[canon].type != f_.insts[in.operands[detail::stored_position(in)]].type) {
+                fail("V9", at(canon) + " settles a store of another format");
+            }
+            auto block = block_of_[id];
+            const auto& insts = f_.blocks[block].insts;
+            auto j = static_cast<std::size_t>(std::find(insts.begin(), insts.end(), id) - insts.begin()) + 1;
+            for (std::size_t walked = 0;; ++j) {
+                if (j == f_.blocks[block].insts.size()) {
+                    const auto& succs = f_.blocks[block].succs;
+                    if (succs.size() != 1 || f_.blocks[succs[0]].preds.size() != 1 || f_.blocks[succs[0]].entry != none ||
+                        ++walked > f_.blocks.size()) {
+                        fail("V9", at(id) + " is Unsettled where its Canon does not follow on the only way");
+                        break;
+                    }
+                    block = succs[0];
+                    j = 0;
+                }
+                const auto next = f_.blocks[block].insts[j];
+                if (next == canon) break;
+                const auto kind = detail::between_stores(f_.insts[next]);
+                if (kind == detail::Between::Keeps || (kind == detail::Between::Reads && seen[next] == 0)) continue;
+                fail("V9", at(next) + " stands between the Unsettled store %" + std::to_string(id) + " and its Canon");
+                break;
             }
         }
     }
@@ -2876,6 +2937,8 @@ std::string describe(const Function& f) {
             if ((in.op == Op::LoadField || in.op == Op::StoreField) && in.aux != none) out << " words " << in.aux;
             if (in.op == Op::Lift) out << " op" << static_cast<int>(in.lifted.op);
             if ((in.flags & Deferred) != 0) out << " deferred";
+            if ((in.flags & Unsettled) != 0) out << " unsettled";
+            if (in.op == Op::Canon && in.aux != none) out << " settles %" << in.aux;
             if ((in.flags & BoundsProven) != 0) out << " bounds proved";
             if (in.state != none) out << " state " << in.state;
             if (in.guard != none) out << " guard %" << in.guard;

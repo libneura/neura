@@ -146,6 +146,29 @@ NEURA_TEST(tier3, nan_payloads_through_every_float_operation_match_tier_0_bit_fo
     }
 }
 
+NEURA_TEST(tier3, stores_that_share_a_nan_test_leave_the_bits_tier_0_leaves) {
+    // Loops that write a NaN of the hardware's in the first, the second or
+    // both of two stores, to one list, two lists or an object, with reads
+    // between them.
+    const auto image = build_program({backend_dir(environment) / "tier3" / "joined-stores.nra"});
+    for (const auto back : {Back::Native, Back::Interp}) {
+        const std::string on = std::string(" on ") + name_of(back);
+        for (const std::string mode : {"wide", "narrow", "watched", "fields", "fresh"}) {
+            nvm::TierCache cache(image, float_options(back));
+            compare(image, cache, mode + on, {mode, "12"});
+            // Formed once the loops have run: whole turns are native.
+            nvm::TierCache warm(image, float_options(back, 3, 3));
+            compare(image, warm, mode + " formed late" + on, {mode, "12"});
+            const auto steps = run_at(image, 0, nullptr, {mode, "4"}, {}).result.steps;
+            for (std::uint64_t limit = 1; limit <= steps; limit += 1 + limit / 7) {
+                compare(image, warm, mode + on + " with " + std::to_string(limit) + " steps", {mode, "4"},
+                        [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+            }
+            if (runs(back)) check(warm.statistics().native.steps > 0, mode + on + ": native programs ran");
+        }
+    }
+}
+
 NEURA_TEST(tier3, a_nan_native_code_made_is_written_canonical_when_the_code_deoptimizes) {
     // The late branch has no code until it first runs: native code
     // deoptimizes there with the hardware's NaN of 0 / 0 in the frame, and

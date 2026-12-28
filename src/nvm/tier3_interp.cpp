@@ -399,7 +399,19 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 break;
             }
             case Op::CounterAdd: values[id] = operand(0) + in.imm; break;
-            case Op::Canon: values[id] = canonical_nan(operand(0), in.type.width); break;
+            case Op::Canon: {
+                values[id] = canonical_nan(operand(0), in.type.width);
+                if (in.aux == none) break;
+                // The Unsettled store again, with the reference's bits.
+                const auto& late = fn.insts[in.aux];
+                const auto bits = canonical_nan(values[late.operands[late.op == Op::StoreField ? 1 : 3]], in.type.width);
+                if (late.op == Op::StoreField) {
+                    store(field_address(values[late.operands[0]], late.imm, late.aux), 8, bits);
+                } else {
+                    store(values[late.operands[0]] + values[late.operands[1]] * late.imm, late.imm, bits);
+                }
+                break;
+            }
             case Op::Sqrt: values[id] = square_root(operand(0), (in.flags & Deferred) != 0); break;
             case Op::Budget: {
                 // C, the kernel steps charged since the room was computed, and P.

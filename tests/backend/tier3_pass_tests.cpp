@@ -3664,6 +3664,231 @@ NEURA_TEST(tier3, the_entrys_copy_of_a_loops_head_keeps_its_checks_and_flags) {
 // the value is made in the loop (the slot then holds the turn before's), when
 // two values can be in the slot, when the flag of the way in is not known to be
 // 0, and for a reference that the collector may free on a way to the state.
+NEURA_TEST(tier3, two_stores_of_floats_share_a_nan_test_only_when_nothing_between_them_can_tell) {
+    enum class Between {
+        Nothing, AJump, Arithmetic, AReadForArithmetic, AReadOfAnInteger, AReadThatIsStored, AReadInAState, AReadThroughAPhi,
+        ANarrowReadForArithmetic, ANarrowReadOfTheBits,
+        AStore, ACheckedAdd, AnIndexCheck, ABudget, ABranch, TheOtherWidth, OneValueTwice, AThread
+    };
+    struct Case {
+        Between between;
+        const char* label;
+        std::uint64_t joined;
+    };
+    const std::vector<Case> cases{
+        {Between::Nothing, "neighbours", 1},
+        {Between::AJump, "a jump", 1},
+        {Between::Arithmetic, "arithmetic", 1},
+        {Between::AReadForArithmetic, "a read that goes into a sum", 1},
+        {Between::AReadOfAnInteger, "a read of the bits", 0},
+        // The read's own store has another one behind it.
+        {Between::AReadThatIsStored, "a read that is stored", 0},
+        {Between::AReadInAState, "a read that a frame state names", 0},
+        {Between::AReadThroughAPhi, "a read that a phi takes", 0},
+        {Between::ANarrowReadForArithmetic, "a masked read that goes into a sum", 1},
+        {Between::ANarrowReadOfTheBits, "a masked read whose bits are compared", 0},
+        {Between::AStore, "a store of an integer", 0},
+        {Between::ACheckedAdd, "a checked addition", 0},
+        {Between::AnIndexCheck, "an index check", 0},
+        {Between::ABudget, "a budget", 0},
+        {Between::ABranch, "a branch", 0},
+        {Between::TheOtherWidth, "a value of the other width", 0},
+        {Between::OneValueTwice, "a first value that a third store writes too", 0},
+        {Between::AThread, "code beside other threads", 0},
+    };
+    const t3::ValueType wide{t3::Type::F64, 64};
+    const auto build = [&](Between between, std::uint32_t& read) {
+        auto ir = std::make_unique<Ir>(4, 64);
+        const auto head = ir->block(1);
+        const auto entry = ir->entry(1, head);
+        auto state = ir->state(1, entry.counter);
+        t3::TypeTest list;
+        list.kind = static_cast<std::uint8_t>(nvm::EntryKind::List);
+        ir->f.type_tests.push_back(list);
+        const auto checked = [&](std::uint32_t block, t3::Op op, t3::ValueType type, std::uint32_t a, std::uint32_t b = t3::none) {
+            t3::Inst in;
+            in.op = op;
+            in.type = type;
+            in.operands[0] = a;
+            in.operands[1] = b;
+            in.flags = t3::Checked;
+            in.state = state;
+            return ir->add(block, in);
+        };
+        const auto plain = [&](std::uint32_t block, t3::Op op, t3::ValueType type, std::uint32_t of) {
+            t3::Inst in;
+            in.op = op;
+            in.type = type;
+            in.operands[0] = of;
+            return ir->add(block, in);
+        };
+        struct List { std::uint32_t data, storage, check; };
+        const auto index = entry.slot[2];
+        const auto open = [&](std::uint32_t handle) {
+            const auto found = checked(head, t3::Op::Lookup, {t3::Type::Ptr, 0}, handle);
+            checked(head, t3::Op::CheckKind, {}, found);
+            const auto length = plain(head, t3::Op::LoadLength, {t3::Type::Int, 64}, found);
+            const auto data = plain(head, t3::Op::LoadData, {t3::Type::Ptr, 0}, found);
+            const auto storage = plain(head, t3::Op::LoadStorage, {t3::Type::Int, 8}, found);
+            return List{data, storage, checked(head, t3::Op::CheckIndex, {}, index, length)};
+        };
+        const auto first = open(entry.slot[0]);
+        const auto second = open(entry.slot[1]);
+        const auto access = [&](std::uint32_t block, const List& to, t3::ValueType type, std::uint32_t value) {
+            t3::Inst in;
+            in.op = value == t3::none ? t3::Op::LoadElement : t3::Op::StoreElement;
+            in.type = value == t3::none ? type : t3::ValueType{};
+            in.flags = value == t3::none ? 0 : t3::Effect;
+            in.operands[0] = to.data;
+            in.operands[1] = index;
+            in.operands[2] = to.storage;
+            in.operands[3] = value;
+            in.imm = 8;
+            in.guard = to.check;
+            return ir->add(block, in);
+        };
+        const auto real = [&](std::uint32_t block, Opcode op, std::uint32_t x, std::uint32_t y, unsigned width = 64) {
+            t3::Inst in;
+            in.op = t3::Op::Lift;
+            in.type = width == 32 ? t3::ValueType{t3::Type::F32, 32} : wide;
+            in.lifted.op = op;
+            in.lifted.width = static_cast<std::uint8_t>(width);
+            in.lifted.format = width == 32 ? lift::FloatType::Binary32 : lift::FloatType::Binary64;
+            in.operands[0] = x;
+            in.operands[1] = y;
+            return ir->add(block, in);
+        };
+        const auto x = entry.slot[3];
+        const auto one = real(head, Opcode::FloatSubtract, x, x);
+        auto other = real(head, Opcode::FloatMultiply, x, x);
+        if (between == Between::TheOtherWidth) {
+            const auto narrow = ir->mask(head, x, 32);
+            other = real(head, Opcode::FloatMultiply, narrow, narrow, 32);
+        }
+        access(head, first, {}, one);
+        auto at = head;
+        read = t3::none;
+        switch (between) {
+        case Between::AJump:
+            at = ir->block(2);
+            ir->jump(head, at);
+            break;
+        case Between::Arithmetic: other = real(at, Opcode::FloatAdd, other, x); break;
+        case Between::AReadForArithmetic:
+        case Between::AReadInAState:
+        case Between::AReadThatIsStored:
+        case Between::AReadThroughAPhi:
+            read = access(at, second, wide, t3::none);
+            other = real(at, Opcode::FloatAdd, read, other);
+            break;
+        case Between::AReadOfAnInteger:
+            read = access(at, second, {t3::Type::Int, 64}, t3::none);
+            break;
+        case Between::ANarrowReadForArithmetic:
+        case Between::ANarrowReadOfTheBits: {
+            read = access(at, second, {t3::Type::F32, 32}, t3::none);
+            const auto bits = ir->mask(at, read, 32);
+            if (between == Between::ANarrowReadForArithmetic) real(at, Opcode::FloatAdd, bits, bits, 32);
+            else ir->lift(at, Opcode::BitXor, false, bits, bits, false, t3::none, 32);
+            break;
+        }
+        case Between::AStore: access(at, second, {}, index); break;
+        case Between::ACheckedAdd:
+        case Between::AnIndexCheck:
+        case Between::ABudget:
+            at = ir->block(2);
+            ir->jump(head, at);
+            state = ir->state(2, entry.counter);
+            if (between == Between::ACheckedAdd) ir->lift(at, Opcode::Add, true, index, x, true, state);
+            else if (between == Between::AnIndexCheck) checked(at, t3::Op::CheckIndex, {}, index, x);
+            else ir->budget(at, entry.counter, state);
+            break;
+        case Between::ABranch: {
+            const auto test = ir->lift(at, Opcode::Less, false, index, x);
+            const auto left = ir->block(2);
+            const auto right = ir->block(3);
+            ir->branch(at, test, left, right);
+            ir->deopt(right, entry.counter, ir->state(3, entry.counter));
+            at = left;
+            break;
+        }
+        case Between::AThread: ir->f.variant = t3::Variant::Concurrent; break;
+        default: break;
+        }
+        access(at, second, {}, other);
+        if (between == Between::AReadThatIsStored) access(at, first, {}, read);
+        if (between == Between::OneValueTwice) access(at, first, {}, one);
+        const auto end = ir->block(4);
+        ir->jump(at, end);
+        if (between == Between::AReadThroughAPhi) {
+            const auto phi = ir->phi(end, 64, 1);
+            ir->f.insts[phi].type = wide;
+            ir->set_phi(phi, 0, read);
+            access(end, first, {}, phi);
+        }
+        const auto after = ir->state(4, entry.counter);
+        if (between == Between::AReadInAState) ir->f.states[after].slots[3] = {t3::StateSlot::Kind::Value, read};
+        ir->deopt(end, entry.counter, after);
+        ir->finish();
+        t3::place_canons(ir->image, ir->f, false);
+        return ir;
+    };
+    for (const auto& [between, label, joined] : cases) {
+        std::uint32_t read = t3::none;
+        const auto ir = build(between, read);
+        ir->expect_valid(label);
+        check_equal(ir->f.pass_counts["float.joined_test"], joined, std::string(label) + ": tests joined");
+    }
+    // What the verifier refuses.
+    const auto rejected = [&](Between between, const std::string& label, const std::string& message, auto&& change) {
+        std::uint32_t read = t3::none;
+        const auto ir = build(between, read);
+        std::uint32_t store = t3::none;
+        std::uint32_t canon = t3::none;
+        for (std::uint32_t id = 0; id < ir->f.insts.size(); ++id) {
+            if (!ir->present(id)) continue;
+            if ((ir->f.insts[id].flags & t3::Unsettled) != 0) store = id;
+            if (ir->f.insts[id].op == t3::Op::Canon && ir->f.insts[id].aux != t3::none) canon = id;
+        }
+        check(store != t3::none && canon != t3::none, label + ": there is a pair");
+        change(*ir, store, canon, read);
+        const auto found = ir->violations();
+        check(std::any_of(found.begin(), found.end(), [&](const std::string& v) {
+            return v.starts_with("V9:") && v.find(message) != std::string::npos;
+        }), label + ": rejected" + (found.empty() ? ", but the IR verifies" : ", not with " + found.front()));
+    };
+    rejected(Between::Nothing, "a store nothing settles", "no Canon settles it",
+             [](Ir& ir, std::uint32_t, std::uint32_t canon, std::uint32_t) { ir.f.insts[canon].aux = t3::none; });
+    rejected(Between::Nothing, "a Canon of a settled store", "which is no Unsettled store",
+             [](Ir& ir, std::uint32_t store, std::uint32_t, std::uint32_t) { ir.f.insts[store].flags &= ~t3::Unsettled; });
+    rejected(Between::Nothing, "a store of a reference", "cannot be made again",
+             [](Ir& ir, std::uint32_t store, std::uint32_t, std::uint32_t) { ir.f.insts[store].flags |= t3::RefWrite; });
+    rejected(Between::Nothing, "a store that another thread sees", "cannot be made again",
+             [](Ir& ir, std::uint32_t, std::uint32_t, std::uint32_t) { ir.f.variant = t3::Variant::Concurrent; });
+    rejected(Between::Nothing, "a store settled twice", "again",
+             [](Ir& ir, std::uint32_t, std::uint32_t canon, std::uint32_t) {
+                 auto& insts = ir.f.blocks[ir.block_of(canon)].insts;
+                 const auto copy = ir.f.insts[canon];
+                 ir.f.insts.push_back(copy);
+                 ir.f.frame_canon.push_back(0);
+                 insts.insert(std::find(insts.begin(), insts.end(), canon) + 1, static_cast<std::uint32_t>(ir.f.insts.size() - 1));
+             });
+    rejected(Between::Nothing, "a Canon before the store", "stands between",
+             [](Ir& ir, std::uint32_t store, std::uint32_t canon, std::uint32_t) {
+                 auto& insts = ir.f.blocks[ir.block_of(store)].insts;
+                 insts.erase(std::find(insts.begin(), insts.end(), canon));
+                 insts.insert(std::find(insts.begin(), insts.end(), store), canon);
+             });
+    rejected(Between::AReadForArithmetic, "a read between them of the bits", "stands between",
+             [&](Ir& ir, std::uint32_t, std::uint32_t, std::uint32_t read) { ir.f.insts[read].type = {t3::Type::Int, 64}; });
+    rejected(Between::AReadForArithmetic, "a read between them that a state names", "stands between",
+             [](Ir& ir, std::uint32_t, std::uint32_t, std::uint32_t read) {
+                 for (auto& state : ir.f.states) state.slots[3] = {t3::StateSlot::Kind::Value, read};
+             });
+    rejected(Between::AReadForArithmetic, "a check between them", "stands between",
+             [](Ir& ir, std::uint32_t, std::uint32_t, std::uint32_t read) { ir.f.insts[read].state = 0; });
+}
+
 NEURA_TEST(tier3, a_frame_state_names_the_one_value_a_slot_can_hold) {
     enum class Case { Moves, Constant, OfTheTurnBefore, TwoValues, SetBefore, FlagUnknown, UnsetAtEntry, UnknownAtEntry, Held, Freed, HeldSometimes, HeldAndRead };
     for (const auto which : {Case::Moves, Case::Constant, Case::OfTheTurnBefore, Case::TwoValues, Case::SetBefore, Case::FlagUnknown,

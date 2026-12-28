@@ -1518,6 +1518,9 @@ private:
         case Op::Canon:
         case Op::Sqrt: {
             const auto operand = use_as(in.operands[0], mir::RegClass::Xmm);
+            const auto* late = in.op == Op::Canon && in.aux != t3::none ? &f_.insts[in.aux] : nullptr;
+            const auto stored = late != nullptr ? use_as(late->operands[late->op == Op::StoreField ? 1 : 3], mir::RegClass::Xmm)
+                                                : mir::VReg{};
             Step step;
             step.kind = in.op == Op::Canon ? Kind::Canon : Kind::Sqrt;
             step.inst = id;
@@ -1527,6 +1530,12 @@ private:
             auto& inst = emit(std::move(step));
             if (in.op == Op::Canon) {
                 inst.uses.push_back(reg(operand));
+                if (late != nullptr) {
+                    out_.steps[inst.opcode].settles = in.aux;
+                    inst.uses.push_back(reg(stored));
+                    inst.uses.push_back(reg(vreg(late->operands[0])));
+                    if (late->op == Op::StoreElement) inst.uses.push_back(reg(vreg(late->operands[1])));
+                }
                 inst.defs.push_back(same(vreg(id)));
             } else {
                 inst.uses.push_back(any(operand));

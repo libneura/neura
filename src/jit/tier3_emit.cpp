@@ -1486,6 +1486,38 @@ private:
         });
     }
 
+    // A Canon that settles an Unsettled store as well: one test of both
+    // values, unordered when either is a NaN. The cold code asks which, and
+    // writes the store's cell again.
+    void settle(const Step& step, const mir::InstAllocation& ia) {
+        const auto value = xmm(ia.defs[0]);
+        const auto stored = xmm(ia.uses[1]);
+        const auto precision = step.width == 32 ? Prec::single : Prec::dbl;
+        const auto fix = a_.label();
+        const auto back = a_.label();
+        a_.ucomis(precision, value, stored);
+        a_.jcc(Cond::p, fix);
+        a_.bind(back);
+        cold_.push_back([this, fix, back, value, stored, precision, width = step.width, settles = step.settles, ia] {
+            const auto& late = f_.insts[settles];
+            const auto canonical = width == 32 ? canonical_nan32 : canonical_nan64;
+            const auto second = a_.label();
+            a_.bind(fix);
+            a_.ucomis(precision, stored, stored);
+            a_.jcc(Cond::np, second);
+            a_.mov_constant(scratch, canonical);
+            const bool field_store = late.op == t3::Op::StoreField;
+            const auto bytes = field_store ? 8U : static_cast<unsigned>(late.imm);
+            const auto base = gpr(ia.uses[2]);
+            a_.mov(width_size(bytes), field_store ? field(base, late.imm, late.aux) : Mem::at(base, gpr(ia.uses[3]), bytes, 0), scratch);
+            a_.bind(second);
+            a_.ucomis(precision, value, value);
+            a_.jcc(Cond::np, back);
+            a_.movs(Prec::dbl, value, constant(canonical));
+            a_.jmp(back);
+        });
+    }
+
     // ---- helper calls ---------------------------------------------------------
 
     void discard_object_limit() {
@@ -1766,7 +1798,10 @@ private:
             }
             return;
         }
-        case Kind::Canon: canonicalize(xmm(ia.defs[0]), step.width); return;
+        case Kind::Canon:
+            if (step.settles != t3::none) settle(step, ia);
+            else canonicalize(xmm(ia.defs[0]), step.width);
+            return;
         case Kind::Sqrt: {
             const auto d = xmm(ia.defs[0]);
             a_.arith(x64::Fp::sqrt, Prec::dbl, d, xmm_rm(ia.uses[0]));

@@ -134,6 +134,19 @@ x64::Label trampoline(Assembler& a) {
     return label;
 }
 
+// Include incoming phi edges and reads by deoptimization stubs.
+std::vector<unsigned> use_counts(const mir::Function& fn) {
+    std::vector<unsigned> uses(fn.vreg_count);
+    for (const auto& b : fn.blocks) {
+        for (const auto& phi : b.phis) for (const auto& v : phi.inputs) ++uses[v.id];
+        for (const auto& i : b.insts) {
+            for (const auto& u : i.uses) ++uses[u.vreg.id];
+            for (const auto& u : i.state_uses) ++uses[u.vreg.id];
+        }
+    }
+    return uses;
+}
+
 // New objects already have zero data words. A straight-line run that
 // initializes fields to zero needs only the corresponding initialized bits.
 // Do this before register allocation. Keep every CounterAdd, and reject a
@@ -374,6 +387,9 @@ public:
 
     std::uint32_t frame_bytes() const { return std::max(frame_bytes_, probe_bytes_); }
     std::uint32_t append_runs() const { return static_cast<std::uint32_t>(runs_.size()); }
+    std::uint32_t packed_append_runs() const {
+        return static_cast<std::uint32_t>(std::ranges::count(runs_, true, &AppendRun::packed));
+    }
 
 private:
     using Label = x64::Label;
@@ -404,11 +420,17 @@ private:
         std::vector<std::pair<std::uint32_t, std::uint32_t>> members;
         Label copy;
         Label join;
+        bool packed = false;
     };
 
     std::vector<AppendRun> runs_;
     // The run and the place in it of an append, by its opcode.
     std::map<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>> run_of_;
+    // How to emit each byte extraction after a packed run's room check.
+    enum class PackedByte { Omit, Word, Reverse32, Reverse64 };
+    std::map<std::uint32_t, PackedByte> packed_bytes_;
+    // The uses of each value (use_counts), once something asks.
+    std::vector<unsigned> uses_;
     // The appends are emitted one by one (append_run_copy).
     bool in_copy_ = false;
     bool cold_emitted_ = false;
@@ -858,6 +880,75 @@ private:
     }
 
 
+    // Recognize the low four or eight bytes of one word in either byte order.
+    // The first extraction precedes the room check and the slow copy uses it.
+    // For the others, only replace an extraction whose result belongs solely
+    // to its append, including all recovery and phi uses. The last one's
+    // operand then gives us the whole word in its allocated location.
+    bool pack_appends(const AppendRun& run) {
+        const auto n = run.members.size();
+        if (n != 4 && n != 8) return false;
+        if (uses_.empty()) uses_ = use_counts(l_.function);
+        std::array<std::uint32_t, 8> extracts{};
+        auto source = t3::none;
+        bool little = false;
+        for (std::size_t k = 0; k < n; ++k) {
+            const auto [block, position] = run.members[k];
+            const auto& insts = l_.function.blocks[block].insts;
+            const auto& append = insts[position];
+            const auto byte = append.uses[1].vreg.id;
+            // A list lookup and kind check can separate the first byte
+            // from the append. Never move past a preceding append: later
+            // extractions must be on the guarded path and in its copy.
+            auto at = position;
+            while (at != 0) {
+                const auto& candidate = insts[at - 1];
+                if (l_.steps[candidate.opcode].kind == Kind::Append) return false;
+                if (candidate.defs.size() == 1 && candidate.defs[0].vreg.id == byte) break;
+                --at;
+            }
+            if (at == 0) return false;
+            const auto& extract = insts[at - 1];
+            if (extract.uses.size() != 1) return false;
+            // The append can name its element twice, once for the helper.
+            const auto own = std::ranges::count_if(append.uses, [byte](const auto& use) { return use.vreg.id == byte; });
+            if (k != 0 && uses_[byte] != own) return false;
+            const auto& step = l_.steps[extract.opcode];
+            unsigned offset = 0;
+            if (step.kind == Kind::Gather && step.runs.size() == 1 && step.runs[0].length == 8 &&
+                step.runs[0].repeat == 0) {
+                offset = step.runs[0].first;
+            } else if (step.kind != Kind::Mask || step.width != 8) {
+                return false;
+            }
+            const auto word = extract.uses[0].vreg.id;
+            if (k == 0) {
+                source = word;
+                little = offset == 0;
+            }
+            if (source != word || offset != (little ? k : n - 1 - k) * 8) return false;
+            extracts[k] = extract.opcode;
+        }
+        for (std::size_t k = 1; k + 1 < n; ++k) packed_bytes_.emplace(extracts[k], PackedByte::Omit);
+        packed_bytes_.emplace(extracts[n - 1], little ? PackedByte::Word
+                                                     : n == 4 ? PackedByte::Reverse32 : PackedByte::Reverse64);
+        return true;
+    }
+
+    // The intervening moves and spills copy full words. Keep the original
+    // byte extractions in the slow copy, where any append might fail.
+    bool emit_packed_byte(const mir::Inst& inst, const mir::InstAllocation& ia) {
+        if (in_copy_ || packed_bytes_.empty()) return false;
+        const auto found = packed_bytes_.find(inst.opcode);
+        if (found == packed_bytes_.end()) return false;
+        if (found->second == PackedByte::Omit) return true;
+        const auto d = gpr(ia.defs[0]);
+        load(d, ia.uses[0]);
+        if (found->second == PackedByte::Reverse32) a_.bswap(S32, d);
+        if (found->second == PackedByte::Reverse64) a_.bswap(S64, d);
+        return true;
+    }
+
     // Two or more appends whose values fit the list's declared width, with
     // no reference among them (append_in_run).
     void find_append_runs(const std::vector<bool>& entry) {
@@ -906,6 +997,7 @@ private:
                     ++j;
                 }
                 if (run.members.size() < 2) continue;
+                if (width == 1) run.packed = pack_appends(run);
                 run.copy = a_.label();
                 run.join = a_.label();
                 const auto index = static_cast<std::uint32_t>(runs_.size());
@@ -2063,9 +2155,11 @@ private:
         case Kind::CounterAdd: pending_ += step.imm; return;
         case Kind::Lift: return lift(inst, ia, step);
         case Kind::Mask:
+            if (emit_packed_byte(inst, ia)) return;
             if (step.a_width > step.width) mask(gpr(ia.defs[0]), step.width);
             return;
         case Kind::Gather: {
+            if (emit_packed_byte(inst, ia)) return;
             // One run is computed in the result's register, which the run's
             // source is read into first. Several collect in a temporary.
             const bool one = step.runs.size() == 1;
@@ -4764,11 +4858,17 @@ private:
                 a_.alu(Alu::cmp, S64, scratch, word(H::list_capacity_offset()));
                 a_.jcc(Cond::a, copy);
             }
-        } else {
-            a_.mov(S64, count, word(H::count_offset()));
         }
+        const bool packed = runs_[index].packed;
+        if (packed && k + 1 != total) return;
+        if (k != 0) a_.mov(S64, count, word(H::count_offset()));
         a_.mov(S64, scratch, word(H::data_offset()));
-        a_.mov(width_size(width), Mem::at(scratch, count, static_cast<unsigned>(width), static_cast<std::int32_t>(k * width)), v);
+        if (packed) {
+            a_.mov(total == 4 ? S32 : S64, Mem::at(scratch, count, 1), v);
+        } else {
+            const auto offset = static_cast<std::int32_t>(k * width);
+            a_.mov(width_size(width), Mem::at(scratch, count, static_cast<unsigned>(width), offset), v);
+        }
         if (k + 1 != total) return;
         a_.alu(Alu::add, S64, word(H::count_offset()), all);
         a_.alu(Alu::add, S64, word(H::list_version_offset()), all);
@@ -6343,6 +6443,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
             }
             frame_bytes = std::max(frame_bytes, emitter.frame_bytes());
             result.code.append_runs += emitter.append_runs();
+            result.code.packed_append_runs += emitter.packed_append_runs();
         }
         x64::Label stub;
         if (with_trampoline) stub = trampoline(assembler);

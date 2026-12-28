@@ -441,6 +441,19 @@ NEURA_TEST(tier3, a_value_wider_than_a_narrow_collection_widens_it_and_the_widen
     in_each_mode([&] { a_value_wider_than_a_narrow_collection_widens_it_and_the_widened_storage_is_read_inline(environment); });
 }
 
+bool uses_combined_load(const nvr::Image& image, nvm::TierCache& cache) {
+    for (const auto* ir : native_functions(image, cache)) {
+        if (ir->function != 1) continue;
+        for (const auto& unit : jit::native::entry_units(*ir)) {
+            const auto lowered = jit::native::lower(*ir, unit);
+            for (const auto& step : lowered.steps) {
+                if (step.kind == jit::native::Kind::LoadElement && step.from_entry) return true;
+            }
+        }
+    }
+    return false;
+}
+
 NEURA_TEST(tier3, a_single_element_load_can_read_its_storage_width_from_the_owner) {
     if (!jit::native::supported()) return;
     for (const bool array : {false, true}) {
@@ -457,17 +470,41 @@ NEURA_TEST(tier3, a_single_element_load_can_read_its_storage_width_from_the_owne
             nvm::TierCache cache(image, options);
             const auto reference = same_as_tier_0(image, cache, "single element", {});
             check_equal(reference.result.status, widen ? 300 : 44, "stored word");
-            bool combined = false;
-            for (const auto* ir : native_functions(image, cache)) {
-                if (ir->function != 1) continue;
-                for (const auto& unit : jit::native::entry_units(*ir)) {
-                    const auto lowered = jit::native::lower(*ir, unit);
-                    for (const auto& step : lowered.steps) {
-                        combined |= step.kind == jit::native::Kind::LoadElement && step.from_entry;
-                    }
-                }
+            check_equal(uses_combined_load(image, cache), widen, "only the unshared reads are combined with the load");
+        }
+    }
+}
+
+NEURA_TEST(tier3, one_native_load_reads_both_storage_widths_on_successive_calls) {
+    if (!jit::native::supported()) return;
+    for (const bool array : {false, true}) {
+        for (const bool wide_last : {false, true}) {
+            auto image = widening_image(array);
+            // Take the stored word as a parameter. Alternate 300 and 44
+            // in the caller so that a single read at index 1 takes both
+            // width paths. Run with each path providing the final result.
+            auto& work = image.functions[1];
+            work.blocks.erase(work.blocks.begin() + 3);
+            work.parameter_count = 1;
+            work.frame_types = {4, 1, array ? 7U : 3U};
+            work.blocks[0].exits[0].result_slot = 2;
+            work.blocks[1].exits[0].arguments[0].index = 2;
+            work.blocks[1].exits[0].arguments[2] = {nvr::ValueKind::Slot, 4, 0};
+            work.blocks[2].exits[0].arguments[0].index = 2;
+            image.constants.push_back({4, {44, 0}});
+            bool wide = wide_last;
+            for (auto& block : image.functions[0].blocks) {
+                auto& exit = block.exits[0];
+                if (exit.kind != nvr::ExitKind::Call) continue;
+                exit.arguments.push_back({nvr::ValueKind::Constant, 4, wide ? 4U : 6U});
+                wide = !wide;
             }
-            check_equal(combined, widen, "only the unshared reads are combined with the load");
+            auto options = heap_options();
+            options.tier3 = nvm::TierOptions::Tier3::Native;
+            nvm::TierCache cache(image, options);
+            const auto reference = same_as_tier_0(image, cache, "alternating widths", {});
+            check_equal(reference.result.status, wide_last ? 300 : 44, "last stored word");
+            check(uses_combined_load(image, cache), "the same combined load can read either storage width");
         }
     }
 }

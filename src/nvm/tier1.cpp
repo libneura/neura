@@ -559,35 +559,10 @@ TierCache::Resolution TierCache::resolve(std::uint32_t function, std::uint32_t b
         return {fast == settled_null ? nullptr : fast, true};
     }
     if (!options_.defer_proofs && options_.proof_helpers == 0) return resolve_now(function, block, runs);
-    std::unique_lock lock(mutex_);
+    const std::lock_guard lock(mutex_);
     auto& found = entry(function, block);
     if (found.state == Entry::State::Settled) return {found.lowered.get(), true};
     if (runs < found.next_attempt) return {nullptr, false, found.next_attempt};
-#ifndef NEURA_WASM_RUNTIME
-    // The block runs often while its proof is queued or under way. Tier 0
-    // would go on with it slowly, and slowest where the proof takes long, so
-    // this thread works for the proofs instead: it takes the queue's next
-    // attempt when no helper is free to, and otherwise waits for the block's
-    // own, at most about as long as tier 0 has spent on the block.
-    if (options_.proof_helpers != 0 && (found.queued || found.state == Entry::State::Lifting) &&
-        runs >= std::uint64_t{options_.join_proofs_after} * options_.hint_after) {
-        if (!proof_queue_.empty() && idle_helpers_ == 0 && helpers_.size() >= options_.proof_helpers) {
-            lock.unlock();
-            const auto took = prove_one_idle();
-            auto result = resolve(function, block, runs);
-            if (took) result.proving += *took;
-            return result;
-        }
-        if (found.state == Entry::State::Lifting) {
-            std::uint64_t edges = 0;
-            for (const auto& node : image_.graphs[image_.functions[function].blocks[block].graph].nodes) edges += node.edges.size();
-            const auto spent = std::chrono::nanoseconds(2 * edges * std::min(runs, longest_wait_runs));
-            proof_settled_.wait_for(lock, spent, [&] { return found.state != Entry::State::Lifting; });
-            if (found.state == Entry::State::Settled) return {found.lowered.get(), true};
-            return {nullptr, false, std::max(runs, found.next_attempt)};
-        }
-    }
-#endif
     if (!found.queued && found.state != Entry::State::Lifting) {
         proof_queue_.push_back({function, block, runs});
         found.queued = true;

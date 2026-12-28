@@ -645,7 +645,7 @@ export let Sequence = module (
             return refill(Pull.Next);
         };
         return new Sequence<U>(more, new func(request: Pull) -> U {
-            if (!more(Pull.Next)) {
+            if (position.value >= buffer.length && !more(Pull.Next)) {
                 trap_with_message("no such element");
             }
             last value = buffer[position.value];
@@ -667,7 +667,11 @@ export let Sequence = module (
             return position.value < items.length;
         };
         return new Sequence<T>(more, new func(request: Pull) -> T {
-            if (!more(Pull.Next)) {
+            // The test of `more`, without a call for each element.
+            if (items.version != version) {
+                trap_with_message("collection modified during iteration");
+            }
+            if (position.value >= items.length) {
                 trap_with_message("no such element");
             }
             last value = items[position.value];

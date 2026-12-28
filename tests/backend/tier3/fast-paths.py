@@ -215,6 +215,16 @@ with tempfile.TemporaryDirectory() as directory:
         if not re.search(rb"tier: native programs .*deoptimized: .*(checks|state traps) [1-9]", stats):
             raise AssertionError((mode, "the loop did not fail in native code", stats))
 
+    # Objects with flags in the header alone and in a word after it: native
+    # code makes both with the flags of the zeros their constructors store.
+    image = build("object-flags")
+    compare(image, [])
+    if "--check-paths" in sys.argv:
+        dump = run(image, [], 2, NEURA_TIER3_AFTER="1", NEURA_TIER_DUMP="1")[2]
+        for fields in (16, 17):
+            if not re.search(rb"zero constructor f\d+ mask %d\n" % ((1 << fields) - 1), dump):
+                raise AssertionError((fields, "the constructor's zeros were stored one by one"))
+
     # Alternate valid and invalid bytes. Check the slow fallback when
     # either the text or the two-field result is the last allocation.
     image = build("../tier/program-helpers")

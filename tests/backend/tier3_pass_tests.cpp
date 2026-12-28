@@ -4889,6 +4889,96 @@ NEURA_TEST(tier3, a_loops_last_block_is_not_copied_for_a_path_that_decides_its_b
     }
 }
 
+NEURA_TEST(tier3, a_join_with_a_check_that_an_access_behind_it_names_is_not_copied) {
+    // The index check stands where the paths join, and the element is read
+    // behind it: two copies of the check would leave the access without one
+    // that covers it.
+    for (const bool named : {false, true}) {
+        Ir ir(3, 64);
+        const auto head = ir.block(1), right = ir.block(2), skip = ir.block(3), join = ir.block(4), yes = ir.block(5),
+                   no = ir.block(6);
+        const auto entry = ir.entry(1, head);
+        t3::TypeTest list;
+        list.kind = static_cast<std::uint8_t>(nvm::EntryKind::List);
+        ir.f.type_tests.push_back(list);
+        const auto add = [&](std::uint32_t block, t3::Op op, t3::ValueType type, std::uint32_t x, std::uint32_t y = t3::none,
+                             std::uint32_t state = t3::none) {
+            t3::Inst in;
+            in.op = op;
+            in.type = type;
+            in.operands[0] = x;
+            in.operands[1] = y;
+            in.flags = state == t3::none ? 0 : t3::Checked;
+            in.state = state;
+            return ir.add(block, in);
+        };
+        const auto a = entry.slot[1], index = entry.slot[2];
+        const auto start = ir.state(1, entry.counter);
+        const auto found = add(head, t3::Op::Lookup, {t3::Type::Ptr, 0}, entry.slot[0], t3::none, start);
+        add(head, t3::Op::CheckKind, {}, found, t3::none, start);
+        const auto length = add(head, t3::Op::LoadLength, {t3::Type::Int, 64}, found);
+        const auto data = add(head, t3::Op::LoadData, {t3::Type::Ptr, 0}, found);
+        const auto storage = add(head, t3::Op::LoadStorage, {t3::Type::Int, 8}, found);
+        ir.branch(head, ir.lift(head, Opcode::Less, true, a, index), right, skip);
+        const auto second = ir.lift(right, Opcode::Equal, true, a, ir.konst(right, 7));
+        ir.jump(right, join);
+        const auto zero = ir.konst(skip, 0, 1);
+        ir.jump(skip, join);
+        const auto merged = ir.phi(join, 1, 2);
+        ir.set_phi(merged, 0, second);
+        ir.set_phi(merged, 1, zero);
+        const auto bounds = add(join, t3::Op::CheckIndex, {}, index, length, ir.state(4, entry.counter));
+        ir.branch(join, merged, yes, no);
+        auto value = a;
+        if (named) {
+            t3::Inst load;
+            load.op = t3::Op::LoadElement;
+            load.type = {t3::Type::Int, 64};
+            load.operands[0] = data;
+            load.operands[1] = index;
+            load.operands[2] = storage;
+            load.imm = 8;
+            load.guard = bounds;
+            value = ir.add(no, load);
+        }
+        ir.deopt(yes, entry.counter, ir.state(5, entry.counter));
+        ir.deopt(no, entry.counter, ir.state(6, entry.counter, {{1, value}}));
+        ir.finish();
+        const auto label = std::string(named ? "an access names the check" : "nothing names the check");
+        ir.expect_valid(label + " before");
+        check_equal(d3::thread_branches(ir.f, ir.counts), !named, label);
+        ir.finish();
+        ir.expect_valid(label + " after");
+    }
+}
+
+NEURA_TEST(tier3, a_loops_head_that_the_way_in_decides_is_not_copied) {
+    // `do ... while` written as a test at the head that the way in passes. The
+    // Budget is in the body, so that nothing in the head hinders a copy.
+    Ir ir(2);
+    const auto before = ir.block(0), head = ir.block(1), body = ir.block(2), done = ir.block(3);
+    const auto entry = ir.entry(0, before);
+    const auto zero = ir.konst(before, 0, 1);
+    const auto start = ir.counter_add(before, entry.counter, 1);
+    ir.jump(before, head);
+    const auto steps = ir.phi(head, 64, 2);
+    const auto merged = ir.phi(head, 1, 2);
+    ir.branch(head, merged, done, body);
+    ir.budget(body, steps, ir.state(2, steps));
+    const auto test = ir.lift(body, Opcode::Equal, true, entry.slot[0], entry.slot[1]);
+    const auto next = ir.counter_add(body, steps, 1);
+    ir.jump(body, head);
+    ir.set_phi(steps, 0, start);
+    ir.set_phi(steps, 1, next);
+    ir.set_phi(merged, 0, zero);
+    ir.set_phi(merged, 1, test);
+    ir.deopt(done, steps, ir.state(3, steps));
+    ir.finish();
+    ir.expect_valid("before");
+    check(!d3::thread_branches(ir.f, ir.counts), "the head stays one block");
+    ir.expect_valid("after");
+}
+
 NEURA_TEST(tier3, a_phi_gets_the_constant_that_the_branch_before_it_decided) {
     for (const bool both_ways : {false, true}) {
         Ir ir(2);

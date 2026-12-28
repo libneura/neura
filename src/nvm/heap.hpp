@@ -2114,6 +2114,15 @@ public:
                     ((item->flags & gc_scanned_flag) != 0 && (item->flags & marked_flag) == 0)) {
                     return "the header of handle " + std::to_string(handle);
                 }
+                if (item->kind == EntryKind::Object) {
+                    // Only a stray write sets a flag that belongs to no field.
+                    const auto fields = static_cast<std::size_t>(item->count);
+                    const auto flags = header_bits + 64 * initialized_words(fields);
+                    for (auto flag = fields; flag < flags; ++flag) {
+                        if (field_initialized(*reinterpret_cast<const ObjectEntry*>(item), flag))
+                            return "an initialized field past the last of handle " + std::to_string(handle);
+                    }
+                }
                 if ((item->flags & adopted_wide_flag) != 0 &&
                     (item->kind != EntryKind::Array || (item->flags & inline_flag) != 0 ||
                      item->widths.declared != ElementWidth::W8 || item->widths.storage != ElementWidth::W8 ||

@@ -822,11 +822,19 @@ struct Program {
         std::uint32_t index;
         // Whether `program` is a specialization of the entry.
         bool osr = false;
+        // The program and the entry of it that were asked for.
+        const Program* owner = nullptr;
+        std::uint32_t entry = 0;
     };
     // A lazy entry can have its own single-entry program. Its IR, address,
     // and local entry index always travel together. A null address means
     // code could not be made. `work` reports what was done here.
     EntryCode entry(const nvr::Image& image, std::uint32_t index, EntryWork& work) const;
+    // The code an entry in a nest of loops gets when it is entered after the
+    // nest's code has run for `nest_steps`, or null: the outermost loop's own
+    // graph for its entry, and for the others a graph that ends at that
+    // loop's head.
+    const Program* leave_nest(const nvr::Image& image, std::uint32_t index, std::uint64_t& bytes) const;
     // Runs the code at `address` (an entry's) with `context` filled as
     // run_native_program fills it; the context's `outcome` says how it ended.
     // The chain ends at `stack_floor` (Context::stack_floor), which has to
@@ -854,6 +862,15 @@ struct Program {
         std::atomic<bool> waiting = false;
         std::atomic<std::uint64_t> ran = 0;
         std::atomic<const Program*> replacement = nullptr;
+        // What leave_nest made for this entry, set at most once, and
+        // whether it has tried.
+        std::atomic<const Program*> outward = nullptr;
+        std::atomic<bool> outward_tried = false;
+        // At the entry of a nest's outermost loop: the steps run in code
+        // entered at the nest's loops, and those of them run since the code
+        // was last left for good.
+        std::atomic<std::uint64_t> nest_ran = 0;
+        std::atomic<std::uint64_t> nest_held = 0;
         // The arrivals counted while the entry had no code (wants_entry).
         std::atomic<std::uint64_t> arrivals = 0;
         // The run that arrived last, 0 before the first.
@@ -866,6 +883,26 @@ struct Program {
         auto& slot = entries[index];
         if (slot.waiting.load(std::memory_order_relaxed)) slot.ran.fetch_add(blocks, std::memory_order_relaxed);
     }
+    // Whether the entry at `index` is to get the nest's other code
+    // (leave_nest) when it is entered next.
+    bool nest_due(std::uint32_t index) const {
+        return in_nest(index) && !lazy_entries[index].outward_tried.load(std::memory_order_relaxed) &&
+               lazy_entries[nest_of[index]].nest_ran.load(std::memory_order_relaxed) >= nest_steps;
+    }
+    bool in_nest(std::uint32_t index) const { return lazy_entries && index < nest_of.size() && nest_of[index] != index_none; }
+    // Counts steps run in code entered at `index`. `stays`: a budget ended
+    // the code, so the activation is still in the nest and comes back. It is
+    // not to pay for other code then, perhaps for its last steps.
+    void count_nest(std::uint32_t index, std::uint64_t steps, bool stays) const {
+        if (!in_nest(index)) return;
+        auto& nest = lazy_entries[nest_of[index]];
+        if (stays) {
+            nest.nest_held.fetch_add(steps, std::memory_order_relaxed);
+        } else {
+            steps += nest.nest_held.exchange(0, std::memory_order_relaxed);
+            nest.nest_ran.fetch_add(steps, std::memory_order_relaxed);
+        }
+    }
     // Whether an activation at entry `index` should go on in native code:
     // the entry's code is made, could not be made, or is worth making now.
     // Counts one arrival at an entry whose code is not made. Until they pay
@@ -876,7 +913,9 @@ struct Program {
     bool wants_entry(std::uint32_t index, std::uint64_t run) const {
         const auto& code = for_entry(index);
         return !code.machine || !code.lazy_entries || code.entry_code[index] != jit::native::lazy ||
-               code.lazy_entries[index].address.load(std::memory_order_relaxed) != nullptr || code.count_arrival(index, run);
+               code.lazy_entries[index].address.load(std::memory_order_relaxed) != nullptr ||
+               code.lazy_entries[index].outward.load(std::memory_order_relaxed) != nullptr || code.nest_due(index) ||
+               code.count_arrival(index, run);
     }
     bool count_arrival(std::uint32_t index, std::uint64_t run) const;
     // The arrivals that make the code of a lazy entry worth its compilation.
@@ -904,6 +943,11 @@ struct Program {
     // entry's generic code has run this many blocks for each instruction of
     // the graph, so that a short run does not pay for a second compilation.
     std::uint64_t osr_blocks = 0;
+    // By entry: the entry of the outermost loop round its loop, that loop's
+    // own entry included, or index_none; empty without nests.
+    static constexpr std::uint32_t index_none = 0xFFFFFFFFU;
+    std::vector<std::uint32_t> nest_of;
+    std::uint64_t nest_steps = 0;
     mutable unsigned osr_attempts = 0;
     mutable std::vector<std::unique_ptr<Program>> osr_programs;
 

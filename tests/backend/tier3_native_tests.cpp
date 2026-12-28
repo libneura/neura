@@ -1085,6 +1085,147 @@ NEURA_TEST(tier3, a_refused_entry_leaves_the_other_entries_their_code) {
     check_same(run_at(image, 2, &cache, {"40"}, serial), reference, "with refused entries");
 }
 
+// A run enters a nest at its inner loop, in code whose outer loop has no place
+// in front of the inner one. Once the nest has run for long, the next entry
+// gets the outermost loop its own graph, and the inner loop one that ends at
+// that loop's head. A run that enters the nest once compiles nothing for it.
+NEURA_TEST(tier3_osr, a_nest_entered_at_its_inner_loop_moves_out_to_the_outermost_one) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-nest.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    // The native programs of main with their nests. Only main is asked for:
+    // to settle a function it calls would form main's native program again.
+    const auto main = run_at(image, 0, nullptr, {"leaves", "20"}, serial).result.trap.function;
+    const auto nests = [&](nvm::TierCache& cache) {
+        std::vector<const t3::Program*> found;
+        const auto* region = cache.program(main, 0).region;
+        for (unsigned v = 0; region && v < t3::variant_count; ++v) {
+            const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+            if (code && code->lazy_entries && !code->nest_of.empty()) found.push_back(code);
+        }
+        return found;
+    };
+    const auto moved = [&](nvm::TierCache& cache) {
+        std::size_t inner = 0;
+        std::ptrdiff_t deepest = 0;
+        for (const auto* code : nests(cache)) {
+            for (std::uint32_t e = 0; e < code->nest_of.size(); ++e) {
+                const auto outermost = code->nest_of[e];
+                if (outermost == t3::Program::index_none) continue;
+                deepest = std::max(deepest, std::ranges::count(code->nest_of, outermost));
+                const auto* outward = code->lazy_entries[e].outward.load();
+                if (!outward) continue;
+                const auto block = code->ir.region->entries[outermost].block;
+                const auto ends = std::ranges::any_of(outward->ir.blocks, [&](const auto& b) {
+                    return !b.insts.empty() && outward->ir.insts[b.insts.back()].op == t3::Op::Leave &&
+                           outward->ir.insts[b.insts.back()].imm == block;
+                });
+                check_equal(ends, e != outermost, "only the graph of an inner entry ends at the outermost head");
+                check(code->lazy_entries[outermost].outward.load() != nullptr, "the outermost loop has its code first");
+                check(!code->nest_due(e), "an entry moves once");
+                if (e != outermost) ++inner;
+            }
+        }
+        check_equal(deepest, std::ptrdiff_t{3}, "the three loops of a nest have one outermost entry");
+        return inner;
+    };
+    // The steps counted for the nests: of runs that left them, or of one
+    // that a budget stopped inside.
+    const auto counted = [&](nvm::TierCache& cache, bool held) {
+        std::uint64_t steps = 0;
+        for (const auto* code : nests(cache)) {
+            for (std::size_t e = 0; e < code->nest_of.size(); ++e) {
+                const auto& entry = code->lazy_entries[e];
+                steps += held ? entry.nest_held.load() : entry.nest_ran.load();
+            }
+        }
+        return steps;
+    };
+    // Main has machine code only for the entries that run often, as in a warm
+    // process: with machine_options its second run enters at its first block.
+    const auto usual_options = [] {
+        auto options = machine_options();
+        options.region_after = options.native_after = 1000;
+        return options;
+    };
+    // As if the nests had run for long.
+    const auto make_due = [&](nvm::TierCache& cache) {
+        for (const auto* code : nests(cache)) {
+            for (const auto outermost : code->nest_of) {
+                if (outermost != t3::Program::index_none) code->lazy_entries[outermost].nest_ran.store(code->nest_steps);
+            }
+        }
+    };
+    for (const auto& [mode, size] : {std::pair{"few", "60000"}, {"nest", "60"}, {"once", "20000"}, {"leaves", "120"}}) {
+        const std::string label = mode;
+        const auto reference = run_at(image, 0, nullptr, {mode, size}, serial);
+        check(reference.result.completed == (label != "leaves"), label + ": tier 0 completes, or traps in the last turn");
+        for (const std::uint32_t after : {1U, 20U, 1000U}) {
+            const auto what = label + " after " + std::to_string(after);
+            auto options = after == 1000 ? usual_options() : machine_options();
+            options.native_after = after;
+            nvm::TierCache cache(image, options);
+            const auto run = [&](const std::string& name) {
+                check_same(run_at(image, 2, &cache, {mode, size}, serial), reference, what + ": " + name);
+            };
+            run("first run");
+            const auto first = cache.statistics().native;
+            // The middle loop of `nest` turns 3,600 times: few turns change code.
+            check(first.entered + first.continued < 400, what + ": the run does not go back and forth");
+            if (after != 1) check_equal(moved(cache), std::size_t{0}, what + ": the first run keeps its code");
+            if (after == 1000 && label == "few") {
+                check(counted(cache, false) > 2'500'000, what + ": the steps of the nest are counted");
+            }
+            run("second run");
+            if (after == 1000) check_equal(moved(cache), std::size_t{0}, what + ": short runs keep their code");
+            make_due(cache);
+            run("a run into a nest that is due");
+            if (after == 1000 && label != "nest") check(moved(cache) > 0, what + ": the inner entry moved out");
+            run("a run in the nest's other code");
+        }
+        // The hand-over at any step limit, and a trap by it.
+        const auto options = usual_options();
+        const auto steps = reference.result.steps;
+        for (std::uint64_t limit = steps / 2; limit < steps / 2 + 12; ++limit) {
+            nvm::TierCache limited(image, options);
+            check_same(run_at(image, 2, &limited, {mode, size}, serial), reference, label + ": before the limited run");
+            make_due(limited);
+            compare(image, limited, label + " at step limit " + std::to_string(limit), {mode, size},
+                    [limit, &serial](nvm::RunLimits& limits) { serial(limits); limits.max_steps = limit; });
+        }
+    }
+    const auto reference = run_at(image, 0, nullptr, {"few", "60000"}, serial);
+    // Shortly before its step limit a run leaves the machine code for the
+    // interpreter and comes back, still in the nest.
+    {
+        nvm::TierCache cache(image, usual_options());
+        compare(image, cache, "a run stopped in the nest", {"few", "60000"}, [&](nvm::RunLimits& limits) {
+            serial(limits);
+            limits.max_steps = reference.result.steps - reference.result.steps / 8;
+        });
+        check_equal(counted(cache, false), std::uint64_t{0}, "a run stopped in the nest has not left it");
+        check(counted(cache, true) > 2'000'000, "the steps of the stopped run are held");
+        check_same(run_at(image, 2, &cache, {"few", "60000"}, serial), reference, "after the stopped run");
+        check(counted(cache, false) > 4'500'000 && counted(cache, true) == 0, "the held steps count with the next run's");
+    }
+    // An outermost loop that can have no code of its own: the inner entries
+    // keep theirs, and no graph ends there.
+    {
+        nvm::TierCache cache(image, usual_options());
+        check_same(run_at(image, 2, &cache, {"few", "60000"}, serial), reference, "before");
+        make_due(cache);
+        const auto codes = nests(cache);
+        check(!codes.empty(), "a native program with a nest");
+        for (const auto* code : codes) {
+            for (const auto outermost : code->nest_of) {
+                if (outermost != t3::Program::index_none) code->lazy_entries[outermost].outward_tried.store(true);
+            }
+        }
+        check_same(run_at(image, 2, &cache, {"few", "60000"}, serial), reference, "without the outermost loop's code");
+        check_equal(moved(cache), std::size_t{0}, "no inner entry moved");
+    }
+}
+
 // The graphs that wait hold no more than the cache's limit, give back what
 // they held when they go, and an entry whose graph does not fit runs its
 // generic code.

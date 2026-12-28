@@ -5446,10 +5446,10 @@ NEURA_TEST(tier3, two_tests_of_a_range_become_one_for_every_value_and_bound) {
     check(kept > 4000, "and what is none stays: " + std::to_string(kept));
 }
 
-NEURA_TEST(tier3, only_the_in_range_edge_reuses_a_checked_unsigned_difference) {
+NEURA_TEST(tier3, only_the_in_range_edge_reuses_a_checked_or_wrapping_unsigned_difference) {
     for (const bool either : {false, true}) {
         for (const bool join : {false, true}) {
-            Ir ir(1, 8);
+            Ir ir(2, 8);
             const auto head = ir.block(1);
             const auto inside = ir.block(2);
             const auto outside = ir.block(3);
@@ -5469,19 +5469,22 @@ NEURA_TEST(tier3, only_the_in_range_edge_reuses_a_checked_unsigned_difference) {
             else ir.deopt(outside, c, ir.state(3, c, {{0, miss}}));
 
             const auto difference = ir.lift(body, Opcode::Subtract, false, x, low, true, ir.state(4, c));
+            const auto wrapping = ir.lift(body, Opcode::SubtractWrapping, false, x, ir.konst(body, 48, 6));
             const auto other = ir.lift(body, Opcode::Subtract, false, x, ir.konst(body, 49), true, ir.state(4, c));
             const auto signed_sub = ir.lift(body, Opcode::Subtract, true, x, low, true, ir.state(4, c));
-            const auto exit = ir.state(4, c, {{0, difference}});
+            const auto exit = ir.state(4, c, {{0, difference}, {1, wrapping}});
             ir.deopt(body, c, exit);
             ir.finish();
             check(d3::join_ranges(ir.f, ir.counts), "the two tests became a range");
             ir.finish();
-            ir.expect_valid("checked difference");
+            ir.expect_valid("checked and wrapping differences");
             check_equal(ir.block_of(difference) == t3::none, !join, "only on the in-range path");
+            check_equal(ir.block_of(wrapping) == t3::none, !join, "the same path after range analysis");
             check(ir.block_of(miss) == outside && ir.block_of(other) == body && ir.block_of(signed_sub) == body,
                   "the other edge, lower bound and signedness retain the check");
             const auto saved = ir.f.states[exit].slots[0].value;
             check(saved == (join ? difference : ir.f.insts[test].operands[0]), "the exit sees the same value");
+            check(ir.f.states[exit].slots[1].value == (join ? wrapping : saved), "the wrapping result at the exit");
         }
     }
 }

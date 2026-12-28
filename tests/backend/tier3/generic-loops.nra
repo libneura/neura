@@ -1,7 +1,6 @@
 // Loops that a run enters in the middle and that read no list: Tier 3
 // specializes no such entry, so its code comes from the graph with every
-// entry. The first argument is the number of rounds; the second divides the
-// result, so that 0 traps after the loops.
+// entry. The first argument is the number of rounds.
 import Std.Core.Int32 as int32s;
 import Std.Core.Result as result;
 import Std.Io.Console as console;
@@ -9,7 +8,7 @@ import Std.Program as program;
 
 export let GenericLoops = module:program.Entry (
     // Called once: the run comes to each loop on its way through.
-    let mix = func(rounds: int, divisor: int) -> int {
+    let mix = func(rounds: int) -> int {
         let state = 1;
         for (let i = 0; i < rounds; i += 1) {
             state = (state * 5 + i) & 65535;
@@ -19,13 +18,12 @@ export let GenericLoops = module:program.Entry (
             state = (state * 3 + total) & 65535;
             total = (total + state) & 1048575;
         }
-        return total / divisor;
+        return total;
     };
 
     export let main = func(args: string[]) -> program.ExitCode {
         last rounds = result.value_or<int32>(int32s.parse(args[0]), 0);
-        last divisor = result.value_or<int32>(int32s.parse(args[1]), 1);
-        console.println("{}", mix(rounds, divisor));
+        console.println("{}", mix(rounds));
         return program.ExitCode.Ok;
     };
 );

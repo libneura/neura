@@ -652,6 +652,45 @@ struct Function {
 
 struct Context;
 
+// The IR instructions of the specialized graphs that wait for their machine
+// code (Program::LazyEntry::candidate), over all programs of a cache. A graph
+// that would pass the limit is dropped, and its entry keeps its generic code.
+struct WaitingGraphs {
+    explicit WaitingGraphs(std::uint64_t most) : limit(most) {}
+    const std::uint64_t limit;
+    std::atomic<std::uint64_t> held = 0;
+
+    // What one graph holds, given back when it goes.
+    class Share {
+    public:
+        Share() = default;
+        Share(const Share&) = delete;
+        Share& operator=(const Share&) = delete;
+        ~Share() { release(); }
+        // False when the graph does not fit.
+        bool take(const std::shared_ptr<WaitingGraphs>& graphs, std::uint64_t instructions) {
+            release();
+            if (!graphs) return false;
+            const auto before = graphs->held.fetch_add(instructions, std::memory_order_relaxed);
+            if (before + instructions > graphs->limit) {
+                graphs->held.fetch_sub(instructions, std::memory_order_relaxed);
+                return false;
+            }
+            graphs_ = graphs;
+            instructions_ = instructions;
+            return true;
+        }
+        void release() {
+            if (graphs_) graphs_->held.fetch_sub(instructions_, std::memory_order_relaxed);
+            graphs_.reset();
+        }
+
+    private:
+        std::shared_ptr<WaitingGraphs> graphs_;
+        std::uint64_t instructions_ = 0;
+    };
+};
+
 // Tests: every function entry built from now on is refused, as if its graph
 // were too large to count its polls, or as if the generator had refused it.
 enum class EntryFailure : std::uint8_t { None, Size, Code };
@@ -694,6 +733,8 @@ struct Program {
     // Whether to check the register allocation of code made later.
     bool verify = false;
     CompileObserver* compile_observer = nullptr;
+    // The cache's: what the graphs that wait for their code may hold.
+    std::shared_ptr<WaitingGraphs> waiting_graphs;
 
     struct EntryCode {
         const Program* program;
@@ -710,10 +751,9 @@ struct Program {
     // run_native_program fills it; the context's `outcome` says how it ended.
     void enter(Context& context, const std::uint8_t* address) const;
 
-    // Makes the generic code of an entry that runs in its specialization, and
-    // publishes it unless the specialization is estimated to cost less;
-    // otherwise null.
-    const Program* replace_entry(const nvr::Image& image, std::uint32_t index, EntryWork& work) const;
+    // Makes the code of an entry's candidate, and publishes it when it is
+    // estimated to cost less than the generic code; otherwise null.
+    const Program* replace_entry(std::uint32_t index, std::uint64_t& bytes) const;
     // Takes a specialized entry with its loaded code into osr_programs.
     const Program* keep_osr(std::unique_ptr<Program> osr, std::uint32_t index, jit::native::Code& code) const;
 
@@ -722,26 +762,27 @@ struct Program {
     struct LazyEntry {
         std::atomic<const std::uint8_t*> address = nullptr;
         const Program* program = nullptr;
-        // For an entry that runs in a specialization its generic code may
-        // yet replace (replace_entry): the specialization's estimated cost,
-        // and, while `waiting`, the blocks runs entered here have done in it.
-        // `replacement` is set at most once, after its address.
-        std::uint64_t specialized_cost = 0;
+        // The single-entry graph of an entry whose generic code runs for
+        // now (entry, below), under lazy_mutex, with that code's estimated
+        // cost. While `waiting`, `ran` counts the blocks runs entered here
+        // have done in the generic code. `replacement` is set at most once.
+        std::unique_ptr<Program> candidate;
+        WaitingGraphs::Share share;
+        std::uint64_t generic_cost = 0;
         std::atomic<bool> waiting = false;
         std::atomic<std::uint64_t> ran = 0;
-        const std::uint8_t* replacement_address = nullptr;
         std::atomic<const Program*> replacement = nullptr;
         // The arrivals counted while the entry had no code (wants_entry).
         std::atomic<std::uint64_t> arrivals = 0;
         // The run that arrived last, 0 before the first.
         std::atomic<std::uint64_t> last_run = 0;
     };
-    // Counts blocks a run entered here has done in a specialization that its
-    // entry's generic code may yet replace.
-    void count_specialized(std::uint64_t blocks) const {
-        if (specializes && specializes->waiting.load(std::memory_order_relaxed)) {
-            specializes->ran.fetch_add(blocks, std::memory_order_relaxed);
-        }
+    // Counts blocks run in the generic code of a lazy entry.
+    void count_lazy(std::uint32_t index, std::uint64_t blocks) const {
+        auto* entries = generic_of ? generic_of->lazy_entries.get() : lazy_entries.get();
+        if (!entries) return;
+        auto& slot = entries[index];
+        if (slot.waiting.load(std::memory_order_relaxed)) slot.ran.fetch_add(blocks, std::memory_order_relaxed);
     }
     // Whether an activation at entry `index` should go on in native code:
     // the entry's code is made, could not be made, or is worth making now.
@@ -777,11 +818,9 @@ struct Program {
     const Program& make_generic(const nvr::Image& image) const;
     mutable std::unique_ptr<Program> generic_program;
     const Program* generic_of = nullptr;
-    // In a specialization without a heap preflight, the entry it serves.
-    LazyEntry* specializes = nullptr;
-    // The generic code of an entry such a specialization serves is made once
-    // that has run this many blocks for each instruction of `ir`, so that a
-    // short run does not pay for a second compilation.
+    // The code of a specialization without a heap preflight is made once the
+    // entry's generic code has run this many blocks for each instruction of
+    // the graph, so that a short run does not pay for a second compilation.
     std::uint64_t osr_blocks = 0;
     mutable unsigned osr_attempts = 0;
     mutable std::vector<std::unique_ptr<Program>> osr_programs;

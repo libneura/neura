@@ -1452,7 +1452,7 @@
             } else {
                 selected = initial.entry(image_, entry_index, work);
             }
-            if (work.bytes != 0 || !work.failure.empty() || work.pass_counts) tier_->note_native_entry(work, selected.osr);
+            if (work.bytes != 0 || !work.failure.empty()) tier_->note_native_entry(work, selected.osr);
         }
         const auto& code = *selected.program;
         const auto& entered = *code.ir.region;
@@ -1613,7 +1613,7 @@
                 tier3_native_frame(&context);
                 const auto before = context.C;
                 running.enter(context, selected.address);
-                running.count_specialized(tier3_tasks_ ? tier3::packed::steps(context.C - before) : context.C - before);
+                running.count_lazy(selected.index, tier3_tasks_ ? tier3::packed::steps(context.C - before) : context.C - before);
                 result.outcome = static_cast<tier3::Outcome>(context.outcome);
                 if (result.outcome == tier3::Outcome::Return) result.outcome = tier3::Outcome::Leave;
                 if (result.outcome != tier3::Outcome::Leave || !tier3_go_on(context, selected)) break;

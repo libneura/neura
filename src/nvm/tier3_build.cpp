@@ -2834,13 +2834,17 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
         const bool osr = slot.program != this && slot.program->generic_of != this;
         return {slot.program, address, osr ? 0 : index, osr};
     };
-    if (const auto* better = slot.replacement.load(std::memory_order_acquire)) return {better, slot.replacement_address, index};
+    if (const auto* better = slot.replacement.load(std::memory_order_acquire)) {
+        return {better, better->machine->address() + better->entry_code.front(), 0, true};
+    }
     if (const auto* found = slot.address.load(std::memory_order_acquire)) {
         // One run makes the other code; the rest go on in this one.
         if (slot.waiting.load(std::memory_order_relaxed) &&
-            slot.ran.load(std::memory_order_relaxed) >= osr_blocks * ir.insts.size() &&
+            slot.ran.load(std::memory_order_relaxed) >= osr_blocks * slot.program->ir.insts.size() &&
             slot.waiting.exchange(false, std::memory_order_relaxed)) {
-            if (const auto* better = replace_entry(image, index, work)) return {better, slot.replacement_address, index};
+            if (const auto* better = replace_entry(index, work.bytes)) {
+                return {better, better->machine->address() + better->entry_code.front(), 0, true};
+            }
         }
         return cached(found);
     }
@@ -2860,35 +2864,35 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
                 std::fprintf(stderr, "tier 3 OSR program %u entry %u: %s\n", ir.region->program_id, index, error.what());
             }
         }
+        // A rebuilt loop can cost more to run even when its graph is
+        // smaller: a value moved out of a loop holds a register in it. Only
+        // a specialized loop that hoists a heap preflight is published at
+        // once. Another one waits until the generic code has run for long.
         if (osr && !detail::budgets_fit(osr->ir)) osr.reset();
-        if (osr) {
+        if (osr && std::ranges::any_of(osr->ir.states, &FrameState::loop_preflight)) {
             auto generated = jit::native::generate(osr->ir, verify);
             if (generated.failure.empty()) osr->machine = jit::Program::load(generated.code.bytes, generated.failure);
             if (osr->machine) {
-                // A rebuilt loop can cost more to run even when its graph is
-                // smaller: a value moved out of a loop holds a register in
-                // it. A specialization that hoists a heap preflight stays.
-                // Another one serves until it has run for long; the generic
-                // code is made then, and the two are compared.
-                const bool stays = std::ranges::any_of(osr->ir.states, &FrameState::loop_preflight);
-                if (!stays) osr->specializes = &slot;
                 const auto* program = keep_osr(std::move(osr), index, generated.code);
                 const auto* address = program->machine->address() + program->entry_code.front();
                 work.bytes = generated.code.bytes.size();
                 slot.program = program;
-                slot.specialized_cost = generated.code.cost;
-                slot.waiting.store(!stays, std::memory_order_relaxed);
                 slot.address.store(address, std::memory_order_release);
                 attempt.finish("published");
                 return {program, address, 0, true};
             }
+            osr.reset();
         }
-        attempt.finish("rejected");
+        if (osr && !slot.share.take(waiting_graphs, osr->ir.insts.size())) osr.reset();
+        slot.candidate = std::move(osr);
+        attempt.finish(slot.candidate ? "deferred" : "rejected");
     }
 
     CompileScope lazy(compile_observer, *ir.region, ir.variant, tried_osr ? "osr_fallback" : "lazy_entry", index);
     const auto refuse = [&](std::string reason) -> EntryCode {
         work.failure = std::move(reason);
+        slot.candidate.reset();
+        slot.share.release();
         slot.address.store(lazy_failed, std::memory_order_release);
         return {this, nullptr, index};
     };
@@ -2913,6 +2917,8 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     lazy_code.push_back(std::move(code));
     work.bytes = generated.code.bytes.size();
     slot.program = generic;
+    slot.generic_cost = generated.code.cost;
+    if (slot.candidate) slot.waiting.store(true, std::memory_order_relaxed);
     slot.address.store(address, std::memory_order_release);
     lazy.finish("published");
     return {generic, address, index};
@@ -2942,32 +2948,22 @@ const Program* Program::keep_osr(std::unique_ptr<Program> osr, std::uint32_t ind
     return osr_programs.emplace_back(std::move(osr)).get();
 }
 
-const Program* Program::replace_entry(const nvr::Image& image, std::uint32_t index, EntryWork& work) const {
+const Program* Program::replace_entry(std::uint32_t index, std::uint64_t& bytes) const {
     const auto lock = compile_lock(lazy_mutex, compile_observer, *ir.region, ir.variant, index);
     auto& slot = lazy_entries[index];
-    CompileScope attempt(compile_observer, *ir.region, ir.variant, "osr_replacement", index);
-    const bool made = function_entry && !generic_program;
-    const Program* generic = nullptr;
-    try {
-        generic = &make_generic(image);
-    } catch (const std::logic_error&) {
-        // The specialization goes on, and an entry that needs the graph
-        // reports why there is none.
-        return nullptr;
-    }
-    if (made) work.pass_counts = &generic->ir.pass_counts;
-    if (!detail::budgets_fit(generic->ir)) return nullptr;
-    auto generated = jit::native::generate_entry(generic->ir, index, verify);
-    if (!generated.failure.empty() || slot.specialized_cost < generated.code.cost) return nullptr;
-    auto code = jit::Program::load(generated.code.bytes, generated.failure);
-    if (!code) return nullptr;
-    slot.replacement_address = code->address() + generated.code.entries.at(index);
-    jit::native::profile(generic->ir, index, "lazy", code->address(), generated.code);
-    lazy_code.push_back(std::move(code));
-    work.bytes = generated.code.bytes.size();
-    slot.replacement.store(generic, std::memory_order_release);
+    auto osr = std::move(slot.candidate);
+    slot.share.release();
+    if (!osr) return nullptr;
+    CompileScope attempt(compile_observer, *ir.region, ir.variant, "osr", index);
+    auto generated = jit::native::generate(osr->ir, verify);
+    if (!generated.failure.empty() || generated.code.cost >= slot.generic_cost) return nullptr;
+    osr->machine = jit::Program::load(generated.code.bytes, generated.failure);
+    if (!osr->machine) return nullptr;
+    const auto* program = keep_osr(std::move(osr), index, generated.code);
+    bytes = generated.code.bytes.size();
+    slot.replacement.store(program, std::memory_order_release);
     attempt.finish("published");
-    return generic;
+    return program;
 }
 
 // As in jit::Program::run, the generated trampoline has no Clang
@@ -3229,6 +3225,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
         if (built.program && machine_code_) {
             auto& native = *built.program;
             native.compile_observer = compile_observer_;
+            native.waiting_graphs = waiting_graphs_;
             // None where a program turns native at once.
             native.entry_arrivals = (std::max<std::uint64_t>(options_.native_after, 1) - 1) * native.ir.insts.size() / 1024;
             auto* entry = native.function_entry.get();
@@ -3363,8 +3360,6 @@ void TierCache::note_native_entry(const tier3::EntryWork& work, bool osr) {
     const std::lock_guard lock(mutex_);
     statistics_.native_bytes += work.bytes;
     if (work.pass_counts != nullptr) note_passes(*work.pass_counts);
-    // A graph made to be compared can leave the entry the code it had.
-    if (work.bytes == 0 && work.failure.empty()) return;
     ++native_lazy_entries_;
     if (osr) ++statistics_.native_osr_programs;
     if (!work.failure.empty()) ++statistics_.native_rejections["an entry: " + work.failure];

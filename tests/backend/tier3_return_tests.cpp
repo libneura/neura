@@ -1270,6 +1270,31 @@ NEURA_TEST(tier3, a_run_that_changes_its_thread_nests_by_the_new_stack) {
 }
 #endif
 
+// The innermost call is the only one that is not inlined (`value`, `build`),
+// or the only one of its function (`ended`): it is rare, and without code it
+// ends the whole chain. It gets its code after a few chains.
+NEURA_TEST(tier3, a_cold_call_at_the_end_of_deep_chains_gets_its_code) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
+    constexpr std::uint64_t rounds = 30;
+    for (const std::string kind : {"value", "build", "ended"}) {
+        for (const std::uint64_t depth : {2500, 4000}) {
+            const Arguments arguments{kind, std::to_string(depth), std::to_string(rounds)};
+            const auto label = named(arguments);
+            const auto limits = [](std::uint8_t tier, nvm::TierCache* cache) {
+                auto made = limits_at(tier, cache);
+                with_deep_frames()(made);
+                return made;
+            };
+            const auto reference = run_captured(image, limits(0, nullptr), std::nullopt, arguments);
+            nvm::TierCache cache(image);
+            Pair::same(run_captured(image, limits(2, &cache), std::nullopt, arguments), reference, label);
+            if (!goes_on() || nvm::tier_eager() || nvm::tier3_after() != 0) continue;
+            const auto continued = cache.statistics().native.continued;
+            check(continued < depth * rounds / 4, label + ": the chains keep their activations: " + std::to_string(continued) + " went on");
+        }
+    }
+}
+
 NEURA_TEST(tier3, a_deadline_inside_a_deep_chain_is_seen_in_time) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
     for (const auto& arguments : std::vector<Arguments>{{"mutual", "9000", "2"}, {"loop", "5000", "2"}, {"build", "9000", "2"}}) {

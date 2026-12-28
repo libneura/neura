@@ -1688,6 +1688,34 @@ NEURA_TEST(tier3, runs_of_appends_with_a_value_wider_than_the_list_widen_it) {
     in_each_mode([&] { expect_wide_words_kept(true, true); });
 }
 
+// The same in a loop that keeps a bound on the list's count, where the first
+// turn looks at the width for all of them.
+NEURA_TEST(tier3, a_loop_of_appends_to_a_widened_list_stores_whole_words) {
+    auto image = build_program({backend_dir(environment) / "tier3" / "append-widened.nra"});
+    const auto type = [&](nvr::TypeKind kind, std::uint32_t bits) {
+        for (std::uint32_t k = 0; k < image.types.size(); ++k)
+            if (image.types[k].kind == kind && image.types[k].width == bits) return k;
+        throw std::runtime_error("the image has the type");
+    };
+    const auto byte = type(nvr::TypeKind::Unsigned, 8);
+    const auto wide = type(nvr::TypeKind::Unsigned, 16);
+    std::size_t replaced = 0;
+    for (auto& constant : image.constants) {
+        if (constant.type != byte || constant.payload != std::vector<std::uint8_t>{201}) continue;
+        constant = nvr::Constant{wide, {0x2c, 0x01}};
+        ++replaced;
+    }
+    check_equal(replaced, std::size_t{1}, "the constant that widens the list");
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        const auto expected = heap_after(image, heap_limits(0));
+        for (int turn = 0; turn < 4; ++turn) {
+            same_as_tier_0(image, cache, "turn", {});
+            check(heap_after(image, heap_limits(2, &cache)) == expected, "the heap is tier 0's");
+        }
+    });
+}
+
 // A list of a storage region (NVR 1.7) counts stack cells, not heap cells:
 // its appends are the reference's, also where several follow each other. The
 // compiler emits no such lists yet, so the image is made here.

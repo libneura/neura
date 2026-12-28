@@ -1,7 +1,7 @@
 // Loops with one append of a word or of four bytes, beside something that
 // changes the list, its room or the room for cells between two turns: another
 // append through a second name, a removal, a call that appends or removes, a
-// new list in the field that holds it, an allocation. The bound that native
+// new list in the field that holds it, an object. The bound that native
 // code keeps on a list's count (docs/runtime/NVM.md, "Tier 3's heap access")
 // may not outlast any of them. It writes nothing but a sum:
 // tests/backend/tier3_heap_tests.cpp compares the heaps the runs leave, and
@@ -14,6 +14,10 @@ let Box = class (
     export let words: List<int64> = new;
     export let bytes: List<uint8> = new;
     export let last_word: int64 = 0;
+);
+
+let Small = class (
+    export let value: int64 = 0;
 );
 
 let Tier3AppendBounds = module:program.Entry (
@@ -130,6 +134,42 @@ let Tier3AppendBounds = module:program.Entry (
         }
     };
 
+    // The one append of each loop stands beside something that only takes
+    // cells: an object that dies in the next turn, and a call that makes one.
+    .NoInline
+    let beside_objects = func(box: Box, n: int32) -> int64 {
+        let small: Small = new;
+        for (let i = 0; i < n; i++) {
+            box.words.append(i as int64);
+            small = new;
+            small.value = i as int64;
+        }
+        let sum = small.value;
+        for (let i = 0; i < n; i++) {
+            four(box.bytes, i * 257);
+            small = new;
+            small.value = i as int64;
+        }
+        return sum + small.value;
+    };
+
+    .NoInline
+    let makes_one = func(i: int32) -> Small {
+        last small: Small = new;
+        small.value = i as int64;
+        return small;
+    };
+
+    .NoInline
+    let beside_calls = func(box: Box, n: int32) -> int64 {
+        let small: Small = new;
+        for (let i = 0; i < n; i++) {
+            box.words.append(i as int64);
+            small = makes_one(i);
+        }
+        return small.value;
+    };
+
     let total = func(box: Box) -> int64 {
         let sum = box.last_word + (box.words.length as int64) * 1000 + box.bytes.length as int64;
         for (let word in box.words) {
@@ -160,6 +200,7 @@ let Tier3AppendBounds = module:program.Entry (
             beside_new_ones(two, n);
             replaced(one, other, n);
             again(n);
+            sum += beside_objects(two, n) + beside_calls(two, n);
             sum = (sum * 7 + total(one) + total(two)) % 1000003;
         }
         return if (sum >= 0) program.ExitCode.Ok else program.ExitCode.Failure;

@@ -181,6 +181,10 @@ bool number_values(Function& f, Counts& counts, bool has_soft_cells = true);
 void forget_lengths(Function& f);
 // Pure values nothing reads.
 bool remove_dead(Function& f, Counts& counts);
+// Frame states whose slot holds one value or was never written name the value
+// itself, not the phis that join the two. remove_dead has to follow: a phi that
+// only its own loop reads counts as a reference that no frame holds (V7).
+bool name_written_values(Function& f, Counts& counts);
 // Clears RefWrite barriers on StoreFields to freshly allocated objects with no intervening safepoint.
 bool elide_fresh_ref_writes(Function& f, Counts& counts);
 // Whether any function in `image` registers a soft cell (which GC may clear at a safepoint).

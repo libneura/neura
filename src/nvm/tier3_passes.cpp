@@ -1369,6 +1369,204 @@ bool image_uses_soft_cells(const nvr::Image& image) {
     return false;
 }
 
+// A frame slot that every turn of a loop writes with the same value X (the
+// handle a hoisted field read gives, say) and that nothing wrote before the
+// loop is a phi of X and what an unwritten slot has, beside a phi of its
+// initialized flag. Nothing reads the word of a slot whose flag is not set
+// (docs/runtime/NVM.md, "Tier 3's initialized flags at an entry"), so a frame
+// state can name X with that same flag, and the phi goes when only states
+// read it.
+//
+// X is the value the phis carry when its block strictly dominates the block
+// of each of them: whatever reads a phi is dominated by the phi's block, so a
+// way from another execution of X to the reader passes the phi again.
+//
+// A state names a reference on ways where the phi was not X, so X lives longer
+// than it did. Where the collector can run on such a way, X must be a root
+// there (V7), or the state keeps its phi.
+bool name_written_values(Function& f, Counts& counts) {
+    using Pair = std::pair<std::uint32_t, std::uint32_t>;
+    constexpr std::size_t web_limit = 64;
+    const auto candidate = [&](const FrameState& state, std::size_t r) {
+        return r < state.flags.size() && state.slots[r].kind == StateSlot::Kind::Value &&
+               state.flags[r].kind == StateFlag::Kind::Value && f.insts[state.slots[r].value].op == Op::Phi &&
+               f.insts[state.flags[r].value].op == Op::Phi;
+    };
+    bool any = false;
+    for (const auto& state : f.states) {
+        for (std::size_t r = 0; r < state.slots.size() && !any; ++r) any = candidate(state, r);
+        if (any) break;
+    }
+    if (!any) return false;
+
+    const Cfg cfg(f);
+    const Places places(f);
+    // Whether a flag is 0: a constant, or the flag that every frame has which
+    // arrives at the entry's block (Region::Entry::flags).
+    const auto unset = [&](std::uint32_t flag) {
+        const auto& in = f.insts[flag];
+        if (in.op == Op::Const) return (in.imm & 1U) == 0;
+        if (in.op != Op::EntryFlag || f.region == nullptr || places.block[flag] == none) return false;
+        const auto entry = f.blocks[places.block[flag]].entry;
+        if (entry == none) return false;
+        const auto* facts = f.region->entry_at(f.entries[entry].block);
+        return facts != nullptr && in.imm < facts->flags.size() && facts->flags[in.imm] == 0;
+    };
+    // The one value that `slot` has wherever `flag` is set, or none.
+    std::map<Pair, std::uint32_t> known;
+    const auto written_value = [&](std::uint32_t slot, std::uint32_t flag) {
+        const auto [found, fresh] = known.try_emplace({slot, flag}, none);
+        if (!fresh) return found->second;
+        std::vector<Pair> web{{slot, flag}};
+        auto value = none;
+        for (std::size_t next = 0; next < web.size(); ++next) {
+            const auto [v, on] = web[next];
+            const auto b = places.block[v];
+            if (b == none || places.block[on] != b || !cfg.reachable(b)) return none;
+            for (std::uint32_t k = 0; k < f.insts[v].count; ++k) {
+                const auto input = f.extras[f.insts[v].extra + k];
+                const auto set = f.extras[f.insts[on].extra + k];
+                if (unset(set)) continue;
+                if (f.insts[input].op == Op::Phi && f.insts[set].op == Op::Phi && places.block[input] == places.block[set]) {
+                    if (std::find(web.begin(), web.end(), Pair{input, set}) != web.end()) continue;
+                    if (web.size() == web_limit) return none;
+                    web.emplace_back(input, set);
+                } else if (value == none) {
+                    value = input;
+                } else if (input != value && !(is_const(f, input) && is_const(f, value) && f.insts[input].imm == f.insts[value].imm)) {
+                    return none;
+                }
+            }
+        }
+        if (value == none) return none;
+        if (!is_const(f, value)) {
+            const auto home = places.block[value];
+            if (home == none || !cfg.reachable(home)) return none;
+            for (const auto& [v, on] : web) {
+                if (places.block[v] == home || !cfg.dominates(home, places.block[v])) return none;
+            }
+        }
+        return known[{slot, flag}] = value;
+    };
+
+    // The blocks where each state is read.
+    std::vector<std::vector<std::uint32_t>> readers(f.states.size());
+    std::vector<std::uint32_t> safepoints;
+    for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+        for (const auto id : f.blocks[b].insts) {
+            const auto& in = f.insts[id];
+            for (auto s = in.state; s != none; s = f.states[s].caller) {
+                if (readers[s].empty() || readers[s].back() != b) readers[s].push_back(b);
+            }
+            switch (in.op) {
+            case Op::Helper:
+            case Op::Call:
+            case Op::StateCall:
+            case Op::AllocObject:
+            case Op::Append:
+            case Op::FastOp: safepoints.push_back(id); break;
+            default: break;
+            }
+        }
+    }
+    const auto roots = [&](std::uint32_t safepoint, std::uint32_t v) {
+        for (auto s = f.insts[safepoint].state; s != none; s = f.states[s].caller) {
+            const auto& state = f.states[s];
+            for (std::size_t r = 0; r < state.slots.size() && r < state.flags.size(); ++r) {
+                if (state.slots[r].kind == StateSlot::Kind::Value && state.slots[r].value == v &&
+                    state.flags[r].kind == StateFlag::Kind::One) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    // The blocks that a way from X past a safepoint where X is no root reaches.
+    std::map<std::uint32_t, std::vector<std::uint8_t>> lost;
+    const auto lost_after = [&](std::uint32_t v) -> const std::vector<std::uint8_t>& {
+        const auto [found, fresh] = lost.try_emplace(v);
+        auto& marked = found->second;
+        if (!fresh) return marked;
+        marked.assign(f.blocks.size(), 0);
+        const auto home = places.block[v];
+        const auto spread = [&](std::vector<std::uint8_t>& seen, std::vector<std::uint32_t> work) {
+            while (!work.empty()) {
+                const auto b = work.back();
+                work.pop_back();
+                for (const auto next : f.blocks[b].succs) {
+                    if (next == home || seen[next]) continue;
+                    seen[next] = 1;
+                    work.push_back(next);
+                }
+            }
+        };
+        std::vector<std::uint8_t> after(f.blocks.size(), 0);
+        after[home] = 1;
+        spread(after, {home});
+        std::vector<std::uint32_t> work;
+        for (const auto id : safepoints) {
+            const auto b = places.block[id];
+            if (!after[b] || marked[b] || roots(id, v)) continue;
+            marked[b] = 1;
+            work.push_back(b);
+        }
+        spread(marked, std::move(work));
+        return marked;
+    };
+
+    struct Change {
+        std::uint32_t state;
+        std::size_t slot;
+        std::uint32_t value;
+    };
+    std::vector<Change> changes;
+    // A reference stays in the states that hold it wherever its phi is still
+    // read: by an op, or by a state that cannot name X.
+    std::vector<std::uint8_t> read(f.insts.size(), 0);
+    std::vector<std::uint32_t> work;
+    const auto reads = [&](std::uint32_t v) {
+        if (v == none || v >= read.size() || read[v]) return;
+        read[v] = 1;
+        if (f.insts[v].op == Op::Phi) work.push_back(v);
+    };
+    for (std::uint32_t s = 0; s < f.states.size(); ++s) {
+        const auto& state = f.states[s];
+        for (std::size_t r = 0; r < state.slots.size(); ++r) {
+            if (state.slots[r].kind != StateSlot::Kind::Value) continue;
+            const auto v = static_cast<std::uint32_t>(state.slots[r].value);
+            auto value = candidate(state, r) ? written_value(v, state.flags[r].value) : none;
+            if (value != none && !is_const(f, value) && f.insts[value].type.type == Type::Ref && !safepoints.empty()) {
+                const auto& marked = lost_after(value);
+                if (std::ranges::any_of(readers[s], [&](std::uint32_t b) { return marked[b] != 0; })) value = none;
+            }
+            if (value == none) reads(v);
+            else changes.push_back({s, r, value});
+        }
+    }
+    if (changes.empty()) return false;
+    for (const auto& block : f.blocks) {
+        for (const auto id : block.insts) {
+            const auto& in = f.insts[id];
+            if (in.op != Op::Phi) for_each_operand(f, in, reads);
+        }
+    }
+    while (!work.empty()) {
+        const auto v = work.back();
+        work.pop_back();
+        for_each_operand(f, f.insts[v], reads);
+    }
+    any = false;
+    for (const auto& [s, r, value] : changes) {
+        auto& slot = f.states[s].slots[r];
+        const auto v = static_cast<std::uint32_t>(slot.value);
+        if (f.insts[v].type.type == Type::Ref && read[v]) continue;
+        slot = is_const(f, value) ? StateSlot{StateSlot::Kind::Const, f.insts[value].imm} : StateSlot{StateSlot::Kind::Value, value};
+        ++counts["state.written_value"];
+        any = true;
+    }
+    return any;
+}
+
 bool elide_fresh_ref_writes(Function& f, Counts& counts) {
     const Cfg cfg(f);
     const auto is_safepoint = [](Op op) {
@@ -1561,7 +1759,10 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
     run("guarded storage widths", [&] { guard_storage_widths(f, counts, checked_loops); });
     // No pass after this moves a read across what may change it.
     forget_lengths(f);
-    run("dead code removal", [&] { remove_dead(f, counts); });
+    run("dead code removal", [&] {
+        name_written_values(f, counts);
+        remove_dead(f, counts);
+    });
     run("fresh write barriers", [&] { elide_fresh_ref_writes(f, counts); });
     run("counted loops", [&] { chunk_counted_loops(f, counts); });
     if (invert_loops(f, counts)) {

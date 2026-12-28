@@ -3659,6 +3659,160 @@ NEURA_TEST(tier3, the_entrys_copy_of_a_loops_head_keeps_its_checks_and_flags) {
     check_equal(sums, std::size_t{2}, "the head and its copy have the sum");
 }
 
+// A frame state names the value of a slot that holds it or nothing, in place of
+// the phis that join the two, and keeps the slot's flag. It keeps the phi when
+// the value is made in the loop (the slot then holds the turn before's), when
+// two values can be in the slot, when the flag of the way in is not known to be
+// 0, and for a reference that the collector may free on a way to the state.
+NEURA_TEST(tier3, a_frame_state_names_the_one_value_a_slot_can_hold) {
+    enum class Case { Moves, Constant, OfTheTurnBefore, TwoValues, SetBefore, FlagUnknown, UnsetAtEntry, UnknownAtEntry, Held, Freed, HeldSometimes, HeldAndRead };
+    for (const auto which : {Case::Moves, Case::Constant, Case::OfTheTurnBefore, Case::TwoValues, Case::SetBefore, Case::FlagUnknown,
+                             Case::UnsetAtEntry, Case::UnknownAtEntry, Case::Held, Case::Freed, Case::HeldSometimes, Case::HeldAndRead}) {
+        const auto what = "case " + std::to_string(static_cast<int>(which));
+        const bool reference = which == Case::Held || which == Case::Freed || which == Case::HeldSometimes || which == Case::HeldAndRead;
+        std::uint32_t collects = t3::none;
+        LoopOptions options;
+        options.middle_entry = false;
+        options.bound = false;
+        auto l = counted_loop(options, [&](Loop& loop) {
+            auto& ir = loop.ir;
+            if (reference) collects = ir.effect(loop.body, t3::Op::Append, ir.state(2, loop.c), loop.c);
+            const auto later = ir.block(7);
+            ir.jump(loop.body, later);
+            loop.next = ir.lift(later, Opcode::AddWrapping, false, loop.i, ir.konst(later, 1));
+            loop.latch = later;
+        });
+        auto& ir = l->ir;
+        // An op put before the jump that ends its block.
+        const auto before_jump = [&](std::uint32_t block, std::uint32_t id) {
+            auto& insts = ir.f.blocks[block].insts;
+            std::rotate(insts.end() - 2, insts.end() - 1, insts.end());
+            return id;
+        };
+        const auto to_front = [&](std::uint32_t block, std::uint32_t id) {
+            auto& insts = ir.f.blocks[block].insts;
+            std::rotate(insts.begin(), insts.end() - 1, insts.end());
+            return id;
+        };
+        const auto zero = before_jump(l->pre, ir.konst(l->pre, 0));
+        const auto unset = before_jump(l->pre, ir.konst(l->pre, 0, 1));
+        const auto set = before_jump(l->pre, ir.konst(l->pre, 1, 1));
+        const auto home = which == Case::OfTheTurnBefore ? l->body : l->pre;
+        const auto value = before_jump(home, which == Case::Constant
+                                                 ? ir.konst(home, 77)
+                                                 : ir.lift(home, Opcode::BitXor, false, l->first.slot[1], l->first.slot[0]));
+        const auto other = before_jump(l->pre, ir.lift(l->pre, Opcode::BitAnd, false, l->first.slot[1], l->first.slot[0]));
+        auto known = unset;
+        if (which == Case::SetBefore) known = set;
+        if (which == Case::FlagUnknown) {
+            known = before_jump(l->pre, ir.lift(l->pre, Opcode::Equal, false, l->first.slot[1], l->first.slot[0]));
+        }
+        if (which == Case::UnsetAtEntry || which == Case::UnknownAtEntry) {
+            // What the image proves of the frames that arrive at the entry.
+            nvm::tier2::Region::Entry proven;
+            proven.flags = {nvm::tier2::Region::flag_unknown, which == Case::UnsetAtEntry ? 0U : nvm::tier2::Region::flag_unknown};
+            ir.region.entries = {proven};
+            t3::Inst load;
+            load.op = t3::Op::EntryFlag;
+            load.type = {t3::Type::Int, 1};
+            load.imm = 1;
+            known = before_jump(l->first.block, ir.add(l->first.block, load));
+        }
+        // The phis of a join in the body feed those of the head, as an inner
+        // loop's feed the outer one's.
+        const auto inner = to_front(l->latch, ir.phi(l->latch, 32, 1));
+        const auto inner_flag = to_front(l->latch, ir.phi(l->latch, 1, 1));
+        const auto slot = to_front(l->head, ir.phi(l->head, 32, 2));
+        const auto flag = to_front(l->head, ir.phi(l->head, 1, 2));
+        ir.set_phi(inner, 0, which == Case::TwoValues ? other : slot);
+        ir.set_phi(inner_flag, 0, which == Case::TwoValues ? set : flag);
+        ir.set_phi(slot, 0, zero);
+        ir.set_phi(flag, 0, known);
+        ir.set_phi(slot, 1, value);
+        ir.set_phi(flag, 1, set);
+        if (which == Case::TwoValues) {
+            ir.set_phi(slot, 0, value);
+            ir.set_phi(flag, 0, set);
+            ir.set_phi(slot, 1, inner);
+            ir.set_phi(flag, 1, inner_flag);
+        }
+        if (reference) make_reference(ir, 1, {l->n, l->first.slot[1], zero, value, slot, inner});
+        for (const auto state : {l->head_state, l->exit_state}) {
+            ir.f.states[state].slots[1] = {t3::StateSlot::Kind::Value, slot};
+            ir.f.states[state].flags[1] = {t3::StateFlag::Kind::Value, flag};
+        }
+        ir.f.states[l->body_state].slots[1] = {t3::StateSlot::Kind::Value, inner};
+        // Without that flag the body's state alone keeps the phi, whatever the
+        // pass finds out about the collection.
+        const bool unread = which == Case::Freed || which == Case::HeldSometimes;
+        if (which == Case::Held || unread) ir.f.states[l->body_state].flags[1] = {t3::StateFlag::Kind::Value, inner_flag};
+        if (collects != t3::none) {
+            auto& held = ir.f.states[ir.f.insts[collects].state];
+            if (which != Case::Freed) held.slots[1] = {t3::StateSlot::Kind::Value, value};
+            held.flags[1] = {t3::StateFlag::Kind::One, 0};
+            if (which == Case::HeldSometimes) held.flags[1] = {t3::StateFlag::Kind::Value, flag};
+        }
+        // An op after the loop still reads the slot's phi.
+        if (which == Case::HeldAndRead) {
+            t3::Inst lookup;
+            lookup.op = t3::Op::Lookup;
+            lookup.type = {t3::Type::Ptr, 0};
+            lookup.operands[0] = slot;
+            lookup.flags = t3::Checked;
+            lookup.state = l->body_state;
+            to_front(l->latch, ir.add(l->latch, lookup));
+        }
+        const bool named = which == Case::Moves || which == Case::Constant || which == Case::UnsetAtEntry || which == Case::Held;
+        const bool changed = d3::name_written_values(ir.f, ir.counts);
+        // Nothing reads the body's state in those two, so it may change.
+        if (!unread) check_equal(changed, named, what + ": whether a state changes");
+        d3::remove_dead(ir.f, ir.counts);
+        for (const auto state : {l->head_state, l->exit_state}) {
+            const auto& now = ir.f.states[state].slots[1];
+            if (which == Case::Constant) {
+                check(now.kind == t3::StateSlot::Kind::Const && now.value == 77, what + ": the state holds the constant");
+            } else {
+                check(now.kind == t3::StateSlot::Kind::Value && now.value == (named ? value : slot), what + ": the slot's value");
+            }
+            const auto& said = ir.f.states[state].flags[1];
+            check(said.kind == t3::StateFlag::Kind::Value && said.value == flag, what + ": the flag stays");
+        }
+        // The phis that no state names any more are gone, with their cycle.
+        if (reference) check_equal(ir.present(slot), !named, what + ": the slot's phi");
+    }
+}
+
+// The same on a program: loops over the lists of an object, left in the first
+// turn, in a later one, and after an inner loop that ran no turn.
+NEURA_TEST(tier3, slots_that_hold_one_value_or_nothing_match_tier_0_at_many_step_limits) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "written-slots.nra"});
+    std::vector<std::string> reports;
+    nvm::TierShadowHooks hooks;
+    hooks.report = [&](const std::string& text) { reports.push_back(text); };
+    hooks.notice = hooks.report;
+    const Adjust serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    for (const auto* mode : {"none", "mix", "fill", "replace"}) {
+        nvm::TierCache cache(image, native_options(3, true));
+        const std::vector<std::string> arguments{mode};
+        for (int run = 0; run < 3; ++run) compare_with_tier_0(image, cache, mode, arguments, serial);
+        const auto steps = run_captured(image, limits_at(0), std::nullopt, arguments).result.steps;
+        for (std::uint64_t limit = 1; limit <= steps; limit += 1 + limit / 11) {
+            compare_with_tier_0(image, cache, std::string(mode) + " with " + std::to_string(limit) + " steps", arguments,
+                                [&](nvm::RunLimits& limits) {
+                                    limits.profile = false;
+                                    limits.max_steps = limit;
+                                });
+        }
+        auto shadowed = limits_at(2, &cache);
+        shadowed.profile = false;
+        shadowed.tier_shadow = &hooks;
+        run_captured(image, shadowed, std::nullopt, arguments);
+        check(cache.statistics().native.steps > 0, std::string(mode) + ": tier 3 ran the program");
+    }
+    check(reports.empty(), "the shadow saw no difference" + (reports.empty() ? "" : ": " + reports.front()));
+}
+
 NEURA_TEST(tier3, a_constant_of_an_inverted_loops_head_stays_one_value) {
     // The proof of an element access (V10) reads the constants of its index:
     // a phi of two copies of one would hide it.
@@ -4500,11 +4654,12 @@ NEURA_TEST(tier3, the_passes_leave_every_function_program_of_the_test_programs_w
     optimize_all("tier3", "passes",
                  {{"window", "130", "-90"}, {"count", "3", "30"}, {"digits", "30"}, {"scaled", "12", "5"}, {"skipped", "5", "9"}});
     optimize_all("tier3", "shapes", {{"sum", "40"}, {"make", "8"}, {"descend", "6"}, {"grow", "30"}});
+    optimize_all("tier3", "written-slots", {{"none"}});
     optimize_all("tier", "program-calls", {{"calls", "4"}, {"overflow", "4"}, {"index", "4"}, {"nil", "4"}, {"field", "4"}});
     optimize_all("tier", "program-helpers", {{"alloc", "9"}, {"kernel", "5"}, {"text", "5"}, {"free", "4"}, {"remove", "4"}});
     check(functions > 20, "the passes ran over many programs: " + std::to_string(functions));
     for (const auto* kind : {"elim.index", "elim.add", "elim.convert", "guard.init_nonnegative",
-                             "guard.init_bounded", "licm.check", "licm.pure", "gvn.value", "fold.counter", "copy.mask"}) {
+                             "guard.init_bounded", "licm.check", "licm.pure", "gvn.value", "fold.counter", "copy.mask", "state.written_value"}) {
         check(total[kind] > 0, std::string("the passes did `") + kind + "` somewhere");
     }
 }

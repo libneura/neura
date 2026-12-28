@@ -314,6 +314,13 @@ struct Transfer {
     // Object that the root frees before the spawn.
     std::optional<std::uint32_t> freed = std::nullopt;
     SchedulerOp hand_over = SchedulerOp::Spawn;
+    // All objects belong to a region; or all but object 0 do, and the region
+    // ends before the spawn.
+    enum class Region { None, Live, Released } region = Region::None;
+    // Object that is linked through a second name for its storage.
+    std::optional<std::uint32_t> retained = std::nullopt;
+    // Object that is registered as a soft-pointer cell.
+    std::optional<std::uint32_t> soft = std::nullopt;
 };
 
 Image transfer_image(const Transfer& given, bool other_release = false) {
@@ -344,14 +351,32 @@ Image transfer_image(const Transfer& given, bool other_release = false) {
     // The value's slot has the static type; the others that of their object.
     const auto slot_type = [&](std::uint32_t index) { return index == 0 ? 7 : type_of(given.objects[index]); };
     const auto object = [&](std::uint32_t index) { return slot(slot_type(index), 7 + index); };
-    for (std::uint32_t index = 0; index < given.objects.size(); ++index) {
-        root.frame_types.push_back(slot_type(index));
-        state(StateOp::AllocateObject, given.objects[index], {}, 7 + index);
+    for (std::uint32_t index = 0; index < given.objects.size(); ++index) root.frame_types.push_back(slot_type(index));
+    const auto token = static_cast<std::uint32_t>(root.frame_types.size());
+    if (given.region != Transfer::Region::None) {
+        root.frame_types.push_back(6);
+        state(StateOp::EnterRegion, 0, {}, token);
     }
+    for (std::uint32_t index = 0; index < given.objects.size(); ++index) {
+        if (given.region == Transfer::Region::None || (given.region == Transfer::Region::Released && index == 0)) {
+            state(StateOp::AllocateObject, given.objects[index], {}, 7 + index);
+        } else {
+            state(StateOp::RegionObject, given.objects[index], {slot(6, token)}, 7 + index);
+        }
+    }
+    if (given.retained) state(StateOp::RetainObjectStorage, 0, {object(*given.retained)}, 7 + *given.retained);
+    if (given.soft) state(StateOp::RegisterSoftCell, 0, {object(*given.soft)}, 7 + *given.soft);
     for (const auto& [from, field, to] : given.links) state(StateOp::WriteField, field, {object(from), object(to)});
     if (given.freed) state(StateOp::FreeObject, 0, {object(*given.freed)});
+    if (given.region == Transfer::Region::Released) state(StateOp::ReleaseRegion, 0, {slot(6, token)});
     if (given.hand_over == SchedulerOp::Spawn) {
         root.blocks.push_back(scheduler(SchedulerOp::Spawn, 3, {object(0)}, 2, next()));
+    } else if (given.hand_over == SchedulerOp::ParallelStart) {
+        image.types.push_back({nvr::TypeKind::Signed, 64});
+        const auto int64 = static_cast<std::uint32_t>(image.types.size() - 1);
+        image.constants.push_back({int64, {100, 0, 0, 0, 0, 0, 0, 0}});
+        const auto limit = constant(int64, static_cast<std::uint32_t>(image.constants.size() - 1));
+        root.blocks.push_back(scheduler(SchedulerOp::ParallelStart, 3, {object(0), limit, limit}, 2, next()));
     } else {
         // tasks_model has no channel type: a fieldless layout names one.
         const auto channel = static_cast<std::uint32_t>(root.frame_types.size());
@@ -368,8 +393,15 @@ Image transfer_image(const Transfer& given, bool other_release = false) {
         const auto four = static_cast<std::uint32_t>(image.constants.size() - 1);
         root.blocks.push_back(scheduler(SchedulerOp::ChannelOpen, 7, {slot(channel_type, channel), constant(int64, four)},
                                         absent, next()));
-        root.blocks.push_back(scheduler(given.hand_over, 0, {slot(channel_type, channel), object(0)},
-                                        channel + 1, next()));
+        std::vector<Value> arguments{slot(channel_type, channel), object(0)};
+        if (given.hand_over == SchedulerOp::Select) {
+            image.constants.push_back({root.frame_types.back(), {static_cast<std::uint8_t>(SelectArm::Send), 0, 0, 0}});
+            arguments.insert(arguments.begin(), constant(root.frame_types.back(),
+                                                         static_cast<std::uint32_t>(image.constants.size() - 1)));
+        }
+        // A select answers with the arm in a uint64, the others in a uint32.
+        const auto answer = given.hand_over == SchedulerOp::Select ? 2 : channel + 1;
+        root.blocks.push_back(scheduler(given.hand_over, 0, std::move(arguments), answer, next()));
     }
     root.blocks.push_back(scheduler(SchedulerOp::ScopeExit, 0, {}, absent, next()));
     root.blocks.push_back(returning(constant(2, 0)));
@@ -378,6 +410,10 @@ Image transfer_image(const Transfer& given, bool other_release = false) {
     child.frame_types = {7};
     Exit done;
     done.kind = ExitKind::Return;
+    if (given.hand_over == SchedulerOp::ParallelStart) {
+        child.result_type = 2;
+        done.arguments = {constant(2, 0)};
+    }
     child.blocks = {step(done)};
     image.functions.push_back(child);
     if (other_release) {
@@ -425,14 +461,30 @@ NEURA_TEST(concurrency, transfers_trap_for_every_way_to_hide_an_unmarked_object)
         {"a freed object behind a marked field",
          {{object_type(0), object_type(1)}, {{absent, {8}}, {absent, {2}}}, {0, 1}, {0, 1}, {{0, 0, 1}}, 1},
          nvm::TrapKind::InvalidHandle},
+        {"an unmarked object of a region",
+         {{object_type(0), object_type(1), object_type(2)}, {{absent, {8}}, {absent, {}}, {1, {}}}, {0, 1}, {0, 2},
+          {{0, 0, 1}}, std::nullopt, SchedulerOp::Spawn, Transfer::Region::Live}},
+        {"an object of a region that has ended, behind a marked field",
+         {{object_type(0), object_type(1)}, {{absent, {8}}, {absent, {2}}}, {0, 1}, {0, 1}, {{0, 0, 1}}, std::nullopt,
+          SchedulerOp::Spawn, Transfer::Region::Released}, nvm::TrapKind::ReleasedStorage},
+        {"the retained storage of an unmarked object",
+         {{object_type(0), object_type(1), object_type(2)}, {{absent, {8}}, {absent, {}}, {1, {2}}}, {0, 1}, {0, 2},
+          {{0, 0, 1}}, std::nullopt, SchedulerOp::Spawn, Transfer::Region::None, 1}},
+        {"an unmarked soft-pointer cell",
+         {{object_type(0), object_type(1), object_type(2), {nvr::TypeKind::Bool, 1}},
+          {{absent, {8}}, {absent, {7, 10, 10}}, {1, {7, 10, 10}}}, {0, 1}, {0, 2}, {{0, 0, 1}}, std::nullopt,
+          SchedulerOp::Spawn, Transfer::Region::None, std::nullopt, 1}},
     };
     for (const auto& [what, given, trap] : cases) {
-        for (const auto hand_over : {SchedulerOp::Spawn, SchedulerOp::ChannelSend, SchedulerOp::ChannelTrySend}) {
+        for (const auto hand_over : {SchedulerOp::Spawn, SchedulerOp::ChannelSend, SchedulerOp::ChannelTrySend,
+                                     SchedulerOp::Select, SchedulerOp::ParallelStart}) {
             auto transfer = given;
             transfer.hand_over = hand_over;
             const auto actual = run_captured(transfer_image(transfer)).result;
             const auto searched = run_captured(transfer_image(transfer, true)).result;
-            check(actual.trap.kind == trap, std::string(what) + " traps, not: " + actual.trap.detail);
+            check(actual.trap.kind == trap, std::string(what) + " traps at " +
+                      std::string(scheduler_op_names[static_cast<std::size_t>(hand_over)]) + ", not: " +
+                      std::to_string(static_cast<int>(actual.trap.kind)) + " " + actual.trap.detail);
             check(actual.trap.kind == searched.trap.kind && actual.trap.detail == searched.trap.detail &&
                       actual.trap.function == searched.trap.function && actual.trap.block == searched.trap.block &&
                       actual.steps == searched.steps,

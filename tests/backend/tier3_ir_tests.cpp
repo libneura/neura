@@ -733,6 +733,10 @@ NEURA_TEST(tier3, a_slot_assigned_its_entry_value_after_a_write_back_is_written_
     const auto built = t3::build(image, region, true);
     check(built.program != nullptr, "the function builds and verifies: " + built.reason);
     const auto& ir = built.program->ir;
+    // What follows needs one: the literal of block 1 has one element more
+    // than native code makes without it.
+    check(locate(ir, [](const t3::Inst& in) { return in.op == t3::Op::WriteBack; }).found(),
+          "the program writes the frame back");
     // The deoptimization at block 3 names r as a value: the write-back of
     // block 1 stored 7, and r = s gave it its entry value back.
     const auto deopt = locate(ir, [](const t3::Inst& in) { return in.op == t3::Op::Deopt; });
@@ -769,7 +773,6 @@ NEURA_TEST(tier3, a_slot_assigned_its_entry_value_after_a_write_back_is_written_
     // flag alone, so the word may stay unchanged, and the flag may not.
     auto flag_alone = ir;
     const auto back = locate(flag_alone, [](const t3::Inst& in) { return in.op == t3::Op::WriteBack; });
-    check(back.found(), "the program writes the frame back");
     auto& stored = flag_alone.states[flag_alone.insts[back.id].state];
     auto& last = flag_alone.states[flag_alone.insts[deopt.id].state];
     check(stored.flags[1].kind != t3::StateFlag::Kind::Unchanged && last.flags[1].kind != t3::StateFlag::Kind::Unchanged,

@@ -1,0 +1,50 @@
+import Std.Collections.Lists as lists;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// One function with several loops, so that the interpreter enters its graph
+// in the middle, and with slots that only some ways on read.
+let ManyEntries = module:program.Entry (
+    let folded = func(value: int32, by: int32) -> int32 {
+        // The product can overflow for all the compiler knows, so the native
+        // code can leave in here, with the caller's frame below.
+        return value * by + 3;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let total = 7;
+        last factors = lists.filled<int32>(8, 5);
+        for (let f = 0; f < 8; f += 1) {
+            factors[f] = f * 9 + 1;
+        }
+        // Only the way behind the second loop reads this.
+        last late = args.length * 11 + 5;
+        for (let i = 0; i < 400; i += 1) {
+            // Written on every turn before it is read: no turn needs the old one.
+            last fresh = (i * 3) ^ total;
+            // Only the turns that leave the common path read this.
+            last rare = i * 17 + total;
+            last factor = factors[i & 7];
+            // Written by the step that makes the call and read after it.
+            last kept = total & 255;
+            last answer = folded(factor, fresh & 63);
+            total = (total + answer + kept) & 65535;
+            if (i % 97 == 96) {
+                console.println("rare {} {}", rare, total);
+            }
+        }
+        let other = 1;
+        for (let k = 0; k < 300; k += 1) {
+            last step = other & 63;
+            for (let j = 0; j < 4; j += 1) {
+                last seen = step * j;
+                other = (other * 3 + seen + k) & 4095;
+            }
+            if (other == 4000) {
+                total = total ^ step;
+            }
+        }
+        console.println("{} {} {}", total, other, late);
+        return program.ExitCode.Ok;
+    };
+);

@@ -57,6 +57,38 @@ let Tier3OpenCallees = module:program.Entry (
         return total;
     };
 
+    // `forked` and `forked_too` differ in a constant behind their branch.
+    .NoInline
+    let forked = func(value: int64) -> int64 {
+        if (value == 7) {
+            return 1;
+        }
+        return (value ^ (value >> 3)) + 5;
+    };
+
+    .NoInline
+    let forked_too = func(value: int64) -> int64 {
+        if (value == 7) {
+            return 1;
+        }
+        return (value ^ (value >> 3)) + 6;
+    };
+
+    let split = func(turns: int64, late: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            if (i >= late) {
+                total = (total + forked(i)) & Mask;
+            } else {
+                total = (total + i) & Mask;
+            }
+        }
+        if (turns < 0) {
+            total = forked_too(total);
+        }
+        return total;
+    };
+
     .NoInline
     let after = func(value: int64) -> int64 => ((value ^ 31) + 7) & Mask;
 
@@ -721,6 +753,8 @@ let Tier3OpenCallees = module:program.Entry (
             value = distant(turns, late);
         } else if (args[0] == "another") {
             value = another(turns, late);
+        } else if (args[0] == "split") {
+            value = split(turns, late);
         } else if (args[0] == "chase") {
             value = chase(turns, late);
         } else if (args[0] == "costly") {

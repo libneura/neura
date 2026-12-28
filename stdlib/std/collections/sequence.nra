@@ -659,7 +659,10 @@ export let Sequence = module (
             return refill(Pull.Next);
         };
         return new Sequence<U>(more, new func(request: Pull) -> U {
-            if (position.value >= buffer.length && !more(Pull.Next)) {
+            // Tested in the same direction as in `more`: the image then holds
+            // one circuit for both tests.
+            if (position.value < buffer.length) {
+            } else if (!more(Pull.Next)) {
                 trap_with_message("no such element");
             }
             last value = buffer[position.value];

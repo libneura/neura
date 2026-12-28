@@ -681,14 +681,20 @@ export let Sequence = module (
             if (items.version != version) {
                 trap_with_message("collection modified during iteration");
             }
-            return position.value < items.length;
+            // A branch, as in next below: the image then holds one circuit for
+            // both tests.
+            if (position.value < items.length) {
+                return true;
+            }
+            return false;
         };
         return new Sequence<T>(more, new func(request: Pull) -> T {
             // The test of `more`, without a call for each element.
             if (items.version != version) {
                 trap_with_message("collection modified during iteration");
             }
-            if (position.value >= items.length) {
+            if (position.value < items.length) {
+            } else {
                 trap_with_message("no such element");
             }
             last value = items[position.value];

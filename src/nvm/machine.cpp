@@ -46,8 +46,8 @@
 #include <future>
 #include <latch>
 #include "jit/tier3_native.hpp"
-#ifdef NEURA_TEST_FRAME_HOOKS
 #include "tier3_frame_liveness.hpp"
+#ifdef NEURA_TEST_FRAME_HOOKS
 #include <sstream>
 #endif
 #endif
@@ -347,7 +347,14 @@ void validate_utf8_arguments(std::span<const std::string> arguments) {
 // A zero wire contributes a zero product, which never overflows and leaves
 // the sum unchanged, so skipping it changes nothing but the time taken.
 // `zeros`, when given, counts the edges whose wire is zero.
+//
+// Tier 0 spends most of its time in these short loops. Each starts on a cache
+// line of its own, or its speed would depend on the size of the code before it.
+// A kernel that is inlined has no start to align, so none is.
 template <bool Sparse, bool Count, bool FirstNodeCheckpoint = false>
+#if defined(__GNUC__)
+[[gnu::aligned(64), gnu::noinline]]
+#endif
 std::optional<std::size_t> evaluate_kernel(const nvr::Graph& graph, std::span<std::int64_t> wires,
                                            std::uint64_t* zeros = nullptr,
                                            void (*checkpoint)(void*) noexcept = nullptr, void* context = nullptr) {
@@ -1802,8 +1809,13 @@ public:
     // Only the serial driver owns the whole Execution. An externally
     // advanced Execution can be stopped and inspected between reference steps.
     void allow_sparse_frames() {
+        bool verify = tier3::verify_enabled();
+#ifdef NEURA_TEST_FRAME_HOOKS
+        // To run the verifier over sparse code (NEURA_TIER3_VERIFY=1 beside it).
+        verify = verify && std::getenv("NEURA_TIER3_TEST_SPARSE_FRAMES") == nullptr;
+#endif
         tier3_full_frames_ = !tier3_native_ || gc_journal_.has_value() || limits_.parallel_workers != 1 || limits_.keep_regions_at_end ||
-                             limits_.tier_shadow || tier_shadow_enabled() || tier3::verify_enabled();
+                             limits_.tier_shadow || tier_shadow_enabled() || verify;
 #ifdef NEURA_TEST_FRAME_HOOKS
         tier3_full_frames_ = tier3_full_frames_ || std::getenv("NEURA_TIER3_TEST_FULL_FRAMES") != nullptr;
 #endif
@@ -2746,6 +2758,8 @@ public:
     DebugSnapshot debug_snapshot() const;
     DebugValue debug_value(std::uint32_t type, std::uint64_t bits, bool initialized) const;
     std::uint64_t debug_kernel_views_in_place() const { return kernel_scratch_.views_in_place; }
+    std::uint64_t debug_direct_kernel_calls() const { return kernel_scratch_.direct_calls; }
+    void debug_general_kernel_calls() { kernel_scratch_.general_only = true; }
     void debug_fill_kernel_buffers(std::uint8_t fill, std::size_t bytes) {
         kernel_scratch_.buffers.assign(detail::max_kernel_params, std::vector<std::uint8_t>(bytes, fill));
     }
@@ -3748,7 +3762,8 @@ private:
         if (auto* heap = std::exchange(fleet_heap_, nullptr)) heap->subtract(live_cells_);
     }
 
-    void set_finished(Event event) {
+    void set_finished(const Event& event) { set_finished(Event(event)); }
+    void set_finished(Event&& event) {
         if (resident_spawn_authority_ && (event.kind != Event::Kind::Completed || event.status != 0))
             resident_spawn_authority_->abandon();
 #ifndef NEURA_WASM_RUNTIME
@@ -7502,13 +7517,20 @@ private:
     // Every object reachable from a value given to another task must have a
     // marked layout (docs/runtime/NVR.md, "Scheduler operations").
     void check_transferred(std::vector<std::pair<std::uint64_t, std::uint32_t>> references) {
+        // The first object needs no set.
+        std::uint64_t only = 0;
         std::unordered_set<std::uint64_t> visited;
+        const auto first_visit = [&](std::uint64_t handle) {
+            if (only == 0) only = handle;
+            else return handle != only && visited.insert(handle).second;
+            return true;
+        };
         while (!references.empty()) {
             const auto [handle, expected] = references.back();
             references.pop_back();
             if (handle == 0 && type(expected).kind == nvr::TypeKind::Object) continue;
             const auto value = typed_entry(handle, expected);
-            if (heap_.kind(value) != EntryKind::Object || !visited.insert(handle).second) continue;
+            if (heap_.kind(value) != EntryKind::Object || !first_visit(handle)) continue;
             const auto& layouts = *image_.transferable_layouts;
             // ConstPointer can retain a Cell without giving its mutable
             // handle to another task. Validate the retained value word by
@@ -22537,12 +22559,12 @@ private:
     // launcher. Its observable effects are the steps it charges, the heap
     // storage it writes or allocates, and its result or trap.
 
-    // The binding of KERN entry `index`, worked out on first use. The loader
-    // has checked the entry against the kernel table.
-    const kernels::Binding& kernel_binding(std::uint32_t index) {
-        if (kernel_bindings_.size() != image_.kernels.size()) kernel_bindings_.resize(image_.kernels.size());
-        auto& slot = kernel_bindings_[index];
-        if (!slot) {
+    // The plan of KERN entry `index`, worked out on first use. The loader has
+    // checked the entry against the kernel table.
+    const detail::KernelPlan& kernel_plan(std::uint32_t index) {
+        if (kernel_plans_.empty()) [[unlikely]] kernel_plans_.resize(image_.kernels.size());
+        auto& slot = kernel_plans_[index];
+        if (!slot.binding) [[unlikely]] {
             const auto& entry = image_.kernels[index];
             const auto* info = kernels::find_kernel(entry.name, entry.abi_version);
             if (!info) fault(TrapKind::InvalidCompletion, "no kernel " + entry.name);
@@ -22550,9 +22572,9 @@ private:
             if (binding.problem || info->param_count > detail::max_kernel_params) {
                 fault(TrapKind::InvalidCompletion, "kernel " + entry.name + " has no binding");
             }
-            slot = &binding;
+            slot = detail::plan_kernel(image_, entry, binding);
         }
-        return *slot;
+        return slot;
     }
 
     // Charges a kernel's declared steps before it runs, with the limit check
@@ -22586,9 +22608,30 @@ private:
         }
     }
 
+    // typed_entry, which accepts an entry of the declared type itself at once.
+    // The index alone does not say so: an object's is its layout.
+    Heap::Ref kernel_argument(std::uint64_t handle, std::uint32_t type_index) {
+        if (const auto found = heap_.find(handle)) [[likely]] {
+            const auto kind = heap_.kind(found);
+            switch (type(type_index).kind) {
+            case nvr::TypeKind::Text:
+                if (kind == EntryKind::Text) return found;
+                break;
+            case nvr::TypeKind::List:
+                if (kind == EntryKind::List && heap_.type(found) == type_index) return found;
+                break;
+            case nvr::TypeKind::Array:
+                if (kind == EntryKind::Array && heap_.type(found) == type_index) return found;
+                break;
+            default: break;
+            }
+        }
+        return typed_entry(handle, type_index);
+    }
+
     std::uint64_t run_kernel(const nvr::Exit& exit, const std::vector<std::uint64_t>& args) {
-        return detail::invoke_kernel(image_, heap_, kernel_binding(exit.immediate), kernel_scratch_, exit, args,
-            [&](auto h, auto t) { return typed_entry(h, t); },
+        return detail::call_kernel(image_, heap_, kernel_plan(exit.immediate), kernel_scratch_, exit, args,
+            [&](auto h, auto t) { return kernel_argument(h, t); },
             [&](auto cost) { charge_kernel_steps(cost); },
             [&](auto&&... values) { return allocate_text(std::forward<decltype(values)>(values)...); },
             [&](auto t, auto bytes, auto roots) {
@@ -22873,10 +22916,10 @@ private:
         std::uint64_t zeros = 0;
     };
     std::vector<GraphKernel> graph_kernels_;
-    // Kernel exits: each KERN entry's binding, and the argument and output
+    // Kernel exits: each KERN entry's plan, and the argument and output
     // buffers they reuse, one per kernel parameter.
 
-    std::vector<const kernels::Binding*> kernel_bindings_;
+    std::vector<detail::KernelPlan> kernel_plans_;
     detail::KernelScratch kernel_scratch_;
     // Tier 1 (tier1_steps.inc): the cache, its owner when the run has its own, and
     // the buffers of a tier step: input values, lowered output values, the
@@ -22939,7 +22982,6 @@ private:
     BlockPlan* tier3_plan_ = nullptr;
     tier3::Context tier3_context_;
     Task* tier3_task_ = nullptr;
-    std::optional<std::uint64_t> tier3_completion_;
     NativeCounts native_counts_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> native_deopts_;
     // Native code (src/jit): whether regions run it, the context it reads
@@ -23003,6 +23045,8 @@ private:
     std::unique_ptr<Shadow> shadow_;
 #ifndef NEURA_WASM_RUNTIME
     bool tier3_full_frames_ = true;
+    // By function, made when an entry first asks (tier3_dead_slot).
+    std::map<std::uint32_t, tier3::detail::FrameLiveness> tier3_liveness_;
 #ifdef NEURA_TEST_FRAME_HOOKS
     bool frame_replay_ = false;
     unsigned frame_replay_reports_ = 0;
@@ -23915,6 +23959,8 @@ std::string Execution::dump_tasks(TaskDumpFormat format) const { return state_->
 DebugPosition Execution::debug_position() const { return state_->debug_position(); }
 DebugSnapshot Execution::debug_snapshot() const { return state_->debug_snapshot(); }
 std::uint64_t Execution::debug_kernel_views_in_place() const { return state_->debug_kernel_views_in_place(); }
+std::uint64_t Execution::debug_direct_kernel_calls() const { return state_->debug_direct_kernel_calls(); }
+void Execution::debug_general_kernel_calls() { state_->debug_general_kernel_calls(); }
 void Execution::debug_fill_kernel_buffers(std::uint8_t fill, std::size_t bytes) {
     state_->debug_fill_kernel_buffers(fill, bytes);
 }

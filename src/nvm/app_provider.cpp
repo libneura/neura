@@ -254,15 +254,16 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
                 completion = denied();
                 return;
             }
-            const auto value = state->exchange->config(request.arguments.at(0).bytes);
-            // A configuration value can come from an environment variable.
-            if (value && !nvr::valid_utf8(*value)) {
+            auto& fields = put_elements(succeed(completion), 2);
+            put(fields[1], std::string_view{});
+            const bool found = state->exchange->config_into(request.arguments.at(0).bytes, fields[1].bytes);
+            // A value that is not UTF-8 (an environment variable) is an error, not a trap.
+            if (found && !nvr::valid_utf8(fields[1].bytes)) {
                 completion = fail(host_error::invalid_input);
                 return;
             }
-            auto& fields = put_elements(succeed(completion), 2);
-            put(fields[0], std::uint64_t{value.has_value()});
-            put(fields[1], value ? std::string_view(*value) : std::string_view{});
+            if (!found) fields[1].bytes.clear();
+            put(fields[0], std::uint64_t{found});
         });
 
     add(signature("neura.app.session", {uint32(), text(), text()}, text()), [state](const HostRequest& request) {

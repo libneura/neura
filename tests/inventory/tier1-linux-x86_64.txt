@@ -64,11 +64,16 @@ backend-tier2-portable-fallback
 backend-tier3
 backend-tier3-check
 backend-tier3-fast-paths
+backend-tier3-flag-facts
 backend-tier3-frame-recovery
+backend-tier3-frame-recovery-clean
 backend-tier3-guarded-preheader
 backend-tier3-nil-result
 backend-tier3-osr-preheader
 backend-tier3-preflight-backoff
+backend-tier3-return-frame-stack
+backend-tier3-return-frame-stack-words
+backend-tier3-sparse-verify
 backend-tier3-tasks
 backend-tier3-tasks-shadow
 backend-tier3-tasks-shadow-deadline

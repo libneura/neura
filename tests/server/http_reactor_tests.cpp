@@ -2,6 +2,7 @@
 // cases use one executor, so that a request that held up its loop would hold
 // up every other connection.
 #include "platform/blocking_hook.hpp"
+#include "platform/socket.hpp"
 #include "server/http_reactor.hpp"
 #include "server/request_stack.hpp"
 
@@ -12,6 +13,7 @@
 #include <csignal>
 #include <cstdio>
 #include <ctime>
+#include <fcntl.h>
 #include <fstream>
 #include <future>
 #include <iostream>
@@ -38,6 +40,8 @@ namespace {
 using namespace neura::server::http;
 using namespace std::chrono_literals;
 using neura::platform::before_blocking;
+using neura::platform::current_blocking_hook;
+using neura::platform::last_socket_error;
 using std::string;
 using std::string_view;
 
@@ -1288,7 +1292,12 @@ bool wait_for(int descriptor, short events, std::chrono::milliseconds time) {
     }
 }
 
-[[gnu::noinline]] std::thread::id this_thread() { return std::this_thread::get_id(); }
+// glibc declares pthread_self() constant, so Clang may use the answer of one
+// call for the next, also across a wait. The empty statement forbids it.
+[[gnu::noinline]] std::thread::id this_thread() {
+    __asm__ volatile("" ::: "memory");
+    return std::this_thread::get_id();
+}
 
 // Many requests wait, each for a descriptor or for another, while one thread
 // serves them and the rest.
@@ -1434,9 +1443,11 @@ void waits_for_several() {
     };
     Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
         std::string seen;
-        if (head.target == "/any") {
+        if (head.target == "/any" || head.target == "/fresh") {
+            // The hint that a descriptor is new is wrong from the second wait on, and may be from the first.
+            const bool fresh = head.target == "/fresh";
             std::vector<DescriptorWait> waits;
-            for (const auto& event : events) waits.push_back({event.get(), POLLIN});
+            for (const auto& event : events) waits.push_back({event.get(), POLLIN, fresh});
             const auto end = ConnectionClock::now() + 10s;
             while (seen.size() < events.size() && ConnectionClock::now() < end) {
                 check(any(waits, 10s) == Waited::Ready, "a wait for several descriptors timed out");
@@ -1467,6 +1478,8 @@ void waits_for_several() {
             const Event open;
             const std::array waits{DescriptorWait{open.get(), POLLIN}, DescriptorWait{1 << 20, POLLIN}};
             check(any(waits, 5s) == Waited::NotHere, "a wait for several with no descriptor");
+            const std::array fresh{DescriptorWait{open.get(), POLLIN, true}, DescriptorWait{1 << 20, POLLIN, true}};
+            check(any(fresh, 5s) == Waited::NotHere, "a wait for several new ones with no descriptor");
             open.add();
             check(wait_for(open.get(), POLLIN, 5s), "a descriptor whose wait had failed");
         } else if (head.target == "/thread") {
@@ -1477,16 +1490,18 @@ void waits_for_several() {
     });
     const Client client(server.port());
     const Client other(server.port());
-    client.send(get("/any") + get("/after"));
-    std::string expected = "/any";
-    for (const int next : {4, 0, 5, 1, 3, 2}) {
-        const auto before = woken.load();
-        events[static_cast<std::size_t>(next)].add();
-        server.wait_until([&](const auto&) { return woken > before; }, "an event did not end the wait");
-        other.ask("/other", "beside a wait for several");
-        expected += std::to_string(next);
+    for (const std::string target : {"/any", "/fresh"}) {
+        client.send(get(target) + get("/after"));
+        std::string expected = target;
+        for (const int next : {4, 0, 5, 1, 3, 2}) {
+            const auto before = woken.load();
+            events[static_cast<std::size_t>(next)].add();
+            server.wait_until([&](const auto&) { return woken > before; }, "an event did not end the wait");
+            other.ask("/other", "beside a wait for several");
+            expected += std::to_string(next);
+        }
+        client.expect(ok(expected) + ok("/after"), "a wait for several");
     }
-    client.expect(ok(expected) + ok("/after"), "a wait for several");
     check(server.stats().handed_over == 0, "a wait for several gave its loop away");
     for (int round = 0; round < 5; ++round) {
         for (const char* target : {"/late", "/stale", "/closed", "/other"}) client.ask(target, "waits for several");
@@ -1599,6 +1614,43 @@ void exceptions_across_waits() {
             for (int i = 0; i < 40; ++i) {
                 client.ask((i % 10 == c % 10 ? "/spin" : "/") + std::to_string(c) + "-" + std::to_string(i), "an exception across a wait");
             }
+        }));
+    }
+    for (auto& client : clients) client.get();
+    if (request_stacks) check(moved > 0, "no request changed its thread, so the case showed nothing");
+}
+
+// What belongs to a thread is asked for anew after a wait: errno and the
+// thread's hook, by the functions that a request's code uses for them. One
+// that kept the address of either would read another thread's.
+void thread_state_across_waits() {
+    std::atomic<int> requests{0};
+    std::atomic<int> moved{0};
+    Server server([&](const RequestHead& head, RequestBody&, ResponseWriter& writer, ConnectionClock::time_point) {
+        if (requests++ % 10 == 0) {
+            const auto end = ConnectionClock::now() + 5ms; // The monitor takes the loop.
+            while (ConnectionClock::now() < end) {}
+        }
+        const Event never;
+        auto* const hook = current_blocking_hook();
+        string wrong;
+        for (int i = 0; i < 4; ++i) {
+            const auto thread = this_thread();
+            (void)::close(-1);
+            if (last_socket_error().code != EBADF) wrong += " errno before a wait";
+            (void)wait_for(never.get(), POLLIN, 1ms);
+            const int none = ::open("/dev/null/none", O_RDONLY);
+            if (last_socket_error().code != ENOTDIR || none != -1) wrong += " errno after a wait";
+            if (current_blocking_hook() != hook) wrong += " hook after a wait";
+            if (this_thread() != thread) ++moved;
+        }
+        answer(writer, head.target + wrong);
+    }, 2);
+    std::vector<std::future<void>> clients;
+    for (int c = 0; c < 12; ++c) {
+        clients.push_back(std::async(std::launch::async, [&, c] {
+            const Client client(server.port());
+            for (int i = 0; i < 40; ++i) client.ask("/" + std::to_string(c) + "-" + std::to_string(i), "a thread's state across a wait");
         }));
     }
     for (auto& client : clients) client.get();
@@ -1813,6 +1865,7 @@ int main(int argc, char** argv) {
         {"waits for several", waits_for_several},
         {"late reports", late_reports},
         {"exceptions across waits", exceptions_across_waits},
+        {"thread state across waits", thread_state_across_waits},
         {"waits after blocking", waits_after_blocking},
         {"handing over between requests", handing_over_between_requests},
         {"ends during waits", ends_during_waits},

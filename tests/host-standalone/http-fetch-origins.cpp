@@ -1,10 +1,11 @@
 // The origin list of an http_client grant (docs/runtime/NVM.md, "HTTP client
-// origins"). The resolver and connect of this executable are wrapped: names
+// origins"). The resolver, socket and connect of this executable are wrapped: names
 // resolve to fixed answers, and the one simulated public address connects to
 // this process's loopback listener. No test reaches the public network.
 #include "nvm/http_fetch_provider.hpp"
 
 #include <arpa/inet.h>
+#include <net/if.h>
 #include <netdb.h>
 #include <poll.h>
 #include <unistd.h>
@@ -13,6 +14,7 @@
 #undef NDEBUG
 #endif
 #include <cassert>
+#include <cerrno>
 #include <cstring>
 #include <thread>
 
@@ -22,6 +24,8 @@ using namespace neura::nvm::provider;
 namespace {
 std::atomic<int> changing_answers{0};
 std::atomic<int> connects{0};
+// The last IPv6 address attempted. The attempt is refused here.
+sockaddr_in6 attempted_v6{};
 constexpr std::uint32_t public_address = 0x5db8d822; // 93.184.216.34
 }
 
@@ -30,9 +34,16 @@ extern "C" int __wrap_getaddrinfo(const char* host, const char* port, const addr
     if (hints && (hints->ai_flags & AI_NUMERICHOST) != 0) return __real_getaddrinfo(host, port, hints, output);
     const std::string_view name(host);
     const char* numeric = nullptr;
+    const char* second = nullptr; // Another answer after the first.
+    if (name == "public-private.test") numeric = "::ffff:93.184.216.34", second = "10.8.0.1";
+    if (name == "private-public.test") numeric = "10.8.0.1", second = "93.184.216.34";
     if (name == "public.test") numeric = "93.184.216.34";
     if (name == "local.test") numeric = "127.0.0.1";
     if (name == "mapped.test") numeric = "::ffff:127.0.0.1";
+    if (name == "mapped-public.test") numeric = "::ffff:93.184.216.34";
+    if (name == "mapped-private.test") numeric = "::ffff:10.8.0.1";
+    if (name == "compatible.test") numeric = "::127.0.0.1";
+    if (name == "zoned.test") numeric = "fe80::1%lo";
     if (name == "metadata.test") numeric = "169.254.169.254";
     if (name == "cgnat.test") numeric = "100.64.0.1";
     if (name == "unique-local.test") numeric = "fc00::1";
@@ -49,12 +60,29 @@ extern "C" int __wrap_getaddrinfo(const char* host, const char* port, const addr
     addrinfo numeric_hints{};
     if (hints) numeric_hints = *hints;
     numeric_hints.ai_flags |= AI_NUMERICHOST;
-    return __real_getaddrinfo(numeric, port, &numeric_hints, output);
+    const auto result = __real_getaddrinfo(numeric, port, &numeric_hints, output);
+    // freeaddrinfo() of glibc frees each entry of a list on its own.
+    if (result == 0 && second) return __real_getaddrinfo(second, port, &numeric_hints, &(*output)->ai_next);
+    return result;
+}
+
+// An IPv6 attempt ends in __wrap_connect, so any socket serves for it, also on a
+// machine without IPv6.
+extern "C" int __real_socket(int, int, int);
+extern "C" int __wrap_socket(int family, int type, int protocol) {
+    return __real_socket(family == AF_INET6 ? AF_INET : family, type, protocol);
 }
 
 extern "C" int __real_connect(int, const sockaddr*, socklen_t);
 extern "C" int __wrap_connect(int fd, const sockaddr* address, socklen_t length) {
-    // Only the public address and IPv4 loopback may ever be attempted.
+    if (address->sa_family == AF_INET6) {
+        assert(length == sizeof(sockaddr_in6));
+        attempted_v6 = *reinterpret_cast<const sockaddr_in6*>(address);
+        ++connects;
+        errno = ECONNREFUSED;
+        return -1;
+    }
+    // Of IPv4, only the public address and loopback may ever be attempted.
     assert(address->sa_family == AF_INET && length == sizeof(sockaddr_in));
     auto local = *reinterpret_cast<const sockaddr_in*>(address);
     const auto ip = ntohl(local.sin_addr.s_addr);
@@ -83,29 +111,36 @@ int main() {
     assert(::getsockname(listener, reinterpret_cast<sockaddr*>(&bind_address), &length) == 0);
     const auto port = std::to_string(ntohs(bind_address.sin_port));
     const auto origin = [&](std::string_view host) { return "http://" + std::string(host) + ":" + port; };
-    const auto fetch = [](const std::string& url, std::optional<std::vector<std::string>> origins,
-                          unsigned version = 2) {
-        Capabilities grant;
-        grant.http_client = true;
-        grant.http_client_origins = std::move(origins);
-        FunctionService::Handler call;
+    // One service of a run, which can serve many requests.
+    struct Service {
         StandardServices::Tables tables;
-        add_http_fetch_services(
-            [&](HostSignature signature, FunctionService::Handler invoke, FunctionService::Begin) {
-                if (signature.version == version) call = std::move(invoke);
-            },
-            tables, grant);
-        assert(call);
-        return call(HostRequest{0, 0,
-                                {
-                                    bytes_value("GET"),
-                                    bytes_value(url),
-                                    {},
-                                    bytes_value(""),
-                                    int64_value(2000000000),
-                                    scalar(0),
-                                }});
+        FunctionService::Handler call;
+
+        explicit Service(std::optional<std::vector<std::string>> origins, unsigned version = 2) {
+            Capabilities grant;
+            grant.http_client = true;
+            grant.http_client_origins = std::move(origins);
+            add_http_fetch_services(
+                [&](HostSignature signature, FunctionService::Handler invoke, FunctionService::Begin) {
+                    if (signature.version == version) call = std::move(invoke);
+                },
+                tables, grant);
+            assert(call);
+        }
+        HostCompletion fetch(const std::string& url) {
+            return call(HostRequest{0, 0,
+                                    {
+                                        bytes_value("GET"),
+                                        bytes_value(url),
+                                        {},
+                                        bytes_value(""),
+                                        int64_value(2000000000),
+                                        scalar(0),
+                                    }});
+        }
     };
+    const auto fetch = [](const std::string& url, std::optional<std::vector<std::string>> origins,
+                          unsigned version = 2) { return Service(std::move(origins), version).fetch(url); };
     // Serves one response per accepted connection, `count` connections.
     const auto serve = [&](std::vector<std::string> responses) {
         return std::jthread([listener, responses = std::move(responses)] {
@@ -192,6 +227,36 @@ int main() {
     }
     permit("127.0.0.1.", std::vector{origin("127.0.0.1")});
     permit("127.0.0.1", std::vector{origin("127.0.0.1.")});
+    // An origin that names no port has the one of its scheme.
+    {
+        const auto previous_connects = connects.load();
+        const auto done = fetch("http://127.0.0.1", std::vector{origin("127.0.0.1")});
+        assert(done.success && done.value.elements[0].bits == 0);
+        assert(done.value.elements[3].bytes == "http://127.0.0.1:80" && connects == previous_connects);
+    }
+    // Every request of a service is checked against that service's list, and
+    // two services of a process have a list each.
+    {
+        Service first(std::vector{origin("public.test"), origin("127.0.0.2")});
+        Service second(std::vector{origin("127.0.0.1")});
+        const auto allowed = [&](Service& service, const std::string& host) {
+            const auto server = serve({ok});
+            const auto done = service.fetch(origin(host));
+            assert(done.success && done.value.elements[0].bits == 200);
+        };
+        const auto refused = [&](Service& service, const std::string& host) {
+            const auto previous_connects = connects.load();
+            const auto done = service.fetch(origin(host));
+            assert(done.success && done.value.elements[0].bits == 0);
+            assert(done.value.elements[3].bytes == origin(host) && connects == previous_connects);
+        };
+        for (int round = 0; round < 3; ++round) {
+            allowed(first, "public.test");
+            refused(second, "public.test");
+            allowed(second, "127.0.0.1");
+            refused(first, "127.0.0.1");
+        }
+    }
     // `localhost` is a name: its loopback addresses need numeric origins.
     deny("localhost", {origin("localhost")});
     // No list keeps the unscoped grant; an empty list allows nothing.
@@ -202,6 +267,38 @@ int main() {
     deny("public.test", {origin("other.test")});
     // IPv4-mapped loopback is loopback.
     deny("mapped.test", {origin("mapped.test")});
+    // An IPv6 candidate that the rule allows is attempted as it was resolved,
+    // its zone included.
+    const auto attempts = [&](const std::string& host, std::vector<std::string> allowed, const char* address,
+                              unsigned scope = 0) {
+        const auto previous_connects = connects.load();
+        attempted_v6 = {};
+        const auto done = fetch(origin(host), std::move(allowed));
+        assert(!done.success && done.value.bits == host_error::connection_refused);
+        in6_addr expected{};
+        assert(::inet_pton(AF_INET6, address, &expected) == 1);
+        assert(connects == previous_connects + 1 && std::memcmp(&attempted_v6.sin6_addr, &expected, 16) == 0);
+        assert(attempted_v6.sin6_scope_id == scope && attempted_v6.sin6_port == bind_address.sin_port);
+    };
+    // The IPv4 address and its mapped form are one address to the rule,
+    // whichever of them is listed, asked for or answered.
+    attempts("mapped.test", {origin("mapped.test"), origin("127.0.0.1")}, "::ffff:127.0.0.1");
+    attempts("mapped.test", {origin("mapped.test"), origin("[::ffff:127.0.0.1]")}, "::ffff:127.0.0.1");
+    attempts("mapped-public.test", {origin("mapped-public.test")}, "::ffff:93.184.216.34");
+    permit("local.test", std::vector{origin("local.test"), origin("[::ffff:127.0.0.1]")});
+    attempts("[::ffff:127.0.0.1]", {origin("[::ffff:127.0.0.1]")}, "::ffff:127.0.0.1");
+    deny("mapped.test", {origin("mapped.test"), origin("127.0.0.2")});
+    deny("mapped-private.test", {origin("mapped-private.test"), origin("127.0.0.1")});
+    // An IPv4-compatible address is not the IPv4 address in its last bytes.
+    deny("compatible.test", {origin("compatible.test"), origin("127.0.0.1")});
+    // A zone index takes no part in the rule.
+    deny("zoned.test", {origin("zoned.test")});
+    deny("zoned.test", {origin("zoned.test"), origin("[fe80::2]"), origin("127.0.0.1")});
+    attempts("zoned.test", {origin("zoned.test"), origin("[fe80::1]")}, "fe80::1", ::if_nametoindex("lo"));
+    // Of several answers each is checked by itself: an allowed one before it does
+    // not let a private one through, and a refused one does not stop the next.
+    attempts("public-private.test", {origin("public-private.test")}, "::ffff:93.184.216.34");
+    permit("private-public.test", std::vector{origin("private-public.test")});
     // Every non-global range named by the rule, metadata addresses included.
     for (const auto* host : {"metadata.test", "cgnat.test", "unique-local.test", "link-local.test",
                              "unspecified.test", "private.test"})

@@ -662,11 +662,7 @@
             auto frame = frames_.back();
             const auto& entry = entered.entries[entry_index];
             bool refuse = entered.uses_float && !lift::float_environment_is_default();
-            for (const auto slot : entry.reads) refuse = refuse || !frame.initialized[slot];
-            for (const auto& [slot, width] : entered.narrow_slots) {
-                if (refuse) break;
-                refuse = frame.initialized[slot] && (frame.slots[slot] >> width) != 0;
-            }
+            refuse = refuse || !tier2::entry_reads_hold(entered, entry, frame.slots, frame.initialized);
             if (refuse) {
                 ++region_counts_.refused;
                 return {0, true};

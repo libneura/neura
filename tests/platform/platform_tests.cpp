@@ -47,7 +47,11 @@
 #include <csignal>
 #include <fcntl.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/syscall.h>
+#endif
 #endif
 
 namespace fs = std::filesystem;
@@ -690,6 +694,41 @@ PLATFORM_TEST(process, self) {
     check(path.filename().string().starts_with("neura_platform_tests"), "file name");
     check_equal(path.extension().string(), std::string(platform::executable_suffix()), "suffix");
     check(platform::current_process_id() != 0, "pid");
+}
+
+// The remembered identifier is a fork child's own there, also in the child of
+// a clone() without libc and in a child's child.
+PLATFORM_TEST(process, a_fork_child_does_not_remember_its_parents_identifier) {
+    const auto own = platform::current_process_id();
+    check_equal(platform::remembered_process_id(), own, "the first call");
+    check_equal(platform::remembered_process_id(), own, "a later call");
+#ifndef _WIN32
+    // Exits with the number of the check that failed.
+    const auto in_child = [&](int depth, const auto& self) -> int {
+        const auto id = platform::current_process_id();
+        if (id == own) return 1;
+        if (platform::remembered_process_id() != id) return 2;
+        if (platform::remembered_process_id() != id) return 3;
+        if (depth == 0) return 0;
+        const auto child = ::fork();
+        if (child == 0) ::_exit(self(depth - 1, self));
+        int status = 0;
+        if (::waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status) != 0) return 4;
+        return platform::remembered_process_id() == id ? 0 : 5;
+    };
+    const auto ended_well = [&](pid_t child, const std::string& how) {
+        if (child == 0) ::_exit(in_child(1, in_child));
+        check(child > 0, how + ": a child");
+        int status = 0;
+        check_equal(::waitpid(child, &status, 0), child, how + ": its end");
+        check_equal(WIFEXITED(status) ? WEXITSTATUS(status) : -1, 0, how + ": its checks");
+        check_equal(platform::remembered_process_id(), own, how + ": the parent's identifier stays");
+    };
+    ended_well(::fork(), "fork");
+#ifdef __linux__
+    ended_well(static_cast<pid_t>(::syscall(SYS_clone, SIGCHLD, nullptr, nullptr, nullptr, nullptr)), "clone");
+#endif
+#endif
 }
 
 // ---------------------------------------------------------------------------

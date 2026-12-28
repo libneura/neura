@@ -19,6 +19,16 @@
 // does not exist yet, the first zygote-forked worker to reach _exit, its
 // answer sent, makes the file and stops itself (SIGSTOP) instead of exiting.
 // The preload reaches workers only under --allow-env.
+//
+// test_stopped_startup_worker: with NEURA_HOST_SLOW_EXIT set, a process that
+// leaves through exit() stays that many milliseconds more, its static objects
+// destroyed and its other threads still running.
+//
+// test_failed_start_while_spawner_goes_to_sleep: with NEURA_HOST_SLOW_WAIT set,
+// a thread that has found its condition false goes to sleep on it that many
+// milliseconds later. It holds the mutex until then, so only a notifier that
+// changes the condition without the mutex can come in between. The main
+// thread's wait for a child to exit takes a quarter of that time longer.
 #include <atomic>
 #include <cerrno>
 #include <cstdlib>
@@ -27,7 +37,9 @@
 #include <stdexcept>
 
 #include <csignal>
+#include <dlfcn.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -112,4 +124,26 @@ extern "C" void _exit(int status) {
     }
     syscall(SYS_exit_group, status);
     __builtin_unreachable();
+}
+
+namespace {
+unsigned long slow_wait() {
+    static const char* const text = std::getenv("NEURA_HOST_SLOW_WAIT");
+    return text ? std::strtoul(text, nullptr, 10) * 1000 : 0;
+}
+} // namespace
+
+extern "C" pid_t waitpid(pid_t child, int* status, int options) {
+    if (slow_wait() != 0 && main_thread()) ::usleep(static_cast<useconds_t>(slow_wait() / 4));
+    return static_cast<pid_t>(syscall(SYS_wait4, child, status, options, nullptr));
+}
+
+extern "C" int pthread_cond_wait(pthread_cond_t* condition, pthread_mutex_t* mutex) {
+    static const auto wait = reinterpret_cast<int (*)(pthread_cond_t*, pthread_mutex_t*)>(::dlsym(RTLD_NEXT, "pthread_cond_wait"));
+    if (slow_wait() != 0) ::usleep(static_cast<useconds_t>(slow_wait()));
+    return wait(condition, mutex);
+}
+
+__attribute__((destructor)) static void slow_exit() {
+    if (const char* text = std::getenv("NEURA_HOST_SLOW_EXIT")) ::usleep(static_cast<useconds_t>(std::strtoul(text, nullptr, 10) * 1000));
 }

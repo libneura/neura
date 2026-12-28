@@ -24,6 +24,7 @@
 #include <functional>
 #include <memory>
 #include <set>
+#include <utility>
 
 namespace neura::testing {
 namespace {
@@ -193,6 +194,8 @@ public:
         in.state = state;
         if (op == t3::Op::Helper || op == t3::Op::Call) {
             in.type = {t3::Type::Int, static_cast<std::uint8_t>(width_)};
+        }
+        if (op == t3::Op::Helper || op == t3::Op::Call || op == t3::Op::Append) {
             in.aux = static_cast<std::uint32_t>(f.exits.size());
             exit_storage_.emplace_back();
             f.exits.push_back(&exit_storage_.back());
@@ -1198,13 +1201,16 @@ const char* effect_name(t3::Op op) {
     case t3::Op::AllocObject: return "an inline allocation";
     case t3::Op::Append: return "an inline append";
     case t3::Op::FastOp: return "a fast op";
+    case t3::Op::TextRun: return "a run";
     case t3::Op::Helper: return "a helper";
     case t3::Op::Call: return "a call";
     default: return "a state call";
     }
 }
 
-bool keeps_entries(t3::Op op) { return op == t3::Op::AllocObject || op == t3::Op::Append || op == t3::Op::FastOp; }
+bool keeps_entries(t3::Op op) {
+    return op == t3::Op::AllocObject || op == t3::Op::Append || op == t3::Op::FastOp || op == t3::Op::TextRun;
+}
 
 NEURA_TEST(tier3, a_field_store_reuses_only_the_initialized_bits_of_the_same_live_entry) {
     for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
@@ -2113,6 +2119,11 @@ void check_heap_bound(bool affine, bool bounded, bool checked_loop, IndexPlaceme
         data.type = {t3::Type::Ptr, 0};
         data.operands[0] = entry;
         const auto pointer = ir.add(loop.pre, data);
+        t3::Inst storage;
+        storage.op = t3::Op::LoadStorage;
+        storage.type = {t3::Type::Int, 8};
+        storage.operands[0] = entry;
+        const auto element_width = ir.add(loop.pre, storage);
         preheader.push_back(jump);
 
         auto index = loop.i;
@@ -2146,7 +2157,7 @@ void check_heap_bound(bool affine, bool bounded, bool checked_loop, IndexPlaceme
         access.type = {t3::Type::Int, 32};
         access.operands[0] = pointer;
         access.operands[1] = index;
-        access.operands[2] = ir.konst(loop.body, 4);
+        access.operands[2] = element_width;
         access.imm = 4;
         access.guard = check_id;
         access_id = ir.add(loop.body, access);
@@ -2282,6 +2293,11 @@ NEURA_TEST(tier3, the_range_pass_keeps_a_bounds_check_that_another_index_names) 
             check_equal(ir.f.insts[stray].guard, check_id, label + ": the other access still names the check");
         } else {
             ir.expect_valid(label + ": after the pass");
+            // The proof is about that length, until no pass moves a read.
+            check_equal(ir.f.insts[own].guard, length, label + ": the access names the length of its proof");
+            d3::forget_lengths(ir.f);
+            check_equal(ir.f.insts[own].guard, t3::none, label + ": and then no longer");
+            ir.expect_valid(label + ": without the name");
         }
     }
 }
@@ -2436,6 +2452,228 @@ NEURA_TEST(tier3, an_op_that_may_change_a_length_separates_a_bounds_check_from_i
         });
         check_equal(separated, where != 0, label + ": whether V10 reports the access as separated from its check");
         if (where == 0) ir.expect_valid(label);
+    }
+}
+
+// V16 (docs/design/MemorySafety031.md, gap 31): the data pointer, the storage
+// width and the bound of an element access are reads of one state of its
+// entry. Each of the three read before an append and used after it is
+// rejected, in the block and across blocks, and so is a width that no read of
+// the entry shows. A length from before the append that is no bound is a value
+// like any other.
+NEURA_TEST(tier3, an_element_access_uses_one_state_of_its_entry) {
+    enum class Plant {
+        None, OldLength, OldPointer, OldWidth, OldLengthAsValue, OldProvenLength, OtherWidth, PhiWidth,
+        ConstantWidth, GuardedWidth, GuardedOldWidth, GuardedOtherConstant, DeclaredEight, ConstantOne, ConstantOneOfText,
+        ProvenLength, OtherProvenLength,
+        EightOfFour, LateGuard, OtherGuard, LateKind, OldLengthInGuard, LengthInGuard, OldDivided, Divided
+    };
+    struct Case {
+        Plant plant;
+        const char* label;
+        const char* rule;    // nullptr: valid
+        const char* message;
+    };
+    const std::vector<Case> cases{
+        {Plant::None, "every read after the append", nullptr, ""},
+        {Plant::OldLength, "an old length as the bound", "V16:", "compares with the length"},
+        {Plant::OldPointer, "an old data pointer", "V16:", "uses the data pointer"},
+        {Plant::OldWidth, "an old storage width", "V16:", "which may change it"},
+        {Plant::OldLengthAsValue, "an old length as a value", nullptr, ""},
+        {Plant::OldProvenLength, "a proof about an old length", "V10:", "may change the entry's length"},
+        {Plant::OtherWidth, "the storage width of another entry", "V16:", "of another entry"},
+        {Plant::PhiWidth, "a storage width through a phi", "V16:", "not read from an entry"},
+        {Plant::ConstantWidth, "a constant width without its guard", "V16:", "no guard shows"},
+        {Plant::GuardedWidth, "a constant width with its guard", nullptr, ""},
+        {Plant::GuardedOldWidth, "a constant width whose guard read the old one", "V16:", "no guard shows"},
+        {Plant::GuardedOtherConstant, "a constant width whose guard has another constant", "V16:", "no guard shows"},
+        {Plant::DeclaredEight, "eight bytes declared", nullptr, ""},
+        {Plant::ConstantOne, "one byte in a list", "V16:", "no guard shows"},
+        {Plant::ConstantOneOfText, "one byte in a text", nullptr, ""},
+        {Plant::ProvenLength, "a proof about the length after the append", nullptr, ""},
+        {Plant::OtherProvenLength, "a proof about the length of another entry", "V10:", "of another entry"},
+        {Plant::EightOfFour, "eight bytes where four are declared", "V16:", "no guard shows"},
+        {Plant::LateGuard, "a constant width whose guard comes after the access", "V16:", "no guard shows"},
+        {Plant::OtherGuard, "a constant width whose guard read another entry", "V16:", "no guard shows"},
+        {Plant::LateKind, "one byte in a text known only after the access", "V16:", "no guard shows"},
+        {Plant::LengthInGuard, "a guard that compares the length after the append", nullptr, ""},
+        {Plant::OldLengthInGuard, "a guard that compares an old length", "V16:", "compares with the length"},
+        {Plant::Divided, "the number of aggregates after the append", nullptr, ""},
+        {Plant::OldDivided, "an old number of aggregates", "V16:", "compares with the length"},
+    };
+    for (const bool across : {false, true}) {
+        for (const auto& [plant, name, rule, message] : cases) {
+            const std::string label = std::string(name) + (across ? ", across blocks" : "");
+            Ir ir(2, 64);
+            const auto head = ir.block(1);
+            const auto entry = ir.entry(1, head);
+            const auto state = ir.state(1, entry.counter);
+            t3::TypeTest list;
+            list.kind = static_cast<std::uint8_t>(nvm::EntryKind::List);
+            ir.f.type_tests.push_back(list);
+            const auto lookup = [&](std::uint32_t handle) {
+                t3::Inst in;
+                in.op = t3::Op::Lookup;
+                in.type = {t3::Type::Ptr, 0};
+                in.operands[0] = handle;
+                in.flags = t3::Checked;
+                in.state = state;
+                const auto id = ir.add(head, in);
+                t3::Inst kind;
+                kind.op = t3::Op::CheckKind;
+                kind.operands[0] = id;
+                kind.flags = t3::Checked;
+                kind.state = state;
+                ir.add(head, kind);
+                return id;
+            };
+            const auto found = lookup(entry.slot[0]);
+            const auto other = lookup(entry.slot[1]);
+            const auto read = [&](std::uint32_t block, t3::Op op, t3::ValueType type, std::uint32_t of) {
+                t3::Inst in;
+                in.op = op;
+                in.type = type;
+                in.operands[0] = of;
+                return ir.add(block, in);
+            };
+            const t3::ValueType word{t3::Type::Int, 64};
+            const t3::ValueType byte{t3::Type::Int, 8};
+            const t3::ValueType pointer{t3::Type::Ptr, 0};
+            const auto old_length = read(head, t3::Op::LoadLength, word, found);
+            const auto old_data = read(head, t3::Op::LoadData, pointer, found);
+            const auto old_width = read(head, t3::Op::LoadStorage, byte, found);
+            auto at = head;
+            if (across) {
+                at = ir.block(2);
+                ir.jump(head, at);
+            }
+            auto& append = ir.f.insts[ir.effect(at, t3::Op::Append, across ? ir.state(2, entry.counter) : state, entry.counter)];
+            append.operands[1] = found;
+            append.operands[2] = entry.slot[1];
+            append.imm = 4;
+            const auto after = ir.block(3);
+            ir.jump(at, after);
+            const auto after_state = ir.state(3, entry.counter);
+            const auto length = read(after, t3::Op::LoadLength, word, found);
+            const auto data = read(after, t3::Op::LoadData, pointer, found);
+            auto width = read(after, t3::Op::LoadStorage, byte, found);
+            const auto guard_width = [&](std::uint32_t of, std::uint64_t compared) {
+                const auto constant = ir.konst(after, compared, 8);
+                t3::Inst guard;
+                guard.op = t3::Op::Guard;
+                guard.operands[0] = ir.lift(after, Opcode::Equal, false, of, constant, false, t3::none, 8);
+                guard.flags = t3::Checked;
+                guard.state = after_state;
+                ir.add(after, guard);
+                return ir.konst(after, 4, 8);
+            };
+            switch (plant) {
+            case Plant::OldWidth: width = old_width; break;
+            case Plant::OtherWidth: width = read(after, t3::Op::LoadStorage, byte, other); break;
+            case Plant::PhiWidth: {
+                width = ir.phi(after, 8, 1);
+                ir.set_phi(width, 0, old_width);
+                auto& insts = ir.f.blocks[after].insts;
+                insts.pop_back();
+                insts.insert(insts.begin(), width);
+                break;
+            }
+            case Plant::ConstantWidth: width = ir.konst(after, 4, 8); break;
+            case Plant::GuardedWidth: width = guard_width(width, 4); break;
+            case Plant::GuardedOldWidth: width = guard_width(old_width, 4); break;
+            case Plant::GuardedOtherConstant: width = guard_width(width, 8); break;
+            case Plant::EightOfFour:
+            case Plant::Divided:
+            case Plant::OldDivided:
+            case Plant::DeclaredEight: width = ir.konst(after, 8, 8); break;
+            case Plant::OtherGuard: width = guard_width(read(after, t3::Op::LoadStorage, byte, other), 4); break;
+            case Plant::LateGuard: width = ir.konst(after, 4, 8); break;
+            case Plant::LateKind: width = ir.konst(after, 1, 8); break;
+            case Plant::ConstantOneOfText: ir.f.type_tests.front().kind = static_cast<std::uint8_t>(nvm::EntryKind::Text); [[fallthrough]];
+            case Plant::ConstantOne: width = ir.konst(after, 1, 8); break;
+            default: break;
+            }
+            auto index = entry.slot[1];
+            if (plant == Plant::OldLengthAsValue) index = old_length;
+            t3::Inst access;
+            access.op = t3::Op::LoadElement;
+            if (plant == Plant::OldProvenLength || plant == Plant::ProvenLength || plant == Plant::OtherProvenLength) {
+                access.flags = t3::BoundsProven;
+                access.guard = plant == Plant::ProvenLength      ? length
+                               : plant == Plant::OldProvenLength ? old_length
+                                                                 : read(after, t3::Op::LoadLength, word, other);
+            } else if (plant == Plant::LengthInGuard || plant == Plant::OldLengthInGuard) {
+                t3::Inst guard;
+                guard.op = t3::Op::Guard;
+                guard.operands[0] = ir.lift(after, Opcode::Less, false, index, plant == Plant::LengthInGuard ? length : old_length);
+                guard.flags = t3::Checked;
+                guard.state = after_state;
+                access.guard = ir.add(after, guard);
+            } else {
+                auto bound = plant == Plant::OldLength || plant == Plant::OldDivided ? old_length : length;
+                if (plant == Plant::Divided || plant == Plant::OldDivided) {
+                    bound = ir.lift(after, Opcode::Divide, false, bound, ir.konst(after, 2));
+                }
+                t3::Inst bounds;
+                bounds.op = t3::Op::CheckIndex;
+                bounds.operands[0] = index;
+                bounds.operands[1] = bound;
+                bounds.flags = t3::Checked;
+                bounds.state = after_state;
+                access.guard = ir.add(after, bounds);
+            }
+            const bool divided = plant == Plant::Divided || plant == Plant::OldDivided;
+            access.imm = plant == Plant::DeclaredEight || divided                                   ? 8
+                         : plant == Plant::LateKind || plant == Plant::ConstantOne || plant == Plant::ConstantOneOfText ? 1
+                                                                                                  : 4;
+            access.type = {t3::Type::Int, static_cast<std::uint8_t>(access.imm * 8)};
+            access.operands[0] = plant == Plant::OldPointer ? old_data : data;
+            access.operands[1] = index;
+            access.operands[2] = width;
+            if (divided) {
+                access.aux = 0;
+                access.operands[1] = ir.lift(after, Opcode::Multiply, false, index, ir.konst(after, 2));
+            }
+            ir.add(after, access);
+            if (plant == Plant::LateGuard) guard_width(read(after, t3::Op::LoadStorage, byte, found), 4);
+            if (plant == Plant::LateKind) {
+                t3::TypeTest text;
+                text.kind = static_cast<std::uint8_t>(nvm::EntryKind::Text);
+                ir.f.type_tests.push_back(text);
+                t3::Inst kind;
+                kind.op = t3::Op::CheckKind;
+                kind.operands[0] = found;
+                kind.imm = ir.f.type_tests.size() - 1;
+                kind.flags = t3::Checked;
+                kind.state = after_state;
+                ir.add(after, kind);
+            }
+            ir.deopt(after, entry.counter, after_state);
+            ir.finish();
+            if (!rule) {
+                ir.expect_valid(label);
+                // An access without an operand is V2's: this rule goes on.
+                for (unsigned operand = 0; plant == Plant::None && operand < 3; ++operand) {
+                    auto& missing = ir.f.insts[ir.f.blocks[after].insts.end()[-2]];
+                    check(missing.op == t3::Op::LoadElement, label + ": the access is the last op");
+                    const auto kept = std::exchange(missing.operands[operand], t3::none);
+                    check(std::ranges::any_of(ir.violations(), [](const auto& v) { return v.starts_with("V2:"); }),
+                          label + ": V2 reports an access without operand " + std::to_string(operand));
+                    missing.operands[operand] = kept;
+                }
+                continue;
+            }
+            const auto violations = ir.violations();
+            check(std::ranges::any_of(violations, [&](const auto& v) {
+                      return v.starts_with(rule) && v.find(message) != std::string::npos;
+                  }),
+                  label + ": " + rule + " reports it" + (violations.empty() ? "" : ", not only " + violations.front()));
+            // Only V6 knows an old pointer as well.
+            check(std::ranges::all_of(violations, [&](const auto& v) {
+                      return v.starts_with(rule) || (plant == Plant::OldPointer && v.starts_with("V6:"));
+                  }),
+                  label + ": no other rule reports it: " + violations.front());
+        }
     }
 }
 
@@ -2818,12 +3056,105 @@ NEURA_TEST(tier3, a_check_is_not_hoisted_past_a_state_call_that_writes_a_helper_
     }
 }
 
+// Loop inversion copies a loop's head. A storage width read there and used in
+// the body stays one read, not a phi of two (rule V16), also for an access
+// whose bounds were proved and that names no check.
+NEURA_TEST(tier3, loop_inversion_keeps_a_storage_width_of_the_head_one_read) {
+    for (const bool proven : {false, true}) {
+        const std::string label = proven ? "a proven access" : "an access with its check";
+        LoopOptions options;
+        options.start_at_zero = true;
+        options.middle_entry = false;
+        auto l = counted_loop(options, [&](Loop& loop) {
+            auto& ir = loop.ir;
+            const auto test = list_test(ir);
+            auto jump = ir.f.blocks[loop.pre].insts.back();
+            ir.f.blocks[loop.pre].insts.pop_back();
+            const auto state = ir.f.insts[ir.f.blocks[loop.pre].insts.front()].state;
+            const auto entry = lookup_of(ir, loop.pre, loop.first.slot[0], state);
+            kind_check_of(ir, loop.pre, entry, test, state);
+            const auto length = entry_read(ir, loop.pre, t3::Op::LoadLength, {t3::Type::Int, 64}, entry);
+            const auto data = entry_read(ir, loop.pre, t3::Op::LoadData, {t3::Type::Ptr, 0}, entry);
+            ir.f.blocks[loop.pre].insts.push_back(jump);
+            auto& head = ir.f.blocks[loop.head].insts;
+            jump = head.back();
+            head.pop_back();
+            const auto storage = entry_read(ir, loop.head, t3::Op::LoadStorage, {t3::Type::Int, 8}, entry);
+            ir.f.blocks[loop.head].insts.push_back(jump);
+            t3::Inst access;
+            access.op = t3::Op::LoadElement;
+            access.type = {t3::Type::Int, 32};
+            access.operands[0] = data;
+            access.operands[1] = loop.i;
+            access.operands[2] = storage;
+            access.imm = 4;
+            if (proven) {
+                access.flags = t3::BoundsProven;
+            } else {
+                t3::Inst bounds;
+                bounds.op = t3::Op::CheckIndex;
+                bounds.operands[0] = loop.i;
+                bounds.operands[1] = length;
+                bounds.flags = t3::Checked;
+                bounds.state = loop.body_state;
+                access.guard = ir.add(loop.body, bounds);
+            }
+            ir.add(loop.body, access);
+            increment(loop, 32);
+        });
+        auto& ir = l->ir;
+        ir.expect_valid(label + ": before");
+        d3::invert_loops(ir.f, ir.counts);
+        ir.expect_valid(label + ": after");
+    }
+}
+
+// The storage width of an entry is guarded before a loop, and a constant in
+// it, only where nothing in the loop may change it: a run appends.
+NEURA_TEST(tier3, a_storage_width_is_guarded_only_before_a_loop_that_does_not_change_the_list) {
+    for (const auto op : {t3::Op::Budget, t3::Op::Append, t3::Op::TextRun, t3::Op::Widen}) {
+        const std::string what = op == t3::Op::Budget ? "nothing" : op == t3::Op::Widen ? "a widening store" : effect_name(op);
+        std::uint32_t access_id = 0, storage = 0;
+        LoopOptions options;
+        options.bound = false;
+        auto l = counted_loop(options, [&](Loop& loop) {
+            auto& ir = loop.ir;
+            auto& before = ir.f.blocks[loop.pre].insts;
+            const auto jump = before.back();
+            before.pop_back();
+            const auto entry = lookup_of(ir, loop.pre, loop.first.slot[1], ir.f.insts[before.front()].state);
+            const auto data = entry_read(ir, loop.pre, t3::Op::LoadData, {t3::Type::Ptr, 0}, entry);
+            storage = entry_read(ir, loop.pre, t3::Op::LoadStorage, {t3::Type::Int, 8}, entry);
+            ir.f.blocks[loop.pre].insts.push_back(jump);
+            t3::Inst access;
+            access.op = t3::Op::LoadElement;
+            access.type = {t3::Type::Int, 32};
+            access.operands[0] = data;
+            access.operands[1] = loop.i;
+            access.operands[2] = storage;
+            access.imm = 4;
+            access.flags = t3::BoundsProven;
+            access_id = ir.add(loop.body, access);
+            if (op != t3::Op::Budget) ir.effect(loop.body, op, loop.body_state, loop.c);
+            const auto later = ir.block(7);
+            ir.jump(loop.body, later);
+            const auto one = ir.konst(later, 1);
+            loop.next = ir.lift(later, Opcode::AddWrapping, false, loop.i, one);
+            loop.latch = later;
+        });
+        auto& ir = l->ir;
+        check_equal(d3::guard_storage_widths(ir.f, ir.counts), op == t3::Op::Budget, what + ": whether the width is guarded");
+        check_equal(ir.f.insts[access_id].operands[2] == storage, op != t3::Op::Budget, what + ": whether the access keeps the read");
+    }
+}
+
 // The lookup and the kind check of a handle the loop does not change leave a
 // loop whose only safepoints are inline allocations, appends and fast ops;
 // the entry's length stays, and so does everything when the loop holds a
 // helper, a call or a state call.
 NEURA_TEST(tier3, a_lookup_and_its_kind_check_leave_a_loop_whose_safepoints_free_no_entry) {
-    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
+    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::TextRun, t3::Op::Helper, t3::Op::Call,
+                          t3::Op::StateCall}) {
         const std::string what = effect_name(op);
         std::uint32_t entry = 0, kind = 0, length = 0;
         LoopOptions options;
@@ -4060,6 +4391,7 @@ NEURA_TEST(tier3, a_branch_on_two_tests_becomes_two_branches) {
         check_equal(ir.block_of(test), t3::none, "nothing joins the two tests");
         const auto next = ir.block_of(y);
         check(next != head && ir.block_of(only_y) == next, "the second test is in the new block, with what only it reads");
+        check_equal(ir.f.blocks[next].origin_block, ir.f.blocks[head].origin_block, "which is of the same image block");
         check(ir.block_of(both) == head && ir.block_of(counter) == head, "a value with another reader and the steps stay");
         const auto& first = ir.f.blocks[head];
         const auto& second = ir.f.blocks[next];
@@ -4207,7 +4539,7 @@ NEURA_TEST(tier3, a_test_of_the_other_kind_or_with_another_reader_or_a_check_sta
         check(ir.block_of(inner) != t3::none, "the && is still computed");
         check_equal(ir.f.insts[ir.f.blocks[ir.block_of(inner)].insts.back()].operands[0], inner, "and branched on as one");
     }
-    for (const int kind : {0, 1, 2}) {
+    for (const int kind : {0, 1, 2, 3}) {
         Ir ir(2);
         const auto head = ir.block(1);
         const auto yes = ir.block(2);
@@ -4219,8 +4551,9 @@ NEURA_TEST(tier3, a_test_of_the_other_kind_or_with_another_reader_or_a_check_sta
         const auto y = ir.lift(head, Opcode::Equal, true, left, entry.slot[1]);
         const auto test = ir.lift(head, Opcode::Or, false, x, y);
         ir.branch(head, test, yes, no);
-        // 0: the joined test has another reader; 1: one of its parts has; 2: the part reads a checked sum.
-        const auto named = kind == 0 ? test : y;
+        // 0: the joined test has another reader; 1: one of its parts has; 2: the part reads a checked sum;
+        // 3: a comparison names a part as its proof.
+        const auto named = kind == 0 ? test : kind == 1 ? y : entry.slot[0];
         const auto wide = kind == 2 ? t3::none : ir.lift(yes, Opcode::Not, false, named, t3::none);
         if (wide != t3::none) ir.branch(yes, wide, no, no);
         else ir.jump(yes, no);
@@ -4228,6 +4561,11 @@ NEURA_TEST(tier3, a_test_of_the_other_kind_or_with_another_reader_or_a_check_sta
         ir.finish();
         const std::string label = "kind " + std::to_string(kind);
         ir.expect_valid(label + " before");
+        if (kind == 3) {
+            ir.f.insts[wide].guard = y;
+            check(!d3::split_tests(ir.f, ir.counts), label + ": a proof stays before what names it");
+            continue;
+        }
         check_equal(d3::split_tests(ir.f, ir.counts), kind == 2, label + ": split only where nothing else reads it");
         ir.finish();
         ir.expect_valid(label + " after");
@@ -4361,10 +4699,13 @@ NEURA_TEST(tier3, programs_whose_paths_decide_later_branches_match_tier_0_at_eve
         check(total[name] > 0, std::string("the passes did `") + name + "`");
     }
     for (const auto after : {1U, 7U}) {
-        for (const auto* mode : {"both", "either", "order", "digits", "ends", "ranges", "fail"}) {
+        for (const auto* mode : {"both", "either", "order", "digits", "ends", "ranges", "range-steps", "fail"}) {
             nvm::TierCache cache(image, native_options(after, true));
             const auto label = std::string(mode) + " after " + std::to_string(after);
             compare_with_tier_0(image, cache, label, {mode, "9"});
+            // "ranges" has every value. The limits are for "range-steps", which
+            // goes through the same code in fewer rounds.
+            if (std::string_view(mode) == "ranges") continue;
             const auto steps = run_captured(image, limits_at(0), std::nullopt, {mode, "9"}).result.steps;
             for (const auto limit : limit_points(steps)) {
                 compare_with_tier_0(image, cache, label + " with " + std::to_string(limit) + " steps", {mode, "9"},

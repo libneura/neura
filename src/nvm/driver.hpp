@@ -115,6 +115,7 @@ private:
         std::optional<HostCompletion> answer;
         bool cancellable = false;
         bool cancelled = false;
+        int loop_descriptor = -1; // The last one that wait_on_event_loop() waited for.
         std::uint64_t reactor_generation = 0; // 0 when no stepped watch is attached.
         // The no-spin guard of wake_at: attempts in a row that a wake-up alone
         // caused and that did not finish, and the real (steady) time before
@@ -140,6 +141,8 @@ private:
     IoBackend backend_;
     std::map<std::uint64_t, Entry> entries_;
     std::vector<BackgroundWork*> background_;
+    struct SourceCheck;
+    std::unique_ptr<SourceCheck> source_check_;
     // The real time before which service() runs only work whose wake-up has come.
     std::chrono::steady_clock::time_point service_floor_{};
 #ifdef __linux__

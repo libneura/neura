@@ -91,6 +91,11 @@ std::vector<std::uint8_t> single_definitions(const Function& f) {
             for_each_operand(f, in, [&](std::uint32_t v) {
                 if (f.insts[v].type.type == Type::Ptr && places.block[v] != b) marked[v] = 1;
             });
+            // The storage width of an access (V16), which names no check once its bounds are proved.
+            if (in.op == Op::LoadElement || in.op == Op::StoreElement) {
+                const auto width = in.operands[2];
+                if (f.insts[width].op == Op::LoadStorage && places.block[width] != b) marked[width] = 1;
+            }
             if (in.guard == none) continue;
             if (places.block[in.guard] != b) marked[in.guard] = 1;
             values.assign(std::begin(in.operands), std::end(in.operands));

@@ -9,6 +9,7 @@
 #include "graph_test_support.hpp"
 
 #include "backend/converter.hpp"
+#include "decompiler/assembly.hpp"
 #include "nvm/heap.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
@@ -455,6 +456,49 @@ NEURA_TEST(tier3, a_callers_program_formed_again_while_its_callee_runs_still_tak
     }
 }
 
+NEURA_TEST(tier3, a_slot_with_its_entry_value_again_after_a_write_to_the_frame_is_restored) {
+    // A state leaves out a slot that has its entry value only while the frame
+    // still holds that value. These functions change their first parameter,
+    // take a step that may write the frame, and change it back. The frames
+    // where a run is stopped are tier 0's at the step where native code, or
+    // the interpreter of its IR, ended.
+    const auto image = build_program({backend_dir(environment) / "tier3" / "restored-slots.nra"});
+    const std::vector<std::string> functions{"appended", "written", "gathered", "removed"};
+    for (std::size_t step = 0; step < functions.size(); ++step) {
+        const auto& name = functions[step];
+        Pair pair(image);
+        const Arguments arguments{std::to_string(step), "30"};
+        const auto whole = pair.compare(name, arguments).result;
+        check(whole.completed, name + " completes");
+        const auto stopped_at = [&](std::uint64_t steps, std::uint64_t cells) {
+            for (auto* cache : {&pair.native, &pair.interpreted}) {
+                auto limits = limits_at(2, cache);
+                auto reference_limits = limits_at(0);
+                if (cells != 0) limits.max_heap_cells = reference_limits.max_heap_cells = cells;
+                Watched stopped;
+                Watched reference;
+                stopped.stop(image, limits, arguments, steps);
+                reference.stop(image, reference_limits, arguments, stopped.steps);
+                const auto at = name + (cache == &pair.native ? ", native," : ", interpreted,") + " stopped at step " +
+                                std::to_string(stopped.steps) + " with heap-cell limit " + std::to_string(cells);
+                check_equal(stopped.error, reference.error, at);
+                check_equal(stopped.steps, reference.steps, at + ": steps");
+                check_same_frames(stopped.frames, reference.frames, at);
+            }
+        };
+        for (std::uint64_t steps = 1; steps <= whole.steps; ++steps) stopped_at(steps, 0);
+        // An append writes the frame only when it goes to the runtime, as it
+        // does when a collection is due: the heap limits make that every
+        // append in turn.
+        if (name != "appended") continue;
+        const auto before = pair.counts().slow_appends;
+        for (std::uint64_t cells = 1; cells <= whole.peak_heap_cells + 2; ++cells) {
+            for (std::uint64_t part = 1; part < 8; ++part) stopped_at(whole.steps * part / 8, cells);
+        }
+        if (goes_on()) check(pair.counts().slow_appends > before, name + ": slow paths ran");
+    }
+}
+
 NEURA_TEST(tier3, native_code_that_goes_on_ends_where_a_limit_does) {
     const auto image = returns_image(environment);
     struct Case {
@@ -543,23 +587,24 @@ NEURA_TEST(tier3, native_code_is_made_for_an_entry_that_runs_often) {
 NEURA_TEST(tier3, native_code_that_goes_on_keeps_the_interval_between_clock_reads) {
     // The deadline passes while the program's first request is answered. The
     // run stops at the next clock read, at most an interval after the one
-    // before the request, and at the same step as at tier 0.
+    // before the request, and at the same step as at tier 0. The request's
+    // clock stands still until then, however long the code before takes to make.
     const auto image = returns_image(environment);
-    const auto now = [] {
-        return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    };
     nvm::TierCache cache(image, options_for(Tier3::Native));
     for (int i = 0; i < 3; ++i) run_captured(image, limits_at(2, &cache), std::nullopt, {"mutual", "400", "3"});
     const std::atomic<bool> cancelled{false};
     const auto stopped_after = [&](std::uint8_t tier, const Arguments& arguments) {
         auto limits = limits_at(tier, tier == 0 ? nullptr : &cache);
         limits.request_cancelled = &cancelled;
-        limits.request_deadline = now() + 300'000'000;
+        std::int64_t time = 0;
+        const std::function<std::int64_t()> clock = [&] { return time; };
+        limits.request_deadline = 1;
+        limits.request_clock = &clock;
         nvm::Execution execution(image, arguments, limits);
         const auto event = execution.advance();
         check(event.kind == nvm::Event::Kind::HostRequest, "the program's first request");
         const auto requested = execution.steps();
-        while (now() <= limits.request_deadline) {}
+        time = limits.request_deadline;
         execution.complete(nvm::HostCompletion::ok());
         std::string error;
         try {
@@ -828,6 +873,117 @@ NEURA_TEST(tier3, native_code_that_goes_on_agrees_with_the_shadow_oracle) {
             Pair::same(run_captured(image, limits, std::nullopt, arguments), reference, named(arguments) + " under the oracle");
         }
         check(reports.empty(), "the oracle saw no difference" + (reports.empty() ? "" : ": " + reports.front()));
+    }
+}
+
+// The last return of main ends the run in native code, with main's status, as
+// it ends at tier 0: without a scheduler and beside one, where the end of
+// main's own task is the run's.
+NEURA_TEST(tier3, a_run_ends_in_native_code) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "run-end.nra"});
+    const auto tasks = build_program({backend_dir(environment) / "tier3" / "run-end-tasks.nra"});
+    for (const auto* each : {&image, &tasks}) {
+        for (const auto& arguments : std::vector<Arguments>{{"3"}, {"4"}}) {
+            Pair pair(*each);
+            const auto label = named(arguments) + (each == &tasks ? ", with tasks" : "");
+            for (int i = 0; i < 3; ++i) pair.compare(label, arguments);
+            const auto before = pair.counts();
+            const auto whole = pair.compare(label, arguments).result;
+            check_equal(whole.status, arguments.front() == "3" ? 1 : 0, label + " status");
+            if (goes_on()) check_equal(pair.counts().finished - before.finished, std::uint64_t{1}, label + ": runs finished in native code");
+            // A limit of the run's own count is the last one it does not reach.
+            for (const auto steps : {whole.steps - 1, whole.steps, whole.steps + 1}) {
+                pair.compare(label + " with " + std::to_string(steps) + " steps", arguments,
+                             [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+            }
+            pair.compare(label + " profiled", arguments, [](nvm::RunLimits& limits) { limits.profile = true; });
+            nvm::TierCache cache(*each, options_for(Tier3::Native));
+            for (int i = 0; i < 3; ++i) {
+                nvm::TierShadowHooks hooks;
+                std::string report;
+                hooks.report = [&](const std::string& text) { report += text; };
+                hooks.every_heap = true;
+                auto limits = limits_at(2, &cache);
+                limits.tier_shadow = &hooks;
+                const auto reference = run_captured(*each, limits_at(0), std::nullopt, arguments);
+                Pair::same(run_captured(*each, limits, std::nullopt, arguments), reference, label + " beside a shadow");
+                check(report.empty(), label + ": no difference: " + report);
+            }
+        }
+    }
+}
+
+// A run beside a scheduler that has one frame from its start to its end: that
+// frame is the most it holds. With its scope still open, the return is tier
+// 1's, which refuses it.
+NEURA_TEST(tier3, the_only_frame_of_a_run_ends_in_native_code) {
+    const auto image_with = [](const std::string& last) {
+        return nvr::load(nvr::encode(decompiler::assemble("nvr 1.14 profile 1\nentry 0\n\n"
+            "type 0 text\ntype 1 array 0\ntype 2 signed 32\ntype 3 unsigned 64\n"
+            "constant 0 type 2 bytes 07000000\ntransferable-layouts [ ]\n\ngraph 0 inputs 0 outputs [ ]\n\n"
+            "function 0 parameters 1 result 2 frame [ 1 3 3 3 ]\n"
+            "  block 0 graph 0 selector 0 inputs [ ]\n"
+            "    exit scheduler scope-enter target 0 arguments [ ] result 1 resume 1 assign [ ]\n"
+            "  block 1 graph 0 selector 0 inputs [ ]\n    exit " + last + "\n"
+            "  block 2 graph 0 selector 0 inputs [ ]\n    exit return arguments [ constant:2:0 ] assign [ ]\n")));
+    };
+    const auto closed = image_with("scheduler scope-exit target 0 arguments [ ] result - resume 2 assign [ ]");
+    const auto open = image_with("continue resume 2 assign [ ]");
+    Pair ends(closed), refused(open);
+    for (int i = 0; i < 4; ++i) {
+        const auto before = ends.counts();
+        const auto whole = ends.compare("one frame", {}).result;
+        check(whole.completed && whole.status == 7, "the run completes");
+        check(whole.peak_heap_cells > 0, "the frame is counted");
+        if (i == 3 && goes_on()) check_equal(ends.counts().finished - before.finished, std::uint64_t{1}, "runs finished in native code");
+        const auto trap = refused.compare("with the scope open", {}).result.trap;
+        check(trap.detail.starts_with("return leaves an open scope"), "the return traps: " + trap.detail);
+    }
+}
+
+// The last return comes in the middle of native code, after blocks it has
+// counted and a call that wrote the count to the run: every step is counted
+// once. The third function only gives the run a scheduler.
+NEURA_TEST(tier3, the_steps_before_the_last_return_are_counted_once) {
+    const auto image_with = [](const std::string& third) {
+        const std::string block = " graph 0 selector 0 inputs [ ]\n    exit ";
+        return nvr::load(nvr::encode(decompiler::assemble("nvr 1.14 profile 1\nentry 0\n\n"
+            "type 0 text\ntype 1 array 0\ntype 2 signed 32\ntype 3 unsigned 64\n"
+            "constant 0 type 2 bytes 07000000\ntransferable-layouts [ ]\n\ngraph 0 inputs 0 outputs [ ]\n\n"
+            "function 0 parameters 1 result 2 frame [ 1 3 2 ]\n"
+            "  block 0" + block + "continue resume 1 assign [ ]\n"
+            "  block 1" + block + "continue resume 2 assign [ ]\n"
+            "  block 2" + block + "continue resume 3 assign [ ]\n"
+            "  block 3" + block + "call target 1 arguments [ ] result 2 resume 4 assign [ ]\n"
+            "  block 4" + block + "continue resume 5 assign [ ]\n"
+            "  block 5" + block + "return arguments [ constant:2:0 ] assign [ ]\n\n"
+            "function 1 parameters 0 result 2 frame [ ]\n"
+            "  block 0" + block + "continue resume 1 assign [ ]\n"
+            "  block 1" + block + "return arguments [ constant:2:0 ] assign [ ]\n" + (third.empty() ? "" : "\n"
+            "function 2 parameters 0 result 2 frame [ 3 ]\n"
+            "  block 0" + block + third + "\n"
+            "  block 1" + block + "scheduler scope-exit target 0 arguments [ ] result - resume 2 assign [ ]\n"
+            "  block 2" + block + "return arguments [ constant:2:0 ] assign [ ]\n"))));
+    };
+    for (const std::string third : {"", "scheduler scope-enter target 0 arguments [ ] result 0 resume 1 assign [ ]"}) {
+        const auto image = image_with(third);
+        Pair pair(image);
+        const std::string label = third.empty() ? "without a scheduler" : "beside a scheduler";
+        for (int i = 0; i < 4; ++i) {
+            const auto before = pair.counts();
+            const auto whole = pair.compare(label, {}).result;
+            check(whole.completed && whole.status == 7, label + ": the run completes");
+            check_equal(whole.steps, std::uint64_t{8}, label + ": steps");
+            if (i == 3 && goes_on()) {
+                check_equal(pair.counts().finished - before.finished, std::uint64_t{1}, label + ": runs finished in native code");
+                check_equal(pair.counts().entered - before.entered, std::uint64_t{1}, label + ": entries");
+                check(pair.counts().steps - before.steps >= 4, label + ": the callee and the blocks after it are native");
+            }
+        }
+        for (const std::uint64_t steps : {7, 8, 9}) {
+            pair.compare(label + " with " + std::to_string(steps) + " steps", {},
+                         [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
     }
 }
 

@@ -281,7 +281,7 @@ NEURA_TEST(tier3, a_base_field_through_a_reference_to_an_entry_of_more_than_64_f
 // 0 back inline from the widened storage, and returns element 1. Function 0
 // calls it nine times (the later calls run its native program) and returns
 // the last result.
-nvr::Image widening_image(bool array) {
+nvr::Image widening_image(bool array, bool read_first = false) {
     using Kind = nvr::TypeKind;
     using nvr::ValueKind;
     nvr::Image image;
@@ -324,6 +324,11 @@ nvr::Image widening_image(bool array) {
                                   nvr::absent, 2)),
                    block_of(state(nvr::StateOp::ReadElement, {list, {ValueKind::Constant, 8, 3}}, 1, 3)),
                    block_of(state(nvr::StateOp::ReadElement, {list, {ValueKind::Constant, 8, 5}}, 2, 4)), block_of(done)};
+    if (read_first) {
+        // One more read, of the storage before the store widens it.
+        work.blocks.push_back(block_of(state(nvr::StateOp::ReadElement, {list, {ValueKind::Constant, 8, 5}}, 2, 1)));
+        work.blocks[0].exits[0].resume = 5;
+    }
     const auto call = [](std::uint32_t result, std::uint32_t resume) {
         nvr::Exit exit;
         exit.kind = nvr::ExitKind::Call;
@@ -384,10 +389,52 @@ void a_value_wider_than_a_narrow_collection_widens_it_and_the_widened_storage_is
             auto other = *ir;
             other.insts[widen].operands[1] = other.insts[widen].operands[2];
             check(v10(other), label + ": V10 rejects a widening store of another index than its check's");
+            // V16 (gap 31): a read after the store that uses the storage
+            // width from before it.
+            auto stale = *ir;
+            for (auto& block : stale.blocks) {
+                const auto place = std::find(block.insts.begin(), block.insts.end(), widen);
+                if (place == block.insts.end()) continue;
+                const auto access = static_cast<std::uint32_t>(
+                    std::find_if(stale.insts.begin(), stale.insts.end(), [](const t3::Inst& in) { return in.op == t3::Op::LoadElement; }) -
+                    stale.insts.begin());
+                auto width = stale.insts[stale.insts[access].operands[2]];
+                check(width.op == t3::Op::LoadStorage, label + ": the read after the store reads the storage width");
+                width.origin_block = block.origin_block;
+                const auto old = static_cast<std::uint32_t>(stale.insts.size());
+                stale.insts.push_back(width);
+                stale.insts[access].operands[2] = old;
+                block.insts.insert(place, old);
+                break;
+            }
+            const auto violations = t3::verify(image, stale);
+            check(std::any_of(violations.begin(), violations.end(), [](const std::string& v) { return v.rfind("V16:", 0) == 0; }),
+                  label + ": V16 rejects a read with the storage width from before the widening store");
         }
         check_equal(examined, std::size_t{1}, label + ": function 1 has a native program");
         check(cache.statistics().native.entered > 0, label + ": native code ran");
     }
+}
+
+// The storage width read before the store is not the one after it (rule V16;
+// docs/design/MemorySafety031.md, gap 31).
+NEURA_TEST(tier3, a_read_before_a_widening_store_leaves_the_reads_after_it_their_own_storage_width) {
+    in_each_mode([&] {
+        for (const bool array : {false, true}) {
+            const auto image = widening_image(array, true);
+            const auto label = std::string(array ? "array" : "list") + ", read before the store";
+            nvm::TierCache cache(image, heap_options());
+            const auto reference = same_as_tier_0(image, cache, label, {});
+            check_equal(reference.result.status, 300, label + ": the widened element reads back at tier 0");
+            std::size_t widening = 0;
+            for (const auto* ir : native_functions(image, cache)) {
+                widening += count_ops(*ir, t3::Op::Widen);
+                const auto violations = t3::verify(image, *ir);
+                check(violations.empty(), label + ": the IR verifies" + (violations.empty() ? "" : ": " + violations.front()));
+            }
+            check(widening > 0, label + ": a native program has the widening store");
+        }
+    });
 }
 
 NEURA_TEST(tier3, a_value_wider_than_a_narrow_collection_widens_it_and_the_widened_storage_is_read_inline) {
@@ -469,6 +516,34 @@ void a_loop_that_removes_from_the_list_it_indexes_keeps_its_checks(const Environ
 
 NEURA_TEST(tier3, a_loop_that_removes_from_the_list_it_indexes_keeps_its_checks) {
     in_each_mode([&] { a_loop_that_removes_from_the_list_it_indexes_keeps_its_checks(environment); });
+}
+
+// A length read before an append is right as a value and as the index of the
+// appended element, and wrong as the list's length (rule V16; gap 31): each
+// case matches tier 0, with native programs that verify.
+void a_list_read_before_and_after_a_change_matches_tier_0(const Environment& environment) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "list-state.nra"});
+    for (const std::string kind : {"lengths", "appended", "removed", "head-reads", "bytes"}) {
+        nvm::TierCache cache(image, heap_options());
+        const auto reference = same_as_tier_0(image, cache, kind, {kind, "3000"});
+        if (kind == "removed") {
+            check(!reference.result.completed && reference.result.trap.kind == nvm::TrapKind::IndexOutOfBounds,
+                  kind + ": the last turn traps at tier 0");
+        } else {
+            check(reference.result.completed, kind + ": runs to the end at tier 0");
+        }
+        if (kind == "lengths") check_equal(reference.output, std::string("lengths 206873\n"), kind + ": the sum");
+        same_as_tier_0(image, cache, kind + " again", {kind, "3000"});
+        for (const auto* ir : native_functions(image, cache)) {
+            const auto violations = t3::verify(image, *ir);
+            check(violations.empty(), kind + ": the IR verifies" + (violations.empty() ? "" : ": " + violations.front()));
+        }
+        check(cache.statistics().native.entered > 0, kind + ": native code ran");
+    }
+}
+
+NEURA_TEST(tier3, a_list_read_before_and_after_a_change_matches_tier_0) {
+    in_each_mode([&] { a_list_read_before_and_after_a_change_matches_tier_0(environment); });
 }
 
 // --- Fast paths: the heap the reference leaves, word for word (A-3) -----------------------
@@ -2022,12 +2097,46 @@ NEURA_TEST(tier3, an_append_to_an_alias_rechecks_the_source_length_and_version) 
         check_equal(distinct.output, std::string("3840\n"), "copied into growing lists");
         std::size_t guards = 0;
         std::size_t folded = 0;
+        bool checked_length = false;
         for (const auto* ir : native_functions(image, cache)) {
             for (const auto& [name, count] : ir->pass_counts) {
                 if (name == "licm.list_disjoint") guards += count;
                 if (name == "fold.same") folded += count;
             }
+            if (!ir->pass_counts.contains("licm.list_disjoint")) continue;
+            check(t3::verify(image, *ir).empty(), "the guarded append preserves the source length");
+            const auto rejects_length = [&](const t3::Function& broken) {
+                const auto errors = t3::verify(image, broken);
+                return std::ranges::any_of(errors, [](const auto& e) {
+                    return (e.starts_with("V10:") || e.starts_with("V16:")) && e.find("may change") != std::string::npos;
+                });
+            };
+            for (const auto& block : ir->blocks) {
+                if (!block.preheader) continue;
+                for (const auto id : block.insts) {
+                    const auto& guard = ir->insts[id];
+                    if (guard.op != t3::Op::Guard) continue;
+                    const auto& test = ir->insts[guard.operands[0]];
+                    if (test.op != t3::Op::Lift || test.lifted.op != lift::Opcode::NotEqual || test.lifted.width != 64)
+                        continue;
+                    auto broken = *ir;
+                    broken.insts[guard.operands[0]].lifted.op = lift::Opcode::Equal;
+                    if (!rejects_length(broken)) continue; // Some iterators retain no checked access.
+                    checked_length = true;
+                    broken = *ir;
+                    for (auto& b : broken.blocks) std::erase(b.insts, id);
+                    check(rejects_length(broken), "without the guard the append may invalidate the bound");
+                    broken = *ir;
+                    for (const auto& in : broken.insts) {
+                        if (in.op != t3::Op::Append || !in.count) continue;
+                        auto& handle = broken.extras[in.extra];
+                        handle = handle == test.operands[0] ? test.operands[1] : test.operands[0];
+                    }
+                    check(rejects_length(broken), "the append helper must use the same destination as the lookup");
+                }
+            }
         }
+        check(checked_length, "an element access depends on the list identity guard");
         check(guards >= 2, "both list loops guard distinct handles");
         check(folded > 0, "the iterator sees the same version on every turn of the guarded loop");
         const auto extended = same_as_tier_0(image, cache, "growing source", {"extend"});

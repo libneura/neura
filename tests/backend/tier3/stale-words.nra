@@ -1,0 +1,104 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// Locals that are dead before the first call of a frame native code pushed: the
+// frame keeps the words `wide` left there, too wide for an int32 slot or a NaN
+// of another form in a float64 slot. The loop behind the calls must enter
+// native code all the same.
+let StaleWords = module:program.Entry (
+    // Leaves large words on the stack.
+    let wide = func(n: int64, depth: int32) -> int64 {
+        let a = n * 1000003 + 4611686018427387;
+        let b = a * 3 + 1;
+        let c = b * 5 + 2;
+        let d = c * 7 + 3;
+        let e = d ^ a;
+        let f = e + b;
+        let g = f ^ c;
+        let h = g + d;
+        let k = h ^ e;
+        let m = k + f;
+        if (depth > 0) {
+            m = m ^ wide(n + 1, depth - 1);
+        }
+        return (a ^ b ^ c ^ d ^ e ^ f ^ g ^ h ^ k ^ m) % 1000003;
+    };
+
+    // Deeper than native calls nest, so that a caller goes on by an entry.
+    let descend = func(n: int32) -> int32 {
+        if (n <= 0) {
+            return 1;
+        }
+        return (descend(n - 1) * 3 + n) % 4099;
+    };
+
+    let whole = func(x: int32, deep: int32, rounds: int32) -> int32 {
+        let first = 1;
+        let second = 2;
+        let third = 3;
+        if (x < 0) {
+            return whole(x + 1, deep, rounds) + whole(x + 2, deep, 1);
+        }
+        if (x % 2 == 0) {
+            first = x % 7;
+            second = first + 3;
+            third = 5;
+        }
+        let depth = deep + first % 2 + second % 3 + third % 2;
+        if (depth % 2 == 0) {
+            depth = depth + 3;
+        }
+        let total = descend(depth);
+        total = (total + descend(deep)) % 9001;
+        total = (total * 3 + descend(deep)) % 9001;
+        for (let i = 0; i < rounds; i++) {
+            total = (total * 7 + i) % 100003;
+        }
+        return total;
+    };
+
+    let floating = func(x: int32, deep: int32, rounds: int32) -> int32 {
+        let first: float64 = 1.5;
+        let second: float64 = 2.5;
+        let third: float64 = 3.5;
+        if (x < 0) {
+            return floating(x + 1, deep, rounds) + floating(x + 2, deep, 1);
+        }
+        if (x % 2 == 0) {
+            first = (x % 7) as float64;
+            second = first + 3.0;
+            third = 5.0;
+        }
+        let depth = deep + ((first + second * third) as int32) % 5;
+        if (depth % 2 == 0) {
+            depth = depth + 3;
+        }
+        let total = descend(depth);
+        total = (total + descend(deep)) % 9001;
+        total = (total * 3 + descend(deep)) % 9001;
+        for (let i = 0; i < rounds; i++) {
+            total = (total * 7 + i) % 100003;
+        }
+        return total;
+    };
+
+    let after_large = func(i: int32, deep: int32, rounds: int32) -> int32 {
+        last noise = wide(i as int64, 6);
+        return (whole(i, deep, rounds) + (noise % 5) as int32) % 100003;
+    };
+
+    let after_negative = func(i: int32, deep: int32, rounds: int32) -> int32 {
+        last noise = wide(0 - i as int64 - 4616300000, 6);
+        return (floating(i, deep, rounds) + (noise % 5) as int32) % 100003;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let total = 0;
+        for (let i = 0; i < 60; i++) {
+            total = (total + after_large(i, 300, 20)) % 100003;
+            total = (total + after_negative(i, 300, 20)) % 100003;
+        }
+        console.println("{}", total);
+        return program.ExitCode.Ok;
+    };
+);

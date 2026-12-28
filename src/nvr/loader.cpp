@@ -31,26 +31,27 @@ std::string_view describe(LoadError::Kind kind) {
 }
 
 bool valid_utf8(std::string_view bytes) {
-    // Cover short strings with two in-bounds words, which may overlap.
-    // A non-ASCII byte anywhere still needs the full Unicode checks.
-    const auto ascii = [&]<typename Word>(Word high) {
-        Word first, last;
-        std::memcpy(&first, bytes.data(), sizeof(Word));
-        std::memcpy(&last, bytes.data() + (bytes.size() - sizeof(Word)), sizeof(Word));
-        return ((first | last) & high) == 0;
-    };
-    if (bytes.size() < 8) {
-        if (bytes.size() >= 4) {
-            if (ascii(std::uint32_t{0x80808080})) return true;
-        } else if (bytes.size() >= 2) {
-            if (ascii(std::uint16_t{0x8080})) return true;
-        } else {
-            return bytes.empty() || static_cast<unsigned char>(bytes.front()) < 0x80;
-        }
-    } else if (bytes.size() <= 16 && ascii(std::uint64_t{0x8080808080808080ULL})) {
-        return true;
-    }
     std::size_t i = 0;
+    // Most texts are ASCII, and ASCII is valid: whole words up to the first one
+    // with a high bit, then the last bytes as a word that overlaps the one
+    // before. The loop below goes on at the word with the high bit.
+    const auto ascii = [&]<typename Word>(std::size_t at, Word high) {
+        Word word;
+        std::memcpy(&word, bytes.data() + at, sizeof word);
+        return (word & high) == 0;
+    };
+    constexpr std::uint64_t high = 0x8080808080808080ULL;
+    if (bytes.size() >= sizeof high) {
+        const auto last = bytes.size() - sizeof high;
+        while (i < last && ascii(i, high)) i += sizeof high;
+        if (i >= last && ascii(last, high)) return true;
+    } else if (bytes.size() >= sizeof(std::uint32_t)) {
+        constexpr std::uint32_t half = 0x80808080U;
+        if (ascii(0, half) && ascii(bytes.size() - sizeof half, half)) return true;
+    } else if (bytes.size() >= sizeof(std::uint16_t)) {
+        constexpr std::uint16_t pair = 0x8080U;
+        if (ascii(0, pair) && ascii(bytes.size() - sizeof pair, pair)) return true;
+    }
     while (i < bytes.size()) {
         const auto lead = static_cast<unsigned char>(bytes[i]);
         if (lead < 0x80) {

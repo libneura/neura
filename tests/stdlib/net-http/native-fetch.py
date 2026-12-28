@@ -218,6 +218,8 @@ class Peer:
             connection.sendall(redirect(b"302 Found", self.target))
         elif self.case == "redirect-loop":
             connection.sendall(b"HTTP/1.1 302 Found\r\nLocation: /loop\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        elif self.case == "redirect-cycle":
+            connection.sendall(redirect(b"302 Found", b"/two" if path == b"/one" else b"/one"))
         elif self.case in {"duplicate-location", "redirect-duplicate-location"}:
             status = b"200 OK" if self.case == "duplicate-location" else b"302 Found"
             connection.sendall(b"HTTP/1.1 " + status + b"\r\nLocation: /one\r\nLocation: /two\r\n"
@@ -431,6 +433,11 @@ def redirect_cases(invoke, api, cert, key):
             expect(invoke(api, f"http://127.0.0.1:{peer.port}/0"), expected, f"{api}-{case}")
         if peer.paths != [f"/{hop}".encode() for hop in range(11)]:
             raise AssertionError(f"{case}: unexpected redirect path sequence: {peer.paths!r}")
+    # A loop is found at the first address asked for again, not by the hop limit.
+    with Peer("redirect-cycle") as peer:
+        expect(invoke(api, f"http://127.0.0.1:{peer.port}/one", "get"), "Custom:http.OutcomeUnknown", f"{api}-redirect-cycle")
+        if peer.paths != [b"/one", b"/two"]:
+            raise AssertionError(f"redirect-cycle: unexpected redirect path sequence: {peer.paths!r}")
     with Peer("redirect-307") as peer:
         expect(invoke(api, f"http://127.0.0.1:{peer.port}/fixed", "post"), "Ok:200:ping", f"{api}-307-same-origin")
     with Peer("redirected-headers") as destination:

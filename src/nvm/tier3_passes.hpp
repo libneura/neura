@@ -176,6 +176,9 @@ bool simplify(Function& f, Counts& counts);
 bool copy_phis(Function& f, Counts& counts);
 // Value numbering over pure ops and identical checks.
 bool number_values(Function& f, Counts& counts, bool has_soft_cells = true);
+// An access whose bounds check the range pass removed names no length any
+// more: the name is for the passes that move reads (verifier rule V16).
+void forget_lengths(Function& f);
 // Pure values nothing reads.
 bool remove_dead(Function& f, Counts& counts);
 // Clears RefWrite barriers on StoreFields to freshly allocated objects with no intervening safepoint.

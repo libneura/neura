@@ -1,4 +1,5 @@
 #include "client_socket.hpp"
+#include "platform/self.hpp"
 #include "platform/socket.hpp"
 #include "util/detached_thread.hpp"
 #include <algorithm>
@@ -31,13 +32,6 @@ std::uint32_t error_code(int error) {
 }
 
 namespace {
-std::uint64_t process_id() {
-#ifdef _WIN32
-    return ::GetCurrentProcessId();
-#else
-    return static_cast<std::uint64_t>(::getpid());
-#endif
-}
 // Cancellations end a wait themselves. This is for a system on which a
 // connection that is still being opened cannot be shut down.
 constexpr int cancellation_interval = 50;
@@ -49,13 +43,13 @@ constexpr int family_unsupported = EAFNOSUPPORT;
 #endif
 } // namespace
 
-Cancellation::Cancellation() : owner_(process_id()) {}
+Cancellation::Cancellation() : owner_(platform::remembered_process_id()) {}
 
 void Cancellation::request() {
     requested_.store(true);
     // A fork child has none of its parent's waits. It would end the parent's,
     // whose socket it shares, or find the mutex locked for good.
-    if (owner_ != process_id()) return;
+    if (owner_ != platform::remembered_process_id()) return;
     std::lock_guard lock(mutex_);
     if (wake_) wake_();
 }
@@ -338,14 +332,13 @@ void Candidates::resolved(const addrinfo* addresses) { next_ = addresses; }
 Candidates::Step Candidates::attempt() {
     const auto* entry = std::exchange(next_, next_->ai_next);
     if (allowed_address_) {
-        char numeric[INET6_ADDRSTRLEN];
         const void* address = nullptr;
         if (entry->ai_family == AF_INET && entry->ai_addrlen >= sizeof(sockaddr_in)) {
             address = &reinterpret_cast<const sockaddr_in*>(entry->ai_addr)->sin_addr;
         } else if (entry->ai_family == AF_INET6 && entry->ai_addrlen >= sizeof(sockaddr_in6)) {
             address = &reinterpret_cast<const sockaddr_in6*>(entry->ai_addr)->sin6_addr;
         }
-        if (!address || !::inet_ntop(entry->ai_family, address, numeric, sizeof numeric) || !allowed_address_(numeric)) {
+        if (!address || !allowed_address_(entry->ai_family, static_cast<const unsigned char*>(address))) {
             rejected_address_ = true;
             return Step::Failed;
         }

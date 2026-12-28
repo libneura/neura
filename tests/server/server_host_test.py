@@ -67,6 +67,8 @@ class Host:
         self.executable = Path(args.host).name
         self.ports = {}
         self.ready = False
+        if expect_ready is None:
+            return  # The caller waits with a limit; reading a hanging host's output has none.
         deadline = time.time() + 30
         while time.time() < deadline:
             line = self.process.stdout.readline()
@@ -268,6 +270,31 @@ def request(port, method, path, body=None, headers=None, timeout=30):
     data = response.read()
     connection.close()
     return response.status, dict((k.lower(), v) for k, v in response.getheaders()), data
+
+
+def wait_until_at_rest(pid, seconds=10):
+    """Linux: waits until no thread of the process runs: every one sleeps, at five looks in a row.
+
+    What a server still does behind an answer, such as taking down the request and its connection, is work that
+    does not wait for anything. On a loaded machine a thread that waits for a processor counts as running (R), so
+    this returns late there and not early. A thread in an uninterruptible wait (D) or a stopped one is not at rest
+    either. A process that does not come to rest in time is a failure, and the test goes on: check() records and
+    does not raise, so a loop must end by itself."""
+    deadline = time.monotonic() + seconds
+    looks = 0
+    while looks < 5:
+        if time.monotonic() > deadline:
+            check(False, f"process {pid} still runs after {seconds} s")
+            return
+        time.sleep(0.02)
+        looks += 1
+        for task in Path(f"/proc/{pid}/task").glob("*/stat"):
+            try:
+                state = task.read_text().rsplit(")", 1)[1].split()[0]
+            except OSError:
+                continue  # The thread has ended.
+            if state != "S":
+                looks = 0
 
 
 def raw(port, data, timeout=10):
@@ -763,27 +790,19 @@ def test_out_of_descriptors(args, image):
         while not process.stdout.readline().strip().endswith("ready"):
             pass
 
-        # Serve one request and wait until its connection thread has ended,
-        # so that serving and closing a connection have run once while
-        # descriptors are free. A host built with UndefinedBehaviorSanitizer
-        # checks an object's dynamic type the first time it meets the type,
-        # and the check opens a pipe: out of descriptors, the pipe fails and
-        # the sanitizer reports a valid object as an error and stops the host.
-        # The thread count is read from /proc, which only Linux has, and only
-        # Linux has a sanitizer build of the host.
-        def threads():
-            try:
-                status = Path(f"/proc/{process.pid}/status").read_text()
-            except OSError:
-                return None
-            return int(status.split("Threads:", 1)[1].split()[0])
-
-        idle = threads()
+        # Serve one request and wait until the host is at rest, so that serving
+        # and closing a connection have run once, to their end, while
+        # descriptors are free: the answer goes out before the run that made it
+        # is taken down, and the socket closes before its connection object
+        # does. A host built with UndefinedBehaviorSanitizer checks an object's
+        # dynamic type the first time it meets the type, and the check opens a
+        # pipe: out of descriptors, the pipe fails and the sanitizer reports a
+        # valid object as an error and stops the host. Only Linux has a
+        # sanitizer build of the host.
         status, _, _ = request(port, "GET", "/hello")
         check(status == 200, f"before the descriptors ran out: {status}")
-        deadline = time.monotonic() + 10
-        while idle is not None and threads() > idle and time.monotonic() < deadline:
-            time.sleep(0.05)
+        if LINUX:
+            wait_until_at_rest(process.pid)
         held = []
         for _ in range(120):
             try:
@@ -1696,6 +1715,56 @@ def test_startup_check(args, image):
     host.stop()
 
 
+def test_stopped_startup_worker(args, image):
+    # The startup check's worker answers and then does not exit: the preload
+    # stops it there. It is killed when its grace period (5 s) ends, and the
+    # start has failed. A client that began a /readyz request meanwhile and
+    # ends it once the host's parts are gone is still answered; the preload
+    # keeps the process for that long. The host sleeps through the grace period:
+    # a wait that spins would use about as much processor time as it is long.
+    if not args.fault_preload:
+        print("--", "test_stopped_startup_worker skipped: needs --fault-preload", flush=True)
+        return
+    import resource
+
+    def processor_time():
+        used = resource.getrusage(resource.RUSAGE_CHILDREN)
+        return used.ru_utime + used.ru_stime
+
+    marker = Path(args.work).resolve() / "stopped-startup-worker"
+    marker.unlink(missing_ok=True)
+    env = dict(os.environ, LD_PRELOAD=args.fault_preload, NEURA_HOST_STOP_AT_EXIT=str(marker),
+               NEURA_HOST_SLOW_EXIT="3000")
+    started = time.time()
+    used = processor_time()
+    host = Host(args, image, "--admin-listen", "127.0.0.1:0", "--allow-env", env=env, expect_ready=None)
+    try:
+        port = int(host.process.stdout.readline().strip().rsplit(":", 1)[1])  # "admin on", printed before the check.
+        while not marker.exists() and time.time() - started < 10:
+            time.sleep(0.02)
+        time.sleep(3)  # A request's head has 5 s, as the worker: begin it late enough to outlast the worker.
+        with socket.create_connection(("127.0.0.1", port), timeout=15) as probe:
+            probe.sendall(f"GET /readyz HTTP/1.1\r\nHost: localhost:{port}\r\n".encode())
+            while time.time() - started < 20 and ("not listening" not in host.stderr() or host.children(zygote=True)):
+                time.sleep(0.02)  # The host ends its zygote last.
+            probe.sendall(b"Connection: close\r\n\r\n")
+            answer = b"".join(iter(lambda: probe.recv(4096), b""))
+        check(status_of(answer) == 503 and answer.endswith(b"stopping\n"), f"/readyz of a host that is gone: {answer!r}")
+        try:
+            code = host.process.wait(20)
+        except subprocess.TimeoutExpired:
+            code = None
+        waited = time.time() - started
+        check(code == 1 and 4 < waited < 15, f"a start whose worker stays: status {code} after {waited:.1f} s")
+        used = processor_time() - used
+        check(used < 1, f"the host slept until then: {used:.2f} s of processor time")
+        check('"worker_exit":"signal 9"' in host.stderr(), f"the worker was killed: {host.stderr()[-400:]!r}")
+    finally:
+        for pid in host.children():
+            os.kill(pid, signal.SIGKILL)
+        host.stop(KILL)
+
+
 def test_host_memory_failure(args, image):
     # A host-memory failure in the host's own main thread ends the process with
     # the documented status and one line, not a crash or an uncaught exception
@@ -1721,6 +1790,30 @@ def test_host_memory_failure(args, image):
             check(bool(lines) and lines[-1] == line, f"{fault}: last stderr line {lines[-1:]}, want {line!r}")
         finally:
             host.stop()
+
+
+def test_failed_start_while_spawner_goes_to_sleep(args, image):
+    # The thread that keeps the ready workers sleeps once it has them all. A
+    # start that fails between that thread's look at its condition and its
+    # sleep must still wake it, or the host waits for that thread for ever
+    # instead of ending with status 1. The preload makes the gap two seconds
+    # long, and has the host wait half a second for the check's worker, so
+    # that the start fails within the gap.
+    if not args.fault_preload:
+        print("--", "test_failed_start_while_spawner_goes_to_sleep skipped: needs --fault-preload", flush=True)
+        return
+    env = dict(os.environ, LD_PRELOAD=args.fault_preload, NEURA_HOST_SLOW_WAIT="2000")
+    host = Host(args, image, "--config", "refuse_startup=yes", "--ready-workers", "1", "--worker-start", "exec",
+                env=env, expect_ready=None)
+    try:
+        try:
+            code = host.process.wait(15)
+        except subprocess.TimeoutExpired:
+            code = None
+        check(code == 1, f"a failed start while the spawner goes to sleep: status {code}")
+        check("startup check failed" in host.stderr(), "the start failed for the check")
+    finally:
+        host.stop(KILL)
 
 
 def test_windows_commands(args, image):
@@ -2381,6 +2474,65 @@ def test_record_replay(args, image):
         check(asked == reads, f"a {method} with the body {body!r} asked the host for it: {asked}")
 
 
+    # Configuration lookups of every outcome replay from their traces, which
+    # hold the answer the host gave then.
+    for key, status, answer in (("greeting", 200, b"hi"), ("from_env", 200, b"first"), ("missing", 404, None)):
+        shutil.rmtree(directory, ignore_errors=True)
+        directory.mkdir()
+        host = Host(args, image, "--record-dir", str(directory), "--no-startup-check", "--isolation=in-process",
+                    "--config", "greeting=hi", "--config-env-prefix", "NEURA_TEST_",
+                    env={**os.environ, "NEURA_TEST_from_env": "first"})
+        try:
+            actual, _, body = request(host.port, "GET", f"/config?{key}")
+            check(actual == status and answer in (None, body), f"a recorded lookup of {key}: {actual} {body!r}")
+        finally:
+            host.stop()
+        traces = list(directory.glob("*.trace"))
+        check(len(traces) == 1, f"one trace of a lookup: {traces}")
+        for trace in traces:
+            result = subprocess.run([args.neura, "run", "--replay", str(trace), str(image)],
+                                    capture_output=True, text=True, timeout=60)
+            check(result.returncode == 0, f"replay of a lookup of {key}: {result.returncode} {result.stderr}")
+
+
+def test_in_process_config(args, image):
+    # A slot writes each configuration value over the last one. Long, short,
+    # absent, refused and invalid values in turn answer as a worker of its own.
+    options = ["--config", "long=" + "l" * 5000, "--config", "short=s", "--config", "empty=",
+               "--config", "both=file", "--config", "sql_like=visible", "--config-env-prefix", "NEURA_TEST_",
+               "--config", "cleared=file", "--no-startup-check"]
+    env = os.environb | {b"NEURA_TEST_from_env": b"e" * 300, b"NEURA_TEST_both": b"environment",
+                         b"NEURA_TEST_latin": b"caf\xe9 secret", b"NEURA_TEST_auth.staff.token": b"test-only-environment-value",
+                         b"NEURA_TEST_sql.main.url": b"hidden", b"NEURA_TEST_cleared": b""}
+    keys = ["long", "short", "missing", "long", "auth.staff.token", "from_env", "empty", "long", "latin", "both",
+            "sessions.origin", "sql_like", "sql.main.url", "cleared"]
+
+    def ask(host, key):
+        status, _, body = request(host.port, "GET", "/config?" + key)
+        return status, body
+
+    alone = Host(args, image, *options, env=env)
+    try:
+        expected = {key: ask(alone, key) for key in keys}
+    finally:
+        alone.stop()
+    check(expected["long"] == (200, b"l" * 5000) and expected["both"] == (200, b"environment"), f"values: {expected}")
+    check(all(expected[key][0] == 404 for key in ("missing", "auth.staff.token", "sessions.origin",
+                                                      "sql.main.url")), f"absent values: {expected}")
+    check(expected["cleared"] == (200, b""), f"an empty variable, not the file's value: {expected['cleared']}")
+    host = Host(args, image, "--isolation=in-process", "--max-workers", "1", "--max-client-workers", "1", *options,
+                env=env)
+    try:
+        for n in range(1200):
+            key = keys[(n + n // len(keys)) % len(keys)]
+            actual = ask(host, key)
+            if actual != expected[key]:
+                check(False, f"lookup {n} of {key}: {actual[0]} {actual[1][:60]!r}, not {expected[key][0]}")
+                return
+    finally:
+        host.stop()
+
+
 def test_without_host(args, image):
     result = subprocess.run([args.neura, "run", str(image)], capture_output=True, text=True, timeout=60)
     check(result.returncode == 1 and "run this image with neura-server-host" in result.stderr,
@@ -2732,11 +2884,13 @@ def main():
              test_stream_before_body, test_http_body_adapters, test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_cut_assignment, test_stopped_worker, test_zygote_restart,
              test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check,
              test_services, test_changed_prefix, test_unknown_service, test_host_memory_failure,
+             test_failed_start_while_spawner_goes_to_sleep, test_stopped_startup_worker,
              test_in_process_resolver, test_in_process_deadline, test_in_process_static_arrays,
              test_in_process_connections_end, test_in_process_slots, test_in_process_storage, test_in_process_trap_then_close,
              test_in_process_late_answer,
              test_in_process_admission, test_in_process_executors,
-             test_in_process_waits_in_native_code, test_parallel_isolation, test_record_replay, test_without_host, test_tls,
+             test_in_process_waits_in_native_code, test_parallel_isolation, test_record_replay,
+             test_in_process_config, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
              test_slow_bodies, test_out_of_descriptors, test_hostile_worker, test_worker_answers,
              test_confinement, test_worker_arena]

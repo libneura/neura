@@ -750,7 +750,12 @@ public:
     }
 
     ~Host() {
-        spawner_.request_stop();
+        {
+            // With the lock: the spawner has either not looked for the stop
+            // yet or already waits, so it cannot miss the notification.
+            std::lock_guard lock(ready_mutex_);
+            spawner_.request_stop();
+        }
         ready_changed_.notify_all();
         if (spawner_.joinable()) spawner_.join();
         {
@@ -815,17 +820,13 @@ public:
         const auto outcome = exchange(*worker, request, nullptr, writer, Clock::now() + options_.limits.http.request_timeout);
 #ifdef _WIN32
         worker->channel.reset();
+        const std::chrono::milliseconds grace = options_.grace;
+        if (::WaitForSingleObject(worker->handle, static_cast<DWORD>(grace.count())) == WAIT_TIMEOUT) kill_worker(worker->pid);
         const auto status = reap_now(*worker);
         const bool exited = status.success();
 #else
-        const pid_t pid = worker->pid;
         worker->channel.reset();
-        int status = 0;
-        while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-        {
-            std::lock_guard lock(pids_mutex_);
-            live_.erase(pid);
-        }
+        const int status = await_exit(*worker);
         const bool exited = WIFEXITED(status) && WEXITSTATUS(status) == 0;
 #endif
         if (!outcome.done || writer.status >= 400 || !exited) {
@@ -1745,6 +1746,37 @@ private:
         ++metrics_.abnormal;
     }
 
+    // Waits here for a worker whose channel is closed, at most the grace
+    // period the reaper gives one, then kills it. Its wait status.
+    int await_exit(const Worker& worker) {
+        const auto kill_at = Clock::now() + options_.grace;
+        bool killed = false;
+        for (;;) {
+            int status = 0;
+            {
+                // With the pid set locked, kill_all never signals a reaped pid.
+                std::lock_guard lock(pids_mutex_);
+                pid_t done;
+                do {
+                    done = ::waitpid(worker.pid, &status, WNOHANG);
+                } while (done < 0 && errno == EINTR);
+                if (done != 0) {
+                    live_.erase(worker.pid);
+                    return status;
+                }
+            }
+            const auto left = std::chrono::ceil<std::chrono::milliseconds>(kill_at - Clock::now()).count();
+            if (left <= 0 && !killed) {
+                ::kill(worker.pid, SIGKILL);
+                killed = true;
+            }
+            // The descriptor is readable at the exit; without one, look every 2 ms.
+            pollfd exit{worker.pidfd.get(), POLLIN, 0};
+            const bool told = exit.fd >= 0;
+            (void)::poll(&exit, told ? 1 : 0, told && !killed ? static_cast<int>(left) : 2);
+        }
+    }
+
     // Whether a descriptor is readable now: 1, 0, or -1 on an error.
     static int poll_now(int descriptor) {
         pollfd entry{descriptor, POLLIN, 0};
@@ -2194,11 +2226,17 @@ private:
         }
 
         std::optional<std::string> config(std::string_view key) override {
+            std::string value;
+            if (!config_into(key, value)) return std::nullopt;
+            return value;
+        }
+
+        bool config_into(std::string_view key, std::string& value) override {
             if (key.starts_with("sql.") || key.starts_with("auth.") || key.starts_with("sessions.") ||
                 key.find('\0') != key.npos) {
-                return std::nullopt;
+                return false;
             }
-            return host_.lookup_config(key);
+            return host_.lookup_config_into(key, value);
         }
 
         std::uint32_t session(neura::nvm::SessionOperation op, std::string_view policy, std::string_view identity,
@@ -2538,23 +2576,33 @@ private:
     }
 
     std::optional<std::string> lookup_config(std::string_view key) const {
-        std::optional<std::string> value;
+        std::string value;
+        if (!lookup_config_into(key, value)) return std::nullopt;
+        return value;
+    }
+
+    // Writes the value of `key` over `value`. Whether there is one.
+    bool lookup_config_into(std::string_view key, std::string& value) const {
         if (options_.env_prefix) {
             const std::string env_key = *options_.env_prefix + std::string(key);
 #ifdef _WIN32
             // GetEnvironmentVariableW (W18): names match without case,
             // and a value that is not text is left out.
             std::error_code error;
-            value = neura::platform::get_env(env_key, error);
+            const auto held = neura::platform::get_env(env_key, error);
+            const char* text = held ? held->c_str() : nullptr;
 #else
-            if (const char* text = std::getenv(env_key.c_str())) value = text;
+            const char* text = std::getenv(env_key.c_str());
 #endif
-            if (secret_variable(env_key)) value.reset();
+            if (text && !secret_variable(env_key)) {
+                value = text;
+                return true;
+            }
         }
-        if (!value) {
-            if (const auto found = options_.config.find(key); found != options_.config.end()) value = found->second;
-        }
-        return value;
+        const auto found = options_.config.find(key);
+        if (found == options_.config.end()) return false;
+        value = found->second;
+        return true;
     }
 
     // A call of the worker that is not SQL (worker_calls.hpp): a
@@ -3154,10 +3202,13 @@ private:
 };
 
 // Serves the admin listener on its own thread until the drain ends the
-// process: one short connection thread each, outside worker admission.
+// process: one short connection thread each, outside worker admission. Those
+// threads share `answers_` with the listener, so it lives as long as any of
+// them, and reach the host only through it, under its mutex.
 class AdminListener {
 public:
-    AdminListener(std::span<const http::ListenEndpoint> endpoints, Host& host) : host_(host) {
+    AdminListener(std::span<const http::ListenEndpoint> endpoints, Host& host) : answers_(std::make_shared<Answers>()) {
+        answers_->host = &host;
         http::ListenerLimits limits;
         limits.connections = 16;
         limits.http.request_timeout = 5s;
@@ -3170,14 +3221,27 @@ public:
         // address, such as a health check by IP, is not restricted.
         for (const auto& endpoint : listeners_->endpoints()) {
             const auto port = ":" + std::to_string(endpoint.port);
-            for (const char* name : {"127.0.0.1", "localhost", "[::1]"}) local_hosts_.push_back(name + port);
+            for (const char* name : {"127.0.0.1", "localhost", "[::1]"}) answers_->local_hosts.push_back(name + port);
         }
         thread_ = std::jthread([this](std::stop_token stop) { run(stop); });
+    }
+
+    // Waits for an answer being made. The host outlives the listener, and with
+    // it every use of the host here.
+    ~AdminListener() {
+        std::lock_guard lock(answers_->mutex);
+        answers_->host = nullptr;
     }
 
     std::span<const http::BoundEndpoint> endpoints() const { return listeners_->endpoints(); }
 
 private:
+    struct Answers {
+        std::mutex mutex;
+        Host* host = nullptr; // Under the mutex; null once the listener has ended.
+        std::vector<std::string> local_hosts; // Written before the first connection.
+    };
+
     void run(std::stop_token stop) {
         while (!stop.stop_requested()) {
             http::AcceptResult accepted;
@@ -3191,9 +3255,9 @@ private:
             if (accepted.status == http::AcceptStatus::Exhausted) std::this_thread::sleep_for(accept_backoff);
             if (accepted.status != http::AcceptStatus::Accepted) continue;
             const bool local = loopback(accepted.connection->peer_address());
-            neura::util::start_detached([this, local, connection = std::move(*accepted.connection)]() mutable {
-                const http::BufferedResponder respond = [this, local](const http::RequestHead& head, std::string_view) {
-                    if (local && !allowed(head)) {
+            neura::util::start_detached([local, answers = answers_, connection = std::move(*accepted.connection)]() mutable {
+                const http::BufferedResponder respond = [&answers, local](const http::RequestHead& head, std::string_view) {
+                    if (local && !allowed(head, answers->local_hosts)) {
                         http::BufferedResponse response;
                         response.status = 421;
                         response.headers.push_back({"Content-Type", "text/plain; charset=utf-8"});
@@ -3201,7 +3265,14 @@ private:
                         response.body = "misdirected\n";
                         return response;
                     }
-                    return host_.admin(head);
+                    std::lock_guard lock(answers->mutex);
+                    if (answers->host != nullptr) return answers->host->admin(head);
+                    http::BufferedResponse response;
+                    response.status = 503;
+                    response.headers.push_back({"Content-Type", "text/plain; charset=utf-8"});
+                    response.headers.push_back({"Cache-Control", "no-store"});
+                    response.body = "stopping\n";
+                    return response;
                 };
                 try {
                     (void)std::move(connection).serve(respond);
@@ -3215,7 +3286,7 @@ private:
         return address.starts_with("127.") || address == "::1" || address.starts_with("::ffff:127.");
     }
 
-    bool allowed(const http::RequestHead& head) const {
+    static bool allowed(const http::RequestHead& head, const std::vector<std::string>& local_hosts) {
         const http::Header* host = nullptr;
         std::size_t hosts = 0;
         for (const auto& header : head.headers) {
@@ -3226,12 +3297,11 @@ private:
         if (hosts != 1) return false;
         auto value = host->value;
         for (auto& c : value) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-        return std::ranges::find(local_hosts_, value) != local_hosts_.end();
+        return std::ranges::find(local_hosts, value) != local_hosts.end();
     }
 
-    Host& host_;
+    const std::shared_ptr<Answers> answers_;
     std::optional<http::ListenerSet> listeners_;
-    std::vector<std::string> local_hosts_;
     std::jthread thread_;
 };
 

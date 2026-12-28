@@ -387,6 +387,9 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                     only_inlined_appends = false;
                 if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall) frees = true;
             }
+            // A run is no safepoint, but its turns append: the list has
+            // another length, data and storage width after them.
+            else if (in.op == Op::TextRun) safepoint = true;
             else if (in.op == Op::Widen) widens = true;
             else if (in.op == Op::StoreField) fields.push_back(in.imm);
             else if (in.op == Op::StoreGlobal) globals.push_back(in.imm);
@@ -675,7 +678,7 @@ bool guard_storage_one(Function& f, const Loop& loop, Counts& counts, std::span<
         for (const auto id : f.blocks[b].insts) {
             const auto& in = f.insts[id];
             if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall || in.op == Op::AllocObject ||
-                in.op == Op::Append || in.op == Op::FastOp || in.op == Op::Widen) {
+                in.op == Op::Append || in.op == Op::FastOp || in.op == Op::TextRun || in.op == Op::Widen) {
                 return false;
             }
         }

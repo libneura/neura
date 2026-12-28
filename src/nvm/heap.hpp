@@ -50,10 +50,10 @@
 // tell AddressSanitizer which part of a list's buffer holds elements, with
 // __sanitizer_annotate_contiguous_container, so that an access in the spare
 // capacity [count, capacity) is reported as a container overflow. Only the
-// heap writes a list's count, so only the heap annotates. Machine code and the
-// Tier 3 interpreter's inline append write it themselves, and would leave the
-// annotation behind the count: run with NEURA_TIER3=off and --jit=off (the
-// Tier 3 interpreter returns to this heap's append under the option).
+// heap annotates, so only the heap may write a list's count. Machine code that
+// appends inline would leave the annotation behind the count, but it does so
+// only where native_allocation() holds, which is false in every ASan build.
+// The Tier 3 interpreter returns to this heap's append under the option.
 #if defined(NEURA_HEAP_ANNOTATE_LISTS) && !defined(NEURA_HEAP_ADDRESS_SANITIZER)
 #undef NEURA_HEAP_ANNOTATE_LISTS
 #endif
@@ -3334,8 +3334,8 @@ private:
         if (flat_ && index < (flat_capacity >> page_bits)) {
             page->entries = flat_ + (index << page_bits);
         } else {
-            if (!page->own) page->own = std::make_unique<Entry*[]>(page_size);
-            page->entries = page->own.get();
+            if (!page->own) page->own = new Entry*[page_size]();
+            page->entries = page->own;
         }
         return page.release();
     }
@@ -3620,10 +3620,16 @@ private:
         std::uint64_t marked = 0;
         std::uint64_t charge = 0;
 #endif
-        std::unique_ptr<Entry*[]> own;
+        // Deleted with the page. No std::unique_ptr: libstdc++'s does not have
+        // standard layout for Clang, and the offsets of the page need it.
+        Entry** own = nullptr;
         // An entry of the page has a block the size classes do not hold, or
         // more than one name: a sweep then looks at each entry of the page.
         bool irregular = false;
+        Page() = default;
+        ~Page() { delete[] own; }
+        Page(const Page&) = delete;
+        Page& operator=(const Page&) = delete;
         std::uint64_t live() const noexcept { return counts & 0xFFFFU; }
         std::uint64_t fixed_cells() const noexcept { return counts >> 16; }
         static std::uint64_t count_of(const Entry* item) noexcept {

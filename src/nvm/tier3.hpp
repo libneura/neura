@@ -339,8 +339,9 @@ struct Inst {
     lift::Instruction lifted;
     std::uint32_t state = none;
     // For an op whose check a guard replaced: the Guard that covers it. An
-    // element access with an intact check names its CheckIndex here. Both
-    // dominate the op (verifier rule V10). A NotEqual
+    // element access with an intact check names its CheckIndex here, and one
+    // with BoundsProven the LoadLength its proof is about, until the passes
+    // that move reads have run. Each dominates the op (verifier rule V10). A NotEqual
     // comparison that exits an induction loop and whose true edge the
     // analysis reads as "the variable is below the bound" names the Guard
     // that asserts the variable starts at or below it, and its `imm` says
@@ -892,7 +893,8 @@ enum class Status : std::uint8_t {
     Fault = 1,
     // Any other exception: the helper kept it for the executor to rethrow.
     Exception = 2,
-    // A helper's Fault became the run's trap (R3).
+    // A helper's Fault became the run's trap (R3), or the run's last frame
+    // returned: the run is finished.
     Trapped = 3,
     // A host request was served and its frame written; the activation ends
     // at Context::next_block (helper of a Host exit only).
@@ -1022,7 +1024,8 @@ enum class NativeStatus : std::uint32_t {
     Fault = 1,
     // An exception other than a Fault, kept for the executor to rethrow.
     Exception = 2,
-    // A helper's Fault became the run's trap (R3).
+    // A helper's Fault became the run's trap (R3), or the run's last frame
+    // returned: the run is finished.
     Trapped = 3,
     // A call left the activation at the callee's block 0 (it has no native
     // code to enter, or the native depth is reached), or a host request left

@@ -3,6 +3,7 @@
 #include "lift/lowered_block.hpp"
 #include "nvr/image.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -255,7 +256,8 @@ struct Region {
         // the slots whose flags are equal on every path and that are all dead
         // or all live at the block (FrameLiveness), and `flag_unknown`
         // when no such fact is proven (including every slot when the
-        // analysis gives up). Empty for a region that is not a program.
+        // analysis gives up). A sparse frame can have 0 for a dead slot
+        // whatever the fact says. Empty for a region that is not a program.
         std::vector<std::uint32_t> flags;
         // A back edge in the function program reaches this entry.
         bool loop_header = false;
@@ -265,13 +267,11 @@ struct Region {
     std::vector<Entry> entries;
     // The label of every block (by image block).
     std::vector<std::uint32_t> block_labels;
-    // Lanes of each slot's type, at most 64: an initialized slot must fit
-    // them when the program is entered from the dispatcher.
+    // Lanes of each slot's type, at most 64: a slot that an entry reads must
+    // fit them when the program is entered there from the dispatcher
+    // (Entry::reads; every path of the program writes another slot before it
+    // reads it).
     std::vector<std::uint8_t> slot_widths;
-    // The slots of slot_widths narrower than 64 lanes, ascending, with their
-    // widths: the only slots the dispatcher entry checks against their
-    // widths, made once with slot_widths rather than at every entry.
-    std::vector<std::pair<std::uint32_t, std::uint8_t>> narrow_slots;
     struct DispatchTable {
         std::vector<std::pair<std::uint64_t, std::uint32_t>> exits;
         std::uint32_t fallback = 0;
@@ -293,6 +293,18 @@ struct Region {
 // the length and version reads of such a collection; the operations that
 // allocate, append or remove on one are not (a program runs them as helpers).
 bool inline_state_operation(const nvr::Exit& exit);
+
+// Whether every slot that `entry` of the function program `program` reads is
+// initialized in the frame and fits its width (Region::slot_widths): what the
+// dispatcher checks before it enters the program there, at tier 2 and in
+// native code.
+inline bool entry_reads_hold(const Region& program, const Region::Entry& entry, const std::uint64_t* slots,
+                             const std::uint8_t* initialized) {
+    return std::ranges::all_of(entry.reads, [&](const std::uint32_t slot) {
+        const auto width = program.slot_widths[slot];
+        return initialized[slot] != 0 && (width >= 64 || (slots[slot] >> width) == 0);
+    });
+}
 
 // How tier 1 runs a block, as region formation needs it.
 struct BlockForm {

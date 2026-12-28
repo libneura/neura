@@ -923,6 +923,17 @@ NEURA_TEST(jit, tier_3_inline_gc_barriers) {
         const auto result = run_with_context(context, *compiled.program,
             {entry(receiver), reinterpret_cast<std::uintptr_t>(&slot), entry(bag), fresh});
         check(result.left_at == 9 && context.fast_appends == 1 && live == 5, "inline append ran");
+#if defined(NEURA_HEAP_ANNOTATE_LISTS)
+        // Machine code appends past the heap here, as no run does in this
+        // build: the sanitizer hears of the element from the test.
+        const auto word = [&](std::size_t offset) {
+            std::uint64_t value;
+            std::memcpy(&value, reinterpret_cast<const unsigned char*>(entry(bag)) + offset, sizeof(value));
+            return value;
+        };
+        const auto* elements = reinterpret_cast<const unsigned char*>(word(H::data_offset()));
+        __sanitizer_annotate_contiguous_container(elements, elements + 8 * word(H::list_capacity_offset()), elements, elements + 8);
+#endif
         // The peak word is brought up to date only where live cells fall
         // (Context::peak_cells): an append leaves it as it was.
         check(peak == 4, "an inline append leaves the peak for the next fall of live cells to settle");

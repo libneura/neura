@@ -59,8 +59,9 @@ inline bool single_word(const Function& f, std::uint32_t v, std::uint64_t& out, 
 // fast op, which can change the entry's length, so the same entry is not the
 // same length: a check is about the LoadLength value it compared, which value
 // numbering reads again after such an op (the `entries` class), and V10
-// rejects an access that a path reaches from its check through one
-// (docs/design/MemorySafety031.md, gap 31).
+// rejects an access that a path reaches from its check through an op
+// that may change this length. A guarded append to a different list
+// preserves it (docs/design/MemorySafety031.md, gap 31).
 inline bool same_entry(const Function&, std::uint32_t a, std::uint32_t b) {
     return a != none && a == b;
 }

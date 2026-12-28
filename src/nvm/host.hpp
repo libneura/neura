@@ -113,6 +113,9 @@ struct PosixWait {
     // else waits for it, in this run or another. An event loop that serves
     // many runs may then watch it for this one.
     bool exclusive = false;
+    // The operation opens its descriptors itself, so an event loop has not
+    // seen one before the operation first waits for it. Only a hint.
+    bool opens_descriptors = false;
     Interest current() const { return current_interest ? current_interest() : interest; }
 };
 

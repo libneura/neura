@@ -1493,6 +1493,12 @@ bool elide_fresh_ref_writes(Function& f, Counts& counts) {
 
 // --- Dead code -------------------------------------------------------------------------------------------
 
+void forget_lengths(Function& f) {
+    for (auto& in : f.insts) {
+        if ((in.flags & BoundsProven) != 0) in.guard = none;
+    }
+}
+
 bool remove_dead(Function& f, Counts& counts) {
     const auto n = f.insts.size();
     std::vector<std::uint8_t> live(n, 0);
@@ -1625,6 +1631,8 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
         run("fold and propagate", [&] { simplify(f, counts); });
     }
     run("guarded storage widths", [&] { guard_storage_widths(f, counts, checked_loops); });
+    // No pass after this moves a read across what may change it.
+    forget_lengths(f);
     run("dead code removal", [&] { remove_dead(f, counts); });
     run("fresh write barriers", [&] { elide_fresh_ref_writes(f, counts); });
     run("counted loops", [&] { chunk_counted_loops(f, counts); });

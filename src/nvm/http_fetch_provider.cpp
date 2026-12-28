@@ -1,6 +1,7 @@
 #include "http_fetch_provider.hpp"
 #include "client_socket.hpp"
 #include "platform/blocking_hook.hpp"
+#include "platform/self.hpp"
 #include "platform/socket.hpp"
 #include "sigpipe_guard.hpp"
 
@@ -247,6 +248,13 @@ struct Address {
         else if (strict_inet_pton(AF_INET6, text, bytes.data()) == 1) family = AF_INET6;
     }
 
+    // The bytes of an AF_INET or AF_INET6 address.
+    Address(int of, const unsigned char* from) {
+        if (of != AF_INET && of != AF_INET6) return;
+        family = of;
+        std::copy_n(from, of == AF_INET ? 4 : 16, bytes.begin());
+    }
+
     bool operator==(const Address&) const = default;
 
     // An IPv4-mapped IPv6 address connects to its IPv4 address.
@@ -377,7 +385,13 @@ Url parse_url(std::string_view text) {
     return url;
 }
 
-using Origins = std::optional<std::vector<Url>>;
+// The origins that a service's capability lists. They are fixed when the
+// service is made, so each is formatted once.
+struct AllowedOrigin {
+    Url url;
+    std::string origin;
+};
+using Origins = std::optional<std::vector<AllowedOrigin>>;
 
 Url parse_origin(std::string_view text) {
     auto url = parse_url(text);
@@ -389,7 +403,11 @@ Url parse_origin(std::string_view text) {
 Origins parse_origins(const std::optional<std::vector<std::string>>& configured) {
     if (!configured) return std::nullopt;
     Origins origins(std::in_place);
-    for (const auto& text : *configured) origins->push_back(parse_origin(text));
+    for (const auto& text : *configured) {
+        auto url = parse_origin(text);
+        auto origin = url.origin();
+        origins->push_back({std::move(url), std::move(origin)});
+    }
     return origins;
 }
 
@@ -397,24 +415,24 @@ Origins parse_origins(const std::optional<std::vector<std::string>>& configured)
     throw Failure{host_error::capability_denied, url.origin()};
 }
 
-client_socket::AddressFilter origin_filter(const Url& url, const Origins& origins) {
+// `origin` is that of `url`.
+client_socket::AddressFilter origin_filter(const Url& url, const std::string& origin, const Origins& origins) {
     if (!origins) return {};
-    const auto origin = url.origin();
-    if (std::ranges::none_of(*origins, [&](const auto& allowed) { return allowed.origin() == origin; }))
+    if (std::ranges::none_of(*origins, [&](const auto& allowed) { return allowed.origin == origin; }))
         deny_origin(url);
     // docs/runtime/NVM.md, "HTTP client origins": a listed numeric origin
     // allows exactly its address. A listed name allows its global addresses,
     // and another address only when a numeric origin with the same scheme
     // and port lists it. Each connect attempt checks its own candidate.
     const auto literal = Address(bare_host(url.host).c_str()).unmapped();
-    return [&url, &origins, literal](std::string_view numeric) {
-        const auto candidate = Address(std::string(numeric).c_str()).unmapped();
+    return [&url, &origins, literal](int family, const unsigned char* bytes) {
+        const auto candidate = Address(family, bytes).unmapped();
         if (candidate.family == AF_UNSPEC) return false;
         if (literal.family != AF_UNSPEC) return candidate == literal;
         if (global_address(candidate)) return true;
         return std::ranges::any_of(*origins, [&](const auto& allowed) {
-            const auto listed = Address(bare_host(allowed.host).c_str()).unmapped();
-            return allowed.secure == url.secure && allowed.port == url.port && listed.family != AF_UNSPEC &&
+            const auto listed = Address(bare_host(allowed.url.host).c_str()).unmapped();
+            return allowed.url.secure == url.secure && allowed.url.port == url.port && listed.family != AF_UNSPEC &&
                    candidate == listed;
         });
     };
@@ -432,13 +450,15 @@ std::string redirected(const Url& base, std::string_view location) {
 }
 using Headers = std::vector<std::pair<std::string, std::string>>;
 struct Request {
-    std::string method, url, body;
+    std::string method;
+    Url url;
+    std::string body;
     Headers headers;
     std::int64_t timeout = 0;
 };
 Request parse_request(const HostRequest& host) {
     const auto& args = host.arguments;
-    Request result{args.at(0).bytes, args.at(1).bytes, args.at(3).bytes, {}, as_int64(args.at(4))};
+    Request result{args.at(0).bytes, {}, args.at(3).bytes, {}, as_int64(args.at(4))};
     if (!token(result.method) || result.timeout < 0 || args.at(5).bits > 2) reject(host_error::invalid_input);
     const auto method = lower(result.method);
     if (method == "connect" || method == "trace" || method == "track") reject(host_error::invalid_input);
@@ -463,7 +483,7 @@ Request parse_request(const HostRequest& host) {
         if (total > head_limit) reject(too_large);
         result.headers.emplace_back(name, header_bytes(value));
     }
-    (void)parse_url(result.url);
+    result.url = parse_url(args.at(1).bytes);
     return result;
 }
 struct Response {
@@ -489,8 +509,8 @@ class Connection {
 
   public:
     bool h2 = false;
-    Connection(const Url& url, Clock::time_point deadline, client_socket::Cancellation& cancellation,
-               const Origins& origins)
+    Connection(const Url& url, const std::string& origin, Clock::time_point deadline,
+               client_socket::Cancellation& cancellation, const Origins& origins)
         : deadline_(deadline), cancellation_(cancellation) {
         if (url.secure) {
 #ifndef NEURA_NVM_TLS
@@ -498,11 +518,11 @@ class Connection {
 #endif
         }
         std::uint32_t error = 0;
-        auto filter = origin_filter(url, origins);
+        auto filter = origin_filter(url, origin, origins);
         bool permitted_address = false;
         const client_socket::AddressFilter observe = !filter ? client_socket::AddressFilter{} :
-            client_socket::AddressFilter([&](std::string_view numeric) {
-                const bool allowed = filter(numeric);
+            client_socket::AddressFilter([&](int family, const unsigned char* bytes) {
+                const bool allowed = filter(family, bytes);
                 permitted_address |= allowed;
                 return allowed;
             });
@@ -1074,13 +1094,17 @@ class H2 {
 struct Hops {
     Request request;
     Url url{};
-    std::set<std::pair<std::string, std::string>> visited{};
-    int redirects = 0;
+    std::string origin{}; // Of `url`.
+    // The method and address of each request that was redirected.
+    std::vector<std::pair<std::string, std::string>> visited{};
 
-    // Reads the address of the next request.
+    // Takes the address of the next request.
     void begin() {
-        url = parse_url(request.url);
-        if (redirects > 10 || !visited.emplace(request.method, url.origin() + url.target).second) reject(unknown);
+        url = std::move(request.url);
+        origin = url.origin();
+        if (visited.empty()) return;
+        if (visited.size() > 10 || std::ranges::find(visited, std::pair(request.method, origin + url.target)) != visited.end())
+            reject(unknown);
     }
 
     // The answer, or nothing when the response redirects to another request.
@@ -1101,17 +1125,18 @@ struct Hops {
             // and never resend a body (307, 308, or 301 and 302 other than
             // POST would). The next hop is checked against the origin list.
             const auto next = redirected(url, *location);
-            const auto next_url = parse_url(next);
+            auto next_url = parse_url(next);
             const bool to_get = (response.status == 303 && request.method != "HEAD") ||
                                 ((response.status == 301 || response.status == 302) && request.method == "POST");
             if (url.secure && !next_url.secure) reject(redirect_downgrade);
-            if (next_url.origin() != url.origin()) {
+            if (next_url.origin() != origin) {
                 if (!to_get && !request.body.empty()) reject(redirect_body);
                 std::erase_if(request.headers, [](const auto& field) {
                     return field.first != "accept" && field.first != "accept-language" &&
                            field.first != "content-language";
                 });
             }
+            visited.emplace_back(request.method, origin + url.target);
             if (to_get) {
                 request.method = "GET";
                 request.body.clear();
@@ -1119,8 +1144,7 @@ struct Hops {
                     return field.first == "content-type" || field.first == "content-encoding";
                 });
             }
-            request.url = next;
-            ++redirects;
+            request.url = std::move(next_url);
             return std::nullopt;
         }
         HostValue headers;
@@ -1139,7 +1163,7 @@ HostCompletion exchange(Hops hops, Clock::time_point deadline, client_socket::Ca
     for (;; hops.begin()) {
         Response response;
         {
-            Connection connection(hops.url, deadline, cancellation, origins);
+            Connection connection(hops.url, hops.origin, deadline, cancellation, origins);
 #ifdef NEURA_NVM_HTTP2
             if (connection.h2)
                 response = H2(hops.request).run(connection, hops.url);
@@ -1172,12 +1196,12 @@ class DirectExchange {
     void connect() {
         head_.clear();
         written_ = 0;
-        auto filter = origin_filter(hops_.url, *origins_);
+        auto filter = origin_filter(hops_.url, hops_.origin, *origins_);
         filtered_ = static_cast<bool>(filter);
         permitted_address_ = false;
         if (filter)
-            connecting_.emplace([this, filter = std::move(filter)](std::string_view numeric) {
-                const bool allowed = filter(numeric);
+            connecting_.emplace([this, filter = std::move(filter)](int family, const unsigned char* bytes) {
+                const bool allowed = filter(family, bytes);
                 permitted_address_ |= allowed;
                 return allowed;
             });
@@ -1422,17 +1446,10 @@ struct FetchState {
     }
 #endif
 };
-std::uint64_t process_id() {
-#ifdef _WIN32
-    return ::GetCurrentProcessId();
-#else
-    return static_cast<std::uint64_t>(::getpid());
-#endif
-}
 // Every FetchJobs of this process, for the exit handler alone. It holds no
 // limit, and no run sees another's entry in it.
 struct FetchRegistry {
-    const std::uint64_t owner = process_id();
+    const platform::process_id owner = platform::remembered_process_id();
     std::mutex mutex;
     std::set<FetchJobs*> live;
 };
@@ -1448,7 +1465,7 @@ struct FetchJobs {
         std::thread thread;
     };
     using Slots = std::array<Job, 16>;
-    const std::uint64_t owner = process_id();
+    const platform::process_id owner = platform::remembered_process_id();
     // Taken by the run's driver and by the exit handler.
     std::mutex mutex;
     Slots slots;
@@ -1460,7 +1477,7 @@ struct FetchJobs {
 
     // A fork child inherits the slots but not their threads or a usable
     // mutex. It leaves them alone and starts with a FetchJobs of its own.
-    bool inherited() const { return owner != process_id(); }
+    bool inherited() const { return owner != platform::remembered_process_id(); }
 
     void cancel() {
         std::lock_guard lock(mutex);
@@ -1509,7 +1526,7 @@ namespace {
 void stop_all_fetches() {
     stopping_fetches.store(true);
     auto* all = registry.load();
-    if (!all || all->owner != process_id()) return;
+    if (!all || all->owner != platform::remembered_process_id()) return;
     std::lock_guard lock(all->mutex);
     // All first, so that many runs end in about the time of one.
     for (auto* jobs : all->live) jobs->cancel();
@@ -1531,7 +1548,7 @@ FetchRegistry& fetch_registry() {
     auto* all = registry.load();
     // A fork child must leave its parent's mutex alone. Never destroyed: a
     // service state may outlive the exit handler.
-    if (!all || all->owner != process_id()) {
+    if (!all || all->owner != platform::remembered_process_id()) {
         auto replacement = std::make_unique<FetchRegistry>();
         if (registry.compare_exchange_strong(all, replacement.get())) all = replacement.release();
     }
@@ -1745,6 +1762,7 @@ class FetchOperation {
 #else
         PosixWait wait{{}, [state = operation->state_] { return state->interest(); }};
         wait.exclusive = true;
+        wait.opens_descriptors = true;
         return wait;
 #endif
     }

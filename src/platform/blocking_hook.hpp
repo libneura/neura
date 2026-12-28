@@ -20,6 +20,9 @@ enum class Waited {
 struct DescriptorWait {
     int descriptor = -1;
     short events = 0;
+    // The caller expects that no event loop knows the descriptor yet: it was
+    // opened since the last wait. Only a hint, which saves a system call.
+    bool fresh = false;
 };
 
 // What a thread that serves connections from an event loop does about the

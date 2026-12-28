@@ -6,7 +6,9 @@
 // An exchange over plain HTTP with a numeric address has no thread; one with a
 // name has. The cases for all exchanges run with each host in turn (`host`),
 // and those that hold threads use the name.
+#include "nvm/driver.hpp"
 #include "nvm/providers.hpp"
+#include "platform/blocking_hook.hpp"
 
 #include <arpa/inet.h>
 #include <netdb.h>
@@ -141,6 +143,21 @@ extern "C" int __wrap_getaddrinfo(const char* name, const char* service, const a
     while (endless.load()) std::this_thread::sleep_for(1ms);
     --lookups;
     return EAI_FAIL;
+}
+
+// Linked with --wrap: operator new. A thread that sets `allocations_left` stops
+// at that allocation, with every lock it holds there, until `stopped` is cleared.
+namespace {
+thread_local int allocations_left = 0;
+std::atomic<bool> stopped{false};
+} // namespace
+extern "C" void* __real__Znwm(std::size_t);
+extern "C" void* __wrap__Znwm(std::size_t size) {
+    if (allocations_left > 0 && --allocations_left == 0) {
+        stopped.store(true);
+        while (stopped.load()) std::this_thread::sleep_for(1ms);
+    }
+    return __real__Znwm(size);
 }
 
 // A forked child has none of its parent's threads, so what they own (their start
@@ -905,6 +922,64 @@ void fork_child() {
     finish(left);
 }
 
+// A fork child that ends at once has its parent's registry of live runs, whose
+// threads it lacks and whose mutex may be locked. Its exit handler leaves them.
+void fork_child_exits_at_once() {
+    Peer peer;
+    State state;
+    auto left = start(state, peer, "/left", limit);
+    assert(peer.wait_open(limit));
+    const auto child = peer.fork();
+    if (child == 0) {
+        forked_child = true;
+        ::alarm(10);
+        std::exit(0);
+    }
+    int status = 0;
+    assert(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    // The parent's exchanges are untouched.
+    peer.release();
+    finish(left);
+}
+
+// The same with another thread anywhere in the first exchange of its run: each
+// round stops it one allocation later, until the exchange starts without a stop.
+// One allocation is made with the registry locked: the child must see that the
+// registry is not its own before it takes the lock.
+void fork_child_exits_during_a_start() {
+    Peer peer;
+    for (int allocation = 1;; ++allocation) {
+        State state;
+        std::atomic<bool> started{false};
+        std::thread driver([&] {
+            const auto url = peer.url("/left");
+            allocations_left = allocation;
+            const auto left = state.fetch(url);
+            allocations_left = 0;
+            started.store(true);
+            assert(left);
+            state.services.end_run();
+        });
+        assert(eventually([&] { return stopped.load() || started.load(); }));
+        const bool held = stopped.load();
+        if (held) {
+            const auto child = peer.fork();
+            if (child == 0) {
+                forked_child = true;
+                ::alarm(10);
+                std::exit(0);
+            }
+            int status = 0;
+            assert(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+            stopped.store(false);
+        }
+        driver.join();
+        if (held) continue;
+        assert(allocation > 1);
+        return;
+    }
+}
+
 // A process that ends by _exit does not wait for its last run's exchanges:
 // they are cancelled, and their threads are left running.
 void leave_at_exit() {
@@ -1144,6 +1219,41 @@ void same_answers() {
         }
     }
 }
+
+#ifdef __linux__
+// The event loop is told that a socket is new at the first wait for it, and
+// at no other. Nothing but a system call more would show a wrong hint.
+void sockets_are_new_to_the_event_loop_once() {
+    struct Loop final : neura::platform::BlockingHook {
+        std::vector<neura::platform::DescriptorWait> seen{};
+        Loop() { neura::platform::blocking_hook = this; }
+        ~Loop() { neura::platform::blocking_hook = nullptr; }
+        void before_blocking() noexcept override {}
+        neura::platform::Waited wait_descriptors(std::span<const neura::platform::DescriptorWait> waits,
+                                                 neura::platform::WaitClock::time_point) noexcept override {
+            seen.assign(waits.begin(), waits.end());
+            return neura::platform::Waited::Ready;
+        }
+    };
+    host = direct;
+    Peer peer;
+    State state;
+    SteadyTaskClock clock;
+    PendingRequests pending(clock);
+    Loop loop;
+    std::set<int> known;
+    for (std::uint64_t sequence = 1; sequence <= 3; ++sequence) {
+        auto operation = state.fetch(peer.url("/held" + std::to_string(sequence)));
+        assert(operation);
+        pending.add(sequence, std::move(*operation), true);
+        for (int wait = 0; wait < 3; ++wait) {
+            assert(pending.wait(std::nullopt).empty() && loop.seen.size() == sequence);
+            for (const auto& each : loop.seen) assert(each.fresh == known.insert(each.descriptor).second);
+        }
+        assert(known.size() == sequence);
+    }
+}
+#endif
 
 // A redirect may lead from an exchange without a thread to one with, and back.
 void redirects() {
@@ -1455,6 +1565,8 @@ int main() {
     for (const auto& name : {direct, threaded}) {
         host = name;
         fork_child();
+        fork_child_exits_at_once();
+        fork_child_exits_during_a_start();
         many_live_at_exit();
     }
     leave_at_exit();
@@ -1481,6 +1593,7 @@ int main() {
     without_threads();
 #ifdef __linux__
     closed_on_exec();
+    sockets_are_new_to_the_event_loop_once();
 #endif
     time_limits();
     answers_after_a_busy_run();

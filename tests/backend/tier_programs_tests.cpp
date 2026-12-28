@@ -6,6 +6,7 @@
 #include "jit/tier3_native.hpp"
 #include "graph_test_support.hpp"
 
+#include "decompiler/assembly.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier2.hpp"
 #include "nvm/trace.hpp"
@@ -191,6 +192,87 @@ void compare_sweep(const nvr::Image& image, nvm::TierCache& cache, const std::st
 
 } // namespace
 
+NEURA_TEST(tier, a_program_entry_is_refused_for_a_slot_that_it_cannot_read) {
+    nvm::tier2::Region program;
+    program.program = true;
+    program.parameter_count = 1;
+    program.slot_widths = {64, 1, 8, 32, 8, 63};
+    nvm::tier2::Region::Entry entry;
+    entry.reads = {0, 1, 2, 3, 5}; // not slot 4
+    const std::vector<std::uint64_t> fits{~std::uint64_t{0}, 1, 0xff, 0xffff'ffff, 0xff, (std::uint64_t{1} << 63) - 1};
+    const std::vector<std::uint8_t> all(fits.size(), 1);
+    const auto holds = [&](const std::vector<std::uint64_t>& slots, const std::vector<std::uint8_t>& initialized) {
+        return nvm::tier2::entry_reads_hold(program, entry, slots.data(), initialized.data());
+    };
+    check(holds(fits, all), "the widest word of every slot fits");
+    for (const auto slot : entry.reads) {
+        auto unset = all;
+        unset[slot] = 0;
+        check(!holds(fits, unset), "slot " + std::to_string(slot) + " is read and not initialized");
+        const auto width = program.slot_widths[slot];
+        for (std::uint32_t bit = width; bit < 64; ++bit) {
+            auto wide = fits;
+            wide[slot] = std::uint64_t{1} << bit;
+            check(!holds(wide, all), "slot " + std::to_string(slot) + " has bit " + std::to_string(bit) + " beyond its width");
+        }
+    }
+    auto wide = fits;
+    wide[4] = ~std::uint64_t{0};
+    auto unset = all;
+    unset[4] = 0;
+    check(holds(wide, all) && holds(wide, unset), "a slot that the entry does not read may hold anything");
+}
+
+// The dispatcher makes that check: the entry at block 2 reads slot 2, which
+// nothing has written.
+NEURA_TEST(tier, a_program_is_not_entered_where_it_reads_an_unset_slot) {
+    const auto image = nvr::load(nvr::encode(decompiler::assemble(R"(nvr 1.7 profile 1
+entry 0
+
+type 0 text
+type 1 array 0
+type 2 signed 32
+type 3 unsigned 64
+transferable-layouts [ ]
+
+graph 0 inputs 0 outputs [ ]
+
+function 0 parameters 1 result 2 frame [ 1 3 2 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit scheduler scope-enter target 0 arguments [ ] result 1 resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit scheduler scope-cancel target 0 arguments [ slot:3:1 ] result - resume 2 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit return arguments [ slot:2:2 ] assign [ ]
+)")));
+    // Tier 3 does not run in a profiled run.
+    auto plain = limits_at(0);
+    plain.profile = false;
+    const auto expected = run_captured(image, plain);
+    check(!expected.result.completed && expected.result.trap.kind == nvm::TrapKind::UninitializedSlot,
+          "tier 0 traps at the unset slot: " + describe_trap(expected.result, image));
+    if (!programs_run()) return;
+    using Tier3 = nvm::TierOptions::Tier3;
+    for (const auto& [mode, label] : {std::pair{Tier3::Off, std::string("program interpreter")},
+                                      std::pair{Tier3::Interp, std::string("tier 3 interpreter")},
+                                      std::pair{Tier3::Native, std::string("native code")}}) {
+        auto options = eager_programs();
+        options.tier3 = mode;
+        options.native_after = 1;
+        nvm::TierCache cache(image, options);
+        for (int run = 0; run < 3; ++run) {
+            auto limits = limits_at(2, &cache);
+            limits.profile = false;
+            const auto before = cache.statistics();
+            check_same(run_captured(image, limits), expected, label);
+            const auto after = cache.statistics();
+            const auto refused = mode == Tier3::Off ? after.region_counts.refused - before.region_counts.refused
+                                                    : after.native.refused - before.native.refused;
+            if (run > 0) check_equal(refused, std::uint64_t{1}, label + ": the entry is refused");
+        }
+    }
+}
+
 NEURA_TEST(tier, function_programs_have_their_entries_and_early_reads) {
     const auto image = build_program({tier_program(environment, "program-calls")});
     nvm::TierCache cache(image, eager_programs());
@@ -203,7 +285,7 @@ NEURA_TEST(tier, function_programs_have_their_entries_and_early_reads) {
     std::size_t formed = 0;
     std::size_t later_reads = 0;
     std::size_t dispatches = 0;
-    std::size_t narrow_slots = 0;
+    std::size_t narrow_reads = 0;
     for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
         const auto formation = nvm::tier2::form_program(image, function, [&](std::uint32_t block) {
             nvm::tier2::BlockForm form;
@@ -245,17 +327,21 @@ NEURA_TEST(tier, function_programs_have_their_entries_and_early_reads) {
             }
         }
         check_equal(program.block_labels.size(), image.functions[function].blocks.size(), "every block has a label");
-        // The dispatcher entry checks only the narrow slots: exactly the
-        // slots narrower than 64 lanes, ascending, with their widths.
-        std::vector<std::pair<std::uint32_t, std::uint8_t>> narrow;
-        for (std::uint32_t slot = 0; slot < program.slot_widths.size(); ++slot) {
-            if (program.slot_widths[slot] < 64) narrow.emplace_back(slot, program.slot_widths[slot]);
+        // The dispatcher entry checks each slot the entry reads against its
+        // width: the lanes of the slot's type, at most 64.
+        const auto& frame_types = image.functions[function].frame_types;
+        check_equal(program.slot_widths.size(), frame_types.size(), "every frame slot has a width");
+        for (std::size_t slot = 0; slot < frame_types.size(); ++slot) {
+            check_equal(std::uint32_t{program.slot_widths[slot]},
+                        std::min<std::uint32_t>(nvr::lane_count(image.types[frame_types[slot]]), 64),
+                        "a slot's width is the lanes of its type");
         }
-        check(program.narrow_slots == narrow, "the narrow slots are the slots narrower than 64 lanes");
-        narrow_slots += narrow.size();
+        for (const auto& entry : program.entries) {
+            for (const auto slot : entry.reads) narrow_reads += program.slot_widths.at(slot) < 64;
+        }
     }
     check(formed > 3, "the program's functions formed programs");
-    check(narrow_slots > 0, "some program has a slot narrower than 64 lanes");
+    check(narrow_reads > 0, "some entry reads a slot narrower than 64 lanes");
     check(later_reads > 0, "a loop head or a resume reads a local its entry 0 does not");
     // Interface calls and the closure call go through dispatch blocks, which
     // programs run as Dispatch ops.

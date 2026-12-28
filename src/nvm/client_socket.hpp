@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/self.hpp"
 #include "provider_internal.hpp"
 #include <atomic>
 #include <chrono>
@@ -14,7 +15,9 @@ struct addrinfo;
 
 namespace neura::nvm::provider::client_socket {
 using Clock = std::chrono::steady_clock;
-using AddressFilter = std::function<bool(std::string_view)>;
+// Whether an address may be connected to: AF_INET with its 4 bytes or AF_INET6
+// with its 16, in network order. A zone index is not part of it.
+using AddressFilter = std::function<bool(int family, const unsigned char* bytes)>;
 std::uint32_t error_code(int error);
 
 // Asks the thread that connects or exchanges to stop. A wait under way ends at
@@ -39,14 +42,14 @@ class Cancellation {
 
   private:
     std::atomic<bool> requested_{false};
-    const std::uint64_t owner_;
+    const platform::process_id owner_;
     std::mutex mutex_;
     std::function<void()> wake_;
 };
 
 // Connects to the addresses of one host in their order, one step at a time and
-// without waiting. With allowed_address, each address (numeric text) is checked
-// before its attempt.
+// without waiting. With allowed_address, each address is checked before its
+// attempt.
 class Candidates {
   public:
     // Waiting: call settle() once descriptor() can be written to.
@@ -88,8 +91,8 @@ class Candidates {
 
 // Nonblocking connect and bounded shared DNS worker. Cancellation never transfers
 // a socket to another owner: the calling worker closes it.
-// With allowed_address, each candidate address (numeric text) is checked before
-// its connect attempt; when every candidate is refused the error is
+// With allowed_address, each candidate address is checked before its connect
+// attempt; when every candidate is refused the error is
 // permission_denied.
 NativeSocket connect(const std::string& host, std::int32_t port, Clock::time_point deadline,
                      std::uint32_t& error, Cancellation* cancellation = nullptr,

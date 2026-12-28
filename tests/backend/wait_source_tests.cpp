@@ -786,6 +786,70 @@ void leased_wait_falls_back_as_a_complete_cut() {
           recovered[1].sequence == 4 && recovered[1].cancelled, "completed callback repeated after a fault");
 }
 
+// The persistent set holds a request whose descriptor stays the same until it
+// ends. A leased request whose descriptor changes, that asks for a wake-up or
+// that has phases takes the full check, and does not go on waiting for the
+// descriptor it began with. So does one whose descriptor nobody leases.
+void leased_requests_that_change_take_the_full_check() {
+    for (const auto backend : {IoBackend::Poll, IoBackend::Epoll}) {
+        const auto old = std::make_shared<Pipe>();
+        const auto next = std::make_shared<Pipe>();
+        const auto read_from = [](const std::shared_ptr<Pipe>& pipe) {
+            return PosixWait{{pipe->reader(), PosixWait::Events::Read}, {}, pipe};
+        };
+
+        Clock clock;
+        PendingRequests changing(clock, backend);
+        auto source = read_from(old);
+        auto* now = &old;
+        source.current_interest = [&] { return PosixWait::Interest{(*now)->reader(), PosixWait::Events::Read}; };
+        auto operation = with_source(std::move(source));
+        operation.attempt = [](bool) { return value(1); };
+        changing.add(1, std::move(operation), false);
+        check(changing.poll().empty(), "a request without data ended");
+        now = &next;
+        next->send('x');
+        completed(changing.poll(), 1, 1);
+
+        PendingRequests waking(clock, backend);
+        operation = with_source(read_from(old));
+        operation.attempt = [](bool) { return value(2); };
+        operation.wake_at = [&](std::int64_t) { return std::int64_t{50}; };
+        waking.add(2, std::move(operation), false);
+        clock.time = 49;
+        check(waking.poll().empty(), "a request woke up early");
+        clock.time = 50;
+        completed(waking.poll(), 2, 2);
+
+        PendingRequests phased(clock, backend);
+        int attempts = 0;
+        operation = with_source(read_from(old));
+        operation.attempt_phase = [&](WaitSource& wait, bool, bool) -> std::optional<HostCompletion> {
+            if (++attempts == 2) return value(3);
+            old->receive('y');
+            wait = read_from(next);
+            return std::nullopt;
+        };
+        phased.add(3, std::move(operation), false);
+        old->send('y');
+        // `next` still has its byte: the second phase is ready at once.
+        check(phased.poll().empty() && attempts == 1, "the first phase ended the request");
+        completed(phased.poll(), 3, 3);
+
+        // Nothing keeps this descriptor open. A check that asks for it again
+        // finds it closed; a set would drop it and never report it.
+        const int unowned = ::dup(old->reader());
+        check(unowned >= 0, "dup failed");
+        PendingRequests closing(clock, backend);
+        operation = with_source(PosixWait{{unowned, PosixWait::Events::Read}});
+        operation.attempt = [](bool) { return value(4); };
+        closing.add(4, std::move(operation), false);
+        check(closing.poll().empty(), "a request without data ended");
+        ::close(unowned);
+        completed(closing.poll(), 4, 4);
+    }
+}
+
 void leased_descriptor_reuse() {
     const auto old = std::make_shared<Pipe>();
     const auto replacement = std::make_shared<Pipe>();
@@ -1035,6 +1099,78 @@ void shared_descriptor() {
           "a shared descriptor did not wake both operations and the background work");
 }
 
+// A queue keeps the storage of a check for its next one. Two runs that take
+// turns on one thread, as on an event loop, share none of it, and a check sees
+// only its own descriptors, whatever the queue's earlier checks held.
+void checks_do_not_see_each_other() {
+    std::array<Pipe, 4> pipes;
+    std::array<int, 4> attempts{};
+    const auto reader = [&](std::size_t index) {
+        // An interest that is asked for at each check takes the full check.
+        PosixWait source{PosixWait::Interest{pipes[index].reader(), PosixWait::Events::Read}};
+        source.current_interest = [fd = pipes[index].reader()] {
+            return PosixWait::Interest{fd, PosixWait::Events::Read};
+        };
+        auto operation = with_source(std::move(source));
+        operation.attempt = [&attempts, index](bool) -> std::optional<HostCompletion> {
+            ++attempts[index];
+            return value(index);
+        };
+        return operation;
+    };
+    Clock clock;
+    PendingRequests first(clock), second(clock);
+    first.add(1, reader(0), false);
+    first.add(2, reader(1), false);
+    first.add(3, reader(2), false);
+    second.add(1, reader(3), false);
+    check(first.poll().empty() && second.poll().empty(), "a request without data ended");
+    // The first queue's only ready descriptor is the last of three; the second
+    // queue has one, in the place of the first queue's first.
+    pipes[2].send('x');
+    check(second.poll().empty() && attempts[3] == 0, "a queue saw the readiness of another");
+    completed(first.poll(), 3, 2);
+    check(second.poll().empty() && first.poll().empty(), "readiness outlived its check");
+    pipes[3].send('x');
+    check(first.poll().empty(), "a queue saw the readiness of another");
+    completed(second.poll(), 1, 3);
+    check((attempts == std::array<int, 4>{0, 0, 1, 1}), "a request was attempted without readiness");
+
+    // The third pipe still has its byte and nobody waits for it: a check that
+    // still looked at it would end the wait at once.
+    LiveClock live;
+    PendingRequests waiting(live);
+    waiting.add(1, reader(2), false);
+    completed(waiting.poll(), 1, 2);
+    waiting.add(2, reader(0), false);
+    const auto until = live.now() + 20'000'000;
+    check(waiting.wait(until).empty() && live.now() >= until - 10'000'000,
+          "a descriptor of an earlier check ended a wait");
+
+    // A check that ends in an exception leaves nothing for the next one.
+    PosixWait broken{PosixWait::Interest{pipes[2].reader(), PosixWait::Events::Read}};
+    bool failing = true;
+    broken.current_interest = [&, fd = pipes[2].reader()] {
+        if (failing) throw std::runtime_error("no interest");
+        return PosixWait::Interest{fd, PosixWait::Events::Read};
+    };
+    auto operation = with_source(std::move(broken));
+    operation.attempt = [](bool) -> std::optional<HostCompletion> { return value(9); };
+    first.add(4, std::move(operation), false);
+    bool thrown = false;
+    try {
+        static_cast<void>(first.poll());
+    } catch (const std::runtime_error&) {
+        thrown = true;
+    }
+    check(thrown, "the failing interest was not asked");
+    failing = false;
+    pipes[0].send('x');
+    const auto done = first.poll();
+    check(done.size() == 2 && done[0].sequence == 1 && done[1].sequence == 4 && attempts[0] == 1,
+          "the check after a failed one is wrong");
+}
+
 // The no-spin guard: a wake-up that always answers "now" while its attempts
 // never finish is backed off, so the driver does not busy-wait.
 void wake_up_guard() {
@@ -1134,6 +1270,7 @@ int main() {
         leased_descriptors();
 #ifdef __linux__
         ordered_leased_waits();
+        leased_requests_that_change_take_the_full_check();
         leased_descriptor_reuse();
         leased_wait_falls_back_as_a_complete_cut();
 #endif
@@ -1145,6 +1282,7 @@ int main() {
         background_service();
         live_wake_up();
         wake_up_guard();
+        checks_do_not_see_each_other();
         shared_descriptor();
 #endif
     } catch (const std::exception& error) {

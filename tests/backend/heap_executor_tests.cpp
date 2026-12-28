@@ -7,6 +7,7 @@
 #include "jit/tier3_native.hpp"
 #include "kernels/kernel_table.hpp"
 #include "nvm/heap.hpp"
+#include "nvm/kernel_call.hpp"
 #include "nvm/parallel_scheduler.hpp"
 #include "nvm/providers.hpp"
 
@@ -19,9 +20,11 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace neura::testing {
@@ -798,6 +801,403 @@ NEURA_TEST(heap, writable_kernel_views_are_copied_and_written_back_on_success_on
     check_equal(failed.in_place, std::uint64_t{2}, "the two texts are passed in place, the offsets are copied");
 }
 
+namespace {
+
+// A kernel call outside a run: what it asks of its caller, in order.
+struct KernelCaller {
+    struct Stopped {};
+
+    nvr::Image image;
+    nvm::Heap heap;
+    nvm::detail::KernelScratch scratch;
+    std::vector<std::string> events;
+    bool stop_at_charge = false;
+
+    // types: 0 void, 1 text, 2 uint8, 3 List<uint8>, 4 int32, 5 int64, 6 to
+    // 9 outcomes without a value and with one of type 1, 3 and 5
+    KernelCaller() {
+        image.types = {{Kind::Void},     {Kind::Text},      {Kind::Unsigned, 8}, {Kind::List, 0, 2}, {Kind::Signed, 32},
+                       {Kind::Signed, 64}, {Kind::Object, 0, 0}, {Kind::Object, 0, 1}, {Kind::Object, 0, 2}, {Kind::Object, 0, 3}};
+        for (const auto& fields : {std::vector<std::uint32_t>{4, 5}, {4, 5, 1}, {4, 5, 3}, {4, 5, 5}}) {
+            nvr::Layout layout;
+            layout.fields = fields;
+            image.layouts.push_back(layout);
+        }
+    }
+
+    std::uint64_t text(std::string_view text) { return heap.create_text(nvm::EntryKind::Text, 1, text); }
+
+    static std::uint32_t result_type(const kernels::Binding& binding) {
+        using kernels::ResultShape;
+        const auto value = binding.value_kind;
+        const std::uint32_t type = value == kernels::Kind::OutText ? 1 : value == kernels::Kind::OutBytes ? 3 : 5;
+        if (binding.result != ResultShape::Outcome) return type;
+        return value == kernels::Kind::Status ? 6 : type == 1 ? 7 : type == 3 ? 8 : 9;
+    }
+
+    // Runs kernel `info` and says what happened, with its result spelled out.
+    std::vector<std::string> call(const kernels::KernelInfo& info, const std::vector<std::uint64_t>& arguments, bool general) {
+        const auto binding = kernels::plan_binding(info);
+        check(binding.problem == nullptr, std::string(info.name) + " can be bound");
+        image.kernels = {{info.name, info.version, {}, result_type(binding)}};
+        nvr::Exit exit;
+        exit.arguments.resize(arguments.size());
+        events.clear();
+        const auto roots_of = [](auto roots) {
+            std::string text;
+            for (const auto root : roots) text += root != 0 ? " root" : " nothing";
+            return text;
+        };
+        const auto shown = [&](std::uint64_t handle) {
+            const auto item = heap.find(handle);
+            return "'" + std::string(heap.kind(item) == nvm::EntryKind::Text ? heap.text(item) : elements(handle)) + "'";
+        };
+        const auto plan = nvm::detail::plan_kernel(image, image.kernels[0], binding);
+        scratch.general_only = general;
+        const auto views = scratch.views_in_place;
+        try {
+            const auto result = nvm::detail::call_kernel(image, heap, plan, scratch, exit, arguments,
+                [&](std::uint64_t handle, std::uint32_t) { return heap.find(handle); },
+                [&](std::uint64_t cost) {
+                    events.push_back("charge " + std::to_string(cost));
+                    if (stop_at_charge) throw Stopped{};
+                },
+                [&](nvm::EntryKind kind, std::uint32_t type, std::string_view value, auto roots) {
+                    const auto handle = heap.create_text(kind, type, value);
+                    events.push_back("text of type " + std::to_string(type) + " " + shown(handle) + roots_of(roots));
+                    return handle;
+                },
+                [&](std::uint32_t type, std::string_view value, auto roots) {
+                    const auto handle = heap.create_byte_collection(nvm::EntryKind::List, type, value);
+                    events.push_back("list of type " + std::to_string(type) + " " + shown(handle) + roots_of(roots));
+                    return handle;
+                },
+                [&](std::uint32_t layout, std::span<const std::uint64_t> fields, auto roots) {
+                    auto text = "object of layout " + std::to_string(layout) + ":";
+                    const bool reference = layout == 1 || layout == 2;
+                    for (std::size_t i = 0; i < fields.size(); ++i) {
+                        text += " " + (i == 2 && reference ? shown(fields[i]) : std::to_string(fields[i]));
+                    }
+                    events.push_back(text + roots_of(roots));
+                    return std::uint64_t{0};
+                },
+                [&](nvm::TrapKind kind, std::string text = {}, std::uint32_t reason = 0) {
+                    events.push_back("trap " + std::to_string(static_cast<int>(kind)) + " " + text + " " + std::to_string(reason));
+                    throw Stopped{};
+                });
+            const bool reference = binding.result == kernels::ResultShape::Text || binding.result == kernels::ResultShape::Bytes;
+            events.push_back("result " + (reference ? shown(result) : std::to_string(result)));
+        } catch (const Stopped&) {
+        }
+        events.push_back(std::to_string(scratch.views_in_place - views) + " views");
+        for (std::size_t a = 0; a < arguments.size(); ++a) {
+            const auto kind = info.params[binding.arguments[a]];
+            if (!kernels::scalar_kind(kind) && kind != kernels::Kind::Text) events.push_back(elements(arguments[a]));
+        }
+        return events;
+    }
+
+private:
+    std::string elements(std::uint64_t handle) const {
+        const auto item = heap.find(handle);
+        std::string text;
+        for (std::size_t i = 0; i < heap.length(item); ++i) text += std::to_string(heap.element(item, i)) + ",";
+        return text;
+    }
+};
+
+std::string joined(const std::vector<std::string>& lines) {
+    std::string text;
+    for (const auto& line : lines) text += line + "\n";
+    return text;
+}
+
+// A kernel that does what `scripted` says, and reports what it was given.
+struct ScriptedKernel {
+    neura_status status = NEURA_OK;
+    std::string bytes;
+    std::uint64_t reported = 0;
+    std::uint64_t needed = 0;
+    std::int64_t error_offset = 0;
+    std::int64_t number = 0;
+    // Where a call says what it was given.
+    std::vector<std::string>* events = nullptr;
+} scripted;
+
+neura_status scripted_output(void* const* args) {
+    auto& out = **static_cast<neura_out_bytes* const*>(args[2]);
+    auto& error = **static_cast<std::int64_t* const*>(args[3]);
+    scripted.events->push_back("length " + std::to_string(static_cast<const neura_text*>(args[0])->len) + ", capacity " +
+                               std::to_string(out.cap) + ", so far " + std::to_string(out.len) + " and " + std::to_string(error));
+    if (scripted.needed > out.cap) {
+        out.len = scripted.needed;
+        return NEURA_NEED_CAPACITY;
+    }
+    std::copy_n(scripted.bytes.begin(), std::min<std::uint64_t>(scripted.bytes.size(), out.cap), out.data);
+    out.len = scripted.reported;
+    if (scripted.error_offset != 0) error = scripted.error_offset;
+    return scripted.status;
+}
+
+neura_status scripted_number(void* const* args) {
+    auto& number = **static_cast<std::int64_t* const*>(args[2]);
+    auto& error = **static_cast<std::int64_t* const*>(args[3]);
+    scripted.events->push_back("so far " + std::to_string(number) + " and " + std::to_string(error));
+    if (scripted.number != 0) number = scripted.number;
+    if (scripted.error_offset != 0) error = scripted.error_offset;
+    return scripted.status;
+}
+
+} // namespace
+
+// Every kernel of the table, called by its plan and by invoke_kernel: both
+// charge, trap, allocate, write back and return the same.
+NEURA_TEST(heap, a_planned_call_of_every_kernel_is_the_general_one) {
+    using kernels::Role;
+    const std::vector<std::string> contents{"", "7", "-12", "7f", "zz", "Zm9v", "abcdefgh", "a,b,,c", "0123456789abcdef0", "\xc3\xa9t\xc3\xa9",
+                                            std::string(70, 'q'), "9223372036854775808"};
+    const std::vector<std::uint64_t> numbers{0, 1, 2, 10, 16, 0x7fff'ffff, ~std::uint64_t{0}, 0x4000'0000'0000'0000, 0x7ff8'0000'0000'0000};
+    std::size_t direct = 0;
+    std::size_t widened = 0;
+    for (const auto& info : kernels::kKernels) {
+        const auto binding = kernels::plan_binding(info);
+        if (binding.problem) continue;
+        KernelCaller planned;
+        KernelCaller general;
+        for (std::size_t round = 0; round < 220; ++round) {
+            // Both callers make the same heap entries, so handles agree.
+            const auto arguments = [&](KernelCaller& caller) {
+                std::vector<std::uint64_t> values;
+                for (std::size_t a = 0; a < binding.arguments.size(); ++a) {
+                    const auto kind = info.params[binding.arguments[a]];
+                    const auto pick = round * (2 * a + 1) + round / 11 + a;
+                    const auto& content = contents[pick % contents.size()];
+                    if (kind == kernels::Kind::Text) {
+                        values.push_back(caller.text(content));
+                    } else if (kernels::scalar_kind(kind)) {
+                        values.push_back(numbers[pick % numbers.size()] & nvm::detail::kernel_mask(kernels::scalar_width(kind)));
+                    } else {
+                        const auto width = nvm::detail::element_bytes(kernels::element_kind(kind));
+                        auto list = nvm::Heap::Builder::collection(nvm::EntryKind::List, 3, static_cast<nvm::ElementWidth>(width));
+                        for (const char c : content) list.push(static_cast<unsigned char>(c));
+                        const auto handle = caller.heap.create(std::move(list));
+                        if (round % 4 == 3 && width < 8 && !content.empty()) {
+                            // Stored wider than the kernel reads.
+                            caller.heap.set_element(caller.heap.find(handle), 0, 0x1'0000'0041);
+                            ++widened;
+                        }
+                        values.push_back(handle);
+                    }
+                }
+                caller.stop_at_charge = round % 50 == 49;
+                return values;
+            };
+            const auto expected = joined(general.call(info, arguments(general), true));
+            check_equal(joined(planned.call(info, arguments(planned), false)), expected,
+                        std::string(info.name) + ", round " + std::to_string(round));
+        }
+        const bool simple = std::ranges::none_of(std::views::iota(std::size_t{0}, info.param_count), [&](std::size_t p) {
+            return binding.roles[p] == Role::Scratch || kernels::mut_kind(info.params[p]) || info.params[p] == kernels::Kind::State;
+        });
+        check_equal(planned.scratch.direct_calls > 0, simple, std::string(info.name) + ": its route");
+        check_equal(general.scratch.direct_calls, std::uint64_t{0}, std::string(info.name) + ": the general route");
+        direct += planned.scratch.direct_calls;
+    }
+    check(direct > 5000 && widened > 100, "calls take the planned route, and some lists are stored wider");
+}
+
+// What no kernel of the table does: a text that is not valid UTF-8, a length
+// past the buffer, a capacity formula that is too small, and an error after a
+// longer success.
+NEURA_TEST(heap, a_planned_call_trusts_a_kernel_no_more_than_the_general_one) {
+    using KernelKind = kernels::Kind;
+    const auto capacity = [](const std::uint64_t* args) { return args[1]; };
+    const auto cost = [](const std::uint64_t* args) { return args[0] + 3 + args[2] + args[3]; };
+    static const char* const names[] = {"text", "room", "out", "error_offset"};
+    const kernels::BufferSize buffers[] = {{2, {"room", nullptr, 0, capacity}}};
+    const auto kernel = [&](const KernelKind* params, std::size_t count, neura_kernel_thunk thunk, bool buffered) {
+        kernels::KernelInfo info{};
+        info.name = "test";
+        info.version = 1;
+        info.cost = {"", nullptr, 0, cost};
+        info.params = params;
+        info.param_names = names;
+        info.param_count = count;
+        info.result = KernelKind::Status;
+        info.buffers = buffers;
+        info.buffer_count = buffered ? 1 : 0;
+        info.thunk = thunk;
+        return info;
+    };
+    const auto output = [](void* const* args, void* result) { *static_cast<neura_status*>(result) = scripted_output(args); };
+    const auto number = [](void* const* args, void* result) { *static_cast<neura_status*>(result) = scripted_number(args); };
+    static const KernelKind text_params[] = {KernelKind::Text, KernelKind::U64, KernelKind::OutText, KernelKind::ResultI64};
+    static const KernelKind bytes_params[] = {KernelKind::Text, KernelKind::U64, KernelKind::OutBytes, KernelKind::ResultI64};
+    static const KernelKind number_params[] = {KernelKind::Text, KernelKind::U64, KernelKind::ResultI64, KernelKind::ResultI64};
+    const auto text = kernel(text_params, 4, output, true);
+    const auto bytes = kernel(bytes_params, 4, output, true);
+    const auto integer = kernel(number_params, 4, number, false);
+
+    KernelCaller planned;
+    KernelCaller general;
+    const auto run = [&](const kernels::KernelInfo& info, std::uint64_t room, const ScriptedKernel& script) {
+        const auto once = [&](KernelCaller& caller, bool general_only) {
+            scripted = script;
+            scripted.events = &caller.events;
+            return caller.call(info, {caller.text("four"), room}, general_only);
+        };
+        const auto before = planned.scratch.direct_calls;
+        const auto expected = once(general, true);
+        const auto actual = once(planned, false);
+        check_equal(joined(actual), joined(expected), "a scripted kernel");
+        check_equal(planned.scratch.direct_calls, before + 1, "it takes the planned route");
+        return joined(actual);
+    };
+    const auto has_line = [](const std::string& lines, const std::string& part, bool expected = true) {
+        check_equal(lines.find(part) != std::string::npos, expected, "'" + part + "' in\n" + lines);
+    };
+    const auto invalid_text = "trap " + std::to_string(static_cast<int>(nvm::TrapKind::InvalidText));
+
+    // A bad byte anywhere in a text is a trap, and nothing is allocated; a
+    // list keeps it.
+    for (const std::size_t length : {1, 2, 7, 8, 9, 16, 17, 40}) {
+        for (std::size_t at = 0; at < length; ++at) {
+            ScriptedKernel script;
+            script.bytes = std::string(length, 'x');
+            script.reported = length;
+            has_line(run(text, 64, script), "result");
+            script.bytes[at] = '\xff';
+            const auto lines = run(text, 64, script);
+            has_line(lines, invalid_text);
+            has_line(lines, "text of type", false);
+            has_line(run(bytes, 64, script), "255,");
+        }
+    }
+    // A length past the buffer reads the buffer only.
+    ScriptedKernel past;
+    past.bytes = "abcdef";
+    past.reported = 1000;
+    has_line(run(text, 6, past), "'abcdef'");
+    has_line(run(bytes, 0, past), "''");
+    // Once more with the room asked for, charged once, and not a third time.
+    ScriptedKernel more;
+    more.bytes = "twelve bytes";
+    more.reported = more.needed = 12;
+    const auto repeated = run(text, 3, more);
+    has_line(repeated, "capacity 3, so far 0 and 0");
+    has_line(repeated, "capacity 12, so far 0 and 0");
+    has_line(repeated, "'twelve bytes'");
+    ScriptedKernel liar;
+    liar.status = NEURA_NEED_CAPACITY;
+    has_line(run(text, 3, liar), "trap");
+    // An error after a success with a value, a longer text and an offset.
+    ScriptedKernel good;
+    good.bytes = "a much longer text than the next";
+    good.reported = good.bytes.size();
+    good.error_offset = 77;
+    good.number = 1234;
+    for (const auto* info : {&text, &bytes, &integer}) {
+        has_line(run(*info, 64, good), "charge 7");
+        auto bad = ScriptedKernel{};
+        bad.status = NEURA_ERR_INVALID_CHARACTER;
+        bad.bytes = "left";
+        bad.reported = 4;
+        has_line(run(*info, 64, bad), info == &integer ? "19 0 0" : "19 0 ''");
+        bad.error_offset = 5;
+        bad.number = 9;
+        has_line(run(*info, 64, bad), info == &integer ? "19 5 0" : "19 5 ''");
+        for (const auto status : {NEURA_ERR_INVALID_START_BYTE, NEURA_ERR_PARSE_OUT_OF_RANGE}) {
+            bad.status = status;
+            has_line(run(*info, 64, bad), "trap", false);
+        }
+        bad.status = NEURA_TRAP_OFFSET_OUT_OF_RANGE;
+        has_line(run(*info, 64, bad), neura_kernel_status_message(NEURA_TRAP_OFFSET_OUT_OF_RANGE));
+        has_line(run(*info, 64, {}), "0 0 ");
+    }
+}
+
+// What the call site declares, and what the collection is, are looked at in
+// each call and not once for the kernel.
+NEURA_TEST(heap, a_planned_call_checks_its_arguments_each_time) {
+    // types: 0 void, 1 uint8, 2 List<uint8>, 3 uint32, 4 List<uint8> again, 5
+    // object of layout 2, 6 text, 7 uint8[]
+    nvr::Image base;
+    base.types = {{Kind::Void}, {Kind::Unsigned, 8}, {Kind::List, 0, 1}, {Kind::Unsigned, 32}, {Kind::List, 0, 1},
+                  {Kind::Object, 0, 2}, {Kind::Text}, {Kind::Array, 0, 1}};
+    base.layouts.resize(8);
+    for (auto& layout : base.layouts) layout.fields = {3};
+    base.graphs = {nvr::Graph{}};
+    base.constants = {{1, {0xff}}, {1, {0x10}}, {3, {0, 0, 0, 0}}, {6, {'a', 'b'}}};
+    base.kernels = {{"neura.hash.list_u8", 1, {2}, 3}};
+    const nvr::Value byte{ValueKind::Constant, 1, 0};
+    const auto kernel = [](std::uint32_t resume, std::uint32_t result, std::uint32_t type, std::uint32_t slot) {
+        return state_block(Op::Kernel, resume, result, {{ValueKind::Slot, type, slot}}, 0);
+    };
+    const auto run = [](const nvr::Image& image, bool general, std::uint64_t max_steps = 1'000'000) {
+        nvm::RunLimits limits;
+        limits.max_steps = max_steps;
+        nvm::Execution execution(image, std::uint32_t{0}, std::span<const std::uint64_t>{}, limits);
+        if (general) execution.debug_general_kernel_calls();
+        const auto event = execution.advance();
+        return std::tuple(describe_event(event, image), event.result, execution.steps(), execution.debug_direct_kernel_calls());
+    };
+    const auto same = [&](const nvr::Image& image, std::uint64_t direct, const std::string& what) {
+        const auto planned = run(image, false);
+        const auto general = run(image, true);
+        check_equal(std::get<0>(planned), std::get<0>(general), what);
+        check_equal(std::get<1>(planned), std::get<1>(general), what + ": the result");
+        check_equal(std::get<2>(planned), std::get<2>(general), what + ": the steps");
+        check_equal(std::get<3>(planned), direct, what + ": planned calls");
+        for (std::uint64_t steps = 1; steps <= std::get<2>(planned); ++steps) {
+            const auto stopped = run(image, false, steps);
+            const auto expected = run(image, true, steps);
+            check_equal(std::get<0>(stopped), std::get<0>(expected), what + " with " + std::to_string(steps) + " steps");
+            check_equal(std::get<2>(stopped), std::get<2>(expected), what + " with " + std::to_string(steps) + " steps: steps");
+        }
+        return planned;
+    };
+
+    // Two sites of one kernel, whose lists have the same type at two indexes.
+    auto sites = base;
+    nvr::Function function;
+    function.result_type = 3;
+    function.frame_types = {2, 4, 3};
+    function.blocks = {state_block(Op::AllocateCollection, 1, 0, {byte, byte}, 2), state_block(Op::AllocateCollection, 2, 1, {byte}, 4),
+                       kernel(3, 2, 2, 0), kernel(4, 2, 4, 1), kernel(5, 2, 2, 1), kernel(6, 2, 4, 0),
+                       return_block({{ValueKind::Slot, 3, 2}})};
+    sites.functions = {function};
+    check(std::get<0>(same(sites, 4, "two sites")).find("trap") == std::string::npos, "both types are accepted at both sites");
+
+    // An entry that is no list: an object whose layout has the index of the
+    // list's type, an array, and nothing at all. The loader would
+    // refuse these images.
+    const auto layout = state_block(Op::AllocateObject, 1, 0, {}, 2);
+    for (const auto& [label, first] :
+         {std::pair{"an object", layout}, std::pair{"an array", state_block(Op::AllocateCollection, 1, 0, {byte}, 7)},
+          std::pair{"no entry", state_block(Op::AllocateCollection, 1, nvr::absent, {byte}, 2)}}) {
+        auto wrong = base;
+        auto& body = wrong.functions.emplace_back();
+        body.result_type = 3;
+        body.frame_types = {2, 3};
+        body.blocks = {first, kernel(2, 1, 2, 0), return_block({{ValueKind::Slot, 3, 1}})};
+        const auto event = std::get<0>(run(wrong, false));
+        check_equal(event, std::get<0>(run(wrong, true)), label);
+        check(event.find("result") == std::string::npos, std::string(label) + " is refused: " + event);
+        check_equal(std::get<3>(run(wrong, false)), std::uint64_t{0}, std::string(label) + ": no kernel runs");
+    }
+
+    // The first call of a run traps; other runs of the image, before, after
+    // and between, are not concerned.
+    nvm::RunLimits limits;
+    nvm::Execution first(sites, std::uint32_t{0}, std::span<const std::uint64_t>{}, limits);
+    const auto expected = run(sites, false);
+    limits.max_steps = 3;
+    nvm::Execution second(sites, std::uint32_t{0}, std::span<const std::uint64_t>{}, limits);
+    check(second.advance().kind == nvm::Event::Kind::Trapped, "a run with three steps stops");
+    check_equal(first.advance().result, std::get<1>(expected), "a run beside it goes on");
+    check_equal(std::get<1>(run(sites, false)), std::get<1>(expected), "and so does a later one");
+}
+
 NEURA_TEST(heap, narrow_collections_through_state_operations) {
     // For each narrow element type: allocate a list of boundary values,
     // append past several growth steps, write, remove, and read it back
@@ -877,10 +1277,14 @@ struct Observed {
     std::uint64_t evictions = 0;
     bool next_within_limit = true;
     bool live_above_next = false;
+    std::uint64_t steps = 0;
+    std::uint64_t peak = 0;
+    std::uint64_t direct_kernels = 0;
+    std::uint64_t views_in_place = 0;
 };
 
 Observed observe(const nvr::Image& image, nvm::RunLimits limits, const std::vector<std::string>& arguments,
-                 bool watch = false, std::optional<std::uint8_t> kernel_fill = {}) {
+                 bool watch = false, std::optional<std::uint8_t> kernel_fill = {}, bool general_kernels = false) {
     CapturingConsole console;
     Observed observed;
     const nvm::Execution* current = nullptr;
@@ -897,6 +1301,7 @@ Observed observe(const nvr::Image& image, nvm::RunLimits limits, const std::vect
     }
     nvm::Execution execution(image, arguments, limits);
     if (kernel_fill) execution.debug_fill_kernel_buffers(*kernel_fill, 4096);
+    if (general_kernels) execution.debug_general_kernel_calls();
     current = &execution;
     for (;;) {
         auto event = execution.advance();
@@ -911,6 +1316,10 @@ Observed observe(const nvr::Image& image, nvm::RunLimits limits, const std::vect
     observed.output = console.output();
     observed.collections = execution.collections();
     observed.evictions = execution.soft_evictions();
+    observed.steps = execution.steps();
+    observed.peak = execution.peak_heap_cells();
+    observed.direct_kernels = execution.debug_direct_kernel_calls();
+    observed.views_in_place = execution.debug_kernel_views_in_place();
     return observed;
 }
 
@@ -1033,6 +1442,44 @@ export let Main = module : program.Entry (
             const auto filled = observe(image, limits, arguments, false, fill);
             check(completed(filled), std::string(name) + ": completes with filled buffers");
             check_equal(filled.output, zeros.output, std::string(name) + ": the output with filled buffers");
+        }
+    }
+
+    // The planned route stops at the same place as the general one at every
+    // limit, with the same steps, heap and output before it.
+    for (const auto& [name, limits] : tier_limits()) {
+        const auto same = [&](const nvm::RunLimits& adjusted, const std::string& where) {
+            const auto planned = observe(image, adjusted, arguments);
+            const auto general = observe(image, adjusted, arguments, false, {}, true);
+            const auto what = std::string(name) + ", " + where;
+            const auto text = [&](const Observed& run) {
+                return describe_event(run.event, image) + ", " + std::to_string(run.steps) + " steps, " +
+                       std::to_string(run.peak) + " cells, " + std::to_string(run.collections) +
+                       " collections, " + std::to_string(run.views_in_place) + " views";
+            };
+            check_equal(text(planned), text(general), what);
+            check_equal(planned.output, general.output, what + ": the output");
+            check_equal(general.direct_kernels, std::uint64_t{0}, what + ": the switch sends every call the general way");
+            return planned;
+        };
+        const auto whole = same(limits, "no limit");
+        check(completed(whole) && whole.direct_kernels > 100, std::string(name) + ": most calls take the planned route");
+        const auto steps = whole.steps;
+        for (std::uint64_t at = 1; at <= steps + 1; at += at + 40 < steps ? steps / 150 + 1 : 1) {
+            auto adjusted = limits;
+            adjusted.max_steps = at;
+            same(adjusted, std::to_string(at) + " steps");
+        }
+        const auto smallest = smallest_heap(image, limits, arguments);
+        for (std::uint64_t cells = smallest > 300 ? smallest - 300 : 1; cells <= smallest + 20; cells += 4) {
+            auto adjusted = limits;
+            adjusted.max_heap_cells = cells;
+            same(adjusted, std::to_string(cells) + " cells");
+        }
+        for (const std::uint64_t handles : {40, 80, 120, 160, 200}) {
+            auto adjusted = limits;
+            adjusted.max_handles = handles;
+            same(adjusted, std::to_string(handles) + " handles");
         }
     }
 

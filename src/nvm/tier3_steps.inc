@@ -504,7 +504,9 @@
         else if (flag.kind == tier3::StateFlag::Kind::Value) initialized[i] = static_cast<std::uint8_t>(values[flag.value] & 1U);
         // A frame that native code pushed has what the stack held before in
         // the word of a slot never written. Marked initialized, such a word
-        // could be wider than its slot, and tier3_admit would refuse the frame.
+        // could be a NaN that is not canonical, which tier3_clean_entry would
+        // take for the slot's value. No run can tell whether this line is here:
+        // it only saves tier3_admit from clearing the slot at a later entry.
         if (slot.kind == tier3::StateSlot::Kind::Dead && before == 0) slots[i] = 0;
     }
 
@@ -1110,23 +1112,33 @@
         native_counts_.native_calls += context.native_calls;
     }
 
-    // commit_exit's Return. A callback, or a last frame other than a plain
-    // reusable run's, still returns in tier 1 (Fault here). `blocks` is the
-    // count before the return block's step.
+    // Whether a return of the one frame left ends the run here, not at tier 1:
+    // it is the run's own (a task's return is a scheduling point), and
+    // nothing is open that return_from_frame would refuse.
+    bool tier3_ends_run() {
+        return !tier_check_ && !frames_.header(0).boundary && frames_.hooks.empty() &&
+               (!tier3_tasks_ || (scheduler_->current == 0 && current_task().scopes.empty()));
+    }
+
+    // The run's last return: the block's step, then what finish_tier_step
+    // does with it. The run is finished, so the activation ends as at a trap.
+    tier3::Status tier3_finish(tier3::Context& context, std::uint64_t value, std::uint64_t blocks) {
+        context.C = blocks + 1;
+        tier3_flush(context);
+        ++native_counts_.finished;
+        set_finished(*return_from_frame({&value, 1}));
+        return tier3::Status::Trapped;
+    }
+
+    // commit_exit's Return: the run's own last one (tier3_finish), or one of
+    // a frame that is neither the last nor a callback's (anything else is
+    // tier 1's: a Fault here). `blocks` is the count before the return
+    // block's step.
     static tier3::Status tier3_return(tier3::Context* context, std::uint64_t value, bool, std::uint64_t blocks,
                                       std::uint32_t words) {
         auto& self = tier3_self(context);
         const auto depth = self.frames_.size();
-        if (depth == 1 && self.reusable_mode_ && !self.scheduler_ && words == 0 && !self.tier_check_ &&
-            self.frames_.hooks.empty() && self.frames_.regions.empty() && !self.frames_.header(0).boundary) {
-            // Keep the physical frame until the activation has returned.
-            // There is no caller to continue in. The dispatcher records
-            // the steps and statistics before it pops this frame.
-            context->C = blocks + 1;
-            self.tier3_flush(*context);
-            self.tier3_completion_ = value;
-            return tier3::Status::Ok;
-        }
+        if (depth == 1 && self.tier3_ends_run()) return self.tier3_finish(*context, value, blocks);
         if (depth < 2 || self.frames_.header(depth - 1).boundary) return tier3::Status::Fault;
         // Tier 1 validates a frame that returns with a class hook event open.
         if (!self.frames_.hooks.empty() && self.frames_.hooks.back().depth >= depth) return tier3::Status::Fault;
@@ -1218,7 +1230,8 @@
 
     static void tier3_native_status(tier3::Context* context, tier3::NativeStatus status) {
         context->status = static_cast<std::uint32_t>(status);
-        tier3_native_frame(context);
+        // No frame is left once the run's last one returned (tier3_finish).
+        if (!tier3_self(context).frames_.empty()) tier3_native_frame(context);
     }
 
     static void tier3_native_exception(tier3::Context* context) {
@@ -1465,17 +1478,40 @@
         return false;
     }
 
+    // Whether a step in native code may have left `slot` out of the innermost
+    // frame, which is at `block` (prune_dead_frame_slots): the run has sparse
+    // frames, and nothing reads the slot before it is written. In any other
+    // run the slot holds its value, which the tier checks compare.
+    bool tier3_dead_slot(std::uint32_t block, std::uint32_t slot) {
+        if (!tier3::sparse_frames(tier3_variant())) return false;
+        const auto function = frames_.back().function;
+        return tier3_liveness_.try_emplace(function, image_, function).first->second.dead_scalar(block, slot);
+    }
+
+    // Writes 0 into such a slot. Native code that left it out can leave the
+    // word the stack held before, which a later entry marks initialized: a NaN
+    // that is not canonical would keep the frame out of code that takes the
+    // slot as clean until the slot is written. A word too wide for the slot
+    // may stay: an entry checks the width of the slots it reads, and it reads
+    // no dead one.
+    bool tier3_clear_dead(std::uint32_t block, std::uint32_t slot) {
+        if (!tier3_dead_slot(block, slot)) return false;
+        frames_.back().slots[slot] = 0;
+        return true;
+    }
+
     // The initialized flags of a frame the dispatcher enters a program with
     // are what the image proves (tier2.cpp, analyse_flags): 0 or 1 where the
     // fact says so, and equal where two slots share a fact. A frame that
-    // differs aborts the process, for NEURA_TIER3_VERIFY.
+    // differs aborts the process, for NEURA_TIER3_VERIFY. The flag of a dead
+    // slot can differ in a sparse frame, and nothing reads it.
     template <typename Flags>
-    static void tier3_check_flag_facts(const tier2::Region& program, const tier2::Region::Entry& entry,
-                                       const Flags& initialized) {
+    void tier3_check_flag_facts(const tier2::Region& program, const tier2::Region::Entry& entry,
+                                const Flags& initialized) {
         std::map<std::uint32_t, std::uint32_t> seen;
         for (std::uint32_t slot = 0; slot < entry.flags.size() && slot < program.slot_widths.size(); ++slot) {
             const auto fact = entry.flags[slot];
-            if (fact == tier2::Region::flag_unknown) continue;
+            if (fact == tier2::Region::flag_unknown || tier3_dead_slot(entry.block, slot)) continue;
             const std::uint32_t flag = initialized[slot] ? 1 : 0;
             bool wrong = false;
             if (fact <= 1) {
@@ -1522,24 +1558,24 @@
         // in the default floating-point environment.
         bool refuse = (entered.uses_float || code.ir.uses_float) && !float_default;
         refuse = refuse || (tier3_native_ && code.machine && selected.address == nullptr);
-        for (const auto slot : entry.reads) refuse = refuse || !frame.initialized[slot];
+        refuse = refuse || !tier2::entry_reads_hold(entered, entry, frame.slots, frame.initialized);
         // The machine code of a function program's entry 0 takes the
         // initialized flag of every slot but a parameter as 0, as a call
         // leaves the callee's frame (jit/tier3_lower.cpp, simplify_phis).
         if (tier3_native_ && code.machine && entered.program && entry.block == 0 && !refuse) {
             refuse = tier3_any_initialized(frame.initialized, entered.parameter_count, entered.slot_widths.size());
         }
-        // Every initialized slot narrower than 64 lanes fits its width
-        // (Region::narrow_slots); a 64-lane slot always does.
-        for (const auto& [slot, width] : entered.narrow_slots) {
-            if (refuse) break;
-            refuse = frame.initialized[slot] && (frame.slots[slot] >> width) != 0;
-        }
         // NEURA_TIER3_VERIFY=1 or =code: the flags the image proves at this block
         // (Region::Entry::flags) are the frame's.
         if (code.verify && tier3_native_ && code.machine) tier3_check_flag_facts(entered, entry, frame.initialized);
         refuse = refuse || frames_.size() + code.ir.max_inline_depth > limits_.max_frames;
-        return !refuse && tier3_clean_entry(code.ir, selected.index, frame.slots, frame.initialized);
+        if (refuse || tier3_clean_entry(code.ir, selected.index, frame.slots, frame.initialized)) return !refuse;
+        for (const auto slot : code.ir.clean_slots[selected.index]) {
+            const auto word = frame.slots[slot];
+            if (!frame.initialized[slot] || tier3::canonical_nan(word, code.ir.slot_types[slot].width) == word) continue;
+            if (!tier3_clear_dead(entry.block, slot)) return false;
+        }
+        return true;
     }
 
     // The native code of `function`'s program and the entry it has at
@@ -1671,10 +1707,7 @@
                 running.enter(context, selected.address);
                 running.count_lazy(selected.index, tier3_tasks_ ? tier3::packed::steps(context.C - before) : context.C - before);
                 result.outcome = static_cast<tier3::Outcome>(context.outcome);
-                if (result.outcome == tier3::Outcome::Return) {
-                    result.outcome = tier3::Outcome::Leave;
-                    if (tier3_completion_) break;
-                }
+                if (result.outcome == tier3::Outcome::Return) result.outcome = tier3::Outcome::Leave;
                 if (result.outcome != tier3::Outcome::Leave || !tier3_go_on(context, selected)) break;
                 ++native_counts_.continued;
             }
@@ -1723,14 +1756,6 @@
             auto& ended = block_plan(frame.function, frame.block);
             ++(deoptimized ? ended.region_deopts : ended.region_leaves);
             if (deoptimized) ++native_deopts_[{frame.function, frame.block}];
-        }
-        if (tier3_completion_) {
-            // An unwatched, single-frame return without tasks always
-            // produces a Completed event, including for status zero.
-            const auto value = *tier3_completion_;
-            tier3_completion_.reset();
-            auto event = return_from_frame(std::span(&value, 1));
-            set_finished(std::move(*event));
         }
         return {blocks, deoptimized};
     }

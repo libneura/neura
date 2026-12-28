@@ -142,7 +142,7 @@ A request's SQL statements are held to the [SQL memory bounds](Sql.md#memory-bou
 
 `neura-server-host migrate [options] <image.nvr>` applies the pending [migrations](Sql.md#migrations) of the configured pools and exits without listening. Before a host listens, it opens one connection of each pool and checks its migrations: with `sql.<name>.migrate=on_start` it applies them, and otherwise it refuses to start while any is pending.
 
-Before it listens, the host runs one worker with a *startup check*: `Context.serve` answers it with 204 without calling the handler. If `serve` fails or the worker does not exit with status 0, the host does not listen and exits with status 1.
+Before it listens, the host runs one worker with a *startup check*: `Context.serve` answers it with 204 without calling the handler. If `serve` fails or the worker does not exit with status 0, the host does not listen and exits with status 1. A worker that is still running five seconds after its answer is killed, and the check fails.
 
 ## Hosting a web bundle
 
@@ -489,7 +489,7 @@ With `--admin-listen 127.0.0.1:9090` the host answers, outside worker admission 
 | Request | Answer |
 | --- | --- |
 | `GET /livez` | 200 `ok` while the host process runs |
-| `GET /readyz` | 200 `ready` after the startup check passed and the listeners are bound; 503 `starting` before, 503 `draining` during the drain |
+| `GET /readyz` | 200 `ready` after the startup check passed and the listeners are bound; 503 `starting` before, 503 `draining` during the drain, 503 `stopping` while a failed start ends |
 | `GET /metrics` | The Prometheus text format (version 0.0.4): `neura_http_responses_total` by status class, `neura_http_rejected_total`, `neura_http_timeouts_total`, `neura_worker_starts_total`, `neura_worker_abnormal_exits_total`, `neura_worker_retries_total`, the gauges `neura_http_in_flight`, `neura_workers_running` (slots in use, each held until its worker is reaped), `neura_workers_ready`, `neura_requests_waiting`, `neura_ready`, and every counter and gauge the program set with `Context.count` and `Context.gauge` |
 
 Another method is 405, another path 404. An application metric name is `[A-Za-z_:][A-Za-z0-9_:]*` of at most 128 bytes, keeps the kind it was first used with, and the host keeps at most 1,024 of them; a name past that answers `TooLarge`. The listener has no authentication: bind it to loopback or a private network. On a connection from a loopback address, the admin listener answers only a request whose one `Host` is `127.0.0.1`, `localhost` or `[::1]` with an admin listener's port, as `--local-hosts` requires of the main listeners; another is 421, so a page on another name that resolves to the loopback address (DNS rebinding) cannot read `/metrics`. A connection from another address, such as a health check by IP against an admin listener on a private network, is not restricted.

@@ -1,0 +1,47 @@
+// A method that implements several interfaces takes each one's literal nil
+// default. The call comes before the class, so the interfaces' methods are
+// resolved, and add their parameters, while the method's defaults are taken.
+const absent = func(value: Index) -> bool => value.find() && value.look();
+let Entry = class (
+    export let ready: bool = true;
+);
+let Index = class implements Finder0, Finder1, Finder2, Finder3, Finder4, Finder5, Finder6, Finder7, Finder8, Finder9, Finder10, Finder11 (
+    export let find = func(a: Entry?, b: Entry?, c: Entry?, d: Entry?) -> bool => a == nil && d == nil;
+    export let look = func(a: Entry?, b: Entry?, c: Entry?, d: Entry?) -> bool => a == nil && d == nil;
+);
+let Finder0 = interface (
+    export let find = func(a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil) -> bool;
+);
+let Finder1 = interface (
+    export let look = func(a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil) -> bool;
+);
+let Finder2 = interface (
+    export let find = func(a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil) -> bool;
+);
+let Finder3 = interface (
+    export let look = func(a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil) -> bool;
+);
+let Finder4 = interface (
+    export let find = func(a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil) -> bool;
+);
+let Finder5 = interface (
+    export let look = func(a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil) -> bool;
+);
+let Finder6 = interface (
+    export let find = func(a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil) -> bool;
+);
+let Finder7 = interface (
+    export let look = func(a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil) -> bool;
+);
+let Finder8 = interface (
+    export let find = func(a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil) -> bool;
+);
+let Finder9 = interface (
+    export let look = func(a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil) -> bool;
+);
+let Finder10 = interface (
+    export let find = func(a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil) -> bool;
+);
+let Finder11 = interface (
+    export let look = func(a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil) -> bool;
+);

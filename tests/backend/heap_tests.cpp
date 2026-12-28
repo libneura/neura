@@ -1896,6 +1896,29 @@ NEURA_TEST(heap, reused_blocks_start_as_created) {
     }
 }
 
+// A flag at or above the field count belongs to no field: only a stray write
+// sets it, into the header's two bytes or into the last word after them.
+NEURA_TEST(heap, the_check_finds_an_initialized_flag_past_the_last_field) {
+    for (const auto count : {0U, 1U, 8U, 15U, 16U, 17U, 79U, 80U, 81U}) {
+        Heap heap;
+        const auto handle = heap.create_object(7, count);
+        for (unsigned i = 0; i < count; ++i) heap.set_field(live(heap, handle), i, i);
+        check_equal(heap.check(), std::string{}, "every field initialized");
+        const auto* page = static_cast<const unsigned char*>(
+            static_cast<const void*>(heap.handle_table()->pages[handle >> Heap::handle_page_bits()]));
+        unsigned char* const* entries = nullptr;
+        std::memcpy(&entries, page + Heap::page_entries_offset(), sizeof entries);
+        auto* entry = entries[handle & Heap::handle_page_mask()];
+        for (std::size_t flag = count; flag < Heap::header_bits + 64 * Heap::initialized_words(count); ++flag) {
+            entry[Heap::field_flag_offset(flag)] ^= Heap::field_flag_mask(flag);
+            check(heap.check() == "an initialized field past the last of handle " + std::to_string(handle),
+                  "a stray flag " + std::to_string(flag) + " of " + std::to_string(count) + " fields");
+            entry[Heap::field_flag_offset(flag)] ^= Heap::field_flag_mask(flag);
+        }
+        check_equal(heap.check(), std::string{}, "the flags are as they were");
+    }
+}
+
 NEURA_TEST(heap, published_layout_matches_the_operations) {
     // Native code reads entries at these offsets; read them here through the
     // address a view exposes and check them against the operations.

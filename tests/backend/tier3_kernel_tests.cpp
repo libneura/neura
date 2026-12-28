@@ -678,6 +678,11 @@ NEURA_TEST(tier3, an_append_run_reads_a_requests_clock_on_its_way) {
     };
     const auto whole = run(nullptr, 0, {}, false, true);
     check(whole.result.completed, "the program completes");
+    const auto heap_of = [&](const nvm::RunLimits& limits) {
+        nvm::Execution execution(image, {}, limits);
+        while (execution.advance().kind == nvm::Event::Kind::HostRequest) execution.complete(nvm::HostCompletion::ok());
+        return execution.heap_snapshot();
+    };
     const auto traced = nvm::write_trace(record(limited(nullptr, 0, {}, false, true)));
     std::map<Limits, Captured> expected;
     expected.emplace(Limits{}, whole);
@@ -722,6 +727,11 @@ NEURA_TEST(tier3, an_append_run_reads_a_requests_clock_on_its_way) {
                 check_same_run(actual.result, loops.result, label);
                 check_equal(actual.output, loops.output, label + ": output");
             }
+        }
+        // A run that the clock divides leaves the lists as one in one piece.
+        for (const auto& at : expected) {
+            check(heap_of(limited(cache, tier, at.first, true, false)) == heap_of(limited(nullptr, 0, at.first, false, false)),
+                  name + ", " + std::to_string(at.first.steps) + " steps, " + std::to_string(at.first.cells) + " cells: the heap");
         }
         const auto recorded = record(limited(cache, tier, {}, true, false));
         check_equal(nvm::write_trace(recorded), traced, name + ": the trace of a request");

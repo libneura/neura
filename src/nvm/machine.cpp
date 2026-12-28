@@ -21975,8 +21975,9 @@ private:
             }
             // The first turns come with the append of the current block.
             const auto elements = turns * group + (made == 0 ? 1 : 0);
-            // Room for the rest at once, as a run in one piece makes it.
-            if (made != 0) heap_.reserve_words(item, static_cast<std::size_t>((iterations - made) * group * words.size()));
+            // Room for the whole run at once: where the clock divides it must
+            // not show in the list's capacity.
+            if (made == 0) heap_.reserve_run(item, words, static_cast<std::size_t>(iterations * group + 1));
             if (copy) {
                 const auto from = static_cast<std::size_t>(start + appended);
                 const auto first = made == 0 ? words.front() : heap_.byte_at(source, from);

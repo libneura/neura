@@ -1016,7 +1016,7 @@ enum class NativeStatus : std::uint32_t {
     // returned: the run is finished.
     Trapped = 3,
     // A call left the activation at the callee's block 0 (it has no native
-    // code to enter, or the native depth is reached), or a host request left
+    // code to enter, or the native stack is spent), or a host request left
     // it at its continuation.
     Left = 4,
 };
@@ -1265,17 +1265,21 @@ struct Context {
     // The end of the slot arena.
     std::uint64_t* slot_end = nullptr;
     // Native-frame calls in progress (whether or not their frames have been
-    // written since): they hold machine stack as native_depth does, and
-    // count toward the frame limit until they return.
+    // written since). They count toward the frame limit until they return.
     std::uint64_t native_frames = 0;
     // A native-frame call goes ahead while `native_frames` and the callee's
-    // inlined frames are below this: what the native depth leaves of
-    // max_native_depth and the frame stack of the frame limit, whichever is
-    // less (tier3::native_limit). The executor sets it whenever it describes
+    // inlined frames are below this, which is what the frame stack leaves of
+    // the frame limit (tier3::native_limit), and while the machine stack is
+    // above `stack_floor`. The executor sets it whenever it describes
     // the frame, machine code when it pushes a frame or changes the depth.
     // Frames written from links are in `native_frames` already, so a value
     // from before they were written still keeps both limits.
     std::uint64_t native_limit = 0;
+    // Machine code nests no activation when its stack pointer is below this
+    // (util/stack_bounds.hpp): the chain then ends with Leave at the callee.
+    // An activation takes at most jit::native::max_frame_bytes more.
+    // Program::enter sets it for the stack it runs on.
+    std::uint64_t stack_floor = 0;
     // Calls made with native frames, for the statistics.
     std::uint64_t native_calls = 0;
     void (*sync_frames)(Context*) = nullptr;
@@ -1427,18 +1431,20 @@ inline constexpr std::int32_t flag_bias = static_cast<std::int32_t>(offsetof(Con
 inline constexpr std::int32_t slot_end = static_cast<std::int32_t>(offsetof(Context, slot_end));
 inline constexpr std::int32_t native_frames = static_cast<std::int32_t>(offsetof(Context, native_frames));
 inline constexpr std::int32_t native_limit = static_cast<std::int32_t>(offsetof(Context, native_limit));
+inline constexpr std::int32_t stack_floor = static_cast<std::int32_t>(offsetof(Context, stack_floor));
 inline constexpr std::int32_t native_calls = static_cast<std::int32_t>(offsetof(Context, native_calls));
 inline constexpr std::int32_t sync_frames = static_cast<std::int32_t>(offsetof(Context, sync_frames));
 inline constexpr std::int32_t host_ready = static_cast<std::int32_t>(offsetof(Context, host_ready));
 } // namespace offsets
 
+// How deep activations of the IR interpreter nest. Machine code nests as
+// deep as its stack allows (Context::stack_floor), and so does the IR
+// interpreter up to this number.
 inline constexpr std::uint32_t max_native_depth = 256;
 
 // Context::native_limit.
-inline std::uint64_t native_limit(std::uint32_t depth, std::uint64_t max_frames, std::uint64_t frames) {
-    const std::uint64_t stack = depth < max_native_depth ? max_native_depth - depth : 0;
-    const std::uint64_t left = frames < max_frames ? max_frames - frames : 0;
-    return stack < left ? stack : left;
+inline std::uint64_t native_limit(std::uint64_t max_frames, std::uint64_t frames) {
+    return frames < max_frames ? max_frames - frames : 0;
 }
 
 // The steps between two clock readings of a request: how much room a reading
@@ -1456,9 +1462,9 @@ struct Result {
 // A call to a function with native code runs the callee's IR in a nested
 // activation (up to `max_native_depth` deep) and goes on when it returns
 // Return; any other outcome ends this activation too, touching nothing.
-// Native code does the same with a native call. Past the depth, or when the
-// callee has no native code, the call ends the activation with Leave at the
-// callee's block 0.
+// Native code does the same with a native call, as deep as its stack allows
+// (Context::stack_floor). Past that, or when the callee has no native code,
+// the call ends the activation with Leave at the callee's block 0.
 Result interpret(Context& context, const Program& program, std::uint32_t entry_index, bool from_native);
 
 // The fast paths of AllocObject and Append on the heap the context

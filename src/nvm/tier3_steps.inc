@@ -1107,7 +1107,7 @@
         context->flag_bias = reinterpret_cast<std::intptr_t>(record->initialized) -
                              static_cast<std::intptr_t>(reinterpret_cast<std::uintptr_t>(record->slots) >> 3);
         context->slot_end = record->slots + record->slot_capacity;
-        context->native_limit = tier3::native_limit(context->native_depth, context->max_frames, record->size);
+        context->native_limit = tier3::native_limit(context->max_frames, record->size);
     }
 
     // Writes the native frames past the innermost frame of the stack
@@ -1130,7 +1130,7 @@
         };
         std::size_t count = 0;
         for (auto* f = top; f != context->slots; f = outer_of(f)) {
-            require(f != nullptr && count <= tier3::max_native_depth, "a broken native frame link");
+            require(f != nullptr && count < context->native_frames, "a broken native frame link");
             ++count;
         }
         auto& frames = tier3_self(context).frames_;
@@ -1220,8 +1220,8 @@
 
     // The callee's frame pushed (or the frame limit's trap), then its native
     // code, entered by the caller: the code a call enters is the IR
-    // interpreter's (tier3_callee_code), up to the native depth; past it, or
-    // without code, the activation leaves at the callee's block 0.
+    // interpreter's (tier3_callee_code), as deep as the machine stack allows;
+    // past that, or without code, the activation leaves at the callee's block 0.
     static std::uint64_t tier3_native_call(tier3::Context* context, std::uint32_t exit, std::uint32_t callee,
                                            const std::uint64_t* arguments, std::uint32_t count) {
         try {
@@ -1253,11 +1253,13 @@
     }
 
     // The callee's native code, entered by the caller, once its frame is
-    // pushed: up to the native depth; past it, or without code, the
-    // activation leaves at the callee's block 0.
+    // pushed, unless the machine stack is below the chain's floor
+    // (tier3::Context::stack_floor) or there is no code: the activation then
+    // leaves at the callee's block 0. This frame is below the caller's, so
+    // its address is a bound on the caller's stack pointer.
     static std::uint64_t tier3_native_entry(tier3::Context* context, std::uint32_t callee) {
         const auto* code = tier3_callee_code(context, callee);
-        if (code == nullptr || !code->machine || context->native_depth + context->native_frames >= tier3::max_native_depth) {
+        if (code == nullptr || !code->machine || util::stack_bounds::here() < context->stack_floor) {
             tier3_leave(context, 0);
             tier3_native_status(context, tier3::NativeStatus::Left);
             return 0;
@@ -1280,7 +1282,7 @@
     // the run's own fast-call variant (Profile and Checkable keep the helper),
     // no clean slots at entry 0 (whose NaNs the helper checks), and machine
     // code with its entry 0 made. What depends on the call (the argument
-    // widths, the native depth, the frame limit) is checked by the native code
+    // widths, the machine stack, the frame limit) is checked by the native code
     // that uses the cell. The dispatcher drops floating-point cells before a
     // nondefault chain, and use_program clears a cell when its program changes.
     void tier3_cache_callee(std::uint32_t callee, const tier3::Program& code) {

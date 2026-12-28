@@ -2,6 +2,7 @@
 
 #include "heap.hpp"
 #include "lift/evaluate.hpp"
+#include "util/stack_bounds.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -277,8 +278,8 @@ std::uint64_t text_run_inline(Context& context, const Inst& in, std::uint64_t li
 // The IR interpreter (docs/runtime/NVM.md, "Execution tiers"). It does for
 // each op what native code does, through the same helpers: values are in an
 // array, the frame is written only by WriteBack, Return and the endings.
-// `values` is one array per native depth, so a nested activation never moves
-// its caller's.
+// `values` is one array per depth of activations, so a nested activation
+// never moves its caller's.
 Result interpret(Context& context, const Program& program, std::uint32_t entry_index, bool from_native) {
     const auto& fn = program.ir;
     const auto dirty_row = [&](std::uint64_t entry) {
@@ -289,6 +290,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
     };
     const auto& helpers = *context.helpers;
     if (context.pool.empty()) context.pool.resize(max_native_depth + 2);
+    if (!from_native) context.stack_floor = util::stack_bounds::chain_floor();
     const Activation activation(context, fn.region);
     auto& values = context.pool[context.native_depth - 1];
     values.assign(fn.insts.size(), 0);
@@ -448,7 +450,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                                                  static_cast<std::uint32_t>(arguments.size()), fn.programs[0]);
                 if (status == Status::Trapped) return {Outcome::Trapped, 0};
                 const auto* code = helpers.callee_code(&context, callee);
-                if (!code || context.native_depth >= max_native_depth) {
+                if (!code || context.native_depth >= max_native_depth || util::stack_bounds::here() < context.stack_floor) {
                     // The callee's frame is pushed and the call has completed:
                     // the dispatcher runs the callee from its first block.
                     helpers.leave(&context, 0);

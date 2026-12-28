@@ -1,5 +1,5 @@
 // Returns into callers whose native activation has ended, and calls past the
-// native depth (docs/runtime/NVM.md, "Execution tiers"): a chain of calls
+// native stack (docs/runtime/NVM.md, "Execution tiers"): a chain of calls
 // whose innermost one leaves native code to append a run of bytes, whose
 // callers then allocate, read a multi-word result and call again on the way
 // back; a chain whose callers each hold a storage region; two functions that

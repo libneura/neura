@@ -10,6 +10,7 @@
 
 #include "jit/tier3_native.hpp"
 #include "kernels/kernel_binding.hpp"
+#include "util/stack_bounds.hpp"
 
 #if defined(__linux__) && defined(__x86_64__)
 #include <sys/mman.h>
@@ -2959,6 +2960,7 @@ void Program::enter(Context& context, const std::uint8_t* address) const {
     };
 #endif
     context.probe_failed = 0;
+    context.stack_floor = util::stack_bounds::chain_floor();
     trampoline_code(&context, address);
 #if defined(__linux__) && defined(__x86_64__)
     if (context.trips) {

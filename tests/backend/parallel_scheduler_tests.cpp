@@ -380,8 +380,51 @@ void test_auto_scheduler_and_state_operations() {
           "two calls of one function in a row are not a loop");
     check(choice({loop({done()}), {state(StateOp::AllocateObject, 0)}}) == parallel,
           "a function no task reaches does not matter");
-    check(choice({loop({done()})}, {state(StateOp::AppendElement, 1), branch(0, 2), spawn(1, 3), done()}) == parallel,
-          "a loop of the root task does not matter");
+    const auto arithmetic = loop({done()});
+    const auto pass = [](SchedulerOp op, std::uint32_t resume) {
+        return sched_block(op, op == SchedulerOp::Spawn ? 1 : 0, {}, nvr::absent, resume);
+    };
+    check(choice({arithmetic}, loop({spawn(1, 4), done()})) == parallel, "a loop of the root that only computes");
+    check(choice({arithmetic}, {state(StateOp::AllocateObject, 1), state(StateOp::AppendElement, 2), spawn(1, 3),
+                                done()}) == parallel, "object work the root does once");
+    // One loop appends each new task to a list. The next reads it, joins it
+    // and stores the result.
+    check(choice({arithmetic}, {branch(1, 3), spawn(1, 2), state(StateOp::AppendElement, 0),
+                                branch(4, 7), state(StateOp::ReadElement, 5), pass(SchedulerOp::Join, 6),
+                                state(StateOp::WriteField, 3), done()}) == parallel,
+          "a root that spawns tasks and collects their results in loops keeps the parallel engine");
+    check(choice({arithmetic, {spawn(1, 1), done()}, {state(StateOp::ReadElement, 1), pass(SchedulerOp::Join, 2),
+                                                       done()}},
+                 {branch(1, 3), call(2, 2), state(StateOp::AppendElement, 0), branch(4, 5), call(3, 3), done()}) ==
+              parallel, "so does one that does it through functions");
+    check(choice({arithmetic, {call(3, 1), done()}, {spawn(1, 1), done()}},
+                 {branch(1, 3), call(2, 2), state(StateOp::AppendElement, 0), done()}) == parallel,
+          "or through functions that call others");
+    check(choice({arithmetic, {state(StateOp::ReadField, 1), spawn(1, 2), branch(3, 4), call(2, 4), done()}},
+                 {call(2, 1), done()}) == parallel, "or in a recursion that spawns each time");
+    for (const auto op : {SchedulerOp::Spawn, SchedulerOp::Join, SchedulerOp::ChannelSend, SchedulerOp::ChannelReceive,
+                          SchedulerOp::ChannelTrySend, SchedulerOp::ChannelTryReceive, SchedulerOp::ParallelStart,
+                          SchedulerOp::ParallelFinish}) {
+        check(choice({arithmetic}, {spawn(1, 1), branch(2, 4), pass(op, 3), state(StateOp::WriteField, 1), done()}) ==
+                  parallel, "a round of the root that passes something between tasks is not a repetition");
+    }
+
+    check(choice({arithmetic}, {state(StateOp::AppendElement, 1), branch(0, 2), spawn(1, 3), done()}) == reference,
+          "a root that repeats object work before it spawns");
+    check(choice({arithmetic}, {spawn(1, 1), state(StateOp::ReadElement, 2), branch(1, 3), done()}) == reference,
+          "and one that does after it");
+    check(choice({arithmetic, {state(StateOp::ReadField, 1), branch(0, 2), done()}}, {call(2, 1), spawn(1, 2), done()}) ==
+              reference, "and one that does in a function it calls");
+    check(choice({arithmetic, {state(StateOp::ReadField, 1), call(2, 2), done()}}, {call(2, 1), spawn(1, 2), done()}) ==
+              reference, "and one that does in a recursion");
+    check(choice({arithmetic}, {branch(1, 4), spawn(1, 2), state(StateOp::AppendElement, 3), branch(2, 0), done()}) ==
+              reference, "a loop of object work inside a loop that spawns");
+    check(choice({arithmetic}, {spawn(1, 1), branch(2, 4), pass(SchedulerOp::IsFinished, 3),
+                                state(StateOp::WriteField, 1), done()}) == reference,
+          "asking whether a task has finished collects nothing");
+    check(choice({{branch(1, 4), pass(SchedulerOp::ChannelSend, 2), state(StateOp::ReadField, 3), go(0, true), done()},
+                  arithmetic}, {spawn(1, 1), spawn(2, 2), done()}) == reference,
+          "in a spawned task every round counts");
 
     for (const auto op : {StateOp::AllocateObject, StateOp::ReadField, StateOp::WriteField, StateOp::ReadElement,
                           StateOp::AppendElement, StateOp::ReadGlobal, StateOp::ConcatText}) {

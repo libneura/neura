@@ -425,30 +425,82 @@ static std::vector<char> on_cycle(const std::vector<std::vector<std::uint32_t>>&
     return cyclic;
 }
 
-// Whether code a task runs can repeat a state operation: one in a loop or a
-// recursion of the task, or in a function called from one. The parallel
-// engine takes the heap lock for each and runs none in native code, so such
-// a task is faster on the reference scheduler. An operation the task
-// performs once, as reading its captures, does not matter.
-static bool repeats_state_operations(const nvr::Image& image, const std::vector<unsigned char>& spawned) {
+// The operations that hand something to a task or collect it from one.
+static bool passes_between_tasks(const nvr::Exit& exit) {
+    using Op = nvr::SchedulerOp;
+    if (exit.kind != nvr::ExitKind::Scheduler) return false;
+    switch (exit.scheduler) {
+    case Op::Spawn: case Op::Join: case Op::ChannelSend: case Op::ChannelReceive: case Op::ChannelTrySend:
+    case Op::ChannelTryReceive: case Op::ParallelStart: case Op::ParallelFinish:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// The functions that calls reach from `starts`, those included.
+static std::vector<std::uint32_t> reached_by_calls(const nvr::Image& image, std::vector<std::uint32_t> starts) {
+    std::vector<char> seen(image.functions.size(), 0);
+    for (const auto f : starts) seen[f] = 1;
+    for (std::size_t next = 0; next < starts.size(); ++next) {
+        for (const auto& block : image.functions[starts[next]].blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind != nvr::ExitKind::Call || seen[exit.target]) continue;
+                seen[exit.target] = 1;
+                starts.push_back(exit.target);
+            }
+        }
+    }
+    return starts;
+}
+
+// Whether the code that calls reach from `starts` can repeat a state
+// operation: one in a loop or a recursion, or in a function called from one.
+// The parallel engine takes the heap lock for each and runs none in native
+// code, so such code is faster on the reference scheduler. An operation
+// performed once, as reading a task's captures, does not matter.
+// `coordinates`: a round that spawns, joins or uses a channel does not count
+// as a repetition. The root task starts its tasks and collects their results
+// in such loops, one round for each.
+static bool repeats_state_operations(const nvr::Image& image, std::vector<std::uint32_t> starts, bool coordinates) {
     using Kind = nvr::ExitKind;
+    const auto functions = reached_by_calls(image, std::move(starts));
     const auto count = image.functions.size();
     std::vector<std::vector<std::uint32_t>> calls(count);
-    std::vector<char> reached(count, 0), repeated(count, 0), operates(count, 0);
+    std::vector<char> passes(count, 0), repeated(count, 0), operates(count, 0);
     std::vector<std::uint32_t> pending;
-    for (std::uint32_t f = 0; f < count; ++f) {
-        if (!spawned[f]) continue;
-        reached[f] = 1;
-        pending.push_back(f);
+    if (coordinates) {
+        std::vector<std::vector<std::uint32_t>> callers(count);
+        for (const auto f : functions) {
+            for (const auto& block : image.functions[f].blocks) {
+                for (const auto& exit : block.exits) {
+                    if (exit.kind == Kind::Call) callers[exit.target].push_back(f);
+                    if (!passes_between_tasks(exit) || passes[f]) continue;
+                    passes[f] = 1;
+                    pending.push_back(f);
+                }
+            }
+        }
+        while (!pending.empty()) {
+            const auto f = pending.back();
+            pending.pop_back();
+            for (const auto caller : callers[f]) {
+                if (passes[caller]) continue;
+                passes[caller] = 1;
+                pending.push_back(caller);
+            }
+        }
     }
-    while (!pending.empty()) {
-        const auto f = pending.back();
-        pending.pop_back();
+    const auto coordinating = [&](const nvr::Exit& exit) {
+        return coordinates && (exit.kind == Kind::Call ? passes[exit.target] != 0 : passes_between_tasks(exit));
+    };
+    for (const auto f : functions) {
         const auto& blocks = image.functions[f].blocks;
         std::vector<std::vector<std::uint32_t>> flow(blocks.size());
         for (std::size_t b = 0; b < blocks.size(); ++b) {
             for (const auto& exit : blocks[b].exits) {
-                if (exit.kind == Kind::Return || exit.kind == Kind::Trap || exit.kind == Kind::MessageTrap) continue;
+                if (exit.kind == Kind::Return || exit.kind == Kind::Trap || exit.kind == Kind::MessageTrap ||
+                    coordinating(exit)) continue;
                 flow[b].push_back(exit.resume);
                 if (exit.kind == Kind::Host) flow[b].push_back(exit.error_resume);
             }
@@ -459,13 +511,9 @@ static bool repeats_state_operations(const nvr::Image& image, const std::vector<
                 if (exit.kind == Kind::State) {
                     if (looped[b]) return true;
                     operates[f] = 1;
-                } else if (exit.kind == Kind::Call) {
+                } else if (exit.kind == Kind::Call && !coordinating(exit)) {
                     calls[f].push_back(exit.target);
                     if (looped[b]) repeated[exit.target] = 1;
-                    if (!reached[exit.target]) {
-                        reached[exit.target] = 1;
-                        pending.push_back(exit.target);
-                    }
                 }
             }
         }
@@ -494,7 +542,8 @@ static bool repeats_state_operations(const nvr::Image& image, const std::vector<
 static bool has_worker_loop(const nvr::Image& image) {
     using Kind = nvr::ExitKind;
     enum : unsigned char { Spawn = 1, Body = 2 };
-    std::vector<unsigned char> flags(image.functions.size()), spawned(image.functions.size());
+    std::vector<unsigned char> flags(image.functions.size());
+    std::vector<std::uint32_t> spawned;
     for (const auto& fn : image.functions) {
         for (const auto& block : fn.blocks) {
             for (const auto& exit : block.exits) {
@@ -505,7 +554,10 @@ static bool has_worker_loop(const nvr::Image& image) {
                 if (exit.scheduler == Op::ScopeCancel || exit.scheduler == Op::ScopeSetDeadline ||
                     exit.scheduler == Op::TimerOpen || exit.scheduler == Op::Select ||
                     nvr::is_request_operation(exit.scheduler)) return false;
-                if (exit.scheduler == Op::Spawn) flags[exit.target] |= Spawn, spawned[exit.target] = 1;
+                if (exit.scheduler == Op::Spawn && !(flags[exit.target] & Spawn)) {
+                    flags[exit.target] |= Spawn;
+                    spawned.push_back(exit.target);
+                }
             }
         }
     }
@@ -518,7 +570,9 @@ static bool has_worker_loop(const nvr::Image& image) {
         }
     }
     for (std::size_t f = 0; f < flags.size(); ++f) {
-        if (flags[f] && compute_loop(image.functions[f])) return !repeats_state_operations(image, spawned);
+        if (!flags[f] || !compute_loop(image.functions[f])) continue;
+        return !repeats_state_operations(image, std::move(spawned), false) &&
+               !repeats_state_operations(image, {image.entry}, true);
     }
     return false;
 }

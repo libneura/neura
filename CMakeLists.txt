@@ -4757,6 +4757,11 @@ if(BUILD_TESTING AND NEURA_SDK)
                 "${CMAKE_CURRENT_SOURCE_DIR}" a_callback_runs_over_frames_that_wait_at_a_request)
             set_tests_properties(backend-tier3-poisoned-requests backend-tier3-poisoned-callbacks PROPERTIES
                 TIMEOUT 120 ENVIRONMENT NEURA_TIER3_TEST_POISON_REQUESTS=1)
+            # Plain code, with every vector register overwritten after a fast operation's helper.
+            add_test(NAME backend-tier3-waiting-registers COMMAND neura_backend_tests tier3_waiting
+                "${CMAKE_CURRENT_SOURCE_DIR}")
+            set_tests_properties(backend-tier3-waiting-registers PROPERTIES TIMEOUT 300
+                ENVIRONMENT NEURA_TIER3_TEST_WAITING=1)
             # With assertions enabled, Tier 3 verification requires full frames.
             get_property(neura_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
             string(TOLOWER "${CMAKE_BUILD_TYPE}" neura_frame_build_type)

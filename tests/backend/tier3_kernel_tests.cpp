@@ -10,6 +10,7 @@
 #include "graph_test_support.hpp"
 
 #include "jit/tier3_native.hpp"
+#include "lift/lowered_block.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier2.hpp"
 #include "nvm/tier3.hpp"
@@ -19,6 +20,7 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <cfenv>
 #include <functional>
 #include <limits>
 #include <map>
@@ -411,6 +413,56 @@ NEURA_TEST(tier3, every_kernel_native_code_calls_directly_gives_what_its_helper_
         const auto native = machine.statistics().native;
         check(native.steps > 0, "machine code ran the calls");
         check_equal(native.kernel_helpers, std::uint64_t{0}, "no kernel ran through the helper");
+    }
+}
+
+// Code with float operations of its own is refused when the host has set
+// another rounding mode; code that only calls a float kernel is not, and
+// calls it in the mode that the helper would.
+NEURA_TEST(tier3, direct_kernel_calls_keep_the_hosts_rounding_mode) {
+    const auto built = every_kernel();
+    nvm::TierCache machine(built.image, kernel_options(Tier3::Native));
+    nvm::TierCache interpreter(built.image, kernel_options(Tier3::Interp));
+    std::vector<bool> refused;  // by machine code, for each case
+    const auto endings = [&](nvm::TierCache* cache) {
+        std::vector<std::string> texts;
+        for (const auto& c : built.cases) {
+            const auto before = machine.statistics().native.refused;
+            texts.push_back(ending(built.image, c.caller, cache, 20'000'000));
+            if (cache == &machine) refused.push_back(machine.statistics().native.refused != before);
+        }
+        return texts;
+    };
+    const auto nearest = endings(nullptr);
+    const auto saved = std::fegetround();
+    std::vector<std::string> upward, on_machine, on_interpreter;
+    bool kept = true;
+    std::fesetround(FE_UPWARD);
+    try {
+        upward = endings(nullptr);
+        on_machine = endings(&machine);
+        const auto upward_still = [] { return std::fegetround() == FE_UPWARD && !lift::float_environment_is_default(); };
+        kept = upward_still();
+        on_interpreter = endings(&interpreter);
+        kept = kept && upward_still();
+    } catch (...) {
+        std::fesetround(saved);
+        throw;
+    }
+    std::fesetround(saved);
+    check(kept, "the kernels leave the rounding mode alone");
+    check(upward != nearest, "some kernel's result shows the rounding mode");
+    for (std::size_t i = 0; i < built.cases.size(); ++i) {
+        check_equal(on_machine[i], upward[i], built.cases[i].label + ", machine code, rounding upward");
+        check_equal(on_interpreter[i], upward[i], built.cases[i].label + ", IR interpreter, rounding upward");
+    }
+    if (machine_code_runs()) {
+        for (std::size_t i = 0; i < built.cases.size(); ++i) {
+            const auto& label = built.cases[i].label;
+            check_equal(refused[i], label.starts_with("neura.math.sqrt "), label + ": only the inline square root is refused");
+        }
+        check(machine.statistics().native.steps > 0, "machine code ran the calls when rounding upward");
+        check_equal(machine.statistics().native.kernel_helpers, std::uint64_t{0}, "no kernel ran through the helper");
     }
 }
 

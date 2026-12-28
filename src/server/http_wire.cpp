@@ -51,6 +51,7 @@ bool field_value_char(unsigned char ch) {
 // above U+10FFFF. A request field value must be UTF-8 text, because a
 // program receives it as a string: obs-text that is not UTF-8 is a 400 at
 // the wire, on HTTP/1.1 and HTTP/2 alike.
+template<bool check_field_chars = false>
 bool valid_utf8(string_view input) {
     std::size_t i = 0;
     const std::size_t n = input.size();
@@ -58,12 +59,22 @@ bool valid_utf8(string_view input) {
     while (i + 8 <= n) {
         std::uint64_t word;
         std::memcpy(&word, data + i, 8);
-        if ((word & 0x8080808080808080ULL) != 0) break;
+        auto slow = word;
+        if constexpr (check_field_chars) {
+            // Printable ASCII (0x20..0x7e) neither carries nor borrows
+            // between bytes. The first byte outside that range sets a
+            // high bit in at least one word. Check tabs and UTF-8 below.
+            slow |= (word - 0x2020202020202020ULL) | (word + 0x0101010101010101ULL);
+        }
+        if ((slow & 0x8080808080808080ULL) != 0) break;
         i += 8;
     }
     while (i < n) {
         const auto lead = static_cast<unsigned char>(data[i]);
         if (lead < 0x80) {
+            if constexpr (check_field_chars) {
+                if (!field_value_char(lead)) return false;
+            }
             ++i;
             continue;
         }
@@ -162,7 +173,7 @@ struct Field {
 
 std::optional<Field> parse_field(string_view line) {
     const auto name = take_token(line);
-    if (name.empty() || !take_char(line, ':') || !std::ranges::all_of(line, field_value_char) || !valid_utf8(line)) {
+    if (name.empty() || !take_char(line, ':') || !valid_utf8<true>(line)) {
         return std::nullopt;
     }
     return Field{name, trim_ows(line)};
@@ -371,9 +382,10 @@ int RequestDecoder::parse_header(string_view line) {
     if (head_.headers.size() == max_header_fields) return 431;
     const auto field = parse_field(line);
     if (!field) return 400;
-    Header header{std::string(field->name), std::string(field->value)};
-    std::ranges::transform(header.name, header.name.begin(), ascii_lower);
-    head_.headers.push_back(std::move(header));
+    auto& header = head_.headers.emplace_back();
+    header.name.resize(field->name.size());
+    std::ranges::transform(field->name, header.name.begin(), ascii_lower);
+    header.value = field->value;
     return 0;
 }
 

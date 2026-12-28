@@ -506,36 +506,34 @@ constexpr std::uint64_t thread_copies = 24;  // copies in one function
 // A block that joins paths and then branches on what one of them has decided
 // (`a && b`, the 0, 1 or 2 of a comparison) sends that path on to the
 // successor it will take: the path gets a copy of the block, whose branch is
-// then on a constant.
+// then on a constant. Where a branch on something else stands between the join
+// and the decided one, the path gets a copy of that branch's block first: the
+// block behind it then joins two paths itself.
 class Threading : BlockCopy {
 public:
     Threading(Function& f, std::uint32_t block, const std::vector<std::uint8_t>& single) : BlockCopy(f, single), h_(block) {}
 
-    // Copies the block for its first predecessor that decides its branch.
+    // Copies the block for its first predecessor that decides its branch, or
+    // the one of a successor.
     bool run(const Cfg& cfg) {
         const auto& block = f_.blocks[h_];
-        if (block.entry != none || block.preds.size() < 2 || block.succs.size() != 2 || !cfg.reachable(h_)) return false;
-        const auto& branch = f_.insts[block.insts.back()];
-        if (branch.op != Op::Branch || branch.operands[0] == none || f_.insts[block.insts.front()].op != Op::Phi) return false;
-        std::size_t ops = 0;
-        for (const auto id : block.insts) {
-            const auto& in = f_.insts[id];
-            if (id == block.insts.back()) break;
-            if (one_definition(id) || (in.op != Op::Phi && !plain(in))) return false;
-            if (in.op != Op::Phi && in.op != Op::Const && in.op != Op::CounterAdd && ++ops > thread_limit) return false;
-        }
-        // A copy of a loop's head would be a second way in, and one of a
-        // latch a second way round.
-        for (const auto s : block.succs) {
-            if (cfg.dominates(s, h_) || s == h_) return false;
-        }
+        if (block.preds.size() < 2 || f_.insts[block.insts.front()].op != Op::Phi || !small(cfg, h_)) return false;
         for (const auto p : block.preds) {
             if (!cfg.reachable(p) || cfg.dominates(h_, p)) return false;
+        }
+        const auto test = f_.insts[block.insts.back()].operands[0];
+        std::vector<std::uint32_t> behind;
+        for (const auto s : block.succs) {
+            if (f_.blocks[s].preds.size() == 1 && small(cfg, s)) behind.push_back(s);
         }
         for (std::uint32_t k = 0; k < block.preds.size(); ++k) {
             const auto p = block.preds[k];
             if (std::count(block.preds.begin(), block.preds.end(), p) != 1) continue;
-            if (!known(branch.operands[0], k, 0)) continue;
+            if (!known(test, k, h_, 0) && std::none_of(behind.begin(), behind.end(), [&](std::uint32_t s) {
+                    return known(f_.insts[f_.blocks[s].insts.back()].operands[0], k, s, 0).has_value();
+                })) {
+                continue;
+            }
             const auto home = cfg.idom[h_];
             if (home == cfg.root) return false;
             copy(h_, p, home);
@@ -548,23 +546,47 @@ public:
 private:
     const std::uint32_t h_;
 
-    // The value of `v` when the block is entered from predecessor `k`.
-    std::optional<std::uint64_t> known(std::uint32_t v, std::uint32_t k, unsigned depth) const {
+    // Whether block `b` ends in a branch and can have a second copy.
+    bool small(const Cfg& cfg, std::uint32_t b) const {
+        const auto& block = f_.blocks[b];
+        if (block.entry != none || block.succs.size() != 2 || !cfg.reachable(b)) return false;
+        const auto& branch = f_.insts[block.insts.back()];
+        if (branch.op != Op::Branch || branch.operands[0] == none) return false;
+        std::size_t ops = 0;
+        for (const auto id : block.insts) {
+            const auto& in = f_.insts[id];
+            if (id == block.insts.back()) break;
+            if (one_definition(id) || (in.op != Op::Phi && !plain(in))) return false;
+            if (in.op != Op::Phi && in.op != Op::Const && in.op != Op::CounterAdd && ++ops > thread_limit) return false;
+        }
+        // A copy of a loop's head would be a second way in, and one of a
+        // latch a second way round.
+        return std::none_of(block.succs.begin(), block.succs.end(),
+                            [&](std::uint32_t s) { return s == b || cfg.dominates(s, b); });
+    }
+
+    // The value of `v` in `at`, the block or a successor that only it leads
+    // to, when the block is entered from predecessor `k`.
+    std::optional<std::uint64_t> known(std::uint32_t v, std::uint32_t k, std::uint32_t at, unsigned depth) const {
         const auto& in = f_.insts[v];
         if (in.op == Op::Const) return in.imm;
         if (depth > thread_limit) return std::nullopt;
-        const auto& insts = f_.blocks[h_].insts;
+        const auto within = [&](std::uint32_t b) {
+            const auto& insts = f_.blocks[b].insts;
+            return std::find(insts.begin(), insts.end(), v) != insts.end();
+        };
         if (in.op != Op::Phi && in.op != Op::Lift && in.op != Op::Mask) return std::nullopt;
-        if (std::find(insts.begin(), insts.end(), v) == insts.end()) return std::nullopt;
+        // A phi's operands are those of the block's own predecessors.
+        if (!within(h_) && (in.op == Op::Phi || !within(at))) return std::nullopt;
         if (in.op == Op::Phi) {
             const auto& input = f_.insts[f_.extras[in.extra + k]];
             return input.op == Op::Const ? std::optional(input.imm) : std::nullopt;
         }
-        const auto a = known(in.operands[0], k, depth + 1);
+        const auto a = known(in.operands[0], k, at, depth + 1);
         if (!a) return std::nullopt;
         if (in.op == Op::Mask) return in.imm >= 64 ? *a : *a & ((std::uint64_t{1} << in.imm) - 1);
         if (lift::float_opcode(in.lifted.op)) return std::nullopt;
-        const auto b = in.operands[1] == none ? std::optional<std::uint64_t>(0) : known(in.operands[1], k, depth + 1);
+        const auto b = in.operands[1] == none ? std::optional<std::uint64_t>(0) : known(in.operands[1], k, at, depth + 1);
         if (!b) return std::nullopt;
         bool failed = false;
         const auto result = lift::evaluate(in.lifted, *a, *b, failed);
@@ -813,13 +835,16 @@ bool thread_branches(Function& f, Counts& counts) {
     std::vector<std::uint8_t> single;
     std::uint64_t copies = 0;
     const auto blocks = static_cast<std::uint32_t>(f.blocks.size());
-    for (std::uint32_t b = 0; b < blocks; ++b) {
-        while (copies < thread_copies && candidate(b)) {
-            if (!cfg) cfg.emplace(f);
-            if (single.empty()) single = single_definitions(f);
-            if (!Threading(f, b, single).run(*cfg)) break;
-            cfg.reset();
-            ++copies;
+    for (auto before = copies + 1; before != copies;) {
+        before = copies;
+        for (std::uint32_t b = 0; b < blocks; ++b) {
+            while (copies < thread_copies && candidate(b)) {
+                if (!cfg) cfg.emplace(f);
+                if (single.empty()) single = single_definitions(f);
+                if (!Threading(f, b, single).run(*cfg)) break;
+                cfg.reset();
+                ++copies;
+            }
         }
     }
     if (copies != 0) counts["thread.branch"] += copies;

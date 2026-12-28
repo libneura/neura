@@ -21938,6 +21938,7 @@ private:
         if (start >= static_cast<std::uint64_t>(end)) return single();
         auto remaining_steps = std::min(frames_.remaining_steps(),
                                         limits_.max_steps - std::min(steps_, limits_.max_steps));
+        if (shadow_role_) remaining_steps = std::min(remaining_steps, shadow_run_steps());
         const auto threshold = std::min(next_collection_, limits_.max_heap_cells);
         const auto heap_room = threshold - std::min(live_cells_, threshold);
         const auto storage_limit = Heap::max_elements();
@@ -21961,18 +21962,54 @@ private:
             if (count <= group) return single();
         }
         const auto iterations = (count - 1) / group;
-        count = iterations * group + 1;
-        if (copy) {
-            heap_.append_byte_run(item, source, static_cast<std::size_t>(start), static_cast<std::uint8_t>(words.front()),
-                                  static_cast<std::size_t>(count));
-        } else {
-            heap_.append_repeated(item, words, static_cast<std::size_t>(count));
+        // A request's clock is due by steps, those of a run included: the run
+        // stops where a reading is due inside it, makes it, and goes on while
+        // time is left. Otherwise the loop's next block ends the request.
+        std::uint64_t made = 0;
+        std::uint64_t appended = 0;
+        while (made != iterations) {
+            const auto turns = std::min(iterations - made, append_run_turns(iteration_steps));
+            if (turns == 0) {
+                if (shadow_) shadow_run_stopped();
+                break;
+            }
+            // The first turns come with the append of the current block.
+            const auto elements = turns * group + (made == 0 ? 1 : 0);
+            // Room for the whole run at once: where the clock divides it must
+            // not show in the list's capacity.
+            if (made == 0) heap_.reserve_run(item, words, static_cast<std::size_t>(iterations * group + 1));
+            if (copy) {
+                const auto from = static_cast<std::size_t>(start + appended);
+                const auto first = made == 0 ? words.front() : heap_.byte_at(source, from);
+                heap_.append_byte_run(item, source, from, static_cast<std::uint8_t>(first), static_cast<std::size_t>(elements));
+            } else {
+                heap_.append_repeated(item, words, static_cast<std::size_t>(elements));
+            }
+            made += turns;
+            appended += elements;
+            add_live_cells(elements * words.size());
+            const auto cost = turns * iteration_steps;
+            charge_auxiliary_steps(cost);
+            tier_steps_.list_run += cost;
         }
-        add_live_cells(count * words.size());
-        const auto cost = iterations * iteration_steps;
-        charge_auxiliary_steps(cost);
-        tier_steps_.list_run += cost;
-        return static_cast<std::uint64_t>(index) + count - 1;
+        if (made == 0) return single();
+        return static_cast<std::uint64_t>(index) + appended - 1;
+    }
+
+    // The turns of `steps` steps each that an append run may make before a
+    // request's clock is read again: an interval of its own after the last
+    // reading. What it charged counts towards the next reading outside it.
+    std::uint64_t append_run_turns(std::uint64_t steps) {
+        if (!limits_.request_cancelled) return std::numeric_limits<std::uint64_t>::max();
+        const auto turns = [&] {
+            constexpr std::uint64_t longer = tier3::append_run_clock_interval - tier3::clock_interval;
+            const auto end = request_check_at_ + std::min(longer, UINT64_MAX - request_check_at_);
+            return (end - std::min(steps_, end)) / steps;
+        };
+#ifndef NEURA_WASM_RUNTIME
+        if (turns() == 0 && !clock_read_early()) return 0;
+#endif
+        return turns();
     }
 
     WriterProvenanceProbe* writer_timeline() const noexcept {
@@ -23092,6 +23129,8 @@ private:
     // records, and whether this state is itself a shadow. The shadow is
     // destroyed before the tier cache it shares.
     bool shadow_role_ = false;
+    // The steps at which a request's clock stopped append runs of its run.
+    std::deque<std::uint64_t> shadow_run_stops_;
     std::unique_ptr<Shadow> shadow_;
 #ifndef NEURA_WASM_RUNTIME
     bool tier3_full_frames_ = true;

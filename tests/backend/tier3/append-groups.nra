@@ -33,6 +33,53 @@ let Tier3AppendGroups = module:program.Entry (
         out.append((value & 255) as uint8);
     };
 
+    let four_le = func(out: List<uint8>, value: uint32) {
+        out.append((value & 255) as uint8);
+        out.append(((value >> 8) & 255) as uint8);
+        out.append(((value >> 16) & 255) as uint8);
+        out.append((value >> 24) as uint8);
+    };
+
+    let eight = func(out: List<uint8>, value: uint64) {
+        out.append((value >> 56) as uint8);
+        out.append(((value >> 48) & 255) as uint8);
+        out.append(((value >> 40) & 255) as uint8);
+        out.append(((value >> 32) & 255) as uint8);
+        out.append(((value >> 24) & 255) as uint8);
+        out.append(((value >> 16) & 255) as uint8);
+        out.append(((value >> 8) & 255) as uint8);
+        out.append((value & 255) as uint8);
+    };
+
+    let eight_le = func(out: List<uint8>, value: uint64) {
+        out.append((value & 255) as uint8);
+        out.append(((value >> 8) & 255) as uint8);
+        out.append(((value >> 16) & 255) as uint8);
+        out.append(((value >> 24) & 255) as uint8);
+        out.append(((value >> 32) & 255) as uint8);
+        out.append(((value >> 40) & 255) as uint8);
+        out.append(((value >> 48) & 255) as uint8);
+        out.append((value >> 56) as uint8);
+    };
+
+    // Two interior bytes exchanged. The run still shares a room check.
+    let scrambled = func(out: List<uint8>, value: uint32) {
+        out.append((value >> 24) as uint8);
+        out.append(((value >> 8) & 255) as uint8);
+        out.append(((value >> 16) & 255) as uint8);
+        out.append((value & 255) as uint8);
+    };
+
+    // The last extraction must still yield a byte after the append.
+    let shared_byte = func(out: List<uint8>, value: uint32) -> uint8 {
+        out.append((value >> 24) as uint8);
+        out.append(((value >> 16) & 255) as uint8);
+        out.append(((value >> 8) & 255) as uint8);
+        last byte = (value & 255) as uint8;
+        out.append(byte);
+        return byte;
+    };
+
     // More than one run holds.
     let many = func(out: List<uint8>, value: int32) {
         out.append((value & 1) as uint8);
@@ -228,6 +275,26 @@ let Tier3AppendGroups = module:program.Entry (
         return out;
     };
 
+    let byte_orders = func(size: int32) -> int64 {
+        let total: int64 = 0;
+        last seed: uint64 = 18364758544493064720;
+        for (let start = 0; start < 18; start++) {
+            last out = started(start);
+            for (let i = 0; i < size; i++) {
+                last wide = seed ^ ((i * 390001) as uint64);
+                last word = (wide >> 32) as uint32;
+                four(out, word);
+                four_le(out, word);
+                eight(out, wide);
+                eight_le(out, wide);
+                scrambled(out, word);
+                total += shared_byte(out, word) as int64;
+            }
+            total += sum8(out);
+        }
+        return total;
+    };
+
     let widths = func(size: int32) -> int64 {
         let total: int64 = 0;
         for (let start = 0; start < 18; start = start + 1) {
@@ -320,6 +387,9 @@ let Tier3AppendGroups = module:program.Entry (
     };
 
     let run = func(kind: string, size: int32) -> int64 {
+        if (kind == "byte-orders") {
+            return byte_orders(size);
+        }
         if (kind == "widths") {
             return widths(size);
         }

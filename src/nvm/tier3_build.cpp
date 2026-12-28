@@ -1943,22 +1943,12 @@ private:
             } else if (exit.operation == nvr::StateOp::ConcatText && arguments.size() >= 2 &&
                        arguments.size() <= 16 && exit.result_slot != none && exit.result_slot < fn_types.size()) {
                 fast_spec = pack(FastOpKind::ConcatText, fn_types[exit.result_slot]);
-            } else if (exit.operation == nvr::StateOp::AllocateCollection && arguments.empty() &&
+            } else if (exit.operation == nvr::StateOp::AllocateCollection && arguments.size() <= max_fast_elements &&
                        exit.immediate < image_.types.size()) {
-                // Aggregate elements too: an empty collection's entry says
-                // nothing of its elements but their width, eight bytes there.
+                // Aggregate elements too: the arguments are their words, eight
+                // bytes each, as the entry holds them.
                 const auto& col_t = image_.types[exit.immediate];
                 if (col_t.kind == nvr::TypeKind::Array || col_t.kind == nvr::TypeKind::List) {
-                    const std::uint64_t is_list = col_t.kind == nvr::TypeKind::List ? 1U : 0U;
-                    const std::uint64_t w = static_cast<std::uint64_t>(declared_bytes(exit.immediate));
-                    fast_spec = pack(FastOpKind::AllocEmptyCollection, exit.immediate, is_list | (w << 1));
-                }
-            } else if (exit.operation == nvr::StateOp::AllocateCollection && !arguments.empty() &&
-                       arguments.size() <= max_fast_elements && exit.immediate < image_.types.size()) {
-                const auto& col_t = image_.types[exit.immediate];
-                if ((col_t.kind == nvr::TypeKind::Array || col_t.kind == nvr::TypeKind::List) &&
-                    nvr::collection_components(image_, exit.immediate) == nullptr &&
-                    !nvr::is_reference(image_.types[col_t.reference].kind)) {
                     const std::uint64_t is_list = col_t.kind == nvr::TypeKind::List ? 1U : 0U;
                     const std::uint64_t w = static_cast<std::uint64_t>(declared_bytes(exit.immediate));
                     fast_spec = pack(FastOpKind::AllocCollection, exit.immediate, is_list | (w << 1));

@@ -1,0 +1,47 @@
+// The list read by the loop is reached through the source bucket. The
+// destination can be that same bucket, or hold the very same list.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Bucket = class (
+    export let items: List<int> = new;
+
+    export let size = func() -> int => items.length;
+    export let get = func(index: int) -> int => items[index];
+
+    export let add = func(value: int) {
+        items.append(value);
+    };
+);
+
+.NoInline
+const copy = func(source: Bucket, target: Bucket) -> int {
+    for (let i = 0; i < source.size() && i < 96; i += 1) {
+        if ((i & 1) == 0) {
+            target.add(source.get(i));
+        }
+    }
+    return target.items.length;
+};
+
+let Entry = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last source: Bucket = new;
+        for (let i = 0; i < 32; i += 1) {
+            source.add(i);
+        }
+        let sum = 0;
+        for (let turn = 0; turn < 40; turn += 1) {
+            last target: Bucket = new;
+            sum += copy(source, target);
+        }
+        console.print_line(sum.to_string());
+        last other: Bucket = new;
+        if (args.length > 0) {
+            other.items = source.items;
+        }
+        console.print_line(copy(source, other).to_string());
+        console.print_line(copy(source, source).to_string());
+        return program.ExitCode.Ok;
+    };
+);

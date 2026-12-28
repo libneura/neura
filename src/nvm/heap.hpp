@@ -595,6 +595,13 @@ public:
 
     // --- Lists ----------------------------------------------------------
 
+    // Minimum elements on the first growth, before rounding to a block.
+    // Builders and lists of words often grow past four at once. Native
+    // append uses the same sizes when it can take a block directly.
+    static constexpr std::size_t initial_list_capacity(std::size_t width) {
+        return width == 1 ? 64 : (width == 8 ? 8 : 4);
+    }
+
     // The structural version: incremented by one, modulo 2^64, by every
     // append() and remove() of the list. Zero for any other entry.
     std::uint64_t version(Ref ref) const {
@@ -666,6 +673,21 @@ public:
 
     bool bytes_are_packed(Ref ref) const {
         return list(ref).array.head.storage == ElementWidth::W1;
+    }
+
+    // A byte of a text or of a list whose bytes are packed. The caller checks
+    // the bounds.
+    std::uint8_t byte_at(Ref source, std::size_t index) const {
+        return kind(source) == EntryKind::List ? list(source).array.data[index]
+                                               : static_cast<std::uint8_t>(text(source)[index]);
+    }
+
+    // Makes the room that append_repeated(ref, words, count) makes.
+    void reserve_run(Ref ref, std::span<const std::uint64_t> words, std::size_t count) {
+        auto& item = list(ref);
+        if (words.size() == 1 && !fits(words.front(), item.array.head.storage)) widen(ref);
+        const auto end = static_cast<std::size_t>(item.array.head.count) + count * words.size();
+        if (end > item.capacity) grow(item, end);
     }
 
     // The caller checks list storage widths and bounds in the source list
@@ -783,12 +805,7 @@ public:
         const auto storage = fits(any, width) ? width : ElementWidth::W8;
         reserve_handle();
         auto* item = new_collection(kind, type, width, storage, elements.size());
-        if (storage == ElementWidth::W8) {
-            if (!elements.empty()) std::memcpy(item->data, elements.data(), elements.size() * 8);
-        } else {
-            const auto s = static_cast<std::size_t>(storage);
-            for (std::size_t i = 0; i < elements.size(); ++i) store(elements[i], item->data + i * s, storage);
-        }
+        copy_elements(item, elements);
         return store_new(&item->head);
     }
 
@@ -912,79 +929,40 @@ public:
         return store_new(&item->head);
     }
 
-    // Fast non-throwing inline-pool allocation of an empty array or list.
-    std::uint64_t try_fast_create_empty_collection(EntryKind kind, std::uint32_t type, ElementWidth width) noexcept {
-        const auto h = blocks_.native.last + 1;
-        const auto page_idx = h >> page_bits;
-        if (page_idx >= pages_.size() || !pages_[page_idx]) return 0;
-        Entry* head = nullptr;
-        if (kind == EntryKind::List) {
-            void* block = blocks_.try_allocate_in(Blocks::list_class);
-            if (!block) return 0;
-            auto* item = new (block) ListEntry{};
-            const auto flags = static_cast<std::uint8_t>(track_gc_writes_ ? gc_dirty_flag : 0);
-            item->array.head = {EntryKind::List, flags, width, width, type, 0};
-            item->array.data = blocks_.empty_block();
-            item->capacity = 0;
-            item->version = 0;
-            head = &item->array.head;
-        } else {
-            void* block = blocks_.try_allocate_fast(sizeof(ArrayEntry));
-            if (!block) return 0;
-            auto* item = new (block) ArrayEntry{};
-            const auto flags = static_cast<std::uint8_t>(inline_flag | (track_gc_writes_ ? gc_dirty_flag : 0));
-            item->head = {EntryKind::Array, flags, width, width, type, 0};
-            item->data = reinterpret_cast<unsigned char*>(item + 1);
-            head = &item->head;
-        }
-        auto& stored = *pages_[page_idx];
-        stored.entries[h & page_mask] = head;
-#ifndef NEURA_WASM_RUNTIME
-        if (track_gc_writes_) stored.charge += Page::contribution(head);
-#endif
-        stored.enter(head);
-        blocks_.native.last = h;
-        return h;
-    }
-
-    // As create_collection(), of at least one element, when the blocks come
-    // off the inline pool and every element fits the declared width.
-    // Otherwise 0 before any block is taken: the free lists and bump ranges
-    // stay the reference's.
+    // Allocate a short literal only if the page and all blocks are ready.
+    // The list header has its own class, so taking the data block cannot
+    // consume its last block. Widening stays on the ordinary path.
     std::uint64_t try_fast_create_collection(EntryKind kind, std::uint32_t type, ElementWidth width,
-                                             std::span<const std::uint64_t> elements) noexcept {
-        const auto page = (blocks_.native.last + 1) >> page_bits;
-        if (page >= pages_.size() || !pages_[page]) return 0;
-        std::uint64_t any = 0;
-        for (const auto bits : elements) any |= bits;
-        if (!fits(any, width)) return 0;
-        const auto w = static_cast<std::size_t>(width);
-        const auto bytes = elements.size() * w;
-        ArrayEntry* item = nullptr;
+                                             std::span<const std::uint64_t> values) noexcept {
+        const auto h = blocks_.native.last + 1;
+        const auto page = h >> page_bits;
+        const auto size = static_cast<std::size_t>(width);
+        if (page >= pages_.size() || !pages_[page] || values.size() > (Blocks::largest - sizeof(ArrayEntry)) / size)
+            return 0;
+        if (width != ElementWidth::W8) {
+            for (const auto value : values) if (!fits(value, width)) return 0;
+        }
+        const auto bytes = values.size() * size;
+        ArrayEntry* result = nullptr;
         if (kind == EntryKind::List) {
-            // No other block has a list entry's class, so the elements' block
-            // leaves this answer as it is.
             if (!blocks_.can_allocate_in(Blocks::list_class)) return 0;
-            auto* data = static_cast<unsigned char*>(blocks_.try_allocate_fast(bytes));
+            auto* data = bytes ? static_cast<unsigned char*>(blocks_.try_allocate_fast(bytes)) : blocks_.empty_block();
             if (!data) return 0;
-            auto* list = new (blocks_.try_allocate_in(Blocks::list_class)) ListEntry{};
-            list->array.head = {kind, 0, width, width, type, elements.size()};
-            list->array.data = data;
-            list->capacity = Blocks::usable(bytes) / w;
-            item = &list->array;
+            auto* item = new (blocks_.try_allocate_in(Blocks::list_class)) ListEntry{};
+            item->capacity = bytes ? Blocks::usable(bytes) / size : 0;
+            item->array.data = data;
+            item->array.head = {kind, 0, width, width, type, values.size()};
+            annotate_list(*item, item->capacity, values.size());
+            result = &item->array;
         } else {
             void* block = blocks_.try_allocate_fast(sizeof(ArrayEntry) + bytes);
             if (!block) return 0;
-            item = new (block) ArrayEntry{};
-            item->head = {kind, inline_flag, width, width, type, elements.size()};
-            item->data = reinterpret_cast<unsigned char*>(item + 1);
+            result = new (block) ArrayEntry{};
+            result->head = {kind, inline_flag, width, width, type, values.size()};
+            result->data = reinterpret_cast<unsigned char*>(result + 1);
         }
-        if (width == ElementWidth::W8) {
-            std::memcpy(item->data, elements.data(), bytes);
-        } else {
-            for (std::size_t i = 0; i < elements.size(); ++i) store(elements[i], item->data + i * w, width);
-        }
-        return store_new(&item->head);
+        copy_elements(result, values);
+        return store_new(&result->head);
     }
 
     // create_object and create_collection of an array when the handle's page
@@ -3075,6 +3053,16 @@ private:
                       static_cast<std::size_t>(item.array.head.storage), from, to);
     }
 
+    static void copy_elements(ArrayEntry* item, std::span<const std::uint64_t> elements) noexcept {
+        const auto storage = item->head.storage;
+        if (storage == ElementWidth::W8) {
+            if (!elements.empty()) std::memcpy(item->data, elements.data(), elements.size() * 8);
+        } else {
+            const auto s = static_cast<std::size_t>(storage);
+            for (std::size_t i = 0; i < elements.size(); ++i) store(elements[i], item->data + i * s, storage);
+        }
+    }
+
     // A new array (inline) or list (with a buffer of at least `length`
     // elements) of `length` elements stored at `storage`, not yet written.
     ArrayEntry* new_collection(EntryKind kind, std::uint32_t type, ElementWidth declared, ElementWidth storage,
@@ -3137,13 +3125,9 @@ private:
         const auto w = static_cast<std::size_t>(item.array.head.storage);
         const auto capacity = static_cast<std::size_t>(item.capacity);
         note_gc_write(Ref{&item.array.head});
-        // A byte list (a builder's buffer, a text being assembled) starts
-        // at 64 bytes and a list of references or 8-byte numbers at 8
-        // elements, rather than at 4: most of them grow past that at once,
-        // and each growth leaves native code. Capacity is host memory
-        // only; cells count elements.
-        const auto grown =
-            detail::grow_capacity(capacity, requested, w == 1 ? 64 : (w == 8 ? 8 : 4), detail::addressable_bytes / w);
+        // Capacity is host memory only. Cells count elements.
+        const auto grown = detail::grow_capacity(capacity, requested, initial_list_capacity(w),
+                                                 detail::addressable_bytes / w);
         const auto bytes = Blocks::usable(detail::allocation_bytes(grown, w));
         const auto length = static_cast<std::size_t>(item.array.head.count);
         annotate_list(item.array.data, capacity, w, length, capacity);

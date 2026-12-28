@@ -4594,7 +4594,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         set_tests_properties(gpu-device gpu-cli PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu TIMEOUT 1800)
     endif()
 
-    set(backend_suites circuits floats format vm heap reuse host nir boundary conversion generics layered fleet placement concurrency tier jit)
+    set(backend_suites circuits floats format vm heap reuse host boundary conversion generics layered fleet placement concurrency jit)
     if(WIN32)
         # tests/backend/host_tests.cpp drives the host with POSIX sockets,
         # processes and files and holds no case on Windows; see "Tests that
@@ -4656,6 +4656,13 @@ if(BUILD_TESTING AND NEURA_SDK)
     set(tier3_parts 12)
     neura_divide_suite(backend-tier3 tier3 ${tier3_parts} TIMEOUT "${NEURA_BACKEND_TIER3_TEST_TIMEOUT}")
     neura_check_parts(tier3 ${tier3_parts})
+    # These two suites are far from their time limits and are divided for their memory under AddressSanitizer.
+    set(nir_parts 12)
+    neura_divide_suite(backend-nir nir ${nir_parts})
+    neura_check_parts(nir ${nir_parts})
+    set(tier_parts 4)
+    neura_divide_suite(backend-tier tier ${tier_parts})
+    neura_check_parts(tier ${tier_parts})
     # The sanitizer jobs raise them. Under ThreadSanitizer backend-fleet and backend-placement took 2,976 s and
     # 3,872 s of their 9,000 in Tier 2 run 46932915132; in run 47451310522 backend-fleet took 7,460 s and
     # backend-placement reached the limit, and under the address sanitizer backend-placement took 8,369 s. Both
@@ -4670,15 +4677,13 @@ if(BUILD_TESTING AND NEURA_SDK)
     # backend-tier compares tier 2 with tier 0 with the default native code
     # (docs/runtime/NVM.md, "Native compilation"); this runs it again with
     # every region on the region interpreter.
-    add_test(NAME backend-tier-interpreter COMMAND neura_backend_tests tier "${CMAKE_CURRENT_SOURCE_DIR}")
-    set_tests_properties(backend-tier-interpreter PROPERTIES ENVIRONMENT NEURA_JIT=off)
+    neura_divide_suite(backend-tier-interpreter tier ${tier_parts} ENVIRONMENT NEURA_JIT=off)
     # Native tier 3 is the default (docs/runtime/NVM.md, "Execution tiers"), so
     # the suites above exercise function programs; these run the tier 2
     # region suites with tier 3 off, so that a plain ctest covers regions too.
-    foreach(suite IN ITEMS tier jit)
-        add_test(NAME backend-${suite}-off COMMAND neura_backend_tests ${suite} "${CMAKE_CURRENT_SOURCE_DIR}")
-        set_tests_properties(backend-${suite}-off PROPERTIES ENVIRONMENT NEURA_TIER3=off)
-    endforeach()
+    neura_divide_suite(backend-tier-off tier ${tier_parts} ENVIRONMENT NEURA_TIER3=off)
+    add_test(NAME backend-jit-off COMMAND neura_backend_tests jit "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(backend-jit-off PROPERTIES ENVIRONMENT NEURA_TIER3=off)
     # Entries of programs that find a slot unset, without and with the checks of
     # NEURA_TIER3_VERIFY on what the entry analysis found.
     add_test(NAME backend-tier-unset COMMAND neura_backend_tests tier_unset "${CMAKE_CURRENT_SOURCE_DIR}")

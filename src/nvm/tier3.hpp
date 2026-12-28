@@ -313,7 +313,7 @@ enum class FastOpKind : std::uint8_t {
     TextSlice = 1,
     IntText = 2,
     ConcatText = 3,
-    AllocEmptyCollection = 4,
+    AllocCollection = 4,
     ConstructText = 5,
     TextFromUtf8 = 6,
     // The removal of a list's last element: operands[1] is the checked list
@@ -322,7 +322,6 @@ enum class FastOpKind : std::uint8_t {
     // list in a storage region, and what the variant must record go to the
     // helper, which may move elements.
     RemoveLast = 7,
-    AllocCollection = 8,
 };
 constexpr bool removes_last(std::uint64_t spec) {
     return (spec & 0xFFU) == static_cast<std::uint64_t>(FastOpKind::RemoveLast);
@@ -336,8 +335,8 @@ inline constexpr bool is_fast_region_operation(nvr::StateOp operation) {
            operation == nvr::StateOp::RegionObject || operation == nvr::StateOp::RegionCollection;
 }
 
-// The most elements a list or array is made with by AllocCollection. More go
-// through the reference operation.
+// The most words of elements a list or array is made with by AllocCollection.
+// More go through the reference operation.
 inline constexpr std::size_t max_fast_elements = 32;
 
 enum class TextKernelKind : std::uint8_t {
@@ -1634,6 +1633,8 @@ inline std::uint64_t call_room(std::uint64_t max_frames, std::uint64_t frames) {
 // The steps between two clock readings of a request: how much room a reading
 // gives (Context::HeapFunctions::renew_room).
 inline constexpr std::uint32_t clock_interval = 1024;
+// The same inside an append run, whose steps take a fraction of a block's time.
+inline constexpr std::uint32_t append_run_clock_interval = 16 * clock_interval;
 
 struct Result {
     Outcome outcome = Outcome::Leave;

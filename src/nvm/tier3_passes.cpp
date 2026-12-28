@@ -499,6 +499,28 @@ bool commute(Inst& in) {
     return true;
 }
 
+// Only integer operations whose result is fixed and which cannot
+// fail for equal operands. Division can still see zero. A comparison
+// carrying an induction guard must keep the operand that names it.
+bool fold_same_operands(Inst& in) {
+    if (in.op != Op::Lift || in.operands[0] == none || in.operands[0] != in.operands[1] ||
+        in.guard != none) return false;
+    using lift::Opcode;
+    switch (in.lifted.op) {
+    case Opcode::Equal:
+    case Opcode::LessEqual:
+    case Opcode::GreaterEqual: make_constant(in, 1); break;
+    case Opcode::Subtract:
+    case Opcode::SubtractWrapping:
+    case Opcode::BitXor:
+    case Opcode::NotEqual:
+    case Opcode::Less:
+    case Opcode::Greater: make_constant(in, 0); break;
+    default: return false;
+    }
+    return true;
+}
+
 // Folds the instructions whose operands are constants, in place. A Lift whose
 // evaluation fails stays.
 bool fold_values(Function& f, const Cfg& cfg, Counts& counts) {
@@ -509,6 +531,11 @@ bool fold_values(Function& f, const Cfg& cfg, Counts& counts) {
             auto& in = f.insts[id];
             switch (in.op) {
             case Op::Lift: {
+                if (fold_same_operands(in)) {
+                    ++counts["fold.same"];
+                    changed = true;
+                    break;
+                }
                 const auto arity_a = in.operands[0];
                 const auto arity_b = in.operands[1];
                 if (arity_a != none && arity_b != none && is_const(f, arity_a) && !is_const(f, arity_b) && commute(in)) {
@@ -705,6 +732,56 @@ bool reduce_remainder_tests(Function& f, Counts& counts) {
     return changed;
 }
 
+// The circuits test a sign by its lane: `x >= 0` is a switch on the top bit of
+// x, where `x < 0` is a branch on a comparison. Both forms become the second
+// one, which the passes that follow know: a lane alone that is the top bit of
+// an integer is `x < 0`, signed, and a switch on one bit a branch on it.
+bool name_sign_tests(Function& f, Counts& counts) {
+    bool changed = false;
+    for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+        auto& insts = f.blocks[b].insts;
+        for (std::size_t at = 0; at < insts.size(); ++at) {
+            const auto id = insts[at];
+            if (f.insts[id].op != Op::Gather || f.insts[id].imm != 1) continue;
+            const auto x = f.extras[f.insts[id].extra];
+            const auto bit = f.extras[f.insts[id].extra + 1];
+            const auto type = f.insts[x].type;
+            if (type.type != Type::Int || type.width < 8 || bit + 1 != type.width) continue;
+            auto zero = f.insts[id];
+            zero.type = type;
+            make_constant(zero, 0);
+            const auto constant = static_cast<std::uint32_t>(f.insts.size());
+            f.insts.push_back(std::move(zero));
+            insts.insert(insts.begin() + static_cast<std::ptrdiff_t>(at), constant);
+            ++at;
+            auto& in = f.insts[id];
+            in.op = Op::Lift;
+            in.lifted = {};
+            in.lifted.op = lift::Opcode::Less;
+            in.lifted.width = type.width;
+            in.lifted.is_signed = true;
+            in.operands[0] = x;
+            in.operands[1] = constant;
+            in.imm = 0;
+            in.extra = in.count = 0;
+            ++counts["fold.sign-test"];
+            changed = true;
+        }
+        if (insts.empty()) continue;
+        auto& last = f.insts[insts.back()];
+        auto& succs = f.blocks[b].succs;
+        if (last.op != Op::Switch || succs.size() != 2) continue;
+        const auto type = f.insts[last.operands[0]].type;
+        if (type.type != Type::Int || type.width != 1) continue;
+        last.op = Op::Branch;
+        last.imm = 0;
+        std::swap(succs[0], succs[1]);
+        ++counts["fold.bit-switch"];
+        changed = true;
+    }
+    return changed;
+}
+
 // Branch, Switch and Dispatch on a constant become a Jump; the edges not
 // taken go, with their phi operands.
 bool fold_control(Function& f, Counts& counts) {
@@ -855,6 +932,7 @@ bool simplify(Function& f, Counts& counts) {
             Cfg cfg(f);
             changed |= fold_values(f, cfg, counts);
         }
+        changed |= name_sign_tests(f, counts);
         changed |= fold_control(f, counts);
         changed |= remove_unreachable(f);
         changed |= copy_identities(f, counts);
@@ -1077,9 +1155,9 @@ public:
     // may free an entry the frames still name changes them: a helper, a call
     // or a state call (a destroy, the end of a storage region, another
     // task's turn). An inline allocation, append or fast op frees nothing
-    // but what its own collection finds unreachable, and every reference
-    // native code reads after one is in a frame there (verifier rules V6 and
-    // V7), so a lookup or a kind check made before one holds after it.
+    // but what its own collection finds unreachable. Every reference
+    // read after a collection that resumes the activation is in a frame
+    // there (V6 and V7). A prior lookup or kind check therefore holds.
     static constexpr std::uint64_t identity = std::uint64_t{7} << 56;
     // Reference-typed heap reads (V7 forbids extending an unrooted ref across a safepoint).
     static constexpr std::uint64_t ref_reads = std::uint64_t{8} << 56;
@@ -1197,6 +1275,10 @@ std::uint64_t depends_on(const Inst& in) {
     // (including the one implied by a store) survives allocation and
     // append. Destruction, calls and unknown effects still kill identity.
     case Op::CheckInit: return Memory::identity;
+    // The length operand may itself be invariant, for example when a
+    // guard proves an append targets a different list. V10 still requires
+    // the bounds check and its access to follow the same last resize.
+    case Op::CheckIndex:
     case Op::CheckGlobalInit:
     case Op::LoadLength:
     case Op::LoadVersion:
@@ -1931,7 +2013,29 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
     run("check elimination", [&] { eliminate_checks(image, f, counts); });
     run("fold and propagate", [&] { simplify(f, counts); });
     run("loop-invariant code motion", [&] { hoist_invariants(image, f, counts, checked_loops); });
-    run("value numbering", [&] { number_values(f, counts, has_soft_cells); });
+    run("value numbering", [&] {
+        // Hoisting can expose two reads of the same collection version.
+        // Once they merge, fold the iterator test and remove the dead
+        // edge before looking for loop bounds. Avoid another fixed point
+        // when no such identity was exposed.
+        if (!number_values(f, counts, has_soft_cells)) return;
+        std::uint64_t folded = 0;
+        for (const auto& block : f.blocks) {
+            for (const auto id : block.insts) folded += fold_same_operands(f.insts[id]);
+        }
+        if (folded) {
+            counts["fold.same"] += folded;
+            simplify(f, counts);
+        }
+    });
+    // A check that the loop has made before stood between a value and its test.
+    if (merge_blocks(f, counts)) run("block merging", [] {});
+    if (thread_branches(f, counts)) {
+        run("branch threading", [&] {
+            simplify(f, counts);
+            merge_blocks(f, counts);
+        });
+    }
     bool heap_guarded = false;
     run("guarded heap bounds", [&] { heap_guarded = guard_heap_bounds(f, counts, checked_loops); });
     if (heap_guarded) {

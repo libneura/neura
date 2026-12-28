@@ -2599,6 +2599,9 @@ public:
              [&] { return image_.imports[pending.import].name; });
         try {
             apply_completion(frames_, pending, completion);
+#ifdef NEURA_TEST_FRAME_HOOKS
+            tier3_poison_request(false);
+#endif
         } catch (const Fault& fault) {
             trap(fault);
         }
@@ -21378,6 +21381,9 @@ private:
                 return event;
             }
             pending_ = pending;
+#ifdef NEURA_TEST_FRAME_HOOKS
+            tier3_poison_request(true);
+#endif
             return event;
         }
         case nvr::ExitKind::Trap:

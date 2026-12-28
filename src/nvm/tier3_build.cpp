@@ -106,6 +106,11 @@ std::optional<std::uint64_t> frame_replay_seed() {
     }();
     return seed;
 }
+
+std::atomic<std::uint64_t>& poisoned_slots() {
+    static std::atomic<std::uint64_t> slots{0};
+    return slots;
+}
 #endif
 
 namespace {

@@ -1,0 +1,96 @@
+// Locals around host requests, one for each way a frame is read once a
+// request is made (docs/runtime/NVM.md, "Sparse frames"): only by the request,
+// only where the answer goes, only where the error goes, in both, in a caller after its
+// callee's request, and not at all. Arguments: the case and how many rounds.
+// tests/backend/tier3_host_tests.cpp serves the services of probe/ and calls
+// `visited` back during a request.
+import Std.Core.Int64 as int64s;
+import Std.Core.Result as result;
+import Std.Probe.NativeHost as native;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    // Long loops before and after a request in the same frame.
+    let paths = func(turns: int32, names: List<string>) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = 0; i < turns; i = i + 1) {
+            let answered: int64 = (i as int64) * 3 + 1;
+            let refused: int64 = (i as int64) * 5 + 2;
+            let shared: int64 = total % 7;
+            let asked: int64 = total % 97;
+            let unread: int64 = answered + refused;
+            for (let k: int32 = 0; k < 12; k = k + 1) {
+                unread = unread * 3 % 1009 + (k as int64);
+                asked = asked + unread % 2;
+                answered = answered + unread % 5;
+                refused = refused + unread % 3;
+            }
+            match (native.count(asked, names)) {
+                native.CountOutcome.Ok(value) => {
+                    total = total + value % 11 + answered;
+                },
+                native.CountOutcome.Error(code) => {
+                    total = total + (code as int64) - refused;
+                },
+            }
+            total = total + shared;
+        }
+        return total;
+    };
+
+    // Rarely makes a request, so its callers inline it.
+    let ask = func(at: int64, names: List<string>) -> int64 {
+        if (at % 5 != 3) {
+            return at % 13;
+        }
+        return match (native.count(at, names)) {
+            native.CountOutcome.Ok(value) => value % 17,
+            native.CountOutcome.Error(code) => (code as int64) % 19,
+        };
+    };
+
+    let caller = func(turns: int32, names: List<string>) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = 0; i < turns * 6; i = i + 1) {
+            let step: int64 = (i as int64) % 97;
+            let mixed: int64 = step * 3 + total % 11;
+            let wide: int64 = mixed * 5 + 7;
+            let kept: int64 = step * 7 + 3;
+            total = (total + ask(mixed + wide, names) + kept) % 1000003;
+        }
+        return total;
+    };
+
+    // Run during a request of `paths` or `caller`, over their frames.
+    let visited = func(value: int64) -> int64 {
+        let names: List<string> = new;
+        let sum: int64 = value;
+        for (let i: int32 = 0; i < 20; i = i + 1) {
+            let twice: int64 = sum * 2 + (i as int64);
+            sum = twice % 1013;
+        }
+        names.append(sum.to_string());
+        return sum + ask(sum * 5 + 3, names);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let turns = result.value_or<int64>(int64s.parse(args[1]), 0) as int32;
+        let names: List<string> = new;
+        names.append("first");
+        let total: int64 = 0;
+        if (args[0] == "paths") {
+            total = paths(turns, names);
+        }
+        if (args[0] == "caller") {
+            total = caller(turns, names);
+        }
+        if (args[0] == "visited") {
+            total = visited(turns as int64);
+        }
+        match (native.write(total.to_string(), true)) {
+            native.DoneOutcome.Ok => {},
+            native.DoneOutcome.Error(code) => {},
+        }
+        return if (total % 2 == 0) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

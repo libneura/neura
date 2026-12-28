@@ -560,6 +560,9 @@ constexpr bool fast_calls(Variant variant) {
 #ifdef NEURA_TEST_FRAME_HOOKS
 // The checker can ask generated code to deoptimize at sampled checkpoints.
 std::optional<std::uint64_t> frame_replay_seed();
+// NEURA_TIER3_TEST_POISON_REQUESTS: how many slots the runs of this process
+// have overwritten around host requests (State::tier3_poison_request).
+std::atomic<std::uint64_t>& poisoned_slots();
 #endif
 
 struct Function {

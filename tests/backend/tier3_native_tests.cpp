@@ -1132,6 +1132,16 @@ NEURA_TEST(tier3, a_caller_in_a_chain_omits_only_what_its_own_callees_return_lea
     check(past != 0, "a caller has a needed slot after a result");
 }
 
+// `image` with a poll at every host request: there something reads the frames.
+nvr::Image with_polls(nvr::Image image) {
+    for (auto& function : image.functions) {
+        for (auto& block : function.blocks) {
+            for (auto& exit : block.exits) exit.poll = exit.poll || exit.kind == nvr::ExitKind::Host;
+        }
+    }
+    return image;
+}
+
 // The sparse code of a program that has run (resumed-slots.nra): a step that
 // goes on after its exit omits a slot only where it is dead, and the verifier
 // refuses the code when any other slot is left out.
@@ -1145,7 +1155,8 @@ void check_omitted_slots(const nvr::Image& image, nvm::TierCache& cache) {
         return kind == nvr::TypeKind::Bool || kind == nvr::TypeKind::Unsigned || kind == nvr::TypeKind::Signed;
     };
     std::map<t3::Op, std::size_t> omitted;
-    std::size_t observed = 0;  // slots an observed call names
+    const auto polled = with_polls(image);
+    std::size_t observed = 0;  // slots a call omits that a poll in its callee would show
     std::size_t live = 0;      // slots an unobserved step names that the run still reads
     std::size_t written_back = 0;
     for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
@@ -1173,6 +1184,12 @@ void check_omitted_slots(const nvr::Image& image, nvm::TierCache& cache) {
                         if (state.slots[slot].kind == t3::StateSlot::Kind::Dead) {
                             check(!liveness.observed(exit) && liveness.dead_after(exit, slot), label + " is not needed");
                             ++omitted[in.op];
+                            if (in.op == t3::Op::Call && t3::detail::FrameLiveness(polled, state.function).observed(exit)) {
+                                ++observed;
+                                check(std::ranges::any_of(t3::verify(polled, ir), [](const std::string& violation) {
+                                          return violation.ends_with("omits a scalar needed at its frame continuation");
+                                      }), label + " can be observed at a poll");
+                            }
                             continue;
                         }
                         if (!scalar(state.function, slot)) continue;
@@ -1182,7 +1199,6 @@ void check_omitted_slots(const nvr::Image& image, nvm::TierCache& cache) {
                         without.states[in.state].slots[slot] = {t3::StateSlot::Kind::Dead, 0};
                         without.states[in.state].flags[slot] = {};
                         if (liveness.observed(exit)) {
-                            ++observed;
                             check(refused(without, "omits a scalar needed at its frame continuation"), label + " can be observed");
                         } else {
                             ++live;
@@ -1214,15 +1230,15 @@ void check_omitted_slots(const nvr::Image& image, nvm::TierCache& cache) {
     for (const auto op : {t3::Op::Append, t3::Op::AllocObject, t3::Op::Call}) {
         check(omitted[op] != 0, "an op " + std::to_string(static_cast<int>(op)) + " omits a slot");
     }
-    check(observed != 0, "an observed call names a slot that is dead at its block");
+    check(observed != 0, "a call omits a slot that only a poll in its callee would show");
     check(live != 0, "a step names a slot that only its continuation needs");
     check(written_back != 0, "a step has a write-back before it");
 }
 
 // An append, an allocation, a helper and a call write the frame from their
 // state and go on after their exit. Such a state omits a scalar that is dead
-// there too, unless something can read the frame before (a host request in a
-// callee). The limits stop the runs behind those steps, where tier 1 reads
+// there too, unless something can read the frame before (its own host
+// request, or a poll in a callee). The limits stop the runs behind those steps, where tier 1 reads
 // the frame.
 NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_there) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "resumed-slots.nra"});
@@ -1247,10 +1263,11 @@ NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_ther
         serial(limits);
         limits.gc = nvm::GCMode::Concurrent;
     });
-    // A host request can end at its error block too, and shows the frame: at
-    // its block only a slot that its own step assigns is dead. The slot after a
-    // result can be needed at the resume block.
-    std::size_t shown = 0;
+    // At a host request a slot is dead when neither way on reads it: each
+    // block but the one its own word goes to. The slot after a result can be
+    // needed at the resume block.
+    std::size_t kept = 0;
+    std::size_t left_out = 0;
     std::size_t beside = 0;
     for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
         const t3::detail::FrameLiveness liveness(image, function);
@@ -1268,32 +1285,39 @@ NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_ther
                                                                 std::to_string(function) + " is needed after the exit");
                 }
                 if (exit.kind != nvr::ExitKind::Host) continue;
-                check(liveness.observed(exit), "a host request shows the frame");
+                check(liveness.observed(exit), "a request's own state stays complete");
                 for (std::uint32_t slot = 0; slot < image.functions[function].frame_types.size(); ++slot) {
                     if (std::ranges::any_of(exit.assignments, [&](const auto& a) { return a.slot == slot; })) continue;
-                    ++shown;
-                    check(!liveness.dead_scalar(block, slot), "slot " + std::to_string(slot) + " of function " +
-                                                                  std::to_string(function) + " is shown to the host");
+                    const bool needed = (slot != exit.result_slot && !liveness.dead_scalar(exit.resume, slot)) ||
+                                        (slot != exit.error_slot && !liveness.dead_scalar(exit.error_resume, slot));
+                    const bool dead = liveness.dead_scalar(block, slot);
+                    kept += needed ? 1 : 0;
+                    left_out += dead ? 1 : 0;
+                    check(!needed || !dead, "slot " + std::to_string(slot) + " of function " + std::to_string(function) +
+                                                " is needed after the request");
                 }
             }
         }
     }
-    check(shown != 0, "the program has host requests");
+    check(kept != 0 && left_out != 0, "a request needs some slots and not others");
     check(beside != 0, "the slot after a result is needed at a resume block");
     if (!machine_code_runs() || !t3::passes_enabled() || !sparse_frames_run()) return;
     check_omitted_slots(image, cache);
 }
 
-// A caller suspended at an inlined call is in the frame the host is shown when
-// the callee deoptimizes and goes on to a request: its state names every slot,
-// also one that the call's own step assigns and nothing reads again.
-NEURA_TEST(tier3, a_caller_that_its_inlined_callee_can_show_omits_nothing) {
+// A caller suspended at an inlined call omits what neither the call's block
+// nor the block its callee returns to reads, also when the callee goes on to
+// a host request, which reads no frame. A poll in the callee reads them all:
+// the liveness and the verifier both say so of the same image with one.
+NEURA_TEST(tier3, a_caller_omits_dead_slots_unless_its_inlined_callee_can_show_them) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "shown-caller.nra"});
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
     nvm::TierCache cache(image, machine_options());
     for (int i = 0; i < 3; ++i) compare(image, cache, "shown caller", {}, serial);
     if (!machine_code_runs() || !t3::passes_enabled() || !sparse_frames_run()) return;
-    std::size_t shown = 0;
+    const auto polled = with_polls(image);
+    std::size_t omitted = 0;
+    std::size_t needed = 0;  // slots read after a callee that can make a request
     for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
         const auto resolved = cache.program(function, std::uint64_t{1} << 40);
         if (!resolved.region) continue;
@@ -1301,27 +1325,44 @@ NEURA_TEST(tier3, a_caller_that_its_inlined_callee_can_show_omits_nothing) {
             const auto* code = cache.native_code(*resolved.region, variant);
             if (!code || !code->function_entry) continue;
             const auto& ir = code->function_entry->ir;
+            const auto violations = t3::verify(image, ir);
+            check(violations.empty(), "function " + std::to_string(function) + ": " + (violations.empty() ? "" : violations.front()));
+            bool here = false;
             for (const auto& state : ir.states) {
                 if (state.caller == t3::none) continue;
                 const auto& caller = ir.states[state.caller];
                 const t3::detail::FrameLiveness liveness(image, caller.function);
-                if (!liveness.observed_in(state.function)) continue;
+                const t3::detail::FrameLiveness shown(polled, caller.function);
+                check(!liveness.observed_in(state.function), "a request shows no frame");
+                if (!shown.observed_in(state.function)) continue;
                 for (std::uint32_t slot = 0; slot < caller.slots.size(); ++slot) {
-                    const auto label = "slot " + std::to_string(slot) + " of function " + std::to_string(caller.function);
-                    check(caller.slots[slot].kind != t3::StateSlot::Kind::Dead, label + " is named");
-                    if (!liveness.dead_scalar(caller.block, slot) || !liveness.dead_scalar(state.return_block, slot)) continue;
-                    ++shown;
+                    if (caller.slots[slot].kind == t3::StateSlot::Kind::Dead) {
+                        here = true;
+                        ++omitted;
+                        continue;
+                    }
+                    const auto kind = image.types[image.functions[caller.function].frame_types[slot]].kind;
+                    if ((kind != nvr::TypeKind::Unsigned && kind != nvr::TypeKind::Signed) || slot == state.return_slot ||
+                        liveness.dead_scalar(state.return_block, slot)) {
+                        continue;
+                    }
+                    ++needed;
                     auto without = ir;
                     without.states[state.caller].slots[slot] = {t3::StateSlot::Kind::Dead, 0};
                     without.states[state.caller].flags[slot] = {};
                     check(std::ranges::any_of(t3::verify(image, without), [](const std::string& violation) {
-                              return violation.ends_with("omits a caller's scalar that its callee can show");
-                          }), label + " can be shown");
+                              return violation.ends_with("omits a caller's scalar that is needed where its callee returns");
+                          }), "slot " + std::to_string(slot) + " of function " + std::to_string(caller.function) + " is needed after the call");
                 }
             }
+            if (!here) continue;
+            check(std::ranges::any_of(t3::verify(polled, ir), [](const std::string& violation) {
+                      return violation.ends_with("omits a caller's scalar that its callee can show");
+                  }), "function " + std::to_string(function) + ": a poll in the callee shows the caller");
         }
     }
-    check(shown != 0, "an inlined call's own step assigns a slot that nothing reads again");
+    check(omitted != 0, "the caller of a callee that makes a request omits a slot");
+    check(needed != 0, "such a caller names a slot that is read after the call");
 }
 
 // A frame that native code pushed has old words in the slots it never wrote. A

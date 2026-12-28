@@ -70,6 +70,8 @@ backend-tier3-frame-recovery-clean
 backend-tier3-guarded-preheader
 backend-tier3-nil-result
 backend-tier3-osr-preheader
+backend-tier3-poisoned-callbacks
+backend-tier3-poisoned-requests
 backend-tier3-preflight-backoff
 backend-tier3-return-frame-stack
 backend-tier3-return-frame-stack-words

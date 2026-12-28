@@ -1790,6 +1790,9 @@ private:
         return cells;
     }
 
+    // How many dead entries sweep_page_unread() frees at once where they lie
+    // one after another.
+    static constexpr std::size_t dead_row = 8;
 #ifndef NEURA_WASM_RUNTIME
     template <typename Visit>
     static void for_each_mark(const Page& page, const Visit& visit) {
@@ -1820,9 +1823,6 @@ private:
         return cells;
     }
 
-    // How many dead entries sweep_page_unread() frees at once where they lie
-    // one after another.
-    static constexpr std::size_t dead_row = 8;
     static constexpr std::uint64_t dead_row_mask = (std::uint64_t{1} << dead_row) - 1;
 
     // This one reads the dead lists alone, on a page where every other

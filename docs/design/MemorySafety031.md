@@ -481,7 +481,7 @@ Each gap has a number, a kind (**bug**, **missing test**, **missing check**, **a
      - whether any green sanitizer run exists on `6168fec2` or after is **U** (no remote access).
    - *Owner:* the Windows work (`.github/`).
    - *Fix:* a patch that runs `check-test-report.py` with a list of skips the shards allow. The maintainer records the run ID of a green run on the release commit. Setting `NEURA_TIER3_VERIFY=1` for the whole shard is **not** proposed: it would force full frames and stop the shards from running the release frame layout (section 2.4). A seventh shard could rerun only the Tier 3 entries with it set.
-   - *Status:* open. A required job was approved. A patch adds "Sanitizer core" to `tier1.yml`. It runs thirteen of the case's entries, which fit in 60 minutes by Tier 2 run 46216579390's times:
+   - *Status:* open. A required job was approved. A patch adds "Sanitizer core" to `tier1.yml`. It ran thirteen of the case's entries at first, which fit in 60 minutes by Tier 2 run 46216579390's times (`backend-heap` is four entries now, so sixteen):
      - `backend-host`, `backend-tier3-check`, `backend-vm`, `backend-heap` and `backend-format`;
      - `concurrency-schedules`, `concurrency-tiers-schedules`, `concurrency-monitors` and `concurrency-tiers-monitors`;
      - `pointer-qualification` and `pointer-unused-import`;

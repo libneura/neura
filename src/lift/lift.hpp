@@ -28,7 +28,9 @@ namespace neura::lift {
 // - overflow: reference evaluation of the graph cannot overflow for any 0/1
 //   input, and every output lane an exit can read (the selector and each
 //   value) is exactly 0 or 1 (overflow.hpp).
-// The lowering must also exist: every operation has an exact native form.
+// The lowering must also exist: lower() refuses an operation without an exact
+// native form. The proofs do not cover the lowering. The tests lift-execute,
+// lift-floats, and lift-corpus check it against the reference evaluator.
 struct LiftResult {
     std::shared_ptr<const LoweredBlock> block;
     // When `block` is empty: why the block stays on the reference evaluator.

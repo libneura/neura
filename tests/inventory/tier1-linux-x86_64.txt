@@ -38,6 +38,9 @@ backend-generation-vmclock-short-read
 backend-generation-vmclock-unknown-version
 backend-generics
 backend-heap
+backend-heap-atomic-pointer
+backend-heap-semantic-limit
+backend-heap-soft-window
 backend-host
 backend-http-hpack-internal
 backend-install
@@ -99,6 +102,8 @@ concurrency-tiers-monitors
 concurrency-tiers-nonvacuity
 concurrency-tiers-parallel
 concurrency-tiers-programs
+concurrency-tiers-programs-detached
+concurrency-tiers-programs-tasks-helpers
 concurrency-tiers-schedules
 concurrency-tiers-special
 decompiler-behavior-scalar-equivalence
@@ -580,3 +585,4 @@ util-int128
 util-line-endings
 value-members-layered-enums
 version-consistency
+wasm-runtime-compiles

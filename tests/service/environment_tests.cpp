@@ -6,6 +6,7 @@
 // Usage: neura_service_environment_tests
 
 #include "jit/jit.hpp"
+#include "nvm/driver.hpp"
 #include "nvm/environment.hpp"
 #include "nvm/tier1.hpp"
 
@@ -152,6 +153,9 @@ int main() {
         {"NEURA_TIER3 (implicit)", [] { neura::nvm::tier3_environment_implicit(); }},
         {"NEURA_TIER3_AFTER", [] { neura::nvm::tier3_after(); }},
         {"NEURA_JIT", [] { neura::jit::environment_mode(); }},
+#ifdef __linux__
+        {"NEURA_IO_BACKEND", [] { neura::nvm::io_backend(); }},
+#endif
     };
     for (const auto& [name, read] : readers) {
         check(aborted(in_child([&] {
@@ -172,6 +176,19 @@ int main() {
         return neura::nvm::tier_ceiling() == 1 && neura::jit::environment_mode() == neura::jit::Mode::Off ? 0 : 3;
     });
     check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "a bound environment is read after it was replaced");
+#ifdef __linux__
+    // The wait backend is the replaced value, and keeps it afterwards.
+    const int backend = in_child([] {
+        ::setenv("NEURA_IO_BACKEND", "io_uring", 1);
+        neura::nvm::hold_environment();
+        ::setenv("NEURA_IO_BACKEND", "poll", 1);
+        neura::nvm::bind_environment();
+        if (neura::nvm::io_backend() != neura::nvm::IoBackend::Poll) return 3;
+        ::setenv("NEURA_IO_BACKEND", "epoll", 1);
+        return neura::nvm::io_backend() == neura::nvm::IoBackend::Poll ? 0 : 4;
+    });
+    check(WIFEXITED(backend) && WEXITSTATUS(backend) == 0, "the wait backend is read once, after the environment is bound");
+#endif
     if (failures != 0) {
         std::cout << failures << " check(s) failed\n";
         return 1;

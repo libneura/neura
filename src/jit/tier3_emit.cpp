@@ -1504,7 +1504,7 @@ private:
         // paths run with words pushed.
         const auto body = [this] {
             // One native frame (the usual case): its header written here, as
-            // FrameStack::push_native writes it, when the stack has room
+            // FrameStack::set_native writes it, when the stack has room
             // for it. The call's checks have counted it against the frame
             // limit and the arena.
             const auto full = a_.label(), written = a_.label();
@@ -5047,7 +5047,9 @@ private:
     // of the whole value; signed, of x = sign_extend(a): by 1, x masked (and
     // a remainder of 0); by -1, the negation (MIN fails); by 2^k, the
     // quotient truncated toward zero, (x + ((x >> 63) >>> (64 - k))) >> k,
-    // and the remainder x minus the quotient times 2^k, masked.
+    // and the remainder x minus the quotient times 2^k, masked. A 32-bit
+    // value with no bit above its width is divided in 32 bits, where x is a
+    // itself and the result needs no mask.
     template <typename Fail>
     void constant_division(const lift::Instruction& in, const Step& step, const Operands& o, const Fail& fail) {
         const bool remainder = in.op == Opcode::Remainder;
@@ -5074,8 +5076,12 @@ private:
             }
             return;
         }
-        sign_extend(d, w, step.a_width <= w);
         const auto y = lift::sign_extend(v, w);
+        // A 32-bit x needs no extension where the division is made in 32 bits.
+        const bool half = w == 32 && step.a_width <= w && y > 1;
+        const auto size = half ? S32 : S64;
+        const unsigned bits = half ? 32 : 64;
+        if (!half) sign_extend(d, w, step.a_width <= w);
         if (y == 1) {
             if (remainder) a_.alu(Alu::xor_, S32, d, d);
             else mask(d, w);
@@ -5093,21 +5099,25 @@ private:
             return;
         }
         const auto k = log2(static_cast<std::uint64_t>(y));
-        // r11 = 2^k - 1 when x is negative, else 0
-        a_.mov(S64, scratch, d);
-        a_.shift(Shift::sar, S64, scratch, Imm8{63});
-        a_.shift(Shift::shr, S64, scratch, Imm8{static_cast<std::uint8_t>(64 - k)});
+        // r11 = 2^k - 1 when x is negative, else 0; for k = 1 that is x's sign bit.
+        a_.mov(size, scratch, d);
+        if (k != 1) a_.shift(Shift::sar, size, scratch, Imm8{static_cast<std::uint8_t>(bits - 1)});
+        a_.shift(Shift::shr, size, scratch, Imm8{static_cast<std::uint8_t>(bits - k)});
         if (remainder) {
             // x - ((x + r11) with its low k bits clear)
-            a_.alu(Alu::add, S64, scratch, d);
-            a_.shift(Shift::sar, S64, scratch, Imm8{static_cast<std::uint8_t>(k)});
-            a_.shift(Shift::shl, S64, scratch, Imm8{static_cast<std::uint8_t>(k)});
-            a_.alu(Alu::sub, S64, d, scratch);
+            a_.alu(Alu::add, size, scratch, d);
+            if (k < 31) {
+                a_.alu(Alu::and_, size, scratch, Imm32{-(std::int32_t{1} << k)});
+            } else {
+                a_.shift(Shift::sar, size, scratch, Imm8{static_cast<std::uint8_t>(k)});
+                a_.shift(Shift::shl, size, scratch, Imm8{static_cast<std::uint8_t>(k)});
+            }
+            a_.alu(Alu::sub, size, d, scratch);
         } else {
-            a_.alu(Alu::add, S64, d, scratch);
-            a_.shift(Shift::sar, S64, d, Imm8{static_cast<std::uint8_t>(k)});
+            a_.alu(Alu::add, size, d, scratch);
+            a_.shift(Shift::sar, size, d, Imm8{static_cast<std::uint8_t>(k)});
         }
-        mask(d, w);
+        if (!half) mask(d, w);
     }
 
     // r <<= count at `size`; the 32-bit form clears the upper half, a count

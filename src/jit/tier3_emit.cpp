@@ -570,6 +570,8 @@ private:
         if (in_register(l)) return XmmRm(xmm(l));
         return XmmRm(memory(l));
     }
+    // A general register or a stack slot into `to`: a location does not say
+    // that its register is a vector register.
     void load(Gpr to, const mir::Location& l) {
         if (in_register(l)) {
             if (gpr(l) != to) a_.mov(S64, to, gpr(l));
@@ -3425,15 +3427,44 @@ private:
         const auto slow = a_.label();
         const auto done = a_.label();
         slow_path(inst, ia, step, 0, slow, done, &d, t);
-        const auto call = [this, inst, ia, step, slow, d] {
+        // The call keeps no vector register, and when it makes nothing the slow
+        // path reads the arguments and the frame's values again: those that are
+        // in vector registers wait on the stack.
+        std::vector<Xmm> waiting;
+        for (std::size_t i = 0; i < ia.uses.size(); ++i) {
+            if (!in_register(ia.uses[i]) || inst.uses[i].vreg.cls != mir::RegClass::Xmm) continue;
+            const auto value = xmm(ia.uses[i]);
+            if (std::find(waiting.begin(), waiting.end(), value) == waiting.end()) waiting.push_back(value);
+        }
+        const auto held = static_cast<std::uint32_t>((8 * waiting.size() + 15) / 16 * 16);
+        const auto refused = a_.label();
+        if (held != 0) {
+            cold_.push_back([this, waiting, held, refused, slow] {
+                a_.bind(refused);
+                for (std::size_t i = 0; i < waiting.size(); ++i) a_.movs(Prec::dbl, waiting[i], Mem::at(x64::rsp, displacement(8 * i)));
+                a_.alu(Alu::add, S64, x64::rsp, imm32(held));
+                a_.jmp(slow);
+            });
+        }
+        const auto call = [this, inst, ia, step, slow, refused, waiting, held, d] {
             store_arguments(inst, ia, 0, step.arguments);
+            if (held != 0) {
+                a_.alu(Alu::sub, S64, x64::rsp, imm32(held));
+                for (std::size_t i = 0; i < waiting.size(); ++i) a_.movs(Prec::dbl, Mem::at(x64::rsp, displacement(8 * i)), waiting[i]);
+            }
             call_saving(o3::fast_op, [&] {
                 a_.mov_constant(x64::rsi, step.imm);
-                a_.lea(S64, x64::rdx, Mem::at(x64::rsp, 64));
+                a_.lea(S64, x64::rdx, Mem::at(x64::rsp, static_cast<std::int32_t>(64 + held)));
                 a_.mov(S32, x64::rcx, imm32(step.arguments));
             });
+            if (f_.check_heap) {
+                // NEURA_TIER3_VERIFY=1: a call keeps no vector register, whichever
+                // the helper happened to leave alone.
+                for (std::uint8_t r = 0; r < 15; ++r) a_.movs(Prec::dbl, Xmm{r}, constant(canonical_nan64));
+            }
             a_.test(S64, scratch, scratch);
-            a_.jcc(Cond::e, slow);
+            a_.jcc(Cond::e, held != 0 ? refused : slow);
+            if (held != 0) a_.alu(Alu::add, S64, x64::rsp, imm32(held));
             a_.mov(S64, d, scratch);
             check_heap();
         };
@@ -3442,7 +3473,7 @@ private:
             // The common case in machine code; anything else is the call.
             const auto helper = a_.label();
             if (inline_empty_list(ia, step)) empty_list(ia, step, d, helper);
-            else if (inline_int_text(ia, step)) int_text(ia, step, d, helper);
+            else if (inline_int_text(ia, step)) int_text(inst, ia, step, d, helper);
             else if (inline_concat_text(ia, step)) concat_text(ia, step, d, helper);
             else text_slice(ia, step, d, helper);
             check_heap();
@@ -3774,15 +3805,18 @@ private:
     }
 
     // The decimal digits of an integer. s: the magnitude, below 2^32.
-    void int_text(const mir::InstAllocation& ia, const Step& step, Gpr d, Label miss) {
+    void int_text(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step, Gpr d, Label miss) {
         const Gpr e{ia.temps_gpr.at(0)}, s{ia.temps_gpr.at(1)}, n{ia.temps_gpr.at(2)};
         const Gpr h{ia.temps_gpr.at(3)}, page{ia.temps_gpr.at(4)}, w{ia.temps_gpr.at(5)};
         const bool is_signed = ((step.imm >> 40) & 0xFFU) == 2;
         const auto width = static_cast<unsigned>((step.imm >> 48) & 0xFFU);
         const auto size = width == 64 ? S64 : S32;
-        // The value in `size` bits.
+        // The value in `size` bits. The bits of a float may still be in its
+        // vector register.
+        const bool in_vector = in_register(ia.uses[0]) && inst.uses[0].vreg.cls == mir::RegClass::Xmm;
         const auto value = [&](Gpr to) {
-            load(to, ia.uses[0]);
+            if (in_vector) a_.movq(to, xmm(ia.uses[0]));
+            else load(to, ia.uses[0]);
             if (width >= 32) return;
             const auto from = width == 8 ? S8 : S16;
             if (is_signed) a_.movsx(S32, to, from, to);

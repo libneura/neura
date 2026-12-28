@@ -83,9 +83,9 @@
         // the program interpreter runs until it is served.
         if (tier3_tasks_ && limits_.task_dump && limits_.task_dump->waiting()) return nullptr;
         const auto variant = tier3_variant();
-        if (!tier3_backoffs_.empty()) {
-            const auto found = tier3_backoffs_.find(program.function);
-            if (found != tier3_backoffs_.end()) {
+        if (!tier3_checked_loops_.empty()) {
+            const auto found = tier3_checked_loops_.find(program.function);
+            if (found != tier3_checked_loops_.end()) {
                 auto& checked = found->second;
                 if (checked.compiled_sites != checked.sites.size()) {
                     // The failure that adds an exclusion clears the callee
@@ -102,6 +102,10 @@
                 }
                 return version->second.get();
             }
+        }
+        if (!tier3_retiring_.empty() && tier3_retiring_.erase(program.function) != 0) {
+            const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
+            if (const auto* code = tier_->retire_call_exits(program, variant)) return code;
         }
         if (const auto* code = tier_->native_code(program, variant)) return code;
         if (!count) return nullptr;
@@ -122,19 +126,22 @@
         const unsigned failure_limit = site.inputs ? 1 : 3;
         auto& failures = tier3_preflight_failures_[{function, site}];
         if (failures >= failure_limit || ++failures != failure_limit) return;
-        tier3_backoffs_[function].sites.push_back(site);
+        tier3_checked_loops_[function].sites.push_back(site);
         if (function < tier3_cells_.size()) tier3_cells_[function] = {};
         ++native_counts_.loop_preflight_backoffs;
     }
 
-    // An infrequent edge can turn hot. As for a failed loop preflight,
-    // clear only this execution's callee cell and rebuild on next entry.
-    // Replacement programs retain ordinary calls to unsettled targets.
+    // An infrequent edge can turn hot. The next entry has the cache replace
+    // the code, for every run: one that is made again by each run would cost
+    // a process that runs the program many times a compilation each time.
+    // The count starts again, for a run that got the old code once more
+    // while another thread made the new one.
     void tier3_note_call_exit(std::uint32_t function) {
-        constexpr unsigned failure_limit = 32;
+        constexpr unsigned exit_limit = 32;
         auto& exits = tier3_call_exits_[function];
-        if (exits >= failure_limit || ++exits != failure_limit) return;
-        tier3_backoffs_.try_emplace(function);
+        if (++exits != exit_limit) return;
+        exits = 0;
+        tier3_retiring_.insert(function);
         if (function < tier3_cells_.size()) tier3_cells_[function] = {};
     }
 

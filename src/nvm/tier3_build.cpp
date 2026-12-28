@@ -3295,6 +3295,13 @@ namespace {
 const tier3::Program* const native_forming = reinterpret_cast<const tier3::Program*>(std::uintptr_t{1});
 const tier3::Program* const native_failed = reinterpret_cast<const tier3::Program*>(std::uintptr_t{2});
 
+bool leaves_out_calls(const tier3::Program& program) {
+    const auto any = [](const tier3::Function& f) {
+        return std::ranges::any_of(f.states, [](const tier3::FrameState& state) { return state.outlined_call; });
+    };
+    return any(program.ir) || (program.function_entry && any(program.function_entry->ir));
+}
+
 } // namespace
 
 std::uint64_t TierCache::count_native(std::uint32_t program_id) {
@@ -3360,6 +3367,14 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     return compile_native(program, variant, {}, nullptr);
 }
 
+const tier3::Program* TierCache::retire_call_exits(const tier2::Region& program, tier3::Variant variant) {
+    {
+        const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
+        programs_[program.function].keeps_rare_calls = true;
+    }
+    return native_code(program, variant) ? compile_native(program, variant) : nullptr;
+}
+
 std::unique_ptr<tier3::Program> TierCache::rebuild_native(const tier2::Region& program, tier3::Variant variant,
                                                         std::span<const tier3::LoopSite> checked_loops) {
     std::unique_ptr<tier3::Program> replacement;
@@ -3389,18 +3404,27 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     auto& slot = native_programs_[program.program_id * tier3::variant_count + static_cast<unsigned>(variant)];
     const tier3::Program* expected = nullptr;
     const tier3::Program* previous = nullptr;
+    // Whether this build replaces code whose left-out calls run often. It
+    // waits for callees as a first build does.
+    bool retires = false;
     // On the first build, the other runs go on interpreting. On a rebuild,
     // they keep using the published code until its replacement is ready.
     if (!replacement && !slot.compare_exchange_strong(expected, native_forming, std::memory_order_acq_rel)) {
         previous = native_code(program, variant);
         if (!previous || !tier3::fast_calls(variant)) return previous;
         const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
-        const auto& pending = previous->pending_callees;
-        if (previous->rebuild_attempted || !nothing_to_wait_for(pending, program.function)) return previous;
-        previous->rebuild_attempted = true;
-        if (std::none_of(pending.begin(), pending.end(), [&](const auto& call) {
-                return programs_[call.first].region != nullptr;
-            })) return previous;
+        const auto& waits_for = previous->pending_callees;
+        retires = programs_[program.function].keeps_rare_calls && !previous->call_exits_retired &&
+                  leaves_out_calls(*previous);
+        if (retires) {
+            previous->call_exits_retired = true;
+        } else {
+            if (previous->rebuild_attempted || !nothing_to_wait_for(waits_for, program.function)) return previous;
+            previous->rebuild_attempted = true;
+            if (std::none_of(waits_for.begin(), waits_for.end(), [&](const auto& call) {
+                    return programs_[call.first].region != nullptr;
+                })) return previous;
+        }
     }
     bool settles = false;
     if (!previous && !replacement) {
@@ -3410,7 +3434,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
         settles = std::exchange(programs_[program.function].open, false);
     }
     CompileScope work(compile_observer_, program, variant,
-                      replacement ? "backoff_rebuild" : previous ? "settlement_rebuild" : "initial");
+                      replacement ? "backoff_rebuild" : retires ? "call_exit_rebuild" : previous ? "settlement_rebuild" : "initial");
     tier3::BuildResult built;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> pending;
     std::map<std::string, std::uint64_t> inline_refusals;
@@ -3430,12 +3454,13 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                     }
                     // Counts guide speculation only. A target with no
                     // sample may belong to a later phase of the program.
-                    if (replacement || found.state == RegionEntry::State::Forming) return {nullptr, false};
+                    if (replacement || programs_[program.function].keeps_rare_calls ||
+                        found.state == RegionEntry::State::Forming) return {nullptr, false};
                     const auto calls = entry_activity(function);
                     return {nullptr, false, calls != 0 && calls < options_.native_after / 16};
                 },
-                [previous, replacement, &pending](std::uint32_t function, std::uint32_t within) {
-                    if (!previous && !replacement) pending.emplace_back(function, within);
+                [first = (!previous || retires) && !replacement, &pending](std::uint32_t function, std::uint32_t within) {
+                    if (first) pending.emplace_back(function, within);
                 },
                 [this](std::uint32_t function) { return can_form_open(function); },
                 [this](std::uint32_t function) { return form_open(function); },
@@ -3568,7 +3593,9 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
         }
         const char* suffix = ":\n";
         if (replacement) {
-            suffix = checked_loops.empty() ? " (outlined call back-off):\n" : " (loop preflight back-off):\n";
+            suffix = " (loop preflight back-off):\n";
+        } else if (retires) {
+            suffix = " (outlined call back-off):\n";
         } else if (previous) {
             suffix = " (callee settlement rebuild):\n";
         }

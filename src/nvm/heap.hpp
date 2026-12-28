@@ -3566,6 +3566,26 @@ private:
         }
     }
 
+    // Only for destruction. Blocks is about to return whole groups, so
+    // putting their blocks on its free lists would write dead memory.
+    // On a regular page without widened arrays, only a list can own a
+    // second block. Its buffer may be larger than the pool can hold.
+    void release_pooled_page(Page& page) {
+        // A class has a non-null bump pointer from its first chunk on,
+        // even when exhausted. List headers have a class of their own.
+        if (blocks_.native.next[Blocks::list_class]) {
+            for (auto* item : page.slots()) {
+                if (!item || Blocks::chunk_class(item) != Blocks::list_class) continue;
+                dispose(item, [this](void* block, std::size_t bytes) {
+                    if (bytes > Blocks::largest) blocks_.deallocate(block, bytes);
+                });
+            }
+        }
+        // A cached page must have empty slots. The flat table is cleared
+        // separately, in release_flat_table, before it can be reused.
+        if (page.entries == page.own) std::fill_n(page.own, page_size, nullptr);
+    }
+
     void release_all() {
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
         auto* tls = detail::thread_cache<TlsPageCache>();
@@ -3574,10 +3594,14 @@ private:
             auto* stored = pages_[page];
             if (!stored) continue;
             if (stored->live() != 0) {
-                for (std::size_t index = 0; index < page_size; ++index) {
-                    if (auto* item = stored->entries[index]) {
-                        drop_handle((static_cast<std::uint64_t>(page) << page_bits) | index, item);
-                        stored->entries[index] = nullptr;
+                if (Blocks::native_pool && !stored->irregular && !widened_array_ && storage_aliases_.empty()) {
+                    release_pooled_page(*stored);
+                } else {
+                    for (std::size_t index = 0; index < page_size; ++index) {
+                        if (auto* item = stored->entries[index]) {
+                            drop_handle((static_cast<std::uint64_t>(page) << page_bits) | index, item);
+                            stored->entries[index] = nullptr;
+                        }
                     }
                 }
                 stored->counts = 0;

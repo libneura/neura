@@ -2953,12 +2953,49 @@ NEURA_TEST(tier3, an_append_to_an_alias_rechecks_the_source_length_and_version) 
         const auto distinct = same_as_tier_0(image, cache, "distinct lists", {});
         check_equal(distinct.output, std::string("3840\n"), "copied into growing lists");
         std::size_t guards = 0;
+        std::size_t folded = 0;
+        bool checked_length = false;
         for (const auto* ir : native_functions(image, cache)) {
             for (const auto& [name, count] : ir->pass_counts) {
                 if (name == "licm.list_disjoint") guards += count;
+                if (name == "fold.same") folded += count;
+            }
+            if (!ir->pass_counts.contains("licm.list_disjoint")) continue;
+            check(t3::verify(image, *ir).empty(), "the guarded append preserves the source length");
+            const auto rejects_length = [&](const t3::Function& broken) {
+                const auto errors = t3::verify(image, broken);
+                return std::ranges::any_of(errors, [](const auto& e) {
+                    return (e.starts_with("V10:") || e.starts_with("V16:")) && e.find("may change") != std::string::npos;
+                });
+            };
+            for (const auto& block : ir->blocks) {
+                if (!block.preheader) continue;
+                for (const auto id : block.insts) {
+                    const auto& guard = ir->insts[id];
+                    if (guard.op != t3::Op::Guard) continue;
+                    const auto& test = ir->insts[guard.operands[0]];
+                    if (test.op != t3::Op::Lift || test.lifted.op != lift::Opcode::NotEqual || test.lifted.width != 64)
+                        continue;
+                    auto broken = *ir;
+                    broken.insts[guard.operands[0]].lifted.op = lift::Opcode::Equal;
+                    if (!rejects_length(broken)) continue; // Some iterators retain no checked access.
+                    checked_length = true;
+                    broken = *ir;
+                    for (auto& b : broken.blocks) std::erase(b.insts, id);
+                    check(rejects_length(broken), "without the guard the append may invalidate the bound");
+                    broken = *ir;
+                    for (const auto& in : broken.insts) {
+                        if (in.op != t3::Op::Append || !in.count) continue;
+                        auto& handle = broken.extras[in.extra];
+                        handle = handle == test.operands[0] ? test.operands[1] : test.operands[0];
+                    }
+                    check(rejects_length(broken), "the append helper must use the same destination as the lookup");
+                }
             }
         }
+        check(checked_length, "an element access depends on the list identity guard");
         check(guards >= 2, "both list loops guard distinct handles");
+        check(folded > 0, "the iterator sees the same version on every turn of the guarded loop");
         const auto extended = same_as_tier_0(image, cache, "growing source", {"extend"});
         check_equal(extended.output, std::string("3840\n128\n"), "the indexed loop sees each append");
         const auto after_extend = cache.statistics().native;

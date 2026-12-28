@@ -580,13 +580,31 @@ NEURA_TEST(tier3, inline_allocations_and_appends_leave_the_heap_the_reference_le
     }
 }
 
+// A program of tests/backend/tier3 whose empty arrays come from the heap: the
+// compiler gives an array to a storage region, but an image may allocate one
+// as it allocates a list.
+nvr::Image with_heap_arrays(const Environment& environment, const std::string& program) {
+    auto image = build_program({backend_dir(environment) / "tier3" / program});
+    for (auto& function : image.functions) {
+        for (auto& block : function.blocks) {
+            for (auto& exit : block.exits) {
+                if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::RegionCollection ||
+                    exit.arguments.size() != 1) continue;
+                exit.operation = nvr::StateOp::AllocateCollection;
+                exit.arguments.clear();
+            }
+        }
+    }
+    return image;
+}
+
 // An inline slice copies its bytes in words, halves or single bytes by its
 // length: every short length, start and end leaves the heap tier 0 leaves,
 // the bytes next to the slice included (tests/backend/tier3/slices.nra). A
 // slice's block is always a fresh one, so source and target never overlap.
 void small_texts_leave_the_heap_of_tier_0(const Environment& environment, const std::string& program, std::uint64_t few,
                                           std::uint64_t made) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / program});
+    const auto image = with_heap_arrays(environment, program);
     for (const std::uint64_t cells : {std::uint64_t{1} << 26, few}) {
         auto reference_limits = heap_limits(0);
         reference_limits.max_heap_cells = cells;
@@ -622,11 +640,20 @@ NEURA_TEST(tier3, inline_integer_texts_and_joins_leave_the_heap_the_reference_le
     small_texts_leave_the_heap_of_tier_0(environment, "small-texts.nra", 120000, 10000);
 }
 
-// The handle an inline text takes is the last one the limit allows and no
-// more: a run of tests/backend/tier3/text-handles.nra ends at every number of
-// handles with tier 0's trap and heap.
-NEURA_TEST(tier3, inline_texts_stop_at_every_limit_of_handles_where_the_reference_does) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "text-handles.nra"});
+// So does an empty list or array whose elements are aggregates
+// (tests/backend/tier3/empty-aggregates.nra), also where collections free
+// some and where the heap ends the run.
+NEURA_TEST(tier3, inline_empty_collections_of_aggregates_leave_the_heap_the_reference_leaves_word_for_word) {
+    // 4,000 cells: the run ends after collections. 2,000: it runs out.
+    small_texts_leave_the_heap_of_tier_0(environment, "empty-aggregates.nra", 4000, 4000);
+    small_texts_leave_the_heap_of_tier_0(environment, "empty-aggregates.nra", 2000, 1000);
+}
+
+// The handle an inline allocation takes is the last one the limit allows and
+// no more: a run of `program` ends at every number of handles with tier 0's
+// trap and heap.
+void stops_at_every_limit_of_handles(const Environment& environment, const std::string& program) {
+    const auto image = with_heap_arrays(environment, program);
     in_each_mode([&] {
         const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
         nvm::TierCache cache(image, heap_options());
@@ -640,7 +667,7 @@ NEURA_TEST(tier3, inline_texts_stop_at_every_limit_of_handles_where_the_referenc
         // The first run, which no limit stops, makes the native programs.
         same_as_tier_0(image, cache, mode + ": no limit", {}, adjust(std::uint64_t{1} << 20));
         if (nvm::Heap::native_allocation() && nvm::tier_ceiling() >= 2) {
-            check(cache.statistics().native.fast_allocations > 100, mode + ": the texts took the fast path");
+            check(cache.statistics().native.fast_allocations > 100, mode + ": the allocations took the fast path");
         }
         bool completed = false;
         for (std::uint64_t handles = 1; !completed; ++handles) {
@@ -654,6 +681,14 @@ NEURA_TEST(tier3, inline_texts_stop_at_every_limit_of_handles_where_the_referenc
             check(handles < 1000, label + ": the program needs fewer handles");
         }
     });
+}
+
+NEURA_TEST(tier3, inline_texts_stop_at_every_limit_of_handles_where_the_reference_does) {
+    stops_at_every_limit_of_handles(environment, "text-handles.nra");
+}
+
+NEURA_TEST(tier3, inline_empty_collections_of_aggregates_stop_at_every_limit_of_handles_where_the_reference_does) {
+    stops_at_every_limit_of_handles(environment, "empty-aggregate-handles.nra");
 }
 
 // --- Copy loops ---------------------------------------------------------------------------

@@ -2098,8 +2098,9 @@ NEURA_TEST(tier3, utf8_result_preserves_allocation_order_and_leaves_no_changes_o
 
     object();
     miss("x"); // The text class is empty. Do not consume a result block.
-    // A text of 17 to 24 bytes shares the 48-byte result class.
-    constexpr std::string_view shared = "abcdefghijklmnopqrst";
+    // Make both allocations draw from the same class, even when the
+    // relative sizes of the object and text headers change.
+    const std::string shared(H::object_block_bytes(2) - H::inline_data_offset(), 'a');
     hit(shared, true);
     const auto c = H::allocator_class_of(H::object_block_bytes(2));
     const auto size = H::allocator_class_size(c);

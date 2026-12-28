@@ -448,6 +448,15 @@ void test_auto_scheduler_and_state_operations() {
     check(choice({loop({state(StateOp::ReadField, 4), std::move(retried), done()})}) == reference,
           "a loop through a host request's error block counts");
 
+    // Loops whose blocks a search finds together only through the blocks
+    // behind them, or could take for one with a block that is not in them.
+    check(choice({loop({state(StateOp::ReadField, 4), go(5), branch(3, 6), done()})}) == reference,
+          "an operation at the head of a loop of three blocks");
+    auto once = state(StateOp::ReadField, 1);
+    once.exits.push_back(go(2).exits.front());
+    check(choice({{std::move(once), done(), branch(3, 1), go(4, false, true), go(2, true)}}) == parallel,
+          "an operation before a loop that ends at a block the operation reaches too");
+
     const auto objects = loop({state(StateOp::AllocateObject, 4), branch(3, 5), done()});
     check(choice({objects}, {}, parallel) == parallel, "an explicit choice of the parallel engine stays");
     check(choice({loop({done()})}, {}, reference) == reference, "an explicit choice of the reference engine stays");

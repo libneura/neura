@@ -562,7 +562,9 @@
         self.tier3_count(*context);
 #ifdef NEURA_TEST_FRAME_HOOKS
         if (reason == tier3::Reason::FrameReplay) {
-            self.tier3_room(*context); // This one goes on.
+            // This one goes on, and the old room is too large: the kernel steps
+            // set in K above were not taken off it, as native code does.
+            self.tier3_room(*context);
             self.record_frame_replay(*fn, state_id);
             return;
         }

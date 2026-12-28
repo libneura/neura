@@ -3082,6 +3082,66 @@ NEURA_TEST(tier3, a_storage_width_is_guarded_only_before_a_loop_that_does_not_ch
     }
 }
 
+// A loop over two lists guards the width of each: an access may take the
+// constant only behind a guard of its own list's width. A loop whose guards
+// failed in an earlier run gets none again, and keeps both reads.
+NEURA_TEST(tier3, the_width_of_every_list_of_a_loop_is_guarded_unless_its_guards_have_failed) {
+    for (const bool failed : {false, true}) {
+        const std::string what = failed ? "after a failed guard" : "at first";
+        std::array<std::uint32_t, 2> access{}, storage{};
+        LoopOptions options;
+        options.bound = false;
+        auto l = counted_loop(options, [&](Loop& loop) {
+            auto& ir = loop.ir;
+            auto& before = ir.f.blocks[loop.pre].insts;
+            const auto jump = before.back();
+            before.pop_back();
+            for (std::size_t k = 0; k < 2; ++k) {
+                const auto entry = lookup_of(ir, loop.pre, loop.first.slot[k], ir.f.insts[before.front()].state);
+                const auto data = entry_read(ir, loop.pre, t3::Op::LoadData, {t3::Type::Ptr, 0}, entry);
+                storage[k] = entry_read(ir, loop.pre, t3::Op::LoadStorage, {t3::Type::Int, 8}, entry);
+                t3::Inst read;
+                read.op = t3::Op::LoadElement;
+                read.type = {t3::Type::Int, 32};
+                read.operands[0] = data;
+                read.operands[1] = loop.i;
+                read.operands[2] = storage[k];
+                read.imm = 4;
+                read.flags = t3::BoundsProven;
+                access[k] = ir.add(loop.body, read);
+            }
+            ir.f.blocks[loop.pre].insts.push_back(jump);
+            const auto later = ir.block(7);
+            ir.jump(loop.body, later);
+            const auto one = ir.konst(later, 1);
+            loop.next = ir.lift(later, Opcode::AddWrapping, false, loop.i, one);
+            loop.latch = later;
+        });
+        auto& ir = l->ir;
+        std::vector<t3::LoopSite> sites;
+        if (failed) {
+            const d3::Cfg cfg(ir.f);
+            const auto loops = d3::find_loops(ir.f, cfg);
+            check_equal(loops.size(), std::size_t{1}, "one loop");
+            const auto& state = ir.f.states[d3::head_state(ir.f, loops[0])];
+            sites.push_back({state.function, state.block});
+        }
+        check_equal(d3::guard_storage_widths(ir.f, ir.counts, sites), !failed, what + ": whether the widths are guarded");
+        for (std::size_t k = 0; k < 2; ++k) {
+            const auto width = ir.f.insts[access[k]].operands[2];
+            const auto guards = std::ranges::count_if(ir.f.insts, [&](const t3::Inst& in) {
+                if (in.op != t3::Op::Guard) return false;
+                const auto& test = ir.f.insts[in.operands[0]];
+                return test.op == t3::Op::Lift && test.lifted.op == Opcode::Equal && test.operands[0] == storage[k] &&
+                       test.operands[1] == width && ir.f.states[in.state].loop_preflight;
+            });
+            const auto label = what + ": list " + std::to_string(k);
+            check_equal(width == storage[k], failed, label + ": whether the access keeps the read");
+            check_equal(guards, std::ptrdiff_t{failed ? 0 : 1}, label + ": the guards of its width");
+        }
+    }
+}
+
 // The lookup and the kind check of a handle the loop does not change leave a
 // loop whose only safepoints are inline allocations, appends and fast ops;
 // the entry's length stays, and so does everything when the loop holds a

@@ -705,6 +705,56 @@ bool reduce_remainder_tests(Function& f, Counts& counts) {
     return changed;
 }
 
+// The circuits test a sign by its lane: `x >= 0` is a switch on the top bit of
+// x, where `x < 0` is a branch on a comparison. Both forms become the second
+// one, which the passes that follow know: a lane alone that is the top bit of
+// an integer is `x < 0`, signed, and a switch on one bit a branch on it.
+bool name_sign_tests(Function& f, Counts& counts) {
+    bool changed = false;
+    for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+        auto& insts = f.blocks[b].insts;
+        for (std::size_t at = 0; at < insts.size(); ++at) {
+            const auto id = insts[at];
+            if (f.insts[id].op != Op::Gather || f.insts[id].imm != 1) continue;
+            const auto x = f.extras[f.insts[id].extra];
+            const auto bit = f.extras[f.insts[id].extra + 1];
+            const auto type = f.insts[x].type;
+            if (type.type != Type::Int || type.width < 8 || bit + 1 != type.width) continue;
+            auto zero = f.insts[id];
+            zero.type = type;
+            make_constant(zero, 0);
+            const auto constant = static_cast<std::uint32_t>(f.insts.size());
+            f.insts.push_back(std::move(zero));
+            insts.insert(insts.begin() + static_cast<std::ptrdiff_t>(at), constant);
+            ++at;
+            auto& in = f.insts[id];
+            in.op = Op::Lift;
+            in.lifted = {};
+            in.lifted.op = lift::Opcode::Less;
+            in.lifted.width = type.width;
+            in.lifted.is_signed = true;
+            in.operands[0] = x;
+            in.operands[1] = constant;
+            in.imm = 0;
+            in.extra = in.count = 0;
+            ++counts["fold.sign-test"];
+            changed = true;
+        }
+        if (insts.empty()) continue;
+        auto& last = f.insts[insts.back()];
+        auto& succs = f.blocks[b].succs;
+        if (last.op != Op::Switch || succs.size() != 2) continue;
+        const auto type = f.insts[last.operands[0]].type;
+        if (type.type != Type::Int || type.width != 1) continue;
+        last.op = Op::Branch;
+        last.imm = 0;
+        std::swap(succs[0], succs[1]);
+        ++counts["fold.bit-switch"];
+        changed = true;
+    }
+    return changed;
+}
+
 // Branch, Switch and Dispatch on a constant become a Jump; the edges not
 // taken go, with their phi operands.
 bool fold_control(Function& f, Counts& counts) {
@@ -855,6 +905,7 @@ bool simplify(Function& f, Counts& counts) {
             Cfg cfg(f);
             changed |= fold_values(f, cfg, counts);
         }
+        changed |= name_sign_tests(f, counts);
         changed |= fold_control(f, counts);
         changed |= remove_unreachable(f);
         changed |= copy_identities(f, counts);

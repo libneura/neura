@@ -5343,6 +5343,85 @@ NEURA_TEST(tier3, tests_of_two_values_or_with_another_reader_or_order_are_no_ran
     }
 }
 
+NEURA_TEST(tier3, a_switch_on_the_top_bit_is_a_branch_on_a_comparison_with_zero) {
+    struct Case {
+        unsigned width, bit;
+        bool named;
+    };
+    for (const auto& [width, bit, named] : {Case{8, 7, true}, Case{16, 15, true}, Case{32, 31, true}, Case{64, 63, true},
+                                            Case{32, 30, false}, Case{64, 31, false}, Case{32, 0, false}}) {
+        const auto label = "bit " + std::to_string(bit) + " of " + std::to_string(width);
+        Ir ir(1, width);
+        const auto head = ir.block(1), clear = ir.block(2), set = ir.block(3);
+        const auto entry = ir.entry(1, head);
+        t3::Inst lane;
+        lane.op = t3::Op::Gather;
+        lane.type = {t3::Type::Int, 1};
+        lane.imm = 1;
+        lane.extra = static_cast<std::uint32_t>(ir.f.extras.size());
+        lane.count = 2;
+        ir.f.extras.push_back(entry.slot[0]);
+        ir.f.extras.push_back(bit);
+        const auto test = ir.add(head, lane);
+        t3::Inst ways;
+        ways.op = t3::Op::Switch;
+        ways.operands[0] = test;
+        ways.imm = 2;
+        ir.add(head, ways);
+        ir.link(head, clear);
+        ir.link(head, set);
+        ir.deopt(clear, entry.counter, ir.state(2, entry.counter));
+        ir.deopt(set, entry.counter, ir.state(3, entry.counter));
+        ir.finish();
+        ir.expect_valid(label + " before");
+        d3::simplify(ir.f, ir.counts);
+        ir.finish();
+        ir.expect_valid(label + " after");
+        const auto& last = ir.f.insts[ir.f.blocks[head].insts.back()];
+        check(last.op == t3::Op::Branch, label + ": a branch in either case");
+        check_equal(ir.f.blocks[head].succs.at(0), set, label + ": taken when the bit is set");
+        check_equal(ir.f.blocks[head].succs.at(1), clear, label + ": and not when it is clear");
+        const auto& in = ir.f.insts[last.operands[0]];
+        check_equal(in.op == t3::Op::Lift, named, label + ": only the top bit is a sign");
+        if (!named) continue;
+        check(in.lifted.op == Opcode::Less && in.lifted.is_signed && in.lifted.width == width, label + ": `x < 0`, signed");
+        const auto& zero = ir.f.insts[in.operands[1]];
+        check(in.operands[0] == entry.slot[0] && zero.op == t3::Op::Const && zero.imm == 0, label + ": of x and 0");
+    }
+}
+
+NEURA_TEST(tier3, every_comparison_with_zero_is_a_branch_on_a_comparison) {
+    if (!programs_run() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "sign-tests.nra"});
+    std::uint64_t signs = 0;
+    for (const auto* mode : {"int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "down"}) {
+        {
+            nvm::TierCache cache(image, native_options());
+            run_captured(image, limits_at(2, &cache), std::nullopt, {mode, "9"});
+            for (auto& built : build_all(image, cache)) {
+                if (!built.result.program) continue;
+                auto& ir = built.result.program->ir;
+                t3::optimize(image, ir, true);
+                signs += ir.pass_counts["fold.sign-test"];
+                for (const auto& block : ir.blocks) {
+                    for (const auto id : block.insts) {
+                        const auto& in = ir.insts[id];
+                        check(in.op != t3::Op::Gather || in.imm != 1, std::string(mode) + ": a lane alone is left");
+                        check(in.op != t3::Op::Switch || block.succs.size() != 2 ||
+                                  ir.insts[in.operands[0]].type.width != 1,
+                              std::string(mode) + ": a switch on one bit is left");
+                    }
+                }
+            }
+        }
+        for (const auto after : {1U, 7U}) {
+            nvm::TierCache cache(image, native_options(after, true));
+            compare_with_tier_0(image, cache, std::string(mode) + " after " + std::to_string(after), {mode, "9"});
+        }
+    }
+    check(signs >= 5, "the signed types and the loop had tests of a sign's lane: " + std::to_string(signs));
+}
+
 NEURA_TEST(tier3, programs_whose_paths_decide_later_branches_match_tier_0_at_every_step_limit) {
     if (!programs_run() || !t3::passes_enabled()) return;
     const auto image = build_program({backend_dir(environment) / "tier3" / "branch-threading.nra"});

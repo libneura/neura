@@ -23,7 +23,6 @@
 #include <cfenv>
 #include <functional>
 #include <limits>
-#include <map>
 #include <set>
 
 namespace neura::testing {
@@ -526,51 +525,68 @@ NEURA_TEST(tier3, direct_kernel_calls_stop_where_tier_0_does_at_every_limit) {
     }
 }
 
+// The steps between the readings of a request's clock, with a deadline and
+// without one: no more than tier 0's interval and `most`, the steps of the
+// longest operation that charges more than its block. A deadline stops the run
+// there.
+void check_clock_interval(const nvr::Image& image, nvm::TierCache* cache, std::uint32_t tier, std::uint64_t most, const std::string& name) {
+    for (const std::int64_t deadline : {std::int64_t{30'000}, std::numeric_limits<std::int64_t>::max()}) {
+        std::vector<std::uint64_t> reads;
+        std::atomic<bool> cancelled{false};
+        const nvm::Execution* running = nullptr;
+        const std::function<std::int64_t()> clock = [&] {
+            reads.push_back(running ? running->steps() : 0);
+            return static_cast<std::int64_t>(reads.back());
+        };
+        auto limits = kernel_limits(cache);
+        limits.tier = tier;
+        limits.request_cancelled = &cancelled;
+        limits.request_deadline = deadline;
+        limits.request_clock = &clock;
+        nvm::Execution execution(image, {}, limits);
+        running = &execution;
+        std::string error;
+        try {
+            while (execution.advance().kind == nvm::Event::Kind::HostRequest) execution.complete(nvm::HostCompletion::ok());
+        } catch (const std::exception& thrown) {
+            error = thrown.what();
+        }
+        const auto label = name + ", deadline " + std::to_string(deadline);
+        check_equal(error, std::string(deadline == std::numeric_limits<std::int64_t>::max() ? "" : "request deadline passed"),
+                    label + ": how the run ends");
+        std::uint64_t gap = 0;
+        for (std::size_t i = 1; i < reads.size(); ++i) gap = std::max(gap, reads[i] - reads[i - 1]);
+        check(reads.size() > 10 && gap <= t3::clock_interval + most,
+              label + ": the clock is read within an interval and an operation, not after " + std::to_string(gap));
+        if (!error.empty()) {
+            check(execution.steps() <= static_cast<std::uint64_t>(deadline) + t3::clock_interval + most,
+                  label + ": the run stops within an interval and an operation, not at " + std::to_string(execution.steps()));
+        }
+    }
+}
+
+std::string mode_name(Tier3 mode) {
+    return mode == Tier3::Native ? ", machine code" : mode == Tier3::Interp ? ", IR interpreter" : ", tier 2";
+}
+
 // A kernel that native code reaches through a helper charges its steps to the
 // interval between two readings of a request's clock: no tier lets more pass
 // than tier 0's interval and the kernel that crosses it, and a deadline stops
-// the run there. Beside a scheduler too, whose clock is read ahead.
+// the run there. Beside a scheduler too, whose clock is read ahead, and beside
+// kernels that native code calls itself.
 NEURA_TEST(tier3, the_steps_of_a_helpers_kernel_count_towards_a_requests_clock) {
-    // The longest sort of the program charges fewer steps.
-    constexpr std::uint64_t kernel = 700;
-    for (const std::string name : {"kernel-clock", "kernel-clock-tasks"}) {
-        const auto image = build_program({backend_dir(environment) / "tier3" / (name + ".nra")});
+    struct Program {
+        std::string name;
+        // The longest sort or search of the program charges fewer steps.
+        std::uint64_t kernel;
+    };
+    for (const auto& program : {Program{"kernel-clock", 420}, Program{"kernel-clock-tasks", 420}, Program{"kernel-clock-mixed", 420},
+                                Program{"kernel-clock-mixed-tasks", 420}, Program{"kernel-clock-loop", 350}}) {
+        const auto image = build_program({backend_dir(environment) / "tier3" / (program.name + ".nra")});
         for (const auto mode : {Tier3::Native, Tier3::Interp, Tier3::Off}) {
             nvm::TierCache cache(image, kernel_options(mode));
             for (int warm = 0; warm < 2; ++warm) run_captured(image, kernel_limits(&cache), std::nullopt, {});
-            for (const std::int64_t deadline : {std::int64_t{30'000}, std::numeric_limits<std::int64_t>::max()}) {
-                std::vector<std::uint64_t> reads;
-                std::atomic<bool> cancelled{false};
-                const nvm::Execution* running = nullptr;
-                const std::function<std::int64_t()> clock = [&] {
-                    reads.push_back(running ? running->steps() : 0);
-                    return static_cast<std::int64_t>(reads.back());
-                };
-                auto limits = kernel_limits(&cache);
-                limits.request_cancelled = &cancelled;
-                limits.request_deadline = deadline;
-                limits.request_clock = &clock;
-                nvm::Execution execution(image, {}, limits);
-                running = &execution;
-                std::string error;
-                try {
-                    while (execution.advance().kind == nvm::Event::Kind::HostRequest) execution.complete(nvm::HostCompletion::ok());
-                } catch (const std::exception& thrown) {
-                    error = thrown.what();
-                }
-                const auto label = name + (mode == Tier3::Native ? ", machine code" : mode == Tier3::Interp ? ", IR interpreter" : ", tier 2") +
-                                   ", deadline " + std::to_string(deadline);
-                check_equal(error, std::string(deadline == std::numeric_limits<std::int64_t>::max() ? "" : "request deadline passed"),
-                            label + ": how the run ends");
-                std::uint64_t gap = 0;
-                for (std::size_t i = 1; i < reads.size(); ++i) gap = std::max(gap, reads[i] - reads[i - 1]);
-                check(reads.size() > 10 && gap <= t3::clock_interval + kernel,
-                      label + ": the clock is read within an interval and a kernel, not after " + std::to_string(gap));
-                if (!error.empty()) {
-                    check(execution.steps() <= static_cast<std::uint64_t>(deadline) + t3::clock_interval + kernel,
-                          label + ": the run stops within an interval and a kernel, not at " + std::to_string(execution.steps()));
-                }
-            }
+            check_clock_interval(image, &cache, 2, program.kernel, program.name + mode_name(mode));
         }
     }
 }

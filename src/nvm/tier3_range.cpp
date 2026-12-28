@@ -1391,16 +1391,19 @@ std::vector<Candidate> candidates_of(const Function& f, const Cfg& cfg, const Pl
         const bool signed_iv = step.lifted.is_signed;
         // The values the preheader gives the phi, from their own ranges.
         Range entry = bottom_range();
+        bool starts_below = false;  // by one of the ways in, on which its guard would always fail
         for (const auto k : entering) {
             const auto v = f.extras[phi.extra + k];
-            entry = join(entry, rewidth(analysis.base(v), declared_width(f, v), phi.type.width));
+            const auto way = rewidth(analysis.base(v), declared_width(f, v), phi.type.width);
+            starts_below = starts_below || (!way.bottom && way.s.hi < 0);
+            entry = join(entry, way);
         }
         bool counts_up = adds && non_negative;
         bool guarded = false;
         for (const auto k : entering) {
             guarded = guarded || (f.blocks[header.preds[k]].preheader && has_nonnegative_guard(f, loop, f.extras[phi.extra + k]));
         }
-        if (counts_up && signed_iv && !guarded && !entry.bottom && entry.s.lo < 0) {
+        if (counts_up && signed_iv && !guarded && !starts_below && !entry.bottom && entry.s.lo < 0) {
             Candidate c;
             c.phi = id;
             c.kind = 0;

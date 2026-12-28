@@ -366,8 +366,8 @@ public:
             a_.align(16);
             for (const auto& [bits, label] : pool_) {
                 a_.bind(label);
-                a_.data64(bits);
-                a_.data64(0);
+                a_.data64(bits.first);
+                a_.data64(bits.second);
             }
         }
 
@@ -440,10 +440,11 @@ private:
     }
     std::map<std::pair<std::uint32_t, std::uint32_t>, Label> tails_;
     std::map<std::vector<std::uint64_t>, Label> stubs_;
-    // The constant pool, by the low 8 bytes of an entry (the high 8 are 0).
-    std::map<std::uint64_t, Label> pool_;
+    // The constant pool, by the two halves of an entry; a scalar's high one is 0.
+    std::map<std::pair<std::uint64_t, std::uint64_t>, Label> pool_;
 
-    Mem constant(std::uint64_t bits) {
+    Mem constant(std::uint64_t low, std::uint64_t high = 0) {
+        const std::pair bits{low, high};
         auto found = pool_.find(bits);
         if (found == pool_.end()) found = pool_.emplace(bits, a_.label()).first;
         return Mem::rip_relative(found->second);

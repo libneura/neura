@@ -1,0 +1,49 @@
+// Allocate the first buffer for each width, then keep some lists for
+// tier3_heap_tests.cpp to compare, including their capacities and slots.
+import Std.Program as program;
+
+let FirstBuffers = module:program.Entry (
+    let Item = class (
+        export let index: int32 = 0;
+    );
+
+    let bytes: List<List<uint8>> = new;
+    let shorts: List<List<uint16>> = new;
+    let words: List<List<uint32>> = new;
+    let longs: List<List<int64>> = new;
+    let objects: List<List<Item>> = new;
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        for (let i = 0; i < 800; i = i + 1) {
+            let a: List<uint8> = new;
+            let b: List<uint16> = new;
+            let c: List<uint32> = new;
+            let d: List<int64> = new;
+            let refs: List<Item> = new;
+            let item = new Item();
+            item.index = i;
+            a.append((i % 256) as uint8);
+            b.append(i as uint16);
+            c.append((i * 91) as uint32);
+            d.append(i as int64);
+            refs.append(item);
+            if (i % 64 == 0) {
+                bytes.append(a);
+                shorts.append(b);
+                words.append(c);
+                longs.append(d);
+                objects.append(refs);
+            }
+            a.append(255);
+            b.append(65535);
+            c.append(0);
+            d.append(-1);
+            // Vary the number of cells so both allocations and appends
+            // can be the operation that triggers a collection.
+            if (i % 3 == 0) {
+                d.append(0);
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

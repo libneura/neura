@@ -5245,6 +5245,37 @@ private:
         });
     }
 
+    // A full list of length zero has no buffer to copy or release. The
+    // append has checked the pool and cell budget. Even an inline aggregate
+    // (at most eight words) fits the first block, so the append will dirty
+    // the row before any safepoint. Leave old lists and widened storage
+    // to Heap::grow. On a miss fall through with the list untouched.
+    void first_list_buffer(Gpr e, Gpr count, Gpr storage, std::uint64_t declared, Label retry) {
+        const auto helper = a_.label();
+        const auto refill = a_.label();
+        a_.test(S64, count, count);
+        a_.jcc(Cond::ne, helper);
+        a_.test(S8, Mem::at(e, displacement(H::flags_offset())), Imm32{H::old_gen_flag_mask()});
+        a_.jcc(Cond::ne, helper);
+        if (declared != 8) {
+            a_.alu(Alu::cmp, S8, Mem::at(e, displacement(H::storage_width_offset())), imm32(declared));
+            a_.jcc(Cond::ne, helper);
+        }
+        const auto c = H::allocator_class_of(declared * H::initial_list_capacity(declared));
+        // The retry reloads count. Keep the storage width or live-cell
+        // pointer across both the bump allocation and the free-list path.
+        a_.push(storage);
+        a_.mov(S64, count, Mem::at(context, off::allocator));
+        take_block(count, c, storage, refill);
+        a_.pop(storage);
+        a_.mov(S64, Mem::at(e, displacement(H::data_offset())), scratch);
+        a_.mov(S64, Mem::at(e, displacement(H::list_capacity_offset())), imm32(H::allocator_class_size(c) / declared));
+        a_.jmp(retry);
+        a_.bind(refill);
+        a_.pop(storage);
+        a_.bind(helper);
+    }
+
     // Append (design 6.8): inline when the pool is in use, the cell fits
     // below the collection threshold, the value fits the storage and the
     // list has room; then what append() and the count write.
@@ -5288,18 +5319,18 @@ private:
                 a_.jcc(Cond::ne, slow);
                 a_.bind(fits);
             }
-            // A full list grows in a cold path (Heap::grow, as the generic append
-            // does) and the capacity check is made again: no frame is
-            // materialized and native code is not left. The cells check above
-            // already ran, so a collection still takes the generic slow path.
+            // A full list grows in a cold path and retries without
+            // materializing a frame. The cells check above already ran,
+            // so a collection still takes the generic slow path.
             const auto retry = a_.label();
             const auto grow = a_.label();
             a_.bind(retry);
             a_.mov(S64, count, Mem::at(e, static_cast<std::int32_t>(H::count_offset())));
             a_.alu(Alu::cmp, S64, count, Mem::at(e, static_cast<std::int32_t>(H::list_capacity_offset())));
             a_.jcc(Cond::ae, grow);
-            cold_.push_back([this, grow, retry, e] {
+            cold_.push_back([this, grow, retry, e, count, storage, declared] {
                 a_.bind(grow);
+                first_list_buffer(e, count, storage, declared, retry);
                 call_saving(nvm::tier3::offsets::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
                 a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
                 a_.jcc(Cond::e, retry);
